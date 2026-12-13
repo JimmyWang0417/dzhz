@@ -617,6 +617,8 @@ internal fun CouiMenuPopup(
                     content = { content(scrollState) },
                 )
             }
+            // 接近按钮大小时盖一层和顶栏圆钮同材质的皮：打开、收起交接时两边是同一张图（见 CouiMenuMorphSkin）
+            if (trigger != null && motion.morph) CouiMenuMorphSkin(motion)
             if (trigger != null) CouiMenuMorphIcon(motion, trigger)
             overlay(positionProvider)
         }
