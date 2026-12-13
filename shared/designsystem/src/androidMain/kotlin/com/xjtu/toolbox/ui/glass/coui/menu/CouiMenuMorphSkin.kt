@@ -24,9 +24,9 @@ import com.xjtu.toolbox.ui.glass.coui.couiFloatingSurface
  *
  * 面板越接近按钮的大小，这层皮越实（尺寸进度 0→[SKIN_FADE] 之间从 1 淡到 0）：
  * - 打开：一开始画的就是按钮本身，面板长大时皮淡去、露出菜单材质；
- * - 收起：缩到按钮大小时已经是按钮的样子；真按钮在皮底下淡入（本体被皮盖着，看得见的只有它的投影
- *   慢慢浮出来），淡入完再撤掉皮——本体一样，硬切看不出来。
- *   皮本身不画投影；不能交叉淡化本体：两层半透明的同款玻璃叠着，中间覆盖不满，会闪一下。
+ * - 收起：缩到按钮大小时已经是按钮的样子；真按钮在皮底下淡入、皮的投影同步淡出（本体被皮盖着，
+ *   变的只有投影从皮那份换成真按钮那份），换完再撤掉皮——本体一样，硬切看不出来。
+ *   不能交叉淡化本体：两层半透明的同款玻璃叠着，中间覆盖不满，会闪一下。
  *
  * 弹层是另一个窗口，但采样源按屏幕坐标换算（[com.xjtu.toolbox.ui.glass.coui.CouiBackdrop.draw]），
  * 在这里采顶栏的源和真按钮采到的是同一片内容。不在顶栏里（没有顶栏采样源）就不画，照旧交接。
@@ -42,10 +42,15 @@ internal fun CouiMenuMorphSkin(motion: CouiMenuMotion) {
     val bounds = motion.morphBounds ?: return
     val style = CouiTopAppBarButtonDefaults.style()
     val material = remember(style) { style.material(false) }
-    // 皮不画投影：投影的光照按所在窗口算，弹层里画出来和真按钮的对不上；而且两个窗口的投影换手
-    // 对不齐帧，总会叠一层或缺一层（闪）。投影始终只由真按钮出（见 CouiMenuMotion 收起的换手）
-    val shadow = remember(style) {
-        style.shadow(false).copy(color = androidx.compose.ui.graphics.Color.Transparent, causticColor = androidx.compose.ui.graphics.Color.Transparent)
+    // 皮带着按钮的投影，过渡全程都有投影。收起换手时皮的投影随真按钮淡入同步淡出（皮的本体不动）：
+    // 投影本身很淡，两份此消彼长总浓度几乎不变；同时在、各自满浓度的那一下就是「闪一下更重的投影」
+    val baseShadow = remember(style) { style.shadow(false) }
+    val shadowAlpha = motion.skinShadowAlpha
+    val shadow = remember(baseShadow, shadowAlpha) {
+        baseShadow.copy(
+            color = baseShadow.color.copy(alpha = baseShadow.color.alpha * shadowAlpha),
+            causticColor = baseShadow.causticColor.copy(alpha = baseShadow.causticColor.alpha * shadowAlpha),
+        )
     }
     val renderer = remember { CouiFloatingRenderer.standalone() }
     val contentLayer = rememberGraphicsLayer()

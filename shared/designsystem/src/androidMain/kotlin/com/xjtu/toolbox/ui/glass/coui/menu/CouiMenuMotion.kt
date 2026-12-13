@@ -97,6 +97,10 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
     /** 有皮时收起的换手：真按钮在皮底下淡入（只有它的投影看得见在变）。 */
     private var revealing by mutableStateOf(false)
     private val elementReveal = Animatable(1f)
+
+    /** 皮上投影的浓度：换手时随真按钮淡入同步淡出，两份投影此消彼长，不叠成一下更重的。 */
+    val skinShadowAlpha: Float
+        get() = if (revealing) 1f - elementReveal.value.coerceIn(0f, 1f) else 1f
     private var handingBack by mutableStateOf(false)
         private set
 
@@ -208,10 +212,11 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
                 } ?: (0.005f to 0.005f)
                 snapshotFlow { abs(morphCenter.value) <= centerAt && abs(morphSize.value) <= sizeAt }.first { it }
                 if (skinned) {
-                    // 面板上盖着和真按钮同材质、但不带投影的皮（CouiMenuMorphSkin），面板自己的投影这时也早淡没了。
-                    // 真按钮在皮底下淡入：本体被皮盖着看不见，看得见的只有它的投影慢慢浮出来——
-                    // 整个换手只有这一份投影，不存在两个窗口对不齐帧导致的「叠一层 / 缺一层」。
-                    // 淡入完再等两帧（两个窗口各自提交），一次撤掉皮和面板：本体一样，硬切看不出来。
+                    // 面板上盖着和真按钮同材质、带同款投影的皮（CouiMenuMorphSkin），面板自己的投影这时早淡没了。
+                    // 真按钮在皮底下淡入、皮的投影同步淡出（skinShadowAlpha）：本体被皮盖着看不见，
+                    // 变的只有投影从皮那份换成真按钮那份。两份都淡，此消彼长总浓度几乎不变；
+                    // 之前两份同时满浓度叠着，就是「闪一下更重的投影」。
+                    // 换完再等两帧（两个窗口各自提交），一次撤掉皮和面板：此时皮已没有投影，本体一样，硬切看不出来。
                     elementReveal.snapTo(0f)
                     revealing = true
                     coversElement = false
