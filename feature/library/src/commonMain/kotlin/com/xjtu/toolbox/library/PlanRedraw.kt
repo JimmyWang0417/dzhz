@@ -305,7 +305,7 @@ private fun DrawScope.drawPlanMarkers(
         drawCircle(pal.primary, r, c, style = Stroke(2.5f * density))
     }
     // 楼梯、电梯不标：选座用不上，只有一枚图标时还容易被当成入口
-    for (poi in scene.map.pois) if (poi.k !in UNMARKED_POIS) drawPoi(poi, t, pal, icons, measurer)
+    for (poi in scene.map.pois) if (poi.k !in UNMARKED_POIS) drawPoi(poi, t, pal, icons, measurer, named = scene.namedByObject(poi))
     picks.forEachIndexed { i, seat -> drawPin(t.toScreen(seat.center), i + 1, pal, measurer) }
 }
 
@@ -403,7 +403,21 @@ private fun turnDir(dir: String?, turns: Int): String? {
     return order[(i + turns + 4) % 4]
 }
 
-private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, icons: PlanIcons, measurer: TextMeasurer) {
+/**
+ * 这个设施点正好落在一块同类、已经写了名字的物件上（标注里同一处厕所既画了物件又放了图标）：
+ * 名字由物件写，图标不再按种类补一个，免得「厕所」下面又一行「卫生间」。
+ */
+private fun PlanScene.namedByObject(poi: PlanPoi): Boolean =
+    map.objects.indices.any { i ->
+        val o = map.objects[i]
+        o.k == poi.k && !o.label.isNullOrBlank() && inPolygon(Offset(poi.x, poi.y), objects[i])
+    }
+
+private fun DrawScope.drawPoi(
+    poi: PlanPoi, t: PlanTransform, pal: PlanPalette, icons: PlanIcons, measurer: TextMeasurer,
+    /** 名字已由所在的物件写了，这里不再补。 */
+    named: Boolean = false,
+) {
     val k = density
     var c = t.toScreen(Offset(poi.x, poi.y))
     if (poi.off) {
@@ -441,7 +455,7 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
         with(painter) { draw(Size(iconSize, iconSize), colorFilter = ColorFilter.tint(pal.primary)) }
     }
     // 没写名字的按种类补一个，只有图标时门和入口分不清
-    val label = poi.label ?: when (poi.k) {
+    val label = poi.label ?: if (named) null else when (poi.k) {
         "entrance" -> "入口"
         "door" -> "门"
         "toilet" -> "卫生间"

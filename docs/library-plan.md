@@ -13,7 +13,7 @@
 | 兴庆 | north2east north2elian north2west south2 west3B east3A south3middle north4west north4middle north4east north4southwest north4southeast | 插座、窗；north2east 右下角那个框是什么；north4west 左下 M001–M047 底图上没画桌子 |
 | 兴庆 | eastnorthda（大屏辅学空间） | 插座；下墙右侧那个入口待确认 |
 | 创新港 | inno1central inno1digital inno1east inno1south1 inno1south2 inno1west inno2central inno2north1 inno2north2 inno2north3 inno2south1 inno2south2 inno2west | 插座、窗；inno1central、inno2central、inno2north2、inno2north3、inno2south2、inno2west 底图上找不到入口；其余入口按门弧推的 |
-| 雁塔 | yanta1floor yanta2floor001 yanta2floor165 yanta3floor001 yanta3floor208 yanta4floor001 yanta4floor169 | 插座、窗；入口都是按墙上缺口推的，没有门弧，待确认 |
+| 雁塔 | yanta1floor yanta2floor001 yanta2floor165 yanta3floor001 yanta3floor208 yanta4floor001 yanta4floor169 | 插座、窗；yanta1floor 入口太多，不画入口；其余入口都是按墙上缺口推的，没有门弧，待确认 |
 
 ## 去现场要看什么（每个区域 5 件事）
 
