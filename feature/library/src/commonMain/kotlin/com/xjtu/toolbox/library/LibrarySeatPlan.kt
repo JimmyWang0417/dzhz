@@ -599,10 +599,12 @@ fun SeatPlanPanel(
     // 上面的图例、下面的卡各盖住一截：两头量出来一起交给地图，取景和拖动边界都让开
     // 尺寸回调在布局阶段，直接交给地图（不经组合：组合里读不到这两次测量）
     val insets = remember { IntArray(2) }
+    // 拖到底时最后一排和底部卡之间留出的空白
+    val gapPx = with(LocalDensity.current) { 24.dp.roundToPx() }
     fun applyInsets(top: Int = insets[0], bottom: Int = insets[1]) {
         insets[0] = top
         insets[1] = bottom
-        ui.transform.updateInsets(top = top, bottom = bottom)
+        ui.transform.updateInsets(top = top, bottom = bottom, gap = gapPx)
     }
     // 看学校原图时没有图例，顶上不用再让
     val legendShown = scene != null && layout != null && images != null && error == null

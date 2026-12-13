@@ -45,9 +45,11 @@ internal class PlanTransform {
     /** 视口顶上 / 底下被浮层盖住的像素（见 [updateInsets]）。 */
     private var insetTop = 0
     private var insetBottom = 0
+    /** 可见区上下再各让出的一截留白：拖到底时最后一排和浮层之间隔着它，不贴边。 */
+    private var gap = 0
     /** 可见区的上下沿（视口像素）。 */
-    private val safeTop: Float get() = insetTop.coerceAtMost(viewport.height / 2).toFloat()
-    private val safeBottom: Float get() = (viewport.height - insetBottom).toFloat().coerceAtLeast(safeTop + viewport.height / 4f)
+    private val safeTop: Float get() = (insetTop + gap).coerceAtMost(viewport.height / 2).toFloat()
+    private val safeBottom: Float get() = (viewport.height - insetBottom - gap).toFloat().coerceAtLeast(safeTop + viewport.height / 4f)
     private val safeHeight: Float get() = safeBottom - safeTop
     private val safeCenterY: Float get() = (safeTop + safeBottom) / 2f
     /** 0 不转；1 顺时针 90°；-1 逆时针 90°。 */
@@ -136,11 +138,12 @@ internal class PlanTransform {
     /**
      * 底部 / 顶部浮层的高度变了（选座条出现、收起）。没放大时重新框住 home；放大时视野不动，只更新拖动边界。
      */
-    fun updateInsets(top: Int, bottom: Int) {
-        if (top == insetTop && bottom == insetBottom) return
+    fun updateInsets(top: Int, bottom: Int, gap: Int = this.gap) {
+        if (top == insetTop && bottom == insetBottom && gap == this.gap) return
         val atHome = ready && !zoomedIn
         insetTop = top
         insetBottom = bottom
+        this.gap = gap
         if (!initialized || viewport.width <= 0 || viewport.height <= 0 || home.width <= 0f) return
         animationToken++
         fitScales()

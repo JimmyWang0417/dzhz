@@ -148,4 +148,17 @@ class PlanTransformTest {
         assertNear(zoomed, t.scale, 1e-4f)
         assertTrue(abs(center.x - t.viewCenterInImage.x) < 1f, "放大时浮层变化不挪横向视野")
     }
+
+    @Test
+    fun gapKeepsLastRowOffTheOverlayEdge() {
+        val t = PlanTransform()
+        t.bind("area-1", 400, 1000, Rect(0f, 0f, 400f, 1000f))
+        t.updateViewport(IntSize(400, 800))
+        t.updateInsets(top = 0, bottom = 200, gap = 30)
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 300f))
+        t.offsetY = -1e6f
+        t.clamp()
+        // 图的下沿停在浮层上沿再往上 30 处
+        assertNear(570f, t.toScreen(Offset(200f, 1000f)).y)
+    }
 }
