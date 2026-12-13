@@ -42,6 +42,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
 import com.xjtu.toolbox.ui.components.AppDropdownOption
@@ -118,7 +121,8 @@ internal object LibraryDockRules {
 internal class DockSeat(val seatId: String, val detail: String, val available: Boolean, val favorite: Boolean)
 
 /** 卡里「推荐」后面的一个胶囊：点了选中一个座位。 */
-internal class DockSuggestion(val label: String, val onPick: () -> Unit)
+/** 推荐胶囊：[free] 决定颜色——空座主色、有人灰色（胶囊颜色就是状态，不另加圆点）。 */
+internal class DockSuggestion(val label: String, val seatId: String, val free: Boolean = true, val onPick: () -> Unit)
 
 /**
  * 页面底部那一张卡加一颗主按钮，平面图和列表两种模式共用。
@@ -155,28 +159,31 @@ internal fun LibraryDock(
             Modifier.fillMaxWidth().shadow(6.dp, shape).clip(shape).background(AppCardColor)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
-            var dividers = 0
-            @Composable
-            fun divider() {
-                if (dividers++ > 0) HorizontalDivider()
-            }
-            when {
-                booking != null -> {
-                    divider()
-                    BookingRow(booking, bookingActive, leavingActions, busy, onBookingAction)
-                }
-                bookingFailed -> {
-                    divider()
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClick = onRetryBooking).padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("预约状态没查到，点一下重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                        if (bookingLoading) CircularProgressIndicator(size = 14.dp, strokeWidth = 2.dp)
+            // 我的预约那一行：出现、消失都展开 / 收起，不硬切（收起时还画着原来那份）
+            val bookingShown = booking != null || bookingFailed
+            var lastBooking by remember { mutableStateOf(booking) }
+            if (booking != null) lastBooking = booking
+            androidx.compose.animation.AnimatedVisibility(
+                visible = bookingShown,
+                enter = androidx.compose.animation.expandVertically(DOCK_SIZE_SPEC) + androidx.compose.animation.fadeIn(DOCK_FADE_IN),
+                exit = androidx.compose.animation.shrinkVertically(DOCK_SIZE_SPEC) + androidx.compose.animation.fadeOut(DOCK_FADE_OUT),
+            ) {
+                Column {
+                    val shownBooking = booking ?: lastBooking.takeIf { !bookingFailed }
+                    if (shownBooking != null) {
+                        BookingRow(shownBooking, bookingActive, leavingActions, busy, onBookingAction)
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(onClick = onRetryBooking).padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("预约状态没查到，点一下重试", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                            if (bookingLoading) CircularProgressIndicator(size = 14.dp, strokeWidth = 2.dp)
+                        }
                     }
+                    HorizontalDivider()
                 }
             }
-            divider()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(location, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -190,31 +197,75 @@ internal fun LibraryDock(
                     modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onSwitchArea).padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             }
-            if (selected != null) {
-                divider()
-                SelectedSeatRow(selected, onToggleFavorite, onClearSelected)
-            } else if (suggestions.isNotEmpty()) {
-                divider()
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("推荐", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(10.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        suggestions.forEach { sug ->
-                            Text(
-                                sug.label,
-                                style = MiuixTheme.textStyles.footnote1,
-                                maxLines = 1,
-                                modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                                    .background(MiuixTheme.colorScheme.secondaryContainer)
-                                    .clickable(onClick = sug.onPick)
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
-                        }
+            // 已选座位 ⇄ 推荐 ⇄ 都没有：互换时淡入淡出，卡片高度跟着平滑变
+            androidx.compose.animation.AnimatedContent(
+                targetState = selected to suggestions,
+                contentKey = { (sel, sugs) -> sel?.seatId ?: if (sugs.isEmpty()) "none" else "suggest" },
+                transitionSpec = {
+                    androidx.compose.animation.fadeIn(DOCK_FADE_IN) togetherWith androidx.compose.animation.fadeOut(DOCK_FADE_OUT) using
+                        androidx.compose.animation.SizeTransform(clip = false) { _, _ -> DOCK_SIZE_SPEC }
+                },
+                label = "dockBottomRow",
+            ) { (sel, sugs) ->
+                Column {
+                    if (sel != null) {
+                        HorizontalDivider()
+                        SelectedSeatRow(sel, onToggleFavorite, onClearSelected)
+                    } else if (sugs.isNotEmpty()) {
+                        HorizontalDivider()
+                        SuggestionRow(sugs)
                     }
                 }
             }
         }
-        DockButton(action, busy, onAction)
+        // 主按钮换了说法（预约 ⇄ 换座 ⇄ 签到 ⇄ 提示）时淡入淡出，不硬切
+        androidx.compose.animation.AnimatedContent(
+            targetState = action,
+            contentKey = { dockLabelOf(it) },
+            transitionSpec = {
+                androidx.compose.animation.fadeIn(DOCK_FADE_IN) togetherWith androidx.compose.animation.fadeOut(DOCK_FADE_OUT) using
+                    androidx.compose.animation.SizeTransform(clip = false) { _, _ -> DOCK_SIZE_SPEC }
+            },
+            label = "dockButton",
+        ) { a -> DockButton(a, busy, onAction) }
+    }
+}
+
+private val DOCK_SIZE_SPEC = androidx.compose.animation.core.tween<IntSize>(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+private val DOCK_FADE_IN = androidx.compose.animation.core.tween<Float>(200, delayMillis = 60)
+private val DOCK_FADE_OUT = androidx.compose.animation.core.tween<Float>(120)
+
+private fun dockLabelOf(a: DockAction): String = when (a) {
+    is DockAction.Book -> "book:${a.seatId}"
+    is DockAction.Swap -> "swap:${a.seatId}"
+    is DockAction.Foreign -> "foreign:${a.where}"
+    is DockAction.BookingStep -> "step:${a.label}"
+    is DockAction.Hint -> "hint:${a.text}"
+    DockAction.None -> "none"
+}
+
+/** 「推荐」那一行：胶囊颜色就是状态——空座主色、有人灰色；点哪个都在图上定位到那个座位。 */
+@Composable
+private fun SuggestionRow(suggestions: List<DockSuggestion>) {
+    val primary = MiuixTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("推荐", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(10.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            suggestions.forEach { sug ->
+                Text(
+                    sug.label,
+                    style = MiuixTheme.textStyles.footnote1,
+                    fontWeight = if (sug.free) FontWeight.Medium else FontWeight.Normal,
+                    color = if (sug.free) primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        .background(if (sug.free) primary.copy(alpha = 0.12f) else MiuixTheme.colorScheme.secondaryContainer)
+                        .clickable(onClick = sug.onPick)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
     }
 }
 
@@ -336,7 +387,7 @@ internal class AreaRow(val code: String, val name: String, val stats: AreaStats?
  *
  * - 楼层只是**浏览**：切楼层不动页面，选中某个区域才真正换过去；
  * - 内容区固定高度，列表和整层图同一个框，换楼层、换视图都不跳；
- * - 那一层还在拉时旧内容淡着留在原处，顶上一道细进度线，不清空；
+ * - 那一层还在拉时旧内容淡着留在原处，不清空、也不加进度条；
  * - 切换按钮常驻：这一层没有整层图时就在框里说一声，给「看列表」，不自己跳走。
  *
  * 必须放在 Scaffold 的内容 lambda 里（miuix 弹窗要在祖先里找到宿主）。
@@ -383,40 +434,77 @@ internal fun AreaPickerSheet(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            val rows = rowsOf(floor)
-            // 这一层还在拉：上一屏的内容淡着留着，不清空、不换成转圈
-            var lastRows by remember { mutableStateOf<List<AreaRow>>(emptyList()) }
-            if (rows != null) lastRows = rows
-            val (plan, planDone) = floorPlanOf(floor)
-            val loading = rows == null || (showFloorPlan && hasFloorPlans && !planDone)
-            Box(Modifier.fillMaxWidth().height(AREA_SHEET_BODY_HEIGHT)) {
-                val shown = rows ?: lastRows
-                val bounds = remember(plan) { plan?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (loading) 0.45f else 1f }) {
-                    when {
-                        showFloorPlan && hasFloorPlans && plan != null && bounds != null -> FloorPlanView(
-                            layout = plan.first,
-                            images = plan.second,
-                            bounds = bounds,
-                            pickable = shown.mapTo(mutableSetOf()) { it.code },
-                            selectedArea = selectedArea,
-                            onPick = { code -> onPickArea(floor, code) },
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
-                        )
-                        showFloorPlan && hasFloorPlans && planDone -> AreaSheetNote("这一层没有整层图", "看列表", onToggleFloorPlan)
-                        shown.isEmpty() && rows != null -> AreaSheetNote("这一层没有开放的区域")
-                        else -> LazyColumn(Modifier.fillMaxSize()) {
-                            items(shown, key = { it.code }) { row ->
-                                AreaPickerRow(row, row.code == selectedArea) { onPickArea(floor, row.code) }
-                            }
-                        }
+            // 换楼层：内容按楼层先后左右滑；列表 / 整层图互换：淡入淡出。每一页只读自己那一层的数据
+            val wantPlan = showFloorPlan && hasFloorPlans
+            // 切到还在预取的楼层：先留着上一层的内容（淡着），那一层的区域到了再滑过去，不先换成一屏空白
+            var shownFloor by remember { mutableStateOf(currentFloor) }
+            if (rowsOf(floor) != null || floors.none { it.first == shownFloor }) shownFloor = floor
+            androidx.compose.animation.AnimatedContent(
+                targetState = shownFloor to wantPlan,
+                transitionSpec = {
+                    val from = floors.indexOfFirst { it.first == initialState.first }
+                    val to = floors.indexOfFirst { it.first == targetState.first }
+                    if (from == to) {
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) togetherWith
+                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))
+                    } else {
+                        val dir = if (to > from) 1 else -1
+                        val spec = androidx.compose.animation.core.tween<IntOffset>(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        androidx.compose.animation.slideInHorizontally(spec) { it / 3 * dir } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 40)) togetherWith
+                            androidx.compose.animation.slideOutHorizontally(spec) { -it / 3 * dir } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))
                     }
-                }
-                if (loading) top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
-                    progress = null,
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                    height = 2.dp,
+                },
+                modifier = Modifier.fillMaxWidth().height(AREA_SHEET_BODY_HEIGHT),
+                label = "areaSheetBody",
+            ) { (pageFloor, pagePlan) ->
+                AreaSheetBody(
+                    rows = rowsOf(pageFloor),
+                    floorPlan = floorPlanOf(pageFloor),
+                    wantPlan = pagePlan,
+                    // 这是替还没到的那一层占位的旧内容：淡着显示，选区回调仍绑在它自己那一层
+                    waiting = pageFloor != floor,
+                    selectedArea = selectedArea,
+                    onPick = { code -> onPickArea(pageFloor, code) },
+                    onShowList = onToggleFloorPlan,
                 )
+            }
+        }
+    }
+}
+
+/** 弹窗里一层的内容：区域列表或整层图。还在拉的那部分淡着显示，不加进度条。 */
+@Composable
+private fun AreaSheetBody(
+    rows: List<AreaRow>?,
+    floorPlan: Pair<Pair<SeatLayout, PlanImages>?, Boolean>,
+    wantPlan: Boolean,
+    selectedArea: String,
+    onPick: (String) -> Unit,
+    onShowList: () -> Unit,
+    waiting: Boolean = false,
+) {
+    val (plan, planDone) = floorPlan
+    val loading = waiting || rows == null || (wantPlan && !planDone)
+    val dim by androidx.compose.animation.core.animateFloatAsState(if (loading) 0.45f else 1f, label = "areaSheetDim")
+    val shown = rows.orEmpty()
+    val bounds = remember(plan) { plan?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = dim }) {
+        when {
+            wantPlan && plan != null && bounds != null -> FloorPlanView(
+                layout = plan.first,
+                images = plan.second,
+                bounds = bounds,
+                pickable = shown.mapTo(mutableSetOf()) { it.code },
+                selectedArea = selectedArea,
+                onPick = onPick,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+            )
+            wantPlan && planDone -> AreaSheetNote("这一层没有整层图", "看列表", onShowList)
+            rows != null && shown.isEmpty() -> AreaSheetNote("这一层没有开放的区域")
+            else -> LazyColumn(Modifier.fillMaxSize()) {
+                items(shown, key = { it.code }) { row ->
+                    AreaPickerRow(row, row.code == selectedArea) { onPick(row.code) }
+                }
             }
         }
     }

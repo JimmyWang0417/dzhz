@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -290,6 +291,8 @@ private fun SeatPlanView(
     onRotated: ((Int) -> Unit)? = null,
     /** 座位状态的显出程度（0 = 无状态，1 = 实时状态）。 */
     statusFade: Float = 1f,
+    /** 刷新后状态变了的座位，逐个过渡（见 [SeatStatusChanges]）。 */
+    changes: SeatStatusChanges? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -360,7 +363,10 @@ private fun SeatPlanView(
             },
     ) {
         if (scene != null) {
-            drawRedrawnPlan(scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty(), statusFade)
+            drawRedrawnPlan(
+                scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty(), statusFade,
+                changes = changes?.changed.orEmpty(), changeT = changes?.progress?.value ?: 1f,
+            )
             return@Canvas
         }
         if (!transform.ready || images == null) return@Canvas
@@ -571,6 +577,8 @@ fun SeatPlanPanel(
     dockAside: Boolean = false,
     /** [layout] 里的状态是不是实时的：不是就先画成无状态，回来再淡入（见 LibraryViewModel.planStatusFresh）。 */
     statusFresh: Boolean = true,
+    /** 状态成功落地一次加一（见 LibraryViewModel.statusVersion）：数据一模一样也知道刷新回来了。 */
+    statusVersion: Int = 0,
     dock: @Composable (PlanDockContext) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -593,6 +601,9 @@ fun SeatPlanPanel(
         animationSpec = androidx.compose.animation.core.tween(if (statusFresh) 420 else 0),
         label = "seatStatusFade",
     )
+    // 刷新回来：只有状态真变了的座位逐个过渡（旧色 → 新色、弹一下）；换区域重新记
+    val statusChanges = remember(selectedArea) { SeatStatusChanges() }
+    LaunchedEffect(layout, statusFresh, statusVersion) { if (statusFresh) layout?.let { statusChanges.update(it.seats) } }
     // 每进一个区域，能画了就整张淡入一次
     val canDraw = layout != null && (scene != null || images != null) && error == null
     val appear = remember(selectedArea) { androidx.compose.animation.core.Animatable(0f) }
@@ -665,6 +676,7 @@ fun SeatPlanPanel(
                     manualTurns = ui.manualTurns.value,
                     onRotated = { ui.manualTurns.value = it },
                     statusFade = statusFade,
+                    changes = statusChanges,
                     // 原图和重绘图四周都用同一种底色，和页面接上；每进一个区域整张图淡入一次
                     modifier = Modifier.fillMaxSize().background(palette.outside).graphicsLayer { alpha = appear.value },
                 )
@@ -685,6 +697,7 @@ fun SeatPlanPanel(
                             planKey = selectedArea,
                             main = ui.transform,
                             palette = palette,
+                            onClick = { scope.launch { ui.transform.animateToHome() } },
                             modifier = Modifier.padding(start = 10.dp, top = if (scene != null) 0.dp else 10.dp),
                         )
                     }
@@ -693,16 +706,10 @@ fun SeatPlanPanel(
                     PlanCornerButton(Icons.Default.Whatshot, if (heatOn) "关掉热力图" else "热力图：看哪片空、哪里好坐", active = heatOn) {
                         heatOn = !heatOn
                     }
-                    PanelCornerButtons(ui, selectedArea, onRefresh)
+                    PanelCornerButtons(ui, selectedArea, onRefresh, refreshing = loading && layout != null, changes = statusChanges)
                 }
             }
         }
-        // 已有图时的静默刷新（换区域、刷新状态）：顶上一道细进度线，不清空图
-        if (loading && layout != null && error == null) LinearProgressIndicator(
-            progress = null,
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-            height = 2.dp,
-        )
         // 底部卡在出错、加载时也在：换区域、看预约不该被一张加载失败的图挡住
         if (!dockAside) androidx.compose.foundation.layout.Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -727,6 +734,8 @@ private fun PlanMinimap(
     planKey: Any,
     main: PlanTransform,
     palette: PlanPalette,
+    /** 点缩略图：整张图复位。 */
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val mini = remember { PlanTransform() }
@@ -744,6 +753,7 @@ private fun PlanMinimap(
     val shape = RoundedCornerShape(10.dp)
     Canvas(
         modifier.size(width, height).shadow(3.dp, shape).clip(shape).background(palette.outside)
+            .clickable(onClickLabel = "复位视野", onClick = onClick)
             .onSizeChanged { mini.updateViewport(it) },
     ) {
         if (scene != null) drawPlanOverview(scene, mini, palette)
@@ -797,15 +807,43 @@ private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanIma
     return remember(area, layout, images, on) { if (on && layout != null) planSceneOf(area, layout, images) else null }
 }
 
-/** 有标注的区域：「原图 / 重绘」切换（朝向用双指转）。 */
+/**
+ * 刷新钮：拉状态时图标一直转，回来时转完当前这一圈再停；这次一个座位都没变，就闪一下勾（「已是最新」）。
+ */
 @Composable
-private fun RedrawCornerButtons(ui: SeatPlanUiState, area: String) {
-    if (planMapOf(area) == null) return
-    var redraw by ui.redraw
+private fun RefreshCornerButton(refreshing: Boolean, changes: SeatStatusChanges?, onRefresh: () -> Unit) {
+    val angle = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            while (true) {
+                angle.animateTo(angle.value + 360f, androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.LinearEasing))
+            }
+        } else {
+            // 转完这一圈落在正位，不卡在半截
+            val target = kotlin.math.ceil(angle.value / 360f) * 360f
+            if (target != angle.value) angle.animateTo(target, androidx.compose.animation.core.tween(((target - angle.value) / 360f * 800).toInt()))
+            angle.snapTo(0f)
+        }
+    }
+    var showCheck by remember { mutableStateOf(false) }
+    val settled = changes?.settled ?: 0
+    LaunchedEffect(settled) {
+        if (settled > 0 && changes?.lastCount == 0) {
+            showCheck = true
+            try {
+                kotlinx.coroutines.delay(900)
+            } finally {
+                // 900ms 内又刷新了一次（取消了这里）也要复位，勾不能一直挂着
+                showCheck = false
+            }
+        } else showCheck = false
+    }
     PlanCornerButton(
-        if (redraw) Icons.Default.Image else Icons.Default.Map,
-        if (redraw) "看学校原图" else "看重绘图",
-    ) { redraw = !redraw }
+        if (showCheck && !refreshing) Icons.Default.Check else Icons.Default.Refresh,
+        if (refreshing) "正在刷新座位状态" else "刷新座位状态",
+        iconModifier = Modifier.graphicsLayer { rotationZ = angle.value },
+        onClick = onRefresh,
+    )
 }
 
 /** 叠在图角上的小圆按钮。 */
@@ -815,6 +853,7 @@ private fun PlanCornerButton(
     description: String,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    iconModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     // 浅底圆钮：重绘图是浅色的，压一圈黑太重；学校原图上也看得清
@@ -829,7 +868,7 @@ private fun PlanCornerButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            icon, contentDescription = description, modifier = Modifier.size(20.dp),
+            icon, contentDescription = description, modifier = iconModifier.size(20.dp),
             tint = if (active) Color.White else MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -909,21 +948,61 @@ internal fun FloorPlanView(
 }
 
 
-/** 地图右上角那一列：刷新、原图 / 重绘、复位视野。 */
+/**
+ * 一个区域的座位状态变化：每次实时状态回来和上一次比，变了的记下旧状态，[progress] 从 0 走到 1——
+ * 图上这些座位旧色过渡到新色、轻轻弹一下，一眼看出「哪里变了」；没变的不动。
+ * [settled] 每回来一次就加一，[lastCount] 是这次变了几个：一个都没变时刷新按钮闪一下勾。
+ */
+@androidx.compose.runtime.Stable
+class SeatStatusChanges {
+    private var last: Map<String, Int>? = null
+    var changed by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    val progress = androidx.compose.animation.core.Animatable(1f)
+    var settled by mutableStateOf(0)
+        private set
+    var lastCount = 0
+        private set
+
+    suspend fun update(seats: List<PlanSeat>) {
+        val now = seats.associate { it.seatId to it.status }
+        val before = last
+        last = now
+        // 第一次（刚进区域）没有可比的，整体淡入已经交代了
+        if (before == null) return
+        val diff = now.mapNotNullValues { (id, status) -> before[id]?.takeIf { it != status } }
+        lastCount = diff.size
+        settled++
+        if (diff.isEmpty()) {
+            // 上一段过渡被这次刷新打断时也要收尾，不留下半截的混色和放大
+            changed = emptyMap()
+            progress.snapTo(1f)
+            return
+        }
+        changed = diff
+        try {
+            progress.snapTo(0f)
+            progress.animateTo(1f, androidx.compose.animation.core.tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        } finally {
+            // 被下一次刷新取消也走到这里：清掉旧过渡（changed 为空就不画过渡；这里不能再调挂起函数）
+            changed = emptyMap()
+        }
+    }
+
+    private inline fun <K, V, R : Any> Map<K, V>.mapNotNullValues(f: (Map.Entry<K, V>) -> R?): Map<K, R> =
+        buildMap { for (e in this@mapNotNullValues) f(e)?.let { put(e.key, it) } }
+}
+
+/** 地图右上角热力下面那颗：刷新。 */
 @Composable
 private fun PanelCornerButtons(
     ui: SeatPlanUiState,
     selectedArea: String,
     onRefresh: (() -> Unit)?,
+    /** 正在拉状态：刷新按钮自己转，这就是「在刷新」的唯一提示。 */
+    refreshing: Boolean = false,
+    changes: SeatStatusChanges? = null,
 ) {
-    val scope = rememberCoroutineScope()
-    Column {
-        if (onRefresh != null) PlanCornerButton(Icons.Default.Refresh, "刷新座位状态", onClick = onRefresh)
-        RedrawCornerButtons(ui, selectedArea)
-        if (ui.transform.zoomedIn) {
-            PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
-                scope.launch { ui.transform.animateToHome() }
-            }
-        }
-    }
+    // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
+    if (onRefresh != null) RefreshCornerButton(refreshing, changes, onRefresh)
 }
