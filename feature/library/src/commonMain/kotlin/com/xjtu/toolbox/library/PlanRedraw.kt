@@ -107,6 +107,9 @@ internal fun rememberPlanPalette(): PlanPalette {
     }
 }
 
+/** 地图上不画的设施点（数据保留）。 */
+private val UNMARKED_POIS = setOf("stairs", "elevator")
+
 /** 设施图标：在 Composable 里取好 painter，画的时候直接用。 */
 internal class PlanIcons(val entrance: VectorPainter, val toilet: VectorPainter, val water: VectorPainter, val other: VectorPainter)
 
@@ -283,7 +286,8 @@ private fun DrawScope.drawPlanMarkers(
         val r = u * (if (lod == PlanLod.Overview) 0.5f else 0.8f) * s / 2 + 5f * density
         drawCircle(pal.primary, r, c, style = Stroke(2.5f * density))
     }
-    for (poi in scene.map.pois) drawPoi(poi, t, pal, icons, measurer)
+    // 楼梯、电梯不标：选座用不上，只有一枚图标时还容易被当成入口
+    for (poi in scene.map.pois) if (poi.k !in UNMARKED_POIS) drawPoi(poi, t, pal, icons, measurer)
     picks.forEachIndexed { i, seat -> drawPin(t.toScreen(seat.center), i + 1, pal, measurer) }
 }
 
@@ -413,7 +417,14 @@ private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, 
     translate(c.x - iconSize / 2, c.y - iconSize / 2) {
         with(painter) { draw(Size(iconSize, iconSize), colorFilter = ColorFilter.tint(pal.primary)) }
     }
-    val label = poi.label ?: if (poi.main) "入口" else null
+    // 没写名字的按种类补一个，只有图标时门和入口分不清
+    val label = poi.label ?: when (poi.k) {
+        "entrance" -> "入口"
+        "door" -> "门"
+        "toilet" -> "卫生间"
+        "water" -> "饮水"
+        else -> null
+    }
     if (label != null) {
         val m = measurer.measure(label, TextStyle(color = pal.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold))
         drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y + r + 2f * k))
