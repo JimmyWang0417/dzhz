@@ -185,7 +185,12 @@ class DiscussionsViewModel(
 
     /** 详情页里点赞、回复、编辑后，把最新的帖子写回列表。 */
     fun replace(discussion: GithubDiscussion) {
-        mutable.update { state -> state.copy(items = state.items.map { if (it.id == discussion.id) discussion else it }) }
+        // 详情接口不提供置顶状态，由列表接口决定帖子所在的分组。
+        mutable.update { state ->
+            state.copy(items = state.items.map { item ->
+                if (item.id == discussion.id) discussion.copy(pinned = item.pinned) else item
+            })
+        }
     }
 
     fun loadCategories() {

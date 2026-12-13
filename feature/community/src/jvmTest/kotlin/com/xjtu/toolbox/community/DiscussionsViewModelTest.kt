@@ -17,6 +17,25 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscussionsViewModelTest {
     @Test
+    fun detailUpdatesKeepTheListsPinnedStatus() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = RenamingCategoryRepository()
+        val pinned = repository.create("repo", "category", "置顶帖", "正文").getOrThrow().copy(pinned = true)
+        val regular = repository.create("repo", "category", "普通帖", "正文").getOrThrow()
+        repository.listed = listOf(pinned, regular)
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        try {
+            runCurrent()
+            viewModel.replace(pinned.copy(pinned = false, comments = 2))
+            viewModel.replace(regular.copy(pinned = true, comments = 3))
+            assertEquals(listOf(pinned.copy(comments = 2), regular.copy(comments = 3)), viewModel.state.value.items)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun categoryRenameRestartsAuthorSearchWithoutReusingItsCursor() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = RenamingCategoryRepository()
@@ -146,6 +165,7 @@ class DiscussionsViewModelTest {
         val requests = mutableListOf<Pair<String?, String?>>()
         val queries = mutableListOf<DiscussionQuery>()
         var extra = emptyList<GithubDiscussionCategory>()
+        var listed = emptyList<GithubDiscussion>()
 
         private var created = 0
 
@@ -172,7 +192,7 @@ class DiscussionsViewModelTest {
                 }
             }
             val next = searched?.takeIf { cursor == null }?.let { "$it-cursor" }
-            return Result.success(GithubDiscussionPage("repo", emptyList(), next))
+            return Result.success(GithubDiscussionPage("repo", listed, next))
         }
     }
 }

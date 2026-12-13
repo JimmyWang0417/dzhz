@@ -53,6 +53,8 @@ class CommunityNavigationJvmTest {
         SwingUtilities.invokeAndWait {
             val filter = mutableStateOf<String?>(null)
             val sections = mutableStateOf(emptySet<DiscussionSection>())
+            var opened: GithubDiscussion? = null
+            val pinned = post(notice, "置顶使用说明").copy(pinned = true)
             val categories = listOf(
                 chat, category(DiscussionSection.ANNOUNCEMENTS.categoryIds[0], "用户反馈"),
                 category(DiscussionSection.ANNOUNCEMENTS.categoryIds[1], "通知公告"),
@@ -61,6 +63,7 @@ class CommunityNavigationJvmTest {
                 category(DiscussionSection.DEVELOPMENT.categoryIds[1], "开发讨论"), notice, publish, request,
             )
             val posts = listOf(
+                pinned,
                 post(help, "怎么查看新版社区"),
                 post(notice, "插件发布与反馈说明"),
                 post(notice, "近期插件更新汇总"),
@@ -79,7 +82,7 @@ class CommunityNavigationJvmTest {
                                 val scope = state.scope()
                                 state.copy(items = posts.filter { scope.isEmpty() || it.category in scope })
                             },
-                            onBack = {}, onRefresh = {}, onLoadMore = {}, onCreate = {}, onOpen = {},
+                            onBack = {}, onRefresh = {}, onLoadMore = {}, onCreate = {}, onOpen = { opened = it },
                             onFilter = { filter.value = it }, onRetryCategories = {},
                             onSections = { sections.value = it; filter.value = null },
                             onState = {}, onSort = {}, onAuthor = {}, me = "fixture", onAccount = {},
@@ -131,6 +134,16 @@ class CommunityNavigationJvmTest {
                     }
                 }
                 render()
+                assertTrue(contains("置顶帖子") && contains("最近更新") && contains("怎么查看新版社区"))
+                assertEquals(false, contains(pinned.title))
+                click("置顶帖子")
+                render()
+                assertTrue(contains(pinned.title))
+                click(pinned.title)
+                assertEquals(pinned, opened)
+                click("置顶帖子")
+                render()
+                assertEquals(false, contains(pinned.title))
                 assertEquals(wide, contains("全部讨论"))
                 assertTrue(contains("全部") && contains("校园闲聊") && contains("插件公告"))
 
@@ -142,6 +155,7 @@ class CommunityNavigationJvmTest {
                 click("插件请求")
                 render()
                 assertEquals(request.id, filter.value)
+                assertEquals(false, contains("置顶帖子"))
                 click("全部")
                 render()
                 assertEquals(null, filter.value)
