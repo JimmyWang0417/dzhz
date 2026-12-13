@@ -147,23 +147,27 @@ internal object DynamicScheduleScheduler {
     )
 
     internal fun schedule(context: Context, at: Long) {
-        val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-        val pending = alarmIntent(context)
-        if (alarms.canScheduleExactAlarms()) {
-            try {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-                return
-            } catch (_: SecurityException) {
-                // 用户可能恰在此时撤回「闹钟和提醒」权限，回退系统批次调度。
-            }
-        }
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        scheduleIdleWakeup(context, at, alarmIntent(context))
     }
 
     internal fun cancel(context: Context) {
         context.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent(context))
         DynamicScheduleNotifier.cancel(context)
     }
+}
+
+/** 优先精确唤醒，未授权或权限刚被撤回时交由系统批次调度。 */
+internal fun scheduleIdleWakeup(context: Context, at: Long, pending: PendingIntent) {
+    val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+    if (alarms.canScheduleExactAlarms()) {
+        try {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            return
+        } catch (_: SecurityException) {
+            // 用户可能恰在此时撤回「闹钟和提醒」权限。
+        }
+    }
+    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
 }
 
 /**

@@ -18,6 +18,7 @@ import com.xjtu.toolbox.auth.ProcessLoginState
 import com.xjtu.toolbox.plugin.api.Plugin
 import com.xjtu.toolbox.plugin.api.PluginEntry
 import com.xjtu.toolbox.plugin.api.PluginPage
+import com.xjtu.toolbox.plugin.api.PluginTimerListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -73,6 +74,7 @@ internal class PluginManager private constructor(private val appContext: Context
 
     private val lock = Any()
     private val mutationLock = Mutex()
+    private val timers = PluginTimers(appContext)
 
     /** 插件站点会话的发布与取用互斥（#631）；持有期间不碰 [lock]，插件在 create()（持 [lock]）里调 siteRequest 也不会死锁。 */
     private val siteLock = Any()
@@ -314,6 +316,42 @@ internal class PluginManager private constructor(private val appContext: Context
         return OpenedPluginPage(page, loaded.runtime, loaded.record.manifest.pageTitle(pageId))
     }
 
+    // ── 后台计时 ────────────────────────────────────────────────────────────
+
+    fun scheduleTimer(runtime: PluginRuntime, endsAtMs: Long, focusDnd: Boolean): Boolean = synchronized(lock) {
+        val active = loaded[runtime.pluginId] ?: return false
+        val records = currentRecords()
+        if (active.runtime !== runtime || !active.current() || active.plugin !is PluginTimerListener ||
+            records.none { it.enabled && it.id == runtime.pluginId &&
+                it.versionCode == active.record.versionCode && it.installedAt == active.record.installedAt }
+        ) return false
+        if (!timers.schedule(active.record, endsAtMs, focusDnd)) return false
+        timers.reconcile(records, consumeDue = false)
+        true
+    }
+
+    fun cancelTimer(runtime: PluginRuntime): Boolean = synchronized(lock) {
+        val active = loaded[runtime.pluginId] ?: return false
+        if (active.runtime !== runtime || !active.current() || !timers.cancel(runtime.pluginId)) return false
+        timers.reconcile(currentRecords(), consumeDue = false)
+        true
+    }
+
+    suspend fun refreshTimers() = mutate {
+        val due = synchronized(lock) { timers.reconcile(currentRecords(), consumeDue = true) }
+        for (timer in due) {
+            val active = load(timer.pluginId)?.takeIf { timer.belongsTo(it.record) } ?: continue
+            val listener = active.plugin as? PluginTimerListener ?: continue
+            try {
+                listener.onTimerElapsed(timer.endsAtMs)
+            } catch (e: VirtualMachineError) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w(TAG, "插件计时回调失败：${timer.pluginId}", t)
+            }
+        }
+    }
+
     // ── 工具 ────────────────────────────────────────────────────────────────
 
     fun toolDefinitions(): String =
@@ -442,6 +480,7 @@ internal class PluginManager private constructor(private val appContext: Context
             synchronized(lock) {
                 cachedRecords = next
                 id?.let(loaded::remove)
+                timers.reconcile(next, consumeDue = false)
             }
         }
 

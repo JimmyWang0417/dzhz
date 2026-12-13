@@ -31,7 +31,9 @@ import com.xjtu.toolbox.auth.checkSessionGuard
 import com.xjtu.toolbox.auth.withSessionGuard
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
+import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.api.PluginContext
+import com.xjtu.toolbox.plugin.api.PluginTimerHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
@@ -65,7 +67,7 @@ internal class PluginRuntime(
     private val casSites: List<PluginCasSite> = emptyList(),
     private val demo: DemoScheduleHost?,
     private val current: () -> Boolean,
-) : PluginContext {
+) : PluginContext, PluginTimerHost {
 
     @Volatile override var isDarkTheme: Boolean = false
     @Volatile override var primaryColor: Int = 0
@@ -303,6 +305,13 @@ internal class PluginRuntime(
         if (!target.isFile) return null
         target.readBytes()
     }.getOrNull()
+
+    override fun hasTimerDndAccess(): Boolean = AutoDndScheduler.hasAccess(appContext)
+
+    override fun scheduleTimer(endsAtMs: Long, focusDnd: Boolean): Boolean =
+        PluginManager.get(appContext).scheduleTimer(this, endsAtMs, focusDnd)
+
+    override fun cancelTimer(): Boolean = PluginManager.get(appContext).cancelTimer(this)
 
     override fun notify(title: String, text: String) = notify(title, text, headsUp = false)
 

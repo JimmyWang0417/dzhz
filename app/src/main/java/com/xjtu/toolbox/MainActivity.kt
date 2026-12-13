@@ -188,6 +188,17 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) { com.xjtu.toolbox.sharedview.KitOneTake.prewarm() }
     }
 
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                com.xjtu.toolbox.plugin.PluginManager.get(applicationContext).refreshTimers()
+            } catch (e: IllegalStateException) {
+                android.util.Log.w("PluginTimer", "恢复插件排程失败", e)
+            }
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         SessionKeepAlive.stop()

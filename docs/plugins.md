@@ -272,6 +272,15 @@ error     success bug    tool      code      lightbulb
 
 ---
 
+### 后台计时（宿主 108+）
+
+DEX 插件如果需要计时到点后在后台运行，可以让返回的 `Plugin` 实例实现 `PluginTimerListener`，并将 `PluginEntry.create` 收到的 `PluginContext` 安全转换为可选的 `PluginTimerHost`。旧宿主上没有这个 API，使用该接口的插件要把 `minAppVersionCode` 设为至少 108。
+
+- 在用户启动计时后，从 IO 线程调用 `scheduleTimer(endsAtMs, focusDnd)`。传入 Unix 毫秒时间戳，每个插件保留一项，重复调用覆盖原排程。用 `cancelTimer()` 取消。
+- 到点时宿主在后台线程调用 `onTimerElapsed(endsAtMs)`，无需打开页面，可以通过已有的 `notify` 提醒并按需安排下一段。回调应尽快完成，只做短小的本地工作。插件自身的阶段和暂停状态应独立落盘，页面恢复时根据时间戳补算错过的回调。
+- 勿扰需要用户的系统授权，可用 `hasTimerDndAccess()` 查询。到期、取消、插件被停用、更新或卸载时，宿主会释放该请求。课程、图书馆或其他插件仍需要勿扰时会继续保持。
+- 系统未允许精确闹钟时，后台唤醒可能延迟。设备重启、宿主更新或下次回到盒子时重查本机排程。安装、启用和启动盒子不会自动为插件新建计时。
+
 ### 教材阅读器与小岱
 
 DEX 插件可以在签名清单的 `dex` 段加可选的 `readerAssistant`，在教材阅读器的顶栏提供一个小岱入口。

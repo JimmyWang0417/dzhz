@@ -3,14 +3,17 @@ package com.xjtu.toolbox.notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
+import androidx.core.content.edit
 import com.xjtu.toolbox.schedule.AutoDndAccess
 
 /**
  * 自动勿扰：上课（课前、课后各留 3 分钟）和在图书馆入座（预约状态「使用中」）时把系统勿扰切到「仅优先」，
- * 两者都不满足时还原。只还原本应用切过的那一次：用户中途手动改过勿扰，就不去动它。
+ * 课程、图书馆与插件计时共用勿扰控制，所有场景都结束时还原。只还原本应用切过的那一次：用户中途手动改过勿扰，就不去动它。
  * 排程挂在 [DynamicScheduleScheduler.refresh] 里，与通知共用同一个精确闹钟。
  *
  * Android 15 起（targetSdk ≥ 35）应用改不了全局勿扰：[NotificationManager.setInterruptionFilter]
@@ -26,6 +29,10 @@ internal object AutoDndScheduler {
     private const val KEY_SAVED_FILTER = "saved_filter"
     /** 本应用是否真的把勿扰切了上去：只是记账（勿扰本来就是开的）时不能在窗口结束时动过滤器。 */
     private const val KEY_SWITCHED = "switched"
+    private const val KEY_OWNERS = "owners"
+    private const val COURSE_AND_LIBRARY = "schedule"
+    private const val PLUGIN_TIMERS = "plugin_timers"
+    private val lock = Any()
     private const val KEY_LIBRARY_INSIDE = "library_inside"
     /** 最近一次确认「人在馆里」的时刻：过了 [LIBRARY_STALE_MS] 没再确认就不算数。 */
     private const val KEY_LIBRARY_CONFIRMED_AT = "library_confirmed_at"
@@ -96,68 +103,122 @@ internal object AutoDndScheduler {
      * 没开或没有授权时只做还原，不排闹钟。
      */
     fun apply(context: Context, items: List<DynamicScheduleItem>, nowMs: Long): Long? {
-        val nm = manager(context)
-        if (!isEnabled(context) || nm == null || !hasAccess(context)) {
-            restore(context)
-            return null
-        }
         val windows = items.map { it.startAt - MARGIN_MS to it.endAt + MARGIN_MS }
         val p = prefs(context)
         val libraryUntil = libraryInsideUntil(context, nowMs)
         val inside = windows.any { nowMs in it.first until it.second } || libraryUntil != null
-        p.edit().putBoolean(KEY_DEFERRED, false).apply()
-        if (inside && !p.getBoolean(KEY_APPLIED, false)) {
-            val current = nm.currentInterruptionFilter
-            // 勿扰已经开着（多半是用户自己切的）：记一笔就当本应用管过了——复查不再替他开、
-            // 也不会覆盖他的后续手动开关；窗口结束的还原只兜底，动不了手动开的勿扰。
-            val alreadyOn = current != NotificationManager.INTERRUPTION_FILTER_ALL &&
-                current != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
-            // 亮屏 = 用户正盯着手机（比如刚在通知上按完「返座签到」）。此刻把勿扰切上去，
-            // 系统会把他眼前的通知整个从通知栏藏掉，看起来像被撤回（#794）。
-            // 先不切，隔几分钟复查一次，等熄屏了再生效。
-            if (!alreadyOn && context.getSystemService(PowerManager::class.java)?.isInteractive == true) {
-                p.edit().putBoolean(KEY_DEFERRED, true).apply()
-                return nowMs + SCREEN_ON_RETRY_MS
+        synchronized(lock) {
+            val nm = manager(context)
+            if (!isEnabled(context) || nm == null || !nm.isNotificationPolicyAccessGranted) {
+                restore(context)
+                return null
             }
-            p.edit()
-                .putBoolean(KEY_APPLIED, true)
-                .putBoolean(KEY_SWITCHED, !alreadyOn)
-                .apply()
-            if (!alreadyOn) {
-                p.edit().putInt(KEY_SAVED_FILTER, current).apply()
-                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            }
-        } else if (!inside) {
-            restore(context)
+            val filter = nm.currentInterruptionFilter
+            // 保留课表/图书馆的亮屏推迟，避免用户返座签到时眼前的通知消失（#794）。
+            val defer = inside && owners(context).isEmpty() &&
+                filter in setOf(NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN) &&
+                context.getSystemService(PowerManager::class.java)?.isInteractive == true
+            p.edit { putBoolean(KEY_DEFERRED, defer) }
+            if (defer) return nowMs + SCREEN_ON_RETRY_MS
+            if (!setActive(context, COURSE_AND_LIBRARY, inside)) return nowMs + SCREEN_ON_RETRY_MS
         }
-        // 下一次要醒来的时刻：上下课边界，以及「在馆」失效（过期 / 闭馆）那一刻
-        return (windows.flatMap { listOf(it.first, it.second) } + listOfNotNull(libraryUntil)).filter { it > nowMs }.minOrNull()
+        // 同时考虑课表边界和「在馆」确认的失效时刻。
+        return (windows.flatMap { listOf(it.first, it.second) } + listOfNotNull(libraryUntil))
+            .filter { it > nowMs }.minOrNull()
     }
 
-    /** 窗口结束或功能关闭时调用；只还原本应用实际切上去的那一次，用户中途手动改过就不动。 */
     fun restore(context: Context) {
+        synchronized(lock) {
+            prefs(context).edit { remove(KEY_DEFERRED) }
+            setActive(context, COURSE_AND_LIBRARY, false)
+        }
+    }
+
+    private fun owners(context: Context): Set<String> {
         val p = prefs(context)
-        if (!p.getBoolean(KEY_APPLIED, false)) return
-        val switched = when {
-            p.contains(KEY_SWITCHED) -> p.getBoolean(KEY_SWITCHED, false)
-            // 旧版本（没有 switched 键）在切换时一定写了 saved_filter：这类记录就是本应用切的
-            p.contains(KEY_SAVED_FILTER) -> true
-            else -> false
-        }
+        // 升级前只有课程和图书馆共用的 applied 标记。
+        return p.getStringSet(KEY_OWNERS, null)
+            ?: if (p.getBoolean(KEY_APPLIED, false)) setOf(COURSE_AND_LIBRARY) else emptySet()
+    }
+
+
+    fun setPluginTimerActive(context: Context, active: Boolean) = setActive(context, PLUGIN_TIMERS, active)
+
+    /** 两个功能共享勿扰。最后一方退出时，只恢复应用自己的修改。 */
+    private fun setActive(context: Context, owner: String, active: Boolean): Boolean = synchronized(lock) {
+        val p = prefs(context)
+        val owners = owners(context)
         val nm = manager(context)
-        if (switched && nm != null && hasAccess(context)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                // 只关本应用自己的隐式规则，碰不到用户手动开的勿扰，也就不必判断用户改没改过。
-                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-            } else if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
-                nm.setInterruptionFilter(p.getInt(KEY_SAVED_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL))
+        val granted = nm?.isNotificationPolicyAccessGranted == true
+        val next = if (!active) owners - owner else if (granted) owners + owner else owners
+        if (nm == null || !granted) {
+            if (!active) p.edit {
+                putStringSet(KEY_OWNERS, next)
+                if (next.isEmpty()) clearApplied()
             }
+            return true
         }
-        p.edit()
-            .putBoolean(KEY_APPLIED, false)
-            .putBoolean(KEY_SWITCHED, false)
-            .remove(KEY_SAVED_FILTER)
-            .apply()
+
+        try {
+            // 没有剩余请求时结束旧会话。新请求不能继承已经失效的 applied。
+            if (p.getBoolean(KEY_APPLIED, false) && (owners.isEmpty() || next.isEmpty())) {
+                restoreFilter(nm, p)
+                p.edit {
+                    putStringSet(KEY_OWNERS, if (next.isEmpty()) next else owners)
+                    clearApplied()
+                }
+            }
+            if (next == owners) return true
+            val previous = nm.currentInterruptionFilter
+            val shouldApply = owners.isEmpty() && next.isNotEmpty() &&
+                previous == NotificationManager.INTERRUPTION_FILTER_ALL
+            if (!shouldApply) {
+                p.edit { putStringSet(KEY_OWNERS, next) }
+                return true
+            }
+
+            val edit = p.edit().putStringSet(KEY_OWNERS, next)
+                .putInt(KEY_SAVED_FILTER, previous).putBoolean(KEY_APPLIED, true).putBoolean(KEY_SWITCHED, true)
+            if (!edit.commit()) {
+                // 即使落盘失败，内存也已更新。恢复旧状态，调用方可重排。
+                rollbackApply(p, owners)
+                return false
+            }
+            try {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            } catch (e: SecurityException) {
+                rollbackApply(p, owners)
+                throw e
+            }
+            true
+        } catch (e: SecurityException) {
+            if (!active && next != owners) p.edit { putStringSet(KEY_OWNERS, next) }
+            Log.w("AutoDnd", "无法切换系统勿扰", e)
+            false
+        }
+    }
+
+    private fun restoreFilter(nm: NotificationManager, p: SharedPreferences) {
+        if (!p.getBoolean(KEY_SWITCHED, p.contains(KEY_SAVED_FILTER))) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            // 只关闭本应用的隐式规则。
+            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        } else if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+            nm.setInterruptionFilter(p.getInt(KEY_SAVED_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL))
+        }
+    }
+
+    private fun rollbackApply(p: SharedPreferences, owners: Set<String>) {
+        p.edit {
+            putStringSet(KEY_OWNERS, owners)
+            clearApplied()
+        }
+    }
+
+    private fun SharedPreferences.Editor.clearApplied() {
+        remove(KEY_APPLIED)
+        remove(KEY_SWITCHED)
+        remove(KEY_SAVED_FILTER)
     }
 }
 
