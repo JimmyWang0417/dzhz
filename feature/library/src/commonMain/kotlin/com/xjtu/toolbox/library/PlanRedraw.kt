@@ -152,8 +152,8 @@ internal fun DrawScope.drawRedrawnPlan(
 ) {
     drawRect(pal.outside)
     if (!t.ready) return
-    val px = 1f / t.scale
-    val lod = scene.lodAt(t.scale, density)
+    val px = 1f / t.scaleNow
+    val lod = scene.lodAt(t.scaleNow, density)
     withTransform({ t.applyTo(this) }) {
         drawPlanStructure(scene, pal, px)
         drawPlanFurniture(scene, pal, lod, px)
@@ -229,7 +229,7 @@ private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: Pla
 private fun DrawScope.drawPlanLabels(
     scene: PlanScene, t: PlanTransform, pal: PlanPalette, lod: PlanLod, measurer: TextMeasurer, selectedSeatId: String?,
 ) {
-    val s = t.scale
+    val s = t.scaleNow
     val u = scene.unit
     // ── 屏幕空间 ──
     val view = Rect(0f, 0f, size.width, size.height)
@@ -272,7 +272,7 @@ private fun DrawScope.drawPlanMarkers(
     scene: PlanScene, t: PlanTransform, pal: PlanPalette, lod: PlanLod, icons: PlanIcons,
     measurer: TextMeasurer, selectedSeatId: String?, favorites: Set<String>, picks: List<PlanSeat>,
 ) {
-    val s = t.scale
+    val s = t.scaleNow
     val u = scene.unit
     if (lod != PlanLod.Overview) {
         val side = u * 0.8f * s

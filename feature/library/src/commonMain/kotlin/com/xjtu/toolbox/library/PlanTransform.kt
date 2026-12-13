@@ -12,8 +12,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.DrawTransform
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * 平面图的缩放与平移：屏幕 = 视图坐标 × [scale] + offset。整层图和区域座位图共用这一份。
@@ -26,6 +29,11 @@ import kotlin.math.min
  *
  * **可见区**：底部浮层（图例、选座条）盖住的那一截由 [updateInsets] 告知。地图照样画满整个视口（浮层下面也有图），
  * 但取景、居中、拖动边界和聚焦都按可见区算：图的下边缘最多拖到浮层上沿，最底下一排座位永远拖得出来。
+ *
+ * **连贯旋转**：转 90°（[quarterTurns] 变了）时不是一下跳过去，而是以视野中心为轴、角度 / 缩放 / 中心一起
+ * 连续过渡（[spin]），每一帧都按那一刻的角度真画：[applyTo]、[toScreen]、[toImage] 在过渡中走任意角度的那套映射，
+ * 所以墙、桌、座位跟着转，屏幕空间的座位号和图标跟着走、字保持正立。过渡由页面的动画驱动（[spinProgress]），
+ * 中途一碰屏幕就 [settleSpin] 落到终态。
  *
  * 视口尺寸变化（横竖屏切换、折叠/展开侧边栏、桌面改窗口大小）走 [updateViewport]：
  * - 之前处于默认全览态（未放大）：重新框住 home 铺满新视口；
@@ -66,6 +74,40 @@ internal class PlanTransform {
     private var initialized = false
     private var boundKey: Any? = null
 
+    /**
+     * 一次 90° 转动的过渡：角度（度，视图相对图像的总转角）、缩放、视野中心（图像坐标）从起点连续变到终点。
+     * 终点就是离散态（[quarterTurns] / [scale] / offset）此刻的样子，过渡结束后直接交还给离散态。
+     */
+    class Spin internal constructor(
+        val fromAngle: Float, val toAngle: Float,
+        val fromScale: Float, val toScale: Float,
+        val fromCenter: Offset, val toCenter: Offset,
+    )
+
+    /** 正在进行的转动；null = 没在转。 */
+    var spin by mutableStateOf<Spin?>(null)
+        private set
+
+    /** 转动进度 0..1，由页面的动画写。 */
+    var spinProgress by mutableFloatStateOf(0f)
+
+    /** 转动中一碰屏幕、或视野要另作他用时：直接落到终态。 */
+    fun settleSpin() {
+        spin = null
+    }
+
+    /** 过渡结束：只结束自己那一次（期间又起了新的转动就不动它）。 */
+    fun endSpin(which: Spin) {
+        if (spin === which) spin = null
+    }
+
+    /** 此刻真画用的缩放（转动中是过渡值）：线宽、细节分档都按它。 */
+    val scaleNow: Float get() = spin?.let { it.fromScale + (it.toScale - it.fromScale) * spinProgress } ?: scale
+
+    private fun spinAngleRad(sp: Spin) = (sp.fromAngle + (sp.toAngle - sp.fromAngle) * spinProgress) * PI.toFloat() / 180f
+    private fun spinCenter(sp: Spin) = sp.fromCenter + (sp.toCenter - sp.fromCenter) * spinProgress
+    private val pivot get() = Offset(viewport.width / 2f, safeCenterY)
+
     /** 每次视口变化 +1：动画帧据此判断自己是不是已经过期。 */
     private var animationToken = 0
 
@@ -86,22 +128,36 @@ internal class PlanTransform {
         val sameMap = boundKey == key && initialized && this.imageW == imageW && this.imageH == imageH &&
             homeImage == home && this.clipToHome == clipToHome
         if (sameMap && this.quarterTurns == quarterTurns) return
+        // 只换朝向：从此刻的样子连贯转过去（起点记下来，终点按下面算好的离散态）
+        val from = if (sameMap && ready) Triple(spin?.let { it.fromAngle + (it.toAngle - it.fromAngle) * spinProgress } ?: (90f * this.quarterTurns), scaleNow, viewCenterInImage) else null
+        settleSpin()
         // 转 90° 不改变像素到屏幕的比例：记下视口中心对着的图像点和缩放，换朝向后照原样摆回去
         val keep = if (sameMap && zoomedIn) viewCenterInImage to scale else null
         boundKey = key
         reset(imageW, imageH, home, quarterTurns, clipToHome)
-        if (keep == null || !initialized) return
-        val (center, s) = keep
-        scale = s.coerceIn(minScale, maxScale)
-        val v = toView(center)
-        offsetX = viewport.width / 2f - v.x * scale
-        offsetY = safeCenterY - v.y * scale
-        clamp()
+        if (keep != null && initialized) {
+            val (center, s) = keep
+            scale = s.coerceIn(minScale, maxScale)
+            val v = toView(center)
+            offsetX = viewport.width / 2f - v.x * scale
+            offsetY = safeCenterY - v.y * scale
+            clamp()
+        }
+        if (from != null && initialized) {
+            val (fromAngle, fromScale, fromCenter) = from
+            // 走近的那一边：-90° → 90° 是转半圈，0 → ±90° 是一刻
+            var to = 90f * quarterTurns
+            while (to - fromAngle > 180f) to -= 360f
+            while (to - fromAngle < -180f) to += 360f
+            spinProgress = 0f
+            spin = Spin(fromAngle, to, fromScale, scale, fromCenter, viewCenterInImage)
+        }
     }
 
     fun reset(imageW: Int, imageH: Int, homeRect: Rect, quarterTurns: Int = 0, clipToHome: Boolean = false) {
         // 真重置了：进行中的聚焦/复位动画的后续帧不能再用旧目标盖掉新区域的视野
         animationToken++
+        settleSpin()
         this.imageW = imageW
         this.imageH = imageH
         this.quarterTurns = quarterTurns
@@ -140,6 +196,7 @@ internal class PlanTransform {
      */
     fun updateInsets(top: Int, bottom: Int, gap: Int = this.gap) {
         if (top == insetTop && bottom == insetBottom && gap == this.gap) return
+        settleSpin()
         val atHome = ready && !zoomedIn
         insetTop = top
         insetBottom = bottom
@@ -167,6 +224,7 @@ internal class PlanTransform {
         if (newViewport == viewport) return
         // 视口变了：正在跑的复位/聚焦/双击动画按旧目标算的帧不能再生效，否则会把新拟合比例覆盖掉
         animationToken++
+        settleSpin()
         val oldViewport = viewport
         val wasReady = initialized && oldViewport.width > 0 && oldViewport.height > 0 && home.width > 0f && home.height > 0f
         val wasZoomedIn = wasReady && scale > homeScale * 1.02f
@@ -198,9 +256,21 @@ internal class PlanTransform {
         }
     }
 
-    fun toImage(p: Offset) = fromView(Offset((p.x - offsetX) / scale, (p.y - offsetY) / scale))
+    fun toImage(p: Offset): Offset {
+        val sp = spin ?: return fromView(Offset((p.x - offsetX) / scale, (p.y - offsetY) / scale))
+        // 转动中：屏幕 = 轴心 + R(θ)·(图像 − 中心)·s，反过来解
+        val a = spinAngleRad(sp)
+        val s = scaleNow
+        val d = (p - pivot) / s
+        return spinCenter(sp) + Offset(d.x * cos(a) + d.y * sin(a), -d.x * sin(a) + d.y * cos(a))
+    }
 
-    fun toScreen(p: Offset) = toView(p).let { Offset(it.x * scale + offsetX, it.y * scale + offsetY) }
+    fun toScreen(p: Offset): Offset {
+        val sp = spin ?: return toView(p).let { Offset(it.x * scale + offsetX, it.y * scale + offsetY) }
+        val a = spinAngleRad(sp)
+        val d = (p - spinCenter(sp)) * scaleNow
+        return pivot + Offset(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a))
+    }
 
     private fun toView(p: Offset) = when (quarterTurns) {
         1 -> Offset(imageH - p.y, p.x)
@@ -222,6 +292,15 @@ internal class PlanTransform {
 
     /** 在 `withTransform` 里调用：把之后按图像坐标画的东西摆到屏幕上。 */
     fun applyTo(t: DrawTransform) {
+        spin?.let { sp ->
+            val c = spinCenter(sp)
+            val s = scaleNow
+            t.translate(pivot.x, pivot.y)
+            t.rotate(spinAngleRad(sp) * 180f / PI.toFloat(), pivot = Offset.Zero)
+            t.scale(s, s, pivot = Offset.Zero)
+            t.translate(-c.x, -c.y)
+            return
+        }
         t.translate(offsetX, offsetY)
         t.scale(scale, scale, pivot = Offset.Zero)
         when (quarterTurns) {
@@ -251,6 +330,7 @@ internal class PlanTransform {
     /** 以屏幕点 [c] 为中心缩放到 [target]。 */
     fun zoomAround(target: Float, c: Offset) {
         if (!ready) return
+        settleSpin()
         val to = target.coerceIn(minScale, maxScale)
         offsetX = c.x - (c.x - offsetX) * (to / scale)
         offsetY = c.y - (c.y - offsetY) * (to / scale)
@@ -293,6 +373,7 @@ internal class PlanTransform {
     }
 
     private suspend fun animateTo(toS: Float, toX: Float, toY: Float) {
+        settleSpin()
         val token = ++animationToken
         val fromS = scale
         val fromX = offsetX

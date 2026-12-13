@@ -161,4 +161,41 @@ class PlanTransformTest {
         // 图的下沿停在浮层上沿再往上 30 处
         assertNear(570f, t.toScreen(Offset(200f, 1000f)).y)
     }
+
+    @Test
+    fun quarterTurnSpinsContinuouslyAroundViewCenter() {
+        val t = PlanTransform()
+        val home = Rect(0f, 0f, 1000f, 400f)
+        t.bind("a", 1000, 400, home, quarterTurns = 0)
+        t.updateViewport(IntSize(400, 800))
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 400f))
+        val center = t.viewCenterInImage
+        val probe = Offset(center.x + 50f, center.y)
+        val before = t.toScreen(probe)
+
+        // 换朝向：离散态立刻是终点，画面从起点开始连续转
+        t.bind("a", 1000, 400, home, quarterTurns = 1)
+        val sp = t.spin!!
+        t.spinProgress = 0f
+        assertNear(before.x, t.toScreen(probe).x)
+        assertNear(before.y, t.toScreen(probe).y)
+
+        // 一半：转了 45°，中心那一点钉在轴心上不动
+        t.spinProgress = 0.5f
+        val pivot = t.toScreen(t.viewCenterInImage)
+        assertNear(200f, pivot.x, 1f)
+        val mid = t.toScreen(probe) - pivot
+        assertNear(mid.x, mid.y, 1f) // 45° 方向上 x、y 等长
+        // 映射可逆：点哪里就是哪里
+        val back = t.toImage(t.toScreen(probe))
+        assertNear(probe.x, back.x)
+        assertNear(probe.y, back.y)
+
+        // 结束：交还离散态，和过渡终点一致
+        t.spinProgress = 1f
+        val end = t.toScreen(probe)
+        t.endSpin(sp)
+        assertNear(end.x, t.toScreen(probe).x)
+        assertNear(end.y, t.toScreen(probe).y)
+    }
 }

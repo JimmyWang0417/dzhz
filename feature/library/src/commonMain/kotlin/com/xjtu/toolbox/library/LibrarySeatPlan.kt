@@ -219,6 +219,7 @@ private fun Modifier.planGesturesInput(
                     travel += change.positionChange()
                     if (hypot(travel.x, travel.y) > slop) moved = true
                     if ((t.zoomedIn || allowPanOf()) && moved) {
+                        t.settleSpin()
                         val d = change.positionChange()
                         t.offsetX += d.x
                         t.offsetY += d.y
@@ -236,6 +237,7 @@ private fun Modifier.planGesturesInput(
 
 /** 双指：绕质心缩放并跟着平移。 */
 private fun PlanTransform.pinchPan(event: PointerEvent) {
+    settleSpin()
     val c = event.calculateCentroid(useCurrent = true)
     if (c != Offset.Unspecified) zoomAround(scale * event.calculateZoom(), c)
     val pan = event.calculatePan()
@@ -326,9 +328,20 @@ private fun SeatPlanView(
         )
     }
 
+    // 转 90° 的连贯过渡：每帧写进度，地图按那一刻的角度真画（见 PlanTransform.spin）
+    val spin = transform.spin
+    LaunchedEffect(spin) {
+        val sp = spin ?: return@LaunchedEffect
+        androidx.compose.animation.core.animate(
+            0f, 1f,
+            animationSpec = androidx.compose.animation.core.tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        ) { v, _ -> transform.spinProgress = v }
+        transform.endSpin(sp)
+    }
+
     val touchRadiusPx = with(density) { 18.dp.toPx() }
     // 重绘时座位按规整后的位置画，点选也按它算
-    fun seatAt(p: Offset) = findSeatAt(scene?.seats ?: layout.seats, transform.toImage(p), touchRadiusPx / transform.scale)
+    fun seatAt(p: Offset) = findSeatAt(scene?.seats ?: layout.seats, transform.toImage(p), touchRadiusPx / transform.scaleNow)
 
     Canvas(
         modifier
@@ -358,7 +371,7 @@ private fun SeatPlanView(
             return@Canvas
         }
         if (!transform.ready) return@Canvas
-        val s = transform.scale
+        val s = transform.scaleNow
         withTransform({ transform.applyTo(this) }) {
             drawPlanBitmap(images, dim)
             drawBitmapSeatStates(layout, images, dim, favorites, favColor, s)
