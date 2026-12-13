@@ -246,11 +246,10 @@ internal class PidaiStage(
         if (!isCurrent()) return
         val config = runCatching { com.xjtu.toolbox.agent.AgentConfigStore().load() }.getOrNull()
         val key = config?.voiceKey.orEmpty()
+        // 语音用不了（关了，或主模型不是 DeepSeek 又没另填 DeepSeek Key）：按久了也只是想打开小岱，
+        // 照点按处理，不拦下来提示配 Key——那样看着像「打开小岱却要配 Key」
         if (key.isBlank()) {
-            com.xjtu.toolbox.platform.showBriefMessage(
-                if (config != null && !config.voiceInputEnabled) "语音输入已关闭：在小岱设置里打开就能按住说话"
-                else "语音要用 DeepSeek Key：在小岱设置里填上就能按住说话",
-            )
+            open()
             return
         }
         ProactiveBubbleHost.clear()
