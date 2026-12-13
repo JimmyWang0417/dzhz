@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.library
 
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -685,11 +687,13 @@ fun SeatPlanPanel(
                         palette,
                         Modifier.onSizeChanged { applyInsets(top = it.height) }.padding(10.dp),
                     )
-                    // 放大后左上角给一张缩略图：框出正在看的那块，转着看时框跟着转
+                    // 放大后左上角给一张缩略图：框出正在看的那块，转着看时框跟着转。
+                    // 只在地图动的时候出现，停手 2 秒淡掉（像地图 App 的指南针），碰一下地图就回来，点它复位
+                    val minimapAwake = rememberMinimapAwake(ui.transform)
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = ui.transform.zoomedIn || ui.transform.rotating,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        visible = (ui.transform.zoomedIn || ui.transform.rotating) && minimapAwake,
+                        enter = fadeIn(androidx.compose.animation.core.tween(120)),
+                        exit = fadeOut(androidx.compose.animation.core.tween(300)),
                     ) {
                         if (scene != null || images != null) PlanMinimap(
                             scene = scene,
@@ -947,6 +951,27 @@ internal fun FloorPlanView(
     }
 }
 
+
+/** 缩略图停手多久后淡掉。 */
+private const val MINIMAP_IDLE_MS = 2000L
+
+/**
+ * 缩略图醒着没有：地图一动（拖、缩放、转、程序聚焦）就醒，停手 [MINIMAP_IDLE_MS] 后睡。
+ * 只看视野本身的变化，不管是手势还是动画带来的。
+ */
+@Composable
+private fun rememberMinimapAwake(t: PlanTransform): Boolean {
+    var awake by remember { mutableStateOf(true) }
+    LaunchedEffect(t) {
+        snapshotFlow { listOf(t.scaleNow, t.offsetX, t.offsetY, t.angleNow, t.spinProgress) }
+            .collectLatest {
+                awake = true
+                kotlinx.coroutines.delay(MINIMAP_IDLE_MS)
+                awake = false
+            }
+    }
+    return awake
+}
 
 /**
  * 一个区域的座位状态变化：每次实时状态回来和上一次比，变了的记下旧状态，[progress] 从 0 走到 1——
