@@ -10,7 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocalDrink
-import androidx.compose.material.icons.filled.MeetingRoom
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.DoorFront
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Wc
 import androidx.compose.runtime.Composable
@@ -44,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.PI
 import kotlin.math.min
+import kotlin.math.sin
 
 /** 重绘平面图的配色：浅色 / 深色各一套，状态色和 App 主色一致。 */
 @Immutable
@@ -110,16 +113,34 @@ internal fun rememberPlanPalette(): PlanPalette {
 /** 地图上不画的设施点（数据保留）。 */
 private val UNMARKED_POIS = setOf("stairs", "elevator")
 
-/** 设施图标：在 Composable 里取好 painter，画的时候直接用。 */
-internal class PlanIcons(val entrance: VectorPainter, val toilet: VectorPainter, val water: VectorPainter, val other: VectorPainter)
+/**
+ * 设施图标：在 Composable 里取好 painter，画的时候直接用。设施只画图标、不写字，所以几种图标要一眼分得开：
+ * 入口是「箭头进门」（不用 MeetingRoom——那是 App 里「空闲教室」的图标），侧门是一扇门。
+ */
+internal class PlanIcons(
+    val entrance: VectorPainter,
+    val door: VectorPainter,
+    val toilet: VectorPainter,
+    val water: VectorPainter,
+    val other: VectorPainter,
+)
 
 @Composable
 internal fun rememberPlanIcons() = PlanIcons(
-    rememberVectorPainter(Icons.Default.MeetingRoom),
+    rememberVectorPainter(Icons.AutoMirrored.Filled.Login),
+    rememberVectorPainter(Icons.Default.DoorFront),
     rememberVectorPainter(Icons.Default.Wc),
     rememberVectorPainter(Icons.Default.LocalDrink),
     rememberVectorPainter(Icons.Default.Place),
 )
+
+private fun PlanIcons.of(kind: String) = when (kind) {
+    "entrance" -> entrance
+    "door" -> door
+    "toilet" -> toilet
+    "water" -> water
+    else -> other
+}
 
 /** 缩放分层：按座位在屏幕上的实际大小切，不按缩放倍数，各区域底图分辨率不同也一致。 */
 internal enum class PlanLod { Overview, Mid, Detail }
@@ -151,6 +172,9 @@ internal fun DrawScope.drawRedrawnPlan(
     picks: List<PlanSeat>,
     /** 座位状态的显出程度：0 = 状态还没回来（画成无状态），1 = 实时状态。 */
     statusFade: Float = 1f,
+    /** 这次刷新状态变了的座位（座号 → 旧状态）与过渡进度：旧色过渡到新色，同时轻轻弹一下。 */
+    changes: Map<String, Int> = emptyMap(),
+    changeT: Float = 1f,
 ) {
     drawRect(pal.outside)
     if (!t.ready) return
@@ -159,7 +183,7 @@ internal fun DrawScope.drawRedrawnPlan(
     withTransform({ t.applyTo(this) }) {
         drawPlanStructure(scene, pal, px)
         drawPlanFurniture(scene, pal, lod, px)
-        drawPlanSeats(scene, pal, lod, px, selectedSeatId, statusFade)
+        drawPlanSeats(scene, pal, lod, px, selectedSeatId, statusFade, changes, changeT)
     }
     drawPlanLabels(scene, t, pal, lod, measurer, selectedSeatId, statusFade)
     drawPlanMarkers(scene, t, pal, lod, icons, measurer, selectedSeatId, favorites, picks)
@@ -215,21 +239,29 @@ private fun DrawScope.drawPlanFurniture(scene: PlanScene, pal: PlanPalette, lod:
     }
 }
 
-private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float, selectedSeatId: String?, fade: Float = 1f) {
+private fun DrawScope.drawPlanSeats(
+    scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float, selectedSeatId: String?, fade: Float = 1f,
+    changes: Map<String, Int> = emptyMap(), changeT: Float = 1f,
+) {
     val u = scene.unit
     for (seat in scene.seats) {
         val c = seat.center
         val selected = seat.seatId == selectedSeatId
-        val side = if (lod == PlanLod.Overview) u * 0.5f else u * 0.8f
+        val old = if (changeT < 1f && !selected) changes[seat.seatId] else null
+        // 变了的座位弹一下：放大到 1.25 倍再落回
+        val bump = if (old != null) 1f + 0.25f * sin(PI.toFloat() * changeT) else 1f
+        val side = (if (lod == PlanLod.Overview) u * 0.5f else u * 0.8f) * bump
         val corner = CornerRadius(if (lod == PlanLod.Overview) side / 2 else side * 0.28f)
         val angle = scene.seatAngle[seat.seatId] ?: 0f
         withTransform({ if (angle != 0f) rotate(angle, c) }) {
             val tl = Offset(c.x - side / 2, c.y - side / 2)
             // 状态还没回来：先画一层无状态的灰座，实时状态在上面淡入
             if (fade < 1f && !selected) drawRoundRect(pal.used.copy(alpha = 0.4f * (1f - fade)), tl, Size(side, side), corner)
+            // 状态刚变：旧状态淡出、新状态淡入
+            if (old != null) drawSeatMark(old, tl, Size(side, side), corner, density * px, pal, cross = lod != PlanLod.Overview, alpha = fade * (1f - changeT))
             if (fade > 0f || selected) drawSeatMark(
                 if (selected) null else seat.status, tl, Size(side, side), corner,
-                density * px, pal, cross = lod != PlanLod.Overview, alpha = if (selected) 1f else fade,
+                density * px, pal, cross = lod != PlanLod.Overview, alpha = if (selected) 1f else fade * (if (old != null) changeT else 1f),
             )
         }
         // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
@@ -253,7 +285,7 @@ private fun DrawScope.drawPlanLabels(
     val labelStyle = TextStyle(fontWeight = FontWeight.SemiBold)
     if (lod != PlanLod.Overview) scene.map.objects.forEachIndexed { i, o ->
         val label = o.label ?: return@forEachIndexed
-        // 同一处还放了设施图标：名字交给图标写在它下面，这里不写（图标会盖住居中的字）
+        // 同一处还放了设施图标：图标就代表它，不再写字（图标会盖住居中的字）
         if (scene.map.pois.any { p -> p.k == o.k && p.k !in UNMARKED_POIS && inPolygon(Offset(p.x, p.y), scene.objects[i]) }) return@forEachIndexed
         val poly = scene.objects[i]
         if (poly.isEmpty()) return@forEachIndexed
@@ -307,7 +339,7 @@ private fun DrawScope.drawPlanMarkers(
         drawCircle(pal.primary, r, c, style = Stroke(2.5f * density))
     }
     // 楼梯、电梯不标：选座用不上，只有一枚图标时还容易被当成入口
-    for (poi in scene.map.pois) if (poi.k !in UNMARKED_POIS) drawPoi(poi, t, pal, icons, measurer, named = scene.namedByObject(poi))
+    for (poi in scene.map.pois) if (poi.k !in UNMARKED_POIS) drawPoi(poi, t, pal, icons, measurer)
     picks.forEachIndexed { i, seat -> drawPin(t.toScreen(seat.center), i + 1, pal, measurer) }
 }
 
@@ -405,29 +437,19 @@ private fun turnDir(dir: String?, turns: Int): String? {
     return order[(i + turns + 4) % 4]
 }
 
-/**
- * 这个设施点正好落在一块同类、写了名字的物件上（标注里同一处厕所既画了物件又放了图标）：
- * 只写一次名字——用物件的名字，写在图标下面；物件自己不再写（见上面物件那段）。
- */
-private fun PlanScene.namedByObject(poi: PlanPoi): String? =
-    map.objects.indices.firstNotNullOfOrNull { i ->
-        val o = map.objects[i]
-        o.label?.takeIf { o.k == poi.k && it.isNotBlank() && inPolygon(Offset(poi.x, poi.y), objects[i]) }
-    }
-
-private fun DrawScope.drawPoi(
-    poi: PlanPoi, t: PlanTransform, pal: PlanPalette, icons: PlanIcons, measurer: TextMeasurer,
-    /** 所在物件的名字：有就用它，不再按种类补一个。 */
-    named: String? = null,
-) {
+/** 设施点：只画图标，不写「入口」「卫生间」这类字（图标本身就够认）。 */
+private fun DrawScope.drawPoi(poi: PlanPoi, t: PlanTransform, pal: PlanPalette, icons: PlanIcons, measurer: TextMeasurer) {
     val k = density
     var c = t.toScreen(Offset(poi.x, poi.y))
     if (poi.off) {
-        // 图外设施：箭头胶囊贴在视口边上，跟着旋转换方向
+        // 图外设施：箭头 + 图标的小胶囊贴在视口边上，跟着旋转换方向；标注里写了「开水间」的再带一个饮水图标
         val dir = turnDir(poi.dir, t.quarterTurns)
         val arrow = when (dir) { "left" -> "←"; "right" -> "→"; "up" -> "↑"; "down" -> "↓"; else -> "" }
-        val m = measurer.measure("$arrow ${poi.label ?: ""}".trim(), TextStyle(color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
-        val w = m.size.width + 20f * k
+        val m = measurer.measure(arrow, TextStyle(color = pal.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
+        val kinds = listOfNotNull(poi.k, "water".takeIf { poi.k != "water" && poi.label?.let { "开水" in it || "饮水" in it } == true })
+        val iconSize = 15f * k
+        val gap = 3f * k
+        val w = m.size.width + kinds.size * (iconSize + gap) + 18f * k
         val h = 26f * k
         // 顶上留出地图角按钮那一行；视口放不下就不画
         val minX = w / 2 + 6f * k
@@ -439,34 +461,25 @@ private fun DrawScope.drawPoi(
         val tl = Offset(c.x - w / 2, c.y - h / 2)
         drawRoundRect(pal.badge, tl, Size(w, h), CornerRadius(h / 2))
         drawRoundRect(pal.primary.copy(alpha = 0.35f), tl, Size(w, h), CornerRadius(h / 2), style = Stroke(1f * k))
-        drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y - m.size.height / 2f))
+        var x = tl.x + 9f * k
+        drawText(m, topLeft = Offset(x, c.y - m.size.height / 2f))
+        x += m.size.width + gap
+        for (kind in kinds) {
+            translate(x, c.y - iconSize / 2) {
+                with(icons.of(kind)) { draw(Size(iconSize, iconSize), colorFilter = ColorFilter.tint(pal.primary)) }
+            }
+            x += iconSize + gap
+        }
         return
     }
     if (c.x < -20f * k || c.y < -20f * k || c.x > size.width + 20f * k || c.y > size.height + 20f * k) return
     val r = 14f * k
     drawCircle(pal.badge, r, c)
     drawCircle(pal.primary.copy(alpha = 0.35f), r, c, style = Stroke(1f * k))
-    val painter = when (poi.k) {
-        "entrance", "door" -> icons.entrance
-        "toilet" -> icons.toilet
-        "water" -> icons.water
-        else -> icons.other
-    }
+    val painter = icons.of(poi.k)
     val iconSize = 16f * k
     translate(c.x - iconSize / 2, c.y - iconSize / 2) {
         with(painter) { draw(Size(iconSize, iconSize), colorFilter = ColorFilter.tint(pal.primary)) }
-    }
-    // 没写名字的按种类补一个，只有图标时门和入口分不清
-    val label = poi.label ?: named ?: when (poi.k) {
-        "entrance" -> "入口"
-        "door" -> "门"
-        "toilet" -> "卫生间"
-        "water" -> "饮水"
-        else -> null
-    }
-    if (label != null) {
-        val m = measurer.measure(label, TextStyle(color = pal.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold))
-        drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y + r + 2f * k))
     }
 }
 
