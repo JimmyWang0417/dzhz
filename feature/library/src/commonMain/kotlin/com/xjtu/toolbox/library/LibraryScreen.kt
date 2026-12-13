@@ -282,7 +282,9 @@ private class LibraryPageState(
     fun requestBook(seatId: String, areaOverride: String? = null, atDesk: Boolean = false) {
         if (bookingIsForeign) {
             val booking = vm.myBooking
-            confirmDialog = "你在「${booking?.area}」有预约（${booking?.seatId}），不在${campus.displayName}。\n跨校区不能直接换座，需要先取消原预约。\n是否现在取消？" to {
+            // 取消后 30 分钟内不能再约：取消了也约不上这边，得说在前面，免得白白丢掉原预约
+            confirmDialog = "你在「${booking?.area}」有预约（${booking?.seatId}），不在${campus.displayName}，跨校区不能直接换座。\n" +
+                "取消原预约后 30 分钟内不能再预约，这边的座位现在也约不上。\n仍要取消原预约吗？" to {
                 val cancelUrl = vm.myBooking?.actionUrls?.get("取消预约")
                 if (cancelUrl != null) vm.executeAction("取消预约", cancelUrl)
                 else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
@@ -314,7 +316,8 @@ private class LibraryPageState(
     /** 预约卡 / 横屏侧栏上的操作按钮：取消、离开这类危险操作先弹二级确认。 */
     fun runBookingAction(label: String, url: String) {
         if ("取消" in label || "离开" in label) {
-            confirmDialog = "确定要「$label」吗？" to { vm.executeAction(label, url) }
+            val tail = if ("取消" in label) "\n取消后 30 分钟内不能再预约。" else ""
+            confirmDialog = "确定要「$label」吗？$tail" to { vm.executeAction(label, url) }
         } else {
             vm.executeAction(label, url)
         }
