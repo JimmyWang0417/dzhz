@@ -17,16 +17,11 @@ import com.xjtu.toolbox.shell.forRoute
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.net.Uri
-import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,19 +31,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.preferredFrameRate
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
-import kotlin.math.roundToInt
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
@@ -163,7 +153,6 @@ import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.reflect.KClass
 
 /** 画子页要用的那几样（压栈与放到底栏上共用）。 */
@@ -602,33 +591,6 @@ private class PageEnv(
                         val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
                         withContext(Dispatchers.IO) {
                             site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
-                        }
-                    },
-                    orientationControl = { mode ->
-                        val activity = LocalActivity.current
-                        // 记录进入图书馆页前 Activity 的方向（手机默认为 PORTRAIT，平板为 UNSPECIFIED），
-                        // 离开页面或切回 Default 时精准恢复，避免不同 mode 切换期间把 prev 覆盖成中间态。
-                        val savedOrientation = remember(activity) { activity?.requestedOrientation }
-                        DisposableEffect(activity, mode) {
-                            if (activity != null) {
-                                val target = when (mode) {
-                                    com.xjtu.toolbox.library.PlanOrientation.Default -> savedOrientation
-                                    com.xjtu.toolbox.library.PlanOrientation.Auto -> ActivityInfo.SCREEN_ORIENTATION_USER
-                                    com.xjtu.toolbox.library.PlanOrientation.ForceLandscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                                    com.xjtu.toolbox.library.PlanOrientation.ForcePortrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                }
-                                if (target != null && activity.requestedOrientation != target) {
-                                    activity.requestedOrientation = target
-                                }
-                            }
-                            onDispose {}
-                        }
-                        DisposableEffect(activity) {
-                            onDispose {
-                                if (activity != null && savedOrientation != null && activity.requestedOrientation != savedOrientation) {
-                                    activity.requestedOrientation = savedOrientation
-                                }
-                            }
                         }
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),

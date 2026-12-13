@@ -42,6 +42,10 @@ class LibraryPagePreviewJvmTest {
                 LibraryScreen(source = source, onBack = {}, demo = true, loans = listOf("线性代数导论" to "2026-12-20"))
             }
         }
+        // 平板横放：卡放到右侧一栏
+        shot(File(out, "page-tablet.png"), false, width = 2560, height = 1600) {
+            LibraryScreen(source = source, onBack = {}, demo = true)
+        }
         // 选中一个空座（底部卡由页面给，这里只看地图本身）
         val area = "north4southwest"
         val layout = SeatLayout(source.seatsOf(area))
@@ -52,17 +56,17 @@ class LibraryPagePreviewJvmTest {
             SeatPlanPanel(
                 layout = layout, images = images, selectedArea = area, loading = false, error = null,
                 onRetry = {}, onShowList = {}, favorites = emptySet(), onToggleFavorite = {},
-                onRefresh = {}, onRequestLandscape = {}, state = ui,
+                onRefresh = {}, state = ui,
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
 
-    private fun shot(file: File, dark: Boolean, content: @Composable () -> Unit) {
+    private fun shot(file: File, dark: Boolean, width: Int = 824, height: Int = 1830, content: @Composable () -> Unit) {
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
         lateinit var scene: ImageComposeScene
         SwingUtilities.invokeAndWait {
-            scene = ImageComposeScene(824, 1830, Density(2f)) {
+            scene = ImageComposeScene(width, height, Density(2f)) {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                     XJTUToolBoxTheme(darkModeOverride = if (dark) "dark" else "light") {
                         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) { content() }

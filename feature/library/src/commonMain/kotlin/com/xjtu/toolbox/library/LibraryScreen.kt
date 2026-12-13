@@ -41,7 +41,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -49,16 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.smallestScreenWidthDp
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -81,8 +77,6 @@ fun LibraryScreen(
     onBookingChanged: ((MyBookingInfo?, bookedAtDesk: Boolean) -> Unit)? = null,
     /** 「重新认证」这一枪（`:app` = 读 App 的凭据 + `site.ensureLogin(force = true, userInitiated = true)`）。 */
     reAuthenticate: (suspend () -> Unit)? = null,
-    /** 手机端平面图方向策略控制（`:app` = 调整 Activity 方向并在离开时恢复；平板/桌面/Web 为 null）。 */
-    orientationControl: (@Composable (PlanOrientation) -> Unit)? = null,
     /** 「首次使用提示」还没读过吗。 */
     showFirstUseHint: Boolean = false,
     onFirstUseHintRead: () -> Unit = {},
@@ -133,25 +127,10 @@ fun LibraryScreen(
     val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
     LaunchedEffect(vm.selectedAreaCode) { seatPlanUi.selected.value = null }
 
-    // ══════ 横屏工作台与方向策略 ══════
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    val isPhone = smallestScreenWidthDp() < 600
-    val windowInfo = LocalWindowInfo.current
-    val isLandscapeWindow = with(LocalDensity.current) {
-        val w = windowInfo.containerSize.width.toDp()
-        val h = windowInfo.containerSize.height.toDp()
-        w > h && w >= 560.dp
-    }
-    val planLandscape = s.planMode && isLandscapeWindow
-    // 手机横屏工作台激活时隐藏底部导航栏（图书馆挂在底栏 Tab 时避免底栏遮住座位图）
-    val hideBottomBar = pageVisible.value && planLandscape && isPhone
-    SeatPlanOrientationEffects(seatPlanUi, s.planMode, pageVisible.value, isPhone, hideBottomBar, orientationControl)
-
     // ══════ UI ══════
     // 顶栏钉在收起态（不传折叠行为）：地图要的是高度，大标题只会把它往下挤
     PageScaffold(
         title = "${s.campus.displayName}图书馆",
-        showTopBar = !planLandscape,
         onBack = onBack,
         actions = {
             Row(
@@ -165,10 +144,6 @@ fun LibraryScreen(
         LibraryPageContent(
             s = s,
             topPadding = page.top,
-            planLandscape = planLandscape,
-            hideBottomBar = hideBottomBar,
-            canRotate = isPhone && orientationControl != null,
-            onScan = onScan,
             onFirstUseHintRead = onFirstUseHintRead,
             reAuthenticate = reAuthenticate,
         )
@@ -344,52 +319,7 @@ private class ConfirmAction(
     val action: () -> Unit,
 )
 
-/** 切离平面图或切走底栏 Tab 时清除手动方向覆盖，并按需锁定方向、隐藏底栏、接管返回键。 */
-@Composable
-private fun SeatPlanOrientationEffects(
-    ui: SeatPlanUiState,
-    planMode: Boolean,
-    pageVisible: Boolean,
-    isPhone: Boolean,
-    hideBottomBar: Boolean,
-    orientationControl: (@Composable (PlanOrientation) -> Unit)?,
-) {
-    // 切离平面图或切走底栏 Tab 时清除手动方向覆盖，恢复默认方向策略
-    LaunchedEffect(planMode, pageVisible) {
-        if (!planMode || !pageVisible) {
-            ui.orientationOverride.value = null
-        }
-    }
-    if (isPhone && orientationControl != null) {
-        val desiredOrientation = when {
-            !pageVisible || !planMode -> PlanOrientation.Default
-            else -> ui.orientationOverride.value ?: PlanOrientation.Auto
-        }
-        orientationControl(desiredOrientation)
-    }
-
-    val shellChromeHidden = com.xjtu.toolbox.ui.LocalShellChromeHidden.current
-    DisposableEffect(shellChromeHidden, hideBottomBar) {
-        if (shellChromeHidden != null && hideBottomBar) {
-            shellChromeHidden.value = true
-        }
-        onDispose {
-            if (shellChromeHidden != null && hideBottomBar) {
-                shellChromeHidden.value = false
-            }
-        }
-    }
-    // 手机端手动点的横屏：按系统返回键先切回竖屏，而不是直接退出图书馆页。
-    // 不看 `planLandscape`：窗口太窄、工作台没起来时（强制横屏还在）返回键也要能解除它。
-    BackHandler(
-        enabled = pageVisible && isPhone &&
-            ui.orientationOverride.value == PlanOrientation.ForceLandscape,
-    ) {
-        ui.orientationOverride.value = PlanOrientation.ForcePortrait
-    }
-}
-
-/** 顶栏与横屏侧边栏共用的快捷工具区（扫一扫 + 校区/视图菜单）。 */
+/** 顶栏的快捷工具区（扫一扫 + 校区 / 视图 / 在借菜单）。 */
 @Composable
 private fun LibraryToolbarActions(
     s: LibraryPageState,
@@ -438,28 +368,11 @@ private fun LibraryToolbarActions(
     }
 }
 
-/** 横屏工作台没有下拉刷新容器：侧栏头部单独放一颗刷新，走与下拉刷新同一条链。 */
-@Composable
-private fun LibrarySidebarActions(
-    s: LibraryPageState,
-    onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
-) {
-    val vm = s.vm
-    com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = s::refreshAll) {
-        Icon(Icons.Default.Refresh, contentDescription = "刷新")
-    }
-    LibraryToolbarActions(s, onScan)
-}
-
 /** 脚手架里的全部内容：扫码预约框、确认框、横屏工作台或竖屏主体，以及底部结果条。 */
 @Composable
 private fun LibraryPageContent(
     s: LibraryPageState,
     topPadding: androidx.compose.ui.unit.Dp,
-    planLandscape: Boolean,
-    hideBottomBar: Boolean,
-    canRotate: Boolean,
-    onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
     onFirstUseHintRead: () -> Unit,
     reAuthenticate: (suspend () -> Unit)?,
 ) {
@@ -468,9 +381,8 @@ private fun LibraryPageContent(
     // Overlay* 必须放在 Scaffold content 内：miuix 弹窗靠 Scaffold 提供的
     // MiuixPopupHost(LocalPopupStates) 渲染；放在 Scaffold 外（且 App 根无 popup host）会永不显示，
     // 正是"换座/取消点了没反应、请求从未发出"的真因。
-    // 本页 Scaffold 里的弹窗和底部结果条，在底栏上作子页时会被悬浮底栏盖住（#476）：
-    // 一律垫出底栏那一截；独立页或横屏隐藏底栏时这截是 0
-    val aboveTabBar = if (hideBottomBar) Modifier else Modifier.tabContentBottomPadding()
+    // 本页 Scaffold 里的弹窗，在底栏上作子页时会被悬浮底栏盖住（#476）：一律垫出底栏那一截
+    val aboveTabBar = Modifier.tabContentBottomPadding()
     ScanSeatDialog(s, pageVisible.value, aboveTabBar)
     SeatConfirmDialog(s, pageVisible.value, aboveTabBar)
     ConfirmActionDialog(s, pageVisible.value, aboveTabBar)
@@ -483,19 +395,13 @@ private fun LibraryPageContent(
     }
     // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
     Box(Modifier.fillMaxSize()) {
-        if (planLandscape) {
-            LibraryLandscapeWorkspace(s, canRotate, onScan)
-        } else {
-            LibraryPortraitBody(s, topPadding, canRotate, onFirstUseHintRead, reAuthenticate)
-        }
-        // 预约 / 操作结果只在这里出一次，点一下收起。竖屏底部是那张卡，结果从顶栏下面出
-        val fromTop = !planLandscape
+        LibraryBody(s, topPadding, onFirstUseHintRead, reAuthenticate)
+        // 预约 / 操作结果只在这里出一次，点一下收起。底部（或右侧）是那张卡，结果从顶栏下面出
         ResultBanner(
             result = vm.bookingResult,
             onDismiss = { vm.bookingResult = null },
-            fromTop = fromTop,
-            modifier = if (fromTop) Modifier.align(Alignment.TopCenter).padding(top = topPadding)
-            else Modifier.align(Alignment.BottomCenter).then(aboveTabBar),
+            fromTop = true,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding),
         )
     }
 }
@@ -668,94 +574,54 @@ private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modif
     }
 }
 
-/** 横屏工作台：座位图铺满主区域，筛选与已选座位放右侧边栏。 */
-@Composable
-private fun LibraryLandscapeWorkspace(
-    s: LibraryPageState,
-    canRotate: Boolean,
-    onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
-) {
-    val vm = s.vm
-    val seatPlanUi = s.seatPlanUi
-    val floorPairs = remember(s.campus) { s.campus.floorCodes.map { it to s.campus.floorLabel(it) } }
-    // 推荐/扫码选座在横屏工作台下：直接选中并平滑聚焦到该座位
-    val pick = vm.pendingPick
-    LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
-        val seatId = pick?.seatId ?: return@LaunchedEffect
-        if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-        val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
-        seatPlanUi.selected.value = seatId
-        seatPlanUi.sidebarCollapsed.value = false
-        seatPlanUi.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
-        vm.pendingPick = null
-    }
-    SeatPlanLandscapeWorkspace(
-        state = seatPlanUi,
-        floors = floorPairs,
-        selectedFloorCode = vm.selectedFloorCode,
-        onSelectFloor = { vm.loadFloor(it) },
-        floor = if (s.floorAreasOnPlan != null) vm.floorPlan else null,
-        pickableAreas = s.areaCodes.toSet(),
-        areaNames = vm.floorAreas,
-        selectedAreaCode = vm.selectedAreaCode,
-        areaName = s.selectedArea,
-        freeText = s.freeText,
-        onPickArea = vm::selectArea,
-        layout = vm.planLayout,
-        images = vm.planImages,
-        loading = vm.planLoading || vm.isLoading,
-        error = vm.planError ?: vm.errorMessage,
-        onRetry = {
-            // 楼层返回空区域时 selectedAreaCode 是空串，loadPlan 会直接返回、点了没反应；
-            // 那种情况要和普通页面一样重新拉楼层
-            if (vm.selectedAreaCode.isEmpty()) vm.reload()
-            else vm.loadPlan(vm.selectedAreaCode, force = true)
-        },
-        onShowList = { vm.changeViewMode(VIEW_LIST) },
-        favorites = vm.favorites,
-        onToggleFavorite = vm::toggleFavorite,
-        canBook = s.source.canBook,
-        hasExistingBooking = s.hasActiveBooking,
-        isBooking = vm.isBooking,
-        onBook = { s.requestBook(it) },
-        myBooking = vm.myBooking,
-        isExpiredBooking = s.isExpiredBooking,
-        onBookingAction = s::runBookingAction,
-        onExitLandscape = if (canRotate) {
-            { seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait }
-        } else null,
-        sidebarHeaderActions = { LibrarySidebarActions(s, onScan) },
-        modifier = Modifier.fillMaxSize(),
-    )
-}
-
 /**
- * 竖屏 / 宽屏的主体：顶上只有首次使用提示（读过就没了），下面是内容。
- * 平面图模式下内容就是地图，铺满剩下的高度；列表模式是可下拉刷新的座位网格。
- * 两种模式底部都是同一张卡加一颗主按钮（[PageDock]），楼层、区域、我的预约都在那里。
+ * 页面主体：顶上只有首次使用提示（读过就没了），下面是内容。
+ * 平面图模式下内容就是地图，铺满剩下的地方；列表模式是可下拉刷新的座位网格。
+ * 两种模式都配同一张卡加一颗主按钮（[PageDock]），楼层、区域、我的预约都在那里：
+ * 窄屏浮在底部，宽屏（平板横放、桌面）放在右侧一栏，地图和座位不被盖住。
  */
 @Composable
-private fun LibraryPortraitBody(
+private fun LibraryBody(
     s: LibraryPageState,
     topPadding: androidx.compose.ui.unit.Dp,
-    canRotate: Boolean,
     onFirstUseHintRead: () -> Unit,
     reAuthenticate: (suspend () -> Unit)?,
 ) {
     val vm = s.vm
     Column(Modifier.fillMaxSize().padding(top = topPadding)) {
         LibraryFirstUseHint(s, onFirstUseHintRead)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // 右侧一栏放得下、且留给内容的宽度不比手机窄时才分栏
+            val aside = maxWidth >= DOCK_ASIDE_WIDTH + 480.dp
             when {
-                vm.errorMessage != null -> {
-                    LibraryErrorBlock(s, reAuthenticate)
-                    // 出错了也要能换区域、看预约
-                    PageDock(s, plan = null, modifier = Modifier.align(Alignment.BottomCenter).then(dockInsets()))
-                }
-                s.planMode -> LibraryPlanArea(s, canRotate)
-                else -> LibraryListArea(s)
+                vm.errorMessage != null -> DockedContent(s, aside) { LibraryErrorBlock(s, reAuthenticate) }
+                s.planMode -> LibraryPlanArea(s, aside)
+                else -> LibraryListArea(s, aside)
             }
         }
+    }
+}
+
+/** 列表、出错这些不归平面图管的内容：宽屏卡在右侧一栏，窄屏浮在底部（[content] 拿到要垫出的底部高度）。 */
+@Composable
+private fun DockedContent(s: LibraryPageState, aside: Boolean, content: @Composable (bottomInset: androidx.compose.ui.unit.Dp) -> Unit) {
+    if (aside) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) { content(0.dp) }
+            Box(Modifier.width(DOCK_ASIDE_WIDTH).fillMaxHeight().then(dockInsets())) { PageDock(s, plan = null) }
+        }
+        return
+    }
+    val density = LocalDensity.current
+    var dockHeight by remember { mutableStateOf(0.dp) }
+    Box(Modifier.fillMaxSize()) {
+        content(dockHeight)
+        PageDock(
+            s,
+            plan = null,
+            modifier = Modifier.align(Alignment.BottomCenter).then(dockInsets())
+                .onSizeChanged { dockHeight = with(density) { it.height.toDp() } },
+        )
     }
 }
 
@@ -765,7 +631,7 @@ private fun dockInsets(): Modifier = Modifier.tabContentBottomPadding().navigati
 
 /** 平面图模式的内容区：地图铺满，推荐 / 扫码点过来的座位在这里选中并聚焦。 */
 @Composable
-private fun LibraryPlanArea(s: LibraryPageState, canRotate: Boolean) {
+private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
     val vm = s.vm
     val pick = vm.pendingPick
     LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
@@ -787,16 +653,9 @@ private fun LibraryPlanArea(s: LibraryPageState, canRotate: Boolean) {
         favorites = vm.favorites,
         onToggleFavorite = vm::toggleFavorite,
         onRefresh = s::refreshAll,
-        onRequestLandscape = if (canRotate) {
-            {
-                // 再点一次退出横屏：窄横屏时工作台起不来，这里是唯一的返回入口
-                s.seatPlanUi.orientationOverride.value =
-                    if (s.seatPlanUi.orientationOverride.value == PlanOrientation.ForceLandscape) PlanOrientation.ForcePortrait
-                    else PlanOrientation.ForceLandscape
-            }
-        } else null,
         state = s.seatPlanUi,
         barModifier = dockInsets(),
+        dockAside = aside,
         dock = { ctx -> PageDock(s, plan = ctx) },
         modifier = Modifier.fillMaxSize(),
     )
@@ -804,11 +663,9 @@ private fun LibraryPlanArea(s: LibraryPageState, canRotate: Boolean) {
 
 /** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 收藏 / 全部」），点空座选中，底部同一张卡。 */
 @Composable
-private fun LibraryListArea(s: LibraryPageState) {
+private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
     val vm = s.vm
-    val density = LocalDensity.current
-    var dockHeight by remember { mutableStateOf(0.dp) }
-    Box(Modifier.fillMaxSize()) {
+    DockedContent(s, aside) { dockHeight ->
         AppPullToRefresh(
             isRefreshing = s.pullRefreshing,
             onRefresh = {
@@ -869,12 +726,6 @@ private fun LibraryListArea(s: LibraryPageState) {
                 }
             }
         }
-        PageDock(
-            s,
-            plan = null,
-            modifier = Modifier.align(Alignment.BottomCenter).then(dockInsets())
-                .onSizeChanged { dockHeight = with(density) { it.height.toDp() } },
-        )
     }
     // 下拉指示器只跟随真实的下拉手势；程序触发的加载由内容区自己呈现
     LaunchedEffect(vm.isLoading, vm.isLoadingBooking) {
