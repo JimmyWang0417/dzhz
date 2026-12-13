@@ -89,9 +89,14 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
     val elementAlpha: Float
         get() = when {
             coversElement -> 0f
+            revealing -> elementReveal.value.coerceIn(0f, 1f)
             handingBack -> 1f - morphHandoff.value.coerceIn(0f, 1f)
             else -> 1f
         }
+
+    /** 有皮时收起的换手：真按钮在皮底下淡入（只有它的投影看得见在变）。 */
+    private var revealing by mutableStateOf(false)
+    private val elementReveal = Animatable(1f)
     private var handingBack by mutableStateOf(false)
         private set
 
@@ -203,11 +208,18 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
                 } ?: (0.005f to 0.005f)
                 snapshotFlow { abs(morphCenter.value) <= centerAt && abs(morphSize.value) <= sizeAt }.first { it }
                 if (skinned) {
-                    // 面板上盖着和真按钮同材质的皮（CouiMenuMorphSkin）：两张图一样，硬切看不出来；
-                    // 交叉淡入淡出反而是两层半透明玻璃叠着，中间覆盖不满、投影叠两层，会闪一下。
-                    // 先让真按钮在皮底下出来，等两帧（弹层是另一个窗口，两边的帧不一定同一次提交），
-                    // 再一次撤掉皮和面板——任何一帧都至少有一张完整的按钮。
+                    // 面板上盖着和真按钮同材质、但不带投影的皮（CouiMenuMorphSkin），面板自己的投影这时也早淡没了。
+                    // 真按钮在皮底下淡入：本体被皮盖着看不见，看得见的只有它的投影慢慢浮出来——
+                    // 整个换手只有这一份投影，不存在两个窗口对不齐帧导致的「叠一层 / 缺一层」。
+                    // 淡入完再等两帧（两个窗口各自提交），一次撤掉皮和面板：本体一样，硬切看不出来。
+                    elementReveal.snapTo(0f)
+                    revealing = true
                     coversElement = false
+                    try {
+                        elementReveal.animateTo(1f, tween(MorphRevealMs, easing = LinearEasing))
+                    } finally {
+                        revealing = false
+                    }
                     withFrameNanos { }
                     withFrameNanos { }
                     morphHandoff.snapTo(0f)
@@ -328,6 +340,9 @@ private val MorphCloseCenterSpring = morphSpring(damping = 1f, response = 0.36f)
 private const val MorphMaterialMs = 80
 private const val MorphMaterialDelayMs = 50
 private const val MorphHandoffMs = 110
+
+/** 有皮时真按钮（实际可见的只有投影）在皮底下淡入的时长。 */
+private const val MorphRevealMs = 160
 /** 换手时面板中心离按钮中心最多差这么多屏幕像素。 */
 private const val MorphHandoffPx = 0.75f
 
