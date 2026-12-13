@@ -42,7 +42,7 @@ class LibraryPagePreviewJvmTest {
                 LibraryScreen(source = source, onBack = {}, demo = true, loans = listOf("线性代数导论" to "2026-12-20"))
             }
         }
-        // 选中一个空座：底部座位条
+        // 选中一个空座（底部卡由页面给，这里只看地图本身）
         val area = "north4southwest"
         val layout = SeatLayout(source.seatsOf(area))
         val seat = layout.seats.first { it.available }
@@ -51,8 +51,8 @@ class LibraryPagePreviewJvmTest {
             val ui = remember { SeatPlanUiState().apply { selected.value = seat.seatId } }
             SeatPlanPanel(
                 layout = layout, images = images, selectedArea = area, loading = false, error = null,
-                onRetry = {}, onShowList = {}, favorites = emptySet(), onToggleFavorite = {}, isBooking = false,
-                onBook = {}, hasExistingBooking = true, onRefresh = {}, onRequestLandscape = {}, state = ui,
+                onRetry = {}, onShowList = {}, favorites = emptySet(), onToggleFavorite = {},
+                onRefresh = {}, onRequestLandscape = {}, state = ui,
                 modifier = Modifier.fillMaxSize(),
             )
         }
