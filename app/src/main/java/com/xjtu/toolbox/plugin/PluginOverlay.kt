@@ -174,7 +174,8 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val scroll = rememberScrollState()
+    // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
+    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
 
     val record = manager.records.firstOrNull { it.id == pluginId }
     val pages = record?.manifest?.pages.orEmpty()

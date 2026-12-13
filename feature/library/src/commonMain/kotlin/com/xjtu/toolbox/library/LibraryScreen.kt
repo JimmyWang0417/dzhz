@@ -125,7 +125,11 @@ fun LibraryScreen(
 
     val seatScope = rememberSaveable { mutableStateOf("可用") }
     val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
-    LaunchedEffect(vm.selectedAreaCode) { seatPlanUi.selected.value = null }
+    // 换区域：选中清空，朝向回到自动
+    LaunchedEffect(vm.selectedAreaCode) {
+        seatPlanUi.selected.value = null
+        seatPlanUi.manualTurns.value = null
+    }
 
     // ══════ UI ══════
     // 顶栏钉在收起态（不传折叠行为）：地图要的是高度，大标题只会把它往下挤

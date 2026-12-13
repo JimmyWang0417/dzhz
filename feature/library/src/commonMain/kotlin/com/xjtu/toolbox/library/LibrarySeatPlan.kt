@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.library
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Path
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
@@ -23,6 +27,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -137,20 +142,27 @@ private fun Modifier.planGestures(
     key: Any?,
     allowSingleFingerPanAlways: Boolean = false,
     onLongPress: ((Offset) -> Unit)? = null,
+    /** 非空时双指可以转：松手吸到 90° 的整数倍，回调吸到的朝向。 */
+    onRotated: ((Int) -> Unit)? = null,
     onTap: (Offset) -> Unit,
 ): Modifier {
     // 手势协程只在 key 变时重启，回调要读最新的
     val latestLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val latestTap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val latestAllowPan by androidx.compose.runtime.rememberUpdatedState(allowSingleFingerPanAlways)
-    return planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestTap })
+    val latestRotated by androidx.compose.runtime.rememberUpdatedState(onRotated)
+    return planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestRotated }, { latestTap })
 }
+
+/** 双指转过这么多度才算要转，免得普通的捏合也带着地图晃。 */
+private const val ROTATE_START_DEG = 12f
 
 private fun Modifier.planGesturesInput(
     t: PlanTransform,
     key: Any?,
     allowPanOf: () -> Boolean,
     longPressOf: () -> ((Offset) -> Unit)?,
+    rotatedOf: () -> ((Int) -> Unit)?,
     tapOf: () -> (Offset) -> Unit,
 ): Modifier = pointerInput(key) {
     val slop = 8.dp.toPx()
@@ -163,6 +175,7 @@ private fun Modifier.planGesturesInput(
             var multi = false
             var longPressed = false
             var travel = Offset.Zero
+            var twist = 0f
             val longPress = longPressOf()?.let { cb ->
                 launch {
                     kotlinx.coroutines.delay(longPressMs)
@@ -173,7 +186,15 @@ private fun Modifier.planGesturesInput(
                 val event = awaitPointerEvent()
                 if (event.changes.count { it.pressed } >= 2) multi = true
                 if (multi) {
-                    t.pinchPan(event)
+                    val canRotate = rotatedOf() != null
+                    if (canRotate && !t.rotating) {
+                        twist += event.calculateRotation()
+                        if (kotlin.math.abs(twist) > ROTATE_START_DEG) t.beginFreeRotation()
+                    }
+                    if (t.rotating) {
+                        val c = event.calculateCentroid(useCurrent = true)
+                        if (c != Offset.Unspecified) t.freeGesture(c, event.calculateZoom(), event.calculateRotation(), event.calculatePan())
+                    } else t.pinchPan(event)
                     moved = true
                     event.changes.forEach { it.consume() }
                 } else {
@@ -191,6 +212,8 @@ private fun Modifier.planGesturesInput(
                 }
             } while (event.changes.any { it.pressed })
             longPress?.cancel()
+            // 松手：吸到最近的 90° 整数倍，连贯转过去
+            if (t.rotating) rotatedOf()?.invoke(t.endFreeRotation())
             if (moved || multi || longPressed) return@awaitEachGesture
             taps.onTap(down.position, this@coroutineScope, tapOf())
         }
@@ -259,8 +282,10 @@ private fun SeatPlanView(
     allowSingleFingerPanAlways: Boolean = false,
     /** 非空时按标注重绘（见 [PlanScene]），否则贴学校底图。 */
     scene: PlanScene? = null,
-    /** 重绘时允许按视口方向转 90°。 */
-    allowRotate: Boolean = true,
+    /** 双指转过的朝向；null = 重绘图按视口方向自动摆，原图不转。 */
+    manualTurns: Int? = null,
+    /** 双指转完吸到的朝向。 */
+    onRotated: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -276,7 +301,7 @@ private fun SeatPlanView(
     val palette = rememberPlanPalette()
     val icons = rememberPlanIcons()
     val scope = rememberCoroutineScope()
-    val turns = if (scene != null && allowRotate) scene.quarterTurnsFor(transform.viewport) else 0
+    val turns = manualTurns ?: if (scene != null) scene.quarterTurnsFor(transform.viewport) else 0
     // 换区域才重置视野；同一区域补图（新的 PlanImages 实例）不该把用户拖好的视野拉回全览。
     // 视口尺寸变化由 onSizeChanged -> updateViewport 保持视野中心与比例。
     LaunchedEffect(planKey, transform, scene, turns) {
@@ -287,6 +312,7 @@ private fun SeatPlanView(
             images.origWidth,
             images.origHeight,
             Rect(0f, 0f, images.origWidth.toFloat(), images.origHeight.toFloat()),
+            turns,
         )
     }
 
@@ -311,6 +337,7 @@ private fun SeatPlanView(
             .planGestures(
                 transform, images to layout,
                 allowSingleFingerPanAlways = allowSingleFingerPanAlways,
+                onRotated = onRotated,
                 onLongPress = { p ->
                     seatAt(p)?.let { seat ->
                         if (seat.seatId == currentSelected) {
@@ -496,8 +523,8 @@ class SeatPlanUiState {
     val heatOn = mutableStateOf(false)
     /** 有标注的区域默认重绘；关掉看学校原图。 */
     val redraw = mutableStateOf(true)
-    /** 关掉重绘图的自动转 90°。 */
-    val rotateOff = mutableStateOf(false)
+    /** 双指转过的朝向（0 / 1 / 2 / -1 个 90°）；null = 按屏幕方向自动摆。换区域回到自动。 */
+    val manualTurns = mutableStateOf<Int?>(null)
     internal val transform = PlanTransform()
 }
 
@@ -603,14 +630,32 @@ fun SeatPlanPanel(
                     onToggleFavorite = onToggleFavorite,
                     heat = heat,
                     scene = scene,
-                    allowRotate = !ui.rotateOff.value,
+                    manualTurns = ui.manualTurns.value,
+                    onRotated = { ui.manualTurns.value = it },
                     // 原图和重绘图四周都用同一种底色，和页面接上
                     modifier = Modifier.fillMaxSize().background(palette.outside),
                 )
-                if (scene != null) PlanLegend(
-                    palette,
-                    Modifier.align(Alignment.TopStart).onSizeChanged { applyInsets(top = it.height) }.padding(10.dp),
-                )
+                Column(Modifier.align(Alignment.TopStart)) {
+                    if (scene != null) PlanLegend(
+                        palette,
+                        Modifier.onSizeChanged { applyInsets(top = it.height) }.padding(10.dp),
+                    )
+                    // 放大后左上角给一张缩略图：框出正在看的那块，转着看时框跟着转
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = ui.transform.zoomedIn || ui.transform.rotating,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        PlanMinimap(
+                            scene = scene,
+                            images = images,
+                            planKey = selectedArea,
+                            main = ui.transform,
+                            palette = palette,
+                            modifier = Modifier.padding(start = 10.dp, top = if (scene != null) 0.dp else 10.dp),
+                        )
+                    }
+                }
                 Column(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalAlignment = Alignment.End) {
                     PlanCornerButton(Icons.Default.Whatshot, if (heatOn) "关掉热力图" else "热力图：看哪片空、哪里好坐", active = heatOn) {
                         heatOn = !heatOn
@@ -635,6 +680,54 @@ fun SeatPlanPanel(
     if (dockAside) androidx.compose.foundation.layout.Box(Modifier.width(DOCK_ASIDE_WIDTH).fillMaxHeight().then(barModifier)) {
         dock(dockContext)
     }
+    }
+}
+
+/**
+ * 放大时左上角的缩略图：整片区域按地图此刻的朝向缩小画出来，正在看的那块用主色框出。
+ * 框是把主视口四个角映回图像坐标再画到缩略图上，所以双指转着看时它跟着转。
+ */
+@Composable
+private fun PlanMinimap(
+    scene: PlanScene?,
+    images: PlanImages,
+    planKey: Any,
+    main: PlanTransform,
+    palette: PlanPalette,
+    modifier: Modifier = Modifier,
+) {
+    val mini = remember { PlanTransform() }
+    val turns = main.quarterTurns
+    val home = scene?.bounds ?: Rect(0f, 0f, images.origWidth.toFloat(), images.origHeight.toFloat())
+    val w = scene?.map?.w ?: images.origWidth
+    val h = scene?.map?.h ?: images.origHeight
+    // 朝向转了 90° 时宽高对调；缩略图宽 120dp，高按比例夹在 64..150dp
+    val ratio = if (turns % 2 != 0) home.width / home.height else home.height / home.width
+    val width = 120.dp
+    val height = (width * ratio).coerceIn(64.dp, 150.dp)
+    LaunchedEffect(planKey, scene, turns) { mini.bind(planKey to turns, w, h, home, turns, clipToHome = true) }
+    val primary = MiuixTheme.colorScheme.primary
+    val dim = rememberPlanDim()
+    val shape = RoundedCornerShape(10.dp)
+    Canvas(
+        modifier.size(width, height).shadow(3.dp, shape).clip(shape).background(palette.outside)
+            .onSizeChanged { mini.updateViewport(it) },
+    ) {
+        if (scene != null) drawPlanOverview(scene, mini, palette)
+        else if (mini.ready) withTransform({ mini.applyTo(this) }) { drawPlanBitmap(images, dim) }
+        if (!mini.ready || !main.ready) return@Canvas
+        val vp = main.viewport
+        val corners = listOf(
+            Offset(0f, 0f), Offset(vp.width.toFloat(), 0f),
+            Offset(vp.width.toFloat(), vp.height.toFloat()), Offset(0f, vp.height.toFloat()),
+        ).map { mini.toScreen(main.toImage(it)) }
+        val path = Path().apply {
+            moveTo(corners[0].x, corners[0].y)
+            corners.drop(1).forEach { lineTo(it.x, it.y) }
+            close()
+        }
+        drawPath(path, primary.copy(alpha = 0.14f))
+        drawPath(path, primary, style = Stroke(1.5.dp.toPx()))
     }
 }
 
@@ -671,19 +764,11 @@ private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanIma
     return remember(area, layout, images, on) { if (on && layout != null) planSceneOf(area, layout, images) else null }
 }
 
-/** 有标注的区域：「原图 / 重绘」切换；重绘转了 90° 时再给一个「转回原方向」。 */
+/** 有标注的区域：「原图 / 重绘」切换（朝向用双指转）。 */
 @Composable
 private fun RedrawCornerButtons(ui: SeatPlanUiState, area: String) {
     if (planMapOf(area) == null) return
     var redraw by ui.redraw
-    var rotateOff by ui.rotateOff
-    if (redraw && (ui.transform.quarterTurns != 0 || rotateOff)) {
-        PlanCornerButton(
-            Icons.Default.ScreenRotation,
-            if (rotateOff) "按屏幕方向自动旋转" else "转回原方向",
-            active = rotateOff,
-        ) { rotateOff = !rotateOff }
-    }
     PlanCornerButton(
         if (redraw) Icons.Default.Image else Icons.Default.Map,
         if (redraw) "看学校原图" else "看重绘图",

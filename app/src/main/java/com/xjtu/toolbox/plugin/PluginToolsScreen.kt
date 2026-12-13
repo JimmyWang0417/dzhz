@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,7 +85,8 @@ internal fun PluginToolsScreen(
             )
             return@PageScaffold
         }
-        val scrollState = rememberScrollState()
+        // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
+        val scrollState = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
         Column(
             modifier = Modifier
                 .fillMaxSize()

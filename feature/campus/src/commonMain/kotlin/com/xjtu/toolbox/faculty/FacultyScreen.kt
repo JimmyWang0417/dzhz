@@ -423,7 +423,8 @@ private fun FacultyDetailPage(
     var homepage by remember(member.teacherId) { mutableStateOf(vm.cachedHomepage(member)) }
     LaunchedEffect(member.teacherId) { homepage = vm.homepage(member) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val scroll = rememberScrollState()
+    // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
+    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
     PageScaffold(
         title = member.name,
         onBack = onBack,

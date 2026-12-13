@@ -60,7 +60,7 @@ internal class PlanTransform {
     private val safeBottom: Float get() = (viewport.height - insetBottom - gap).toFloat().coerceAtLeast(safeTop + viewport.height / 4f)
     private val safeHeight: Float get() = safeBottom - safeTop
     private val safeCenterY: Float get() = (safeTop + safeBottom) / 2f
-    /** 0 不转；1 顺时针 90°；-1 逆时针 90°。 */
+    /** 0 不转；1 顺时针 90°；2 转 180°；-1 逆时针 90°。 */
     var quarterTurns by mutableStateOf(0)
         private set
 
@@ -94,6 +94,7 @@ internal class PlanTransform {
     /** 转动中一碰屏幕、或视野要另作他用时：直接落到终态。 */
     fun settleSpin() {
         spin = null
+        if (free != null) endFreeRotation().also { spin = null }
     }
 
     /** 过渡结束：只结束自己那一次（期间又起了新的转动就不动它）。 */
@@ -101,8 +102,76 @@ internal class PlanTransform {
         if (spin === which) spin = null
     }
 
+    /**
+     * 双指自由旋转中的视野：屏幕 = [t] + [s]·R([angle])·图像坐标（角度任意）。松手由 [endFreeRotation] 吸到 90° 的整数倍。
+     */
+    class Free internal constructor(val angle: Float, val s: Float, val t: Offset)
+
+    var free by mutableStateOf<Free?>(null)
+        private set
+
+    val rotating: Boolean get() = free != null
+
+    /** 此刻画面的总转角（度）：自由旋转 / 过渡中是连续值，否则是 90° × [quarterTurns]。 */
+    val angleNow: Float
+        get() = free?.angle ?: spin?.let { it.fromAngle + (it.toAngle - it.fromAngle) * spinProgress } ?: (90f * quarterTurns)
+
+    /** 从此刻的样子进入自由旋转（转动过渡中也接得上）。 */
+    fun beginFreeRotation() {
+        if (!ready || free != null) return
+        animationToken++
+        val f = Free(angleNow, scaleNow, toScreen(Offset.Zero))
+        spin = null
+        free = f
+    }
+
+    /** 双指一帧：绕质心 [c] 缩放 [zoom]、转 [rotation] 度、平移 [pan]。缩放夹在能缩到的范围里。 */
+    fun freeGesture(c: Offset, zoom: Float, rotation: Float, pan: Offset) {
+        val f = free ?: return
+        val s2 = (f.s * zoom).coerceIn(minScale, maxScale)
+        val z = s2 / f.s
+        val a = rotation * PI.toFloat() / 180f
+        val d = f.t - c
+        val rotated = Offset(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) * z
+        free = Free(f.angle + rotation, s2, c + pan + rotated)
+    }
+
+    /**
+     * 松手：吸到最近的 90° 整数倍，从此刻的样子连贯转过去（缩放和视野中心保持）。返回吸到的 [quarterTurns]。
+     */
+    fun endFreeRotation(): Int {
+        val f = free ?: return quarterTurns
+        val pivotImage = freeToImage(f, pivot)
+        var k = kotlin.math.round(f.angle / 90f).toInt() % 4
+        if (k < 0) k += 4
+        val turns = if (k == 3) -1 else k
+        free = null
+        quarterTurns = turns
+        rebuildGeometry()
+        if (initialized) {
+            fitScales()
+            scale = f.s.coerceIn(minScale, maxScale)
+            val v = toView(pivotImage)
+            offsetX = viewport.width / 2f - v.x * scale
+            offsetY = safeCenterY - v.y * scale
+            clamp()
+            var to = 90f * turns
+            while (to - f.angle > 180f) to -= 360f
+            while (to - f.angle < -180f) to += 360f
+            spinProgress = 0f
+            spin = Spin(f.angle, to, f.s, scale, pivotImage, viewCenterInImage)
+        }
+        return turns
+    }
+
+    private fun freeToImage(f: Free, p: Offset): Offset {
+        val a = f.angle * PI.toFloat() / 180f
+        val d = (p - f.t) / f.s
+        return Offset(d.x * cos(a) + d.y * sin(a), -d.x * sin(a) + d.y * cos(a))
+    }
+
     /** 此刻真画用的缩放（转动中是过渡值）：线宽、细节分档都按它。 */
-    val scaleNow: Float get() = spin?.let { it.fromScale + (it.toScale - it.fromScale) * spinProgress } ?: scale
+    val scaleNow: Float get() = free?.s ?: spin?.let { it.fromScale + (it.toScale - it.fromScale) * spinProgress } ?: scale
 
     private fun spinAngleRad(sp: Spin) = (sp.fromAngle + (sp.toAngle - sp.fromAngle) * spinProgress) * PI.toFloat() / 180f
     private fun spinCenter(sp: Spin) = sp.fromCenter + (sp.toCenter - sp.fromCenter) * spinProgress
@@ -129,7 +198,8 @@ internal class PlanTransform {
             homeImage == home && this.clipToHome == clipToHome
         if (sameMap && this.quarterTurns == quarterTurns) return
         // 只换朝向：从此刻的样子连贯转过去（起点记下来，终点按下面算好的离散态）
-        val from = if (sameMap && ready) Triple(spin?.let { it.fromAngle + (it.toAngle - it.fromAngle) * spinProgress } ?: (90f * this.quarterTurns), scaleNow, viewCenterInImage) else null
+        val from = if (sameMap && ready) Triple(angleNow, scaleNow, viewCenterInImage) else null
+        free = null
         settleSpin()
         // 转 90° 不改变像素到屏幕的比例：记下视口中心对着的图像点和缩放，换朝向后照原样摆回去
         val keep = if (sameMap && zoomedIn) viewCenterInImage to scale else null
@@ -163,10 +233,7 @@ internal class PlanTransform {
         this.quarterTurns = quarterTurns
         this.clipToHome = clipToHome
         homeImage = homeRect
-        val home = toView(homeRect)
-        this.home = home
-        val img = toView(Rect(0f, 0f, imageW.toFloat(), imageH.toFloat()))
-        this.extent = if (clipToHome) home else Rect(min(img.left, home.left), min(img.top, home.top), max(img.right, home.right), max(img.bottom, home.bottom))
+        rebuildGeometry()
         if (viewport.width <= 0 || viewport.height <= 0 || home.width <= 0f || home.height <= 0f) {
             initialized = false
             return
@@ -174,6 +241,14 @@ internal class PlanTransform {
         fitScales()
         goHome()
         initialized = true
+    }
+
+    /** 按当前朝向算 home 与可拖动范围（视图坐标）。 */
+    private fun rebuildGeometry() {
+        val home = toView(homeImage)
+        this.home = home
+        val img = toView(Rect(0f, 0f, imageW.toFloat(), imageH.toFloat()))
+        this.extent = if (clipToHome) home else Rect(min(img.left, home.left), min(img.top, home.top), max(img.right, home.right), max(img.bottom, home.bottom))
     }
 
     /** 按当前视口和可见区重算 home / 最小缩放。 */
@@ -257,6 +332,7 @@ internal class PlanTransform {
     }
 
     fun toImage(p: Offset): Offset {
+        free?.let { return freeToImage(it, p) }
         val sp = spin ?: return fromView(Offset((p.x - offsetX) / scale, (p.y - offsetY) / scale))
         // 转动中：屏幕 = 轴心 + R(θ)·(图像 − 中心)·s，反过来解
         val a = spinAngleRad(sp)
@@ -266,6 +342,10 @@ internal class PlanTransform {
     }
 
     fun toScreen(p: Offset): Offset {
+        free?.let { f ->
+            val a = f.angle * PI.toFloat() / 180f
+            return f.t + Offset(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)) * f.s
+        }
         val sp = spin ?: return toView(p).let { Offset(it.x * scale + offsetX, it.y * scale + offsetY) }
         val a = spinAngleRad(sp)
         val d = (p - spinCenter(sp)) * scaleNow
@@ -274,12 +354,14 @@ internal class PlanTransform {
 
     private fun toView(p: Offset) = when (quarterTurns) {
         1 -> Offset(imageH - p.y, p.x)
+        2 -> Offset(imageW - p.x, imageH - p.y)
         -1 -> Offset(p.y, imageW - p.x)
         else -> p
     }
 
     private fun fromView(v: Offset) = when (quarterTurns) {
         1 -> Offset(v.y, imageH - v.x)
+        2 -> Offset(imageW - v.x, imageH - v.y)
         -1 -> Offset(imageW - v.y, v.x)
         else -> v
     }
@@ -292,6 +374,12 @@ internal class PlanTransform {
 
     /** 在 `withTransform` 里调用：把之后按图像坐标画的东西摆到屏幕上。 */
     fun applyTo(t: DrawTransform) {
+        free?.let { f ->
+            t.translate(f.t.x, f.t.y)
+            t.rotate(f.angle, pivot = Offset.Zero)
+            t.scale(f.s, f.s, pivot = Offset.Zero)
+            return
+        }
         spin?.let { sp ->
             val c = spinCenter(sp)
             val s = scaleNow
@@ -305,6 +393,7 @@ internal class PlanTransform {
         t.scale(scale, scale, pivot = Offset.Zero)
         when (quarterTurns) {
             1 -> { t.translate(imageH.toFloat(), 0f); t.rotate(90f, pivot = Offset.Zero) }
+            2 -> { t.translate(imageW.toFloat(), imageH.toFloat()); t.rotate(180f, pivot = Offset.Zero) }
             -1 -> { t.translate(0f, imageW.toFloat()); t.rotate(-90f, pivot = Offset.Zero) }
         }
     }

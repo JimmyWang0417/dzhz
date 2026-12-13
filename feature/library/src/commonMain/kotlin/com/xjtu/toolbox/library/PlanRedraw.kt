@@ -163,6 +163,17 @@ internal fun DrawScope.drawRedrawnPlan(
     drawPlanMarkers(scene, t, pal, lod, icons, measurer, selectedSeatId, favorites, picks)
 }
 
+/** 缩略图：只画房间、墙、桌和座位点（全景那一档），不画字和图标；[t] 是缩略图自己的变换。 */
+internal fun DrawScope.drawPlanOverview(scene: PlanScene, t: PlanTransform, pal: PlanPalette) {
+    if (!t.ready) return
+    val px = 1f / t.scaleNow
+    withTransform({ t.applyTo(this) }) {
+        drawPlanStructure(scene, pal, px)
+        drawPlanFurniture(scene, pal, PlanLod.Overview, px)
+        drawPlanSeats(scene, pal, PlanLod.Overview, px, null)
+    }
+}
+
 private fun DrawScope.drawPlanStructure(scene: PlanScene, pal: PlanPalette, px: Float) {
     for (room in scene.rooms) {
         val path = room.toPath()

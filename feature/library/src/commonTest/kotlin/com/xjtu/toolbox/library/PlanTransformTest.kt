@@ -198,4 +198,46 @@ class PlanTransformTest {
         assertNear(end.x, t.toScreen(probe).x)
         assertNear(end.y, t.toScreen(probe).y)
     }
+
+    private fun freeTurn(degrees: Float): Pair<PlanTransform, Int> {
+        val t = PlanTransform()
+        t.bind("a", 1000, 400, Rect(0f, 0f, 1000f, 400f))
+        t.updateViewport(IntSize(400, 800))
+        t.zoomAround(t.homeScale * 2f, Offset(200f, 400f))
+        t.beginFreeRotation()
+        // 分几帧转，跟手指一样
+        repeat(4) { t.freeGesture(Offset(200f, 400f), 1f, degrees / 4, Offset.Zero) }
+        return t to t.endFreeRotation()
+    }
+
+    @Test
+    fun freeRotationSnapsToNearestQuarter() {
+        assertEquals(1, freeTurn(100f).second)
+        assertEquals(2, freeTurn(200f).second)
+        assertEquals(-1, freeTurn(-80f).second)
+        assertEquals(0, freeTurn(30f).second)
+        assertEquals(0, freeTurn(-40f).second)
+    }
+
+    @Test
+    fun freeRotationKeepsWhatIsUnderTheFingersThenSpinsHome() {
+        val t = PlanTransform()
+        t.bind("a", 1000, 400, Rect(0f, 0f, 1000f, 400f))
+        t.updateViewport(IntSize(400, 800))
+        t.zoomAround(t.homeScale * 2f, Offset(200f, 400f))
+        val c = Offset(150f, 300f)
+        val under = t.toImage(c)
+        t.beginFreeRotation()
+        t.freeGesture(c, 1f, 37f, Offset.Zero)
+        // 绕质心转：手指下的那一点不动
+        assertNear(c.x, t.toScreen(under).x)
+        assertNear(c.y, t.toScreen(under).y)
+        val atRelease = t.toScreen(Offset(500f, 200f))
+        t.endFreeRotation()
+        // 松手那一帧和自由旋转的最后一帧一致，之后由过渡转到 90° 的整数倍
+        t.spinProgress = 0f
+        assertNear(atRelease.x, t.toScreen(Offset(500f, 200f)).x)
+        assertNear(atRelease.y, t.toScreen(Offset(500f, 200f)).y)
+        assertEquals(0, t.quarterTurns)
+    }
 }

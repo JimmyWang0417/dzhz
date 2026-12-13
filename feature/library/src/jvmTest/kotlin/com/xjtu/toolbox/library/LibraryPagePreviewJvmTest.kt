@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -24,6 +25,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 import javax.swing.SwingUtilities
 import kotlin.test.Test
+import kotlinx.coroutines.flow.first
 
 /**
  * 图书馆竖屏整页出图自查（布局改动后看效果）。平时跳过；要出图时同 [PlanRenderPreviewJvmTest] 设 `LIB_SEATS_DUMP`，
@@ -51,6 +53,20 @@ class LibraryPagePreviewJvmTest {
         val layout = SeatLayout(source.seatsOf(area))
         val seat = layout.seats.first { it.available }
         val images = decodePlanImages(blankPng(planMapOf(area)!!.w, planMapOf(area)!!.h), emptyMap())!!
+        // 放大后：左上角出缩略图
+        shot(File(out, "page-zoomed.png"), false) {
+            val ui = remember { SeatPlanUiState() }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                androidx.compose.runtime.snapshotFlow { ui.transform.ready }.first { it }
+                ui.transform.zoomAround(ui.transform.homeScale * 3f, Offset(300f, 700f))
+            }
+            SeatPlanPanel(
+                layout = layout, images = images, selectedArea = area, loading = false, error = null,
+                onRetry = {}, onShowList = {}, favorites = emptySet(), onToggleFavorite = {},
+                onRefresh = {}, state = ui,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         shot(File(out, "page-seat.png"), false) {
             val ui = remember { SeatPlanUiState().apply { selected.value = seat.seatId } }
             SeatPlanPanel(
