@@ -327,7 +327,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
 ) {
     val list = state.notifications.orEmpty()
     if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
-    items(list, key = { "n_${it.id}" }) { n -> NotificationRow(n) { onOpen(n) } }
+    items(list, key = { "n_${it.id}" }) { n -> Box(Modifier.animateItem()) { NotificationRow(n) { onOpen(n) } } }
     if (!state.notificationsEnd) item(key = "more_n") { MoreFooter(list.size, state.loadingMore, state.moreError, onMore) }
 }
 
@@ -338,7 +338,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 ) {
     val list = state.bulletins.orEmpty()
     if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine("暂时没有公告") }
-    items(list, key = { "b_${it.unreadKey()}" }) { b -> BulletinRow(b, state.isUnread(b)) { onOpen(b) } }
+    items(list, key = { "b_${it.unreadKey()}" }) { b -> Box(Modifier.animateItem()) { BulletinRow(b, state.isUnread(b)) { onOpen(b) } } }
     // 某一路公告拉不下来：已有的照常显示，这里给重试
     if (state.bulletinError != null || !state.bulletinsEnd) item(key = "more_b") {
         MoreFooter(list.size, state.loadingMore, state.bulletinError ?: state.moreError, onMore)

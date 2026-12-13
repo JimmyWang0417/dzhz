@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.venue
 
 import androidx.compose.animation.*
+import com.xjtu.toolbox.ui.components.drillTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -257,14 +258,12 @@ fun VenueScreen(
                     AnimatedContent(
                         targetState = vm.page,
                         modifier = Modifier.fillMaxSize(),
+                        // 场馆列表 → 选时段是进下一层：和 App 子页面同一套标准推入
                         transitionSpec = {
-                            if (targetState == VenuePage.SlotSelection) {
-                                (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
-                                        (slideOutHorizontally { -it / 3 } + fadeOut())
-                            } else {
-                                (slideInHorizontally { -it / 3 } + fadeIn()) togetherWith
-                                        (slideOutHorizontally { it / 3 } + fadeOut())
-                            }
+                            drillTransform(
+                                if (initialState == VenuePage.SlotSelection) 1 else 0,
+                                if (targetState == VenuePage.SlotSelection) 1 else 0,
+                            )
                         },
                         label = "VenuePage"
                     ) { page ->

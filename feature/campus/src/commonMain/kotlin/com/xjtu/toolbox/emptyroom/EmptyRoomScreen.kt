@@ -902,7 +902,7 @@ fun EmptyRoomScreen(
                                         )
                                     }
                                     itemsIndexed(entries, key = { _, e -> "cmb_${e.first.name}" }) { i, (room, upcoming) ->
-                                        Box(Modifier.enterOnce(i + 1)) {
+                                        Box(Modifier.animateItem().enterOnce(i + 1)) {
                                             if (upcoming == null) LiveRoomCard(room, vm.liveSchedule[room.name], currentPeriod)
                                             else UpcomingRoomCard(upcoming, vm.liveSchedule[room.name], currentPeriod)
                                         }
@@ -951,7 +951,7 @@ fun EmptyRoomScreen(
                                 }
                             }
                             itemsIndexed(buildingRooms, key = { _, it -> "live_${it.name}" }) { i, room ->
-                                Box(Modifier.enterOnce(i + 1)) { LiveRoomCard(room, vm.liveSchedule[room.name], nowPeriod) }
+                                Box(Modifier.animateItem().enterOnce(i + 1)) { LiveRoomCard(room, vm.liveSchedule[room.name], nowPeriod) }
                             }
                         }
                     }
@@ -1053,7 +1053,7 @@ fun EmptyRoomScreen(
                                 }
                             }
                             itemsIndexed(buildingRooms, key = { _, it -> it.name }) { i, room ->
-                                Box(Modifier.enterOnce(i + 1)) { SmartRoomCard(room, effectivePeriod) }
+                                Box(Modifier.animateItem().enterOnce(i + 1)) { SmartRoomCard(room, effectivePeriod) }
                             }
                         }
                     }

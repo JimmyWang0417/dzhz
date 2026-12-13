@@ -187,7 +187,8 @@ fun YellowPageScreen(
                 } else {
                     itemsIndexed(shown, key = { _, it -> it.id }) { i, department ->
                         DepartmentCard(
-                            modifier = Modifier.enterOnce(i),
+                            // 换分类：留下的挪位，新出现的淡入
+                            modifier = Modifier.animateItem().enterOnce(i),
                             department = department,
                             onDial = { number -> dial(number) }
                         )

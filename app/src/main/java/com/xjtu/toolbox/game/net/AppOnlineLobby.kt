@@ -153,11 +153,13 @@ fun OnlineLobbyContent(
 
     val cancel = { state.reset(); onCancel() }
 
+    // 开房 → 等人 → 扫码 → 出错几个阶段之间淡入淡出，不硬切
+    com.xjtu.toolbox.ui.components.AppSwitchContent(state.stage, Modifier.fillMaxSize(), label = "lobbyStage") { stage ->
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        when (state.stage) {
+        when (stage) {
             LobbyStage.CHOOSE -> {
                 Text("联机对战", style = MiuixTheme.textStyles.title3)
                 Spacer12()
@@ -249,6 +251,7 @@ fun OnlineLobbyContent(
                 com.xjtu.toolbox.ui.components.TextLink(text = "返回", onClick = cancel)
             }
         }
+    }
     }
 }
 

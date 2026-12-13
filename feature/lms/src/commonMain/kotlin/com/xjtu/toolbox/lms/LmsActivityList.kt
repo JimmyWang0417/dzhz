@@ -328,10 +328,10 @@ internal fun ActivityListPage(
                         when (filter) {
                             is CourseContentFilter.Bulletin -> {
                                 items(sortedBulletins, key = { "b_${it.id}" }) { bulletin ->
-                                    LmsBulletinCard(
+                                    Box(Modifier.animateItem()) { LmsBulletinCard(
                                         bulletin = bulletin,
                                         onClick = { onBulletinSelected(bulletin) }
-                                    )
+                                    ) }
                                 }
                             }
                             is CourseContentFilter.Category -> {
@@ -580,13 +580,14 @@ private fun LazyStaggeredGridScope.activityGroups(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
+                modifier = Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
             )
         }
         list.forEachIndexed { i, a ->
             val top = if (i == 0) 20.dp else 4.dp
             val bottom = if (i == list.lastIndex) 20.dp else 4.dp
-            fullLineItem(key = a.id) { row(a, RoundedCornerShape(top, top, bottom, bottom), i > 0) }
+            // 换类型筛选：留下的挪位，新出现的淡入
+            fullLineItem(key = a.id) { Box(Modifier.animateItem()) { row(a, RoundedCornerShape(top, top, bottom, bottom), i > 0) } }
         }
     }
 }

@@ -224,7 +224,9 @@ fun Jiaocai1BrowseContent(
             field = vm.field,
             onFieldChange = { vm.changeField(it) },
             clsName = vm.clsName,
+            clsPath = vm.clsPath.map { it.name },
             onClearCls = { vm.clearCls() },
+            onBrowseCls = { vm.browseClsLevel() },
             books = vm.books,
             result = vm.result,
             loading = vm.loading,
@@ -503,7 +505,11 @@ private fun SearchTab(
     field: Jiaocai1SearchField,
     onFieldChange: (Jiaocai1SearchField) -> Unit,
     clsName: String,
+    /** 限定分类的整条链路（大类 → 选中的那一类）；空 = 只知道名字。 */
+    clsPath: List<String> = emptyList(),
     onClearCls: () -> Unit,
+    /** 点链路：回到分类树里那一层。 */
+    onBrowseCls: () -> Unit = onClearCls,
     books: List<Jiaocai1Book>,
     result: Jiaocai1SearchResult?,
     loading: Boolean,
@@ -553,9 +559,10 @@ private fun SearchTab(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = SinkFeedback(),
-                                onClick = onClearCls,
+                                onClickLabel = "回到分类树里这一层",
+                                onClick = onBrowseCls,
                             )
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -564,21 +571,37 @@ private fun SearchTab(
                             color = MiuixTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                         )
                         Spacer(Modifier.width(6.dp))
+                        // 整条链路：上级淡一点，选中的那一类加粗；太长时中间折成「…」
+                        val chain = clsPath.ifEmpty { listOf(clsName) }
+                        val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
                         Text(
-                            clsName,
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                parts.forEachIndexed { i, part ->
+                                    if (i > 0) append("  ›  ")
+                                    if (i == parts.lastIndex) {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Medium))
+                                        append(part)
+                                        pop()
+                                    } else append(part)
+                                }
+                            },
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "取消分类限定",
-                            modifier = Modifier.size(14.dp),
-                            tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                        )
+                        // × 单独一块点击区：取消限定；点别处是回到分类树那一层
+                        Box(
+                            Modifier.clip(CircleShape).clickable(onClick = onClearCls).padding(horizontal = 10.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "取消分类限定",
+                                modifier = Modifier.size(14.dp),
+                                tint = MiuixTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                 }
             }
@@ -778,11 +801,6 @@ private fun CategoryTab(
         vm.categoryPath = vm.categoryPath.dropLast(1)
     }
 
-    val current = vm.categoryPath.lastOrNull()?.children ?: vm.categoryRoots
-    val pathKey = vm.categoryPath.joinToString("/") { it.id }
-    val listState = rememberRetainedLazyListState("jiaocai1_cat_$pathKey")
-    val here = vm.categoryPath.lastOrNull()
-
     Column(Modifier.fillMaxSize()) {
         when {
             vm.categoryLoading -> LoadingState("正在加载分类…", modifier = Modifier.weight(1f).fillMaxSize())
@@ -791,84 +809,77 @@ private fun CategoryTab(
                 onRetry = { vm.reloadCategories() },
                 modifier = Modifier.weight(1f).fillMaxSize(),
             )
-            else -> LazyColumn(
-                state = listState,
-                // 分类树是一张长卡片，宽屏限宽居中就好，分列反而打乱层级
-                modifier = Modifier.weight(1f).readableWidth().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
-            ) {
-                if (vm.categoryPath.isNotEmpty()) {
-                    item {
-                        CategoryPathBar(
-                            path = vm.categoryPath,
-                            onJump = { i ->
-                                vm.categoryPath = if (i < 0) emptyList() else vm.categoryPath.take(i + 1)
-                            },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
+            else -> {
+                // 路径胶囊钉在上面不跟着滑；下面每一层是一页，点进去标准推入、退回反过来
+                if (vm.categoryPath.isNotEmpty()) com.xjtu.toolbox.ui.components.PathCapsule(
+                    segments = listOf("全部分类") + vm.categoryPath.map { it.name },
+                    onJump = { i -> vm.categoryPath = vm.categoryPath.take(i) },
+                    modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                com.xjtu.toolbox.ui.components.AppDrillContent(
+                    targetState = vm.categoryPath,
+                    depthOf = { it.size },
+                    contentKey = { path -> path.joinToString("/") { it.id } },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "jiaocai1Category",
+                ) { path ->
+                    CategoryLevel(
+                        path = path,
+                        roots = vm.categoryRoots,
+                        onPick = onPick,
+                        onOpen = { node -> vm.categoryPath = path + node },
+                    )
                 }
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        colors = CardDefaults.defaultColors(color = AppCardColor),
-                    ) {
-                        Column {
-                            if (here != null) {
-                                CategoryBrowseAllRow(node = here, onClick = { onPick(here) })
-                                if (current.isNotEmpty()) {
-                                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                }
-                            }
-                            current.forEachIndexed { index, node ->
-                                CategoryRow(
-                                    node = node,
-                                    onClick = {
-                                        if (node.children.isEmpty()) onPick(node)
-                                        else vm.categoryPath = vm.categoryPath + node
-                                    },
-                                )
-                                if (index < current.lastIndex) {
-                                    HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-                item { Spacer(Modifier.height(60.dp)) }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** 分类树的一层：「查看本类图书」+ 这一层的子类。 */
 @Composable
-private fun CategoryPathBar(
+private fun CategoryLevel(
     path: List<Jiaocai1Category>,
-    onJump: (Int) -> Unit,
+    roots: List<Jiaocai1Category>,
+    onPick: (Jiaocai1Category) -> Unit,
+    onOpen: (Jiaocai1Category) -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val here = path.lastOrNull()
+    val current = here?.children ?: roots
+    val listState = rememberRetainedLazyListState("jiaocai1_cat_" + path.joinToString("/") { it.id })
+    LazyColumn(
+        state = listState,
+        // 分类树是一张长卡片，宽屏限宽居中就好，分列反而打乱层级
+        modifier = Modifier.fillMaxSize().readableWidth().overScrollVertical(),
+        contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
     ) {
-        CategoryPathChip(label = "全部", selected = false, onClick = { onJump(-1) })
-        path.forEachIndexed { i, node ->
-            CategoryPathChip(
-                label = node.name,
-                selected = i == path.lastIndex,
-                onClick = { onJump(i) },
-            )
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 16.dp,
+                colors = CardDefaults.defaultColors(color = AppCardColor),
+            ) {
+                Column {
+                    if (here != null) {
+                        CategoryBrowseAllRow(node = here, onClick = { onPick(here) })
+                        if (current.isNotEmpty()) {
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        }
+                    }
+                    current.forEachIndexed { index, node ->
+                        CategoryRow(
+                            node = node,
+                            onClick = { if (node.children.isEmpty()) onPick(node) else onOpen(node) },
+                        )
+                        if (index < current.lastIndex) {
+                            HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
+                        }
+                    }
+                }
+            }
         }
+        item { Spacer(Modifier.height(60.dp)) }
     }
 }
-
-@Composable
-private fun CategoryPathChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) = com.xjtu.toolbox.ui.components.AppFilterChip(selected = selected, onClick = onClick, label = label)
 
 @Composable
 private fun CategoryBrowseAllRow(

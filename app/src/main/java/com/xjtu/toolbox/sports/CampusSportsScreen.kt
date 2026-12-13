@@ -2,6 +2,7 @@ package com.xjtu.toolbox.sports
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import com.xjtu.toolbox.ui.components.drillTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -106,9 +107,8 @@ fun CampusSportsScreen(
             // Alpha transitions around a WebGL WebView can expose an unpainted surface.
             EnterTransition.None togetherWith ExitTransition.None
         } else {
-            val direction = if (targetState.depth < initialState.depth) -1 else 1
-            fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 12 * direction } togetherWith
-                fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { -it / 12 * direction }
+            // 进下一层 / 退回：和 App 子页面同一套标准推入
+            drillTransform(initialState.depth, targetState.depth)
         }
     }, contentKey = { it.key }, label = "sportsPage") { shown ->
         shown.savedStates.SaveableStateProvider(if (shown.liveRun) "live_run" else shown.destination.panelKey()) {

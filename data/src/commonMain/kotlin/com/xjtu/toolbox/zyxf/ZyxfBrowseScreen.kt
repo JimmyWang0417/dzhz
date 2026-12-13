@@ -284,20 +284,15 @@ fun ZyxfBrowseScreen(
             topPadding = contentTopPadding,
             modifier = Modifier.fillMaxSize(),
         ) {
-          // 每一级目录是一页：点开文件夹时，那张卡片原地长成新的一页（共享元素的连续过渡），
-          // 退回时这一页缩回上一级里那张卡片；对不上卡片（跨级跳、卡片不在屏上）时两页交叉淡入淡出
-          SharedTransitionLayout(Modifier.fillMaxSize()) {
-            val shared = this
-            AnimatedContent(
+          // 每一级目录是一页：点进文件夹是标准推入（新的一层从右侧滑入、上一层让出变暗），退回反过来；
+          // 跨级跳（点面包屑）按层级深浅定方向。和 App 子页面的推入同一套节奏
+            com.xjtu.toolbox.ui.components.AppDrillContent(
                 targetState = stack.toList(),
+                depthOf = { it.size },
                 contentKey = { it.lastOrNull()?.id },
-                transitionSpec = {
-                    fadeIn(tween(FOLDER_MORPH_MS / 2, delayMillis = FOLDER_MORPH_MS / 4)) togetherWith
-                        fadeOut(tween(FOLDER_MORPH_MS / 2)) using SizeTransform(clip = false)
-                },
+                modifier = Modifier.fillMaxSize(),
                 label = "zyxfFolder",
             ) { path ->
-                val visibility = this
                 val pageId = path.lastOrNull()?.id ?: 0
                 // 只有当前这一级读实时状态（加载、出错、检索）；正在退场的那一页画它记着的内容
                 val current = pageId == stack.lastOrNull()?.id
@@ -311,39 +306,10 @@ fun ZyxfBrowseScreen(
                 DisposableEffect(listState) {
                     onDispose { folderScroll[pageId] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
                 }
-                /** 文件夹卡片：和它点开后的那一页是同一个共享元素。 */
-                @Composable
-                fun Modifier.folderCard(id: Int): Modifier = with(shared) {
-                    this@folderCard.sharedBounds(
-                        rememberSharedContentState("zyxf-folder-$id"),
-                        visibility,
-                        enter = fadeIn(tween(FOLDER_MORPH_MS / 3, delayMillis = FOLDER_MORPH_MS / 2)),
-                        exit = fadeOut(tween(FOLDER_MORPH_MS / 4)),
-                        boundsTransform = FolderBounds,
-                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.Center),
-                        clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(16.dp)),
-                    )
-                }
-                // 这一页本身：根目录没有对应的卡片
-                val corner by visibility.transition.animateDp(
-                    transitionSpec = { tween(FOLDER_MORPH_MS, easing = FastOutSlowInEasing) },
-                    label = "folderCorner",
-                ) { if (it == EnterExitState.Visible) 0.dp else 16.dp }
-                val pageShared = if (path.size <= 1) Modifier else with(shared) {
-                    Modifier.sharedBounds(
-                        rememberSharedContentState("zyxf-folder-$pageId"),
-                        visibility,
-                        enter = fadeIn(tween(FOLDER_MORPH_MS / 2, delayMillis = FOLDER_MORPH_MS / 6)),
-                        exit = fadeOut(tween(FOLDER_MORPH_MS / 2)),
-                        boundsTransform = FolderBounds,
-                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.TopCenter),
-                        clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(corner)),
-                    )
-                }
                 val enterSignal = if (folderNavigated[0]) com.xjtu.toolbox.ui.components.PageSignal.False
                     else com.xjtu.toolbox.ui.components.LocalEnterAnimations.current
                 CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enterSignal) {
-                Box(Modifier.fillMaxSize().then(pageShared).background(pageBackgroundColor)) {
+                Box(Modifier.fillMaxSize().background(pageBackgroundColor)) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -420,7 +386,7 @@ fun ZyxfBrowseScreen(
                                 }
                                 if (listView) {
                                     itemsIndexed(folders, key = { _, it -> "folder-${it.id}" }, contentType = { _, _ -> "folderLine" }) { i, folder ->
-                                        Box(Modifier.enterOnce(3 + i).folderCard(folder.id)) {
+                                        Box(Modifier.enterOnce(3 + i)) {
                                             FolderLine(folder, i == 0, i == folders.lastIndex, { onEntryClick(folder) }, { menuEntry = folder })
                                         }
                                     }
@@ -429,7 +395,7 @@ fun ZyxfBrowseScreen(
                                     itemsIndexed(rows, key = { _, it -> "folders-${it.first().id}" }, contentType = { _, _ -> "folderRow" }) { i, pair ->
                                         GridRow(first = i == 0, last = i == rows.lastIndex, count = pair.size, modifier = Modifier.enterOnce(3 + i)) {
                                             pair.forEach { folder ->
-                                                FolderTile(folder, Modifier.weight(1f).folderCard(folder.id), onLongClick = { menuEntry = folder }) { onEntryClick(folder) }
+                                                FolderTile(folder, Modifier.weight(1f), onLongClick = { menuEntry = folder }) { onEntryClick(folder) }
                                             }
                                         }
                                     }
@@ -486,7 +452,6 @@ fun ZyxfBrowseScreen(
                 }
                 }
             }
-          }
         }
     }
     }
@@ -555,7 +520,7 @@ private const val FOLDER_MORPH_MS = 420
 
 /** 卡片 ↔ 整页的边框走一条先快后慢、不回弹的曲线。 */
 @OptIn(ExperimentalSharedTransitionApi::class)
-private val FolderBounds = BoundsTransform { _, _ -> tween(FOLDER_MORPH_MS, easing = FastOutSlowInEasing) }
+
 
 /** 卡片 / 列表视图切换（#199）。 */
 @Composable
@@ -570,43 +535,14 @@ private fun ViewToggle(listView: Boolean, onToggle: () -> Unit) {
 
 
 
+/** 「我在哪、能退到哪」：一整条路径胶囊（见 [com.xjtu.toolbox.ui.components.PathCapsule]）。 */
 @Composable
 private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        stack.forEachIndexed { i, crumb ->
-            val current = i == stack.lastIndex
-            if (i > 0) {
-                Text(
-                    "›",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                )
-            }
-            // 胶囊：能点的上一级淡蓝底，当前所在目录灰底加粗，一眼看出「我在哪、能退到哪」
-            Text(
-                crumb.name,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                color = if (current) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (current) MiuixTheme.colorScheme.surfaceVariant
-                        else MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
-                    )
-                    .clickable(enabled = !current) { onJump(i) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            )
-        }
-    }
+    com.xjtu.toolbox.ui.components.PathCapsule(
+        segments = stack.map { it.name },
+        onJump = onJump,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    )
 }
 
 /**
