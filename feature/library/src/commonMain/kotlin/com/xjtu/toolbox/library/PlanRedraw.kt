@@ -253,6 +253,8 @@ private fun DrawScope.drawPlanLabels(
     val labelStyle = TextStyle(fontWeight = FontWeight.SemiBold)
     if (lod != PlanLod.Overview) scene.map.objects.forEachIndexed { i, o ->
         val label = o.label ?: return@forEachIndexed
+        // 同一处还放了设施图标：名字交给图标写在它下面，这里不写（图标会盖住居中的字）
+        if (scene.map.pois.any { p -> p.k == o.k && p.k !in UNMARKED_POIS && inPolygon(Offset(p.x, p.y), scene.objects[i]) }) return@forEachIndexed
         val poly = scene.objects[i]
         if (poly.isEmpty()) return@forEachIndexed
         val box = poly.map { t.toScreen(it) }.let { pts ->
@@ -404,19 +406,19 @@ private fun turnDir(dir: String?, turns: Int): String? {
 }
 
 /**
- * 这个设施点正好落在一块同类、已经写了名字的物件上（标注里同一处厕所既画了物件又放了图标）：
- * 名字由物件写，图标不再按种类补一个，免得「厕所」下面又一行「卫生间」。
+ * 这个设施点正好落在一块同类、写了名字的物件上（标注里同一处厕所既画了物件又放了图标）：
+ * 只写一次名字——用物件的名字，写在图标下面；物件自己不再写（见上面物件那段）。
  */
-private fun PlanScene.namedByObject(poi: PlanPoi): Boolean =
-    map.objects.indices.any { i ->
+private fun PlanScene.namedByObject(poi: PlanPoi): String? =
+    map.objects.indices.firstNotNullOfOrNull { i ->
         val o = map.objects[i]
-        o.k == poi.k && !o.label.isNullOrBlank() && inPolygon(Offset(poi.x, poi.y), objects[i])
+        o.label?.takeIf { o.k == poi.k && it.isNotBlank() && inPolygon(Offset(poi.x, poi.y), objects[i]) }
     }
 
 private fun DrawScope.drawPoi(
     poi: PlanPoi, t: PlanTransform, pal: PlanPalette, icons: PlanIcons, measurer: TextMeasurer,
-    /** 名字已由所在的物件写了，这里不再补。 */
-    named: Boolean = false,
+    /** 所在物件的名字：有就用它，不再按种类补一个。 */
+    named: String? = null,
 ) {
     val k = density
     var c = t.toScreen(Offset(poi.x, poi.y))
@@ -455,7 +457,7 @@ private fun DrawScope.drawPoi(
         with(painter) { draw(Size(iconSize, iconSize), colorFilter = ColorFilter.tint(pal.primary)) }
     }
     // 没写名字的按种类补一个，只有图标时门和入口分不清
-    val label = poi.label ?: if (named) null else when (poi.k) {
+    val label = poi.label ?: named ?: when (poi.k) {
         "entrance" -> "入口"
         "door" -> "门"
         "toilet" -> "卫生间"

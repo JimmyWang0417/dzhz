@@ -122,7 +122,9 @@ internal fun planSceneOf(area: String, layout: SeatLayout, images: PlanImages?):
         if (outside > seats.size / 10) return null
     }
     val aligned = PlanAlign.align(map, seats, seatUnit(seats))
-    return PlanScene(aligned.map, aligned.seats)
+    // 走廊、空地太宽的压窄（见 PlanCompact）：画出来和点选都按压过的坐标
+    val compact = PlanCompact.compact(aligned.map, aligned.seats, seatUnit(aligned.seats))
+    return PlanScene(compact.map, compact.seats)
 }
 
 /** 座位的中位边长：各种尺寸（线宽、缩放分层、对齐容差）都以它为单位。 */

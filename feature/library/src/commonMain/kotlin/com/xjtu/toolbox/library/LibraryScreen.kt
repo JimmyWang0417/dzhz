@@ -641,9 +641,9 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
     LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
         val seatId = pick?.seatId ?: return@LaunchedEffect
         if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-        val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
-        s.selectedSeat = seatId
-        s.seatPlanUi.transform.focusOn(target.center)
+        if (vm.planLayout?.seats?.none { it.seatId == seatId } != false) return@LaunchedEffect
+        // 交给平面图按画出来的位置聚焦（重绘图压过排布，不能拿学校原始坐标）
+        s.seatPlanUi.focusRequest.value = seatId
         vm.pendingPick = null
     }
     SeatPlanPanel(

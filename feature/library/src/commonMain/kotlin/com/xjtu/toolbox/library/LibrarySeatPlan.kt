@@ -490,8 +490,8 @@ class SeatHeat(
 
 /** 热力开着时按本地评分算：描边的是分数最高的几个空座。 */
 @Composable
-private fun rememberSeatHeat(layout: SeatLayout?, heatOn: Boolean): SeatHeat? = remember(layout, heatOn) {
-    layout?.takeIf { heatOn }?.seats?.let { seats ->
+private fun rememberSeatHeat(seats: List<PlanSeat>?, heatOn: Boolean): SeatHeat? = remember(seats, heatOn) {
+    seats?.takeIf { heatOn && it.isNotEmpty() }?.let { seats ->
         val comfort = SeatComfort.of(seats)
         SeatHeat(comfort, SeatComfort.best(seats, comfort), SeatComfort.zones(seats))
     }
@@ -527,6 +527,8 @@ class SeatPlanUiState {
     val heatOn = mutableStateOf(false)
     /** 有标注的区域默认重绘；关掉看学校原图。 */
     val redraw = mutableStateOf(true)
+    /** 要选中并聚焦的座位（推荐、扫码点过来的）：由平面图按画出来的位置聚焦，聚焦完清空。 */
+    val focusRequest = mutableStateOf<String?>(null)
     /** 双指转过的朝向（0 / 1 / 2 / -1 个 90°）；null = 按屏幕方向自动摆。换区域回到自动。 */
     val manualTurns = mutableStateOf<Int?>(null)
     internal val transform = PlanTransform()
@@ -578,8 +580,9 @@ fun SeatPlanPanel(
     var selected by ui.selected
     if (state == null) LaunchedEffect(selectedArea) { selected = null }
     var heatOn by ui.heatOn
-    val heat = rememberSeatHeat(layout, heatOn)
     val scene = rememberPlanScene(selectedArea, layout, images, ui)
+    // 热力按画出来的座位算（重绘图压过排布，位置和学校原始坐标不一样）
+    val heat = rememberSeatHeat(scene?.seats ?: layout?.seats, heatOn)
     // 重绘时用规整后的座位（位置和图上一致），状态两份一样
     val seats = scene?.seats ?: layout?.seats.orEmpty()
     val selectedSeat = seats.firstOrNull { it.seatId == selected }
@@ -609,6 +612,15 @@ fun SeatPlanPanel(
     // 看学校原图时没有图例，顶上不用再让
     val legendShown = scene != null && layout != null && images != null && error == null
     LaunchedEffect(legendShown) { if (!legendShown) applyInsets(top = 0) }
+    // 推荐、扫码点过来的座位：按画出来的位置（重绘后）选中并聚焦
+    val focusId = ui.focusRequest.value
+    LaunchedEffect(focusId, seats) {
+        val id = focusId ?: return@LaunchedEffect
+        val target = seats.firstOrNull { it.seatId == id } ?: return@LaunchedEffect
+        selected = id
+        ui.transform.focusOn(target.center)
+        ui.focusRequest.value = null
+    }
     // 选中的座位若被底部卡盖住，挪到可见区（缩放不变）
     LaunchedEffect(selectedSeat?.seatId) {
         val target = selectedSeat ?: return@LaunchedEffect
