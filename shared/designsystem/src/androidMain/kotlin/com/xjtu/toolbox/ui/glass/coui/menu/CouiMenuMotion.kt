@@ -82,6 +82,9 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
     /** 菜单正替按钮画着它：真按钮这段时间藏起来。 */
     var coversElement by mutableStateOf(false)
 
+    /** 弹层上画着和真按钮同材质的皮（见 CouiMenuMorphSkin）：收起落回按钮时硬切交接，不交叉淡化。 */
+    var skinned = false
+
     /** 收起换手时真按钮的不透明度：跟面板淡出同步淡入，按钮的轮廓和阴影不在最后一帧才冒出来。 */
     val elementAlpha: Float
         get() = when {
@@ -199,9 +202,20 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
                     MorphHandoffPx / travel to MorphHandoffPx * 2f / grow
                 } ?: (0.005f to 0.005f)
                 snapshotFlow { abs(morphCenter.value) <= centerAt && abs(morphSize.value) <= sizeAt }.first { it }
-                handingBack = true
-                coversElement = false
-                try { morphHandoff.animateTo(0f, tween(MorphHandoffMs, easing = LinearEasing)) } finally { handingBack = false }
+                if (skinned) {
+                    // 面板上盖着和真按钮同材质的皮（CouiMenuMorphSkin）：两张图一样，硬切看不出来；
+                    // 交叉淡入淡出反而是两层半透明玻璃叠着，中间覆盖不满、投影叠两层，会闪一下。
+                    // 先让真按钮在皮底下出来，等两帧（弹层是另一个窗口，两边的帧不一定同一次提交），
+                    // 再一次撤掉皮和面板——任何一帧都至少有一张完整的按钮。
+                    coversElement = false
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    morphHandoff.snapTo(0f)
+                } else {
+                    handingBack = true
+                    coversElement = false
+                    try { morphHandoff.animateTo(0f, tween(MorphHandoffMs, easing = LinearEasing)) } finally { handingBack = false }
+                }
             }
             morphCenter.snapTo(0f)
             morphSize.snapTo(0f)

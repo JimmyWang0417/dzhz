@@ -24,7 +24,8 @@ import com.xjtu.toolbox.ui.glass.coui.couiFloatingSurface
  *
  * 面板越接近按钮的大小，这层皮越实（尺寸进度 0→[SKIN_FADE] 之间从 1 淡到 0）：
  * - 打开：一开始画的就是按钮本身，面板长大时皮淡去、露出菜单材质；
- * - 收起：缩到按钮大小时已经是按钮的样子，最后真按钮淡入、弹层淡出，两张图几乎一样，看不出接缝。
+ * - 收起：缩到按钮大小时已经是按钮的样子；最后硬切给真按钮（两张图一样，看不出接缝）。
+ *   不能交叉淡化：两层半透明的同款玻璃叠着，中间覆盖不满、投影叠两层，会闪一下。
  *
  * 弹层是另一个窗口，但采样源按屏幕坐标换算（[com.xjtu.toolbox.ui.glass.coui.CouiBackdrop.draw]），
  * 在这里采顶栏的源和真按钮采到的是同一片内容。不在顶栏里（没有顶栏采样源）就不画，照旧交接。
@@ -32,6 +33,11 @@ import com.xjtu.toolbox.ui.glass.coui.couiFloatingSurface
 @Composable
 internal fun CouiMenuMorphSkin(motion: CouiMenuMotion) {
     val backdrop = LocalCouiToolbarBackdrop.current ?: return
+    // 告诉变形：交接时有一张一模一样的按钮垫着，可以硬切（见 CouiMenuMotion.skinned）
+    androidx.compose.runtime.DisposableEffect(motion) {
+        motion.skinned = true
+        onDispose { motion.skinned = false }
+    }
     val bounds = motion.morphBounds ?: return
     val style = CouiTopAppBarButtonDefaults.style()
     val material = remember(style) { style.material(false) }
