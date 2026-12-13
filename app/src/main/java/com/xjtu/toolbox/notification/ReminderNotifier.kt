@@ -32,6 +32,9 @@ internal object ReminderNotifier {
     private const val ID_EXAM_CHANGE = 3205
     private const val ID_GRADE = 3206
     private const val ID_CAMPUS_CARD = 3207
+    private const val ID_TERM_REPORT = 3208
+    /** 年度总结单独一个 id：12 月 26 日可能和学期总结同一轮发，别互相顶掉。 */
+    private const val ID_YEAR_REPORT = 3209
     /** 学堂消息按组各占一个 id：3300 起，顺序同 [com.xjtu.toolbox.lms.LmsNotificationGroups.ALL]。 */
     private const val ID_LMS_MESSAGE_BASE = 3300
 
@@ -273,6 +276,24 @@ internal object ReminderNotifier {
         route = AppRoute.JwappScore,
         demoScript = demoScript,
     )
+
+    /** 学期总结：学期结束后「好了」一次，成绩出齐再「出齐了」一次；[year] 为年度总结（12 月 26 日）。点开去总结页。 */
+    fun notifyTermReport(context: Context, title: String, text: String, year: Boolean = false): Boolean {
+        // 用户关了这个渠道，系统会静默丢掉通知：不算送达，免得把提醒记成已发
+        if (!channelShown(context, AppNotificationChannels.CHANNEL_APP)) return false
+        return post(
+        context = context,
+        id = if (year) ID_YEAR_REPORT else ID_TERM_REPORT,
+        requestCode = if (year) RequestCodes.REMINDER_YEAR_REPORT else RequestCodes.REMINDER_TERM_REPORT,
+        channel = AppNotificationChannels.CHANNEL_APP,
+        icon = R.drawable.ic_notification_app,
+        title = title,
+        text = text,
+        route = AppRoute.TermReport,
+        // 「好了」和「成绩出齐了」是两件事：第一条还在通知栏时，第二条也要响一下
+        alertOnce = false,
+        )
+    }
 
     /** 校园卡余额低于提醒线（#606）。点开跳校园卡页。 */
     fun notifyCampusCardLow(context: Context, title: String, detail: String, demoScript: Boolean = false): Boolean = post(

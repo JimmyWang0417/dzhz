@@ -4,57 +4,19 @@ import com.xjtu.toolbox.card.Transaction
 import kotlinx.datetime.LocalDate
 
 /**
- * 学期总结的「讲法」：称号、学期之最、换算、写给下学期，以及多套文案。
- * 同一个人每次打开挑到的句子一样（种子 = 学期 + 账号），不同人、不同学期读起来不重样。
+ * 学期总结的「讲法」：称号、学期之最、写给下学期。
+ * 每个位置只有一句、按数据档位定（多 / 一般 / 少），同样的数据读到的永远是同一句，语气温和、不评判。
  */
-
-/** 按种子挑文案：同一个槽位每次都挑同一句。 */
-class StoryCopy(seed: String) {
-    private val base = seed.hashCode()
-    fun index(slot: String, size: Int) = Math.floorMod(base * 31 + slot.hashCode(), size)
-    fun pick(slot: String, vararg options: String): String = options[index(slot, options.size)]
-}
-
-/** 不叫 copy()：会被 data class 自带的 copy 抢先匹配。 */
-fun TermReport.storyCopy() = StoryCopy(seed)
 
 /** 深夜活跃次数：凌晨开盒子 + 深夜找小岱 + 夜宵。 */
 val TermReport.owlCount: Long
     get() = (usage?.lateLaunches ?: 0) + (agent?.lateNight ?: 0) + (card?.meal?.lateNights?.toLong() ?: 0)
 
-/** 学期人格：几个维度各 0–1，最突出的两项组合出一个类型。 */
-data class Persona(val name: String, val desc: String, val axes: List<Pair<String, Float>>)
-
-private val PERSONA_NAMES = mapOf(
-    setOf("学业", "自律") to listOf("自律学神型", "按部就班的学霸"),
-    setOf("学业", "出勤") to listOf("前排优等生", "教室里的定海神针"),
-    setOf("学业", "夜行") to listOf("深夜刷题型", "月光下的学霸"),
-    setOf("学业", "干饭") to listOf("吃饱再学型", "能吃能学两开花"),
-    setOf("学业", "玩心") to listOf("张弛有度的学霸", "会玩也会学"),
-    setOf("学业", "好奇") to listOf("求知欲爆棚型", "打破砂锅问到底"),
-    setOf("出勤", "自律") to listOf("规律生活家", "人形时钟"),
-    setOf("出勤", "干饭") to listOf("两点一线踏实派", "教室食堂往返者"),
-    setOf("出勤", "夜行") to listOf("白天上课晚上修仙", "全天候在线"),
-    setOf("出勤", "玩心") to listOf("课上认真课下快乐", "该玩玩该学学"),
-    setOf("出勤", "好奇") to listOf("课堂提问家", "好奇的认真派"),
-    setOf("干饭", "夜行") to listOf("深夜食堂主理人", "宵夜教父"),
-    setOf("干饭", "自律") to listOf("三餐规律养生派", "按时吃饭的狠人"),
-    setOf("干饭", "玩心") to listOf("快乐干饭人", "吃喝玩乐全能王"),
-    setOf("干饭", "好奇") to listOf("美食探索家", "一边吃一边问"),
-    setOf("夜行", "玩心") to listOf("夜猫子玩家", "通宵派对选手"),
-    setOf("夜行", "好奇") to listOf("深夜聊天搭子", "失眠哲学家"),
-    setOf("夜行", "自律") to listOf("自律的夜猫子", "熬夜但有计划"),
-    setOf("玩心", "自律") to listOf("劳逸结合大师", "玩也要按计划"),
-    setOf("玩心", "好奇") to listOf("好奇心驱动型", "什么都想试试"),
-    setOf("学业", "自习") to listOf("图书馆学霸", "静心修炼型"),
-    setOf("出勤", "自习") to listOf("教室图书馆两头跑", "稳扎稳打派"),
-    setOf("干饭", "自习") to listOf("吃饱就去占座", "能量拉满自习党"),
-    setOf("夜行", "自习") to listOf("挑灯夜读型", "闭馆最后一批人"),
-    setOf("自律", "自习") to listOf("高效自习家", "按表学习的狠人"),
-    setOf("玩心", "自习") to listOf("劳逸结合自习党", "能静也能玩"),
-    setOf("好奇", "自习") to listOf("查资料达人", "边学边问型"),
-    setOf("好奇", "自律") to listOf("效率研究员", "工具玩得最溜的人"),
-)
+/**
+ * 学期画像：几个维度各 0–1，画成雷达图，最突出的两项写一句话。
+ * 不再起「XX型」这种类型名：称号已经是这学期唯一的标签，两套标签并排只会互相打架。
+ */
+data class Persona(val desc: String, val axes: List<Pair<String, Float>>)
 
 private val PERSONA_LINES = mapOf(
     "学业" to "成绩单拿得出手",
@@ -92,14 +54,38 @@ fun TermReport.persona(): Persona? {
     }.map { (k, v) -> k to v.coerceIn(0.08f, 1f) }
     if (axes.size < 3) return null
     val (a, b) = axes.sortedByDescending { it.second }.take(2).map { it.first }
-    val copy = storyCopy()
-    val names = PERSONA_NAMES[setOf(a, b)] ?: listOf("${a}${b}双修型")
     return Persona(
-        name = names[copy.index("persona", names.size)],
         desc = "「$a」和「$b」是你这学期最亮的两项：${PERSONA_LINES[a]}，${PERSONA_LINES[b]}。",
         axes = axes,
     )
 }
+
+/** 每个维度一个颜色和一个词：最亮的两项调出「你的学期颜色」，最亮的一项就是「学期关键词」。 */
+private val AXIS_STYLE = mapOf(
+    "学业" to Triple("#C4B5FD", "星紫", "用功"),
+    "出勤" to Triple("#67E8F9", "晴空蓝", "在场"),
+    "干饭" to Triple("#FDBA74", "暖橙", "好好吃饭"),
+    "自律" to Triple("#6EE7B7", "薄荷绿", "说到做到"),
+    "自习" to Triple("#93C5FD", "书页蓝", "沉淀"),
+    "夜行" to Triple("#818CF8", "夜幕蓝", "夜色"),
+    "玩心" to Triple("#FDE68A", "柠檬黄", "松弛"),
+    "好奇" to Triple("#5EEAD4", "湖水青", "好奇"),
+)
+
+/** 学期颜色：主色、副色（最亮的两项），和主色的名字。数据太少（没有画像）时给一个安静的默认色。 */
+data class TermColor(val main: String, val second: String, val name: String)
+
+fun TermReport.termColor(): TermColor {
+    val top = persona()?.axes?.sortedByDescending { it.second }?.mapNotNull { AXIS_STYLE[it.first] }.orEmpty()
+    val a = top.getOrNull(0) ?: return TermColor("#A5B4FC", "#FDE68A", "月白")
+    val b = top.getOrNull(1) ?: a
+    return TermColor(a.first, b.first, a.second)
+}
+
+/** 学期关键词：画像里最亮的一项；没有画像时看早八，再没有就是「日常」。 */
+fun TermReport.keyword(): String =
+    persona()?.axes?.maxByOrNull { it.second }?.let { AXIS_STYLE[it.first]?.third }
+        ?: if ((courses?.earlyClasses ?: 0) >= 40) "早起" else "日常"
 
 private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
@@ -121,124 +107,109 @@ data class TermTitle(val name: String, val reason: String, val score: Double, va
 /** 原始达标度封顶到这里，免得「课多」「打卡多」这种随总量线性涨的项把别的全压下去。 */
 private const val SCORE_CAP = 1.6
 
-/** 和最突出的那个差不到这么多，就算并列，由种子挑。 */
-private const val TIE_BAND = 0.25
-
-/** 全部候选称号按 [TermTitle.weight] 排好。每个称号有几种叫法，按种子挑一个。 */
+/** 全部候选称号按 [TermTitle.weight] 排好。 */
 fun TermReport.titleCandidates(): List<TermTitle> {
-    val copy = storyCopy()
     return buildList {
         fun add(names: List<String>, reason: String, score: Double, rarity: Double = 1.0) {
             if (score <= 0) return
-            val name = names[copy.index("title-${names.first()}", names.size)]
+            val name = names.first()
             add(TermTitle(name, reason, score, score.coerceAtMost(SCORE_CAP) * rarity))
         }
         grades?.let { g ->
-            add(listOf("学霸本霸", "绩点收割者", "卷王之王"), "GPA %.2f".format(g.gpa), g.gpa / 3.8, 0.95)
-            add(listOf("满分猎手", "九五俱乐部", "高分捕手"), "${g.top95} 门 95 分以上", g.top95 / 2.0, 1.1)
+            add(listOf("学业优等生"), "GPA %.2f".format(g.gpa), g.gpa / 3.8, 0.95)
+            add(listOf("高分常客"), "${g.top95} 门 95 分以上", g.top95 / 2.0, 1.1)
             g.previousGpa?.let { p ->
                 val d = g.gpa - p
-                add(listOf("逆袭选手", "绝地反击", "一飞冲天"), "GPA 比上学期高 %.2f".format(d), d / 0.4, 1.25)
-                add(listOf("稳步上分", "上分专业户", "进步看得见"), "GPA 比上学期高 %.2f".format(d), d / 0.15 * 0.9, 1.05)
+                add(listOf("逆风上扬"), "GPA 比上学期高 %.2f".format(d), d / 0.4, 1.25)
+                add(listOf("稳步向上"), "GPA 比上学期高 %.2f".format(d), d / 0.15 * 0.9, 1.05)
             }
-            add(listOf("稳定输出型", "六边形选手", "不偏科达人"), "均分 %.1f".format(g.average), (g.average - 70) / 15, 0.8)
-            add(listOf("学分收割机", "学分仓鼠", "满载而归"), "%.1f 学分".format(g.credits), g.credits / 30, 0.75)
+            add(listOf("均衡发展"), "均分 %.1f".format(g.average), (g.average - 70) / 15, 0.8)
+            add(listOf("满载而归"), "%.1f 学分".format(g.credits), g.credits / 30, 0.75)
         }
         courses?.let { c ->
-            add(listOf("早八战士", "晨光骑士", "早八钉子户", "闹钟克星"), "早八 ${c.earlyClasses} 次", c.earlyClasses / 40.0, 1.0)
-            add(listOf("课表铁人", "满课勇士", "教室常驻居民"), "一学期 ${c.totalSections} 节课", c.totalSections / 420.0, 0.75)
-            add(listOf("晚课守夜人", "月亮下课党", "夜读人"), "最晚上到第 ${c.latestSection} 节", if (c.latestSection >= 11) 1.05 else 0.0, 0.9)
-            c.topBuilding?.let { (b, n) -> add(listOf("${b}常驻嘉宾", "${b}钉子户", "${b}荣誉居民"), "在${b}上了 $n 节", n / 160.0, 0.95) }
+            add(listOf("早起的人"), "早八 ${c.earlyClasses} 次", c.earlyClasses / 40.0, 1.0)
+            add(listOf("满课一族"), "一学期 ${c.totalSections} 节课", c.totalSections / 420.0, 0.75)
+            add(listOf("晚课常客"), "最晚上到第 ${c.latestSection} 节", if (c.latestSection >= 11) 1.05 else 0.0, 0.9)
+            c.topBuilding?.let { (b, n) -> add(listOf("${b}常客"), "在${b}上了 $n 节", n / 160.0, 0.95) }
         }
         attendance?.let { a ->
-            add(listOf("全勤模范", "从不缺席", "打卡永动机"), "${a.total} 次打卡零迟到零缺勤", if (a.late == 0 && a.absent == 0) a.total / 60.0 else 0.0, 0.85)
-            add(listOf("连续打卡王", "准时连击", "稳定在场"), "最长连续正常 ${a.longestStreak} 次", a.longestStreak / 50.0, 0.9)
-            add(listOf("踩点艺术家", "极限到场", "铃声赛跑者", "风雨无阻"), "一次没缺，偶尔和铃声同时进门", if (a.absent == 0 && a.late > 0) a.total / 60.0 else 0.0, 1.1)
-            add(listOf("课堂常客", "出勤优等生", "教室熟面孔"), "到场率 ${(a.rate * 100).toInt()}%", a.rate / 0.97, 0.7)
+            add(listOf("从不缺席"), "${a.total} 次打卡零迟到零缺勤", if (a.late == 0 && a.absent == 0) a.total / 60.0 else 0.0, 0.85)
+            add(listOf("稳定在场"), "最长连续正常 ${a.longestStreak} 次", a.longestStreak / 50.0, 0.9)
+            add(listOf("风雨无阻"), "一次没缺，偶尔和铃声同时进门", if (a.absent == 0 && a.late > 0) a.total / 60.0 else 0.0, 1.1)
+            add(listOf("课堂常客"), "到场率 ${(a.rate * 100).toInt()}%", a.rate / 0.97, 0.7)
         }
         card?.let { c ->
             c.meal?.let { m ->
-                add(listOf("夜宵常客", "深夜食堂VIP", "宵夜守望者", "月亮下的干饭人"), "夜宵 ${m.lateNights} 次", m.lateNights / 15.0, 1.15)
-                add(listOf("早餐打卡王", "早饭不缺席", "晨间干饭人"), "吃了 ${m.breakfastDays} 天早饭", m.breakfastDays / 40.0, 1.05)
-                add(listOf("干饭实干家", "干饭王者", "食堂编外人员"), "在学校吃了 ${m.meals} 顿", m.meals / 220.0, 0.8)
-                add(listOf("奶茶续命党", "糖分驱动型", "饮品鉴赏家", "半糖少冰专家"), "饮品 ${m.drinks} 次", m.drinks / 25.0, 1.1)
-                add(listOf("精打细算家", "省钱小能手", "性价比之王"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
-                add(listOf("豪横干饭人", "吃饭不看价", "犒劳自己专家"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
-                m.canteen?.let { (name, n) -> add(listOf("${name}老顾客", "${name}常驻食客", "${name}代言人"), "去了 $n 次", n / 60.0, 1.0) }
+                add(listOf("夜宵常客"), "夜宵 ${m.lateNights} 次", m.lateNights / 15.0, 1.15)
+                add(listOf("早饭不缺席"), "吃了 ${m.breakfastDays} 天早饭", m.breakfastDays / 40.0, 1.05)
+                add(listOf("认真吃饭的人"), "在学校吃了 ${m.meals} 顿", m.meals / 220.0, 0.8)
+                add(listOf("饮品爱好者"), "饮品 ${m.drinks} 次", m.drinks / 25.0, 1.1)
+                add(listOf("精打细算"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
+                add(listOf("犒劳自己"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
+                m.canteen?.let { (name, n) -> add(listOf("${name}老顾客"), "去了 $n 次", n / 60.0, 1.0) }
             }
-            add(listOf("从早吃到晚", "全天候食客", "一日五餐"), "最长一天从 ${c.longestMealDay?.second} 吃到 ${c.longestMealDay?.third}", if (c.longestMealDay != null) 0.95 else 0.0, 1.1)
-            add(listOf("一卡通大户", "消费主力军", "校园GDP贡献者"), "一学期花了 ¥%.0f".format(c.spend), c.spend / 5000.0, 0.9)
+            add(listOf("从早吃到晚"), "最长一天从 ${c.longestMealDay?.second} 吃到 ${c.longestMealDay?.third}", if (c.longestMealDay != null) 0.95 else 0.0, 1.1)
+            add(listOf("日子过得丰富"), "一学期花了 ¥%.0f".format(c.spend), c.spend / 5000.0, 0.9)
         }
         todos?.let { t ->
-            add(listOf("执行力担当", "说到做到", "清单杀手"), "待办完成率 ${(t.rate * 100).toInt()}%", if (t.created >= 10) t.rate / 0.85 else 0.0, 1.05)
-            add(listOf("计划控", "规划大师", "日程表达人"), "给自己定了 ${t.created} 件事", t.created / 40.0, 1.0)
+            add(listOf("说到做到"), "待办完成率 ${(t.rate * 100).toInt()}%", if (t.created >= 10) t.rate / 0.85 else 0.0, 1.05)
+            add(listOf("爱做计划"), "给自己定了 ${t.created} 件事", t.created / 40.0, 1.0)
         }
         agent?.let { a ->
-            add(listOf("小岱的老朋友", "小岱知己", "AI 搭子"), "和小岱聊了 ${a.messages} 句", a.messages / 200.0, 1.05)
-            add(listOf("首席提问官", "十万个为什么", "好奇宝宝"), "开了 ${a.chats} 个对话", a.chats / 30.0, 1.0)
+            add(listOf("小岱的老朋友"), "和小岱聊了 ${a.messages} 句", a.messages / 200.0, 1.05)
+            add(listOf("爱提问的人"), "开了 ${a.chats} 个对话", a.chats / 30.0, 1.0)
         }
         games?.let { g ->
-            add(listOf("摸鱼大师", "课间游戏王", "快乐摸鱼人", "摸鱼界扛把子"), "小游戏 ${g.minutes} 分钟", g.minutes / 600.0, 1.05)
-            g.favorite?.let { add(listOf("${it}发烧友", "${it}高手", "${it}常驻玩家"), "最爱玩「$it」", g.minutes / 180.0, 1.0) }
+            add(listOf("会放松的人"), "小游戏 ${g.minutes} 分钟", g.minutes / 600.0, 1.05)
+            g.favorite?.let { add(listOf("${it}常客"), "最爱玩「$it」", g.minutes / 180.0, 1.0) }
         }
         usage?.let { u ->
-            add(listOf("工具箱重度用户", "盒子常驻用户", "效率控"), "打开了 ${u.launches} 次", u.launches / 400.0, 0.8)
-            add(listOf("付款码常客", "扫码达人", "刷码如风"), "亮了 ${u.payCodeOpens} 次付款码", u.payCodeOpens / 120.0, 0.9)
+            add(listOf("盒子常客"), "打开了 ${u.launches} 次", u.launches / 400.0, 0.8)
+            add(listOf("付款码常客"), "亮了 ${u.payCodeOpens} 次付款码", u.payCodeOpens / 120.0, 0.9)
         }
-        add(listOf("深夜修仙党", "夜行动物", "月光值班员", "凌晨两点的灵感派"), "深夜活跃 $owlCount 次", owlCount / 25.0, 1.1)
-        fitness?.let { if ("优秀" in it || "良好" in it) add(listOf("运动健将", "体测达人", "活力满格"), "体测 $it", if ("优秀" in it) 1.3 else 1.0, 1.05) }
+        add(listOf("夜猫子"), "深夜活跃 $owlCount 次", owlCount / 25.0, 1.1)
+        fitness?.let { if ("优秀" in it || "良好" in it) add(listOf("活力满满"), "体测 $it", if ("优秀" in it) 1.3 else 1.0, 1.05) }
         library?.let { l ->
-            add(listOf("图书馆常驻民", "自习室钉子户", "书海潜行者"), "在图书馆约座 ${l.days} 天", l.days / 30.0, 1.05)
+            add(listOf("图书馆常客"), "在图书馆约座 ${l.days} 天", l.days / 30.0, 1.05)
             l.topSeat?.takeIf { it.second >= 6 }?.let { (seat, n) ->
-                add(listOf("固定席位主理人", "专属座位守护者"), "「$seat」坐了 $n 次", n / 8.0, 1.15)
+                add(listOf("老位置"), "「$seat」坐了 $n 次", n / 8.0, 1.15)
             }
             if (l.earliestIn != null && l.earliestIn < "07:45") {
-                add(listOf("开馆先锋", "晨光占座王"), "最早 ${l.earliestIn} 进馆签到", 1.05, 1.1)
+                add(listOf("开馆就到"), "最早 ${l.earliestIn} 进馆签到", 1.05, 1.1)
             }
         }
         study?.let { s ->
             if (s.lastMinute >= 4) {
-                add(listOf("压哨交卷人", "DDL 冲刺手"), "${s.lastMinute} 份作业在截止前 3 小时内交上", s.lastMinute / 5.0, 1.15)
+                add(listOf("截止前冲刺"), "${s.lastMinute} 份作业在截止前 3 小时内交上", s.lastMinute / 5.0, 1.15)
             }
             val zyxfTotal = s.zyxfPreviews + s.zyxfDownloads
             if (zyxfTotal >= 30) {
-                add(listOf("资料库常客", "学辅收藏家"), "翻看和下载学辅资料 $zyxfTotal 次", zyxfTotal / 50.0, 1.0)
+                add(listOf("资料库常客"), "翻看和下载学辅资料 $zyxfTotal 次", zyxfTotal / 50.0, 1.0)
             }
             if (s.exams >= 6) {
-                add(listOf("考场连轴转", "硬核考生"), "这学期考了 ${s.exams} 场试", s.exams / 8.0, 0.95)
+                add(listOf("考试周连轴转"), "这学期考了 ${s.exams} 场试", s.exams / 8.0, 0.95)
             }
         }
         major?.let { m ->
-            add(listOf("新赛道启程", "跨院先锋"), "转入「${m.to}」", 1.35, 1.2)
+            add(listOf("新的起点"), "转入「${m.to}」", 1.35, 1.2)
         }
     }.sortedByDescending { it.weight }
 }
 
 /**
- * 主称号：够格的里，和最突出的差不到 [TIE_BAND] 的都算并列，由种子挑一个；
+ * 主称号：够格的里取最突出的那个（[TermTitle.weight] 最高）；
  * 都不够格就挑最接近的；什么数据都没有给个兜底。
  */
 fun TermReport.mainTitle(): TermTitle {
     val all = titleCandidates()
     val eligible = all.filter { it.score >= 1 }
-    if (eligible.isNotEmpty()) {
-        val top = eligible.first().weight
-        val tied = eligible.filter { it.weight >= top - TIE_BAND }
-        return tied[storyCopy().index("main-title", tied.size)]
-    }
-    val copy = storyCopy()
+    if (eligible.isNotEmpty()) return eligible.first()
     return all.firstOrNull { it.score >= 0.5 }
         ?: if (courses == null && card == null && grades == null) {
-            TermTitle(copy.pick("t-empty", "低调神秘人", "隐身侠客", "传说中的人"), "这学期留下的痕迹不多，下学期多来坐坐", 1.0)
+            TermTitle("安静的一学期", "这学期留下的痕迹不多，下学期多来坐坐", 1.0)
         } else {
-            TermTitle(copy.pick("t-even", "宝藏型选手", "均衡发展派", "全能小透明"), "每一项都稳稳的，没有短板", 1.0)
+            TermTitle("每一项都稳稳的", "每一项都稳稳的，没有短板", 1.0)
         }
-}
-
-/** 副标签：主称号之外再挑两三个。 */
-fun TermReport.sideTitles(): List<String> {
-    val main = mainTitle().name
-    return titleCandidates().filter { it.score >= 0.8 && it.name != main }.map { it.name }.distinct().take(3)
 }
 
 /** 学期之最：只挑算得出来的，最多 6 条，保证尾页海报排版松弛有呼吸感。 */
@@ -273,9 +244,9 @@ fun TermReport.highlights(): List<String> = buildList {
  * 彩蛋：命中几条出几条，最有意思的在前（第一条当大标题）。
  * 每条是（大字、说明）。
  */
-fun TermReport.eggs(copy: StoryCopy): List<Pair<String, String>> = buildList {
+fun TermReport.eggs(): List<Pair<String, String>> = buildList {
     card?.longestMealDay?.let { (d, first, last) ->
-        add(d.md() to copy.pick("egg-meal", "你从 $first 吃到了 $last，这一天是怎么熬过来的？", "第一口在 $first，最后一口在 $last，这一天的能量补得很足"))
+        add(d.md() to "你从 $first 吃到了 $last，那一天一定很忙")
     }
     card?.meal?.latest?.takeIf { (mealMinutes(it) ?: 0) >= 24 * 60 }?.let {
         add(it.stamp() to "凌晨还在「${it.displayMerchant}」吃了一顿，那晚在忙什么？")
@@ -302,7 +273,7 @@ fun TermReport.eggs(copy: StoryCopy): List<Pair<String, String>> = buildList {
         add("$n 次" to "「$s」你一共吃了 $n 次，老板该给你办张会员卡了")
     }
     card?.meal?.drinks?.takeIf { it >= 40 }?.let { n ->
-        add("$n 杯" to copy.pick("egg-drink", "这学期喝了 $n 杯饮品，血液里大概一半是奶茶", "$n 杯饮品下肚，半糖少冰的口令你张口就来"))
+        add("$n 杯" to "这学期一共喝了 $n 杯饮品")
     }
     usage?.busiestDay?.takeIf { it.second >= 25 }?.let { (d, n) ->
         add(d.md() to "这一天你打开了岱宗盒子 $n 次，是在等成绩还是在抢课？")
@@ -333,7 +304,7 @@ object Equivalents {
 }
 
 /** 写给下学期：挑两三条最相关的，不说教。 */
-fun TermReport.advice(copy: StoryCopy): List<String> = buildList {
+fun TermReport.advice(): List<String> = buildList {
     attendance?.let { a ->
         if (a.late >= 5) add("早八前一晚早点睡，闹钟往前拨十分钟，早上会从容很多")
         if (a.absent >= 3) add("下学期先把重要的课稳稳上满，期末复习会轻松很多")
@@ -353,13 +324,13 @@ fun TermReport.advice(copy: StoryCopy): List<String> = buildList {
     }
     if ((usage?.lateLaunches ?: 0) >= 20 || (agent?.lateNight ?: 0) >= 30) add("试试每周挑两天十二点前睡，白天效率会更高")
     if ((games?.minutes ?: 0) >= 1200) add("游戏玩得开心，也给自己留几段整块的学习时间")
-    if (isEmpty()) add(copy.pick("advice-default", "保持这个节奏，下学期也会是好学期", "照现在这样走下去就很好", "没什么要改的，继续做自己"))
+    if (isEmpty()) add("保持这个节奏，下学期也会是好学期")
 }.take(3)
 
 /** 「写给下学期」：做得好的、可以试试的、带数字的小目标（label, value, icon）。 */
 data class NextTerm(val keep: List<String>, val tries: List<String>, val goals: List<Triple<String, String, String>>)
 
-fun TermReport.nextTerm(copy: StoryCopy): NextTerm {
+fun TermReport.nextTerm(): NextTerm {
     val keep = buildList {
         grades?.let { g ->
             val d = g.previousGpa?.let { g.gpa - it }
@@ -391,8 +362,8 @@ fun TermReport.nextTerm(copy: StoryCopy): NextTerm {
         "周末去校外走走，换换脑子",
         "给自己定一个小技能：一门语言、一项运动或一种乐器",
     )
-    val tries = (advice(copy).filterNot { it.startsWith("保持这个节奏") || it.startsWith("照现在") || it.startsWith("没什么要改") } +
-        List(extra.size) { i -> extra[(copy.index("next-try", extra.size) + i) % extra.size] }).distinct().take(3)
+    val tries = (advice().filterNot { it.startsWith("保持这个节奏") || it.startsWith("照现在") || it.startsWith("没什么要改") } +
+        List(extra.size) { i -> extra[i % extra.size] }).distinct().take(3)
 
     val goals = buildList {
         grades?.let { g ->
@@ -415,41 +386,3 @@ fun TermReport.nextTerm(copy: StoryCopy): NextTerm {
     return NextTerm(keep, tries, goals)
 }
 
-/** 给小岱点评用的摘要。 */
-fun TermReport.agentSnapshot(): String = buildString {
-    append("用户的「$termName」学期总结（$start 至 $end，本机统计，部分数据可能不全）：\n")
-    major?.let { append("转专业：从「${it.from}」转入「${it.to}」。\n") }
-    courses?.let { append("课程 ${it.courses} 门，共 ${it.totalSections} 节，周均 ${it.weeklyAvg} 节，早八 ${it.earlyClasses} 次。\n") }
-    attendance?.let { append("考勤 ${it.total} 次，迟到 ${it.late}、缺勤 ${it.absent}、请假 ${it.leave}，到场率 ${(it.rate * 100).toInt()}%。\n") }
-    grades?.let { append("成绩 ${it.count} 门，学分 %.1f，GPA %.2f，均分 %.1f，不及格 ${it.failed} 门%s。\n".format(it.credits, it.gpa, it.average, it.previousGpa?.let { p -> "，上学期 GPA %.2f".format(p) }.orEmpty())) }
-    study?.let { s ->
-        val parts = buildList {
-            if (s.submitted > 0) add("思源交作业 ${s.submitted} 份（截止前 3 小时内 ${s.lastMinute} 份）")
-            if (s.exams > 0) add("考试 ${s.exams} 场")
-            if (s.zyxfPreviews + s.zyxfDownloads > 0) add("看/下学辅资料 ${s.zyxfPreviews + s.zyxfDownloads} 次")
-            if (s.roomQueries > 0) add("查空教室 ${s.roomQueries} 次")
-        }
-        if (parts.isNotEmpty()) append("学习与考试：${parts.joinToString("，")}。\n")
-    }
-    library?.let { l ->
-        append("图书馆：约座 ${l.bookings} 次（${l.days} 天）")
-        l.topArea?.let { append("，最常去 ${it.first}") }
-        append("。\n")
-    }
-    todos?.let { append("自建待办 ${it.created} 条，完成 ${it.done} 条，逾期未完成 ${it.overdue} 条。\n") }
-    card?.let { c ->
-        append("校园卡自 ${c.from} 起支出 %.0f 元".format(c.spend))
-        if (c.isPartial) append("（仅缓存到部分时段流水）")
-        c.meal?.let { append("，吃了 ${it.meals} 顿，早饭 ${it.breakfastDays} 天，夜宵 ${it.lateNights} 次") }
-        append("。\n")
-    }
-    fitness?.let { append("体测：$it。\n") }
-    games?.let { append("小游戏玩了 ${it.minutes} 分钟（${it.days} 天）。\n") }
-    agent?.let { append("和小岱聊了 ${it.messages} 条消息、${it.chats} 个对话。\n") }
-    usage?.let { append("打开工具箱 ${it.launches} 次，最常用：${it.topFeatures.joinToString("、") { f -> f.first }}。\n") }
-    if (insights.isNotEmpty()) {
-        append("跨维度发现：${insights.joinToString("；") { it.detail }}。\n")
-    }
-    append("称号：${mainTitle().name}。\n")
-    append("请先肯定做得好的地方，再给两三条具体、可执行的建议，语气轻松，不要说教，不要渲染焦虑。")
-}

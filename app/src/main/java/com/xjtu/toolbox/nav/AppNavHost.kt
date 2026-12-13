@@ -1194,7 +1194,7 @@ private class PageEnv(
             XiangqiScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
         }
         page<AppRoute.TermReport>(transition = expand(AppRoute.TermReport::class), swipeDismiss = NavSwipeDirection.None) {
-            TermReportScreen(onBack = back, onAskAgent = { sendToPidai(it, router::open) }, onNavigate = router::openAsPage)
+            TermReportScreen(onBack = back, onNavigate = router::openAsPage)
         }
         page<AppRoute.Match>(transition = expand(AppRoute.Match::class)) {
             AppMatchScreen(onBack = back)

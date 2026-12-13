@@ -65,6 +65,8 @@ data class ReminderMessage(
         const val CAMPUS_CARD = "campus_card"
         const val NOTICE = "notice"
         const val TODO = "todo"
+        const val TERM_REPORT = "term_report"
+        const val YEAR_REPORT = "year_report"
     }
 }
 
@@ -392,12 +394,53 @@ class ReminderChecks(
             val total = terms.sumOf { it.scoreList.size }
             // 空表多半是教务抽风，不拿它推进游标
             if (total == 0) return@publishIfCurrent
+            // 学期总结在成绩出齐时提醒：记下各学期哪些课已出分（只记出没出，不存分数）
+            com.xjtu.toolbox.termreport.TermReportGrades.recordGraded(terms, account)
             val fresh = GradeCursorStore.advance(terms, account)
             if (fresh.isEmpty()) return@publishIfCurrent
             InboxStore.post(OwnInbox.grade(fresh.size, total, fresh.map { NewGradeCursor.displayName(it.courseName) }), account)
             // 只写课名和门数，不写分数：通知在锁屏上也看得见
             val delivered = host.deliver(ReminderMessage(ReminderMessage.GRADE, "出新成绩了", NewGradeCursor.summary(fresh), AppRoute.JwappScore))
             if (!delivered) GradeCursorStore.setPending(GradeCursorStore.pending(account) + fresh.size, account)
+        }
+        termReportReady(account, epoch)
+        yearReportReady(account, epoch)
+    }
+
+    /**
+     * 年度总结的提醒单独一个入口：只读本机、不联网，不依赖成绩提醒开没开
+     * （Android 上由一个定在 12 月 26 日的一次性任务调，查成绩那一轮也会顺带看一眼）。
+     */
+    suspend fun yearReport() {
+        if (!host.isCurrent()) return
+        yearReportReady(host.account, AccountContext.switchEpoch)
+    }
+
+    /**
+     * 学期总结的提醒：学期结束后第一轮提醒「好了」，之后成绩出齐再提醒一次「出齐了」（见 TermReportGrades）。
+     * 判断「出齐」要知道哪些课是 1 学分及以下的：学分顺手用教务会话补查。
+     */
+    private suspend fun termReportReady(account: String?, epoch: Long) {
+        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        val reminder = runCatching {
+            val source = host.site(LoginType.JWXT)?.let { com.xjtu.toolbox.schedule.JwxtScheduleApi(it) }
+            com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source)
+        }.getOrNull() ?: return
+        host.publishIfCurrent {
+            if (host.account == account && AccountContext.switchEpoch == epoch &&
+                host.deliver(ReminderMessage(ReminderMessage.TERM_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
+            ) reminder.commit()
+        }
+    }
+
+    /** 年度总结：北京时间 12 月 26 日起提醒一次（见 YearReportReminder）。 */
+    private suspend fun yearReportReady(account: String?, epoch: Long) {
+        if (host.account != account || AccountContext.switchEpoch != epoch) return
+        val reminder = runCatching { com.xjtu.toolbox.termreport.YearReportReminder.notificationIfDue(account) }.getOrNull() ?: return
+        host.publishIfCurrent {
+            if (host.account == account && AccountContext.switchEpoch == epoch &&
+                host.deliver(ReminderMessage(ReminderMessage.YEAR_REPORT, reminder.title, reminder.text, AppRoute.TermReport))
+            ) reminder.commit()
         }
     }
 

@@ -108,6 +108,72 @@ fun demoTermReport(): TermReport {
             CrossInsight("flame", "期末冲刺期", "从考前一周到最后一门考完（6 月 13 日—7 月 2 日），你约了 11 次图书馆座位，吃了 6 顿夜宵"),
         ),
         // 每次预览换一个种子，方便看称号和文案的变化
-        seed = System.nanoTime().toString(),
+    )
+}
+
+/** 年度总结的演示数据：调试入口和预览用，数字随手编的，但量级贴近一个普通本科生的一年。 */
+fun demoYearReport(year: Int = 2026): YearReport {
+    val t = demoTermReport()
+    val d = { m: Int, day: Int -> LocalDate(year, m, day) }
+    return YearReport(
+        year = year,
+        from = d(1, 1),
+        until = d(12, 26),
+        courses = YearCourses(
+            courses = 19, sections = 812,
+            perMonth = listOf(46, 12, 96, 104, 98, 88, 30, 0, 92, 108, 102, 36),
+            early = 71,
+            topTeacher = "王建国" to 96, topBuilding = "主楼A" to 288, topCourse = "高等数学(II)" to 114,
+            firstClass = d(2, 23) to "大学物理",
+        ),
+        grades = YearGrades(count = 17, credits = 49.5, gpa = 3.68, best = ScoreItem(courseName = "程序设计基础", score = "98", scoreValue = 98.0), top95 = 3, failed = 0),
+        card = YearCard(
+            spend = 9168.0,
+            monthly = listOf(612.0, 188.0, 902.0, 988.0, 1046.0, 876.0, 342.0, 96.0, 960.0, 1120.0, 1068.0, 970.0),
+            activeDays = 241, meals = 612, topCanteen = "康桥苑" to 268,
+            termDaily = 33.6, vacationDaily = 9.4,
+            priciestDay = d(11, 11) to 186.0,
+            longestAway = d(7, 12) to 46,
+            firstTx = com.xjtu.toolbox.card.Transaction(time = "$year-01-02 07:42:10", merchant = "康桥苑一楼", amount = -6.5),
+            isPartial = false,
+        ),
+        usage = t.usage, agent = t.agent, games = t.games, todos = t.todos, library = t.library,
+        fitness = "良好 · 82.6 分",
+        festivals = listOf(
+            FestivalDay("元宵", d(3, 3), "在梧桐苑吃了 2 顿"),
+            FestivalDay("端午", d(6, 19), "在康桥苑吃了 3 顿，最晚一顿在 21:40"),
+            FestivalDay("中秋", d(9, 25), "在南洋餐厅吃了 2 顿"),
+            FestivalDay("平安夜", d(12, 24), "在康桥苑吃了 2 顿"),
+        ),
+        firsts = listOf(
+            "今年第一笔" to "1 月 2 日 07:42，在康桥苑一楼",
+            "今年第一节课" to "2 月 23 日，「大学物理」",
+            "今年第一次找小岱" to "1 月 5 日",
+        ),
+        months = (1..12).map { m ->
+            MonthLine(m, when (m) {
+                1 -> "上了 46 节课，吃了 52 顿饭，最常去康桥苑"
+                2 -> "寒假，在家过的年"
+                7 -> "上了 30 节课，然后放暑假"
+                8 -> "这个月比较安静"
+                else -> "上了 ${listOf(0, 0, 96, 104, 98, 88, 0, 0, 92, 108, 102, 36)[m - 1]} 节课，吃了 ${50 + m * 2} 顿饭，最常去康桥苑"
+            })
+        },
+        specialDays = listOf(
+            d(10, 21) to "上了 10 节课，刷了 6 次卡，打开盒子 21 次",
+            d(4, 15) to "上了 8 节课，刷了 7 次卡，打开盒子 18 次",
+            d(6, 24) to "刷了 5 次卡，打开盒子 26 次",
+        ),
+        project = t.project,
+        installedOn = d(3, 10),
+        cohort = Cohort(enrollYear = 2023, postgraduate = false, enrolledThisFall = true, schoolingYears = 4),
+        eventDays = listOf(
+            EventDay(d(4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", "上了 4 节课，在梧桐苑吃了 2 顿", true),
+            EventDay(d(6, 7), "高考", "全国 1290 万人走进高考考场", "在康桥苑吃了 2 顿", false),
+            EventDay(d(6, 13), "四六级", "上半年大学英语四六级笔试", "在南洋餐厅吃了一顿", false),
+            EventDay(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着", false),
+            EventDay(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了 2 节课，在康桥苑吃了 3 顿", true),
+            EventDay(d(12, 19), "考研", "2027 年研究生考试初试（12 月 19—20 日）", "打开了 6 次盒子", false),
+        ),
     )
 }

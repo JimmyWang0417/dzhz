@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.termreport
 
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +45,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class TermReportNavigationTest {
     @get:Rule val compose = createComposeRule()
 
+    /** 顶栏胶囊里「还没读到…」那个图标的描述里还列着成绩。 */
+    private val missingScores = SemanticsMatcher("缺成绩") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith("还没读到") && "成绩" in it }
+    }
+
     @Test
     fun returningBeforeScoresAreCachedRefreshesTheViewerAndPreservesTheArchive() {
         val context = RuntimeEnvironment.getApplication()
@@ -52,9 +60,8 @@ class TermReportNavigationTest {
         val later = KnownTerm("2018-2019-2", "后续学期", "2019-02-25", "2019-06-30", 18)
         keyValueStore("term_report_terms").putString("terms", AppJson.encodeToString(listOf(term, later)))
         val originalHtml = "<html>旧报告中的校园卡流水</html>"
-        val originalSnapshot = "旧报告中的校园卡流水"
         val originalMeta = TermReportMeta("旧报告", "¥200")
-        TermReportStore.save(env, term.code, originalHtml, originalSnapshot, originalMeta)
+        TermReportStore.save(env, term.code, originalHtml, originalMeta)
         val stack = navBackStackOf(AppRoute.TermReport)
         val goBack = { stack.removeAt(stack.lastIndex); Unit }
 
@@ -62,7 +69,7 @@ class TermReportNavigationTest {
             MiuixTheme {
                 NavDisplay(backStack = stack, onBack = goBack, transition = navGraphicsTransition(opaqueDepth = 0.75f) {}) {
                     entry<AppRoute.TermReport> {
-                        TermReportScreen(onBack = {}, onAskAgent = {}, onNavigate = { stack.add(it) })
+                        TermReportScreen(onBack = {}, onNavigate = { stack.add(it) })
                     }
                     entry<AppRoute.JwappScore> {
                         BasicText("返回学期总结", Modifier.clickable(onClick = goBack))
@@ -72,13 +79,16 @@ class TermReportNavigationTest {
         }
 
         compose.onNodeWithText(termLabel(term.code)).performScrollTo().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
+        // 缺数据的入口收在顶栏胶囊的小图标里，点开才有「去加载」
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("还没读到", substring = true).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("去加载成绩").performClick()
         compose.onNodeWithText("返回学期总结").assertExists()
-        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("按最新数据刷新").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("刷新一下，补上新出的成绩").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("返回学期总结").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("按最新数据刷新").assertIsNotEnabled()
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("还没读到", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("刷新一下，补上新出的成绩").assertIsNotEnabled()
         runBlocking {
             StoreJwappScoreCache(env.cache(account)).write(listOf(
                 TermScore(term.code, scoreList = listOf(
@@ -88,13 +98,12 @@ class TermReportNavigationTest {
         }
 
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("去加载成绩").fetchSemanticsNodes().isEmpty() &&
+            compose.onAllNodes(missingScores).fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodesWithText("正在刷新报告…").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithContentDescription("按最新数据刷新").assertIsEnabled()
-        compose.onNodeWithText("往期回顾（支持随时刷新补全）").assertDoesNotExist()
+        compose.onNodeWithContentDescription("刷新一下，补上新出的成绩").assertIsEnabled()
+        compose.onNodeWithText("往期总结").assertDoesNotExist()
         assertEquals(originalHtml, TermReportStore.load(env, term.code))
-        assertEquals(originalSnapshot, TermReportStore.agentSnapshot(env, term.code))
         assertEquals(originalMeta, TermReportStore.meta(env, term.code))
     }
 

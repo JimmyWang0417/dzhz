@@ -38,11 +38,10 @@ class TermReportPageJvmTest {
         val env = object : com.xjtu.toolbox.termreport.TermReportEnv by unsupportedEnv() {
             override fun reportsDir(account: String?) = dir
         }
-        TermReportStore.save(env, "2025-2026-1", "<html>1</html>", "快照1")
-        TermReportStore.save(env, "2025-2026-2", "<html>2</html>", "快照2")
+        TermReportStore.save(env, "2025-2026-1", "<html>1</html>")
+        TermReportStore.save(env, "2025-2026-2", "<html>2</html>")
         assertEquals(listOf("2025-2026-2", "2025-2026-1"), TermReportStore.codes(env))
         assertEquals("<html>1</html>", TermReportStore.load(env, "2025-2026-1"))
-        assertEquals("快照2", TermReportStore.agentSnapshot(env, "2025-2026-2"))
     }
 
     private fun unsupportedEnv(): com.xjtu.toolbox.termreport.TermReportEnv = DesktopTermReportEnv(DesktopAuth())

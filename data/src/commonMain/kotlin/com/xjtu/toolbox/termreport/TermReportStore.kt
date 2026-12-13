@@ -11,6 +11,8 @@ data class TermReportMeta(
     val title: String,
     val summary: String = "",
     val updatedAt: Long = 0L,
+    /** 生成时这学期的成绩出齐没有：没出齐的存档，等成绩出齐后打开会自动重算成完整的一份。 */
+    val gradesComplete: Boolean = false,
 )
 
 /**
@@ -20,11 +22,12 @@ data class TermReportMeta(
 object TermReportStore {
     private fun dir(env: TermReportEnv) = env.reportsDir(AccountContext.activeAccountId)
 
-    /** [agentSnapshot] 另存一份纯文本，回顾时还能交给小岱点评；[meta] 存称号与摘要给往期列表展示。 */
-    fun save(env: TermReportEnv, code: String, html: String, agentSnapshot: String, meta: TermReportMeta? = null) {
+    /** [meta] 存称号与摘要给往期列表展示。 */
+    fun save(env: TermReportEnv, code: String, html: String, meta: TermReportMeta? = null) {
         val d = dir(env).apply { mkdirs() }
         File(d, "$code.html").writeText(html)
-        File(d, "$code.txt").writeText(agentSnapshot)
+        // 旧版本还另存过一份给小岱的纯文本摘要，这里顺手清掉
+        File(d, "$code.txt").delete()
         if (meta != null) {
             runCatching { File(d, "$code.meta.json").writeText(AppJson.encodeToString(meta)) }
         }
@@ -38,12 +41,26 @@ object TermReportStore {
     fun load(env: TermReportEnv, code: String): String? =
         File(dir(env), "$code.html").takeIf { it.isFile }?.readText()
 
-    fun agentSnapshot(env: TermReportEnv, code: String): String? =
-        File(dir(env), "$code.txt").takeIf { it.isFile }?.readText()
-
     /** 存过的学期码，新的在前。 */
     fun codes(env: TermReportEnv): List<String> =
         dir(env).listFiles { f -> f.extension == "html" }?.map { it.nameWithoutExtension }?.sortedDescending().orEmpty()
+}
+
+/** 生成过的年度总结：和学期总结同一个目录下的 `year/` 子目录，按年份存。 */
+object YearReportStore {
+    private fun dir(env: TermReportEnv, account: String? = AccountContext.activeAccountId) = File(env.reportsDir(account), "year")
+
+    /** [account]：开始生成时的账号。生成到一半切了账号，也写回原账号的目录，不覆盖新账号同一年的存档。 */
+    fun save(env: TermReportEnv, account: String?, year: Int, html: String) {
+        val d = dir(env, account).apply { mkdirs() }
+        File(d, "$year.html").writeText(html)
+    }
+
+    fun load(env: TermReportEnv, year: Int): String? = File(dir(env), "$year.html").takeIf { it.isFile }?.readText()
+
+    /** 存过的年份，新的在前。 */
+    fun years(env: TermReportEnv): List<Int> =
+        dir(env).listFiles { f -> f.extension == "html" }?.mapNotNull { it.nameWithoutExtension.toIntOrNull() }?.sortedDescending().orEmpty()
 }
 
 /** 「2025-2026-1」→「2025-2026 第一学期」。 */

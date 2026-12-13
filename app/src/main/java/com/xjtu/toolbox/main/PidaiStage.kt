@@ -379,9 +379,9 @@ internal fun PidaiAvoidWebView() {
 /** 子页上不放悬浮球的路由：小岱页自己、整屏扫码。 */
 private fun hidesOrb(route: AppRoute): Boolean = route in NO_ORB_ROUTES
 
-/** 不放悬浮球的页：小岱页自己、整屏扫码、设置、小游戏（全屏玩，球会挡手）。 */
+/** 不放悬浮球的页：小岱页自己、整屏扫码、设置、小游戏（全屏玩，球会挡手）、学期总结（全屏翻看，球坏沉浸感）。 */
 private val NO_ORB_ROUTES: Set<AppRoute> = setOf(
-    AppRoute.Agent, AppRoute.QrScan, AppRoute.Settings,
+    AppRoute.Agent, AppRoute.QrScan, AppRoute.Settings, AppRoute.TermReport,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
 )

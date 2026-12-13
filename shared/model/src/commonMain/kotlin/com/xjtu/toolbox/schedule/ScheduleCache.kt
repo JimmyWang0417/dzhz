@@ -87,6 +87,14 @@ object ScheduleCache {
         runCatching { cache.write(examsKey(termCode), exams) }
     }
 
+    /** 课程号 → 学分（课表接口不给，另外查来的，见 [JwxtScheduleSource.courseCredits]）；学分不会变，长期有效。 */
+    fun readCredits(cache: ScheduleCacheStore, termCode: String): Map<String, Double> =
+        cache.read<Map<String, Double>>("credits_$termCode", FOREVER).orEmpty()
+
+    fun writeCredits(cache: ScheduleCacheStore, termCode: String, credits: Map<String, Double>) {
+        runCatching { cache.write("credits_$termCode", credits) }
+    }
+
     fun readUnscheduled(cache: ScheduleCacheStore, termCode: String): List<UnscheduledCourse> =
         cache.read<List<UnscheduledCourse>>("unscheduled_$termCode", FOREVER).orEmpty()
 

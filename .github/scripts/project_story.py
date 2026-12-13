@@ -147,8 +147,10 @@ KOTLIN = '''package com.xjtu.toolbox.termreport
  *
  * 更新：在仓库根目录跑
  * `GITHUB_TOKEN=$(gh auth token) python3 .github/scripts/project_story.py --kotlin {path}`
+ *
+ * 不是 internal：App 里的演示报告（TermReportDemo）跨模块读它。
  */
-internal const val PROJECT_STORY_SNAPSHOT = """{json}"""
+const val PROJECT_STORY_SNAPSHOT = """{json}"""
 '''
 
 

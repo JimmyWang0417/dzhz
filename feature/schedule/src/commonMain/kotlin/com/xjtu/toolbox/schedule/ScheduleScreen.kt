@@ -234,6 +234,7 @@ fun ScheduleScreen(
             onDismiss = { s.unifiedSelectedCourse = null },
             textbooks = vm.textbooks,
             textbooksProblem = vm.textbooksBackgroundError,
+            credits = vm.credits,
             termCode = vm.selectedTermCode,
             occurrence = s.unifiedOccurrence,
             onRequestTextbooks = vm::requestTextbooksInBackground,
@@ -872,6 +873,9 @@ private fun ScheduleMainContent(
         }
         var showExamSheet by remember { mutableStateOf(false) }
         LaunchedEffect(vm.selectedTermCode, vm.isLoading) { if (!vm.isLoading) vm.loadUnscheduled() }
+        // 学分跟着课程列表走：切到没缓存的学期时课表是后到的，后台刷新也可能多出新课
+        // 加载状态也算进去：先显示缓存课表时教务数据源可能还没就绪，联网刷完（课表没变也一样）再补查一次
+        LaunchedEffect(vm.selectedTermCode, vm.courses, vm.isLoading) { if (!vm.isLoading && vm.courses.isNotEmpty()) vm.loadCredits() }
         // 每一栏内容最上面的那一段；什么都没有时不占位
         val pageHeader: (@Composable () -> Unit)? = if (timeHint == null && dndPrompt == null && !showStale &&
             examBanner == null && unscheduled == null
@@ -1053,6 +1057,7 @@ private fun WeekPage(
             header = pageHeader,
             textbooks = vm.textbooks,
             textbooksProblem = vm.textbooksBackgroundError,
+            credits = vm.credits,
             onRequestTextbooks = vm::requestTextbooksInBackground,
             onNavigate = onNavigate,
             calendarRevision = vm.calendarRevision,
@@ -1206,6 +1211,7 @@ private fun ScheduleSidePane(
                     allCourseNames = d.allCourseNames,
                     textbooks = vm.textbooks,
                     textbooksProblem = vm.textbooksBackgroundError,
+                    credits = vm.credits,
                     termCode = vm.selectedTermCode,
                     occurrence = if (todayFocus != null) {
                         Occurrence(campusNow.date, vm.realCurrentWeek)
@@ -1386,6 +1392,8 @@ private fun ScheduleTabContent(
     textbooks: List<TextbookItem> = emptyList(),
     /** 教材没取到时的原因，null 表示没问题。见 CourseLinkSections。 */
     textbooksProblem: String? = null,
+    /** 课程号 → 学分（见 ScheduleViewModel.credits）。 */
+    credits: Map<String, Double> = emptyMap(),
     onRequestTextbooks: () -> Unit = {},
     onNavigate: (AppRoute) -> Unit = {},
     /**
@@ -1562,6 +1570,7 @@ private fun ScheduleTabContent(
             onDismiss = { selectedCourse = null },
             textbooks = textbooks,
             textbooksProblem = textbooksProblem,
+            credits = credits,
             termCode = selectedTermCode,
             occurrence = selectedOccurrence,
             onRequestTextbooks = onRequestTextbooks,
@@ -1930,6 +1939,8 @@ private fun CourseDetailContent(
     textbooks: List<TextbookItem> = emptyList(),
     /** 教材没取到时的原因，null 表示没问题。 */
     textbooksProblem: String? = null,
+    /** 课程号 → 学分（课表接口不给，另外查的；查不到就不显示）。 */
+    credits: Map<String, Double> = emptyMap(),
     termCode: String = "",
     /** 这一次课是哪天、第几周；学期总览给不出，传 null。 */
     occurrence: Occurrence? = null,
@@ -1971,7 +1982,12 @@ private fun CourseDetailContent(
                     )
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
-                course.courseType.takeIf { it.isNotBlank() && !isAgenda }?.let {
+                // 课名下面一行：学分 · 课程性质（有哪个写哪个）
+                val credit = credits[course.courseCode]?.takeIf { !isAgenda }
+                listOfNotNull(
+                    credit?.let { c -> "${if (c % 1.0 == 0.0) c.toInt().toString() else c.toString()} 学分" },
+                    course.courseType.takeIf { it.isNotBlank() && !isAgenda },
+                ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
                     Spacer(Modifier.height(3.dp))
                     Text(
                         it,
@@ -2094,6 +2110,8 @@ private fun CourseDetailDialog(
     textbooks: List<TextbookItem> = emptyList(),
     /** 教材没取到时的原因，null 表示没问题。 */
     textbooksProblem: String? = null,
+    /** 课程号 → 学分。 */
+    credits: Map<String, Double> = emptyMap(),
     termCode: String = "",
     /** 这一次课是哪天、第几周；学期总览给不出，传 null。 */
     occurrence: Occurrence? = null,
@@ -2112,6 +2130,7 @@ private fun CourseDetailDialog(
             allCourseNames = allCourseNames,
             textbooks = textbooks,
             textbooksProblem = textbooksProblem,
+            credits = credits,
             termCode = termCode,
             occurrence = occurrence,
             onRequestTextbooks = onRequestTextbooks,

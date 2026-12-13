@@ -47,7 +47,6 @@ import com.xjtu.toolbox.termreport.TermMajorRecord
 import com.xjtu.toolbox.termreport.TermReportEnv
 import com.xjtu.toolbox.termreport.TermReportStore
 import com.xjtu.toolbox.termreport.TermStatus
-import com.xjtu.toolbox.termreport.agentSnapshot
 import com.xjtu.toolbox.termreport.loadTermReport
 import com.xjtu.toolbox.termreport.termLabel
 import com.xjtu.toolbox.termreport.termStatus
@@ -153,7 +152,7 @@ internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
                 steps = emptyList()
                 val report = loadTermReport(env, term)
                 val html = report.toHtml(topInsetPx = 64, bottomInsetPx = 44)
-                withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html, report.agentSnapshot()) }
+                withContext(Dispatchers.IO) { TermReportStore.save(env, term.code, html) }
                 missing = report.missing.map { it.first }.filter { MISSING_LABEL_KEYS[it] != null }
                 saved = TermReportStore.codes(env)
                 open(term, term.code, html)

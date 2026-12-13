@@ -24,6 +24,13 @@ interface JwxtScheduleSource {
     /** 选上了但没排时间地点的课（[UnscheduledCourse]）；不支持的一端为空表。 */
     suspend fun unscheduled(term: String): List<UnscheduledCourse> = emptyList()
 
+    /**
+     * 这些课程号在 [term] 的学分。课表接口不给学分，要另外去全校课程里按课程号查。
+     * 结果分三种：查到了（[CreditLookup.credits]）、确认全校课程里没有（[CreditLookup.notFound]）、
+     * 请求失败（两边都不在，下次可以再查）。不支持的一端什么都不返回。
+     */
+    suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup = CreditLookup()
+
     /** 考试安排。[term] 为空取当前学期。 */
     suspend fun examSchedule(term: String? = null): List<ExamItem>
 
@@ -45,3 +52,6 @@ interface JwxtScheduleSource {
     /** 教材（帆软报表）。[term] 为空取当前学期。 */
     suspend fun textbooks(studentId: String, term: String? = null): List<TextbookItem>
 }
+
+/** 按课程号查学分的结果：查到的学分，和确认查不到的课程号（请求失败的两边都不在）。 */
+data class CreditLookup(val credits: Map<String, Double> = emptyMap(), val notFound: Set<String> = emptySet())
