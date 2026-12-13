@@ -80,7 +80,7 @@ open class FeedbackStore(private val preferencesName: String) {
         get() = store.getString(K_DRAFT).orEmpty()
         set(value) = store.putString(K_DRAFT, value)
 
-    /** 「岱宗盒子的边界」那张说明关掉过没有。 */
+    /** 反馈页顶上「盒子做什么」那张说明关掉过没有。 */
     var scopeNoticeClosed: Boolean
         get() = store.getString(K_SCOPE_CLOSED) == "1"
         set(value) = store.putString(K_SCOPE_CLOSED, if (value) "1" else "0")

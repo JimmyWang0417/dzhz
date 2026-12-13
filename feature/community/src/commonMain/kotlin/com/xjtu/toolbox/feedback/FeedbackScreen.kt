@@ -338,10 +338,10 @@ private fun ScopeNotice(store: FeedbackStore) {
     var closed by remember { mutableStateOf(store.scopeNoticeClosed) }
     DismissibleTipBanner(
         visible = !closed,
-        title = "岱宗盒子的边界",
-        text = "本 App 不是要取代移动交大，也不是把学校所有子网页缝合进来，而是优化这四类：① 不清晰的功能；" +
-            "② 可视化与汇总不足的功能；③ 分散在多个子站、入口难找的功能；④ 在手机上不好用的页面（不适配、要反复登录）。" +
-            "学校已有一步直达、网页本身已足够好用的功能（如缴费、选课、注册）请勿反馈加入。",
+        title = "盒子做什么",
+        text = "盒子不替代移动交大，只把这几类做得更好用：\n" +
+            "· 入口难找的\n· 信息分散的\n· 缺少汇总和图表的\n· 手机上不好用的\n" +
+            "缴费、选课这类学校一步就能办好的，就不用反馈啦。",
         onDismiss = {
             closed = true
             store.scopeNoticeClosed = true
