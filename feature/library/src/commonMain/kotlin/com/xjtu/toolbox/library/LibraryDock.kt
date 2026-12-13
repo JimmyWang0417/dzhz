@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -331,7 +333,11 @@ internal class AreaRow(val code: String, val name: String, val stats: AreaStats?
 
 /**
  * 「切换区域」弹窗：顶上楼层切换，右边一颗按钮在「列表 / 整层图」之间换着看（只看一种，不重复）。
- * 列表每行写区域名和空座数；整层图上点哪块进哪块。选好就收起。
+ *
+ * - 楼层只是**浏览**：切楼层不动页面，选中某个区域才真正换过去；
+ * - 内容区固定高度，列表和整层图同一个框，换楼层、换视图都不跳；
+ * - 那一层还在拉时旧内容淡着留在原处，顶上一道细进度线，不清空；
+ * - 切换按钮常驻：这一层没有整层图时就在框里说一声，给「看列表」，不自己跳走。
  *
  * 必须放在 Scaffold 的内容 lambda 里（miuix 弹窗要在祖先里找到宿主）。
  */
@@ -340,27 +346,32 @@ internal fun AreaPickerSheet(
     show: Boolean,
     onDismiss: () -> Unit,
     floors: List<Pair<String, String>>,
-    selectedFloor: String,
-    onSelectFloor: (String) -> Unit,
-    areas: List<AreaRow>,
+    /** 打开时停在哪一层（页面当前的楼层）。 */
+    currentFloor: String,
+    /** 某一层的区域行；null = 还在拉。 */
+    rowsOf: (floor: String) -> List<AreaRow>?,
+    /** 某一层的整层图；第二项为真 = 拉完了（第一项为 null 即没有整层图）。 */
+    floorPlanOf: (floor: String) -> Pair<Pair<SeatLayout, PlanImages>?, Boolean>,
+    /** 本端有没有整层图这一档（没有就不给切换按钮）。 */
+    hasFloorPlans: Boolean,
     selectedArea: String,
-    onPickArea: (String) -> Unit,
-    /** 这一层的整层图（区域矩形 + 底图）；拿不到 ⇒ null，不给切换按钮。 */
-    floorPlan: Pair<SeatLayout, PlanImages>?,
+    onPickArea: (floor: String, code: String) -> Unit,
     showFloorPlan: Boolean,
     onToggleFloorPlan: () -> Unit,
-    loading: Boolean,
 ) {
+    var floor by remember { mutableStateOf(currentFloor) }
+    // 每次打开都从页面所在的那层看起
+    androidx.compose.runtime.LaunchedEffect(show) { if (show) floor = currentFloor }
     OverlayBottomSheet(show = show, title = "切换区域", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (floors.size > 1) AppSegmentedTabs(
                     tabs = floors.map { it.second },
-                    selectedTabIndex = floors.indexOfFirst { it.first == selectedFloor }.coerceAtLeast(0),
-                    onTabSelected = { i -> floors.getOrNull(i)?.let { onSelectFloor(it.first) } },
+                    selectedTabIndex = floors.indexOfFirst { it.first == floor }.coerceAtLeast(0),
+                    onTabSelected = { i -> floors.getOrNull(i)?.let { floor = it.first } },
                     modifier = Modifier.weight(1f),
                 ) else Spacer(Modifier.weight(1f))
-                if (floorPlan != null) {
+                if (hasFloorPlans) {
                     Spacer(Modifier.width(8.dp))
                     IconButton(onClick = onToggleFloorPlan, modifier = Modifier.size(40.dp)) {
                         Icon(
@@ -372,33 +383,59 @@ internal fun AreaPickerSheet(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            val plan = floorPlan
-            val bounds = remember(plan) { plan?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
-            when {
-                loading && areas.isEmpty() -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
+            val rows = rowsOf(floor)
+            // 这一层还在拉：上一屏的内容淡着留着，不清空、不换成转圈
+            var lastRows by remember { mutableStateOf<List<AreaRow>>(emptyList()) }
+            if (rows != null) lastRows = rows
+            val (plan, planDone) = floorPlanOf(floor)
+            val loading = rows == null || (showFloorPlan && hasFloorPlans && !planDone)
+            Box(Modifier.fillMaxWidth().height(AREA_SHEET_BODY_HEIGHT)) {
+                val shown = rows ?: lastRows
+                val bounds = remember(plan) { plan?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (loading) 0.45f else 1f }) {
+                    when {
+                        showFloorPlan && hasFloorPlans && plan != null && bounds != null -> FloorPlanView(
+                            layout = plan.first,
+                            images = plan.second,
+                            bounds = bounds,
+                            pickable = shown.mapTo(mutableSetOf()) { it.code },
+                            selectedArea = selectedArea,
+                            onPick = { code -> onPickArea(floor, code) },
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                        )
+                        showFloorPlan && hasFloorPlans && planDone -> AreaSheetNote("这一层没有整层图", "看列表", onToggleFloorPlan)
+                        shown.isEmpty() && rows != null -> AreaSheetNote("这一层没有开放的区域")
+                        else -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(shown, key = { it.code }) { row ->
+                                AreaPickerRow(row, row.code == selectedArea) { onPickArea(floor, row.code) }
+                            }
+                        }
+                    }
                 }
-                showFloorPlan && plan != null && bounds != null -> FloorPlanView(
-                    layout = plan.first,
-                    images = plan.second,
-                    bounds = bounds,
-                    pickable = areas.mapTo(mutableSetOf()) { it.code },
-                    selectedArea = selectedArea,
-                    onPick = onPickArea,
-                    modifier = Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(16.dp)),
+                if (loading) top.yukonga.miuix.kmp.basic.LinearProgressIndicator(
+                    progress = null,
+                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+                    height = 2.dp,
                 )
-                areas.isEmpty() -> Text(
-                    "这一层没有开放的区域",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(vertical = 32.dp).fillMaxWidth(),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(areas, key = { it.code }) { row -> AreaPickerRow(row, row.code == selectedArea) { onPickArea(row.code) } }
-                }
             }
         }
+    }
+}
+
+/** 弹窗内容区的固定高度：列表和整层图共用，换楼层、换视图都不跳。 */
+private val AREA_SHEET_BODY_HEIGHT = 360.dp
+
+@Composable
+private fun AreaSheetNote(text: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        if (action != null) Text(
+            action,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onAction).padding(horizontal = 10.dp, vertical = 6.dp),
+        )
     }
 }
 

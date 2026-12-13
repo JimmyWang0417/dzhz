@@ -97,7 +97,11 @@ fun AppDropdownMenu(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.TopEnd,
-    morph: MenuMorph = MenuMorph.FromIcon,
+    /**
+     * 默认在锚点右侧展开（[MenuMorph.FromRow]，360ms）。[MenuMorph.FromIcon] 是顶栏圆钮「变成菜单」的那一套，
+     * 820ms 的编排是给带着图标走的变形设计的，正文里的「⋯」用它会显得慢——只有 [AppIconMenu] 用。
+     */
+    morph: MenuMorph = MenuMorph.FromRow,
     trigger: (@Composable () -> Unit)? = null,
     onVisibleChange: (Boolean) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
@@ -222,6 +226,7 @@ fun AppIconMenu(
         AppDropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
+            morph = MenuMorph.FromIcon,
             trigger = icon,
             onVisibleChange = { menuOnScreen = it },
             content = content,

@@ -660,6 +660,7 @@ private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
         state = s.seatPlanUi,
         barModifier = dockInsets(),
         dockAside = aside,
+        statusFresh = vm.planStatusFresh,
         dock = { ctx -> PageDock(s, plan = ctx) },
         modifier = Modifier.fillMaxSize(),
     )
@@ -773,6 +774,7 @@ private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modi
     val selectedId = s.selectedSeat
     val selected: DockSeat? = when {
         selectedId == null -> null
+        plan != null && !plan.fresh -> plan.selected?.let { DockSeat(it.seatId, "正在更新状态…", available = false, favorite = it.seatId in favorites) }
         plan != null -> plan.selected?.let { seat ->
             val detail = listOfNotNull(
                 planStatusLabel(seat.status),
@@ -826,6 +828,8 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
     val here = vm.selectedAreaCode
     val favorites = vm.favorites
     val pick: (String) -> Unit = { seatId -> plan?.pick?.invoke(seatId) ?: s.suggest(here, seatId) }
+    // 状态还没回来：缓存里的旧状态不拿来推荐
+    if (plan != null && !plan.fresh) return emptyList()
     return buildList {
         if (plan != null) {
             // 自己已约的那个座不再推荐
@@ -852,29 +856,41 @@ private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?)
     }
 }
 
-/** 「切换区域」弹窗的数据：这一校区的楼层、这一层开放的区域和空座、整层图。 */
+/** 「切换区域」弹窗的数据：这一校区的楼层、各层开放的区域和空座、整层图（各层预取，弹窗里切楼层不动页面）。 */
 @Composable
 private fun LibraryAreaSheet(s: LibraryPageState, pageVisible: Boolean) {
     val vm = s.vm
     BackHandler(enabled = pageVisible && s.areaSheetOpen) { s.areaSheetOpen = false }
+    LaunchedEffect(s.areaSheetOpen) { if (s.areaSheetOpen) vm.prefetchFloors() }
     val campus = s.campus
     val floors = remember(campus) { campus.floorCodes.map { it to campus.floorLabel(it) } }
+    fun rowsOf(floor: String): List<AreaRow>? {
+        val names = if (floor == vm.selectedFloorCode && vm.floorAreas.isNotEmpty()) vm.floorAreas
+        else vm.floorPreviews[floor]?.areas ?: return null
+        // 只滤掉明确关闭的（有统计且 total=0）
+        return names.filterKeys { vm.areaStatsMap[it]?.isOpen != false }
+            .map { (code, name) -> AreaRow(code, name, vm.areaStatsMap[code]) }
+    }
+    fun planOf(floor: String): Pair<Pair<SeatLayout, PlanImages>?, Boolean> {
+        if (floor == vm.selectedFloorCode && vm.floorPlan != null) return vm.floorPlan to true
+        val p = vm.floorPreviews[floor] ?: return null to false
+        return p.plan to p.planDone
+    }
     AreaPickerSheet(
         show = s.areaSheetOpen,
         onDismiss = { s.areaSheetOpen = false },
         floors = floors,
-        selectedFloor = vm.selectedFloorCode,
-        onSelectFloor = { vm.loadFloor(it) },
-        areas = s.areaCodes.map { code -> AreaRow(code, vm.floorAreas[code] ?: code, vm.areaStatsMap[code]) },
+        currentFloor = vm.selectedFloorCode,
+        rowsOf = ::rowsOf,
+        floorPlanOf = ::planOf,
+        hasFloorPlans = s.source.hasSeatPlan,
         selectedArea = vm.selectedAreaCode,
-        onPickArea = { code ->
+        onPickArea = { floor, code ->
             s.areaSheetOpen = false
-            vm.selectArea(code)
+            if (floor == vm.selectedFloorCode) vm.selectArea(code) else vm.loadFloor(floor, preferArea = code)
         },
-        floorPlan = if (s.source.hasSeatPlan && s.floorAreasOnPlan != null) vm.floorPlan else null,
         showFloorPlan = s.floorPlanInSheet,
         onToggleFloorPlan = s::toggleFloorPlanInSheet,
-        loading = vm.isLoading,
     )
 }
 

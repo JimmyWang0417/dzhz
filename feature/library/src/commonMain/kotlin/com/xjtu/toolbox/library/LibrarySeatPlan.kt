@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.library
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -269,7 +270,8 @@ private fun rememberPlanDim(): ColorFilter? {
 @Composable
 private fun SeatPlanView(
     layout: SeatLayout,
-    images: PlanImages,
+    /** 学校底图；有重绘标注时可以还没到（null），只在退回原图时要它。 */
+    images: PlanImages?,
     /** 绑定键：同一区域补图后不重置视野，换区域才重置。 */
     planKey: Any,
     transform: PlanTransform,
@@ -286,6 +288,8 @@ private fun SeatPlanView(
     manualTurns: Int? = null,
     /** 双指转完吸到的朝向。 */
     onRotated: ((Int) -> Unit)? = null,
+    /** 座位状态的显出程度（0 = 无状态，1 = 实时状态）。 */
+    statusFade: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -307,7 +311,7 @@ private fun SeatPlanView(
     LaunchedEffect(planKey, transform, scene, turns) {
         if (scene != null) {
             transform.bind(planKey, scene.map.w, scene.map.h, scene.bounds, turns, clipToHome = true)
-        } else transform.bind(
+        } else if (images != null) transform.bind(
             planKey,
             images.origWidth,
             images.origHeight,
@@ -356,10 +360,10 @@ private fun SeatPlanView(
             },
     ) {
         if (scene != null) {
-            drawRedrawnPlan(scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty())
+            drawRedrawnPlan(scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty(), statusFade)
             return@Canvas
         }
-        if (!transform.ready) return@Canvas
+        if (!transform.ready || images == null) return@Canvas
         val s = transform.scaleNow
         withTransform({ transform.applyTo(this) }) {
             drawPlanBitmap(images, dim)
@@ -530,6 +534,8 @@ class SeatPlanUiState {
 
 /** 底部那张卡（见 `LibraryDock`）要的平面图信息：座位、选中的那个、设施与舒适度，以及「选中并聚焦」。 */
 class PlanDockContext(
+    /** 座位状态是不是实时的：不是就不推荐、不给预约（状态是缓存里的旧值）。 */
+    val fresh: Boolean,
     val seats: List<PlanSeat>,
     val selected: PlanSeat?,
     val hasSocket: (PlanSeat) -> Boolean,
@@ -561,6 +567,8 @@ fun SeatPlanPanel(
     barModifier: Modifier = Modifier,
     /** 宽屏：卡放在地图右侧一栏，不再浮在地图上。 */
     dockAside: Boolean = false,
+    /** [layout] 里的状态是不是实时的：不是就先画成无状态，回来再淡入（见 LibraryViewModel.planStatusFresh）。 */
+    statusFresh: Boolean = true,
     dock: @Composable (PlanDockContext) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -576,6 +584,16 @@ fun SeatPlanPanel(
     val seats = scene?.seats ?: layout?.seats.orEmpty()
     val selectedSeat = seats.firstOrNull { it.seatId == selected }
     val palette = rememberPlanPalette()
+    // 状态淡入：换区域时立刻归零（不拿缓存里的旧状态冒充），实时状态到了再显出来
+    val statusFade by androidx.compose.animation.core.animateFloatAsState(
+        if (statusFresh) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(if (statusFresh) 420 else 0),
+        label = "seatStatusFade",
+    )
+    // 每进一个区域，能画了就整张淡入一次
+    val canDraw = layout != null && (scene != null || images != null) && error == null
+    val appear = remember(selectedArea) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(selectedArea, canDraw) { if (canDraw) appear.animateTo(1f, androidx.compose.animation.core.tween(260)) }
     // 推荐要的舒适度不随热力开关：没开热力也能点「推荐」
     val comfort = remember(layout) { layout?.seats?.let(SeatComfort::of).orEmpty() }
     // 上面的图例、下面的卡各盖住一截：两头量出来一起交给地图，取景和拖动边界都让开
@@ -599,6 +617,7 @@ fun SeatPlanPanel(
     }
 
     val dockContext = PlanDockContext(
+        fresh = statusFresh,
         seats = seats,
         selected = selectedSeat,
         hasSocket = { seat -> scene?.hasSocket(seat) == true },
@@ -614,7 +633,8 @@ fun SeatPlanPanel(
     androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(palette.outside)) {
         when {
             error != null -> PlanErrorBlock(error, onRetry, onShowList, Modifier.align(Alignment.Center).padding(24.dp))
-            layout == null || images == null -> com.xjtu.toolbox.ui.components.LoadingState(
+            // 有标注的区域只等座位位置（缓存里有就不等）；没有标注的才要学校底图
+            layout == null || (scene == null && images == null) -> com.xjtu.toolbox.ui.components.LoadingState(
                 message = "正在加载平面图…",
                 modifier = Modifier.fillMaxSize(),
             )
@@ -632,8 +652,9 @@ fun SeatPlanPanel(
                     scene = scene,
                     manualTurns = ui.manualTurns.value,
                     onRotated = { ui.manualTurns.value = it },
-                    // 原图和重绘图四周都用同一种底色，和页面接上
-                    modifier = Modifier.fillMaxSize().background(palette.outside),
+                    statusFade = statusFade,
+                    // 原图和重绘图四周都用同一种底色，和页面接上；每进一个区域整张图淡入一次
+                    modifier = Modifier.fillMaxSize().background(palette.outside).graphicsLayer { alpha = appear.value },
                 )
                 Column(Modifier.align(Alignment.TopStart)) {
                     if (scene != null) PlanLegend(
@@ -646,7 +667,7 @@ fun SeatPlanPanel(
                         enter = fadeIn(),
                         exit = fadeOut(),
                     ) {
-                        PlanMinimap(
+                        if (scene != null || images != null) PlanMinimap(
                             scene = scene,
                             images = images,
                             planKey = selectedArea,
@@ -690,7 +711,7 @@ fun SeatPlanPanel(
 @Composable
 private fun PlanMinimap(
     scene: PlanScene?,
-    images: PlanImages,
+    images: PlanImages?,
     planKey: Any,
     main: PlanTransform,
     palette: PlanPalette,
@@ -698,9 +719,9 @@ private fun PlanMinimap(
 ) {
     val mini = remember { PlanTransform() }
     val turns = main.quarterTurns
-    val home = scene?.bounds ?: Rect(0f, 0f, images.origWidth.toFloat(), images.origHeight.toFloat())
-    val w = scene?.map?.w ?: images.origWidth
-    val h = scene?.map?.h ?: images.origHeight
+    val home = scene?.bounds ?: Rect(0f, 0f, images!!.origWidth.toFloat(), images.origHeight.toFloat())
+    val w = scene?.map?.w ?: images!!.origWidth
+    val h = scene?.map?.h ?: images!!.origHeight
     // 朝向转了 90° 时宽高对调；缩略图宽 120dp，高按比例夹在 64..150dp
     val ratio = if (turns % 2 != 0) home.width / home.height else home.height / home.width
     val width = 120.dp
@@ -714,7 +735,7 @@ private fun PlanMinimap(
             .onSizeChanged { mini.updateViewport(it) },
     ) {
         if (scene != null) drawPlanOverview(scene, mini, palette)
-        else if (mini.ready) withTransform({ mini.applyTo(this) }) { drawPlanBitmap(images, dim) }
+        else if (mini.ready && images != null) withTransform({ mini.applyTo(this) }) { drawPlanBitmap(images, dim) }
         if (!mini.ready || !main.ready) return@Canvas
         val vp = main.viewport
         val corners = listOf(

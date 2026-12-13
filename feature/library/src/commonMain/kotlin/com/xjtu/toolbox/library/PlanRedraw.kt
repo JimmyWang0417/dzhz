@@ -149,6 +149,8 @@ internal fun DrawScope.drawRedrawnPlan(
     selectedSeatId: String?,
     favorites: Set<String>,
     picks: List<PlanSeat>,
+    /** 座位状态的显出程度：0 = 状态还没回来（画成无状态），1 = 实时状态。 */
+    statusFade: Float = 1f,
 ) {
     drawRect(pal.outside)
     if (!t.ready) return
@@ -157,9 +159,9 @@ internal fun DrawScope.drawRedrawnPlan(
     withTransform({ t.applyTo(this) }) {
         drawPlanStructure(scene, pal, px)
         drawPlanFurniture(scene, pal, lod, px)
-        drawPlanSeats(scene, pal, lod, px, selectedSeatId)
+        drawPlanSeats(scene, pal, lod, px, selectedSeatId, statusFade)
     }
-    drawPlanLabels(scene, t, pal, lod, measurer, selectedSeatId)
+    drawPlanLabels(scene, t, pal, lod, measurer, selectedSeatId, statusFade)
     drawPlanMarkers(scene, t, pal, lod, icons, measurer, selectedSeatId, favorites, picks)
 }
 
@@ -213,7 +215,7 @@ private fun DrawScope.drawPlanFurniture(scene: PlanScene, pal: PlanPalette, lod:
     }
 }
 
-private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float, selectedSeatId: String?) {
+private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: PlanLod, px: Float, selectedSeatId: String?, fade: Float = 1f) {
     val u = scene.unit
     for (seat in scene.seats) {
         val c = seat.center
@@ -222,9 +224,12 @@ private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: Pla
         val corner = CornerRadius(if (lod == PlanLod.Overview) side / 2 else side * 0.28f)
         val angle = scene.seatAngle[seat.seatId] ?: 0f
         withTransform({ if (angle != 0f) rotate(angle, c) }) {
-            drawSeatMark(
-                if (selected) null else seat.status, Offset(c.x - side / 2, c.y - side / 2), Size(side, side), corner,
-                density * px, pal, cross = lod != PlanLod.Overview,
+            val tl = Offset(c.x - side / 2, c.y - side / 2)
+            // 状态还没回来：先画一层无状态的灰座，实时状态在上面淡入
+            if (fade < 1f && !selected) drawRoundRect(pal.used.copy(alpha = 0.4f * (1f - fade)), tl, Size(side, side), corner)
+            if (fade > 0f || selected) drawSeatMark(
+                if (selected) null else seat.status, tl, Size(side, side), corner,
+                density * px, pal, cross = lod != PlanLod.Overview, alpha = if (selected) 1f else fade,
             )
         }
         // 椅背：背离桌子一侧的短横条，看得出朝哪边坐
@@ -232,13 +237,14 @@ private fun DrawScope.drawPlanSeats(scene: PlanScene, pal: PlanPalette, lod: Pla
             val bc = c + b * (side * 0.64f)
             val n = Offset(-b.y, b.x) * (side * 0.32f)
             val col = if (selected) pal.primary else if (seat.status == PlanSeat.FREE) pal.free else if (seat.status == PlanSeat.BOOKED) pal.booked else pal.used
-            drawLine(col.copy(alpha = 0.55f), bc - n, bc + n, side * 0.16f, StrokeCap.Round)
+            drawLine(lerp(pal.used, col, if (selected) 1f else fade).copy(alpha = 0.55f), bc - n, bc + n, side * 0.16f, StrokeCap.Round)
         }
     }
 }
 
 private fun DrawScope.drawPlanLabels(
     scene: PlanScene, t: PlanTransform, pal: PlanPalette, lod: PlanLod, measurer: TextMeasurer, selectedSeatId: String?,
+    fade: Float = 1f,
 ) {
     val s = t.scaleNow
     val u = scene.unit
@@ -265,7 +271,8 @@ private fun DrawScope.drawPlanLabels(
         for (seat in scene.seats) {
             val c = t.toScreen(seat.center)
             if (c.x < -side || c.y < -side || c.x > size.width + side || c.y > size.height + side) continue
-            val light = seat.status == PlanSeat.FREE || seat.seatId == selectedSeatId
+            // 状态没回来时座号一律按暗字写，免得在灰座上看着像空座
+            val light = seat.seatId == selectedSeatId || (seat.status == PlanSeat.FREE && fade > 0.5f)
             val m = measurer.measure(
                 scene.shortIds[seat.seatId] ?: seat.seatId,
                 labelStyle.copy(color = if (light) pal.seatText else pal.seatTextDim, fontSize = fs.toSp()),
@@ -306,7 +313,12 @@ private fun DrawScope.drawPlanMarkers(
  * 一个座位的状态标记，地图和图例共用：[status] 为 null 表示选中。[k] 是线宽单位（屏幕上 1dp 对应的绘制长度）。
  * 预约实线描边、暂离虚线描边、不可用淡灰加 ×（[cross] 为假时不画，全景点太小）。
  */
-private fun DrawScope.drawSeatMark(status: Int?, tl: Offset, sz: Size, corner: CornerRadius, k: Float, pal: PlanPalette, cross: Boolean) {
+private fun DrawScope.drawSeatMark(
+    status: Int?, tl: Offset, sz: Size, corner: CornerRadius, k: Float, pal: PlanPalette, cross: Boolean,
+    /** 整个标记的不透明度（状态淡入用）。 */
+    alpha: Float = 1f,
+) {
+    fun Color.a() = copy(alpha = this.alpha * alpha)
     val base = when (status) {
         null -> pal.primary
         PlanSeat.FREE -> pal.free
@@ -314,18 +326,18 @@ private fun DrawScope.drawSeatMark(status: Int?, tl: Offset, sz: Size, corner: C
         PlanSeat.CANCELLED -> pal.used.copy(alpha = 0.45f)
         else -> pal.used
     }
-    drawRoundRect(base, tl, sz, corner)
+    drawRoundRect(base.a(), tl, sz, corner)
     when (status) {
-        PlanSeat.BOOKED -> drawRoundRect(pal.booked, tl, sz, corner, style = Stroke(1.4f * k))
+        PlanSeat.BOOKED -> drawRoundRect(pal.booked.a(), tl, sz, corner, style = Stroke(1.4f * k))
         PlanSeat.LEAVE -> drawRoundRect(
-            pal.booked, tl, sz, corner,
+            pal.booked.a(), tl, sz, corner,
             style = Stroke(1.4f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f * k, 2f * k))),
         )
         PlanSeat.CANCELLED -> if (cross) {
             val i = sz.minDimension * 0.25f
             val br = Offset(tl.x + sz.width, tl.y + sz.height)
-            drawLine(pal.used, Offset(tl.x + i, tl.y + i), Offset(br.x - i, br.y - i), 1.4f * k, StrokeCap.Round)
-            drawLine(pal.used, Offset(br.x - i, tl.y + i), Offset(tl.x + i, br.y - i), 1.4f * k, StrokeCap.Round)
+            drawLine(pal.used.a(), Offset(tl.x + i, tl.y + i), Offset(br.x - i, br.y - i), 1.4f * k, StrokeCap.Round)
+            drawLine(pal.used.a(), Offset(br.x - i, tl.y + i), Offset(tl.x + i, br.y - i), 1.4f * k, StrokeCap.Round)
         }
     }
 }

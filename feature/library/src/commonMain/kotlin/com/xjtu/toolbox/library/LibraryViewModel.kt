@@ -183,12 +183,20 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         else prefs.getString(KEY_VIEW_MODE)?.takeIf { it == VIEW_LIST || it == VIEW_PLAN } ?: VIEW_PLAN
     )
         private set
+    /** 当前区域的座位布局；**只属于 [planAreaCode]**，换区域时不会留着上一区的。 */
     var planLayout by mutableStateOf<SeatLayout?>(null); private set
     var planImages by mutableStateOf<PlanImages?>(null); private set
+    /**
+     * [planLayout] 里的座位状态是不是这次刚拉的：换区域时先拿缓存里的位置画出结构（状态不算数，画成无状态），
+     * 实时状态回来才置真，页面据此把各座位的状态淡入。
+     */
+    var planStatusFresh by mutableStateOf(false); private set
     var planLoading by mutableStateOf(false); private set
     var planError by mutableStateOf<String?>(null); private set
     /** 平面图图片按区域缓存最近两个：来回切两个区域不重新下图。 */
     private val planImageCache = LinkedHashMap<String, PlanImages>()
+    /** 各区域上次拉到的座位位置（位置基本不变）：再进这个区域时先画结构，不等网络。 */
+    private val planLayoutCache = HashMap<String, SeatLayout>()
     private var planAreaCode: String? = null
     private var planGeneration = 0
     /** 进页面那一轮定校区做完了没有；之前别发按校区走的请求。 */
@@ -425,42 +433,55 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         if (areaCode.isEmpty()) return
         // 本端没有座位布局/底图端点（见 LibrarySource.hasSeatPlan）⇒ 不去请求拿不到的数据
         if (!source.hasSeatPlan) return
-        if (!force && planAreaCode == areaCode && planLayout != null && planImages != null) return
+        if (!force && planAreaCode == areaCode && planLayout != null && planStatusFresh &&
+            (planImages != null || planMapOf(areaCode) != null)) return
         val gen = ++planGeneration
-        // 换区域时旧图留着直到新图到，不闪加载页；加载中禁止预约，免得在旧图上点到别区的座位
+        // 换区域：绝不留着上一区的布局和底图（新区域的标注配上旧区的数据，会先闪原图、或凑出一张错的重绘图再跳回）。
+        // 有缓存就先用缓存的位置画结构，状态等这次拉回来再淡入；没有缓存就等几何就绪再整张淡入。
+        if (planAreaCode != areaCode) {
+            planLayout = planLayoutCache[areaCode]
+            planImages = planImageCache[areaCode]
+            planStatusFresh = false
+        }
         planAreaCode = areaCode
         planLoading = true
         planError = null
+        // 有标注的区域按标注重绘，不必等学校底图；底图照样拉（切原图、缩略图用）
+        val redrawn = planMapOf(areaCode) != null
         viewModelScope.launch {
             try {
-                // 先要底图和座位位置就能画，四张状态图随后补：一起并发拉会占满 WebVPN 的连接，
+                // 底图和座位分开落地：谁先到谁先用。四张状态图随后补：一起并发拉会占满 WebVPN 的连接，
                 // 紧接着点「预约」要排在图片后面。
                 // Default（不是 IO）：这一段里既有网络也有**解码位图**这种纯 CPU 活，
                 // 只要不在主线程就行；真正的阻塞 IO 由实现方包在自己的调度器上。
-                val (layout, images) = withContext(Dispatchers.Default) {
-                    coroutineScope {
-                        val layoutD = async { source.seatLayout(areaCode) }
-                        val images = planImageCache[areaCode] ?: run {
+                coroutineScope {
+                    val imagesJob = async(Dispatchers.Default) {
+                        planImageCache[areaCode] ?: runCatching {
                             val base = source.planBase(areaCode) ?: throw RuntimeException("这个区域没有平面图")
                             decodePlanImages(base, emptyMap()) ?: throw RuntimeException("平面图解码失败")
-                        }
-                        layoutD.await() to images
+                        }.let { r -> if (redrawn) r.getOrNull() else r.getOrThrow() }
                     }
-                }
-                if (gen != planGeneration || selectedAreaCode != areaCode) return@launch
-                cachePlan(areaCode, images)
-                planLayout = layout
-                planImages = images
-                areaStatsMap = source.areaStats()
-                if (layout.seats.isEmpty()) planError = "这个区域的平面图上没有座位"
-                planLoading = false
-                if (images.tiles.isEmpty()) {
-                    val tiles = source.planTiles(areaCode)
-                    if (tiles.isNotEmpty()) {
-                        val withTiles = withContext(Dispatchers.Default) { images.withTiles(tiles) }
-                        if (gen == planGeneration && planImages === images) {
-                            planImages = withTiles
-                            planImageCache[areaCode] = withTiles
+                    val layout = withContext(Dispatchers.Default) { source.seatLayout(areaCode) }
+                    if (gen != planGeneration || selectedAreaCode != areaCode) return@coroutineScope
+                    planLayoutCache[areaCode] = layout
+                    planLayout = layout
+                    planStatusFresh = true
+                    areaStatsMap = source.areaStats()
+                    if (layout.seats.isEmpty()) planError = "这个区域的平面图上没有座位"
+                    if (redrawn) planLoading = false
+                    val images = imagesJob.await() ?: return@coroutineScope
+                    if (gen != planGeneration || selectedAreaCode != areaCode) return@coroutineScope
+                    cachePlan(areaCode, images)
+                    planImages = images
+                    planLoading = false
+                    if (images.tiles.isEmpty()) {
+                        val tiles = source.planTiles(areaCode)
+                        if (tiles.isNotEmpty()) {
+                            val withTiles = withContext(Dispatchers.Default) { images.withTiles(tiles) }
+                            if (gen == planGeneration && planImages === images) {
+                                planImages = withTiles
+                                planImageCache[areaCode] = withTiles
+                            }
                         }
                     }
                 }
@@ -482,6 +503,50 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         planImageCache.remove(areaCode)
         planImageCache[areaCode] = images
         while (planImageCache.size > 2) planImageCache.remove(planImageCache.keys.first())
+    }
+
+    /**
+     * 「切换区域」弹窗里浏览的一层：区域名单与整层图。弹窗里切楼层只是看，**不动页面**；
+     * 各层缓存在 [floorPreviews]，打开弹窗时整校区预取，来回切不再等网络。
+     *
+     * [areas] = null 还在拉；[plan] = null 且 [planDone] 为真 = 这一层没有整层图（或本端没有这一档）。
+     */
+    class FloorPreview(
+        val areas: Map<String, String>? = null,
+        val plan: Pair<SeatLayout, PlanImages>? = null,
+        val planDone: Boolean = false,
+    )
+
+    val floorPreviews = androidx.compose.runtime.mutableStateMapOf<String, FloorPreview>()
+    private var previewCampus: LibraryCampus? = null
+
+    /** 打开「切换区域」弹窗：把这个校区每一层的区域和整层图都预取一遍（已有的不重拉）。 */
+    fun prefetchFloors() {
+        if (previewCampus != campus) {
+            floorPreviews.clear()
+            previewCampus = campus
+        }
+        val campusAt = campus
+        campus.floorCodes.forEach { code ->
+            if (floorPreviews.containsKey(code)) return@forEach
+            floorPreviews[code] = FloorPreview()
+            viewModelScope.launch {
+                val areas = if (code == selectedFloorCode && floorAreas.isNotEmpty()) floorAreas
+                else runCatching { source.areas(code) }.getOrNull().orEmpty()
+                if (campus != campusAt) return@launch
+                floorPreviews[code] = FloorPreview(areas, planDone = !source.hasSeatPlan)
+                if (!source.hasSeatPlan) return@launch
+                val plan = if (code == floorPlanFor && floorPlan != null) floorPlan else withContext(Dispatchers.Default) {
+                    runCatching {
+                        val layout = source.seatLayout(code)
+                        val img = source.planBase(code)?.let { decodePlanImages(it, emptyMap()) }
+                        if (img == null || layout.seats.isEmpty()) null else layout to img
+                    }.getOrNull()
+                }
+                if (campus != campusAt) return@launch
+                floorPreviews[code] = FloorPreview(areas, plan, planDone = true)
+            }
+        }
     }
 
     /** 整层的平面图（区域矩形 + 楼层底图），平面图模式下换楼层时拉一次；拿不到就不显示。 */
@@ -592,7 +657,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
                 seats = emptyList()
                 areaStatsMap = emptyMap()
                 lastLoadedAreaCode = null
-                planLayout = null; planImages = null; planAreaCode = null
+                planLayout = null; planImages = null; planAreaCode = null; planStatusFresh = false
                 warmCampus()
                 loadFloor(target.floorCodes.first())
             } else {
