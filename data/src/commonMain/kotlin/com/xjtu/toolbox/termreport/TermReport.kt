@@ -336,7 +336,7 @@ private fun rememberedTerms(): List<KnownTerm> = runCatching {
 
 /** 优先恢复已经见过的学期，回顾本地存档时无需再请求校历。 */
 suspend fun cachedReportTerm(code: String): KnownTerm? = withContext(Dispatchers.IO) {
-    rememberedTerms().firstOrNull { it.code == code }
+    rememberedTerms().firstOrNull { it.code == code } ?: resolvedTerms().firstOrNull { it.code == code }
 }
 
 /** 拉校历并和本机记过的合并；拉不到就只用记过的。 */
@@ -357,10 +357,13 @@ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
  * 补出来的只用在往期总结和年度总结：首页「最近结束的学期」、成绩出齐提醒仍只看校历，
  * 不然 12 月的首页会冒出「春季学期结束啦」。暑假（`-4`）不是教学学期，不收。
  */
-suspend fun knownTermsWithHistory(cache: com.xjtu.toolbox.schedule.ScheduleCacheStore): List<KnownTerm> = withContext(Dispatchers.IO) {
-    val base = knownTerms()
-    val extra = (resolvedTerms() + scheduleTerms(cache)).filter { e -> base.none { it.code == e.code } }.distinctBy { it.code }
-    (base + extra).sortedBy { it.start }
+suspend fun knownTermsWithHistory(
+    cache: com.xjtu.toolbox.schedule.ScheduleCacheStore,
+    base: List<KnownTerm>? = null,
+): List<KnownTerm> = withContext(Dispatchers.IO) {
+    val calendar = base ?: knownTerms()
+    val extra = (resolvedTerms() + scheduleTerms(cache)).filter { e -> calendar.none { it.code == e.code } }.distinctBy { it.code }
+    (calendar + extra).filter { TEACHING_TERM.matches(it.code) }.sortedBy { it.start }
 }
 
 private val TEACHING_TERM = Regex("""^\d{4}-\d{4}-[123]$""")
@@ -390,7 +393,7 @@ suspend fun termStatus(today: LocalDate = todayOnCampus(), cache: com.xjtu.toolb
     val all = knownTerms()
     val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
     val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
-    val allEnded = (if (cache != null) knownTermsWithHistory(cache) else all).filter { it.endDate < today }.sortedByDescending { it.start }
+    val allEnded = (if (cache != null) knownTermsWithHistory(cache, all) else all).filter { it.endDate < today }.sortedByDescending { it.start }
     return TermStatus(
         ended = ended,
         current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },

@@ -58,6 +58,14 @@ class YearSeasonsTest {
     }
 
     @Test
+    fun swipeAfterMidnightIsNotEarlyRising() {
+        val line = traces(txs = listOf(meal(day, "00:20"))).line(day, mutableSetOf())!!
+        assertFalse("起得真早" in line, line)
+        assertTrue(line.startsWith("凌晨 0 点还在刷卡"), line)
+        assertTrue(traces(txs = listOf(meal(day, "07:05"))).line(day, mutableSetOf())!!.contains("起得真早"))
+    }
+
+    @Test
     fun nothingRecordedIsNull() {
         assertNull(traces().line(day, mutableSetOf()))
     }
@@ -122,6 +130,18 @@ class JourneyTest {
         assertEquals(13.0, j.credits, "通过的课的学分，补考过的只算一次")
         assertEquals(1, j.madeUp)
         assertEquals("金工实习", j.best?.courseName)
+    }
+
+    @Test
+    fun termWithoutGpaCreditsIsLeftOffTheCurve() {
+        val pf = com.xjtu.toolbox.jwapp.ScoreItem(courseName = "军训", score = "通过", passFlag = true, coursePoint = 2.0)
+        val j = journeyOf(listOf(
+            term("2023-2024-1", item("A", 80.0)),
+            term("2023-2024-2", pf),
+            term("2024-2025-1", item("B", 85.0)),
+            term("2024-2025-2", item("C", 90.0)),
+        ), enrollYear = 2023)!!
+        assertEquals(listOf("大一上", "大二上", "大二下"), j.terms.map { it.first }, "只有通过制课的学期不画成 0.00")
     }
 
     @Test

@@ -150,7 +150,6 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 SeasonKey.WINTER_START, moment = null,
                 items = listOf(
                     SeasonItem(d(1, 2), "今年第一笔", "", "07:42，在康桥苑一楼"),
-                    SeasonItem(d(1, 9), "最满的一天", "", "满课，一天 10 节"),
                     SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
                 ),
                 sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,
@@ -182,7 +181,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 items = listOf(
                     SeasonItem(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了「操作系统」等 3 门课"),
                     SeasonItem(d(9, 25), "中秋", "", "去了趟兴华超市"),
-                    SeasonItem(d(10, 21), "最满的一天", "", "满课，一天 10 节"),
+                    SeasonItem(d(10, 21), "今年最满的一天", "", "满课，一天 10 节"),
                 ),
                 sections = 302, meals = 228, topPlace = "南洋餐厅" to 51, away = null,
             ),

@@ -486,7 +486,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     hls.forEachIndexed { i, h -> append("<li style=\"--i:$i\"><em>${(i + 1).toString().padStart(2, '0')}</em><span>${sensHtml(h)}</span></li>") }
                     append("</ol>")
                 }
-                append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>学期总结 · ${esc(term.code)}</span></div>")
+                append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>学期手账 · ${esc(term.code)}</span></div>")
                 append("<div class=\"pz-qr\">${posterQrSvg(logoDataUri)}<span>$SITE</span></div></div>")
                 append("</div></div>")
             })
@@ -497,7 +497,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${esc(termName)} · 学期总结</title><style>$safeCss$CSS</style></head>
+<title>${esc(termName)} · 学期手账</title><style>$safeCss$CSS</style></head>
 <body>
 ${introHtml(termName, days)}
 <div class="pbar"><b id="pfill"></b></div>

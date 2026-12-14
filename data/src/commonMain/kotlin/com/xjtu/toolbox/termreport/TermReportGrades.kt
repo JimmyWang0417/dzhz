@@ -168,11 +168,11 @@ object TermReportGrades {
     internal fun decide(state: Notified, termName: String, complete: Boolean, expectedEmpty: Boolean, missing: Int): Triple<Notified, String, String>? =
         when (state) {
             Notified.NONE -> when {
-                complete -> Triple(Notified.COMPLETE, "学期总结好了", "${termName}的成绩都出了，来看看这学期的你")
-                expectedEmpty -> Triple(Notified.READY, "学期总结好了", "${termName}结束了，来看看这学期的你")
-                else -> Triple(Notified.READY, "学期总结好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再告诉你")
+                complete -> Triple(Notified.COMPLETE, "学期手账好了", "${termName}的成绩都出了，来看看这学期的你")
+                expectedEmpty -> Triple(Notified.READY, "学期手账好了", "${termName}结束了，来看看这学期的你")
+                else -> Triple(Notified.READY, "学期手账好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再告诉你")
             }
-            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都出了，打开学期总结就是完整的一份") else null
+            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都出了，打开学期手账就是完整的一份") else null
             Notified.COMPLETE -> null
         }
 

@@ -188,7 +188,7 @@ object HomeStatsRefresher {
             // 12 月 26 日起，年度总结还没看过就先亮它
             val year = com.xjtu.toolbox.termreport.YearReportSchedule.availableYear()
             if (year >= 2026 && year !in com.xjtu.toolbox.termreport.YearReportStore.years(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))) {
-                return@Source HomeStat("年度总结", "$year 年")
+                return@Source HomeStat("年度手账", "$year 年")
             }
             val ended = com.xjtu.toolbox.termreport.termStatus().ended ?: return@Source HomeStat("还没到时候", "学期结束后生成")
             val done = ended.code in com.xjtu.toolbox.termreport.TermReportStore.codes(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))

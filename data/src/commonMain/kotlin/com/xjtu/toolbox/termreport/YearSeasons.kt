@@ -59,7 +59,15 @@ internal class DayTraces(
         library[d]?.let { add(Fact("library", "约了图书馆${it.ifBlank { "的座" }}", 6)) }
         hours[d].orEmpty().filter { it in 0..3 }.maxOrNull()?.let { add(Fact("night", "凌晨 $it 点还开着盒子", 7)) }
         val day = txs[d].orEmpty().filter { it.amount < 0 }.sortedBy { it.time }
-        day.firstOrNull()?.let { tx -> tx.hm()?.takeIf { it < "07:40" }?.let { add(Fact("early", "$it 就刷了第一笔，起得真早", 6)) } }
+        // 5 点前的第一笔是熬夜（夜宵、自动售货机），不是早起
+        day.firstOrNull()?.let { tx ->
+            tx.hm()?.let { hm ->
+                when {
+                    hm < "05:00" -> add(Fact("night", "凌晨 ${hm.take(2).trimStart('0').ifEmpty { "0" }} 点还在刷卡", 7))
+                    hm < "07:40" -> add(Fact("early", "$hm 就刷了第一笔，起得真早", 6))
+                }
+            }
+        }
         val meals = day.filter { categoryOf(it) == "餐饮" }
         meals.lastOrNull()?.let { tx -> tx.hm()?.takeIf { it >= "21:00" }?.let { add(Fact("late", "$it 还在${canteenOf(tx.displayMerchant)}吃夜宵", 5)) } }
         (agent[d] ?: 0).takeIf { it >= 5 }?.let { add(Fact("agent", "和小岱聊了 $it 句", 3)) }
@@ -140,9 +148,11 @@ internal fun seasons(
     }
     // 留谁的顺序（priority）：交大自己的事 > 只属于你的日子（今年第一笔、第一节课）> 学生的大事、世界杯那晚 >
     // 最满的一天 > 节日。节日最多、也最不特别，垫底；先排的也先挑「你」那句的说法
+    // 先选定留哪几条，再按日期顺序生成「你那天」：被挤掉的条目不该占掉「你」那句的说法（used）
+    val needsYou = mutableSetOf<Pair<LocalDate, String>>()
     val candidates = buildList {
         YearEvents.events(year).filter { inSeason(it.date) && it.kind == YearEvents.Kind.XJTU }.forEach { e ->
-            add(SeasonItem(e.date, e.title, e.line, traces.line(e.date, used), priority = 5))
+            add(SeasonItem(e.date, e.title, e.line, priority = 5)); needsYou += e.date to e.title
         }
         txs.firstOrNull { it.amount < 0 }?.let { tx ->
             dateOf(tx.time)?.takeIf(::inSeason)?.let { d ->
@@ -154,16 +164,19 @@ internal fun seasons(
             add(SeasonItem(d, "${label}结束", "", "那学期你是「$title」", priority = 4))
         }
         YearEvents.events(year).filter { inSeason(it.date) && it.kind != YearEvents.Kind.XJTU }.forEach { e ->
-            add(SeasonItem(e.date, e.title, e.line, traces.line(e.date, used), priority = 3))
+            add(SeasonItem(e.date, e.title, e.line, priority = 3)); needsYou += e.date to e.title
         }
         addAll(extraItems.filter { inSeason(it.date) }.map { it.copy(priority = 3) })
-        specialDays.firstOrNull { inSeason(it.first) }?.let { (d, t) -> add(SeasonItem(d, "最满的一天", "", t, priority = 2)) }
-        festivals(year).filter { inSeason(it.second) }.forEach { (name, d) ->
-            traces.line(d, used)?.let { add(SeasonItem(d, name, "", it, priority = 1)) }
+        // 只有全年最满的那天才叫「今年最满的一天」（季节里的前几名不一定拉得开）
+        specialDays.firstOrNull()?.takeIf { inSeason(it.first) }?.let { (d, t) -> add(SeasonItem(d, "今年最满的一天", "", t, priority = 2)) }
+        // 节日那天本机没记录就不收（只看有没有，说法等选定以后再定）
+        festivals(year).filter { inSeason(it.second) && traces.line(it.second, mutableSetOf()) != null }.forEach { (name, d) ->
+            add(SeasonItem(d, name, "", priority = 1)); needsYou += d to name
         }
     }
     // 名额放宽到 6：屏幕放不下时页面脚本按 priority 从小往大藏（见 fitSlides），大屏能多看几条
     val items = candidates.distinctBy { it.date to it.title }.sortedByDescending { it.priority }.take(6).sortedBy { it.date }
+        .map { if (it.date to it.title in needsYou) it.copy(you = traces.line(it.date, used)) else it }
     val seasonMeals = txs.filter { tx -> tx.amount < 0 && categoryOf(tx) == "餐饮" && dateOf(tx.time)?.let(::inSeason) == true }
     Season(
         key = key,

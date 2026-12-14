@@ -85,7 +85,7 @@ object Tips {
         Tip("activity-checkin", TipKind.FEATURE, "活动签到不用另开 App",
             "「活动报名」里能直接签到签退（输入现场 6 位验证码），还能一键找常能开集体活动证明的讲座和分享会。",
             AppRoute.SsActivity),
-        Tip("term-report", TipKind.FEATURE, "学期总结",
+        Tip("term-report", TipKind.FEATURE, "学期手账",
             "学期所有周结束后会生成一份回顾：早八、全勤、GPA、干饭、和小岱聊了多少，还有一个称号。只在本机计算。",
             AppRoute.TermReport),
         Tip("schedule-match", TipKind.FEATURE, "课表匹配找同伴",

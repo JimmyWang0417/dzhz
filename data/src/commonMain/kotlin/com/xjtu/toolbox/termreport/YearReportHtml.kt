@@ -39,7 +39,7 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>$year 年度总结</title><style>$safeCss$CSS$PAPER_CSS</style></head>
+<title>$year 年度手账</title><style>$safeCss$CSS$PAPER_CSS</style></head>
 <body class="paper">
 ${introHtml("这一年", year, "年", "辛苦了，来翻翻这一年", countFrom = year - 12)}
 <div class="pbar"><b id="pfill"></b></div>
@@ -297,10 +297,16 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
             YearEvents.gaokao[y]?.let { (_, w) -> note("doc", "今年 6 月，全国有 $w 万人参加高考") }
             note("heart", "你入学这年，正好是交大 ${YearEvents.schoolAge(y)} 岁、西迁 ${YearEvents.westMigrationYears(y)} 周年")
         }
-        c.graduatedThisYear(y) && grad != null -> {
+        // 毕业的先判断：毕业典礼人数只录到有报道的年份，没有时也不能掉到下面「九月成了大五」那支
+        c.graduatedThisYear(y) -> {
             celebrate = true
-            big("${grad.undergrad} 名", 64)
-            body("${grad.undergradDay.md()}，你和 ${grad.undergrad} 名本科同学一起毕业")
+            if (grad != null) {
+                big("${grad.undergrad} 名", 64)
+                body("${grad.undergradDay.md()}，你和 ${grad.undergrad} 名本科同学一起毕业")
+            } else {
+                big("毕业了", 64)
+                body("今年 6 月，你从交大毕业")
+            }
             intake?.let { note("calendar", "${c.enrollYear} 年，你们 ${it.people}同学一起走进交大") }
             national?.let { note("sparkle", "这一年，全国有 $it 万人从大学毕业。毕业快乐") }
         }
@@ -471,7 +477,7 @@ private fun YearReport.posterSlide(logo: String?): String {
             append("<div class=\"pz\" style=\"--c1:$c1;--c2:$c2\"><b class=\"pz-orb\"></b><div class=\"pz-card\"><b class=\"pz-holo\"></b>")
             append("<div class=\"pz-kw\" aria-hidden=\"true\">${esc(keyword())}</div>")
             append("<div class=\"yr-stripe\">${(1..12).joinToString("") { "<i style=\"background:${monthColor(it)}\"></i>" }}</div>")
-            append("<div class=\"pz-top\"><span>岱宗盒子 · 年度总结</span><span>我的 $year</span></div>")
+            append("<div class=\"pz-top\"><span>岱宗盒子 · 年度手账</span><span>我的 $year</span></div>")
             append("<div class=\"pz-title\" style=\"${fontSize(84)}\"><i class=\"pz-wave\"></i><span>$year</span></div>")
             append("<div class=\"pz-why\">这一年的关键词是「${esc(keyword())}」</div>")
             if (lines.isNotEmpty()) {
@@ -479,7 +485,7 @@ private fun YearReport.posterSlide(logo: String?): String {
                 lines.forEachIndexed { i, h -> append("<li style=\"--i:$i\"><em>${(i + 1).toString().padStart(2, '0')}</em><span>${esc(h)}</span></li>") }
                 append("</ol>")
             }
-            append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>年度总结 · $year</span></div>")
+            append("<div class=\"pz-foot\"><div><b>岱宗盒子</b><span>年度手账 · $year</span></div>")
             append("<div class=\"pz-qr\">${posterQrSvg(logo)}<span>$SITE</span></div></div>")
             append("</div></div>")
         })

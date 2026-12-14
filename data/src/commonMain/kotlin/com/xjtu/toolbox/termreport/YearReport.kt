@@ -59,7 +59,7 @@ object YearReportReminder {
     fun notificationIfDue(account: String?, today: LocalDate = todayOnCampus()): ReportReminder? {
         fun key(y: Int) = "notified:${account.orEmpty()}:$y"
         val year = dueYear(today) { store.getString(key(it)) != null } ?: return null
-        return ReportReminder("$year 年度总结好了", "这一年的课、饭和你走过的日子，都替你记着呢。来翻翻吧") {
+        return ReportReminder("$year 年度手账好了", "这一年的课、饭和你走过的日子，都替你记着呢。来翻翻吧") {
             store.putString(key(year), today.toString())
         }
     }
@@ -226,19 +226,25 @@ internal fun journeyOf(terms: List<com.xjtu.toolbox.jwapp.TermScore>, enrollYear
         if (t.scoreList.isEmpty()) return@mapNotNull null
         val n = m.groupValues[1].toInt() - enrollYear + 1
         val grade = TERM_GRADES.getOrNull(n - 1) ?: return@mapNotNull null
-        Triple(t.termCode, "大$grade${if (m.groupValues[2] == "1") "上" else "下"}", ScoreCalculator.calculateGpaForCourses(t.scoreList).gpa)
+        // 只有通过/不通过、缓考这类不计绩点的课的学期，算出来是 0.00：不画进曲线
+        val info = ScoreCalculator.calculateGpaForCourses(t.scoreList)
+        if (info.totalCredits <= 0.0) return@mapNotNull null
+        Triple(t.termCode, "大$grade${if (m.groupValues[2] == "1") "上" else "下"}", info.gpa)
     }.sortedBy { it.first }
     if (regular.size < 3) return null
     val all = terms.flatMap { it.scoreList }
     val level = all.associateWith { equivalentScore(it) }
-    val byName = all.groupBy { it.courseName.trim() }
+    // 同一门课（重修、补考）按课程号算一次；没有课程号的退回课名
+    fun key(i: com.xjtu.toolbox.jwapp.ScoreItem) = i.courseCode?.takeIf { it.isNotBlank() } ?: i.courseName.trim()
+    val byName = all.groupBy(::key)
     return Journey(
         terms = regular.map { it.second to it.third },
-        courses = all.map { it.courseName.trim() }.distinct().size,
-        credits = all.filter { ScoreCalculator.isPassed(it) }.distinctBy { it.courseName.trim() }.sumOf { it.coursePoint },
+        courses = all.map(::key).distinct().size,
+        credits = all.filter { ScoreCalculator.isPassed(it) }.distinctBy(::key).sumOf { it.coursePoint },
         top95 = level.values.filterNotNull().count { it >= 95 },
         best = all.filter { level[it] != null }.maxWithOrNull(compareBy({ level[it] }, { it.scoreValue ?: 0.0 })),
-        madeUp = byName.count { (_, l) -> l.any { !ScoreCalculator.isPassed(it) } && l.any { ScoreCalculator.isPassed(it) } },
+        // 「挂过」要有分数而且没过；缓考这类没分数的不算
+        madeUp = byName.count { (_, l) -> l.any { !ScoreCalculator.isPassed(it) && it.scoreValue != null } && l.any { ScoreCalculator.isPassed(it) } },
     )
 }
 

@@ -308,7 +308,11 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             if (env.studentYears(account) == null) add(FillStep(PROFILE, "个人档案（年级、学制）"))
             // 校历只给当前学年：今年 1—7 月的学期不在表里、或者课表没缓存，就去教务补
             val known = knownTermsWithHistory(cache).map { it.code }.toSet()
-            if (yearTermCodes().any { it !in known || ScheduleCache.readCourses(cache, it, rememberCourseNames = false) == null }) {
+            // 小学期可能问不到（研究生通常没有、教务没给）：不在表里就不强求，不然这一步每次都出现、每次白跑
+            val lacking = yearTermCodes().any { code ->
+                if (code !in known) !code.endsWith("-3") else ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null
+            }
+            if (lacking) {
                 add(FillStep(TERMS, "这一年的学期和课表"))
             }
         }
@@ -317,8 +321,13 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
     private fun accountChanged() = AccountContext.activeAccountId != account || AccountContext.switchEpoch != accountEpoch
 
     /** 和这一年有交集的学期：去年秋季（1 月收尾）、春季、小学期，9 月以后再加今年秋季。 */
-    private fun yearTermCodes(): List<String> = listOf("${year - 1}-$year-1", "${year - 1}-$year-2", "${year - 1}-$year-3") +
-        if (LocalDate(year, 9, 1) <= until) listOf("$year-${year + 1}-1") else emptyList()
+    /** 只算入学以后的（今年入学的新生没有去年的两个学期，不然这一步每次都判成缺）。 */
+    private fun yearTermCodes(): List<String> {
+        val enrolled = env.studentYears(account)?.grade
+        return (listOf("${year - 1}-$year-1", "${year - 1}-$year-2", "${year - 1}-$year-3") +
+            if (LocalDate(year, 9, 1) <= until) listOf("$year-${year + 1}-1") else emptyList())
+            .filter { code -> enrolled == null || code.take(4).toInt() >= enrolled }
+    }
 
     private suspend fun fetch(key: String): Pair<FillState, String> = withContext(Dispatchers.IO) {
         when (key) {
@@ -330,7 +339,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
                 for (code in yearTermCodes()) {
                     if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                     val known = code in knownCodes
-                    // resolveTerm 问到的会记下（rememberResolved）；小学期有的年份没有，问不到就算了
+                    // resolveTerm 问到的会记下（rememberResolved）；问不到（比如研究生没有小学期）就跳过
                     if (!known && resolveTerm(env, code) == null) continue
                     if (!known) terms++
                     if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null) {
@@ -381,7 +390,9 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
     }
 
     suspend fun runStep(step: FillStep): FillStep = try {
-        val (state, note) = withTimeout(if (step.key == TermDataFill.CARD) 180_000L else 45_000L) { fetch(step.key) }
+        // 学期和课表要逐个学期问教务（经 WebVPN），比单项慢
+        val limit = when (step.key) { TermDataFill.CARD -> 180_000L; TERMS -> 120_000L; else -> 45_000L }
+        val (state, note) = withTimeout(limit) { fetch(step.key) }
         step.copy(state = state, note = note)
     } catch (e: TimeoutCancellationException) {
         step.copy(state = FillState.FAILED, note = "超时了，先用本机已有的")

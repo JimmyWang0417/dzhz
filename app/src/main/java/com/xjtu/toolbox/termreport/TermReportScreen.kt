@@ -111,7 +111,7 @@ private data class Viewing(
     val year: Int? = null,
 ) {
     /** 导出相册名、分享标题用。 */
-    val title: String get() = year?.let { "$it 年度总结" } ?: "学期总结 ${term?.name ?: termCode.orEmpty()}".trim()
+    val title: String get() = year?.let { "$it 年度手账" } ?: "学期手账 ${term?.name ?: termCode.orEmpty()}".trim()
 }
 
 /** WebView 的内容只留在导航条目的内存中。 */
@@ -276,11 +276,13 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     display(it)
                     pendingSourceId = null
                     reloadSaved()
+                    // 生成时可能从教务补到了往年的学期（resolveTerm）：往期列表重算一次
+                    runCatching { status = termStatus(cache = env.cache(account)) }
                     if (archive && pendingSource != null) showBriefMessage("已补上这一块，原来那份总结也还在")
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     if (archive && viewer.viewing == null) openArchived(term.code)
-                    val message = FriendlyError.of(e, "生成学期总结")
+                    val message = FriendlyError.of(e, "生成学期手账")
                     if (viewer.viewing != null) {
                         showBriefMessage(message)
                     } else {
@@ -351,9 +353,11 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     if (switched()) return@onSuccess
                     display(it)
                     reloadSaved()
+                    // 年度手账补数据时会从教务补往年的学期：往期列表重算一次，不用退出重进
+                    runCatching { status = termStatus(cache = env.cache(account)) }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
-                    val message = FriendlyError.of(e, "生成年度总结")
+                    val message = FriendlyError.of(e, "生成年度手账")
                     if (viewer.viewing != null) showBriefMessage(message) else error = message
                 }
             } finally {
@@ -442,7 +446,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                     Column {
-                        Text("学期总结", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("学期手账", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Small("只在你手机上算，不会上传")
                     }
                 }
@@ -474,7 +478,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                         }
                         ended == null -> {
                             Big("还没到时候")
-                            Body(current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周。学期结束后，这里会有一份你的学期总结。" }
+                            Body(current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周。学期结束后，这里会有一份你的学期手账。" }
                                 ?: "校历里还没有已经结束的学期。")
                         }
                         ended.code in saved -> {
@@ -533,7 +537,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                         Pill("$DEBUG_TERM 真实数据（调试）", filled = false, enabled = !busy) {
                             show(archive = false) { resolveTerm(env, DEBUG_TERM) }
                         }
-                        Pill("年度总结示例（调试）", filled = false, enabled = !busy) {
+                        Pill("年度手账示例（调试）", filled = false, enabled = !busy) {
                             val demo = demoYearReport()
                             display(Viewing(demo.toHtml(htmlTopInset, htmlBottomInset, TermReportExport.logoDataUri(context)), null, null, emptyList(), archive = false, year = demo.year))
                         }
@@ -561,7 +565,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("$y 年度总结", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text("$y 年度手账", color = Color(0xFF2B2622), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                             Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF2B2622).copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
                         }
                     }
@@ -646,7 +650,7 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
             MONTH_DOT_COLORS.forEach { c -> Box(Modifier.size(10.dp).clip(CircleShape).background(c)) }
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
-        Text(if (saved) "年度总结 · 点开回看" else "年度总结好了，来翻翻这一年", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
+        Text(if (saved) "年度手账 · 点开回看" else "年度手账好了，来翻翻这一年", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
         if (saved) {
             Text("重新计算", color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
                 modifier = Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onRefresh).padding(vertical = 4.dp))
