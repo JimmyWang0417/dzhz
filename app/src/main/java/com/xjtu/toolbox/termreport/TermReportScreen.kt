@@ -181,7 +181,8 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
 
     LaunchedEffect(Unit) {
         reloadSaved()
-        val s = termStatus()
+        // 往期列表带上往年补出来的学期（课表看过的、年度总结补数据时问到的），可以补生成
+        val s = termStatus(cache = env.cache(account))
         status = s
         progress = s.ended?.let { t ->
             runCatching {

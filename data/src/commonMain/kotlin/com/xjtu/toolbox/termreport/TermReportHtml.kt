@@ -1684,7 +1684,7 @@ window.__showSlidePart=function(i,k,cover){if(!window.__showSlide(i))return fals
   return true;};
 // 一键导出：逐页截图前把第 i 页立即放到视口、数字直接到终值、动画定格到结束的样子
 // 季节页一屏放不下（屏幕矮、安全区大）时，从最次要的开始藏，直到放下：时间线按 data-prio 从小往大（同级先藏靠后的，至少留一条），
-// 再藏学期称号，最后藏数据格。季节字、校园那件事、引文不动。导出截图用同一份页面，也就只截一张
+// 再藏数据格。季节字、校园那件事、引文不动。导出截图用同一份页面，也就只截一张
 function fitSlides(){var vh=window.innerHeight||1;
   document.querySelectorAll('section[data-fit]').forEach(function(s){
     s.querySelectorAll('[data-fitout]').forEach(function(e){e.style.display='';e.removeAttribute('data-fitout');});
@@ -1692,7 +1692,6 @@ function fitSlides(){var vh=window.innerHeight||1;
     var li=[].slice.call(s.querySelectorAll('.yr-ev li')).map(function(e,i){return {e:e,p:+(e.getAttribute('data-prio')||0),i:i};});
     li.sort(function(a,b){return a.p-b.p||b.i-a.i;});
     var q=li.slice(0,Math.max(0,li.length-1)).map(function(x){return x.e;});
-    var t=s.querySelector('.ssn-title');if(t)q.push(t.closest('.r')||t);
     var f=s.querySelector('.tiles');if(f)q.push(f.closest('.r')||f);
     for(var i=0;i<q.length&&s.offsetHeight>vh+2;i++){q[i].style.display='none';q[i].setAttribute('data-fitout','1');}
   });}

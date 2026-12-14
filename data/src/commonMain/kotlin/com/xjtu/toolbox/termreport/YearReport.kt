@@ -273,8 +273,6 @@ data class Season(
     val topPlace: Pair<String, Int>?,
     /** 这一季里最长的一次离校：从哪天起、几天。 */
     val away: Pair<LocalDate, Int>?,
-    /** 这一季所在学期的称号：学期码 → 称号（生成过那学期的总结才有）。 */
-    val termTitle: Pair<String, String>?,
 )
 
 /** 节日（含农历节日的公历日期，按年写死；没写到的年份只有公历节日）。 */
@@ -326,7 +324,8 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
         val account = AccountContext.activeAccountId
         val from = LocalDate(year, 1, 1)
         val until = YearReportSchedule.until(year, today)
-        val terms = runCatching { knownTerms() }.getOrDefault(emptyList())
+        // 校历只给当前学年：今年 1—7 月那两个学期从往年补出来的里找（见 knownTermsWithHistory，补数据时会问教务）
+        val terms = runCatching { knownTermsWithHistory(env.cache(account)) }.getOrDefault(emptyList())
             .filter { it.startDate <= until && it.endDate >= from }
         val txs = runCatching { yearTransactions(env, account, year, terms) }.getOrDefault(emptyList())
         val courses = runCatching { yearCourses(env, account, terms, from, until) }.getOrNull()
@@ -355,7 +354,12 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             festivals = festivalDays(year, until, traces),
             seasons = runCatching {
                 val extra = listOfNotNull(worldCup?.let { SeasonItem(it.date, it.title, it.line, it.you) })
-                seasons(year, until, courses, card, txs, traces, special, termTitles(env, year), extra)
+                // 生成过总结的学期，称号挂在那学期结束的那天（秋季学期 1 月、春季学期 7 月），进对应季节的时间线
+                val titled = termTitles(env, year)
+                val termEnds = terms.mapNotNull { t ->
+                    titled[t.code]?.let { title -> Triple(t.endDate, if (t.code.endsWith("-1")) "秋季学期" else "春季学期", title) }
+                }.filter { it.first.year == year && it.first <= until }
+                seasons(year, until, courses, card, txs, traces, special, termEnds, extra)
             }.getOrDefault(emptyList()),
             specialDays = special,
             project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),

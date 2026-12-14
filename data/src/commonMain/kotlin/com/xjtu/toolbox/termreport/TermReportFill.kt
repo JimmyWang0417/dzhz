@@ -306,13 +306,44 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             if (gradeAge == null || gradeAge > 12L * 60 * 60 * 1000) add(FillStep(TermDataFill.GRADES, "成绩"))
             // 「你和这些同学」要年级和学制：智慧社区档案平时就有，换包清了缓存才需要现拉
             if (env.studentYears(account) == null) add(FillStep(PROFILE, "个人档案（年级、学制）"))
+            // 校历只给当前学年：今年 1—7 月的学期不在表里、或者课表没缓存，就去教务补
+            val known = knownTermsWithHistory(cache).map { it.code }.toSet()
+            if (yearTermCodes().any { it !in known || ScheduleCache.readCourses(cache, it, rememberCourseNames = false) == null }) {
+                add(FillStep(TERMS, "这一年的学期和课表"))
+            }
         }
     }
 
     private fun accountChanged() = AccountContext.activeAccountId != account || AccountContext.switchEpoch != accountEpoch
 
+    /** 和这一年有交集的学期：去年秋季（1 月收尾）、春季、小学期，9 月以后再加今年秋季。 */
+    private fun yearTermCodes(): List<String> = listOf("${year - 1}-$year-1", "${year - 1}-$year-2", "${year - 1}-$year-3") +
+        if (LocalDate(year, 9, 1) <= until) listOf("$year-${year + 1}-1") else emptyList()
+
     private suspend fun fetch(key: String): Pair<FillState, String> = withContext(Dispatchers.IO) {
         when (key) {
+            TERMS -> {
+                val site = env.site(LoginType.JWXT) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                var terms = 0
+                var schedules = 0
+                val knownCodes = knownTermsWithHistory(cache).map { it.code }.toSet()
+                for (code in yearTermCodes()) {
+                    if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                    val known = code in knownCodes
+                    // resolveTerm 问到的会记下（rememberResolved）；小学期有的年份没有，问不到就算了
+                    if (!known && resolveTerm(env, code) == null) continue
+                    if (!known) terms++
+                    if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null) {
+                        runCatching {
+                            ScheduleSourceRouter.ensureCached(cache, JwxtScheduleApi(site), env.manager(), code, isCurrent = { !accountChanged() })
+                        }
+                        if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) != null) schedules++
+                    }
+                }
+                if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                FillState.DONE to listOfNotNull(terms.takeIf { it > 0 }?.let { "$it 个学期" }, schedules.takeIf { it > 0 }?.let { "$it 份课表" })
+                    .joinToString("、").ifBlank { "都齐了" }
+            }
             TermDataFill.CARD -> {
                 val site = env.site(LoginType.CAMPUS_CARD) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 val old = yearCardCache(env, account, year)
@@ -346,6 +377,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
 
     companion object {
         const val PROFILE = "profile"
+        const val TERMS = "terms"
     }
 
     suspend fun runStep(step: FillStep): FillStep = try {
@@ -379,8 +411,8 @@ suspend fun resolveTerm(env: TermReportEnv, code: String): KnownTerm? {
             val site = env.site(LoginType.JWXT) ?: return@withContext null
             val api = JwxtScheduleApi(site)
             val start: LocalDate = api.termStartDate(code)
-            val weeks = api.termWeeksOf(code) ?: 18
+            val weeks = api.termWeeksOf(code) ?: if (code.endsWith("-3")) 4 else 18
             KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
         }
-    }.getOrNull()
+    }.getOrNull()?.also(::rememberResolved)
 }

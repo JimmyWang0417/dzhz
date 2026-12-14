@@ -92,7 +92,6 @@ fun demoTermReport(): TermReport {
         },
         project = runCatching { AppJson.decodeFromString<ProjectStory>(PROJECT_STORY_SNAPSHOT) }.getOrNull(),
         installedOn = LocalDate(2026, 3, 10),
-        companionTerms = 2,
         major = MajorChange("机械工程", "计算机科学与技术", "机械工程学院", "计算机科学与技术学院", LocalDate(2026, 3, 2)),
         library = LibraryStats(
             bookings = 46, days = 41, topArea = "主馆 北楼二层外文库（东）" to 23, topSeat = "北楼二层外文库（东） C08" to 9,
@@ -155,7 +154,6 @@ fun demoYearReport(year: Int = 2026): YearReport {
                     SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
                 ),
                 sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,
-                termTitle = "2025-2026-1" to "早八战士",
             ),
             Season(
                 SeasonKey.SPRING,
@@ -166,18 +164,17 @@ fun demoYearReport(year: Int = 2026): YearReport {
                     SeasonItem(d(5, 1), "劳动节", "", "06:58 就刷了第一笔，起得真早"),
                 ),
                 sections = 298, meals = 231, topPlace = "梧桐苑" to 64, away = null,
-                termTitle = "2025-2026-2" to "泡馆",
             ),
             Season(
                 SeasonKey.SUMMER, moment = null,
                 items = listOf(
                     SeasonItem(d(6, 13), "四六级", "上半年大学英语四六级笔试", "上了「线性代数」"),
                     SeasonItem(d(6, 24), "毕业典礼", "4849 名本科同学在兴庆校区毕业", "和小岱聊了 12 句"),
+                    SeasonItem(d(7, 5), "春季学期结束", "", "那学期你是「泡馆」", priority = 4),
                     SeasonItem(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着"),
                     SeasonItem(d(8, 19), "七夕", "", "22:10 还在康桥苑吃夜宵"),
                 ),
                 sections = 118, meals = 120, topPlace = "康桥苑" to 42, away = d(7, 12) to 46,
-                termTitle = null,
             ),
             Season(
                 SeasonKey.AUTUMN,
@@ -188,7 +185,6 @@ fun demoYearReport(year: Int = 2026): YearReport {
                     SeasonItem(d(10, 21), "最满的一天", "", "满课，一天 10 节"),
                 ),
                 sections = 302, meals = 228, topPlace = "南洋餐厅" to 51, away = null,
-                termTitle = "2026-2027-1" to "满课勇士",
             ),
             Season(
                 SeasonKey.WINTER_END,
@@ -198,7 +194,6 @@ fun demoYearReport(year: Int = 2026): YearReport {
                     SeasonItem(d(12, 24), "平安夜", "", "21:30 还在康桥苑吃夜宵"),
                 ),
                 sections = 36, meals = 70, topPlace = "康桥苑" to 22, away = null,
-                termTitle = null,
             ),
         ),
         specialDays = listOf(

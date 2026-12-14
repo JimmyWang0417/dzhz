@@ -66,13 +66,15 @@ class YearSeasonsTest {
     fun seasonsStopAtTodayAndCarryTheMoment() {
         val list = seasons(
             year = 2026, until = LocalDate(2026, 4, 2), courses = null, card = null, txs = emptyList(),
-            traces = traces(), specialDays = emptyList(), termTitles = mapOf("2025-2026-2" to "图书馆常客"),
+            traces = traces(), specialDays = emptyList(),
+            termEnds = listOf(Triple(LocalDate(2026, 1, 18), "秋季学期", "早八战士")),
         )
         assertEquals(listOf(SeasonKey.WINTER_START, SeasonKey.SPRING), list.map { it.key }, "还没到的季节不出")
         val spring = list.last()
         assertEquals("第五届春见樱花节", spring.moment?.title)
         assertEquals(LocalDate(2026, 4, 2), spring.moment?.end, "樱花节还没办完时只算到今天")
-        assertEquals("2025-2026-2" to "图书馆常客", spring.termTitle)
+        val winter = list.first()
+        assertEquals("那学期你是「早八战士」", winter.items.first { it.title == "秋季学期结束" }.you, "称号挂在学期结束那天")
     }
 
     @Test
@@ -84,7 +86,7 @@ class YearSeasonsTest {
         )
         val list = seasons(
             year = 2026, until = LocalDate(2026, 5, 31), courses = courses, card = null, txs = emptyList(),
-            traces = traces(txs = days.map { meal(it, "12:00") }), specialDays = emptyList(), termTitles = emptyMap(),
+            traces = traces(txs = days.map { meal(it, "12:00") }), specialDays = emptyList(),
         )
         val spring = list.first { it.key == SeasonKey.SPRING }
         assertTrue(spring.items.any { it.title == "今年第一节课" }, "节日再多也不能把第一节课挤掉：${spring.items.map { it.title }}")

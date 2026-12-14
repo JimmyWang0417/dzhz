@@ -109,19 +109,11 @@ internal fun libraryDays(account: String?, from: LocalDate, until: LocalDate): M
         .mapNotNull { c -> dateOf(c.date)?.takeIf { it in from..until }?.let { it to c.area.ifBlank { c.place } } }
         .toMap()
 
-/** 这一年碰到的几个学期，生成过总结的拿出称号：学期码 → 称号。 */
+/** 这一年碰到的几个正常学期，生成过总结的拿出称号：学期码 → 称号。 */
 internal fun termTitles(env: TermReportEnv, year: Int): Map<String, String> =
     listOf("${year - 1}-$year-1", "${year - 1}-$year-2", "$year-${year + 1}-1").mapNotNull { code ->
         runCatching { TermReportStore.meta(env, code)?.title }.getOrNull()?.takeIf { it.isNotBlank() }?.let { code to it }
     }.toMap()
-
-/** 每一季对应的学期：1—2 月是上一学年秋季学期的尾巴，春天是春季学期，秋天是新学年的秋季学期。 */
-private fun termCodeOf(key: SeasonKey, year: Int): String? = when (key) {
-    SeasonKey.WINTER_START -> "${year - 1}-$year-1"
-    SeasonKey.SPRING -> "${year - 1}-$year-2"
-    SeasonKey.AUTUMN -> "$year-${year + 1}-1"
-    else -> null
-}
 
 /**
  * 把这一年切成五季，每季收：校园里的那件事（[YearEvents.moments]）、这一季的大事和节日、今年第一笔 / 第一节课、
@@ -135,7 +127,8 @@ internal fun seasons(
     txs: List<Transaction>,
     traces: DayTraces,
     specialDays: List<Pair<LocalDate, String>>,
-    termTitles: Map<String, String>,
+    /** 生成过总结的学期：结束那天、「秋季学期 / 春季学期」、称号。挂在时间线上「秋季学期结束 · 那学期你是……」。 */
+    termEnds: List<Triple<LocalDate, String, String>> = emptyList(),
     /** 别处算好的特别的一天（世界杯决赛那晚你也醒着）。 */
     extraItems: List<SeasonItem> = emptyList(),
 ): List<Season> = SeasonKey.entries.filter { LocalDate(year, it.months.first, 1) <= until }.map { key ->
@@ -157,6 +150,9 @@ internal fun seasons(
             }
         }
         courses?.firstClass?.takeIf { inSeason(it.first) }?.let { (d, name) -> add(SeasonItem(d, "今年第一节课", "", "「$name」", priority = 4)) }
+        termEnds.filter { inSeason(it.first) }.forEach { (d, label, title) ->
+            add(SeasonItem(d, "${label}结束", "", "那学期你是「$title」", priority = 4))
+        }
         YearEvents.events(year).filter { inSeason(it.date) && it.kind != YearEvents.Kind.XJTU }.forEach { e ->
             add(SeasonItem(e.date, e.title, e.line, traces.line(e.date, used), priority = 3))
         }
@@ -178,6 +174,5 @@ internal fun seasons(
         topPlace = seasonMeals.groupingBy { canteenOf(it.displayMerchant) }.eachCount()
             .filterKeys { it.isNotBlank() }.maxByOrNull { it.value }?.takeIf { it.value >= 3 }?.toPair(),
         away = card?.awayStretches.orEmpty().filter { inSeason(it.first) }.maxByOrNull { it.second },
-        termTitle = termCodeOf(key, year)?.let { code -> termTitles[code]?.let { code to it } },
     )
 }

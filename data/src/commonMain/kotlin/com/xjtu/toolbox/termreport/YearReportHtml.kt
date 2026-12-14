@@ -150,10 +150,6 @@ private fun YearReport.seasonSlide(s: Season): String {
             body(seasonScene(s.key))
         }
         cite(seasonQuote(s.key))
-        s.termTitle?.let { (code, title) ->
-            val which = if (s.key == SeasonKey.WINTER_START) "上学期" else "这学期"
-            raw("<div class=\"ssn-title\"><span>${which}的称号</span><b>「${esc(title)}」</b><i>${esc(termLabel(code))}</i></div>")
-        }
         if (s.items.isNotEmpty()) raw(buildString {
             append("<ol class=\"yr-ev\">")
             s.items.forEachIndexed { i, e ->
@@ -561,7 +557,6 @@ section.on .ssn-h em{transition:opacity .6s ease .5s;opacity:1}
 .ssn-m .t{font-size:24px;font-weight:800;margin:2px 0 4px;color:#2B2622}
 .ssn-m p{margin:0;font-size:15px;line-height:1.6;color:rgba(43,38,34,.86)}
 .ssn-m p.you{margin-top:8px;font-size:17px;font-weight:600}
-.ssn-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:10px 0 2px;font-size:14px;color:rgba(43,38,34,.6)}
 .ssn-title b{font-size:20px;color:var(--a)}.ssn-title i{font-style:normal;font-size:12px;color:rgba(43,38,34,.45)}
 .ssn-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .ssn-fx i{position:absolute;left:var(--x);top:-6%;width:calc(12px * var(--s));height:calc(9px * var(--s));opacity:0}
