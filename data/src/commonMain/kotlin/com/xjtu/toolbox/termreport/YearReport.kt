@@ -79,10 +79,8 @@ data class YearReport(
     val library: LibraryStats?,
     val fitness: String?,
     val festivals: List<FestivalDay> = emptyList(),
-    /** 「今年第一次」：标题 → 那一次的描述。 */
-    val firsts: List<Pair<String, String>> = emptyList(),
-    /** 每个月一句话（1–12 月里已经过去的）。 */
-    val months: List<MonthLine> = emptyList(),
+    /** 冬（1—2 月）、春、夏、秋、冬（12 月）：已经开始的季节，每季一页。 */
+    val seasons: List<Season> = emptyList(),
     /** 这一年最特别的几天：日期 → 那天发生了什么。 */
     val specialDays: List<Pair<LocalDate, String>> = emptyList(),
     val project: ProjectStory? = null,
@@ -91,6 +89,8 @@ data class YearReport(
     val cohort: Cohort? = null,
     /** 交大和学生的大事件，接上你那天在做什么（本机有那天记录的才收）。 */
     val eventDays: List<EventDay> = emptyList(),
+    /** 明年或今年毕业的同学：入学以来的成绩（「你在交大的这几年」）。 */
+    val journey: Journey? = null,
 ) {
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
@@ -99,12 +99,16 @@ data class YearReport(
         val dims = listOfNotNull(
             card?.meals?.let { "好好吃饭" to it / 600.0 },
             courses?.sections?.let { "满课" to it / 800.0 },
-            library?.days?.let { "沉淀" to it / 60.0 },
-            usage?.lateLaunches?.let { "夜色" to it / 80.0 },
+            library?.days?.let { "自习" to it / 60.0 },
+            usage?.lateLaunches?.let { "夜猫子" to it / 80.0 },
             agent?.messages?.let { "好奇" to it / 500.0 },
             todos?.created?.let { "计划" to it / 100.0 },
         )
-        return dims.maxByOrNull { it.second }?.takeIf { it.second >= 0.15 }?.first ?: "平常"
+        // 最高那项要够分量（0.5）、也要领先第二项 0.1，才当这一年的关键词
+        val ranked = dims.sortedByDescending { it.second }
+        val top = ranked.firstOrNull() ?: return "平常"
+        val lead = top.second - (ranked.getOrNull(1)?.second ?: 0.0)
+        return if (top.second >= 0.5 && lead >= 0.1) top.first else "平常"
     }
 }
 
@@ -123,6 +127,8 @@ data class YearCourses(
     val firstClass: Pair<LocalDate, String>?,
     /** 每天上了几节（算「最特别的几天」用）。 */
     val perDay: Map<LocalDate, Int> = emptyMap(),
+    /** 每天上的课（按节次先后）：写「那天你上了「高数」」用。 */
+    val dayCourses: Map<LocalDate, List<String>> = emptyMap(),
     /** 和这一年重叠、但本机没缓存课表的正常学期（名字）：那几个月的零课时不能当成放假。 */
     val missingTerms: List<String> = emptyList(),
 )
@@ -150,6 +156,8 @@ data class YearCard(
     val priciestDay: Pair<LocalDate, Double>?,
     /** 最长连着没刷卡（大概是离校了）：从哪天起、几天。 */
     val longestAway: Pair<LocalDate, Int>?,
+    /** 所有连着一周以上没刷卡的日子：从哪天起、几天（寒假、暑假各算在自己那一季）。 */
+    val awayStretches: List<Pair<LocalDate, Int>> = emptyList(),
     val firstTx: Transaction?,
     /** 本机的流水没覆盖到年初（没补齐整年），数字偏小。 */
     val isPartial: Boolean,
@@ -192,10 +200,79 @@ data class Cohort(
     fun graduatesNextYear(year: Int) = graduationYear == year + 1
 }
 
+/**
+ * 入学以来的成绩：教务给的是全部学期，本机整份存着，是少数真能回溯三四年的数据
+ * （课表、图书馆、盒子使用都是装上盒子以后才有的，不拿来说「这几年」）。
+ */
+data class Journey(
+    /** 每个正常学期（不含小学期）：「大一上」这样的叫法 → GPA，按先后。 */
+    val terms: List<Pair<String, Double>>,
+    val courses: Int,
+    /** 通过的课的学分合计。 */
+    val credits: Double,
+    val top95: Int,
+    val best: ScoreItem?,
+    /** 挂过、后来补上的课（没补上的不算，也不提）。 */
+    val madeUp: Int,
+)
+
+private val TERM_GRADES = listOf("一", "二", "三", "四", "五", "六", "七", "八")
+
+/** 从全部学期的成绩算「这几年」；正常学期不到 3 个就不出这页。 */
+internal fun journeyOf(terms: List<com.xjtu.toolbox.jwapp.TermScore>, enrollYear: Int): Journey? {
+    val re = Regex("""^(\d{4})-\d{4}-([12])$""")
+    val regular = terms.mapNotNull { t ->
+        val m = re.find(t.termCode) ?: return@mapNotNull null
+        if (t.scoreList.isEmpty()) return@mapNotNull null
+        val n = m.groupValues[1].toInt() - enrollYear + 1
+        val grade = TERM_GRADES.getOrNull(n - 1) ?: return@mapNotNull null
+        Triple(t.termCode, "大$grade${if (m.groupValues[2] == "1") "上" else "下"}", ScoreCalculator.calculateGpaForCourses(t.scoreList).gpa)
+    }.sortedBy { it.first }
+    if (regular.size < 3) return null
+    val all = terms.flatMap { it.scoreList }
+    val level = all.associateWith { equivalentScore(it) }
+    val byName = all.groupBy { it.courseName.trim() }
+    return Journey(
+        terms = regular.map { it.second to it.third },
+        courses = all.map { it.courseName.trim() }.distinct().size,
+        credits = all.filter { ScoreCalculator.isPassed(it) }.distinctBy { it.courseName.trim() }.sumOf { it.coursePoint },
+        top95 = level.values.filterNotNull().count { it >= 95 },
+        best = all.filter { level[it] != null }.maxWithOrNull(compareBy({ level[it] }, { it.scoreValue ?: 0.0 })),
+        madeUp = byName.count { (_, l) -> l.any { !ScoreCalculator.isPassed(it) } && l.any { ScoreCalculator.isPassed(it) } },
+    )
+}
+
 /** 一件大事 + 你那天在做什么。 */
 data class EventDay(val date: LocalDate, val title: String, val line: String, val you: String, val xjtu: Boolean)
 
-data class MonthLine(val month: Int, val line: String)
+/** 年度总结的五个季节：一年从冬天开始，也在冬天结束。 */
+enum class SeasonKey(val glyph: String, val toc: String, val months: IntRange) {
+    WINTER_START("冬", "冬 · 1—2 月", 1..2),
+    SPRING("春", "春 · 3—5 月", 3..5),
+    SUMMER("夏", "夏 · 6—8 月", 6..8),
+    AUTUMN("秋", "秋 · 9—11 月", 9..11),
+    WINTER_END("冬", "冬 · 12 月", 12..12),
+}
+
+/** 这一季校园里的那件事（樱花节、梧桐节、第一场雪），[you] 是那几天你在做什么。 */
+data class SeasonMoment(val start: LocalDate, val end: LocalDate, val title: String, val line: String, val you: String?)
+
+/** 季节页时间线上的一天：[line] 是这件事本身，[you] 是那天你在做什么（都可能空着）。 */
+data class SeasonItem(val date: LocalDate, val title: String, val line: String = "", val you: String? = null)
+
+data class Season(
+    val key: SeasonKey,
+    val moment: SeasonMoment?,
+    val items: List<SeasonItem>,
+    val sections: Int,
+    val meals: Int,
+    /** 这一季最常去的地方和次数（少于 3 次不算）。 */
+    val topPlace: Pair<String, Int>?,
+    /** 这一季里最长的一次离校：从哪天起、几天。 */
+    val away: Pair<LocalDate, Int>?,
+    /** 这一季所在学期的称号：学期码 → 称号（生成过那学期的总结才有）。 */
+    val termTitle: Pair<String, String>?,
+)
 
 /** 节日（含农历节日的公历日期，按年写死；没写到的年份只有公历节日）。 */
 internal fun festivals(year: Int): List<Pair<String, LocalDate>> {
@@ -253,6 +330,10 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
         val card = runCatching { yearCard(txs, terms, from, until, fullYear = yearCardCache(env, account, year) != null) }.getOrNull()
         val usageRows = runCatching { AppUsage.between(from, until) }.getOrDefault(emptyList())
         val agentRows = runCatching { AgentUsage.between(from, until) }.getOrDefault(emptyList())
+        val traces = DayTraces.of(courses, txs, usageRows, agentRows, libraryDays(account, from, until))
+        val special = specialDays(courses, card, usageRows)
+        val worldCup = worldCupNight(year, usageRows)?.takeIf { it.date <= until }
+        val cohort = runCatching { cohort(env, account, year) }.getOrNull()
         YearReport(
             year = year,
             from = from,
@@ -268,16 +349,22 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             fitness = runCatching { env.fitness(account) }.getOrNull()
                 ?.let { s -> listOfNotNull(s.value.ifBlank { null }, s.detail?.ifBlank { null }).joinToString(" · ") }
                 ?.takeIf { it.isNotBlank() && year.toString() in it },
-            festivals = festivalDays(year, until, txs),
-            firsts = firsts(txs, courses, usageRows, agentRows),
-            months = monthLines(year, until, courses, card),
-            specialDays = specialDays(courses, card, usageRows),
+            festivals = festivalDays(year, until, traces),
+            seasons = runCatching {
+                val extra = listOfNotNull(worldCup?.let { SeasonItem(it.date, it.title, it.line, it.you) })
+                seasons(year, until, courses, card, txs, traces, special, termTitles(env, year), extra)
+            }.getOrDefault(emptyList()),
+            specialDays = special,
             project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
             installedOn = env.installDate(),
-            cohort = runCatching { cohort(env, account, year) }.getOrNull(),
-            eventDays = (YearEvents.events(year).filter { it.date <= until }.mapNotNull { e ->
-                dayLine(e.date, courses, txs, usageRows)?.let { EventDay(e.date, e.title, e.line, it, e.kind == YearEvents.Kind.XJTU) }
-            } + listOfNotNull(worldCupNight(year, usageRows))).sortedBy { it.date },
+            cohort = cohort,
+            journey = cohort?.takeIf { it.fromProfile && !it.postgraduate && (it.graduatesNextYear(year) || it.graduatedThisYear(year)) }
+                ?.let { c -> runCatching { StoreJwappScoreCache(env.cache(account)).read(Long.MAX_VALUE)?.let { journeyOf(it, c.enrollYear) } }.getOrNull() },
+            eventDays = mutableSetOf<String>().let { used ->
+                (YearEvents.events(year).filter { it.date <= until }.mapNotNull { e ->
+                    traces.line(e.date, used)?.let { EventDay(e.date, e.title, e.line, it, e.kind == YearEvents.Kind.XJTU) }
+                } + listOfNotNull(worldCup)).sortedBy { it.date }
+            },
         )
     }
 
@@ -311,22 +398,6 @@ private suspend fun cohort(env: TermReportEnv, account: String?, year: Int): Coh
     return Cohort(enrollYear = enroll, postgraduate = pg, enrolledThisFall = fallCourses)
 }
 
-/** 你那天在做什么：上了几节课、在哪吃的饭、打开了几次盒子。那天本机什么都没记就是 null。 */
-private fun dayLine(d: LocalDate, courses: YearCourses?, txs: List<Transaction>, usageRows: List<Triple<LocalDate, String, Long>>): String? {
-    val sections = courses?.perDay?.get(d) ?: 0
-    val meals = txs.filter { it.amount < 0 && dateOf(it.time) == d && categoryOf(it) == "餐饮" }
-    val launches = usageRows.filter { it.first == d && it.second == "launch" }.sumOf { it.third }
-    val parts = buildList {
-        if (sections > 0) add("上了 $sections 节课")
-        if (meals.isNotEmpty()) {
-            val where = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().maxBy { it.value }.key
-            add(if (meals.size == 1) "在${where}吃了一顿" else "在${where}吃了 ${meals.size} 顿")
-        }
-        if (isEmpty() && launches > 0) add("打开了 $launches 次盒子")
-    }
-    return parts.joinToString("，").ifBlank { null }
-}
-
 /** 一门课某一周某一天的日期：开学那周的周一 + (周次-1)×7 + (星期几-1)。 */
 private fun occurrence(term: KnownTerm, week: Int, dayOfWeek: Int): LocalDate =
     term.startDate.minus(term.startDate.dayOfWeek.ordinal, DateTimeUnit.DAY)
@@ -335,6 +406,7 @@ private fun occurrence(term: KnownTerm, week: Int, dayOfWeek: Int): LocalDate =
 private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownTerm>, from: LocalDate, until: LocalDate): YearCourses? {
     val perMonth = IntArray(12)
     val perDay = HashMap<LocalDate, Int>()
+    val dayCourses = HashMap<LocalDate, MutableList<Pair<Int, String>>>()
     val teachers = HashMap<String, Int>()
     val buildings = HashMap<String, Int>()
     val byCourse = HashMap<String, Int>()
@@ -355,6 +427,7 @@ private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownT
             dates.forEach { d ->
                 perMonth[d.monthNumber - 1] += sections
                 perDay.merge(d, sections, Int::plus)
+                if (c.courseName.isNotBlank()) dayCourses.getOrPut(d) { mutableListOf() } += c.startSection to c.courseName.trim()
                 if (first == null || d < first!!.first) first = d to c.courseName.trim()
             }
             if (c.startSection == 1) early += dates.size
@@ -374,6 +447,7 @@ private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownT
         topCourse = byCourse.top(),
         firstClass = first,
         perDay = perDay,
+        dayCourses = dayCourses.mapValues { (_, l) -> l.sortedBy { it.first }.map { it.second }.distinct() },
         missingTerms = missing,
     )
 }
@@ -410,9 +484,10 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
     val days = generateSequence(maxOf(from, firstDay)) { it.plus(1, DateTimeUnit.DAY) }.takeWhile { it <= until }.toList()
     val (termDays, vacationDays) = days.partition(::inTerm)
     fun daily(ds: List<LocalDate>) = ds.takeIf { it.size >= 14 }?.let { l -> l.sumOf { d -> byDay[d]?.sumOf { -it.amount } ?: 0.0 } / l.size }
-    val away = byDay.keys.sorted().zipWithNext().maxByOrNull { (a, b) -> b.toEpochDays() - a.toEpochDays() }
-        ?.let { (a, b) -> a.plus(1, DateTimeUnit.DAY) to (b.toEpochDays() - a.toEpochDays() - 1).toInt() }
-        ?.takeIf { it.second >= 7 }
+    val stretches = byDay.keys.sorted().zipWithNext()
+        .map { (a, b) -> a.plus(1, DateTimeUnit.DAY) to (b.toEpochDays() - a.toEpochDays() - 1).toInt() }
+        .filter { it.second >= 7 }
+    val away = stretches.maxByOrNull { it.second }
     val byMonth = spent.groupBy { dateOf(it.time)!!.monthNumber }
     return YearCard(
         spend = spent.sumOf { -it.amount },
@@ -424,6 +499,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         vacationDaily = daily(vacationDays),
         priciestDay = byDay.mapValues { (_, l) -> l.sumOf { -it.amount } }.maxByOrNull { it.value }?.toPair(),
         longestAway = away,
+        awayStretches = stretches,
         firstTx = spent.minByOrNull { it.time },
         // 没补过整年、拼出来的流水又从年中才开始：数字偏小。补过整年的，年中才有流水就是真的（比如秋季才入学）
         isPartial = !fullYear && firstDay > from.plus(30, DateTimeUnit.DAY),
@@ -441,46 +517,12 @@ internal fun canteenOf(merchant: String): String {
     return (cut ?: m).take(12)
 }
 
-private fun festivalDays(year: Int, until: LocalDate, txs: List<Transaction>): List<FestivalDay> {
-    val byDay = txs.filter { it.amount < 0 }.groupBy { dateOf(it.time) }
+private fun festivalDays(year: Int, until: LocalDate, traces: DayTraces): List<FestivalDay> {
+    val used = mutableSetOf<String>()
     return festivals(year).filter { it.second <= until }.mapNotNull { (name, d) ->
-        val l = byDay[d].orEmpty()
-        if (l.isEmpty()) return@mapNotNull null
-        val meals = l.filter { categoryOf(it) == "餐饮" }
-        val line = when {
-            meals.isNotEmpty() -> {
-                val where = meals.groupingBy { canteenOf(it.displayMerchant) }.eachCount().maxBy { it.value }.key
-                "在${where}吃了 ${meals.size} 顿" + (meals.maxOf { it.time }.drop(11).take(5).takeIf { it >= "21:00" }?.let { "，最晚一顿在 $it" } ?: "")
-            }
-            else -> "在${canteenOf(l.first().displayMerchant)}刷了卡"
-        }
-        FestivalDay(name, d, line)
+        traces.line(d, used)?.let { FestivalDay(name, d, it) }
     }
 }
-
-private fun firsts(
-    txs: List<Transaction>,
-    courses: YearCourses?,
-    usageRows: List<Triple<LocalDate, String, Long>>,
-    agentRows: List<Triple<LocalDate, String, Long>>,
-): List<Pair<String, String>> = buildList {
-    txs.firstOrNull { it.amount < 0 }?.let { tx ->
-        add("今年第一笔" to "${dateOf(tx.time)!!.md()} ${tx.time.drop(11).take(5)}，在${tx.displayMerchant}")
-    }
-    courses?.firstClass?.let { (d, name) -> add("今年第一节课" to "${d.md()}，「$name」") }
-    usageRows.filter { it.second == "launch" }.minByOrNull { it.first }?.let { add("今年第一次打开盒子" to it.first.md()) }
-    agentRows.filter { it.second == "msg" }.minByOrNull { it.first }?.let { add("今年第一次找小岱" to it.first.md()) }
-}
-
-private fun monthLines(year: Int, until: LocalDate, courses: YearCourses?, card: YearCard?): List<MonthLine> =
-    (1..12).filter { LocalDate(year, it, 1) <= until }.map { m ->
-        val parts = buildList {
-            courses?.perMonth?.getOrNull(m - 1)?.takeIf { it > 0 }?.let { add("上了 $it 节课") }
-            card?.monthMeals?.get(m)?.takeIf { it > 0 }?.let { add("吃了 $it 顿饭") }
-            card?.monthTop?.get(m)?.takeIf { it.second >= 5 }?.let { add("最常去${it.first}") }
-        }
-        MonthLine(m, parts.take(3).joinToString("，").ifBlank { "这个月比较安静" })
-    }
 
 /** 最特别的几天：上课、刷卡、打开盒子加起来最满的三天。 */
 private fun specialDays(courses: YearCourses?, card: YearCard?, usageRows: List<Triple<LocalDate, String, Long>>): List<Pair<LocalDate, String>> {

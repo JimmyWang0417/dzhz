@@ -20,23 +20,20 @@ private const val PAPER_FROM = "#FBF7EE"
 private const val PAPER_TO = "#F2EADB"
 
 fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri: String? = null): String {
-    // 每页一个函数，数据不够的页返回 null 不出现；这里只管顺序
+    // 每页一个函数，数据不够的页返回 null 不出现；这里只管顺序：先说你是谁，再按四季从冬天走到冬天，最后是整年的数
     val slides = listOfNotNull(
         coverSlide(),
         cohort?.let { cohortSlide(it) },
+    ) + seasons.map { seasonSlide(it) } + listOfNotNull(
         gradesSlide(),
-        coursesSlide(),
+        journey?.let { j -> cohort?.let { journeySlide(j, it) } },
         spendSlide(),
-        awaySlide(),
-        eventsSlide(),
-        monthsSlide(),
         bestsSlide(),
-        festivalsSlide(),
-        firstsSlide(),
-        specialDaysSlide(),
         extrasSlide(),
         usageSlide(),
         project?.let { boxYearSlide(it, logoDataUri) },
+        project?.let { creditsSlide(it, PAPER_FROM, PAPER_TO, monthColor(8)) },
+        nextYearSlide(),
         posterSlide(logoDataUri),
     )
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
@@ -70,7 +67,119 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
     body("这一年，你过了")
     count(days.toLong(), 72, suf = "天")
     small("${from.md()} — ${until.md()}" + if (until < LocalDate(year, 12, 31)) " · 统计到今天，年底那几天刷新就能补上" else "")
-    quote("翻开这一年，看看你都在忙些什么")
+    quote("从一个冬天，走到下一个冬天")
+}
+
+// ── 四季 ─────────────────────────────────────────────
+
+/** 每一季的纸色（浅）和点缀色（深，压得住字）。 */
+private fun seasonColors(key: SeasonKey): Triple<String, String, String> = when (key) {
+    SeasonKey.SPRING -> Triple("#FDF6F7", "#F6E2E8", "#C9577D")
+    SeasonKey.SUMMER -> Triple("#F4FAF3", "#DFEFE0", "#2B8A5E")
+    SeasonKey.AUTUMN -> Triple("#FCF7EA", "#F3E2C0", "#B9771C")
+    SeasonKey.WINTER_START, SeasonKey.WINTER_END -> Triple("#F6F9FC", "#E3EBF5", "#3F6FA8")
+}
+
+/** 季节字旁边那句手写的批注：校园里这个季节的样子。 */
+private fun seasonFlavor(key: SeasonKey): String = when (key) {
+    SeasonKey.WINTER_START -> "期末周，然后回家过年"
+    SeasonKey.SPRING -> "梧桐絮又飘起来了"
+    SeasonKey.SUMMER -> "七月还在上小学期"
+    SeasonKey.AUTUMN -> "彭康路在铺金"
+    SeasonKey.WINTER_END -> "主楼里外两重天"
+}
+
+/** 这一季没有写到具体的校园事件时的开头（没写到的年份都走这里），只说每年都成立的事。 */
+private fun seasonScene(key: SeasonKey): String = when (key) {
+    SeasonKey.WINTER_START -> "一年从冬天开始。期末周、寒假和春节，都在这两个月里"
+    SeasonKey.SPRING -> "春天，新学期开学"
+    SeasonKey.SUMMER -> "夏天是毕业季，也是一年里最长的假期"
+    SeasonKey.AUTUMN -> "九月，又一批新同学走进交大"
+    SeasonKey.WINTER_END -> "一年走到了冬天"
+}
+
+/** 每一季配的一句。 */
+private fun seasonQuote(key: SeasonKey): Pair<String, String> = when (key) {
+    SeasonKey.WINTER_START -> Quotes.NEW_YEAR
+    SeasonKey.SPRING -> Quotes.SPRING
+    SeasonKey.SUMMER -> Quotes.SUMMER
+    SeasonKey.AUTUMN -> Quotes.AUTUMN
+    SeasonKey.WINTER_END -> Quotes.FIRST_SNOW
+}
+
+/** 背景里飘的东西：春天花瓣、夏天萤火、秋天梧桐叶、冬天雪。位置和节奏按序号算，每次生成都一样。 */
+private fun seasonFx(key: SeasonKey): String {
+    val kind = when (key) {
+        SeasonKey.SPRING -> "petal"
+        SeasonKey.SUMMER -> "glow"
+        SeasonKey.AUTUMN -> "leaf"
+        else -> "snow"
+    }
+    return buildString {
+        append("<div class=\"ssn-fx $kind\" aria-hidden=\"true\">")
+        repeat(16) { i ->
+            val x = (i * 37 + 11) % 100
+            val delay = (i * 53 % 90) / 10.0
+            val dur = 8 + (i * 29 % 60) / 10.0
+            val size = 0.6 + (i * 17 % 9) / 10.0
+            append("<i style=\"--x:$x%;--d:-${delay}s;--t:${dur}s;--s:$size\"></i>")
+        }
+        append("</div>")
+    }
+}
+
+private fun LocalDate.dot() = "$monthNumber.$dayOfMonth"
+
+/** 一段日子叫什么：一周、两天…… */
+private fun spanWord(start: LocalDate, end: LocalDate): String = when ((end.toEpochDays() - start.toEpochDays() + 1).toInt()) {
+    1 -> "那天"
+    2 -> "那两天"
+    in 5..8 -> "那一周"
+    else -> "那几天"
+}
+
+private fun YearReport.seasonSlide(s: Season): String {
+    val (from, to, accent) = seasonColors(s.key)
+    val months = if (s.key.months.first == s.key.months.last) "${s.key.months.first} 月" else "${s.key.months.first}—${s.key.months.last} 月"
+    return slide(s.key.toc, from, to, accent, null, decor = seasonFx(s.key)) {
+        raw("<div class=\"ssn-h\"><b>${s.key.glyph}</b><div><span>$year · $months</span><em class=\"hand\">${esc(seasonFlavor(s.key))}</em></div></div>")
+        val m = s.moment
+        if (m != null) {
+            raw(buildString {
+                append("<div class=\"ssn-m\"><div class=\"d\">${m.start.dot()}${if (m.end != m.start) " — ${m.end.dot()}" else ""}</div>")
+                append("<div class=\"t\">${esc(m.title)}</div><p>${esc(m.line)}</p>")
+                m.you?.let { append("<p class=\"you hand\">${esc(spanWord(m.start, m.end))}，你$it</p>") }
+                append("</div>")
+            })
+        } else {
+            body(seasonScene(s.key))
+        }
+        cite(seasonQuote(s.key))
+        s.termTitle?.let { (code, title) ->
+            val which = if (s.key == SeasonKey.WINTER_START) "上学期" else "这学期"
+            raw("<div class=\"ssn-title\"><span>${which}的称号</span><b>「${esc(title)}」</b><i>${esc(termLabel(code))}</i></div>")
+        }
+        if (s.items.isNotEmpty()) raw(buildString {
+            append("<ol class=\"yr-ev\">")
+            s.items.forEachIndexed { i, e ->
+                append("<li style=\"--c:$accent;--i:$i\"><div class=\"d\"><b>${e.date.dot()}</b><span>${esc(e.title)}</span></div><div class=\"t\">")
+                if (e.line.isNotBlank()) append("<div>${esc(e.line)}</div>")
+                e.you?.let { append("<div class=\"you hand\">${esc(it)}</div>") }
+                append("</div></li>")
+            }
+            append("</ol>")
+        })
+        if (s.sections > 0) fact("上课", "${s.sections} 节", "book")
+        s.topPlace?.let { (name, n) -> fact("常去", "$name · $n 次", "store") }
+        s.away?.let { (start, n) ->
+            val label = when (start.monthNumber) {
+                1, 2 -> "寒假离校"
+                7, 8 -> "暑假离校"
+                else -> "离开学校"
+            }
+            fact(label, "$n 天", "plane")
+        }
+    }
 }
 
 private fun YearReport.gradesSlide(): String? = grades?.let { g ->
@@ -90,27 +199,7 @@ private fun YearReport.gradesSlide(): String? = grades?.let { g ->
             g.gpa >= 3.3 -> "扎实的一年"
             else -> "这一年过去了，后面还长"
         })
-    }
-}
-
-private fun YearReport.coursesSlide(): String? = courses?.let { c ->
-    slide("这一年的课", PAPER_FROM, PAPER_TO, monthColor(3), null) {
-        lead("book", "这一年你上了")
-        count(c.sections.toLong(), 72, suf = "节课")
-        fact("课程", "${c.courses} 门", "book")
-        fact("早八", "${c.early} 次", "sunrise")
-        raw(monthBars(c.perMonth.map { it.toDouble() }, c.perMonth.map { if (it > 0) it.toString() else "" }))
-        c.perMonth.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }?.let { (i, n) ->
-            note("flame", "${i + 1} 月最忙，上了 $n 节")
-        }
-        if (c.missingTerms.isNotEmpty()) {
-            // 有学期的课表本机没缓存：零课时的月份可能只是没数据，不说「是假期」
-            small(c.missingTerms.joinToString("、") + "的课表本机没有存，那几个月的课没算进来")
-        } else {
-            val idle = c.perMonth.withIndex().filter { (i, n) -> n == 0 && LocalDate(year, i + 1, 1) <= until }.map { it.index + 1 }
-            if (idle.isNotEmpty()) note("sun", idle.joinToString("、") { "$it 月" } + "没有课，是假期")
-        }
-        quote("一整年的课表摊开，忙和闲都看得见")
+        cite(Quotes.GRADES)
     }
 }
 
@@ -125,54 +214,13 @@ private fun YearReport.spendSlide(): String? = card?.let { c ->
         val v = c.vacationDaily
         if (t != null && v != null) note("chart", "上学的日子平均每天 ¥%.0f，假期里每天 ¥%.0f".format(t, v))
         c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
-        quote("一年的日子，都在这条曲线里")
-    }
-}
-
-/** 最长一次没刷卡：多半是离校了（寒暑假）。 */
-private fun YearReport.awaySlide(): String? = card?.longestAway?.let { (start, n) ->
-    val back = start.plus(n)
-    val label = when (start.monthNumber) {
-        1, 2 -> "寒假"
-        7, 8 -> "暑假"
-        else -> null
-    }
-    slide("离校与返校", PAPER_FROM, PAPER_TO, monthColor(7), null) {
-        lead("plane", label?.let { "${it}，你离开学校" } ?: "最长一次离开学校")
-        count(n.toLong(), 80, suf = "天")
-        small("${start.plus(-1).md()} 之后校园卡就没再刷过，直到 ${back.md()}")
-        quote(if (label != null) "${label}回家，好好休息了一阵" else "那段日子，你在学校之外")
-    }
-}
-
-private fun YearReport.eventsSlide(): String? = eventDays.takeIf { it.size >= 2 }?.let { list ->
-    slide("这一年，交大和你", PAPER_FROM, PAPER_TO, monthColor(4), null) {
-        lead("calendar", "这一年，交大和你")
-        raw(buildString {
-            append("<ol class=\"yr-ev\">")
-            list.forEachIndexed { i, e ->
-                append("<li style=\"--c:${monthColor(e.date.monthNumber)};--i:$i\"><div class=\"d\"><b>${e.date.monthNumber}.${e.date.dayOfMonth}</b>")
-                append("<span>${esc(e.title)}</span></div><div class=\"t\"><div>${esc(e.line)}</div><div class=\"you\">${esc(e.you)}</div></div></li>")
-            }
-            append("</ol>")
-        })
-        quote("大事发生的那天，你也在过自己的日子")
-    }
-}
-
-private fun YearReport.monthsSlide(): String? = months.takeIf { it.size >= 3 }?.let { list ->
-    slide("你的 12 个月", PAPER_FROM, PAPER_TO, monthColor(5), null) {
-        lead("calendar", "你的 ${list.size} 个月")
-        raw(buildString {
-            append("<ol class=\"yr-months\">")
-            list.forEach { m -> append("<li style=\"--c:${monthColor(m.month)};--i:${m.month}\"><b>${m.month}</b><span>${esc(m.line)}</span></li>") }
-            append("</ol>")
-        })
     }
 }
 
 private fun YearReport.bestsSlide(): String? {
     val bests = buildList {
+        courses?.let { add(Triple("一年的课", "${it.courses} 门 · ${it.sections} 节", "book")) }
+        courses?.early?.takeIf { it > 0 }?.let { add(Triple("早八", "$it 次", "sunrise")) }
         courses?.topTeacher?.let { add(Triple("见得最多的老师", "${it.first} · ${it.second} 节", "user")) }
         courses?.topBuilding?.let { add(Triple("最常待的楼", "${it.first} · ${it.second} 节", "building")) }
         courses?.topCourse?.let { add(Triple("节数最多的课", "${it.first} · ${it.second} 节", "book")) }
@@ -184,31 +232,6 @@ private fun YearReport.bestsSlide(): String? {
         lead("medal", "年度之最")
         bests.forEach { (l, v, ic) -> fact(l, v, ic) }
         quote("这一年，这些地方和这些人，陪你最久")
-    }
-}
-
-private fun YearReport.festivalsSlide(): String? = festivals.takeIf { it.size >= 2 }?.let { list ->
-    slide("节日那天", PAPER_FROM, PAPER_TO, monthColor(10), null) {
-        lead("heart", "节日那天，你在")
-        list.take(5).forEach { f -> note("sparkle", "${f.name}（${f.date.md()}）${f.line}") }
-        quote("节日也是普通的一天，普通的一天也值得记住")
-    }
-}
-
-private fun YearReport.firstsSlide(): String? = firsts.takeIf { it.size >= 2 }?.let { list ->
-    slide("第一次", PAPER_FROM, PAPER_TO, monthColor(6), null) {
-        lead("star", "今年的第一次")
-        list.forEach { (h, t) -> fact(h, t, "star") }
-    }
-}
-
-private fun YearReport.specialDaysSlide(): String? = specialDays.takeIf { it.isNotEmpty() }?.let { list ->
-    slide("最特别的几天", PAPER_FROM, PAPER_TO, monthColor(11), null) {
-        lead("bolt", "这一年最满的几天")
-        big(list.first().first.md(), 44)
-        body(list.first().second)
-        list.drop(1).forEach { (d, t) -> note("flame", "${d.md()}：$t") }
-        quote("那几天一定很累，也一定过得很满")
     }
 }
 
@@ -228,7 +251,7 @@ private fun YearReport.extrasSlide(): String? {
         // 年度流行语接上你的数据：今年第一名是「词元」，正好和 AI 有关
         val word = YearEvents.wordOfYear[year]
         if (word != null && agent != null) note("chat", "今年的年度流行语第一名是「${word.first}」：${word.second}。这一年，你和小岱聊了 ${agent.messages} 句")
-        quote("零零碎碎的小事，拼起来就是一整年")
+        cite(Quotes.POETIC)
     }
 }
 
@@ -245,9 +268,14 @@ private fun YearReport.usageSlide(): String? = usage?.let { u ->
     }
 }
 
+private val GRADE_NAMES = listOf("一", "二", "三", "四", "五", "六", "七", "八")
+
+/** 第 n 年 → 「大四」；超出范围的说「第 n 年」。 */
+private fun gradeName(n: Int) = GRADE_NAMES.getOrNull(n - 1)?.let { "大$it" } ?: "第 $n 年"
+
 /**
  * 「你和这些同学」：同一届有多少人、今年交大来了多少新同学、走了多少学长学姐。
- * 还在读的不替他判断哪年毕业（除非知道学制），只说「第 N 年」。
+ * 还在读的不替他判断哪年毕业（除非知道学制），只说「第 N 年」；学籍里有年级学制的才说「大几」。
  */
 private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同学", PAPER_FROM, PAPER_TO, monthColor(9), null) {
     val y = year
@@ -285,28 +313,110 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
             intake?.let { note("calendar", "${c.enrollYear} 年，你们 ${it.people}同学一起走进交大") }
             national?.let { note("sparkle", "这一年，全国有 $it 万人从大学毕业。毕业快乐") }
         }
+        c.fromProfile -> {
+            // 学籍里有年级：春天还是上一个年级，九月升了一级
+            big(gradeName(n), 80)
+            body("春天你还是${gradeName(n - 1)}，九月成了${gradeName(n)}")
+            intake?.let { note("calendar", "${c.enrollYear} 年，你和 ${it.people}同学一起走进交大") }
+            if (c.graduatesNextYear(y)) note("medal", "按学制，明年 6 月就毕业了")
+            YearEvents.undergradIntake[y]?.let { note("heart", "今年，交大又来了 ${it.people}学弟学妹") }
+            grad?.let { note("medal", "今年 ${grad.undergradDay.md()}，${grad.undergrad} 名学长学姐毕业了") }
+        }
         else -> {
             big("第 $n 年", 72)
             body(intake?.let { "${c.enrollYear} 年，你和 ${it.people}同学一起走进交大" } ?: "这是你在交大的第 $n 年")
-            if (c.fromProfile && c.graduatesNextYear(y)) note("medal", "按学制，明年 6 月就毕业了")
             YearEvents.undergradIntake[y]?.let { note("heart", "今年，交大又来了 ${it.people}学弟学妹") }
             grad?.let { note("medal", "今年 ${grad.undergradDay.md()}，${grad.undergrad} 名学长学姐毕业了") }
         }
     }
 }
 
+/** 你在交大的这几年：入学以来每学期的 GPA 连成一条线，加几项累计。只拿成绩说，别的数据回溯不了这么久。 */
+private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这几年", PAPER_FROM, PAPER_TO, monthColor(10), null) {
+    lead("book", "你在交大的这几年")
+    count(j.courses.toLong(), 72, suf = "门课")
+    small("通过的课一共 ${"%.1f".format(j.credits)} 学分 · 从 ${c.enrollYear} 年秋天到现在")
+    raw(termCurve(j.terms))
+    val sorted = j.terms.sortedByDescending { it.second }
+    // 「最高」要真的拉开（比第二高 0.05 以上）；首尾差 0.3 以上才说涨了。往下走的不说
+    if (sorted.size >= 3 && sorted[0].second - sorted[1].second >= 0.05) {
+        note("medal", "${sorted[0].first}的 GPA %.2f，是最高的一学期".format(sorted[0].second))
+    }
+    val rise = j.terms.last().second - j.terms.first().second
+    if (rise >= 0.3) note("chart", "从${j.terms.first().first}到${j.terms.last().first}，GPA 涨了 %.2f".format(rise))
+    if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
+    j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
+    if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，后来都补上了")
+    cite("精勤求学，敦笃励志，果毅力行，忠恕任事。", "西安交通大学校训")
+}
+
+/** 每学期 GPA 一条线：横轴「大一上」到现在，点上标数（分享时可打码）。 */
+private fun termCurve(terms: List<Pair<String, Double>>): String {
+    val w = 320.0
+    val h = 140.0
+    val pad = 22.0
+    val lo = (terms.minOf { it.second } - 0.2).coerceAtLeast(0.0)
+    val hi = terms.maxOf { it.second }.coerceAtLeast(lo + 0.1)
+    fun x(i: Int) = if (terms.size == 1) w / 2 else pad + i * (w - 2 * pad) / (terms.size - 1)
+    fun y(v: Double) = h - 28 - (v - lo) / (hi - lo) * (h - 58)
+    val pts = terms.mapIndexed { i, (_, v) -> x(i) to y(v) }
+    val d = pts.mapIndexed { i, (px, py) -> "${if (i == 0) "M" else "L"}${px.c1()} ${py.c1()}" }.joinToString("")
+    return buildString {
+        append("<svg class=\"yr-curve\" viewBox=\"0 0 $w $h\">")
+        append("<path class=\"ln\" pathLength=\"100\" d=\"$d\"/>")
+        pts.forEachIndexed { i, (px, py) ->
+            append("<circle class=\"pt\" style=\"--c:${monthColor(10)};transition-delay:${400 + i * 90}ms\" cx=\"${px.c1()}\" cy=\"${py.c1()}\" r=\"4.5\"/>")
+            append("<text class=\"pk sens\" x=\"${px.c1()}\" y=\"${(py - 10).c1()}\">${"%.2f".format(terms[i].second)}</text>")
+            append("<text x=\"${px.c1()}\" y=\"${h - 6}\">${esc(terms[i].first.removePrefix("大"))}</text>")
+        }
+        append("</svg>")
+    }
+}
+
+/**
+ * 写给明年：按届别说下一年是什么样——明年毕业的倒数到 6 月，今年毕业的说常回来看看，其余的说明年升到几年级。
+ * 不知道是哪一届就不出这页。
+ */
+private fun YearReport.nextYearSlide(): String? {
+    val c = cohort ?: return null
+    val y = year
+    val next = c.yearInSchool(y + 1)
+    return slide("写给明年", PAPER_FROM, PAPER_TO, monthColor(1), null) {
+        lead("plane", "写给 ${y + 1}")
+        when {
+            c.graduatedThisYear(y) -> {
+                big("毕业快乐", 60)
+                body("交大的门一直开着。樱花、梧桐和第一场雪，每年都还在，常回来看看")
+            }
+            c.fromProfile && c.graduatesNextYear(y) && !c.postgraduate -> {
+                val june = LocalDate(y + 1, 6, 1)
+                count((june.toEpochDays() - until.toEpochDays()).toLong(), 80, suf = "天")
+                body("离明年 6 月还有这么多天。按学制，那时你就毕业了")
+                note("flower", "明年三月底还能再看一次樱花；今年秋天的梧桐，是在学校的最后一季")
+                quote("最后一年，慢一点过")
+            }
+            c.postgraduate -> {
+                big("读研第 $next 年", 56)
+                body("明年 9 月，是你读研的第 $next 年")
+            }
+            c.fromProfile -> {
+                big(gradeName(next), 80)
+                body("明年 9 月，你就是${gradeName(next)}了")
+                note("flower", "明年三月底樱花还会开，十一月梧桐还会黄")
+            }
+            else -> {
+                big("第 $next 年", 72)
+                body("明年 9 月，是你在交大的第 $next 年")
+                note("flower", "明年三月底樱花还会开，十一月梧桐还会黄")
+            }
+        }
+        // 从冬天讲到冬天，最后落在这句
+        cite(Quotes.SUMMER_WITHIN)
+    }
+}
+
 /** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */
 private fun Double.c1(): String = String.format(java.util.Locale.ROOT, "%.1f", this)
-
-/** 12 根柱子，每根用那个月的颜色。 */
-private fun monthBars(values: List<Double>, labels: List<String>): String {
-    val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
-    return "<div class=\"vbars yr-bars\">" + values.withIndex().joinToString("") { (i, v) ->
-        "<div><span class=\"val\">${esc(labels.getOrElse(i) { "" })}</span>" +
-            "<div class=\"bar\" style=\"--v:${frac((v / max).toFloat(), 0.02f)};--bc:${monthColor(i + 1)};transition-delay:${i * 40}ms\"></div>" +
-            "<span class=\"small\">${i + 1}</span></div>"
-    } + "</div>"
-}
 
 /** 12 个月的花销曲线：一笔画出来，每个月一个彩色的点。[lastMonth] 之后的月份还没到，不画。 */
 private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {
@@ -348,7 +458,6 @@ private fun YearReport.boxYearSlide(p: ProjectStory, logo: String?): String = sl
     fact("一共", "${p.stars.size} 颗 Star", "star")
     if (p.people > 0) fact("参与的人", "${p.people} 位", "user")
     if (p.issuesClosed > 0) fact("解决的问题", "${p.issuesClosed} 个", "check")
-    body("盒子是同学们用业余时间一起做的。觉得好用，就推荐给身边的同学吧。")
     raw("<div class=\"yr-share\"><div class=\"pz-qr\">${posterQrSvg(logo)}<span>$SITE</span></div><div><b>推荐给同学</b><span>扫码下载岱宗盒子</span></div></div>")
 }
 
@@ -396,7 +505,7 @@ body.paper .kicker{background:rgba(43,38,34,.06);border-color:rgba(43,38,34,.1);
 body.paper .big{color:#2B2622}
 body.paper .body{color:rgba(43,38,34,.86)}
 body.paper .small{color:rgba(43,38,34,.58)}
-body.paper .quote{background:rgba(43,38,34,.045);color:#2B2622}
+body.paper .quote{color:#2B2622}
 body.paper .tile{background:#FFFDF8;border-color:rgba(43,38,34,.08);box-shadow:0 2px 0 rgba(43,38,34,.04)}
 body.paper .tile .l{color:rgba(43,38,34,.55)}body.paper .tile .v{color:#2B2622}
 body.paper .note{color:rgba(43,38,34,.82)}
@@ -404,8 +513,6 @@ body.paper .sec{color:var(--a)}
 body.paper .hbar .row{color:rgba(43,38,34,.85)}body.paper .hbar .track{background:rgba(43,38,34,.08)}
 body.paper .vbars{background:#FFFDF8;border-color:rgba(43,38,34,.08)}
 body.paper .vbars .val{color:rgba(43,38,34,.7)}
-body.paper .yr-bars{gap:4px;padding:12px 8px 8px}
-body.paper .yr-bars .bar{width:100%;max-width:16px;background:var(--bc)}
 body.paper .chev svg{stroke:#2B2622}
 body.paper .pbar{background:rgba(43,38,34,.08)}
 body.paper .pbar b{background:linear-gradient(90deg,#D9534F,#D9A21B,#2F9E6E,#2F80C8,#7D52C2,#47546A)}
@@ -435,11 +542,6 @@ section.on .yr-curve .ln{stroke-dashoffset:0}
 section.on .yr-curve .pt{opacity:1}
 .yr-curve text{fill:rgba(43,38,34,.5);font-size:10px;text-anchor:middle}
 .yr-curve .pk{fill:#2B2622;font-weight:800;font-size:11px}
-/* 12 个月时间线 */
-.yr-months{list-style:none;margin:8px 0 0;padding:0}
-.yr-months li{display:flex;align-items:baseline;gap:12px;padding:6px 0;font-size:14px;line-height:1.5;color:rgba(43,38,34,.88);border-bottom:1px dashed rgba(43,38,34,.1);opacity:0;transform:translateX(-12px)}
-section.on .yr-months li{transition:opacity .4s ease calc(var(--i) * .06s),transform .4s ease calc(var(--i) * .06s);opacity:1;transform:none}
-.yr-months b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--c);color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center;transform:translateY(2px)}
 /* 这一年，交大和你：左边日期，右边事件 + 你那天 */
 .yr-ev{list-style:none;margin:8px 0 0;padding:0}
 .yr-ev li{display:flex;gap:14px;padding:10px 0;border-bottom:1px dashed rgba(43,38,34,.12);opacity:0;transform:translateY(10px)}
@@ -448,8 +550,35 @@ section.on .yr-ev li{transition:opacity .45s ease calc(var(--i) * .12s),transfor
 .yr-ev .d b{font-size:20px;font-weight:900;color:var(--c);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .yr-ev .d span{font-size:11px;color:rgba(43,38,34,.55)}
 .yr-ev .t{font-size:14px;line-height:1.5;color:rgba(43,38,34,.88)}
-.yr-ev .you{margin-top:3px;font-size:13px;color:var(--c);font-weight:600}
-.yr-ev .you::before{content:"你：";color:rgba(43,38,34,.45);font-weight:400}
+.yr-ev .you{margin-top:4px;font-size:14.5px;color:var(--c);font-weight:600}
+.yr-ev .you::before{content:"";display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:1px;
+background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 10'%3E%3Cpath d='M1 1.5c.4 4 2.2 6.3 10 6.6M8.4 5.2 11.3 8 8 9.2' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+/* 四季：大大的季节字 + 旁边一句手写批注；背景里飘花瓣、萤火、落叶、雪 */
+.ssn-h{display:flex;align-items:flex-end;gap:14px;margin:0 0 20px}
+.ssn-h b{font-size:clamp(92px,32vw,132px);font-weight:900;line-height:.86;color:var(--a);opacity:0;transform:translateY(-24px) rotate(-8deg)}
+section.on .ssn-h b{transition:opacity .5s ease,transform .8s cubic-bezier(.2,1.5,.4,1);opacity:1;transform:none}
+.ssn-h div{display:flex;flex-direction:column;gap:6px;padding-bottom:10px}
+.ssn-h span{font-size:13px;letter-spacing:.08em;color:rgba(43,38,34,.55)}
+.ssn-h em{font-style:normal;font-size:18px;opacity:0}
+section.on .ssn-h em{transition:opacity .6s ease .5s;opacity:1}
+.ssn-m{margin:4px 0 6px}
+.ssn-m .d{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--a);font-variant-numeric:tabular-nums}
+.ssn-m .t{font-size:24px;font-weight:800;margin:2px 0 4px;color:#2B2622}
+.ssn-m p{margin:0;font-size:15px;line-height:1.6;color:rgba(43,38,34,.86)}
+.ssn-m p.you{margin-top:8px;font-size:17px;font-weight:600}
+.ssn-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin:10px 0 2px;font-size:14px;color:rgba(43,38,34,.6)}
+.ssn-title b{font-size:20px;color:var(--a)}.ssn-title i{font-style:normal;font-size:12px;color:rgba(43,38,34,.45)}
+.ssn-fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.ssn-fx i{position:absolute;left:var(--x);top:-6%;width:calc(12px * var(--s));height:calc(9px * var(--s));opacity:0}
+section.on .ssn-fx i{animation:ssn-fall var(--t) linear var(--d) infinite}
+@keyframes ssn-fall{0%{transform:translate(0,0) rotate(0);opacity:0}10%{opacity:.8}85%{opacity:.8}100%{transform:translate(48px,108vh) rotate(340deg);opacity:0}}
+.ssn-fx.petal i{background:#F2AFC3;border-radius:80% 0 80% 0}
+.ssn-fx.leaf i{background:#DDA03A;border-radius:0 80% 0 80%;width:calc(15px * var(--s));height:calc(10px * var(--s))}
+.ssn-fx.snow i{width:calc(7px * var(--s));height:calc(7px * var(--s));border-radius:50%;background:#fff;box-shadow:0 0 5px rgba(63,111,168,.5)}
+.ssn-fx.glow i{top:auto;bottom:-4%;width:calc(6px * var(--s));height:calc(6px * var(--s));border-radius:50%;background:#C5DE6E;box-shadow:0 0 10px 3px rgba(197,222,110,.55)}
+section.on .ssn-fx.glow i{animation-name:ssn-rise}
+@keyframes ssn-rise{0%{transform:translate(0,0);opacity:0}20%{opacity:.9}100%{transform:translate(-36px,-82vh);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ssn-fx{display:none}}
 /* 推荐给同学 */
 .yr-share{display:flex;align-items:center;gap:16px;margin:16px 0 4px;padding:14px;border-radius:18px;background:#FFFDF8;border:1px solid rgba(43,38,34,.08)}
 .yr-share>div:last-child{display:flex;flex-direction:column;gap:4px}
@@ -466,5 +595,7 @@ body.paper .pz-hl li{color:rgba(43,38,34,.88);border-bottom-color:rgba(43,38,34,
 body.paper .pz-foot>div:first-child{color:rgba(43,38,34,.5)}body.paper .pz-foot b{color:#2B2622}
 body.paper .pz-qr{color:rgba(43,38,34,.6)}body.paper .pz-qr svg{border:1px solid rgba(43,38,34,.1)}
 body.paper .pz-holo{mix-blend-mode:multiply;opacity:.35}
+body.paper .pj-num span{color:rgba(43,38,34,.55)}
+body.paper .credits li{color:rgba(43,38,34,.85)}
 .yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
 """

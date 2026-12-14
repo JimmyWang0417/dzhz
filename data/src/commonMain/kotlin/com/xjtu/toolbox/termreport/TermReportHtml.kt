@@ -10,7 +10,7 @@ import kotlinx.datetime.LocalDate
  * 和上一个正常学期按周比：「每周花销比 25 秋多 12%（¥186 → ¥208）」。
  * 差不到 5% 说「差不多」；上学期是 0 或没有可比的就不说。
  */
-internal fun TermReport.compareNote(label: String, now: Number, before: Number, unit: String): String? {
+internal fun TermReport.compareNote(label: String, now: Number, before: Number, unit: String, noise: Double = 0.10): String? {
     val p = previous ?: return null
     val a = now.toDouble() / term.weeks.coerceAtLeast(1)
     val b = p.perWeek(before)
@@ -18,7 +18,8 @@ internal fun TermReport.compareNote(label: String, now: Number, before: Number, 
     fun fmt(v: Double) = if (unit == "元") "¥%.0f".format(v) else if (v >= 10) "%.0f $unit".format(v) else "%.1f $unit".format(v)
     val ratio = a / b - 1
     return when {
-        kotlin.math.abs(ratio) < 0.05 -> "${label}和 ${p.name}差不多（每周 ${fmt(a)}）"
+        // 差得不多就是差不多：花钱、吃饭本来就一周多一周少，门槛更高（[noise]）
+        kotlin.math.abs(ratio) < noise -> "${label}和 ${p.name}差不多（每周 ${fmt(a)}）"
         ratio > 0 -> "${label}比 ${p.name}多 ${(ratio * 100).toInt()}%（${fmt(b)} → ${fmt(a)}）"
         else -> "${label}比 ${p.name}少 ${(-ratio * 100).toInt()}%（${fmt(b)} → ${fmt(a)}）"
     }
@@ -45,7 +46,9 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             heatmap(daily, start.dayOfWeek.ordinal)
             small("综合考勤、考试、图书馆、交作业、消费与盒子使用，颜色越深那天越忙")
             val byWeek = daily.withIndex().groupBy { (i, _) -> (i + start.dayOfWeek.ordinal) / 7 }.mapValues { (_, l) -> l.sumOf { it.value } }
-            byWeek.maxByOrNull { it.value }?.let { (w, _) ->
+            // 最忙那周要明显高出平常（有动静的周平均的 1.5 倍），不然每周都差不多，硬挑一周就是编
+            val usual = byWeek.values.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 0.0
+            byWeek.maxByOrNull { it.value }?.takeIf { it.value >= usual * 1.5 }?.let { (w, _) ->
                 note("flame", "第 ${w + 1} 周最忙，" + "那一周的事一件接一件")
             }
             var run = 0; var longest = 0
@@ -63,6 +66,65 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             })
         }
 
+        // 先讲日子怎么过（吃饭、花销、图书馆），再讲课表和成绩：成绩不是这份总结的开场
+        card?.let { c ->
+            // 去掉臃肿的双图表叠加与凑数换算，保留消费分布 + 关键极值
+            add(slide("校园卡", "#1F1713", "#3D281A", "#FCD34D", Hero.WALLET) {
+                lead("wallet", "校园卡一共花了")
+                count(c.spend.toLong(), 68, pre = "¥", sens = true)
+                if (c.isPartial) {
+                    small("注：本机仅缓存了 ${c.from.md()} 之后的流水，以下统计基于该时段")
+                }
+                fact("刷卡天数", "${c.activeDays} 天", "calendar")
+                if (c.activeDays > 0) fact("日均", "¥%.1f".format(c.spend / c.activeDays), "coin")
+                val maxCat = c.categories.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
+                c.categories.take(3).forEach { (name, v) -> hbar(name, "¥%.0f".format(v), (v / maxCat).toFloat()) }
+                // 最高那月比月均多两成以上才说「花得最多」
+                val monthAvg = c.monthly.map { it.second }.average().takeIf { !it.isNaN() } ?: 0.0
+                c.monthly.maxByOrNull { it.second }?.takeIf { it.second >= monthAvg * 1.2 }?.let { (m, v) ->
+                    note("flame", "${monthName(m)}花得最多（¥%.0f）".format(v) +
+                        (c.topWeekday?.let { (d, _) -> "，${weekdayName(d)}最舍得花钱" } ?: ""))
+                }
+                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".format(-it.amount)) }
+                if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元", noise = 0.15)?.let { t -> note("chart", t) } }
+                quote(when {
+                    c.spend / c.activeDays.coerceAtLeast(1) <= 25 -> "花得有分寸，日子过得有条理"
+                    else -> "吃穿用度，基本都在这张卡上"
+                })
+            })
+
+            c.meal?.let { m ->
+                add(slide("吃饭", "#22131A", "#4A1E2B", "#FDA4AF", Hero.BOWL) {
+                    lead("bowl", "这学期你在食堂吃了")
+                    count(m.meals.toLong(), 70, suf = "顿")
+                    small("平均一顿 ¥%.1f · 餐饮占支出的 %d%%".format(m.avgMeal, (m.mealShare * 100).toInt()))
+                    val first = m.earliest?.time?.drop(11)?.take(5)
+                    val last = m.latest?.time?.drop(11)?.take(5)
+                    if (first != null && last != null) {
+                        clock24(hourOf(first), hourOf(last), first, last, "你的吃饭时间带")
+                    }
+                    val mealFacts = buildList {
+                        m.canteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
+                        m.stall?.let { add(Triple("最爱档口", "${it.first} · ${it.second} 次", "heart")) }
+                        if (m.breakfastDays > 0) add(Triple("早饭", "${m.breakfastDays} 天", "sun"))
+                        if (m.lateNights > 0) add(Triple("夜宵", "${m.lateNights} 次", "moon"))
+                        else if (m.drinks > 0) add(Triple("饮品", "${m.drinks} 杯", "coffee"))
+                    }
+                    mealFacts.take(4).forEach { (l, v, ic) -> fact(l, v, ic) }
+                    m.peak?.let { (h, quip) -> note("clock", "$h 点是你的吃饭高峰，$quip") }
+                    if (!c.isPartial) previous?.meals?.let { compareNote("每周吃饭", m.meals, it, "顿", noise = 0.15)?.let { t -> note("chart", t) } }
+                    quote(when {
+                        m.lateNights >= 15 -> "夜里饿了也吃上了热的，记得早点休息"
+                        m.breakfastDays >= 40 -> "早饭很少落下，上午的课更有精神"
+                        m.avgMeal > 0 && m.avgMeal <= 11 -> "吃得实惠，也吃得饱"
+                        else -> "三餐基本都在学校解决"
+                    })
+                })
+            }
+        }
+
+        library?.let { l -> add(librarySlide(l)) }
+
         courses?.let { c ->
             add(slide("课表", "#0D253A", "#164859", "#7DD3FC", Hero.BOOK) {
                 lead("book", "这学期你上了")
@@ -73,14 +135,18 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 val shownDays = if (weekend > 0) c.perWeekday else c.perWeekday.take(5)
                 val max = (shownDays.maxOrNull() ?: 0).coerceAtLeast(1)
                 vbars(shownDays.mapIndexed { i, n -> weekdayName(i).drop(1) to n.toFloat() / max })
-                val busy = c.perWeekday.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }
+                // 那天要比第二多的那天每周多出 2 节以上，才说「课最多」；几天差不多就不挑
+                val days = c.perWeekday.withIndex().sortedByDescending { it.value }
+                val busy = days.firstOrNull()?.takeIf { top ->
+                    top.value > 0 && (top.value - (days.getOrNull(1)?.value ?: 0)).toFloat() / weeks >= 2f
+                }
                 busy?.let {
-                    note("bolt", "${weekdayName(it.index)}是你最满的一天" +
+                    note("bolt", "${weekdayName(it.index)}课最多" +
                         "，周均 ${"%.1f".format(it.value.toFloat() / weeks)} 节")
                 }
                 when {
                     c.busiestDay.second >= 8 -> note("flame", "单日最多 ${c.busiestDay.second} 节，从早到晚连轴转")
-                    weekend > 0 -> note("alarm", "周末也上了 $weekend 节，辛苦了")
+                    weekend >= 4 -> note("alarm", "周末也上了 $weekend 节，辛苦了")
                 }
                 previous?.sections?.let { compareNote("每周课时", c.totalSections, it, "节")?.let { t -> note("chart", t) } }
                 quote(when {
@@ -104,7 +170,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 c.topBuilding?.let { (b, n) -> fact("最常待的楼", "$b · $n 节", "building") }
                 c.topTeacher?.let { (t, n) -> fact("见得最多的老师", "$t · $n 节", "user") }
                 if (c.customEvents > 0) note("sparkle", "自己还排了 ${c.customEvents} 条日程，时间管理有一套")
-                c.topBuilding?.let { (b, _) -> quote("${b}，是这学期你走得最多的地方") }
+                c.topBuilding?.let { (b, _) -> quote("这学期去得最多的楼是${b}") }
             })
         }
 
@@ -129,7 +195,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     a.late == 0 && a.absent == 0 -> "一次迟到、缺勤都没有，每一节都在"
                     a.rate >= 0.95f -> "几乎每节课都在"
                     a.rate >= 0.8f -> "大多数课都在，下学期可以再稳一点"
-                    else -> "下学期先把最重要的几门课上满，节奏会越来越顺"
+                    else -> "下学期先把最重要的几门课上满"
                 })
             })
         }
@@ -152,9 +218,10 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 quote(gpaDelta = g.previousGpa != null, t = g.previousGpa?.let { p ->
                     val d = g.gpa - p
                     when {
+                        // 差不到 0.1 不算涨跌：一两门课的分数就能带出这点差
                         d >= 0.3 -> "比上学期高了 %.2f，这学期的努力看得见".format(d)
-                        d > 0.005 -> "比上学期高了 %.2f，在一点点变好".format(d)
-                        d < -0.005 -> "比上学期低了 %.2f，起伏是常事，下学期再找回来".format(-d)
+                        d >= 0.1 -> "比上学期高了 %.2f，在一点点变好".format(d)
+                        d <= -0.1 -> "比上学期低了 %.2f，起伏是常事，下学期再找回来".format(-d)
                         else -> "和上学期差不多，状态很稳"
                     }
                 } ?: when {
@@ -162,6 +229,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     g.gpa >= 3.3 -> "扎实的一学期"
                     else -> "这只是一个学期，后面还长，下学期挑几门重点用力"
                 })
+                cite(Quotes.GRADES)
             })
 
             if (g.top.size >= 2 || g.history.size >= 2) add(slide("成绩细看", "#19122E", "#3A1C49", "#F9A8D4", null) {
@@ -176,9 +244,13 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val hi = g.history.maxOf { it.second }
                     vbars(g.history.map { (t, v) -> t to ((v - lo) / (hi - lo).coerceAtLeast(0.01)).toFloat() },
                         g.history.map { "%.2f".format(it.second) }, sens = true)
-                    val rank = g.history.sortedByDescending { it.second }.indexOfFirst { it.second == g.gpa } + 1
-                    note(if (rank == 1) "medal" else "chart", when {
-                        rank == 1 -> "这是你 ${g.history.size} 个学期里 GPA 最高的一次"
+                    val sorted = g.history.sortedByDescending { it.second }
+                    val rank = sorted.indexOfFirst { it.second == g.gpa } + 1
+                    // 「最高的一次」要有得比（至少 3 个学期）、也要真的拉开（比第二高 0.05 以上）
+                    val best = rank == 1 && sorted.size >= 3 && g.gpa - sorted[1].second >= 0.05
+                    note(if (best) "medal" else "chart", when {
+                        best -> "这是你 ${g.history.size} 个学期里 GPA 最高的一次"
+                        rank == 1 -> "一共记录了 ${g.history.size} 个学期"
                         rank > 0 -> "在你的 ${g.history.size} 个学期里排第 $rank"
                         else -> "一共记录了 ${g.history.size} 个学期"
                     })
@@ -202,7 +274,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val max = t.monthly.maxOf { it.second }.coerceAtLeast(1)
                     vbars(t.monthly.map { (m, n) -> monthName(m) to n.toFloat() / max }, t.monthly.map { it.second.toString() })
                     t.monthly.maxByOrNull { it.second }?.let { (m, n) ->
-                        note("flame", "${monthName(m)}最忙，记了 $n 件" + "，那个月事情真多")
+                        note("flame", "${monthName(m)}最忙，记了 $n 件" + if (n >= 5) "，那个月事情真多" else "")
                     }
                 }
                 when {
@@ -217,70 +289,14 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             })
         }
 
-        library?.let { l -> add(librarySlide(l)) }
-
-        card?.let { c ->
-            // 去掉臃肿的双图表叠加与凑数换算，保留消费分布 + 关键极值
-            add(slide("校园卡", "#1F1713", "#3D281A", "#FCD34D", Hero.WALLET) {
-                lead("wallet", "校园卡一共花了")
-                count(c.spend.toLong(), 68, pre = "¥", sens = true)
-                if (c.isPartial) {
-                    small("注：本机仅缓存了 ${c.from.md()} 之后的流水，以下统计基于该时段")
-                }
-                fact("刷卡天数", "${c.activeDays} 天", "calendar")
-                if (c.activeDays > 0) fact("日均", "¥%.1f".format(c.spend / c.activeDays), "coin")
-                val maxCat = c.categories.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
-                c.categories.take(3).forEach { (name, v) -> hbar(name, "¥%.0f".format(v), (v / maxCat).toFloat()) }
-                c.monthly.maxByOrNull { it.second }?.let { (m, v) ->
-                    note("flame", "${monthName(m)}花得最多（¥%.0f）".format(v) +
-                        (c.topWeekday?.let { (d, _) -> "，${weekdayName(d)}最舍得花钱" } ?: ""))
-                }
-                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".format(-it.amount)) }
-                if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元")?.let { t -> note("chart", t) } }
-                quote(when {
-                    c.spend / c.activeDays.coerceAtLeast(1) <= 25 -> "花得有分寸，日子过得有条理"
-                    else -> "该花的都花了，没亏待自己"
-                })
-            })
-
-            c.meal?.let { m ->
-                add(slide("吃饭", "#22131A", "#4A1E2B", "#FDA4AF", Hero.BOWL) {
-                    lead("bowl", "这学期你在食堂吃了")
-                    count(m.meals.toLong(), 70, suf = "顿")
-                    small("平均一顿 ¥%.1f · 餐饮占支出的 %d%%".format(m.avgMeal, (m.mealShare * 100).toInt()))
-                    val first = m.earliest?.time?.drop(11)?.take(5)
-                    val last = m.latest?.time?.drop(11)?.take(5)
-                    if (first != null && last != null) {
-                        clock24(hourOf(first), hourOf(last), first, last, "你的吃饭时间带")
-                    }
-                    val mealFacts = buildList {
-                        m.canteen?.let { add(Triple("最常去", "${it.first} · ${it.second} 次", "store")) }
-                        m.stall?.let { add(Triple("最爱档口", "${it.first} · ${it.second} 次", "heart")) }
-                        if (m.breakfastDays > 0) add(Triple("早饭", "${m.breakfastDays} 天", "sun"))
-                        if (m.lateNights > 0) add(Triple("夜宵", "${m.lateNights} 次", "moon"))
-                        else if (m.drinks > 0) add(Triple("饮品", "${m.drinks} 杯", "coffee"))
-                    }
-                    mealFacts.take(4).forEach { (l, v, ic) -> fact(l, v, ic) }
-                    m.peak?.let { (h, quip) -> note("clock", "$h 点是你的吃饭高峰，$quip") }
-                    if (!c.isPartial) previous?.meals?.let { compareNote("每周吃饭", m.meals, it, "顿")?.let { t -> note("chart", t) } }
-                    quote(when {
-                        m.lateNights >= 15 -> "夜里饿了也吃上了热的，记得早点休息"
-                        m.breakfastDays >= 40 -> "早饭很少落下，上午的课更有精神"
-                        m.avgMeal > 0 && m.avgMeal <= 11 -> "吃得实惠，也吃得饱"
-                        else -> "三餐都有着落，这学期没亏待自己"
-                    })
-                })
-            }
-        }
-
         if (insights.size >= 2) {
             add(slide("交叉发现", "#121C3D", "#26366B", "#93C5FD", null) {
-                lead("sparkle", "数据里的隐藏关联")
-                big("把几张表叠在一起看", 30)
+                lead("sparkle", "交叉发现")
+                big("几样数据放一起看", 30)
                 insights.take(3).forEach { ins ->
                     raw("<div class=\"icard\"><div class=\"ic-h\">${icon(ins.icon)}<span>${esc(ins.title)}</span></div><div class=\"ic-b\">${esc(ins.detail)}</div></div>")
                 }
-                quote("单独看都很平常，连在一起，就是你这学期的节奏")
+                quote("单独看都很平常，放在一起，就是你这学期的样子")
             })
         }
 
@@ -310,6 +326,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             body(extras[0].second)
             extras.drop(1).forEach { (head, text, ic) -> note(ic, "$head：$text") }
             quote("零零碎碎的小事，也是这学期的一部分")
+            cite(Quotes.POETIC)
         })
 
         if (!(merged && (eggThin || insightThin)) && (eggs.isNotEmpty() || insights.size == 1)) add(slide("彩蛋", "#1E1333", "#432159", "#E9D5FF", Hero.EGG) {
@@ -411,7 +428,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
 
         persona()?.let { p ->
             add(slide("这学期的你", "#161430", "#352669", "#FBCFE8", null) {
-                lead("sparkle", "这学期的你，在这几项上是这样的")
+                lead("sparkle", "这学期的几项数据")
                 radar(p.axes)
                 quote(p.desc)
                 val growthAxes = setOf("学业", "出勤", "自律", "自习", "干饭")
@@ -474,7 +491,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             })
         })
 
-        project?.let { add(projectSlide(it)) }
+        project?.let { addAll(projectSlides(it)) }
     }
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -496,34 +513,80 @@ private const val REPO_URL = "https://github.com/xjtu-dzhz/dzhz"
  * 「关于岱宗盒子」一页：来历、你和它、Star 曲线、参与人数，收在开源与致谢上。
  * 只写数据里查得到的事；时间、人数都按 [ProjectStory] 截至那天的数。
  */
-private fun TermReport.projectSlide(p: ProjectStory): String = slide("关于岱宗盒子", "#0D172E", "#241B4B", "#FDE68A", null) {
+private fun TermReport.projectSlides(p: ProjectStory): List<String> = listOf(projectStorySlide(p), creditsSlide(p))
+
+/** 来历：一条竖着的时间线——它出生那晚、你装上它那天、今天，再看 Star 一颗颗攒起来。 */
+private fun TermReport.projectStorySlide(p: ProjectStory): String = slide("关于岱宗盒子", "#0D172E", "#241B4B", "#FDE68A", null) {
     val born = p.bornDate
     fun day(s: String) = LocalDate.parse(s)
-    lead("sparkle", "尾页致谢 · 岱宗盒子")
-    big("${born.year} 年 ${born.md()}", 34)
-    body(buildString {
+    val today = day(p.date)
+    lead("sparkle", "最后，说说这个盒子")
+    raw(buildString {
+        append("<ol class=\"pj-tl\">")
         // 2026-02-18 是农历正月初二
-        if (born == LocalDate(2026, 2, 18)) append("大年初二，")
-        append("晚上 ${p.born.drop(11)}，第一次提交写着：「${p.firstCommit.substringAfter(": ")}」")
+        val eve = if (born == LocalDate(2026, 2, 18)) "大年初二，" else ""
+        append("<li style=\"--i:0\"><b>${born.year}.${born.monthNumber}.${born.dayOfMonth}</b>")
+        append("<span>${eve}晚上 ${esc(p.born.drop(11))}，第一行代码</span>")
+        append("<em>「${esc(p.firstCommit.substringAfter(": "))}」</em></li>")
+        installedOn?.takeIf { it >= born }?.let { d ->
+            val then = p.releases.lastOrNull { day(it.d) <= d }
+            append("<li class=\"you\" style=\"--i:1\"><b>${d.year}.${d.monthNumber}.${d.dayOfMonth}</b><span>你装上了它</span>")
+            then?.let { append("<em class=\"hand\">那时它还是 v${esc(it.v)}</em>") }
+            append("</li>")
+        }
+        val after = installedOn?.let { d -> p.releases.count { day(it.d) > d } } ?: 0
+        append("<li style=\"--i:2\"><b>${today.monthNumber}.${today.dayOfMonth}</b><span>今天</span>")
+        p.releases.lastOrNull()?.let { r -> append("<em>v${esc(r.v)}" + if (after > 0) "，这中间又更新了 $after 个版本</em>" else "</em>") }
+        append("</li></ol>")
     })
-    installedOn?.takeIf { it >= born }?.let { d ->
-        val then = p.releases.lastOrNull { day(it.d) <= d }
-        val after = p.releases.count { day(it.d) > d }
-        note("heart", "你和它的这一段从 ${d.year} 年 ${d.md()}开始" + (then?.let { "，那时它还是 v${it.v}" } ?: "") +
-            if (after > 0) "，之后又更新了 $after 个版本。" else "。")
-    }
     if (p.stars.isNotEmpty()) {
         val dates = p.stars.map(::day)
         val marks = (listOf(1, 100, 500).filter { it < dates.size } + dates.size).distinct()
-        starCurve(dates, born, maxOf(day(p.date), dates.last()), marks)
+        starCurve(dates, born, maxOf(today, dates.last()), marks)
         val inTerm = dates.count { it in start..end }
-        note("star", "现在一共 ${dates.size} 颗星" + if (inTerm > 0) "，其中 $inTerm 颗是这学期点的。" else "。")
+        small("一共 ${dates.size} 颗星" + if (inTerm > 0) "，其中 $inTerm 颗是这学期点的" else "")
     }
-    note("user", "截至 ${day(p.date).md()}，${p.people} 位同学在 GitHub 上写过代码、提过问题或参与过讨论，" +
-        "一共 ${p.commits} 次提交，${p.lateCommits} 次在凌晨。")
-    small("岱宗盒子按 GPL-3.0 开源，不收费。想改代码可以提 PR；遇到问题，在 GitHub 或群里说一声就行。")
+}
+
+/**
+ * 致谢：像片尾字幕一样把写过代码、提过问题、参与过讨论的同学一个个滚过去，最后说一声谢谢。
+ * 名字是 GitHub 上公开的用户名（[ProjectStory] 里本来就有）。
+ */
+internal fun creditsSlide(
+    p: ProjectStory,
+    from: String = "#0B1226",
+    to: String = "#1C1640",
+    accent: String = "#FDE68A",
+): String = slide("致谢", from, to, accent, null) {
+    // 机器人账号（AI 写代码、自动审查、依赖更新）不算同学：名单和人数里都去掉
+    fun human(name: String) = !name.endsWith("[bot]") && name.lowercase() !in BOT_ACCOUNTS
+    val groups = listOf("写代码" to p.coders, "提问题" to p.askers, "一起讨论" to p.talkers)
+        .map { (h, l) -> h to l.map { it.name }.filter(::human).distinct() }.filter { it.second.isNotEmpty() }
+    val people = groups.flatMap { it.second }.map { it.lowercase() }.distinct().size
+    lead("heart", "致谢")
+    body("岱宗盒子是同学们课余一点点写出来的")
+    raw("<div class=\"pj-num\"><div><b data-count=\"$people\">0</b><span>位 GitHub 参与者</span></div>" +
+        "<div><b data-count=\"${p.commits}\">0</b><span>次提交</span></div>" +
+        "<div><b data-count=\"${p.lateCommits}\">0</b><span>次在凌晨</span></div></div>")
+    cite(Quotes.PEOPLE)
+    if (groups.isNotEmpty()) raw(buildString {
+        // 名单只有 GitHub 上留过名的；在群里、匿名反馈里提意见的同学没有名字可写，最后单独算上他们
+        val lines = groups.sumOf { it.second.size + 1 } + 3
+        append("<div class=\"credits\" style=\"--dur:${(lines * 0.9 + 6).toInt()}s\"><ol>")
+        groups.forEach { (h, names) ->
+            append("<li class=\"h\">${esc(h)}</li>")
+            names.forEach { append("<li>${esc(it)}</li>") }
+        }
+        append("<li class=\"h\">还有</li><li>在群里和匿名反馈里</li><li>提过意见的每一位同学</li>")
+        append("</ol></div>")
+    })
+    quote("下一个名字，也可以是你")
+    small("GPL-3.0 开源 · 免费")
     link(REPO_URL, "☆ 在 GitHub 点个 Star")
 }
+
+/** 参与者名单里要去掉的机器人账号（小写）。 */
+private val BOT_ACCOUNTS = setOf("codex", "copilot", "claude", "coderabbitai", "dependabot", "github-actions", "renovate")
 
 /** 图书馆一页：只算本机攒下的预约卡（学校页面只列最近几张）。 */
 private fun librarySlide(l: LibraryStats): String = slide("图书馆", "#0F2030", "#1E425E", "#BAE6FD", null) {
@@ -542,6 +605,7 @@ private fun librarySlide(l: LibraryStats): String = slide("图书馆", "#0F2030"
         vbars(l.perWeekday.mapIndexed { i, n -> weekdayName(i).drop(1) to n.toFloat() / max }, l.perWeekday.map { it.toString() })
     }
     if (l.leaves > 0) note("coffee", "中途离开过 ${l.leaves} 次")
+    cite(Quotes.LIBRARY)
     small("注：仅统计在这台手机上通过盒子保存过的预约记录")
 }
 
@@ -688,8 +752,9 @@ internal class SlideBuilder {
         if (reveal) {
             revealed = true
             n += 4 // 停一拍
-            // 数字落定那一下，从它身后扩散一圈光环
-            sb.append("<div class=\"r rv\" style=\"transition-delay:${n * 75}ms;--land:${n * 75 + 650}ms\"><i class=\"burst\"></i>").append(html).append("</div>")
+            // 数字落定那一下，从它身后扩散一圈光环，再用笔随手圈一下
+            val ringed = html.removeSuffix("</div>") + HAND_RING + "</div>"
+            sb.append("<div class=\"r rv\" style=\"transition-delay:${n * 75}ms;--land:${n * 75 + 650}ms\"><i class=\"burst\"></i>").append(ringed).append("</div>")
             n += 8 // 等数字落定（含滚动计数）
         } else {
             sb.append("<div class=\"r\" style=\"transition-delay:${n++ * 75}ms\">").append(html).append("</div>")
@@ -712,7 +777,11 @@ internal class SlideBuilder {
     fun body(t: String) = raw("<div class=\"body\">${sensHtml(t)}</div>")
     /** [gpaDelta]：这句里的小数是 GPA 差值（「比上学期高了 0.31」），分享打码时一起遮住。 */
     fun quote(t: String, gpaDelta: Boolean = false) =
-        raw("<div class=\"quote\">${if (gpaDelta) sensDecimals(esc(t)) else sensHtml(t)}</div>")
+        raw("<div class=\"quote\">${if (gpaDelta) sensDecimals(esc(t)) else sensHtml(t)}$HAND_UNDERLINE</div>")
+    /** 一句引文：手写体，后面跟作者和出处。每页最多一句，放在场景描写之后，不放进框里。 */
+    fun cite(q: Pair<String, String>) = cite(q.first, q.second)
+    fun cite(text: String, by: String) =
+        raw("<figure class=\"cite\"><blockquote class=\"hand\">${esc(text)}</blockquote><figcaption>—— ${esc(by)}</figcaption></figure>")
     fun note(icon: String, t: String) = raw("<div class=\"note\">${icon(icon)}<span>${sensHtml(t)}</span></div>")
     /** [sens]：分享时可打码的数字（GPA、钱），见 `__setPrivate`。 */
     fun big(t: String, size: Int, sens: Boolean = false) =
@@ -889,6 +958,8 @@ internal fun slide(
     accent: String,
     hero: Hero?,
     id: String? = null,
+    /** 画在背景层里的装饰（年度总结季节页的花瓣、落叶、雪），不占内容的排版。 */
+    decor: String = "",
     build: SlideBuilder.() -> Unit,
 ): String {
     val builder = SlideBuilder().apply { build() }
@@ -896,9 +967,35 @@ internal fun slide(
     val content = builder.apply { flush() }.sb
     val idAttr = id?.let { " id=\"${esc(it)}\"" }.orEmpty() + if (builder.celebrate) " data-celebrate=\"1\"" else ""
     return "<section$idAttr data-toc=\"${esc(toc)}\" style=\"background:linear-gradient(165deg,$from,$to);--a:$accent\">" +
-        "<div class=\"bg\"><b class=\"glow g1\"></b><b class=\"glow g2\"></b></div>" +
+        "<div class=\"bg\"><b class=\"glow g1\"></b><b class=\"glow g2\"></b>$decor</div>" +
         "<div class=\"wrap\">${art?.let { "<div class=\"r hero\">${it.svg}</div>" }.orEmpty()}$content</div></section>"
 }
+
+/**
+ * 两份总结里插的引文：一句话 → 作者和出处。每句只用在一处，跟那一页的场景对得上；外国作家用流传最广的中译。
+ * 不收劝学、励志一类（「三更灯火五更鸡」）：这份总结不该再催人用功。
+ */
+internal object Quotes {
+    val NEW_YEAR = "我们所谓的开始往往就是结束，而结束就是一个新的开始。" to "T.S. 艾略特《小吉丁》"
+    val SPRING = "凌晨四点钟，看到海棠花未眠。" to "川端康成《花未眠》"
+    val SUMMER = "人生如逆旅，我亦是行人。" to "苏轼《临江仙·送钱穆父》"
+    val AUTUMN = "主啊，是时候了。夏日曾经很盛大。" to "里尔克《秋日》，冯至译"
+    val FIRST_SNOW = "人生到处知何似，应似飞鸿踏雪泥。" to "苏轼《和子由渑池怀旧》"
+    /** 原文下一句是「以有涯随无涯，殆已」：放在成绩页，算是给分数降降温。 */
+    val GRADES = "吾生也有涯，而知也无涯。" to "《庄子·养生主》"
+    val LIBRARY = "天堂应该是图书馆的模样。" to "博尔赫斯"
+    val POETIC = "一个人只拥有此生此世是不够的，他还应该拥有诗意的世界。" to "王小波"
+    val PEOPLE = "无穷的远方，无数的人们，都和我有关。" to "鲁迅《“这也是生活”……》"
+    val SUMMER_WITHIN = "在隆冬，我终于知道，我身上有一个不可战胜的夏天。" to "加缪"
+}
+
+/** 揭晓的大数字外面手画的一圈：起笔和收笔不闭合、略微出头，像随手圈的。 */
+private const val HAND_RING = "<svg class=\"hand-ring\" viewBox=\"0 0 200 80\" preserveAspectRatio=\"none\" aria-hidden=\"true\">" +
+    "<path pathLength=\"100\" d=\"M26 30C46 9 160 4 186 28 C204 46 168 72 104 74 C44 76 6 62 12 40 C16 26 40 16 66 13\"/></svg>"
+
+/** 收尾那句底下手画的一道波浪线。 */
+private const val HAND_UNDERLINE = "<svg class=\"hand-ul\" viewBox=\"0 0 120 12\" aria-hidden=\"true\">" +
+    "<path pathLength=\"100\" d=\"M3 8C18 3 28 11 44 6S74 3 90 7 110 9 117 4\"/></svg>"
 
 /** 大字随屏宽缩放：400px 宽时正好是设计值，窄屏最多缩到 72%，宽屏不再放大。 */
 internal fun fontSize(px: Int) = "font-size:clamp(${(px * 0.72).toInt()}px,${px / 4.0}vw,${px}px)"
@@ -914,6 +1011,9 @@ internal fun icon(name: String) =
 private val ICONS = mapOf(
     "calendar" to "<rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M3 10h18M8 3v4M16 3v4\"/>",
     "book" to "<path d=\"M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z\"/><path d=\"M4 19V5M8 7h7\"/>",
+    "flower" to "<circle cx=\"12\" cy=\"6.5\" r=\"3\"/><circle cx=\"17.2\" cy=\"10.3\" r=\"3\"/><circle cx=\"15.2\" cy=\"16.5\" r=\"3\"/><circle cx=\"8.8\" cy=\"16.5\" r=\"3\"/><circle cx=\"6.8\" cy=\"10.3\" r=\"3\"/><circle cx=\"12\" cy=\"12\" r=\"1.6\"/>",
+    "leaf" to "<path d=\"M5 19c0-9 6-14 15-14 0 9-5 15-14 15\"/><path d=\"m5 19 8-8\"/>",
+    "snow" to "<path d=\"M12 2v20M4.9 6l14.2 12M19.1 6 4.9 18M9 4l3 3 3-3M9 20l3-3 3 3\"/>",
     "sun" to "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/>",
     "sunrise" to "<path d=\"M12 3v4M5 10l1.5 1.5M19 10l-1.5 1.5M3 18h18M7 18a5 5 0 0 1 10 0\"/>",
     "moon" to "<path d=\"M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z\"/>",
@@ -1144,7 +1244,55 @@ section.on .rv{filter:none}
 .unit{font-size:.34em;font-weight:700;margin:0 5px;letter-spacing:0;color:var(--a)}
 .body{font-size:15.5px;line-height:1.6;color:rgba(255,255,255,.88);margin:2px 0}
 .small{font-size:12.5px;color:rgba(255,255,255,.62);margin:4px 0;line-height:1.5}
-.quote{margin:14px 0 4px;padding:11px 15px;border-radius:12px;background:rgba(255,255,255,.06);border-left:3px solid var(--a);font-size:14.5px;line-height:1.6;color:rgba(255,255,255,.92)}
+/* 收尾那句：不垫底、不加色条。随整块浮上来的同时，像墨迹一样从左往右写出来，写完句尾下面划一道短线 */
+.quote{margin:16px 0 4px;font-size:16px;font-weight:600;line-height:1.65;letter-spacing:.01em;color:rgba(255,255,255,.95);
+-webkit-mask-image:linear-gradient(90deg,#000 42%,transparent 58%);mask-image:linear-gradient(90deg,#000 42%,transparent 58%);
+-webkit-mask-size:260% 100%;mask-size:260% 100%;-webkit-mask-position:100% 0;mask-position:100% 0}
+section.on .quote{transition:-webkit-mask-position 1.5s cubic-bezier(.45,.1,.25,1),mask-position 1.5s cubic-bezier(.45,.1,.25,1);transition-delay:inherit;-webkit-mask-position:0 0;mask-position:0 0}
+/* 关于岱宗盒子：竖着的时间线，线从上往下画出来，三个点依次亮起 */
+.pj-tl{list-style:none;margin:14px 0 18px;padding:0 0 0 22px;position:relative}
+.pj-tl::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;background:linear-gradient(var(--a),rgba(253,230,138,.15));transform:scaleY(0);transform-origin:top}
+section.on .pj-tl::before{transition:transform 1.6s cubic-bezier(.4,.1,.2,1) .3s;transform:none}
+.pj-tl li{position:relative;padding:0 0 22px;opacity:0;transform:translateY(8px)}
+section.on .pj-tl li{transition:opacity .5s ease calc(.4s + var(--i) * .5s),transform .5s ease calc(.4s + var(--i) * .5s);opacity:1;transform:none}
+.pj-tl li::before{content:"";position:absolute;left:-22px;top:6px;width:12px;height:12px;border-radius:50%;background:#0D172E;border:2px solid var(--a);box-sizing:border-box}
+.pj-tl li.you::before{background:var(--a);box-shadow:0 0 12px var(--a)}
+.pj-tl b{display:block;font-size:22px;font-weight:800;letter-spacing:-.01em;color:#fff;font-variant-numeric:tabular-nums}
+.pj-tl span{display:block;margin-top:2px;font-size:15px;color:rgba(255,255,255,.9)}
+.pj-tl em{display:block;margin-top:4px;font-style:normal;font-size:13px;color:rgba(255,255,255,.6)}
+.pj-tl em.hand{font-size:15px;color:var(--a)}
+/* 致谢：三个数，再像片尾字幕一样滚名字 */
+.pj-num{display:flex;gap:10px;margin:12px 0 4px}
+.pj-num div{flex:1;display:flex;flex-direction:column;gap:2px}
+.pj-num b{font-size:28px;font-weight:800;color:var(--a);font-variant-numeric:tabular-nums}
+.pj-num span{font-size:12px;color:rgba(255,255,255,.6)}
+.credits{--h:240px;position:relative;height:var(--h);overflow:hidden;margin:12px 0 4px;
+-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 78%,transparent)}
+.credits ol{list-style:none;margin:0;padding:0;position:absolute;left:0;right:0;top:100%;text-align:center}
+section.on .credits ol{animation:roll var(--dur) linear .6s infinite}
+@keyframes roll{to{transform:translateY(calc(-100% - var(--h)))}}
+.credits li{font-size:15px;line-height:2;color:rgba(255,255,255,.88)}
+.credits li.h{margin-top:18px;font-size:11px;letter-spacing:.3em;color:var(--a)}
+.credits li.h:first-child{margin-top:0}
+/* 导出、减少动态时：名单框不变，停在开头那一段（像按了暂停），不把整页撑长；减少动态时框里可以自己滑 */
+body.frozen .credits ol{top:calc(var(--h) * .2);animation:none!important}
+@media (prefers-reduced-motion:reduce){.credits{overflow-y:auto}.credits ol{top:calc(var(--h) * .2);animation:none!important}}
+@media (max-height:720px){.credits{--h:180px}.pj-tl li{padding-bottom:14px}}
+/* 引文：只有手写体的一句和下面小一号的出处，不加框、不加色条 */
+.cite{margin:16px 0 6px}
+.cite blockquote{margin:0;font-size:16px;line-height:1.7;transform:none;display:block}
+.cite figcaption{margin-top:4px;font-size:12px;color:rgba(255,255,255,.55)}
+body.paper .cite figcaption{color:rgba(43,38,34,.5)}
+/* 手写的笔迹：圈数字、句子底下的波浪线、批注（.hand）。都是一笔画出来的 */
+.hand-ul{display:block;width:92px;height:12px;margin-top:5px;overflow:visible}
+.hand-ul path,.hand-ring path{fill:none;stroke:var(--a);stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100}
+.hand-ul path{stroke-width:2.4}
+section.on .hand-ul path{transition:stroke-dashoffset .7s cubic-bezier(.5,.1,.3,1) 1.35s;stroke-dashoffset:0}
+.rv .big{display:inline-block;position:relative}
+.hand-ring{position:absolute;left:-16px;top:-12px;width:calc(100% + 48px);height:calc(100% + 26px);overflow:visible;pointer-events:none}
+.hand-ring path{stroke-width:2.2;opacity:.85;vector-effect:non-scaling-stroke}
+section.on .hand-ring path{transition:stroke-dashoffset .75s cubic-bezier(.5,.1,.3,1) calc(var(--land,600ms) + .25s);stroke-dashoffset:0}
+.hand{font-family:"Kaiti SC","STKaiti","KaiTi","楷体","Noto Serif CJK SC","Source Han Serif SC","Songti SC",serif;color:var(--a);transform:rotate(-1.5deg);transform-origin:left center;display:inline-block}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
 .tile:last-child:nth-child(odd){grid-column:1/-1}
 .tile{display:flex;align-items:center;gap:10px;padding:11px 13px;border-radius:14px;background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.09);min-width:0}
@@ -1312,13 +1460,13 @@ section.on .stars .ln{stroke-dashoffset:0}
 .art{width:116px;height:87px}.hero{margin:0 0 4px}
 .tiles{gap:8px;margin:9px 0}.tile{padding:9px 11px}
 .vbars{height:104px;margin:10px 0 6px}section.on .vbars .bar{height:calc(var(--v) * 68px)}
-.hbar{margin:7px 0}.sec{margin:10px 0 3px}.quote{margin:10px 0 4px;padding:9px 13px}
+.hbar{margin:7px 0}.sec{margin:10px 0 3px}.quote{margin:12px 0 4px}
 }
 @media (max-height:720px){
 section{padding-top:max(env(safe-area-inset-top),var(--safe-top,48px));padding-bottom:max(env(safe-area-inset-bottom),var(--safe-bottom,28px))}
 .art{width:100px;height:75px}.hero{margin:0}
 .tiles{gap:7px;margin:7px 0}.tile{padding:8px 10px;gap:8px}
-.quote{margin:8px 0 4px;padding:8px 12px;font-size:13.5px}
+.quote{margin:10px 0 4px;font-size:14.5px}
 .note{margin:4px 0}.vbars{height:94px;margin:8px 0 4px}section.on .vbars .bar{height:calc(var(--v) * 60px)}
 .clock{width:92px;height:92px}.radar{max-width:248px}
 }

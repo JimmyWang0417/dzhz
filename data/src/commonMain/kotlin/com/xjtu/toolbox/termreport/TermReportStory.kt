@@ -53,9 +53,14 @@ fun TermReport.persona(): Persona? {
         agent?.takeIf { it.messages >= 10 }?.let { add("好奇" to it.messages / 300f) }
     }.map { (k, v) -> k to v.coerceIn(0.08f, 1f) }
     if (axes.size < 3) return null
-    val (a, b) = axes.sortedByDescending { it.second }.take(2).map { it.first }
+    val ranked = axes.sortedByDescending { it.second }
+    val (a, b) = ranked.take(2).map { it.first }
+    // 前两项要比其余的平均高出 0.15 才算「突出」；几项都差不多时不硬挑
+    val rest = ranked.drop(2).map { it.second }.average().toFloat()
+    val standsOut = ranked[1].second - rest >= 0.15f
     return Persona(
-        desc = "「$a」和「$b」是你这学期最亮的两项：${PERSONA_LINES[a]}，${PERSONA_LINES[b]}。",
+        desc = if (standsOut) "这学期最突出的两项是「$a」和「$b」：${PERSONA_LINES[a]}，${PERSONA_LINES[b]}。"
+        else "这学期几项都差不多，没有特别偏的一项。",
         axes = axes,
     )
 }
@@ -63,12 +68,12 @@ fun TermReport.persona(): Persona? {
 /** 每个维度一个颜色和一个词：最亮的两项调出「你的学期颜色」，最亮的一项就是「学期关键词」。 */
 private val AXIS_STYLE = mapOf(
     "学业" to Triple("#C4B5FD", "星紫", "用功"),
-    "出勤" to Triple("#67E8F9", "晴空蓝", "在场"),
+    "出勤" to Triple("#67E8F9", "晴空蓝", "准时"),
     "干饭" to Triple("#FDBA74", "暖橙", "好好吃饭"),
     "自律" to Triple("#6EE7B7", "薄荷绿", "说到做到"),
-    "自习" to Triple("#93C5FD", "书页蓝", "沉淀"),
-    "夜行" to Triple("#818CF8", "夜幕蓝", "夜色"),
-    "玩心" to Triple("#FDE68A", "柠檬黄", "松弛"),
+    "自习" to Triple("#93C5FD", "书页蓝", "自习"),
+    "夜行" to Triple("#818CF8", "夜幕蓝", "夜猫子"),
+    "玩心" to Triple("#FDE68A", "柠檬黄", "会玩"),
     "好奇" to Triple("#5EEAD4", "湖水青", "好奇"),
 )
 
@@ -117,7 +122,7 @@ fun TermReport.titleCandidates(): List<TermTitle> {
         }
         grades?.let { g ->
             add(listOf("学业优等生"), "GPA %.2f".format(g.gpa), g.gpa / 3.8, 0.95)
-            add(listOf("高分常客"), "${g.top95} 门 95 分以上", g.top95 / 2.0, 1.1)
+            add(listOf("高分收割机"), "${g.top95} 门 95 分以上", g.top95 / 2.0, 1.1)
             g.previousGpa?.let { p ->
                 val d = g.gpa - p
                 add(listOf("逆风上扬"), "GPA 比上学期高 %.2f".format(d), d / 0.4, 1.25)
@@ -127,22 +132,22 @@ fun TermReport.titleCandidates(): List<TermTitle> {
             add(listOf("满载而归"), "%.1f 学分".format(g.credits), g.credits / 30, 0.75)
         }
         courses?.let { c ->
-            add(listOf("早起的人"), "早八 ${c.earlyClasses} 次", c.earlyClasses / 40.0, 1.0)
+            add(listOf("早八战士"), "早八 ${c.earlyClasses} 次", c.earlyClasses / 40.0, 1.0)
             add(listOf("满课一族"), "一学期 ${c.totalSections} 节课", c.totalSections / 420.0, 0.75)
-            add(listOf("晚课常客"), "最晚上到第 ${c.latestSection} 节", if (c.latestSection >= 11) 1.05 else 0.0, 0.9)
-            c.topBuilding?.let { (b, n) -> add(listOf("${b}常客"), "在${b}上了 $n 节", n / 160.0, 0.95) }
+            add(listOf("夜课党"), "最晚上到第 ${c.latestSection} 节", if (c.latestSection >= 11) 1.05 else 0.0, 0.9)
+            c.topBuilding?.let { (b, n) -> add(listOf("${b}住户"), "在${b}上了 $n 节", n / 160.0, 0.95) }
         }
         attendance?.let { a ->
             add(listOf("从不缺席"), "${a.total} 次打卡零迟到零缺勤", if (a.late == 0 && a.absent == 0) a.total / 60.0 else 0.0, 0.85)
             add(listOf("稳定在场"), "最长连续正常 ${a.longestStreak} 次", a.longestStreak / 50.0, 0.9)
             add(listOf("风雨无阻"), "一次没缺，偶尔和铃声同时进门", if (a.absent == 0 && a.late > 0) a.total / 60.0 else 0.0, 1.1)
-            add(listOf("课堂常客"), "到场率 ${(a.rate * 100).toInt()}%", a.rate / 0.97, 0.7)
+            add(listOf("按时上课"), "到场率 ${(a.rate * 100).toInt()}%", a.rate / 0.97, 0.7)
         }
         card?.let { c ->
             c.meal?.let { m ->
-                add(listOf("夜宵常客"), "夜宵 ${m.lateNights} 次", m.lateNights / 15.0, 1.15)
+                add(listOf("夜宵党"), "夜宵 ${m.lateNights} 次", m.lateNights / 15.0, 1.15)
                 add(listOf("早饭不缺席"), "吃了 ${m.breakfastDays} 天早饭", m.breakfastDays / 40.0, 1.05)
-                add(listOf("认真吃饭的人"), "在学校吃了 ${m.meals} 顿", m.meals / 220.0, 0.8)
+                add(listOf("好好吃饭"), "在学校吃了 ${m.meals} 顿", m.meals / 220.0, 0.8)
                 add(listOf("饮品爱好者"), "饮品 ${m.drinks} 次", m.drinks / 25.0, 1.1)
                 add(listOf("精打细算"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
                 add(listOf("犒劳自己"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
@@ -157,20 +162,20 @@ fun TermReport.titleCandidates(): List<TermTitle> {
         }
         agent?.let { a ->
             add(listOf("小岱的老朋友"), "和小岱聊了 ${a.messages} 句", a.messages / 200.0, 1.05)
-            add(listOf("爱提问的人"), "开了 ${a.chats} 个对话", a.chats / 30.0, 1.0)
+            add(listOf("十万个为什么"), "开了 ${a.chats} 个对话", a.chats / 30.0, 1.0)
         }
         games?.let { g ->
-            add(listOf("会放松的人"), "小游戏 ${g.minutes} 分钟", g.minutes / 600.0, 1.05)
-            g.favorite?.let { add(listOf("${it}常客"), "最爱玩「$it」", g.minutes / 180.0, 1.0) }
+            add(listOf("劳逸结合"), "小游戏 ${g.minutes} 分钟", g.minutes / 600.0, 1.05)
+            g.favorite?.let { add(listOf("${it}玩家"), "最爱玩「$it」", g.minutes / 180.0, 1.0) }
         }
         usage?.let { u ->
-            add(listOf("盒子常客"), "打开了 ${u.launches} 次", u.launches / 400.0, 0.8)
-            add(listOf("付款码常客"), "亮了 ${u.payCodeOpens} 次付款码", u.payCodeOpens / 120.0, 0.9)
+            add(listOf("盒不离手"), "打开了 ${u.launches} 次", u.launches / 400.0, 0.8)
+            add(listOf("扫码熟手"), "亮了 ${u.payCodeOpens} 次付款码", u.payCodeOpens / 120.0, 0.9)
         }
         add(listOf("夜猫子"), "深夜活跃 $owlCount 次", owlCount / 25.0, 1.1)
         fitness?.let { if ("优秀" in it || "良好" in it) add(listOf("活力满满"), "体测 $it", if ("优秀" in it) 1.3 else 1.0, 1.05) }
         library?.let { l ->
-            add(listOf("图书馆常客"), "在图书馆约座 ${l.days} 天", l.days / 30.0, 1.05)
+            add(listOf("泡馆"), "在图书馆约座 ${l.days} 天", l.days / 30.0, 1.05)
             l.topSeat?.takeIf { it.second >= 6 }?.let { (seat, n) ->
                 add(listOf("老位置"), "「$seat」坐了 $n 次", n / 8.0, 1.15)
             }
@@ -184,7 +189,7 @@ fun TermReport.titleCandidates(): List<TermTitle> {
             }
             val zyxfTotal = s.zyxfPreviews + s.zyxfDownloads
             if (zyxfTotal >= 30) {
-                add(listOf("资料库常客"), "翻看和下载学辅资料 $zyxfTotal 次", zyxfTotal / 50.0, 1.0)
+                add(listOf("资料猎人"), "翻看和下载学辅资料 $zyxfTotal 次", zyxfTotal / 50.0, 1.0)
             }
             if (s.exams >= 6) {
                 add(listOf("考试周连轴转"), "这学期考了 ${s.exams} 场试", s.exams / 8.0, 0.95)
@@ -206,7 +211,7 @@ fun TermReport.mainTitle(): TermTitle {
     if (eligible.isNotEmpty()) return eligible.first()
     return all.firstOrNull { it.score >= 0.5 }
         ?: if (courses == null && card == null && grades == null) {
-            TermTitle("安静的一学期", "这学期留下的痕迹不多，下学期多来坐坐", 1.0)
+            TermTitle("安静的一学期", "这学期盒子里记下的事不多，下学期多来坐坐", 1.0)
         } else {
             TermTitle("每一项都稳稳的", "每一项都稳稳的，没有短板", 1.0)
         }
@@ -335,8 +340,8 @@ fun TermReport.nextTerm(): NextTerm {
         grades?.let { g ->
             val d = g.previousGpa?.let { g.gpa - it }
             when {
-                d != null && d > 0.05 -> add("GPA 涨了 %.2f，这学期的学法可以接着用".format(d))
-                g.gpa >= 3.7 -> add("GPA %.2f 稳在高位，节奏别丢".format(g.gpa))
+                d != null && d >= 0.1 -> add("GPA 涨了 %.2f，这学期的方法管用，接着用".format(d))
+                g.gpa >= 3.7 -> add("GPA %.2f，继续保持".format(g.gpa))
             }
             if (g.top95 > 0) add("${g.top95} 门拿到 95 分或 A+，相关的选修和竞赛可以看看")
         }
