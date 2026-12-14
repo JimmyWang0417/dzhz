@@ -13,6 +13,9 @@ class StoreLmsCache(
     private val io: CoroutineContext = EmptyCoroutineContext,
 ) : LmsCacheStore {
 
+    override suspend fun readTodos(): List<LmsTodo>? = read(TODOS_KEY, TODOS_TTL_MS)
+    override suspend fun writeTodos(todos: List<LmsTodo>) = write(TODOS_KEY, todos)
+
     override suspend fun readCourses(): List<LmsCourseSummary>? = read(COURSES_KEY)
 
     override suspend fun writeCourses(courses: List<LmsCourseSummary>) = write(COURSES_KEY, courses)
@@ -51,6 +54,8 @@ class StoreLmsCache(
         withContext(io) { store.writeAs(key, value) }
 
     private companion object {
+        const val TODOS_KEY = "lms_school_todos"
+        const val TODOS_TTL_MS = 24L * 60 * 60 * 1000
         const val COURSES_KEY = "lms_courses"
         const val ACTIVITIES_KEY_PREFIX = "lms_activities_"
         const val BULLETINS_KEY_PREFIX = "lms_bulletins_"

@@ -105,9 +105,11 @@ internal fun CourseListPage(
     LaunchedEffect(Unit) { if (!cache.coursesSynced) loadCourses() }
 
     val currentSemester = remember { currentLmsSemester(todayOnCampus()) }
-    // 课程到手后扫一遍本学期作业：课程卡的「待交」和顶上的概览都靠它
-    LaunchedEffect(cache.coursesSynced) {
-        if (cache.coursesSynced) cache.scanOpenHomework(source, courses.filter { it.semesterLabel == currentSemester })
+    LaunchedEffect(source) { cache.loadHomework(source) }
+    LaunchedEffect(cache.homeworkState, cache.coursesSynced, errorMsg) {
+        if (cache.coursesSynced || errorMsg != null) {
+            cache.scanOpenHomework(source, courses.filter { it.semesterLabel == currentSemester }, cache.coursesSynced)
+        }
     }
 
     val semesters = remember(courses) {
@@ -118,7 +120,7 @@ internal fun CourseListPage(
         }
     }
     val semester = selectedSemester ?: currentSemester.takeIf { it in semesters } ?: ALL_SEMESTERS
-    val pendingByCourse = courses.associate { it.id to cache.pendingOf(it.id) }
+    val pendingByCourse = courses.filter { it.semesterLabel == currentSemester }.associate { it.id to cache.pendingOf(it.id) }
 
     val filtered = remember(courses, semester, pendingByCourse) {
         (if (semester == ALL_SEMESTERS) courses else courses.filter { it.semesterLabel == semester })
@@ -185,7 +187,7 @@ internal fun CourseListPage(
                         if (semester == currentSemester) {
                             fullLineItem(key = "todos") {
                                 DueOverviewCard(
-                                    scanned = cache.openHomework != null,
+                                    state = cache.homeworkState,
                                     pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
                                         .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
                                     onOpenCourse = onCourseSelected,
@@ -227,7 +229,7 @@ private fun Instant.isWithinDay(): Boolean = this - Clock.System.now() < 24.hour
 /** 本学期没交的作业一览（没接屁岱时）：几项待交 + 最近的三项，点一项进那门课。 */
 @Composable
 private fun DueOverviewCard(
-    scanned: Boolean,
+    state: HomeworkState,
     pending: List<Pair<LmsCourseSummary, LmsActivity>>,
     onOpenCourse: (LmsCourseSummary) -> Unit,
     modifier: Modifier = Modifier,
@@ -243,7 +245,10 @@ private fun DueOverviewCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    !scanned -> Text("正在看各门课的作业…", style = MiuixTheme.textStyles.body2, color = summary)
+                    pending.isEmpty() && state != HomeworkState.READY -> Text(
+                        if (state == HomeworkState.PARTIAL) "部分作业未能查到" else "正在查询待交作业…",
+                        style = MiuixTheme.textStyles.body2, color = summary,
+                    )
                     pending.isEmpty() -> {
                         Icon(Icons.Default.CheckCircle, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -252,7 +257,12 @@ private fun DueOverviewCard(
                     else -> {
                         Text("${pending.size}", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = accent)
                         Spacer(Modifier.width(6.dp))
-                        Text("项作业待交", style = MiuixTheme.textStyles.body2, color = summary)
+                        val label = when (state) {
+                            HomeworkState.READY -> "项作业待交"
+                            HomeworkState.PARTIAL -> "项作业待交 · 部分未查到"
+                            else -> "项作业待交 · 更新中…"
+                        }
+                        Text(label, style = MiuixTheme.textStyles.body2, color = summary)
                     }
                 }
             }

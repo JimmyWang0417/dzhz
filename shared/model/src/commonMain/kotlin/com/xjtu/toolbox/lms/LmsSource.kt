@@ -133,6 +133,10 @@ data class LmsDownloadJob(
 
 /** 课程列表 / 活动列表的落盘缓存缝。 */
 interface LmsCacheStore {
+    /** 上次成功拉到的学校待办，供课程列表在联网前先显示。 */
+    suspend fun readTodos(): List<LmsTodo>? = null
+    suspend fun writeTodos(todos: List<LmsTodo>) {}
+
     suspend fun readCourses(): List<LmsCourseSummary>?
     suspend fun writeCourses(courses: List<LmsCourseSummary>)
     suspend fun readActivities(courseId: Int): List<LmsActivity>?

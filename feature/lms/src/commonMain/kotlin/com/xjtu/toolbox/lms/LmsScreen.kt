@@ -33,8 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.*
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -44,7 +43,16 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 思源学堂的路由外壳与课程列表。 */
+internal enum class HomeworkState { LOADING, FALLBACK, READY, PARTIAL }
+
+private suspend inline fun <T> tryHomework(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
+
 /**
  * 页面数据缓存。
  *
@@ -142,94 +150,126 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
      */
     suspend fun restoreSubmitted() {
         if (submittedRestored) return
+        val saved = tryHomework { disk?.readSubmitted() }.orEmpty()
         submittedRestored = true
-        val saved = runCatching { disk?.readSubmitted() }.getOrNull().orEmpty()
         if (saved.isNotEmpty()) {
             // 本次进来已经现查到的（比如详情页看过）优先，别被盘上的旧结论盖掉
             saved.forEach { (id, done) -> if (submittedById[id] == null) submittedById[id] = done }
         }
     }
 
-    /** 并发查没查过的作业，查完一起写入，列表只重排一次；查失败的下次再查。 */
+    private val submissionGate = Semaphore(4)
+
+    /** 课程页和待办回退共用并发上限。每个结果到达就更新，慢请求不挡住其他作业。 */
     suspend fun syncSubmitted(source: LmsSource, homework: List<LmsActivity>) {
         restoreSubmitted()
-        val todo = homework.filter { submitted(it) == null }
-        if (todo.isEmpty()) return
-        val gate = Semaphore(4)
-        val found = coroutineScope {
-            // 只限并发，不挑调度器：IO 由取数实现自己包（wasm 没有 IO 调度器）。
-            todo.map { a ->
-                async { gate.withPermit { runCatching { a.id to (source.userSubmitCount(a.id) > 0) }.getOrNull() } }
-            }.awaitAll().filterNotNull()
-        }
-        submittedById.putAll(found)
-        // **只落「已提交」的那几条**：没交的不必记，记了反而会在用户刚交完之后还显示成没交；
-        // 这里写整份而不是只写这一批，免得小批量把别的课查到的结论覆盖掉。
-        //
-        // 不走下面那个 `writeSafe`：它收的是非挂起 lambda，而 `writeSubmitted` 是挂起的
-        // （各端自己包 IO，wasm 没有 IO 调度器），写在里面编不过。
-        if (found.any { it.second }) {
-            runCatching { disk?.writeSubmitted(submittedById.filterValues { it }) }
-                .onFailure { Log.w("LmsPageCache", "write lms submitted failed", it) }
-        }
-    }
-
-    /** 本学期各课还没截止的作业（课 id → 按截止排好）；null = 还没扫。交没交由 [submitted] 现查，交完返回即更新。 */
-    var openHomework by mutableStateOf<Map<Int, List<LmsActivity>>?>(null)
-        private set
-    private var scanStarted = false
-
-    /** 进课程列表时扫一遍本学期每门课的活动（顺带预热了点进课程要用的缓存），再查这些作业交没交。每次进入只扫一次。 */
-    suspend fun scanOpenHomework(source: LmsSource, current: List<LmsCourseSummary>) {
-        if (scanStarted) return
-        scanStarted = true
-        // 先按盘上上次的活动和「已交」把待交一览画出来（#937），不让卡片一直停在「正在看各门课的作业」；
-        // 联网扫完、交没交查完再换成最新的
-        restoreSubmitted()
-        current.forEach { c ->
-            if (activities[c.id] == null) {
-                val saved = runCatching {
-                    disk?.readOutline(c.id) ?: disk?.readActivities(c.id)?.let { LmsCourseOutline(it, lmsCategoriesByType(it)) }
-                }.getOrNull()
-                saved?.let { applyOutline(c.id, it, live = false) }
+        var changed = false
+        coroutineScope {
+            homework.filter { submitted(it) == null }.forEach { a ->
+                launch {
+                    submissionGate.withPermit {
+                        val count = tryHomework { source.userSubmitCount(a.id) } ?: return@withPermit
+                        submittedById[a.id] = count > 0
+                        if (count > 0) changed = true
+                    }
+                }
             }
         }
-        if (current.any { activities[it.id] != null }) {
-            provisional = true
-            openHomework = openOf(current)
-        }
-        val gate = Semaphore(3)
-        coroutineScope {
-            current.filter { !activitiesSynced(it.id) }.map { c ->
-                async { gate.withPermit { runCatching { syncActivities(source, c.id) } } }
-            }.awaitAll()
-        }
-        val open = openOf(current)
-        runCatching { syncSubmitted(source, open.values.flatten()) }
-        openHomework = open
-        provisional = false
+        // 只记已交，避免刚交完返回还显示没交。
+        if (changed) writeSafe { disk?.writeSubmitted(submittedById.filterValues { it }) }
     }
 
-    /** 各课还没截止的作业，按截止排好。 */
-    private fun openOf(current: List<LmsCourseSummary>): Map<Int, List<LmsActivity>> {
+    var homeworkState by mutableStateOf(HomeworkState.LOADING)
+        private set
+    private val homeworkByCourse = mutableStateMapOf<Int, List<LmsActivity>>()
+    private val scannedCourses = mutableStateSetOf<Int>()
+
+    /** 与课程列表并行取。空列表也是成功，只有本端没接或查询失败才逐课查。 */
+    suspend fun loadHomework(source: LmsSource) {
+        if (homeworkState != HomeworkState.LOADING) return
+        tryHomework { disk?.readTodos() }?.let(::showTodos)
+        val todos = tryHomework { source.todos() }
+        if (todos == null) {
+            homeworkState = HomeworkState.FALLBACK
+            return
+        }
+        showTodos(todos)
+        homeworkState = HomeworkState.READY
+        writeSafe { disk?.writeTodos(todos) }
+    }
+
+    private fun showTodos(todos: List<LmsTodo>) {
         val now = kotlin.time.Clock.System.now()
-        return current.associate { c ->
-            c.id to activities[c.id].orEmpty()
-                .filter { it.type == LmsActivityType.HOMEWORK && !it.isClosed && (it.deadlineInstant()?.let { d -> d > now } == true) }
-                .sortedBy { it.deadlineInstant() }
-        }
+        val pending = todos.asSequence()
+            .filter { it.type == "homework" }
+            .map { LmsActivity(id = it.id, courseId = it.courseId, type = LmsActivityType.HOMEWORK,
+                title = it.title, endTime = it.endTime) }
+            .filter { it.deadlineInstant()?.let { due -> due > now } != false }
+            .distinctBy { it.courseId to it.id }
+            .sortedBy { it.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
+            .groupBy { it.courseId }
+        homeworkByCourse.clear()
+        homeworkByCourse.putAll(pending)
     }
 
-    /** 眼下的一览是按盘上的旧数据先画的：交没交还没现查，没记成「已交」的先按待交算。 */
-    private var provisional by mutableStateOf(false)
+    /** 上一轮逐课扫描时课程列表是不是已经联网同步过（没同步过的那轮扫的可能是缓存或空表）。 */
+    private var scannedWithSyncedCourses = false
 
-    /** 没交的（查不到交没交的不算，免得误报；先画的那一版按上次的结论，没交过的都算）。 */
-    fun pendingOf(courseId: Int): List<LmsActivity> =
-        openHomework?.get(courseId).orEmpty().filter { if (provisional) submitted(it) != true else submitted(it) == false }
+    /**
+     * 每门课独立发布，没查到的课保留上次的待办，不能据此宣称作业都交了。
+     * 待办接口不可用时才走这里；课程还没同步就扫过的（缓存 / 出错时的空表），课程同步好之后再扫一遍。
+     */
+    suspend fun scanOpenHomework(source: LmsSource, current: List<LmsCourseSummary>, coursesSynced: Boolean) {
+        val rescan = homeworkState == HomeworkState.PARTIAL && coursesSynced && !scannedWithSyncedCourses
+        if (homeworkState != HomeworkState.FALLBACK && !rescan) return
+        scannedWithSyncedCourses = coursesSynced
+        if (current.isEmpty()) {
+            // 课程同步过、本学期确实没课：没有作业可查。课程还没拿到（加载出错）：如实说没查全，等课程到了再扫
+            homeworkState = if (coursesSynced) HomeworkState.READY else HomeworkState.PARTIAL
+            return
+        }
+        restoreSubmitted()
+        val gate = Semaphore(3)
+        val now = kotlin.time.Clock.System.now()
+        var incomplete = false
+        coroutineScope {
+            current.forEach { course ->
+                launch {
+                    val id = course.id
+                    val loaded = tryHomework {
+                        gate.withPermit { if (!activitiesSynced(id)) syncActivities(source, id) }
+                    }
+                    if (loaded == null) {
+                        incomplete = true
+                        return@launch
+                    }
+                    val open = activities[id].orEmpty().filter {
+                        it.type == LmsActivityType.HOMEWORK && !it.isClosed && it.deadlineInstant()?.let { due -> due > now } != false
+                    }.sortedBy { it.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
+                    homeworkByCourse[id] = open
+                    scannedCourses += id
+                    syncSubmitted(source, open)
+                    if (open.any { submitted(it) == null }) incomplete = true
+                }
+            }
+        }
+        homeworkState = if (incomplete) HomeworkState.PARTIAL else HomeworkState.READY
+    }
+
+    fun pendingOf(courseId: Int): List<LmsActivity> = homeworkByCourse[courseId].orEmpty().filter {
+        // 学校待办本身就是未交。回退到活动列表时，必须确实查到未交才展示。
+        if (courseId in scannedCourses) submitted(it) == false else submitted(it) != true
+    }
 
     /** 落盘失败只记日志，不影响这一次取数的结果。 */
     private inline fun writeSafe(block: () -> Unit) {
-        runCatching { block() }.onFailure { Log.w("LmsPageCache", "write lms cache failed", it) }
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("LmsPageCache", "write lms cache failed", e)
+        }
     }
 }
 

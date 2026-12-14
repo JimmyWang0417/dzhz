@@ -72,6 +72,7 @@ data class LmsCourseAttributes(
  * 学堂首页待办（`/api/todos`）的一条。只列没交的；[type] 为 `homework` / `exam`（网页里叫「测试」）
  * / `questionnaire` 等。[endTime] 是 UTC 串，没设截止的为空。
  */
+@Serializable
 data class LmsTodo(
     val type: String,
     val id: Int,
