@@ -703,12 +703,15 @@ private fun ScheduleHeaderActions(s: ScheduleScreenState, d: ScheduleData, hasWa
                 }
                 // 切换学期放在最后一行：当前学期在子项里有勾选，标题只写「切换学期」四个字，
                 // 不再在标题后面拼「· <学年学期>」那一长串。
-                if (vm.termList.isNotEmpty()) {
+                // 只列入学以后的学期（#940）；正在看的那个学期总留着
+                val terms = com.xjtu.toolbox.util.TermYears.sinceEnroll(vm.termList, host.enrollYear()) { it }
+                    .let { if (vm.selectedTermCode in vm.termList && vm.selectedTermCode !in it) it + vm.selectedTermCode else it }
+                if (terms.isNotEmpty()) {
                     submenu(
                         title = "切换学期",
                         icon = Icons.Default.SwapHoriz,
                     ) {
-                        vm.termList.forEach { term ->
+                        terms.forEach { term ->
                             option(text = vm.termLabel(term), selected = term == vm.selectedTermCode) {
                                 vm.switchTerm(term)
                             }

@@ -75,6 +75,9 @@ interface ScheduleHost {
     /** 是否读取真实来源偏好，并跟踪该来源的课表变更。 */
     val trackScheduleSource: Boolean get() = true
 
+    /** 入学那一年（档案里的年级）；「切换学期」只列这一学年以后的（#940）。null = 不知道，不筛。 */
+    fun enrollYear(): Int? = null
+
     /**
      * 缺的那几档能力各自一句说明（键 = [ScheduleCapability]）。
      *

@@ -34,6 +34,9 @@ internal class AppScheduleHost(
 
     override val honored: Set<ScheduleCapability> = ScheduleCapability.entries.toSet()
 
+    override fun enrollYear(): Int? =
+        com.xjtu.toolbox.termreport.AndroidTermReportEnv(app).studentYears(loginState.accountId.ifEmpty { null })?.grade
+
     override fun cache(accountId: String?): ScheduleCacheStore = DataCache(app, accountId)
 
     override val customCourses: CustomCourseStore =
