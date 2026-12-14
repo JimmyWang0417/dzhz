@@ -76,11 +76,12 @@ fun <S> AppDrillContent(
     label: String = "appDrill",
     content: @Composable (S) -> Unit,
 ) {
+    val seeThrough = drillSeeThrough()
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
         contentKey = contentKey,
-        transitionSpec = { drillTransform(depthOf(initialState), depthOf(targetState)) },
+        transitionSpec = { drillTransform(depthOf(initialState), depthOf(targetState), seeThrough) },
         label = label,
     ) { content(it) }
 }
@@ -94,14 +95,17 @@ private const val BACK_Z_OFFSET = 1000f
  * 标准推入 / 退回的过渡本身，给自己写 AnimatedContent 的页面用（要按层级之外的条件另作处理时）：
  * [toDepth] 更深 = 新的一层从右侧整屏滑入、上一层左让四分之一并变暗；更浅反过来；同级淡入淡出。
  */
-fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: Int): ContentTransform {
+fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: Int, seeThrough: Boolean = false): ContentTransform {
     val slide = tween<IntOffset>(DRILL_MS, easing = FastOutSlowInEasing)
+    // 页面是透明的（铺了页面壁纸）时，被盖住的那层只压暗到 0.6 会从新的一层底下透出来、两页叠在一起（#938）：
+    // 改成跟着滑动完全淡出 / 从 0 淡入，和 App 子页面导航对透明页的处理一致
+    val dimmed = if (seeThrough) 0f else 0.6f
     return when {
         toDepth > fromDepth -> (slideInHorizontally(slide) { it } togetherWith
-            slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(DRILL_MS), targetAlpha = 0.6f))
+            slideOutHorizontally(slide) { -it / 4 } + fadeOut(tween(DRILL_MS), targetAlpha = dimmed))
             // 推入：新的一层层级取深度（≥1），总在上一层之上
             .apply { targetContentZIndex = toDepth.toFloat() }
-        toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = 0.6f) togetherWith
+        toDepth < fromDepth -> (slideInHorizontally(slide) { -it / 4 } + fadeIn(tween(DRILL_MS), initialAlpha = dimmed) togetherWith
             slideOutHorizontally(slide) { it })
             // 退回：上一层取 toDepth - 1000，总垫在正在退出的这一层下面。正在退出的那层可能是
             // 推入进来的（层级 = 深度 ≥ 1）、重新组合时的初始内容（默认 0）、或是上一次退回进来的
@@ -110,3 +114,7 @@ fun AnimatedContentTransitionScope<*>.drillTransform(fromDepth: Int, toDepth: In
         else -> fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(140))
     } using SizeTransform(clip = false)
 }
+
+/** 推入的各层是不是透明的（铺了页面壁纸）：传给 [drillTransform] 的 seeThrough。 */
+@Composable
+fun drillSeeThrough(): Boolean = LocalPageWallpaper.current != null

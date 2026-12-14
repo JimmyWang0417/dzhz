@@ -255,6 +255,7 @@ fun VenueScreen(
                         topPadding = body.top,
                     )
                 } else {
+                    val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
                     AnimatedContent(
                         targetState = vm.page,
                         modifier = Modifier.fillMaxSize(),
@@ -263,6 +264,7 @@ fun VenueScreen(
                             drillTransform(
                                 if (initialState == VenuePage.SlotSelection) 1 else 0,
                                 if (targetState == VenuePage.SlotSelection) 1 else 0,
+                                seeThrough,
                             )
                         },
                         label = "VenuePage"

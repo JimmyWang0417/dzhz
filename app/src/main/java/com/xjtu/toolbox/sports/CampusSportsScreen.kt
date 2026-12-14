@@ -110,13 +110,14 @@ fun CampusSportsScreen(
     // Capture the holder with the destination: outgoing pages retain their own visit state.
     val frame = SportsNavigationFrame(target, vm.navigationDepth + if (liveRun) 1 else 0, if (directory) 0 else vm.moduleVisit,
         if (directory) directoryStates else moduleStates, liveRun)
+    val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
     AnimatedContent(frame, modifier = Modifier.fillMaxSize(), transitionSpec = {
         if (initialState.liveRun || targetState.liveRun) {
             // Alpha transitions around a WebGL WebView can expose an unpainted surface.
             EnterTransition.None togetherWith ExitTransition.None
         } else {
             // 进下一层 / 退回：和 App 子页面同一套标准推入
-            drillTransform(initialState.depth, targetState.depth)
+            drillTransform(initialState.depth, targetState.depth, seeThrough)
         }
     }, contentKey = { it.key }, label = "sportsPage") { shown ->
         shown.savedStates.SaveableStateProvider(if (shown.liveRun) "live_run" else shown.destination.panelKey()) {
