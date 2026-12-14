@@ -12,7 +12,6 @@ enum class LoginType(val label: String, val description: String) {
     DZPZ("电子打印证", "成绩单下载"),
     VENUE("体育场馆", "运动场地预订"),
     LMS("思源学堂", "课程 · 作业 · 回放"),
-    LMS_NEW("新思源", "思源学堂 2.0 · 测试中"),
     JIAOCAI("教材中心", "教材查询"),
     COUPON("加餐券", "电子券 · 余额与有效期"),
     FITNESS("校园体育", "体育课程、乐跑查询、体测预约与成绩"),

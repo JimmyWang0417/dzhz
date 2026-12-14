@@ -65,7 +65,6 @@ internal object WebSupport {
         //
         // `Lms` 的课程 / 活动深链同样支持；宫格是否展示入口仍由 AppServices 目录决定。
         AppRoute.Lms::class,
-        AppRoute.LmsNew::class,
         AppRoute.Jiaocai::class,
         // 教材全文库与阅读器：宿主走 `/api/jiaocai1/*`，书架落在 serve 侧（见 `WebJiaocai1Source`）。
         // 阅读器的门在书架与检索结果里，目录里没有它。
@@ -106,7 +105,6 @@ internal object WebSupport {
         AppRoute.Attendance::class,
         AppRoute.Coupon::class,
         AppRoute.Lms::class,
-        AppRoute.LmsNew::class,
         AppRoute.Jiaocai::class,
         AppRoute.Jiaocai1::class,
         AppRoute.Jiaocai1Reader::class,

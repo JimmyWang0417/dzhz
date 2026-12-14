@@ -164,7 +164,6 @@ object HomeStats {
         AppRoute.Attendance,    // 本周出勤率
         AppRoute.Iclassface,    // 最新一条刷卡记录
         AppRoute.Lms(),         // 最新作业/资料
-        AppRoute.LmsNew(),      // 同上，新思源
         AppRoute.Library,       // 常去区域空座
         AppRoute.Judge,         // 待评教门数
         AppRoute.Coupon,        // 待领取 / 待使用

@@ -26,7 +26,6 @@ import com.xjtu.toolbox.auth.VenueSession
 import com.xjtu.toolbox.auth.YwtbSession
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusProbe
-import com.xjtu.toolbox.auth.LmsNewSession
 import com.xjtu.toolbox.auth.LmsSession
 import com.xjtu.toolbox.auth.JwappSession
 import com.xjtu.toolbox.auth.IclassfaceSession
@@ -82,7 +81,6 @@ class DesktopAuth(
         register(JiaocaiSession())
 
         register(LmsSession())
-        register(LmsNewSession())
 
         // 智慧社区（活动报名）：进门时才登录，不进预热名单
         register(SsSession())
@@ -409,9 +407,6 @@ class DesktopAuth(
 
         /** 思源学堂（`lms`）。那条路由进门时用它（见 `ToolboxDesktopApp` 的 `DesktopSiteGate`）。 */
         const val LMS_SITE_KEY = LmsSession.SITE_KEY
-
-        /** 新思源（`lms_new`）。那条路由进门时用它。 */
-        const val LMS_NEW_SITE_KEY = LmsNewSession.SITE_KEY
 
         /** 移动教务（`jwapp`）。成绩那条路由进门时用它（见 `ToolboxDesktopApp` 的 `DesktopSiteGate`）。 */
         const val JWAPP_SITE_KEY = JwappSession.SITE_KEY

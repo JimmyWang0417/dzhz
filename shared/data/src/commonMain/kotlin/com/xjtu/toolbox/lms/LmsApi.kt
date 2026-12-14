@@ -98,7 +98,7 @@ fun lmsActivityBody(data: JsonObject?): String? =
     data?.get("description").safeString()?.takeIf { it.isNotBlank() }
         ?: data?.get("content").safeString()?.takeIf { it.isNotBlank() }
 
-internal fun extractUpload(obj: JsonObject, baseUrl: String = "https://lms.xjtu.edu.cn"): LmsUpload {
+internal fun extractUpload(obj: JsonObject, baseUrl: String = LmsLogin.BASE_URL): LmsUpload {
     val uploadId = obj.get("id").safeInt()
     val refId = obj.get("reference_id").safeInt()
     return LmsUpload(
@@ -115,7 +115,7 @@ internal fun extractUpload(obj: JsonObject, baseUrl: String = "https://lms.xjtu.
     )
 }
 
-internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = "https://lms.xjtu.edu.cn"): LmsBulletin {
+internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = LmsLogin.BASE_URL): LmsBulletin {
     val createdByObj = obj.get("created_by").safeObject()
     val updatedByObj = obj.get("updated_by").safeObject()
     val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
@@ -152,7 +152,7 @@ internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = "
 
 class LmsApi(private val site: SiteSession) {
 
-    private val baseUrl = if (site is com.xjtu.toolbox.auth.LmsNewSession) com.xjtu.toolbox.auth.LmsNewLogin.BASE_URL else LmsLogin.BASE_URL
+    private val baseUrl = LmsLogin.BASE_URL
     private val rmsBaseUrl = "https://rms-v5.xjtu.edu.cn"
 
     // 缓存
@@ -192,8 +192,8 @@ class LmsApi(private val site: SiteSession) {
                 code = extractJsKeyValue(deptBlock, "code") ?: ""
             )
         )
-        // 新思源的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
-        val resolved = if (info.id == 0 && site is com.xjtu.toolbox.auth.LmsNewSession) {
+        // 2.0 的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
+        val resolved = if (info.id == 0) {
             getJson("$baseUrl/api/profile")?.let { p ->
                 info.copy(id = p.get("id").safeInt(), name = p.get("name").safeString() ?: info.name)
             } ?: info

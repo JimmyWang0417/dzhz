@@ -1,10 +1,8 @@
 package com.xjtu.toolbox.auth
 
-// `LmsLogin` 留在原包（`com.xjtu.toolbox.lms`，与 `:app` 里同一份），文件与 `AttendanceLogin`
-// 一样放在 `auth/` 下 —— 所以这里要显式导入（`AttendanceSession` 导入 `AttendanceLogin` 同一条写法）。
+// `LmsLogin` 留在原包（`com.xjtu.toolbox.lms`），文件与 `AttendanceLogin` 一样放在 `auth/` 下 —— 所以这里要显式导入。
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -12,43 +10,32 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 
-/** 思源学堂（`lms.xjtu.edu.cn`）的站点会话。 */
+/** 思源学堂（2.0，`lms-new.xjtu.edu.cn`）的站点会话。 */
 class LmsSession : CasSiteSession(SITE_KEY, "思源学堂", mustUseWebVpn = false) {
 
-    /** 下一次 [runLogin] 从哪个入口进。平时是学堂首页，只有 [ensureWebSso] 补统一认证时临时换掉。 */
-    @Volatile private var loginEntry = LmsLogin.LMS_LOGIN_URL
-
     override fun createLogin(client: OkHttpClient, visitorId: String?, cachedRsaKey: String?): XJTULogin =
-        LmsLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey, entryUrl = loginEntry)
+        LmsLogin(session = client, visitorId = visitorId, cachedRsaKey = cachedRsaKey)
 
     /**
      * 打开学堂网页（`lms-h5` 的作业提交页）之前调一次，让内置浏览器到那儿能直接免密进去。
      *
-     * 学堂 h5 不认 App 手里 `lms.xjtu.edu.cn` 的 `session` cookie：它自己的登录态在 localStorage 里，
-     * 没有就走 `identity1.xjtu.edu.cn` → `login.xjtu.edu.cn` 换一张票。这一路免密靠的是统一认证的 TGC
-     * 和 identity1 的会话 cookie，App 把它们注进 WebView。可学堂会话比统一认证的登录态活得久：
-     * 学堂接口还能用、App 从不重登，TGC 却早已在服务端过期，注进去也没用——网页里就要求重新输密码。
-     *
-     * 所以先探一次 [LmsLogin.CAS_LOGIN_URL]：带票回到学堂 = 统一认证还活着（顺带续了期）；
-     * 停在统一认证页 = 过期了，就用存下的密码从这个入口完整登一次，把 TGC 和 identity1 的 cookie 补新。
-     * 用户点进来的，所以按前台登录走（可能弹短信验证）。探活网络出错时不硬登：交给网页自己处理。
+     * 学堂 h5 不认 App 手里的 `session` cookie：它自己的登录态在 localStorage 里，没有就走
+     * `identity1.xjtu.edu.cn` → `login.xjtu.edu.cn` 换一张票。这一路免密靠统一认证的 TGC 和 identity1 的
+     * 会话 cookie，可学堂会话比它们活得久（#454）。所以探一次授权入口：直接带着授权码回到学堂 = 两者都还活着；
+     * 停在统一认证页 = 过期了，完整重登一次把它们补新。用户点进来的，按前台登录走（可能弹短信验证）。
+     * 探活网络出错时不硬登，交给网页自己处理。
      */
     @Throws(IOException::class)
     suspend fun ensureWebSso(username: String, password: String) {
         ensureLogin(username, password, userInitiated = true)
         if (withContext(Dispatchers.IO) { webSsoAlive() }) return
-        Log.d(TAG, "web SSO expired, re-login via CAS entry")
-        loginEntry = LmsLogin.CAS_LOGIN_URL
-        try {
-            ensureLogin(username, password, force = true, userInitiated = true)
-        } finally {
-            loginEntry = LmsLogin.LMS_LOGIN_URL
-        }
+        Log.d(TAG, "web SSO expired, re-login")
+        ensureLogin(username, password, force = true, userInitiated = true)
     }
 
     private fun webSsoAlive(): Boolean = try {
-        client.newCall(Request.Builder().url(LmsLogin.CAS_LOGIN_URL).get().build()).execute().use { resp ->
-            WebVpnUtil.isAtTargetSite(resp.request.url.toString(), "lms.xjtu.edu.cn")
+        client.newCall(Request.Builder().url(LmsLogin.Pkce.create().authorizeUrl()).get().build()).execute().use { resp ->
+            resp.request.url.host == LmsLogin.HOST
         }
     } catch (e: IOException) {
         Log.w(TAG, "web SSO probe failed: ${e.message}")

@@ -61,7 +61,6 @@ fun Application.serveModule(
             // 第二批**只读域**（思源学堂 / 教材中心 / 移动教务成绩 / 人脸识别签到）：
             // 与上一批同一条做法 —— `:data` 里早有取数实现（桌面端直连在用），这里只是端出去。
             lmsRoutes(session)
-            lmsRoutes(session, LMS_NEW_SEGMENT, ServeSession.LMS_NEW_SITE_KEY)
             jiaocaiRoutes(session)
             jwappRoutes(session)
             iclassfaceRoutes(session)

@@ -27,16 +27,11 @@ import kotlinx.serialization.Serializable
 
 /**
  * `/api/lms*` —— 思源学堂的五个只读端点（`docs/api-contract.md`；后两个是作业截止与课程配对）。
- * 新思源同一套端点挂在 `/api/lms-new*`：只换站点会话，后端与数据形状都一样。
  */
-internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMENT, siteKey: String = ServeSession.LMS_SITE_KEY) {
-    // 旧思源的会话在登录那一步就建好了；新思源不进那份清单，第一次用到时才登
-    val lmsSource: suspend () -> AppLmsSource = if (siteKey == ServeSession.LMS_SITE_KEY) {
-        { session.lmsSource() }
-    } else {
-        { AppLmsSource(session.sessionManager.ensureSite(siteKey, silent = true)) }
-    }
-    route(segment) {
+internal fun Route.lmsRoutes(session: ServeSession) {
+    // 会话在登录那一步就建好了（见 `ServeSession` 的 SESSION_SITE_KEYS）
+    val lmsSource: suspend () -> AppLmsSource = { session.lmsSource() }
+    route(LMS_SEGMENT) {
 
         // ── 我的课程列表 ──────────────────────────────────────────────
         get(LMS_COURSES) {
@@ -177,7 +172,7 @@ internal fun Route.lmsRoutes(session: ServeSession, segment: String = LMS_SEGMEN
             // `load` 自己吞错（读不到就是空表），所以这里不会因为存储没装或学堂登不上而 502。
             LmsDueCollector.refreshIfStale(
                 account = account,
-                site = { session.sessionManager.ensureSite(siteKey, silent = true) },
+                site = { session.sessionManager.ensureSite(ServeSession.LMS_SITE_KEY, silent = true) },
                 isCurrent = { AccountContext.activeAccountId?.trim() == account },
             )
             val items = LmsDueStore.load(account)
@@ -492,7 +487,6 @@ internal fun ServeSession.lmsSite(): SiteSession = sessionManager.getSite(ServeS
 internal fun ServeSession.lmsSource(): AppLmsSource = AppLmsSource(lmsSite())
 
 internal const val LMS_SEGMENT = "lms"
-internal const val LMS_NEW_SEGMENT = "lms-new"
 internal const val LMS_COURSES = "courses"
 internal const val LMS_ACTIVITIES = "activities"
 internal const val LMS_OUTLINE = "outline"

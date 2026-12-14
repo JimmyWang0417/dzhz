@@ -46,9 +46,9 @@ class AppRouteTest {
         assertEquals(AppRoute.Lms(null), appRouteOf("lms"))
         assertEquals(AppRoute.Lms(123), appRouteOf("lms?courseId=123"))
         assertEquals("lms?courseId=123", AppRoute.Lms(123).id)
-        assertEquals(AppRoute.LmsNew(), appRouteOf("lms_new"))
-        assertEquals(AppRoute.LmsNew(7, 42), appRouteOf("lms_new?courseId=7&activityId=42"))
-        assertEquals("lms_new?courseId=7&activityId=42", AppRoute.LmsNew(7, 42).id)
+        // 并存期「新思源」存下的 id 落到思源学堂
+        assertEquals(AppRoute.Lms(), appRouteOf("lms_new"))
+        assertEquals(AppRoute.Lms(7, 42), appRouteOf("lms_new?courseId=7&activityId=42"))
     }
 
     @Test

@@ -120,15 +120,10 @@ sealed interface AppRoute : NavKey {
         override val id get() = "download_manager"
     }
 
-    /** 思源学堂；课程及活动 ID 可用于从待办直达作业详情。 */
+    /** 思源学堂（2.0，lms-new）；课程及活动 ID 可用于从待办直达作业详情。 */
     @Serializable data class Lms(val courseId: Int? = null, val activityId: Int? = null) : AppRoute {
         override val id get() = lmsRouteId("lms", courseId, activityId)
         override val loginType get() = LoginType.LMS
-    }
-    /** 新思源（思源学堂 2.0，lms-new），与 [Lms] 并存到新站稳定；参数同 [Lms]。 */
-    @Serializable data class LmsNew(val courseId: Int? = null, val activityId: Int? = null) : AppRoute {
-        override val id get() = lmsRouteId("lms_new", courseId, activityId)
-        override val loginType get() = LoginType.LMS_NEW
     }
     @Serializable data object Jiaocai : AppRoute {
         override val id get() = "jiaocai"
@@ -317,10 +312,11 @@ fun appRouteOf(id: String): AppRoute? {
         ?.substringAfter('=', missingDelimiterValue = "")
         ?.let { raw -> decodeUrlComponentOrNull(raw) ?: raw }
     return when {
+        // `lms_new` 是并存期「新思源」的 id：旧快捷方式、通知、待办里存着的照样打开思源学堂
         path == "lms" || path == "lms_new" -> {
             val courseId = param("courseId")?.toIntOrNull()?.takeIf { it > 0 }
             val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
-            if (path == "lms") AppRoute.Lms(courseId, activityId) else AppRoute.LmsNew(courseId, activityId)
+            AppRoute.Lms(courseId, activityId)
         }
         path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
         path == "plugins" -> AppRoute.Plugins

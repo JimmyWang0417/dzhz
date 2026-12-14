@@ -393,7 +393,7 @@ fun lmsVideoRequestHeaders(url: String, siteUrl: String = LMS_SITE_URL): Map<Str
 }
 
 /** 思源学堂站点（与登录用的 `LmsLogin.BASE_URL` 同一个）。 */
-const val LMS_SITE_URL = "https://lms.xjtu.edu.cn"
+const val LMS_SITE_URL = "https://lms-new.xjtu.edu.cn"
 
 @Serializable
 data class LmsReplayVideo(

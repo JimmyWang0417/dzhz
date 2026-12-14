@@ -4,17 +4,34 @@ import com.sun.net.httpserver.HttpExchange
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import java.util.concurrent.atomic.AtomicInteger
 
-/** 假的思源学堂上游（`lms.xjtu.edu.cn`）。 */
+/**
+ * 假的思源学堂上游（2.0，`lms-new.xjtu.edu.cn`）与它登录要经过的 identity1（Keycloak）。
+ *
+ * 登录链与真站同形：identity1 授权入口 →（没有 identity1 会话时）统一认证，`service` 就是授权入口本身
+ * → 带票回授权入口 → 签 `code` 回 `/auth/callback` → `POST /token` 换令牌 → `POST /next/api/login`
+ * 换学堂会话（响应头 `x-session-id`，App 把它当 `session` cookie 存下）。
+ */
 class LmsFakeUpstream {
 
     companion object {
         /** 业务站点（`LmsLogin.BASE_URL` 的 host）。 */
-        const val HOST = "lms.xjtu.edu.cn"
+        const val HOST = "lms-new.xjtu.edu.cn"
 
         const val BASE = "https://$HOST"
 
-        /** 会话 cookie 值（登录成功的落点）。 */
+        /** identity1（Keycloak）：授权入口与换令牌都在它上面。 */
+        const val IDENTITY_HOST = "identity1.xjtu.edu.cn"
+
+        private const val OIDC_PATH = "/auth/realms/xjtu/protocol/openid-connect"
+
+        /** 学堂会话值（`x-session-id` 响应头，即 `session` cookie 的值）。 */
         const val SESSION_COOKIE = "LMS_SESSION_fake"
+
+        /** identity1 自己的 SSO 会话 cookie。 */
+        private const val IDENTITY_COOKIE = "KEYCLOAK_SESSION_fake"
+
+        private const val AUTH_CODE = "fake-code"
+        private const val ACCESS_TOKEN = "fake-access-token"
 
         /** 登录取数要用的学号（`getUserInfo().id`，提交列表按它拼 URL）。 */
         const val USER_ID = "1"
@@ -181,23 +198,62 @@ window.__TI_GLOBAL_DATA__ = {
     /** 附件下载（/blob）被要几次。 */
     val blobCalls = AtomicInteger(0)
 
-    /** `lms.xjtu.edu.cn` 的网页与接口。 */
+    /** 学堂登录了几次（`POST /next/api/login` 成功几次）。 */
+    val logins = AtomicInteger(0)
+
+    /** identity1：授权入口与换令牌。 */
+    fun handleIdentity(exchange: HttpExchange) {
+        val path = exchange.requestURI.path
+        val rawQuery = exchange.requestURI.rawQuery.orEmpty()
+        when {
+            path == "$OIDC_PATH/auth" -> {
+                val redirectUri = param(rawQuery, "redirect_uri")
+                val state = param(rawQuery, "state")
+                if (redirectUri == null || state == null) {
+                    return respond(exchange, 400, "text/plain", "缺 redirect_uri / state".toByteArray())
+                }
+                when {
+                    IDENTITY_COOKIE in cookieHeader(exchange) || "ticket=" in rawQuery -> {
+                        // 统一认证带票回来（或 identity1 会话还在）：种上 identity1 会话，签 code 回学堂
+                        exchange.responseHeaders.add("Set-Cookie", "$IDENTITY_COOKIE=yes; Path=/")
+                        redirect(exchange, "$redirectUri?code=$AUTH_CODE&state=${encode(state)}")
+                    }
+                    else -> redirect(
+                        exchange,
+                        "https://${LibraryFakeUpstream.CAS_HOST}/cas/login?service=" +
+                            encode("https://$IDENTITY_HOST$OIDC_PATH/auth?$rawQuery"),
+                    )
+                }
+            }
+            path == "$OIDC_PATH/token" && exchange.requestMethod == "POST" -> {
+                val form = exchange.requestBody.readBytes().decodeToString()
+                if ("code=$AUTH_CODE" !in form || "code_verifier=" !in form) {
+                    respond(exchange, 400, "application/json", "{\"error\":\"invalid_grant\"}".toByteArray())
+                } else {
+                    respondJson(exchange, "{\"access_token\":\"$ACCESS_TOKEN\",\"token_type\":\"Bearer\"}")
+                }
+            }
+            else -> respond(exchange, 404, "text/plain", "夹具没有这条路径：$path".toByteArray())
+        }
+    }
+
+    /** `lms-new.xjtu.edu.cn` 的网页与接口。 */
     fun handle(exchange: HttpExchange) {
         val path = exchange.requestURI.path
-        val query = exchange.requestURI.query.orEmpty()
-        val hasSession = SESSION_COOKIE in cookieHeader(exchange)
+        val hasSession = "session=$SESSION_COOKIE" in cookieHeader(exchange)
         when {
-            !hasSession && "ticket=" !in query -> {
-                redirect(
-                    exchange,
-                    "http://${LibraryFakeUpstream.CAS_HOST}/cas/login?service=" +
-                        encode("$BASE${if (path == "/") "/" else path}"),
-                )
+            path.endsWith("/auth/callback") -> respondHtml(exchange, "<html><body>callback</body></html>")
+            path == "/next/api/login" && exchange.requestMethod == "POST" -> {
+                val body = exchange.requestBody.readBytes().decodeToString()
+                if (ACCESS_TOKEN !in body) {
+                    respond(exchange, 401, "application/json", "{\"message\":\"invalid token\"}".toByteArray())
+                } else {
+                    logins.incrementAndGet()
+                    exchange.responseHeaders.add("x-session-id", SESSION_COOKIE)
+                    respondJson(exchange, "{}")
+                }
             }
-            !hasSession && "ticket=" in query -> {
-                exchange.responseHeaders.add("Set-Cookie", "$SESSION_COOKIE=yes; Path=/")
-                respondHtml(exchange, USER_INDEX_HTML)
-            }
+            !hasSession -> respond(exchange, 401, "application/json", "{\"message\":\"unauthorized\"}".toByteArray())
             path == "/user/index" -> {
                 indexCalls.incrementAndGet()
                 respondHtml(exchange, USER_INDEX_HTML)
@@ -257,6 +313,12 @@ window.__TI_GLOBAL_DATA__ = {
         exchange.requestHeaders.getFirst("Cookie").orEmpty()
 
     private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+
+    /** 从 rawQuery 里取一个参数并解码。 */
+    private fun param(rawQuery: String, name: String): String? = rawQuery.split('&')
+        .firstOrNull { it.substringBefore('=') == name }
+        ?.substringAfter('=', "")
+        ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
 
     private fun redirect(exchange: HttpExchange, location: String) {
         exchange.responseHeaders.add("Location", location)

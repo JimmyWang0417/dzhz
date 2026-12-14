@@ -29,27 +29,23 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** 思源学堂（`lms.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。新思源同一套端点，只换 [segment]。 */
+/** 思源学堂（`lms-new.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。 */
 class CampusLmsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
     /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
-    /** 端点前缀 `/api/<segment>/`：旧思源 `lms`，新思源 [NEW_SEGMENT]。 */
-    segment: String = SEGMENT_OLD,
 ) : LmsSource {
 
-    override val siteUrl: String = if (segment == NEW_SEGMENT) "https://lms-new.xjtu.edu.cn" else "https://lms.xjtu.edu.cn"
-
-    private val coursesPath = "/api/$segment/courses"
-    private val activitiesPath = "/api/$segment/activities"
-    private val activityPath = "/api/$segment/activity"
-    private val outlinePath = "/api/$segment/outline"
-    private val notificationsPath = "/api/$segment/notifications"
-    private val bulletinsPath = "/api/$segment/bulletins"
-    private val unreadPath = "/api/$segment/unread"
-    private val duePath = "/api/$segment/due"
-    private val courseMatchPath = "/api/$segment/course-match"
+    private val coursesPath = "/api/lms/courses"
+    private val activitiesPath = "/api/lms/activities"
+    private val activityPath = "/api/lms/activity"
+    private val outlinePath = "/api/lms/outline"
+    private val notificationsPath = "/api/lms/notifications"
+    private val bulletinsPath = "/api/lms/bulletins"
+    private val unreadPath = "/api/lms/unread"
+    private val duePath = "/api/lms/due"
+    private val courseMatchPath = "/api/lms/course-match"
 
     /** 见类 KDoc：回放 / 直播的地址不投影，本端也没有下载队列 ⇒ 与桌面端同一条 seam。 */
     override val supportsVideoQueue: Boolean get() = false
@@ -116,7 +112,7 @@ class CampusLmsApi(
     /** 信封成功只说明服务端处理了；学校认没认看 `data.ok`（学校拒了服务端照样回 code=0）。 */
     private fun ServeActionOutcome.readOk() = ok && data?.get("ok").safeBoolean()
 
-    /** `GET /api/<segment>/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
+    /** `GET /api/lms/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
         requireServe()
         val data = try {
@@ -261,12 +257,6 @@ class CampusLmsApi(
         if (mode != ApiMode.SERVE) {
             serveOnly("思源学堂取数", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
         }
-    }
-
-    companion object {
-        /** 端点前缀：旧思源与新思源（服务端 `/api/lms*` 与 `/api/lms-new*` 两组同形端点）。 */
-        const val SEGMENT_OLD = "lms"
-        const val NEW_SEGMENT = "lms-new"
     }
 
 }

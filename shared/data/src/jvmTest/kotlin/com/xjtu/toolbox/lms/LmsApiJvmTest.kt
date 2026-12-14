@@ -94,7 +94,7 @@ class LmsApiJvmTest {
             assertEquals(UPLOAD_ID, upload.id)
             assertEquals(UPLOAD_NAME, upload.name)
             assertEquals(UPLOAD_TYPE, upload.type)
-            assertEquals("https://lms.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob", upload.downloadUrl)
+            assertEquals("https://lms-new.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob", upload.downloadUrl)
 
             // 提交列表：状态与分数字段
             assertNotNull(detail.submissionList)
@@ -126,7 +126,7 @@ class LmsApiJvmTest {
     fun `下载：open 的附件能取到字节，已结束作业的 blob 403 判成 Forbidden（业务拒绝、不重登）`() {
         withLmsLogin { site, _ ->
             val api = LmsApi(site)
-            val bytes = runBlocking { api.downloadBytes("https://lms.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob") }
+            val bytes = runBlocking { api.downloadBytes("https://lms-new.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob") }
             assertTrue(bytes.contentEquals(UPLOAD_BYTES), "附件字节应当原样回来")
 
             val out = ByteArrayOutputStream()

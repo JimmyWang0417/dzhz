@@ -10,8 +10,8 @@ class LmsVideoHeadersTest {
     @Test
     fun `校内视频地址带上学堂的 Origin 和 Referer`() {
         val headers = lmsVideoRequestHeaders("https://rms-v5.xjtu.edu.cn/api/v1/preview/abc?previewToken=x")
-        assertEquals("https://lms.xjtu.edu.cn", headers["Origin"])
-        assertEquals("https://lms.xjtu.edu.cn/", headers["Referer"])
+        assertEquals("https://lms-new.xjtu.edu.cn", headers["Origin"])
+        assertEquals("https://lms-new.xjtu.edu.cn/", headers["Referer"])
     }
 
     @Test

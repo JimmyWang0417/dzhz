@@ -72,6 +72,8 @@ object BottomBarTabs {
     fun defaultTab(raw: String, barIds: List<String>): String {
         // 先按原样认：本端存的就是格子 id（`HOME`/`COURSES`/…) 或某个一级功能的路由 id
         if (raw in barIds) return raw
+        // 旧 id 按路由规范化后再认：并存期存下的「新思源」（`lms_new`）现在就是思源学堂（`lms`）
+        appRouteOf(raw.trim())?.let(::tabId)?.takeIf { it in barIds }?.let { return it }
         // 再认规范化值：桌面 / 浏览器那边存的是 `TAB_KEY_*`，跨端导入档案时本端会读到这种
         return tabIdOfKey(raw).takeIf { it in barIds } ?: SettingsStore.TAB_HOME
     }

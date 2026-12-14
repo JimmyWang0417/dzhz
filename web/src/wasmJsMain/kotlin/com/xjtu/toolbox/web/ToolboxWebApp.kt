@@ -860,8 +860,7 @@ private fun WebAcademicPage(
 
 
         // ── 第二批只读域：非 serve 形态画 `WebServeOnlyScreen` ── ⚠️ 必须写 `is AppRoute.Lms`。
-        is AppRoute.Lms -> WebLmsPage("思源学堂", CampusLmsApi.SEGMENT_OLD, route.courseId, route.activityId, client, mode, demo, back)
-        is AppRoute.LmsNew -> WebLmsPage("新思源", CampusLmsApi.NEW_SEGMENT, route.courseId, route.activityId, client, mode, demo, back)
+        is AppRoute.Lms -> WebLmsPage(route.courseId, route.activityId, client, mode, demo, back)
 
         AppRoute.Jiaocai -> if (demo != null) {
             val textbooks = remember(demo) { DemoTextbooks(demo) }
@@ -1081,11 +1080,9 @@ private fun WebMiscPage(
     }
 }
 
-/** 新旧思源同一套页面，只换服务端端点前缀（`/api/lms*` 与 `/api/lms-new*`）。 */
+/** 思源学堂：serve 契约 `/api/lms*`。 */
 @Composable
 private fun WebLmsPage(
-    title: String,
-    segment: String,
     courseId: Int?,
     activityId: Int?,
     client: HttpClient,
@@ -1096,14 +1093,14 @@ private fun WebLmsPage(
     if (demo != null) {
         LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
     } else if (mode != ApiMode.SERVE) {
-        WebServeOnlyScreen(title = title)
+        WebServeOnlyScreen(title = "思源学堂")
     } else {
         val hintPrefs = remember { keyValueStore("feature_hints") }
         // 契约不投影教师姓名、附件地址、回放地址与提交记录；详情正文按纯文本近似显示
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 LmsScreen(
-                    source = remember(client, mode, segment) { CampusLmsApi(client, API_BASE, mode, segment) },
+                    source = remember(client, mode) { CampusLmsApi(client, API_BASE, mode) },
                     onBack = back,
                     // 深链 `?route=lms?courseId=` 带的课程：一到课程列表就直接翻到那门课的活动页
                     initialCourseId = courseId,

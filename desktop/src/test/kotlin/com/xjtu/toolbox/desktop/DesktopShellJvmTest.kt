@@ -80,6 +80,13 @@ class DesktopShellJvmTest {
     }
 
     @Test
+    fun `并存期存下的新思源默认启动页落到思源学堂`() {
+        val tabs = desktopTabs("lms_new,schedule")
+        assertEquals(DesktopTarget.App(AppRoute.Lms()), desktopStartTarget("lms_new", tabs))
+        assertEquals(DesktopTarget.App(AppRoute.Lms()), desktopStartTarget("lms", tabs))
+    }
+
+    @Test
     fun `我的是桌面自己的一页，不占 AppRoute`() {
         assertEquals(DesktopTarget.Profile, DesktopTarget.Profile.toShell().toDesktop())
         assertEquals(DesktopTarget.Profile.toShell(), desktopTabs().byId("PROFILE")?.target)

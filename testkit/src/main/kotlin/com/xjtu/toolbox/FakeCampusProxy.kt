@@ -63,7 +63,7 @@ class FakeCampusProxy(private val casEnabled: Boolean = true) : AutoCloseable {
     /** 考勤：本科生业务站 `bk-kq.xjtu.edu.cn/sa`（https）。 */
     val attendance: AttendanceFakeUpstream = AttendanceFakeUpstream()
 
-    /** 思源学堂：业务在 `lms.xjtu.edu.cn`（https）。 */
+    /** 思源学堂：业务在 `lms-new.xjtu.edu.cn`，登录经 `identity1.xjtu.edu.cn`（都是 https）。 */
     val lms: LmsFakeUpstream = LmsFakeUpstream()
 
     /** 移动教务：开放平台 `org.xjtu.edu.cn` + 业务站 `jwapp.xjtu.edu.cn`。 */
@@ -128,6 +128,7 @@ class FakeCampusProxy(private val casEnabled: Boolean = true) : AutoCloseable {
             CouponFakeUpstream.HOST -> coupon.handleBusiness(exchange)
             AttendanceFakeUpstream.HOST -> attendance.handle(exchange)
             LmsFakeUpstream.HOST -> lms.handle(exchange)
+            LmsFakeUpstream.IDENTITY_HOST -> lms.handleIdentity(exchange)
             JwappFakeUpstream.HOST -> jwapp.handle(exchange)
             VenueFakeUpstream.HOST -> venue.handle(exchange)
             YwtbFakeUpstream.HOST -> ywtb.handlePortal(exchange)
@@ -200,6 +201,7 @@ class FakeCampusProxy(private val casEnabled: Boolean = true) : AutoCloseable {
             // 考勤：`bk-kq.xjtu.edu.cn` 是 https（登录入口与业务接口都是；本科生直连业务站那条链）。
             AttendanceFakeUpstream.HOST,
             LmsFakeUpstream.HOST,
+            LmsFakeUpstream.IDENTITY_HOST,
             IclassfaceFakeUpstream.HOST,
             CommunityFakeUpstream.LOGIN_HOST,
             CommunityFakeUpstream.API_HOST,

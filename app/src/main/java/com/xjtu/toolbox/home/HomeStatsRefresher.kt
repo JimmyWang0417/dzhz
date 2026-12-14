@@ -91,7 +91,7 @@ object HomeStatsRefresher {
      * （刷卡记录）靠后；加餐券最后。不在表里的排最末。
      */
     private val runOrder: List<AppRoute> = listOf(
-        AppRoute.CampusCard, AppRoute.Attendance, AppRoute.Fitness, AppRoute.JwappScore, AppRoute.Library, AppRoute.Lms(), AppRoute.LmsNew(),
+        AppRoute.CampusCard, AppRoute.Attendance, AppRoute.Fitness, AppRoute.JwappScore, AppRoute.Library, AppRoute.Lms(),
         AppRoute.Judge, AppRoute.Notification,
         AppRoute.Iclassface, AppRoute.Coupon, AppRoute.EmptyRoom,
     )
@@ -238,12 +238,7 @@ object HomeStatsRefresher {
         // 思源学堂：一天一次。要逐门课查活动，比别的源贵，别刷太勤。
         Source(AppRoute.Lms(), 1 * DAY, LoginType.LMS) { _, site ->
             site ?: return@Source null
-            withContext(Dispatchers.IO) { lmsLatest(site, AppRoute::Lms, collectDue = true) }
-        },
-        // 新思源：同一个后端、同一批课，截止缓存已由上面那条写，这里只出磁贴
-        Source(AppRoute.LmsNew(), 1 * DAY, LoginType.LMS_NEW) { _, site ->
-            site ?: return@Source null
-            withContext(Dispatchers.IO) { lmsLatest(site, AppRoute::LmsNew, collectDue = false) }
+            withContext(Dispatchers.IO) { lmsLatest(site) }
         },
 
         // 快速考勤流水：最新一条刷卡记录。用户要求"打开时立即请求"，
@@ -444,7 +439,7 @@ object HomeStatsRefresher {
      * 不能只取前几门：待办和日程页的作业截止也从这一轮出，课程列表又不按重要性排，
      * 截断后排在后面的课（#121 里的英语排第 9）作业就永远进不了待办。
      */
-    private suspend fun lmsLatest(site: SiteSession, route: (Int?, Int?) -> AppRoute, collectDue: Boolean): HomeStat? {
+    private suspend fun lmsLatest(site: SiteSession): HomeStat? {
         val api = com.xjtu.toolbox.lms.LmsApi(site)
         val courses = runCatching { api.getMyCourses() }
             .onFailure { Log.w(TAG, "lms: getMyCourses 失败 ${it.message}") }
@@ -464,7 +459,7 @@ object HomeStatsRefresher {
                 .getOrDefault(emptyList())
         }
         // 待办和日程页「接下来」读的截止缓存（LmsDueStore）也从这一轮写，它们自己从不发请求
-        if (collectDue) runCatching { com.xjtu.toolbox.lms.LmsDueCollector.collect(api, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent) }
+        runCatching { com.xjtu.toolbox.lms.LmsDueCollector.collect(api, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent) }
             .onFailure { Log.w(TAG, "lms: 学校待办拉取失败：${it.message}") }
 
         val wanted = setOf(
@@ -478,7 +473,7 @@ object HomeStatsRefresher {
         val acts = all.filter { it.third.type in wanted }
         Log.d(TAG, "lms: 命中作业/资料 ${acts.size} 条")
         if (acts.isEmpty()) return HomeStat("${inTerm.size} 门课程", "本学期暂无作业或资料",
-            inTerm.take(TILE_LINES).map { HomeLine(it.name, "app:${route(it.id, null).id}") })
+            inTerm.take(TILE_LINES).map { HomeLine(it.name, "app:${AppRoute.Lms(it.id).id}") })
 
         // 排序时间要逐级兜底：**部分作业既没有 updated_at 也没有 created_at**
         // （用户实测遇到过），只用这两个字段的话它们会以空串排到最后，永远选不中。
@@ -499,7 +494,7 @@ object HomeStatsRefresher {
         return HomeStat(
             label(latest[0]),
             latest.getOrNull(1)?.let(::label),
-            latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { "未命名" }}", "app:${route(t.first, t.third.id).id}") },
+            latest.map { t -> HomeLine("${t.second.take(6)} · ${t.third.title.ifBlank { "未命名" }}", "app:${AppRoute.Lms(t.first, t.third.id).id}") },
         )
     }
 

@@ -39,7 +39,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -127,7 +126,7 @@ internal fun CourseListPage(
     }
 
     PageScaffold(
-        title = if (lmsRoute is AppRoute.LmsNew) "新思源 2.0" else "思源学堂",
+        title = "思源学堂",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->

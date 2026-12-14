@@ -67,10 +67,16 @@ internal fun ShellTarget.toDesktop(): DesktopTarget? = when (this) {
 
 /**
  * 设置里的「默认启动 Tab」→ 开场那一页。存的可以是格子 id、规范化值或某个功能的路由 id；
- * 不在当前底栏上（被换掉了）回首页，认不出的值回日程。
+ * 不在当前底栏上（被换掉了）回首页，认不出的值回日程。旧路由 id 先按路由规范化再认
+ * （并存期的「新思源」`lms_new` 现在就是思源学堂 `lms`），免得被当成认不出的值落到日程。
  */
 internal fun desktopStartTarget(defaultTab: String, tabs: ShellTabs = desktopTabs()): DesktopTarget {
-    val raw = if (defaultTab in tabs.ids) defaultTab else SettingsStore.normalizeDefaultTab(defaultTab)
+    val legacy = appRouteOf(defaultTab.trim())?.let(BottomBarTabs::tabId)?.takeIf { it in tabs.ids }
+    val raw = when {
+        defaultTab in tabs.ids -> defaultTab
+        legacy != null -> legacy
+        else -> SettingsStore.normalizeDefaultTab(defaultTab)
+    }
     val id = BottomBarTabs.defaultTab(raw, tabs.ids)
     return tabs.byId(id)?.target?.toDesktop() ?: DesktopTarget.App(AppRoute.Main)
 }

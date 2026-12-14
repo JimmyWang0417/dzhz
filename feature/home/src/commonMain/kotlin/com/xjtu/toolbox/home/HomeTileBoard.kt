@@ -2307,7 +2307,6 @@ private const val FIGURE_MAX_CHARS = 8
  */
 private val LIST_TILES = setOf(
     AppRoute.Lms().id,
-    AppRoute.LmsNew().id,
     AppRoute.Community.id,
     AppRoute.Games.id,
     AppRoute.Agent.id,

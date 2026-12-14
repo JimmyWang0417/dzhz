@@ -480,7 +480,6 @@ internal val DESKTOP_SUPPORTED_ROUTES = listOf(
     // `Lms` 是带 `courseId` 的 data class（其余多数是 data object）⇒ 这一栏要用**默认实例**
     // `AppRoute.Lms()`（`id` = "lms"，与 :app 服务表里那一条同一个 id）。
     AppRoute.Lms() to "思源学堂",
-    AppRoute.LmsNew() to "新思源",
 
     // 三域的名字照 `:app` 服务表里的叫法（`AppServices.kt`）：「成绩」（jwapp）/
     // 「快速考勤流水」（iclassface） / 「社区」。桌面索引页上这一栏就是同名同 id。
@@ -791,8 +790,7 @@ private fun DesktopAffairsPage(
         // 考勤：有自己的独立登录入口，会话进门时才建
         AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
 
-        is AppRoute.Lms -> DesktopLmsPage(auth, demo, DesktopAuth.LMS_SITE_KEY, "思源学堂", route.courseId, route.activityId, back)
-        is AppRoute.LmsNew -> DesktopLmsPage(auth, demo, DesktopAuth.LMS_NEW_SITE_KEY, "新思源", route.courseId, route.activityId, back)
+        is AppRoute.Lms -> DesktopLmsPage(auth, demo, route.courseId, route.activityId, back)
 
         AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, back, onNavigate)
 
@@ -1108,21 +1106,22 @@ private fun DesktopCampusCardPage(
         )
     }
 
-/** 新旧思源同一套页面，只换站点会话（`AppLmsSource` 按会话类型选基础地址）。 */
+/** 思源学堂。 */
 @Composable
 private fun DesktopLmsPage(
     auth: DesktopAuth,
     demo: DemoScheduleHost?,
-    siteKey: String,
-    title: String,
     courseId: Int?,
     activityId: Int?,
     back: () -> Unit,
 ) = if (demo != null) {
     LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
-} else DesktopSiteGate(auth, siteKey, title) { site ->
+} else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
     val hintPrefs = remember { keyValueStore("feature_hints") }
-    LmsScreen(
+    // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动（与 :app 同一条做法）
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.xjtu.toolbox.lms.LocalLmsRoute provides AppRoute.Lms(courseId, activityId),
+    ) { LmsScreen(
         source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
         initialCourseId = courseId,
         initialActivityId = activityId,
@@ -1139,7 +1138,7 @@ private fun DesktopLmsPage(
         // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 桌面这一端的登记表
         // 就是 ~/Downloads 这个目录本身（与下载管理那一屏同一份实现）
         files = DesktopDownloadedFilesHost,
-    )
+    ) }
 }
 
 @Composable

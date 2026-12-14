@@ -54,7 +54,6 @@ private val VIVID_PALETTE: Map<String, VividPair> = mapOf(
     // ── 教务与课程 ──
     AppRoute.Schedule.id to VividPair(Color(0xFF2B76FF), Color(0xFF60A5FA), Color(0xFF1D56C8)),
     AppRoute.Lms().id to VividPair(Color(0xFF5B5FEF), Color(0xFF818CF8), Color(0xFF4346C4)),
-    AppRoute.LmsNew().id to VividPair(Color(0xFF5B5FEF), Color(0xFF818CF8), Color(0xFF4346C4)),
     AppRoute.SchoolCourse.id to VividPair(Color(0xFF06B6D4), Color(0xFF22D3EE), Color(0xFF0E7490)),
     AppRoute.Attendance.id to VividPair(Color(0xFF10B981), Color(0xFF34D399), Color(0xFF047857)),
     AppRoute.Iclassface.id to VividPair(Color(0xFF14B8A6), Color(0xFF2DD4BF), Color(0xFF0F766E)),

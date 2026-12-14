@@ -9,7 +9,6 @@ fun LoginType.siteKey(): String = when (this) {
     LoginType.DZPZ -> "dzpz"
     LoginType.VENUE -> "venue"
     LoginType.LMS -> "lms"
-    LoginType.LMS_NEW -> LmsNewSession.SITE_KEY
     LoginType.JIAOCAI -> "jiaocai"
     LoginType.COUPON -> "coupon"
     LoginType.FITNESS -> "fitness"
@@ -46,15 +45,12 @@ suspend fun SessionManager.ensureSite(
 
 /**
  * 打开学堂网页（作业提交页）之前：学堂会话和统一认证的登录态都补到可用，内置浏览器注进去就能免密进，
- * 见 [LmsSession.ensureWebSso]、[LmsNewSession.ensureWebSso]。[type] 是从哪个思源进来的。
+ * 见 [LmsSession.ensureWebSso]。
  */
-suspend fun SessionManager.ensureLmsWebSso(type: LoginType = LoginType.LMS) {
-    val site = getSite(type.siteKey())
+suspend fun SessionManager.ensureLmsWebSso() {
+    val site = getSite(LmsSession.SITE_KEY)
     val creds = credentials ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    when (site) {
-        is LmsSession -> site.ensureWebSso(creds.first, creds.second)
-        is LmsNewSession -> site.ensureWebSso(creds.first, creds.second)
-    }
+    (site as? LmsSession)?.ensureWebSso(creds.first, creds.second)
 }
 
 /**
