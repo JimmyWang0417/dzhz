@@ -382,6 +382,9 @@ abstract class SiteSession(
         }
     }
 
+    /** 会话近期确认有效：现在用它取数不会触发登录。首页下拉 / 返回刷新据此决定能不能提前取（不为刷新去登录）。 */
+    val recentlyValidated: Boolean get() = isFresh()
+
     /** 会话是否处于「近期确认有效」窗口内。 */
     private fun isFresh(): Boolean {
         val age = elapsedRealtimeMs() - lastValidatedAt

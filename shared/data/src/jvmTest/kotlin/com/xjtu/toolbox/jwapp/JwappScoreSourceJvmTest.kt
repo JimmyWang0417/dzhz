@@ -17,9 +17,9 @@ class JwappScoreSourceJvmTest {
             assertTrue(jwapp.hasLogin, "真登录应当成功")
             // 真提交过一次凭据（CAS 那半台是图书馆夹具在扮演）
             assertTrue(fake.library.credentialPosts.get() > 0, "应当真提交过一次凭据")
-            // 开放平台那一跳与带令牌的回跳都真的走过
+            // 开放平台那一跳真的走过；带令牌的落地页只读网址、不真去加载（学校那页会整页卡住）
             assertTrue(fake.jwapp.oauthLandings.get() > 0, "应当经过开放平台 authorize")
-            assertTrue(fake.jwapp.tokenLandings.get() > 0, "应当落在 app/index?token=… 上")
+            assertEquals(0, fake.jwapp.tokenLandings.get(), "令牌已在回跳网址里，不应再去加载 app/index")
 
             val source = AppJwappScoreSource(requireNotNull(jwapp.manager) { "站点上应当挂着会话管家" })
             runBlocking { source.getGrade(null) }

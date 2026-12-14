@@ -526,8 +526,10 @@ object HomeStatsRefresher {
         context: Context,
         manager: SessionManager?,
         accountType: AccountType = AccountType.UNDERGRADUATE,
-        /** 用户下拉（#950）：不看有效期，[FORCE_MIN_MS] 内刚取过的才跳过；有一轮在跑就等它跑完再来。 */
+        /** 用户下拉（#950）：各源当作到期（[FORCE_MIN_MS] 内刚取过的除外）；有一轮在跑就等它跑完再来。 */
         force: Boolean = false,
+        /** 刚从这一页回到首页（#951）：只有这一个源当作到期。 */
+        focus: AppRoute? = null,
     ) {
         if (force) {
             runLock.lock()
@@ -560,8 +562,12 @@ object HomeStatsRefresher {
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
-                // 下拉时有效期缩到 FORCE_MIN_MS：连拉几下不会把每个站点都重打一遍（统一认证会限流）
-                val ttl = if (force) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
+                // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到 FORCE_MIN_MS。
+                // 但绝不为它新登录——要登录的源只在会话近期确认有效（取数不会登录）时提前取，
+                // 否则照原有效期走，失败退避也原样保留：会话坏了时下拉 / 进出页面不会变成连环登录（统一认证会限流）
+                val early = (force || s.route.id == focus?.id) &&
+                    (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
+                val ttl = if (early) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
                 if (now - last < ttl && !(coldStart && !hasContent)) {
                     Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
                     continue

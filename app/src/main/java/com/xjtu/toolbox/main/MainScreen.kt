@@ -1256,8 +1256,8 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
             .collect { req ->
                 if (req == null) return@collect
                 try {
-                    req.from?.let { HomeStats.invalidate(context, it) }
-                    refreshHomeStats(context, loginNow.value, force = req.force)
+                    // 不清那张卡的时间戳：失败退避要留着，提前取不取由刷新器按会话状态定
+                    refreshHomeStats(context, loginNow.value, force = req.force, focus = req.from)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1326,9 +1326,14 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
 }
 
 /** 日程页：副标题、按钮、标签行由日程页送上来，挂到宿主的顶栏（主顶栏或压栈页自己的）。 */
-private suspend fun refreshHomeStats(context: android.content.Context, loginState: AppLoginState, force: Boolean = false) {
+private suspend fun refreshHomeStats(
+    context: android.content.Context,
+    loginState: AppLoginState,
+    force: Boolean = false,
+    focus: com.xjtu.toolbox.nav.AppRoute? = null,
+) {
     com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force)
+        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force, focus = focus)
         com.xjtu.toolbox.auth.checkSessionGuard()
         HomeSignals.bumpStatsVersion()
     }

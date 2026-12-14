@@ -12,6 +12,7 @@ import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.util.redactUrl
 import java.util.Base64
 import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -302,7 +303,44 @@ open class XJTULogin(
                     chain.proceed(chain.request())
                 }
                 .build()
+    }.let { c ->
+        // 落地页短路：子类认得出「凭证已经在这一跳的网址里」（[isLanding]）时不再真的去加载那一页，
+        // 当作一个空白的 200 交回，response.request.url 就是这条带凭证的网址，postLogin 照常从里面读。
+        // 网络拦截器逐跳检查、抛出；外层应用拦截器接住转成响应（网络拦截器自己不能不调 proceed）。
+        // 抛的是 ProtocolException 子类：OkHttp 不会把它当可恢复的错去换路由重试。
+        c.newBuilder()
+            .addInterceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } catch (e: LandingReached) {
+                    Response.Builder()
+                        .request(chain.request().newBuilder().url(e.url).build())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("".toResponseBody(null))
+                        .build()
+                }
+            }
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (isLanding(url)) {
+                    Log.d("XJTULogin", "landing reached, skip loading: ${url.host}${url.encodedPath}")
+                    throw LandingReached(url)
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
     }
+
+    /**
+     * 这一跳是不是登录的落地页、而且凭证已经在网址里（默认都不是）。是的话登录停在这里，不去加载那一页：
+     * 移动教务的落地页 `app/index` 会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
+     * 在构造客户端时就会被拦截器引用，子类实现里不能用自己的字段。
+     */
+    protected open fun isLanding(url: okhttp3.HttpUrl): Boolean = false
+
+    private class LandingReached(val url: okhttp3.HttpUrl) : java.net.ProtocolException("login landing reached")
 
     // 登录提交的 URL
     private var postUrl: String = ""
