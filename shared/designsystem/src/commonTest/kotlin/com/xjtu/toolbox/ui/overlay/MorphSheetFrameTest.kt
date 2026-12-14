@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.overlay
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.test.runTest
@@ -157,6 +158,31 @@ class MorphSheetFrameTest {
             val w = sharedTitleSwap(i / 100f)
             assertTrue(w in 0f..1f && w >= last)
             last = w
+        }
+    }
+
+    /** 起点 / 终点那一帧（缩放 1、中心就是这一行在 root 里的墨迹中心）：画出来的字必须正好盖在真 Text 上。 */
+    @Test
+    fun sharedTextLandsOnTheRealTextAtRest() {
+        // 这一行字在课格 / 色块里的位置（root 坐标），以及墨迹在排版自己坐标里的范围
+        val nodeInRoot = Offset(72f, 40f)
+        val inkLocal = Rect(0f, 4f, 180f, 52f)
+        val inkInRoot = inkLocal.translate(nodeInRoot)
+        val origin = sharedTextOrigin(inkLocal.center, inkInRoot.center, 1f, 1f)
+        // drawText 从排版原点画起：原点就该是这一行在 root 里的位置
+        assertEquals(nodeInRoot.x, origin.x, 0.001f)
+        assertEquals(nodeInRoot.y, origin.y, 0.001f)
+    }
+
+    /** 缩放途中：墨迹中心始终落在指定的中心上，不随缩放漂移。 */
+    @Test
+    fun sharedTextInkCenterStaysPinnedWhileScaling() {
+        val inkLocal = Rect(2f, 6f, 120f, 40f)
+        val at = Offset(300f, 500f)
+        for (k in listOf(0.5f, 1f, 1.7f)) {
+            val origin = sharedTextOrigin(inkLocal.center, at, k, k * 0.9f)
+            assertEquals(at.x, origin.x + inkLocal.center.x * k, 0.001f)
+            assertEquals(at.y, origin.y + inkLocal.center.y * k * 0.9f, 0.001f)
         }
     }
 }

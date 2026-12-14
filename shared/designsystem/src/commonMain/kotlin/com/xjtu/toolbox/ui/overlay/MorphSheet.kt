@@ -430,11 +430,9 @@ internal class MorphTextSlot {
     var node: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
     var root: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
-    /** 这一行字的墨迹范围（各行实际占到的左右、首行顶到末行底），在 [root] 的坐标里；还没排好时为 null。 */
-    fun inkInRoot(): Rect? {
+    /** 这一行字的墨迹范围（各行实际占到的左右、首行顶到末行底），在排版自己的坐标里；还没排好时为 null。 */
+    fun inkLocal(): Rect? {
         val l = layout ?: return null
-        val n = node?.takeIf { it.isAttached } ?: return null
-        val r = root?.takeIf { it.isAttached } ?: return null
         if (l.lineCount == 0) return null
         var left = Float.POSITIVE_INFINITY
         var right = Float.NEGATIVE_INFINITY
@@ -442,7 +440,14 @@ internal class MorphTextSlot {
             left = min(left, l.getLineLeft(i))
             right = max(right, l.getLineRight(i))
         }
-        val ink = Rect(left, l.getLineTop(0), right, l.getLineBottom(l.lineCount - 1))
+        return Rect(left, l.getLineTop(0), right, l.getLineBottom(l.lineCount - 1))
+    }
+
+    /** 同一块墨迹在 [root] 的坐标里（加上这一行在 root 里的位置）；还没排好时为 null。 */
+    fun inkInRoot(): Rect? {
+        val ink = inkLocal() ?: return null
+        val n = node?.takeIf { it.isAttached } ?: return null
+        val r = root?.takeIf { it.isAttached } ?: return null
         return ink.translate(r.localPositionOf(n, Offset.Zero))
     }
 }
@@ -873,6 +878,8 @@ private fun DrawScope.drawSharedTitle(
 ) {
     val headerLayout = headerTitle.layout
     val headerInk = headerTitle.inkInRoot()
+    // 画字用排版自己坐标里的墨迹中心（drawText 从排版原点画起）；定位用 root 坐标里的那份
+    val headerLocal = headerTitle.inkLocal()
     val block = f.block
     val sx = block.width / p.boxWidth
     val sy = block.height / p.boxHeight
@@ -884,6 +891,7 @@ private fun DrawScope.drawSharedTitle(
     // 元素内容居中贴在块里（缩放前的块坐标），跟块一起绕块中心缩放
     val elementLayout = elementTitle.layout
     val elementInk = elementTitle.inkInRoot()
+    val elementLocal = elementTitle.inkLocal()
     val elementCenter = elementInk?.let {
         val local = p.elementOrigin + it.center
         Offset(block.center.x + (local.x - p.boxWidth / 2f) * sx, block.center.y + (local.y - p.boxHeight / 2f) * sy)
@@ -892,14 +900,14 @@ private fun DrawScope.drawSharedTitle(
     val radius = f.blockRadius * min(sx, sy)
     val clipShape = morphCornerPath(block, radius, radius, smooth)
     clipPath(clipShape) {
-        if (elementLayout == null || elementInk == null || elementCenter == null) {
-            if (headerLayout != null && headerInk != null && headerCenter != null) {
-                drawTextLayer(headerLayout, headerInk.center, headerCenter, hsx, hsy, headerContentAlpha(f.progress))
+        if (elementLayout == null || elementInk == null || elementLocal == null || elementCenter == null) {
+            if (headerLayout != null && headerLocal != null && headerCenter != null) {
+                drawTextLayer(headerLayout, headerLocal.center, headerCenter, hsx, hsy, headerContentAlpha(f.progress))
             }
             return@clipPath
         }
-        if (headerLayout == null || headerInk == null || headerCenter == null) {
-            drawTextLayer(elementLayout, elementInk.center, elementCenter, sx, sy, 1f)
+        if (headerLayout == null || headerLocal == null || headerCenter == null) {
+            drawTextLayer(elementLayout, elementLocal.center, elementCenter, sx, sy, 1f)
             return@clipPath
         }
         // 字号按两头各自此刻的大小插值，两份缩放到同一个字号、贴在同一个中心
@@ -909,22 +917,29 @@ private fun DrawScope.drawSharedTitle(
         val ay = lerp(fe * sy, fh * hsy, t)
         val center = Offset(lerp(elementCenter.x, headerCenter.x, t), lerp(elementCenter.y, headerCenter.y, t))
         val swap = sharedTitleSwap(f.progress)
-        if (swap < 1f) drawTextLayer(elementLayout, elementInk.center, center, ax / fe, ay / fe, 1f - swap)
-        if (swap > 0f) drawTextLayer(headerLayout, headerInk.center, center, ax / fh, ay / fh, swap)
+        if (swap < 1f) drawTextLayer(elementLayout, elementLocal.center, center, ax / fe, ay / fe, 1f - swap)
+        if (swap > 0f) drawTextLayer(headerLayout, headerLocal.center, center, ax / fh, ay / fh, swap)
     }
 }
 
-/** 把排版好的一行字（墨迹中心 [inkCenter]，排版自己的坐标里）缩放 [kx] × [ky]、中心贴到 [at]。 */
+/** 把排版好的一行字（墨迹中心 [inkCenter]，必须是排版自己的坐标，不是 root 坐标）缩放 [kx] × [ky]、中心贴到 [at]。 */
 private fun DrawScope.drawTextLayer(layout: TextLayoutResult, inkCenter: Offset, at: Offset, kx: Float, ky: Float, alpha: Float) {
     if (alpha <= 0f) return
+    val origin = sharedTextOrigin(inkCenter, at, kx, ky)
     withTransform({
-        translate(at.x, at.y)
+        translate(origin.x, origin.y)
         scale(kx, ky, pivot = Offset.Zero)
-        translate(-inkCenter.x, -inkCenter.y)
     }) {
         drawText(layout, alpha = alpha.coerceIn(0f, 1f))
     }
 }
+
+/**
+ * 共享字整层的原点：排版缩放 [kx] × [ky] 以后，它自己坐标里的墨迹中心 [inkCenterLocal] 正好落在 [at]。
+ * [inkCenterLocal] 必须是排版自己的坐标——拿 root 坐标里的中心来减，字会整体偏掉「这一行在 root 里的位置」。
+ */
+internal fun sharedTextOrigin(inkCenterLocal: Offset, at: Offset, kx: Float, ky: Float): Offset =
+    Offset(at.x - inkCenterLocal.x * kx, at.y - inkCenterLocal.y * ky)
 
 private fun DrawScope.textSizeOf(layout: TextLayoutResult): Float {
     val size = layout.layoutInput.style.fontSize
