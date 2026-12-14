@@ -406,8 +406,9 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
 }
 
 /**
- * 学校的图标是透明底的黑色线稿：浅色模式垫浅色底板；深色模式换深色底板、线稿染成浅色（#954），
- * 单色线稿这样等于反色，又不会像整体反色那样把彩色图标染偏。图没到或取不到时显示服务名的首字。
+ * 学校的图标是透明底的线稿，有的带彩色或白色的块：浅色模式垫浅色底板原样画；深色模式换深色底板，
+ * 图标做「反色再转 180° 色相」（[ICON_DARK_FILTER]，#954）——明暗颠倒、色相不变：黑线变白，白块变深，
+ * 蓝的还是蓝的。不能整体染成一种浅色：带色的图标会糊成一片单色。图没到或取不到时显示服务名的首字。
  */
 @Composable
 private fun ServiceIcon(s: OfficialService, size: Dp) {
@@ -422,7 +423,7 @@ private fun ServiceIcon(s: OfficialService, size: Dp) {
         if (s.icon != null) AsyncImage(
             model = s.icon,
             contentDescription = null,
-            colorFilter = if (dark) androidx.compose.ui.graphics.ColorFilter.tint(ICON_INK_DARK) else null,
+            colorFilter = if (dark) ICON_DARK_FILTER else null,
             modifier = Modifier.size(size * 0.68f),
             onState = { loaded = it is AsyncImagePainter.State.Success },
         )
@@ -472,7 +473,21 @@ private class ServiceFavorites {
 private val ICON_PLATE = Color(0xFFEFF3F9)
 private val ICON_FALLBACK = Color(0xFF2F6BD8)
 private val ICON_PLATE_DARK = Color(0xFF262A31)
-private val ICON_INK_DARK = Color(0xFFE3E7EE)
+
+/**
+ * 深色模式的图标滤镜：`invert(1) hue-rotate(180deg)`（CSS 滤镜规范里的矩阵）合成一个颜色矩阵。
+ * 转 180° 的色相矩阵 H 每行和为 1，所以 H·(255 − c) = 255 − H·c：矩阵取 −H、偏移 255；透明度不动。
+ */
+private val ICON_DARK_FILTER = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+    androidx.compose.ui.graphics.ColorMatrix(
+        floatArrayOf(
+            0.574f, -1.430f, -0.144f, 0f, 255f,
+            -0.426f, -0.430f, -0.144f, 0f, 255f,
+            -0.426f, -1.430f, 0.856f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    ),
+)
 private val ICON_FALLBACK_DARK = Color(0xFF8DB4FF)
 
 /** 使用次数：一万以下照写，一万起写「x.x万」、百万起写整万、一亿起写「x.x亿」（#955）。 */
