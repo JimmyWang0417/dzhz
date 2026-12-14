@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -565,8 +564,9 @@ private fun FloatingOrb(
                         (dockY + (y.value - dockY) * t).roundToInt() - room,
                     )
                 }
-                // 这一层比球大一圈，把投影包在里面；只改透明度、不缩放（球的玻璃按窗口坐标取背景，缩放会取错位）
-                .graphicsLayer { alpha = (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) }
+                // 这一层比球大一圈，把投影包在里面。不在这里设透明度（不缩放，球的玻璃按窗口坐标取背景）：
+                // 半透明时整层会画进一张矩形离屏图，滚动时球缩到边上变淡，那张图的边界就是贴边的一道硬边。
+                // 淡出交给球自己（PidaiOrb 的 fade：玻璃与投影由浮层渲染器按透明度画）
                 .padding(ORB_SHADOW_ROOM)
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
@@ -601,6 +601,7 @@ private fun FloatingOrb(
                 onHoldEnd = stage::holdEnd,
                 onBoundsChange = {},
                 backdrop = backdrop,
+                fade = { (lift?.invoke() ?: 1f) * (1f - 0.5f * tuck.value) },
             )
             PageHintBubble(stage, onOpen, onRight = { x.value > maxX / 2 })
         }

@@ -110,6 +110,12 @@ internal fun PidaiOrb(
     modifier: Modifier = Modifier,
     shown: () -> Float = { 1f },
     backdrop: CouiBackdrop? = null,
+    /**
+     * 整颗球的淡出（悬浮球滚动时缩到边上变淡）。玻璃与投影交给浮层渲染器按这个透明度画（着色器里算，不经离屏图），
+     * 球面上的表情、光晕各自淡——都在圆里面，单独淡裁不到。不要在外面套图层透明度：
+     * 半透明时整层会画进一张矩形离屏图，投影被裁在矩形边上，贴边时露出一道硬边。
+     */
+    fade: () -> Float = { 1f },
 ) {
     val style = pidaiNavAppearance()
     val gaze = rememberPidaiGaze()
@@ -129,11 +135,12 @@ internal fun PidaiOrb(
     var pressed by remember { mutableStateOf(false) }
     val body = rememberOrbBody(phase, armed, pressed, thinking, excited) { voice?.level ?: 0f }
     val currentShown by rememberUpdatedState(shown)
+    val currentFade by rememberUpdatedState(fade)
     if (glass != null) {
         DisposableEffect(glass, body) {
             glass.pull = body.pull
             glass.scale = { body.scale() * (0.6f + 0.4f * currentShown()) }
-            glass.alpha = { currentShown() }
+            glass.alpha = { currentShown() * currentFade() }
             onDispose {}
         }
     }
@@ -171,8 +178,8 @@ internal fun PidaiOrb(
             VoiceRipples(phase, level = { voice?.level ?: 0f }, color = MiuixTheme.colorScheme.primary, modifier = Modifier.size(46.dp))
         }
         if (ownGlass != null && backdrop != null) CouiGlassOrb(backdrop, ownGlass, Modifier.size(GLASS_BAR_HEIGHT))
-        if (disc) OrbDisc(body)
-        if (glass != null || disc) OrbGlow(body)
+        if (disc) OrbDisc(body, fade = { currentFade() })
+        if (glass != null || disc) OrbGlow(body, fade = { currentFade() })
         PidaiNavButton(
             onClick = onTap,
             excited = excited,
@@ -201,7 +208,7 @@ internal fun PidaiOrb(
                 // 没开起来（缺 Key、没授权）就不算这颗的
                 if (voicePhase == VoicePhase.IDLE) mine = false
             },
-            modifier = Modifier.then(gaze.track),
+            modifier = Modifier.then(gaze.track).graphicsLayer { alpha = currentFade() },
         )
         // 这一页点开先出专属面板（不是对话）：球的右上角挂一颗小星标
         val marked = com.xjtu.toolbox.ui.components.PidaiPageContext.panel() != null && phase == VoicePhase.IDLE
@@ -326,11 +333,12 @@ private fun rememberOrbBody(
  * 不牵连底栏那边的采样和模糊。
  */
 @Composable
-private fun OrbGlow(body: OrbBody) {
+private fun OrbGlow(body: OrbBody, fade: () -> Float = { 1f }) {
     Box(
         Modifier
             .size(GLASS_BAR_HEIGHT)
             .graphicsLayer {
+                alpha = fade()
                 val k = body.scale()
                 scaleX = k
                 scaleY = k
@@ -346,13 +354,14 @@ private fun OrbGlow(body: OrbBody) {
  * 投影是中性的。不透明，所以不随页面变色。
  */
 @Composable
-private fun OrbDisc(body: OrbBody) {
+private fun OrbDisc(body: OrbBody, fade: () -> Float = { 1f }) {
     val base = MiuixTheme.colorScheme.surfaceContainerHigh
     val dark = base.luminance() < 0.5f
     Box(
         Modifier
             .size(GLASS_BAR_HEIGHT)
             .graphicsLayer {
+                alpha = fade()
                 val k = body.scale()
                 scaleX = k
                 scaleY = k
