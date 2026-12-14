@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.glass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -39,7 +40,12 @@ actual fun CouiIconMenu(
 
     CouiToolbarActionButton(
         onClick = { anchor.open { onExpandedChange(true) } },
-        modifier = modifier.couiMenuAnchor(anchor).graphicsLayer { alpha = anchor.elementAlpha },
+        // 透明度逐笔乘上去、不走离屏层：默认策略在半透明时把按钮画进一张和它布局一样大的离屏图，
+        // 伸出边界的投影被裁掉，淡入到 1 的那一帧投影才整片冒出来——收起时「闪一下更重的投影」就是它
+        modifier = modifier.couiMenuAnchor(anchor).graphicsLayer {
+            alpha = anchor.elementAlpha
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+        },
     ) { icon() }
 
     // 菜单跟 App 的深浅色模式走（含用户强制的深/浅色），不跟系统：和顶栏按钮同一套口径。
