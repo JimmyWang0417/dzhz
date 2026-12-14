@@ -156,22 +156,27 @@ class MainActivity : ComponentActivity() {
                 customColorHex = customColorHex,
                 customDarkColorHex = customDarkColorHex,
             ) {
-                // 全窗口采样源：右上角 COUI 菜单的毛玻璃 / 描边材质从这里取被盖住的窗口内容。
-                // 菜单窗口是 Popup，不在采样树里，所以挂在组合根上最稳；isolateContent = false
-                // 是 COUI demo 用的模式（空闲时不强制整窗离屏），内容异常时改单参数版本。
+                // 全窗口采样源：COUI 菜单的毛玻璃 / 描边材质从这里取被盖住的窗口内容。
+                // isolateContent = false 是 COUI demo 用的模式（空闲时不强制整窗离屏），内容异常时改单参数版本。
+                //
+                // 同窗口覆盖层宿主（OverlayHost）包在采样源外面：顶栏圆钮变成菜单这类「元素变成浮层」
+                // 画在主窗口自己的根部、所有内容（含底栏）之上，和元素同一帧上屏（Popup 是另一个窗口，做不到）；
+                // 它又不在采样源录制的那一层里，菜单采样时采不到自己。从触点弹出的菜单仍是 Popup。
                 com.xjtu.toolbox.main.SystemWallpaperWindow {
-                    ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
-                        Box(Modifier.fillMaxSize().preferredFrameRate(androidx.compose.ui.FrameRateCategory.High).then(windowSource)) {
-                            AppRoot(
-                                initialRoute = launchRoute.value,
-                                onInitialRouteConsumed = { launchRoute.value = null },
-                                initialTab = launchTab.value,
-                                onInitialTabConsumed = { launchTab.value = null },
-                                onReady = {
-                                    if (!isAppReady) reportFullyDrawn() // 进启动统计（ApplicationStartInfo 的 FULLY_DRAWN）
-                                    isAppReady = true
-                                },
-                            )
+                    com.xjtu.toolbox.ui.overlay.OverlayHost {
+                        ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
+                            Box(Modifier.fillMaxSize().preferredFrameRate(androidx.compose.ui.FrameRateCategory.High).then(windowSource)) {
+                                AppRoot(
+                                    initialRoute = launchRoute.value,
+                                    onInitialRouteConsumed = { launchRoute.value = null },
+                                    initialTab = launchTab.value,
+                                    onInitialTabConsumed = { launchTab.value = null },
+                                    onReady = {
+                                        if (!isAppReady) reportFullyDrawn() // 进启动统计（ApplicationStartInfo 的 FULLY_DRAWN）
+                                        isAppReady = true
+                                    },
+                                )
+                            }
                         }
                     }
                 }

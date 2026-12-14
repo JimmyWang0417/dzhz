@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntRect
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import kotlin.math.roundToInt
 
 /**
@@ -28,7 +29,9 @@ import kotlin.math.roundToInt
  *
  * - [Touch]：从按下的触点长出来（原厂行为，适合设置行、长按菜单这类「点哪从哪展开」）。
  * - [FromElement]：元素本身变成菜单（顶栏圆钮）：面板从元素的可见轮廓长出来、全程盖住它，
- *   收起时缩回原位再交还；元素在 [CouiMenuAnchor.covered] 期间要藏起来。
+ *   收起时缩回原位再交还。面板画在和元素同一个窗口的根部覆盖层里（见 OverlayHost），
+ *   元素挂 [com.xjtu.toolbox.ui.overlay.elementAnchor]（[CouiMenuAnchor.element]），变形期间由菜单藏起来。
+ *   这个窗口没有覆盖层宿主（对话框、底部弹窗里）时退回 [Touch]。
  */
 enum class CouiMenuPlacement { Touch, FromElement }
 
@@ -39,16 +42,11 @@ class CouiMenuAnchor internal constructor(private val view: View) {
     internal var pendingTouchPosition: Offset? = null
     private var clickPosition: Offset? by mutableStateOf(null)
 
-    /** 正从这个元素变出来的菜单（[CouiMenuPlacement.FromElement]）。 */
-    internal var morphingMotion: CouiMenuMotion? by mutableStateOf(null)
-
-    /** 菜单正替这个元素画着它：元素自己藏起来，免得和变形中的面板叠成两个。 */
-    internal val covered: Boolean
-        get() = morphingMotion?.coversElement == true
-
-    /** 元素此刻该有的不透明度：被盖住时 0，收起换手时随面板淡出淡入。 */
-    internal val elementAlpha: Float
-        get() = morphingMotion?.elementAlpha ?: 1f
+    /**
+     * [CouiMenuPlacement.FromElement] 用的元素锚点：元素交出自己的外观、变形期间被菜单藏起来。
+     * 元素外层挂 `Modifier.elementAnchor(anchor.element)`，元素组件在 `LocalElementAnchor` 下发布外观。
+     */
+    internal val element = ElementAnchor()
 
     internal val positionInWindow: Offset?
         get() {

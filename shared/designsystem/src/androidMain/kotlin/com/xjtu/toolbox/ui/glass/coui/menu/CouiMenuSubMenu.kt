@@ -171,7 +171,7 @@ internal fun <T> CouiMenuWithSubMenu(
     val childScroll = rememberScrollState()
     val main = remember { CouiMenuPanel<T>(mainScroll) }
     val child = remember { CouiMenuPanel<T>(childScroll) }
-    val effectivePlacement = if (placement == CouiMenuPlacement.FromElement && anchor == null) CouiMenuPlacement.Touch else placement
+    val effectivePlacement = resolveCouiMenuPlacement(placement, anchor)
     val motion = rememberCouiMenuMotion(expanded, morph = effectivePlacement == CouiMenuPlacement.FromElement)
     val mainTouch = rememberCouiTouchMotion(expanded)
     val childTouch = rememberCouiTouchMotion(expanded)
@@ -204,6 +204,7 @@ internal fun <T> CouiMenuWithSubMenu(
         // 整组退场取消子转场并保留当前形状; 只收子菜单才回到父行。
         if (!expanded) {
             // 按钮变形收起时子面板跟不上主面板的裁切和非等比缩放：撤掉子面板, 一级整块缩回按钮。
+            // 返回键先收子菜单、再收整个菜单（见下面 CouiMenuPopup 的 onDismissRequest）。
             if (motion.morph && state.parentIndex != null) {
                 state.hide()
                 state.progress.snapTo(0f)

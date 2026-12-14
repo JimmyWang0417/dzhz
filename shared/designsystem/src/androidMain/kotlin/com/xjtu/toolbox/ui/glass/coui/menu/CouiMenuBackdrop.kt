@@ -24,7 +24,7 @@ fun WithoutCouiMenuBackdrop(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalCouiMenuBackdrop provides null, content = content)
 }
 
-/** 内容修饰符挂到所属窗口的内容根节点; Popup 菜单自身不进入采样树。 */
+/** 内容修饰符挂到所属窗口的内容根节点; 菜单自身（Popup 窗口或根部覆盖层 OverlayHost）不进入采样树。 */
 @Composable
 fun ProvideCouiMenuBackdrop(content: @Composable (Modifier) -> Unit) {
     ProvideCouiMenuBackdrop(isolateContent = true, content = content)

@@ -3,8 +3,6 @@ package com.xjtu.toolbox.ui.glass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
@@ -16,6 +14,8 @@ import com.xjtu.toolbox.ui.glass.coui.menu.CouiMenuItem
 import com.xjtu.toolbox.ui.glass.coui.menu.Menu
 import com.xjtu.toolbox.ui.glass.coui.menu.couiMenuAnchor
 import com.xjtu.toolbox.ui.glass.coui.menu.rememberCouiMenuAnchor
+import com.xjtu.toolbox.ui.overlay.LocalElementAnchor
+import com.xjtu.toolbox.ui.overlay.elementAnchor
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
@@ -23,8 +23,10 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
  * （材质、两级子菜单都在那边）。菜单的窗口采样源由 App 根部的
  * `ProvideCouiMenuBackdrop` 提供，没有采样源时菜单退回不透明的实色面板。
  *
- * 按钮本身变成菜单（[CouiMenuPlacement.FromElement]）：面板从圆钮长出来、图标由面板带着走，
- * 这段时间真按钮藏起来；收起时缩回圆钮，真按钮回来后面板在它上面淡出。
+ * 按钮本身变成菜单（[CouiMenuPlacement.FromElement]）：面板画在和按钮同一个窗口的根部覆盖层里
+ * （App 根部的 OverlayHost），从圆钮长出来、图标由面板带着走。圆钮在 [LocalElementAnchor] 下把自己的
+ * 玻璃外观（采样源、材质、投影、形状、图标、按压形变）交给锚点，变形落在按钮上的那一端由覆盖层照它画；
+ * 变形期间真按钮藏起来（[elementAnchor]），打开、收起落定各硬切一次，同一窗口同一帧，不交叉淡化。
  */
 @Composable
 actual fun CouiIconMenu(
@@ -38,15 +40,13 @@ actual fun CouiIconMenu(
     val anchor = rememberCouiMenuAnchor()
     val items = rememberCouiMenuEntries(content).toCouiMenuItems()
 
-    CouiToolbarActionButton(
-        onClick = { anchor.open { onExpandedChange(true) } },
-        // 透明度逐笔乘上去、不走离屏层：默认策略在半透明时把按钮画进一张和它布局一样大的离屏图，
-        // 伸出边界的投影被裁掉，淡入到 1 的那一帧投影才整片冒出来——收起时「闪一下更重的投影」就是它
-        modifier = modifier.couiMenuAnchor(anchor).graphicsLayer {
-            alpha = anchor.elementAlpha
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-        },
-    ) { icon() }
+    // 圆钮把自己的外观交给锚点（CouiTopAppBarButton 读 LocalElementAnchor）；被菜单接手时整颗藏起来
+    CompositionLocalProvider(LocalElementAnchor provides anchor.element) {
+        CouiToolbarActionButton(
+            onClick = { anchor.open { onExpandedChange(true) } },
+            modifier = modifier.couiMenuAnchor(anchor).elementAnchor(anchor.element),
+        ) { icon() }
+    }
 
     // 菜单跟 App 的深浅色模式走（含用户强制的深/浅色），不跟系统：和顶栏按钮同一套口径。
     CompositionLocalProvider(LocalCouiDarkTheme provides LocalIsDarkTheme.current) {
@@ -62,7 +62,9 @@ actual fun CouiIconMenu(
             anchor = anchor,
             placement = CouiMenuPlacement.FromElement,
             // 圆钮的触控区是 48dp、可见圆 40dp：内缩 4dp，面板从看得见的那颗圆长出来。
+            // 圆钮报告了自己的可见表面时以它为准，这里只是兜底按钮（没交外观）的估计。
             anchorInset = DpOffset(4.dp, 4.dp),
+            // 圆钮交出了外观时图标用它的内容拷贝；这里是兜底按钮的图标
             trigger = { ToolbarButtonContent(icon) },
         )
     }
