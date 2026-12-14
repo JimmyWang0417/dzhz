@@ -42,19 +42,26 @@ import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.ceil
 import org.json.JSONObject
 
-/** 每个源只挂到一个内容节点, 该子树不得采样自身。parent 用于叠加所属窗口。 */
+/**
+ * 每个源只挂到一个内容节点, 该子树不得采样自身。parent 用于叠加所属窗口。
+ *
+ * [sampleOnly]：源节点只录进采样层、不画上屏。给玻璃垫一条采样底色时用（顶栏外的分类胶囊、
+ * 列表里的搜索头）：这条底色和后面的页面同色，画上屏毫无用处，反而会把上方兄弟节点伸进来的
+ * 投影整块盖掉，在它上沿切出一条硬线。少画一遍，录制照旧。
+ */
 @Composable
 fun rememberCouiBackdrop(
     parent: CouiBackdrop? = null,
     diagnosticName: String? = null,
+    sampleOnly: Boolean = false,
     drawSource: ContentDrawScope.() -> Unit = { drawContent() },
 ): CouiBackdrop {
     var diagnosticGeneration by remember { mutableIntStateOf(0) }
     val layer = key(diagnosticGeneration) { rememberGraphicsLayer() }
     val snapshotLayer = key(diagnosticGeneration) { rememberGraphicsLayer() }
     val source = rememberUpdatedState(drawSource)
-    return remember(layer, snapshotLayer, parent, diagnosticName) {
-        CouiBackdrop(layer, snapshotLayer, parent, diagnosticName, { diagnosticGeneration++ }) { source.value(this) }
+    return remember(layer, snapshotLayer, parent, diagnosticName, sampleOnly) {
+        CouiBackdrop(layer, snapshotLayer, parent, diagnosticName, { diagnosticGeneration++ }, sampleOnly) { source.value(this) }
     }
 }
 
@@ -70,6 +77,7 @@ class CouiBackdrop internal constructor(
     private val parent: CouiBackdrop?,
     internal val diagnosticName: String?,
     private val recreateForDiagnostics: () -> Unit,
+    private val sampleOnly: Boolean,
     private val drawSource: ContentDrawScope.() -> Unit,
 ) {
     private var drawPassCount = 0L
@@ -247,7 +255,7 @@ class CouiBackdrop internal constructor(
         if (activeConsumers == 0 && !CouiRenderDiagnostics.enabled) {
             recorded = false
             snapshotRecorded = false
-            drawSource(scope)
+            if (!sampleOnly) drawSource(scope)
             return
         }
         scope.apply {
@@ -259,7 +267,7 @@ class CouiBackdrop internal constructor(
                 }
                 drawSource(this@apply)
             }
-            drawLayer(layer)
+            if (!sampleOnly) drawLayer(layer)
         }
         if (!isolate && sharedSnapshot) {
             val size = IntSize(ceil(scope.size.width).toInt(), ceil(scope.size.height).toInt())

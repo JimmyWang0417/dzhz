@@ -16,13 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import com.xjtu.toolbox.ui.glass.androidBackdrop
 import com.xjtu.toolbox.ui.glass.coui.CouiSearchBarState
 import com.xjtu.toolbox.ui.glass.coui.SearchBar
 import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 学辅资料落进公共 Downloads 并登记进下载记录（[category] 见 [LmsDownloadStore]）。 */
 class AndroidZyxfSaver(
@@ -107,17 +109,20 @@ object AndroidZyxfPreview : ZyxfPreviewHost {
 /**
  * 搜索头：COUI 常驻搜索胶囊。带放大镜的输入胶囊、占位提示、输入后的圆点清空叉；
  * 一直展开（学辅页的搜索就长在列表里，没有「点开 / 取消」），材质采一条就地录的页面底色。
+ *
+ * 这条底色和顶栏外的分类胶囊同一个做法：有壁纸时底色透明、由壁纸采样源垫底（#847），
+ * 而且只录不画（sampleOnly）——画上屏的话有壁纸时会盖住壁纸，没壁纸时也只是一条和页面同色的实底。
  */
 @Composable
 fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    val backdrop = rememberCouiBackdrop()
+    val backdrop = rememberCouiBackdrop(parent = LocalWallpaperBackdrop.current.androidBackdrop(), sampleOnly = true)
     val state = rememberCouiSearchBarState(expanded = true)
     Box(Modifier.fillMaxWidth()) {
         Box(
             Modifier
                 .matchParentSize()
                 .couiBackdrop(backdrop)
-                .background(MiuixTheme.colorScheme.surface),
+                .background(pageBackgroundColor),
         )
         SearchBar(
             // 上下各留 8dp：浮层投影要有一圈可采样的底色，否则阴影外沿会采到透明

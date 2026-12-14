@@ -64,6 +64,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -377,7 +378,9 @@ fun JwappScoreScreen(
                     }
 
                     fullLineItem {
-                        Column(Modifier.enterOnce(1)) {
+                        // 抬一层：分类胶囊在这一列里面，它自己的 zIndex 越不过这一列；不抬的话下一张成绩卡
+                        // 会盖住选中胶囊向下伸出的投影
+                        Column(Modifier.enterOnce(1).zIndex(1f)) {
                             // 搜索独占一行；学期和分类合成下面一行横滑，同一种胶囊、同一个高度
                             AppSearchBar(
                                 query = searchQuery,
