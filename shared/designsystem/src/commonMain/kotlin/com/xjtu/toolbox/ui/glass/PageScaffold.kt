@@ -217,11 +217,14 @@ fun PageScaffold(
         ) {
             // remaining = 还没被外层扣掉的部分。外层的 withoutTop 已经把「横向 + 底部」都扣了
             // （经典风格连顶部也扣了，那时 top 为 0），所以全是 0：再给底部，底栏 80dp 就会避让成 160dp
-            // 钉住的页没有自己的 behavior：正文用 ReportScrollPosition 报到骨架这份上，
-            // 起不起雾按真实位置算，而不是靠滚动增量（有上限，滚深了再回滚一点就会误判回到顶部）
+            // 正文里的列表（名片墙、ReportScrollPosition）把真实位置报给顶栏，起不起雾按真实位置算，
+            // 而不是靠滚动增量（有上限，滚深了再往回滑一点就会误判回到顶部、雾没了）。
+            // 钉住的页报给骨架这份；页面自己交了折叠行为的，外面已有接收方（下拉刷新、分栏）就交给它，
+            // 没有就报给这一页自己的顶栏——以前这种情况没人接，思源等页往回滑时顶栏模糊会丢
+            val reporter = if (scrollBehavior == null) behavior else LocalCouiScrollReporter.current ?: behavior
             CompositionLocalProvider(
                 LocalTopBarScrollGate provides gate,
-                LocalCouiScrollReporter provides (if (scrollBehavior == null) behavior else LocalCouiScrollReporter.current),
+                LocalCouiScrollReporter provides reporter,
             ) {
                 content(
                     PageContentPadding(
