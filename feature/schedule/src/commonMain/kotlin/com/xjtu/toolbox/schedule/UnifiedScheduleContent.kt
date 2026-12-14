@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,6 +60,7 @@ import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.overlay.LocalMorphSourceTracker
 import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
 import com.xjtu.toolbox.ui.overlay.Publish
 import com.xjtu.toolbox.ui.overlay.morphAnchor
@@ -129,6 +131,8 @@ fun TodayTimeline(
     /** 系统日历里的日程（设置里打开才有）：落在今天的那段插进时间轴，以后的在 [buildUpcoming] 里。 */
     calendarEvents: List<SystemCalendarEvent> = emptyList(),
     onCalendarClick: (SystemCalendarEvent) -> Unit = {},
+    /** 点时间轴上的考试卡：考试详情从这张卡长出来（调用方从 LocalMorphSourceTracker 取刚点的元素）。 */
+    onExamClick: (ExamItem) -> Unit = {},
     /** 当前真实教学周（> 0 时用于查今日已上课的考勤记录）。 */
     currentWeek: Int = 0,
     /** 考勤索引（null 表示未开启或未就绪）。 */
@@ -141,10 +145,12 @@ fun TodayTimeline(
     // 今天的自建待办（含排日程、小岱精选加进来的）：存储一改动就重读（#545）
     val todoRevision = SelfTodoStore.revision
     val (untimedTodos, timedTodos) = remember(today, todoRevision) { todayTodosOf(SelfTodoStore.open(), today) }
-    var openedTodo by remember { mutableStateOf<SelfTodo?>(null) }
+    /** 点开的待办详情：从时间轴的待办卡长出来；不带时刻的那几行从底边滑上来（见 DetailSheets）。 */
+    val todoSheets = remember { DetailSheets<SelfTodo>() }
+    val morphTracker = LocalMorphSourceTracker.current
     val completeTodo: (SelfTodo) -> Unit = { t ->
         SelfTodoStore.complete(t.id)
-        if (openedTodo?.id == t.id) openedTodo = null
+        todoSheets.close { it.id == t.id }
         com.xjtu.toolbox.platform.showBriefMessage("已完成：${stripDatePrefix(t.title)}")
     }
     val entries = remember(courses, exams, today, todayHomework, calendarEvents, timedTodos) {
@@ -179,6 +185,7 @@ fun TodayTimeline(
                     ).joinToString("  "),
                     kind = EntryKind.EXAM,
                     course = null,
+                    exam = e,
                 )
             }
         val fromHomework = todayHomework
@@ -275,8 +282,10 @@ fun TodayTimeline(
     )
 
     // 待办详情：看一眼就走的东西用底部面板，不跳页
-    openedTodo?.let { todo ->
-        TodoDetailSheet(todo = todo, onComplete = { completeTodo(todo) }, onNavigate = onNavigate, onDismiss = { openedTodo = null })
+    todoSheets.entries.forEach { entry ->
+        key(entry) {
+            TodoDetailSheet(entry, onComplete = { completeTodo(entry.item) }, onNavigate = onNavigate, onDismiss = { todoSheets.remove(entry) })
+        }
     }
 
     // 两边都没内容才是真的空——只要「接下来」有东西，就不该用一整页空状态盖住它。
@@ -323,7 +332,7 @@ fun TodayTimeline(
                 item(key = "todo_label") { Box(Modifier.enterOnce(0)) { SectionLabel("今天要做") } }
                 itemsIndexed(untimedTodos, key = { _, t -> "todo_${t.id}" }) { i, t ->
                     Box(Modifier.animateItem().enterOnce(1 + i)) {
-                        TodoRow(t, onCheck = { completeTodo(t) }, onClick = { openedTodo = t })
+                        TodoRow(t, onCheck = { completeTodo(t) }, onClick = { todoSheets.open(t, null) })
                     }
                 }
             }
@@ -360,8 +369,9 @@ fun TodayTimeline(
                     Box(Modifier.enterOnce(timedBase + i)) {
                         TimelineRow(
                             e, past, courseColors, onCourseClick, progress, onNavigate,
-                            onTodoClick = { openedTodo = it },
+                            onTodoClick = { todoSheets.open(it, morphTracker?.tapping) },
                             onCalendarClick = onCalendarClick,
+                            onExamClick = onExamClick,
                             onTodoCheck = completeTodo,
                             attendanceStatus = attendanceStatus,
                         )
@@ -430,6 +440,7 @@ private data class TimelineEntry(
     /** 有具体时刻的自建待办：点开看详情，圆圈直接勾掉。 */
     val todo: SelfTodo? = null,
     val event: SystemCalendarEvent? = null,
+    val exam: ExamItem? = null,
 )
 
 /** 今日顶上「全天」那一组的一行：系统日历的全天日程（含把今天整个盖住的跨天日程），不画钟点。 */
@@ -508,6 +519,7 @@ private fun TimelineRow(
     onTodoClick: (SelfTodo) -> Unit = {},
     onTodoCheck: (SelfTodo) -> Unit = {},
     onCalendarClick: (SystemCalendarEvent) -> Unit = {},
+    onExamClick: (ExamItem) -> Unit = {},
     attendanceStatus: WaterType? = null,
 ) {
     val accent = when (e.kind) {
@@ -556,10 +568,10 @@ private fun TimelineRow(
         val body: @Composable () -> Unit = {
             TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
         }
-        // 课程卡能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
+        // 课程、考试、日历、待办卡能长成各自的详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
         // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子，没有缩放、压暗），只多登记一下「刚点的是它」
         val source = rememberMorphSource()
-        if (e.course != null) {
+        if (e.course != null || e.exam != null || e.event != null || e.todo != null) {
             val latestColors = rememberUpdatedState(cardColors)
             val latestBody = rememberUpdatedState(body)
             val background: @Composable BoxScope.() -> Unit = remember(source) {
@@ -578,6 +590,7 @@ private fun TimelineRow(
             onClick = source.clickHandler {
                 when {
                     e.course != null -> onCourseClick(e.course)
+                    e.exam != null -> onExamClick(e.exam)
                     e.todo != null -> onTodoClick(e.todo)
                     e.event != null -> onCalendarClick(e.event)
                     else -> e.route?.let(onNavigate)
@@ -735,44 +748,49 @@ private fun TodoRow(todo: SelfTodo, onCheck: () -> Unit, onClick: () -> Unit) {
     }
 }
 
-/** 待办详情底部面板：备注全文、原文链接，和「标记完成」。 */
+/**
+ * 待办详情：备注全文、原文链接，和「标记完成」。从点开它的待办卡长出来，标题飞成弹层标题（见 MorphSheet）；
+ * 不是点卡片打开的从底边滑上来。勾掉以后卡片没了，弹层就滑下去。
+ */
 @Composable
-private fun TodoDetailSheet(todo: SelfTodo, onComplete: () -> Unit, onNavigate: (AppRoute) -> Unit, onDismiss: () -> Unit) {
+private fun TodoDetailSheet(entry: DetailSheet<SelfTodo>, onComplete: () -> Unit, onNavigate: (AppRoute) -> Unit, onDismiss: () -> Unit) {
+    val todo = entry.item
     val link = remember(todo.content) { Regex("""https?://\S+""").find(todo.content)?.value }
     val note = remember(todo.content, link) { link?.let { todo.content.replace(it, "") }?.trim() ?: todo.content.trim() }
-    top.yukonga.miuix.kmp.overlay.OverlayBottomSheet(
-        show = true,
+    com.xjtu.toolbox.ui.overlay.MorphSheet(
+        visible = entry.show.value,
+        onDismissRequest = { entry.show.value = false },
+        onDismissed = onDismiss,
+        anchor = entry.anchor,
         title = stripDatePrefix(todo.title),
-        onDismissRequest = onDismiss,
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
-            val meta = listOfNotNull(todo.course, SelfTodoRules.dueText(todo)?.let { "$it 截止" }).joinToString(" · ")
-            if (meta.isNotEmpty()) {
-                Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                Spacer(Modifier.height(8.dp))
+        val meta = listOfNotNull(todo.course, SelfTodoRules.dueText(todo)?.let { "$it 截止" }).joinToString(" · ")
+        if (meta.isNotEmpty()) {
+            Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (note.isNotEmpty()) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(note, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
             }
-            if (note.isNotEmpty()) {
-                androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(note, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            if (link != null) {
-                com.xjtu.toolbox.ui.components.TextLink(
-                    text = "查看原文",
-                    chevron = true,
-                    onClick = { onDismiss(); onNavigate(AppRoute.Browser(link)) },
-                    modifier = Modifier.offset(x = (-10).dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            top.yukonga.miuix.kmp.basic.TextButton(
-                text = "标记完成",
-                onClick = onComplete,
-                modifier = Modifier.fillMaxWidth(),
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
+            Spacer(Modifier.height(8.dp))
+        }
+        if (link != null) {
+            // 跳去原文：页面马上要换走，不演收起
+            com.xjtu.toolbox.ui.components.TextLink(
+                text = "查看原文",
+                chevron = true,
+                onClick = { onDismiss(); onNavigate(AppRoute.Browser(link)) },
+                modifier = Modifier.offset(x = (-10).dp),
             )
         }
+        Spacer(Modifier.height(12.dp))
+        top.yukonga.miuix.kmp.basic.TextButton(
+            text = "标记完成",
+            onClick = onComplete,
+            modifier = Modifier.fillMaxWidth(),
+            colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
+        )
     }
 }
 

@@ -233,13 +233,13 @@ fun ScheduleScreen(
     // 下钻能力不能因为从哪一级点进来而不同。
     // 宽屏不走这一支：右栏已经在展示同一份选中，再弹一次就是两份。
     SideEffect { s.wide = isWideLayout }
-    // 一张在收起（缩回自己的元素）时又点了另一门课：两张各自对着自己的元素，旧的收完再移出（见 CourseSheets）
+    // 一张在收起（缩回自己的元素）时又点了另一门课：两张各自对着自己的元素，旧的收完再移出（见 DetailSheets）
     if (!isWideLayout) s.unifiedSheets.entries.forEach { entry ->
         key(entry) {
             CourseDetailDialog(
                 host = host,
                 show = entry.show,
-                course = entry.course,
+                course = entry.item.course,
                 anchor = entry.anchor,
                 allCourseNames = d.allCourseNames,
                 onDismiss = {
@@ -250,7 +250,7 @@ fun ScheduleScreen(
                 textbooksProblem = vm.textbooksBackgroundError,
                 credits = vm.credits,
                 termCode = vm.selectedTermCode,
-                occurrence = entry.occurrence,
+                occurrence = entry.item.occurrence,
                 onRequestTextbooks = vm::requestTextbooksInBackground,
                 onNavigate = onNavigate,
             )
@@ -275,7 +275,11 @@ private class ScheduleScreenState(
     /** 今日那一级点课时带上今天；学期那一级说不出是哪一次，保持 null。 */
     var unifiedOccurrence by mutableStateOf<Occurrence?>(null)
     /** 手机上今日 / 学期两级点开的详情弹层（各自从点开它的元素长出来）；宽屏不弹层，不往里放。 */
-    val unifiedSheets = CourseSheets()
+    val unifiedSheets = DetailSheets<CourseOpen>()
+    /** 今日那一级点开的考试详情（从时间轴的考试卡长出来）。 */
+    val examSheets = DetailSheets<ExamItem>()
+    /** 点开的系统日历日程（从日历格 / 时间轴卡片长出来；全天那一行、「接下来」里的从底边滑上来）。 */
+    val calendarSheets = DetailSheets<SystemCalendarEvent>()
     /** 宽屏：详情在常驻右栏，不弹层。 */
     var wide = false
     /** 手机上点课时元素在这里登记自己（见 MorphSourceTracker）。 */
@@ -284,7 +288,6 @@ private class ScheduleScreenState(
     var showExportMenu by mutableStateOf(false)
     var showCalendarPanel by mutableStateOf(false)
     var calendarWatch by mutableIntStateOf(0)
-    var openedEvent by mutableStateOf<SystemCalendarEvent?>(null)
     var showWallpaper by mutableStateOf(false)
 
     fun selectCourse(course: CourseItem, occurrence: Occurrence?) {
@@ -293,9 +296,13 @@ private class ScheduleScreenState(
         else {
             unifiedOccurrence = occurrence
             unifiedSelectedCourse = course
-            if (!wide) unifiedSheets.open(course, occurrence, morphTracker.tapping)
+            if (!wide) unifiedSheets.open(CourseOpen(course, occurrence), morphTracker.tapping)
         }
     }
+
+    /** 点开一场考试 / 一条系统日历日程：从刚点的元素长出来（宽屏没有登记，从底边滑上来）。 */
+    fun openExam(exam: ExamItem) = examSheets.open(exam, morphTracker.tapping.takeIf { !wide })
+    fun openEvent(event: SystemCalendarEvent) = calendarSheets.open(event, morphTracker.tapping.takeIf { !wide })
 
     /** tab 序号 → 这一页放什么：固定今日 / 周视图 / 学期三格。 */
     fun contentOf(tab: Int): String = when (tab) { 0 -> "today"; 1 -> "week"; else -> "semester" }
@@ -425,17 +432,22 @@ private fun ScheduleDialogs(
     val host = s.host
     ConflictDialog(vm) { s.showAddCourseDialog = true }
 
-    s.openedEvent?.let { event ->
-        SystemCalendarEventDialog(
-            event = event,
-            onOpen = { if (!host.openSystemCalendar(event)) showBriefMessage("没有能打开这条日程的日历应用") },
-            onSave = {
-                s.openedEvent = null
-                if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
-                else showBriefMessage("全天、跨天或不在本学期的日程存不了")
-            }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay },
-            onDismiss = { s.openedEvent = null },
-        )
+    // 系统日历的日程：从日历格 / 时间轴卡片长出来（见 DetailSheets）
+    s.calendarSheets.entries.forEach { entry ->
+        key(entry) {
+            val event = entry.item
+            SystemCalendarEventSheet(
+                entry = entry,
+                onOpen = { if (!host.openSystemCalendar(event)) showBriefMessage("没有能打开这条日程的日历应用") },
+                // 存成自建日程要接着弹编辑框：弹层不演收起，当场移出（元素同时放回来）
+                onSave = {
+                    s.calendarSheets.remove(entry)
+                    if (vm.draftFromCalendar(event)) s.showAddCourseDialog = true
+                    else showBriefMessage("全天、跨天或不在本学期的日程存不了")
+                }.takeIf { ScheduleCapability.CUSTOM_COURSE_EDIT in host.honored && !event.allDay },
+                onDismiss = { s.calendarSheets.remove(entry) },
+            )
+        }
     }
     if (s.showCalendarPanel) systemCalendarPanel?.invoke(vm::previewIcs) {
         s.showCalendarPanel = false
@@ -917,6 +929,17 @@ private fun ScheduleMainContent(
                 onDismiss = { showExamSheet = false },
             )
         }
+        // 今日那一级点开的考试详情（从时间轴的考试卡长出来）
+        s.examSheets.entries.forEach { entry ->
+            key(entry) {
+                ExamDetailSheet(
+                    entry,
+                    canOpenList = vm.exams.size > 1,
+                    onDismiss = { s.examSheets.remove(entry) },
+                    onOpenExamList = { showExamSheet = true },
+                )
+            }
+        }
         // 周视图把横向手势留给切周，点击顶栏标签仍可切栏。
         com.xjtu.toolbox.ui.components.AppTabPager(
             pageCount = 3 - s.firstTab,
@@ -1086,7 +1109,7 @@ private fun WeekPage(
             onRequestTextbooks = vm::requestTextbooksInBackground,
             onNavigate = onNavigate,
             calendarRevision = vm.calendarRevision,
-            onCalendarClick = { s.openedEvent = it },
+            onCalendarClick = s::openEvent,
             attendanceMarks = d.attendanceMarks,
             // 宽屏：周视图点课不再弹窗，写进与今日 / 学期两级同一份选中状态，
             // 由右栏展示。三个入口一个面板。
@@ -1136,7 +1159,8 @@ private fun TodayPage(
             onAddPlan = vm::addPlanItems,
             onNavigate = onNavigate,
             calendarEvents = d.calendarEvents,
-            onCalendarClick = { s.openedEvent = it },
+            onCalendarClick = s::openEvent,
+            onExamClick = s::openExam,
             currentWeek = vm.realCurrentWeek,
             attendanceMarks = d.attendanceMarks,
             attendanceFailed = d.attendanceFailed,
@@ -1278,62 +1302,12 @@ private fun ScheduleSidePane(
                 onAddPlan = vm::addPlanItems,
                 onNavigate = onNavigate,
                 calendarEvents = d.calendarEvents,
-                onCalendarClick = { s.openedEvent = it },
+                onCalendarClick = s::openEvent,
+                onExamClick = s::openExam,
                 currentWeek = vm.realCurrentWeek,
                 attendanceMarks = d.attendanceMarks,
                 attendanceFailed = d.attendanceFailed,
             )
-        }
-    }
-}
-
-/** 系统日历的一条：看时间地点，去系统日历里改，或存成自建日程（[onSave] 为 null 时不能存）。 */
-@Composable
-private fun SystemCalendarEventDialog(
-    event: SystemCalendarEvent,
-    onOpen: () -> Unit,
-    onSave: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    val from = event.begin.toLocalDateTime(CampusTimeZone)
-    val to = event.end.toLocalDateTime(CampusTimeZone)
-    fun day(d: LocalDate) = "${d.monthNumber} 月 ${d.dayOfMonth} 日"
-    val whenText = when {
-        // 全天的结束是最后一天的次日 0 点
-        event.allDay -> {
-            val last = (event.end - 1.milliseconds).toLocalDateTime(CampusTimeZone).date
-            if (last > from.date) "${day(from.date)}–${day(last)} 全天" else "${day(from.date)} 全天"
-        }
-        else -> "${day(from.date)} ${formatMinute(from.hour * 60 + from.minute)}" + when {
-            event.end <= event.begin -> ""
-            to.date == from.date -> "–" + formatMinute(to.hour * 60 + to.minute)
-            else -> " 至 ${day(to.date)} ${formatMinute(to.hour * 60 + to.minute)}"
-        }
-    }
-    BackHandler(onBack = onDismiss)
-    WindowDialog(
-        show = true,
-        title = event.title,
-        summary = listOf(whenText, event.location, event.calendarName.takeIf { it.isNotBlank() }?.let { "来自系统日历「$it」" }.orEmpty())
-            .filter { it.isNotBlank() }.joinToString("\n"),
-        onDismissRequest = onDismiss,
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(
-                text = "在系统日历中打开",
-                onClick = { onDismiss(); onOpen() },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-            if (onSave != null) {
-                TextButton(
-                    text = "存为自建日程",
-                    onClick = onSave,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
-                )
-            }
-            TextButton(text = "关闭", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1432,10 +1406,10 @@ private fun ScheduleTabContent(
     attendanceMarks: AttendanceMarks? = null,
 ) {
     val allNames = remember(courses) { courses.map { it.courseName }.distinct().sorted() }
-    /** 点开的课程详情弹层（各自从点开它的课格长出来），见 CourseSheets。 */
-    val sheets = remember { CourseSheets() }
+    /** 点开的课程 / 考试详情弹层（各自从点开它的格子长出来），见 DetailSheets。 */
+    val sheets = remember { DetailSheets<CourseOpen>() }
+    val examSheets = remember { DetailSheets<ExamItem>() }
     val morphTracker = LocalMorphSourceTracker.current
-    var selectedExam by remember { mutableStateOf<ExamItem?>(null) }
     // PR T：这是独立于 ScheduleScreen 的私有 Composable，haptics 不能从外层直接闭包过来，本地再取一份。
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
     /** 两个点击入口共用：宽屏交给右栏，窄屏落回本地状态。 */
@@ -1443,7 +1417,7 @@ private fun ScheduleTabContent(
         if (onCourseSelected != null) {
             onCourseSelected(course, occurrence)
         } else {
-            sheets.open(course, occurrence, morphTracker?.tapping)
+            sheets.open(CourseOpen(course, occurrence), morphTracker?.tapping)
         }
     }
     val badgeOf = rememberSlotBadge(attendanceMarks)
@@ -1528,7 +1502,7 @@ private fun ScheduleTabContent(
                             onSlotClick = { item ->
                                 dispatchSlotClick(
                                     item, w.exam.slotToExam, w.cal.events, customCourses,
-                                    onExam = { selectedExam = it },
+                                    onExam = { examSheets.open(it, morphTracker?.tapping) },
                                     onCalendar = onCalendarClick,
                                     onEditCustom = onEditCustomCourse,
                                 ) { course ->
@@ -1571,7 +1545,7 @@ private fun ScheduleTabContent(
                 onSlotClick = { item ->
                     dispatchSlotClick(
                         item, termExam.slotToExam, termCal.events, customCourses,
-                        onExam = { selectedExam = it },
+                        onExam = { examSheets.open(it, morphTracker?.tapping) },
                         onCalendar = onCalendarClick,
                         onEditCustom = onEditCustomCourse,
                     ) { course ->
@@ -1592,7 +1566,7 @@ private fun ScheduleTabContent(
             CourseDetailDialog(
                 host = host,
                 show = entry.show,
-                course = entry.course,
+                course = entry.item.course,
                 anchor = entry.anchor,
                 allCourseNames = allNames,
                 onDismiss = { sheets.remove(entry) },
@@ -1600,16 +1574,18 @@ private fun ScheduleTabContent(
                 textbooksProblem = textbooksProblem,
                 credits = credits,
                 termCode = selectedTermCode,
-                occurrence = entry.occurrence,
+                occurrence = entry.item.occurrence,
                 onRequestTextbooks = onRequestTextbooks,
                 onNavigate = onNavigate,
             )
         }
     }
 
-    // 考试详情弹窗（从周视图点击考试格子弹出）
-    selectedExam?.let { exam ->
-        ExamDetailSheet(exam, canOpenList = exams.size > 1, onClose = { selectedExam = null }, onOpenExamList = onOpenExamList)
+    // 考试详情（从周视图 / 总览的考试格长出来，和课格同一套）
+    examSheets.entries.forEach { entry ->
+        key(entry) {
+            ExamDetailSheet(entry, canOpenList = exams.size > 1, onDismiss = { examSheets.remove(entry) }, onOpenExamList = onOpenExamList)
+        }
     }
 }
 
@@ -1771,38 +1747,6 @@ private fun dispatchSlotClick(
     }
     val customEntity = customCourses.find { it.toCourseItem().courseCode == course.courseCode }
     if (customEntity != null) onEditCustom(customEntity) else onCourse(course)
-}
-
-@Composable
-private fun ExamDetailSheet(exam: ExamItem, canOpenList: Boolean, onClose: () -> Unit, onOpenExamList: () -> Unit) {
-    BackHandler(enabled = true) { onClose() }
-    OverlayBottomSheet(
-        show = true,
-        title = "考试安排",
-        onDismissRequest = onClose,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 4.dp, bottom = 16.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ExamCard(exam)
-            if (canOpenList) {
-                TextButton(
-                    text = "查看全部考试",
-                    onClick = {
-                        onClose()
-                        onOpenExamList()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
-                )
-            }
-        }
-    }
 }
 
 /** 叠着好友课表时网格上方那一条：说清怎么读，随手能关。 */
@@ -2148,38 +2092,6 @@ private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgen
         "星期$dayName ${formatTwoDigits(start / 60)}:${formatTwoDigits(start % 60)}-${formatTwoDigits(end / 60)}:${formatTwoDigits(end % 60)}"
     } else {
         "星期$dayName 第${course.startSection}-${course.endSection}节"
-    }
-}
-
-/** 一张课程详情弹层：哪门课、这一次是哪天，从哪个元素点开（null = 不是点元素打开的，从底边滑上来）。 */
-@Stable
-private class CourseSheetEntry(val course: CourseItem, val occurrence: Occurrence?, val anchor: ElementAnchor?) {
-    /** 交给 MorphSheet 的显示开关：变 false 时它演完收起，再从 [CourseSheets] 里移出。 */
-    val show = mutableStateOf(true)
-}
-
-/**
- * 同一页上的课程详情弹层。通常只有一张；一张正在收起（缩回自己的元素，不收触摸）时又点了另一门课，
- * 新的一张从新点的元素长出来，旧的那张接着缩回它自己的元素，各自按自己的元素认，谁也不跳到别处。
- * 同一个元素在收起途中又被点一下：接着那一张往回长，不另起一张。
- */
-@Stable
-private class CourseSheets {
-    val entries = mutableStateListOf<CourseSheetEntry>()
-
-    fun open(course: CourseItem, occurrence: Occurrence?, anchor: ElementAnchor?) {
-        val same = anchor?.let { a -> entries.lastOrNull { it.anchor === a && it.course == course } }
-        // 别的都收起（打开着的那张挡着页面，正常情况下点到元素时它们已经在收了）
-        entries.forEach { if (it !== same) it.show.value = false }
-        if (same != null) {
-            same.show.value = true
-        } else {
-            entries += CourseSheetEntry(course, occurrence, anchor)
-        }
-    }
-
-    fun remove(entry: CourseSheetEntry) {
-        entries.remove(entry)
     }
 }
 

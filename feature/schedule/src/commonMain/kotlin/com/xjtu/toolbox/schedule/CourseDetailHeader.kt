@@ -112,6 +112,36 @@ internal fun CourseDetailHeader(
     canPickColor: Boolean,
     onPickColor: () -> Unit,
 ) {
+    DetailHeader(courseName, subtitle, color, glyph) {
+        if (canPickColor) {
+            val ink = readableOn(color, preferred = Color.White)
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(ink.copy(alpha = 0.16f))
+                    .clickable(role = Role.Button, onClickLabel = "换颜色", onClick = onPickColor)
+                    .semantics { contentDescription = "课程颜色" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Palette, null, tint = ink, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
+ * 详情色块上的内容（透明底），课程、考试共用：左上学科图标，右上 [trailing]，下面标题和一行副标题。
+ * 标题和点开它的元素里的那一行是同一行字：变形途中从那边的位置和字号一路过来（见 MorphSheet）。
+ */
+@Composable
+internal fun DetailHeader(
+    title: String,
+    subtitle: String?,
+    color: Color,
+    glyph: ImageVector,
+    trailing: @Composable () -> Unit = {},
+) {
     val ink = readableOn(color, preferred = Color.White)
     Column(
         Modifier
@@ -127,25 +157,12 @@ internal fun CourseDetailHeader(
                 Icon(glyph, null, tint = ink, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.weight(1f))
-            if (canPickColor) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(ink.copy(alpha = 0.16f))
-                        .clickable(role = Role.Button, onClickLabel = "换颜色", onClick = onPickColor)
-                        .semantics { contentDescription = "课程颜色" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Palette, null, tint = ink, modifier = Modifier.size(18.dp))
-                }
-            }
+            trailing()
         }
         Spacer(Modifier.height(14.dp))
-        // 课名和点开它的课格 / 卡片里的课名是同一行字：变形途中从那边的位置和字号一路过来（见 MorphSheet）
         val sharedName = rememberMorphSharedText()
         Text(
-            courseName,
+            title,
             modifier = sharedName.modifier,
             style = MiuixTheme.textStyles.headline2,
             fontWeight = FontWeight.Bold,
