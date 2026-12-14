@@ -123,6 +123,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)
+        // 前后台只认整个进程：主界面和一镜到底的独立页之间切换不算进出 App（见 AppForeground）
+        AppForeground.install(this, applicationScope)
         applicationScope.launch { CrashReporter.uploadPending(this@XjtuApp) }
         applicationScope.launch { removeRetiredFeatureData() }
         AppNotificationChannels.ensureChannels(this)

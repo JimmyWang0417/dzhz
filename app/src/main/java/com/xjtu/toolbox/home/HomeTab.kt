@@ -15,6 +15,8 @@ internal fun HomeTab(
     isRestoring: Boolean = false,
     /** 打开某个功能，登录拦截等由 [com.xjtu.toolbox.main.AppRouter.open] 处理。 */
     onNavigate: (AppRoute) -> Unit,
+    /** 这一页在底栏上（点了切 tab）。 */
+    onBar: (AppRoute) -> Boolean = { false },
     onNavigateToProfile: () -> Unit = {},
     onNavigateToCourses: () -> Unit = {},
     scrollBehavior: CouiTopBarScrollBehavior? = null,
@@ -45,6 +47,7 @@ internal fun HomeTab(
         showChannelBadge = showChannelBadge,
         bulletinItems = bulletins,
         onNavigate = onNavigate,
+        onBar = onBar,
         onNavigateToProfile = onNavigateToProfile,
         onNavigateToCourses = onNavigateToCourses,
         onBulletinTap = onBulletinTap,

@@ -58,6 +58,9 @@ object KitOneTake {
         version > 0
     }
 
+    /** 本机声明的协议版本，0 = 不支持（设置里显示检测结果用）。 */
+    val protocol: Int get() = protocolVersion
+
     /** 启动时后台预热一次：首次探测要反射加载 ROM 类，提前问掉，点击时不再付这笔钱。 */
     fun prewarm() {
         @Suppress("UNUSED_EXPRESSION")
@@ -81,11 +84,13 @@ object KitOneTake {
      *
      * [fallback] 必须自己做完「压 Compose 路由」这件事；本方法保证它在失败路径上恰好被调用一次，
      * 且在主线程。目标页面能否单独托管由调用方用 `isStandaloneHostable` 判断。
+     * [onStarted] 在独立窗口真正起来之后调一次（走了 [fallback] 就不调），给调用方记账。
      */
     fun openPage(
         activity: Activity,
         route: AppRoute,
         source: SeamlessCardSource,
+        onStarted: () -> Unit = {},
         fallback: () -> Unit,
     ) {
         if (!supported) {
@@ -136,7 +141,7 @@ object KitOneTake {
                         if (maskColor != 0) {
                             runCatching { paintOutsideRoundedRect(bitmap, radiusPx, maskColor) }
                         }
-                        startWithKit(activity, route, bitmap, bounds, source, radiusPx, maskColor, fallback)
+                        startWithKit(activity, route, bitmap, bounds, source, radiusPx, maskColor, onStarted, fallback)
                     } else {
                         Log.d(TAG, "PixelCopy failed: result=$result, fall back")
                         fallback()
@@ -159,6 +164,7 @@ object KitOneTake {
         source: SeamlessCardSource,
         radiusPx: Float,
         maskColor: Int,
+        onStarted: () -> Unit,
         fallback: () -> Unit,
     ) {
         try {
@@ -213,9 +219,11 @@ object KitOneTake {
                 return
             }
 
-            // 这条分支不再压 Compose 路由：把首页刚登记的 ExpandOrigins 起点清掉，免得落到别的页面上去。
-            ExpandOrigins.clear()
+            // 这条分支不压 Compose 路由：只撤掉刚登记、待用的起点，免得落到别的页面上去
+            ExpandOrigins.disarm()
             activity.startActivity(SeamlessPageActivity.intent(activity, route), options.toBundle())
+            // 记账出错也不能再走 fallback：窗口已经起来了，再压一次路由就开了两页
+            runCatching(onStarted).onFailure { Log.w(TAG, "record standalone open failed", it) }
         } catch (e: Exception) {
             Log.w(TAG, "start KIT transition failed, fall back", e)
             pendingBitmap = null

@@ -40,6 +40,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_REDUCED_EFFECTS, false)
         set(value) = store.putBoolean(KEY_REDUCED_EFFECTS, value)
 
+    /**
+     * 一镜到底：手机支持金标联盟 SharedViewKit 时，卡片点开走系统级的共享元素转场（页面在独立窗口里）。
+     * 默认开；关掉后一律用 App 自己的放大转场。不支持的手机上这个开关不显示，也不起作用。
+     */
+    var seamlessTransition: Boolean
+        get() = store.getBoolean(KEY_SEAMLESS_TRANSITION, true)
+        set(value) = store.putBoolean(KEY_SEAMLESS_TRANSITION, value)
+
     /** 内置浏览器的网页跟随深色模式变暗（单个网站可在浏览器菜单里另行开关）。默认开启。 */
     var browserFollowDark: Boolean
         get() = store.getBoolean("browser_follow_dark", true)
@@ -293,6 +301,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
         private const val KEY_NAV_BAR_STYLE = "nav_bar_style"
         private const val KEY_REDUCED_EFFECTS = "reduced_effects"
+        private const val KEY_SEAMLESS_TRANSITION = "seamless_transition"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_DEFAULT_TAB = "default_tab"

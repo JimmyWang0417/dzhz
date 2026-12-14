@@ -164,8 +164,11 @@ private fun AppSessionContent(
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)
-    SessionLaunchEffects(loginState, navigator, router, demo != null, initialTab, onInitialTabConsumed)
+    val mainWindow = remember(router, navigator) { AppWindow(AppWindow.MAIN, router, com.xjtu.toolbox.nav.ExpandOrigins.mainScope) { navigator.current } }
+    RegisterAppWindow(mainWindow)
+    SessionLaunchEffects(loginState, router, demo != null, restore.gateReady, initialTab, onInitialTabConsumed)
     LaunchRouteEffect(initialRoute, restore.gateReady, router, tabs, onInitialRouteConsumed)
+    if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
     // 用户协议：同意前不渲染主界面
     var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
@@ -189,7 +192,7 @@ private fun AppSessionContent(
     val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
     // 全应用的「从这一块打开某页」：ROM 支持就走一镜到底，否则照常压路由（见 seamlessOpener）
     val seamlessOpen = remember(router, loginState) {
-        com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::open)
+        com.xjtu.toolbox.sharedview.seamlessOpener(context, loginState, router::landsOnBar, router::open)
     }
     CompositionLocalProvider(
         LocalAppLoginState provides loginState,
@@ -263,8 +266,8 @@ private fun AppSessionContent(
                 onHeroBulletinDismiss = { notices?.dismissHero(it) },
             )
         }
-        // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉
-        com.xjtu.toolbox.plugin.PluginPageOverlayHost()
+        // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
+        com.xjtu.toolbox.plugin.PluginPageOverlayHost(AppWindow.MAIN)
         }
 
         // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
@@ -272,7 +275,24 @@ private fun AppSessionContent(
         // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
         BriefMessageHost(dockVisible = topRoute == null)
         }
-        SessionOverlays(router, loginState)
+        WindowOverlays(mainWindow, loginState)
+    }
+}
+
+/**
+ * 一镜到底的独立页要去底栏页 / 切 tab / 回主界面时（[MainHandoff]）：独立页已经关掉，这里接着做。
+ * 登录恢复落定前不动，和启动意图（[LaunchRouteEffect]）一个规矩。
+ */
+@Composable
+private fun MainHandoffEffect(gateReady: Boolean, router: AppRouter) {
+    LaunchedEffect(MainHandoff.pending, gateReady) {
+        val request = MainHandoff.pending ?: return@LaunchedEffect
+        if (!gateReady) return@LaunchedEffect
+        MainHandoff.pending = null
+        when (request) {
+            is MainHandoff.Request.Route -> router.open(request.route)
+            is MainHandoff.Request.Tab -> router.selectTab(request.tab)
+        }
     }
 }
 
@@ -317,39 +337,28 @@ private fun rememberWebVpnOpener(loginState: AppLoginState, router: AppRouter): 
     }
 }
 
+/**
+ * 每个窗口都挂的一层：插件管理的请求、付款码覆盖层。
+ * 插件跳转的回调由 [AppWindows] 在窗口回到前台时绑定，这里不再按组合先后去抢。
+ */
 @Composable
-private fun SessionOverlays(router: AppRouter, loginState: AppLoginState) {
-    // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就开一层路由
-    if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen) {
+internal fun WindowOverlays(window: AppWindow, loginState: AppLoginState) {
+    // 插件管理页（列表 / 详情）在导航栈里：有人点「插件」就在发请求的那个窗口开一层路由（只消费一次）
+    if (com.xjtu.toolbox.plugin.PluginOverlay.listOpen && com.xjtu.toolbox.plugin.PluginOverlay.listWindow == window.id) {
         LaunchedEffect(Unit) {
             com.xjtu.toolbox.plugin.PluginOverlay.consumeListRequest()
-            router.open(com.xjtu.toolbox.nav.AppRoute.Plugins)
+            window.router.open(com.xjtu.toolbox.nav.AppRoute.Plugins)
         }
     }
-    androidx.compose.runtime.SideEffect {
-        com.xjtu.toolbox.plugin.PluginLauncher.openRoute = { id, page ->
-            router.open(com.xjtu.toolbox.nav.AppRoute.Plugin(id, page))
-        }
-        com.xjtu.toolbox.plugin.PluginLauncher.openDetail = { id ->
-            router.open(com.xjtu.toolbox.nav.AppRoute.PluginDetail(id))
-        }
-        com.xjtu.toolbox.plugin.PluginLauncher.openWeb = { id ->
-            router.open(com.xjtu.toolbox.nav.AppRoute.PluginWeb(id))
-        }
-        com.xjtu.toolbox.plugin.PluginLauncher.openTools = { id ->
-            router.open(com.xjtu.toolbox.nav.AppRoute.PluginTools(id))
-        }
-    }
-
-    PaymentCodeOverlay(router, loginState)
+    PaymentCodeOverlay(window.router, loginState)
 }
 
 @Composable
 private fun SessionLaunchEffects(
     loginState: AppLoginState,
-    navigator: AppNavigator,
     router: AppRouter,
     demo: Boolean,
+    gateReady: Boolean,
     initialTab: BottomTab?,
     onInitialTabConsumed: () -> Unit,
 ) {
@@ -361,10 +370,11 @@ private fun SessionLaunchEffects(
         onInitialTabConsumed()
         if (!demo && initialTab == BottomTab.COURSES) prewarmJwxt(context, loginState)
     }
-    // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它
-    LaunchedEffect(loginState.pendingRetry) {
-        if (demo) return@LaunchedEffect
-        val retry = loginState.pendingRetry ?: return@LaunchedEffect
+    // 页面登录过期已自行退回（handleAuthExpired），等退场动画走完重新打开它。独立窗口的由它自己重开。
+    // 登录恢复落定前不动（独立窗口交过来时主界面可能刚被重建），和启动意图一个规矩
+    LaunchedEffect(loginState.pendingRetry, gateReady) {
+        if (demo || !gateReady) return@LaunchedEffect
+        val retry = loginState.pendingRetry?.takeIf { it.window == AppWindow.MAIN } ?: return@LaunchedEffect
         loginState.pendingRetry = null
         delay(200)
         if (retry.session == loginState.retrySession()) router.open(retry.route)
@@ -372,7 +382,7 @@ private fun SessionLaunchEffects(
 
     if (!demo) {
         CampusCardResumeRefresh(loginState)
-        NetworkChangeWatcher(loginState, navigator)
+        NetworkChangeWatcher(loginState, AppWindow.MAIN)
     }
 
     // 首次登录 / 切账号后校园网状态可能还没探过，补探一次
@@ -428,7 +438,15 @@ private fun MainWallpaperEffect(
     val legacyOverlay = com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch.current &&
         (qrLoginOverlay.value || hover.targetState || hover.currentState || !hover.isIdle)
     val wanted = pageUsesWallpaper && !legacyOverlay && com.xjtu.toolbox.plugin.PluginOverlay.current == null
-    // 关要等转场播完：一打开子页就关，首页还露着大半，壁纸当场没了，窗口格式也在动画中途换
+    ApplySystemWallpaperAfterTransition(window, wanted)
+}
+
+/**
+ * 开系统壁纸立即开，关要等转场播完：一打开子页就关，下面那页还露着大半，壁纸当场没了，
+ * 窗口格式也在动画中途换。主界面和一镜到底的独立页共用这一条。
+ */
+@Composable
+internal fun ApplySystemWallpaperAfterTransition(window: android.view.Window, wanted: Boolean) {
     var held by remember { androidx.compose.runtime.mutableStateOf(wanted) }
     androidx.compose.runtime.LaunchedEffect(wanted) {
         if (!wanted) kotlinx.coroutines.delay(900)
@@ -586,9 +604,12 @@ private fun CampusCardResumeRefresh(loginState: AppLoginState) {
 
 /**
  * 默认网络真变了时（0.3 秒防抖）重探校园网；访问方式真变了且在要登录的页面上，就让该页重新打开。
+ *
+ * 主界面和一镜到底的独立窗口各挂一个（进程回收后可能只恢复了独立窗口），只有 [window] 是前台那个窗口时才动手，
+ * 一次网络变化只处理一遍；不动手的那个也照样记着网络指纹，轮到它时不会把旧指纹当成「换了网络」。
  */
 @Composable
-private fun NetworkChangeWatcher(loginState: AppLoginState, navigator: AppNavigator) {
+internal fun NetworkChangeWatcher(loginState: AppLoginState, window: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -605,10 +626,12 @@ private fun NetworkChangeWatcher(loginState: AppLoginState, navigator: AppNaviga
                 try {
                     Log.d("Network", "Network changed ($reason, switched=$networkSwitched), re-evaluating access mode")
                     val modeChanged = withContext(Dispatchers.IO) { loginState.onNetworkChanged(networkSwitched) }
-                    val current = navigator.current
-                    if (loginState.isLoggedIn && modeChanged && current.loginType != null) {
+                    // 看前台那个窗口的栈顶：被一镜到底的独立页盖住时，主界面的栈顶不是用户眼前那一页
+                    val window = AppWindows.active
+                    val current = window?.currentRoute()
+                    if (loginState.isLoggedIn && modeChanged && current?.loginType != null) {
                         Log.d("Network", "Mode changed while on ${current.id} → markStaleAndRetry")
-                        loginState.markStaleAndRetry(current)
+                        loginState.markStaleAndRetry(current, window.id)
                     }
                     // 断网那几秒没拉成的首页数据补一轮（各源仍按 TTL，断网失败不记退避）。
                     // 单独起协程：下一次网络回调会取消本 job，别把跑到一半的刷新也带走
@@ -639,10 +662,11 @@ private fun NetworkChangeWatcher(loginState: AppLoginState, navigator: AppNaviga
         loginState.hasNetwork = HomeStatsRefresher.isOnline(context)
         // online 取回调自带的网络状态：网络刚恢复时 activeNetwork 常还没更新，回读会误判没网
         fun onChange(reason: String, online: Boolean) {
-            // 回调在后台线程，切回主线程改 Compose 状态
-            scope.launch { loginState.hasNetwork = online }
             val now = fingerprint(cm?.activeNetwork)
             val prev = last.getAndSet(now)
+            if (!AppWindows.isActive(window)) return
+            // 回调在后台线程，切回主线程改 Compose 状态
+            scope.launch { loginState.hasNetwork = online }
             if (now == prev) return
             if (now.first != prev.first) {
                 loginState.sessionManager?.evictConnections()

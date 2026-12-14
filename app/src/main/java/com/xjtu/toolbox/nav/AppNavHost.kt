@@ -239,12 +239,18 @@ private fun RefreshHomeOnReturn(backStack: NavBackStack) {
         androidx.compose.runtime.snapshotFlow { backStack.lastOrNull() as? AppRoute }.collect { top ->
             val from = lastTop
             lastTop = top
-            if (top is AppRoute.Main && from != null && from !is AppRoute.Main &&
-                com.xjtu.toolbox.home.HomeStatsRefresher.hasCardFor(from)
-            ) {
-                com.xjtu.toolbox.home.HomeSignals.requestRefresh(force = false, from = from)
-            }
+            if (top is AppRoute.Main && from != null) refreshHomeAfterLeaving(from)
         }
+    }
+}
+
+/**
+ * 刚从 [from] 回到首页：首页上从那一页取数的卡过期、重取一次。主界面的返回（[RefreshHomeOnReturn]）
+ * 和关掉一镜到底的独立页（那时独立页的栈顶就是 [from]）走同一条。
+ */
+internal fun refreshHomeAfterLeaving(from: AppRoute) {
+    if (from !is AppRoute.Main && com.xjtu.toolbox.home.HomeStatsRefresher.hasCardFor(from)) {
+        com.xjtu.toolbox.home.HomeSignals.requestRefresh(force = false, from = from)
     }
 }
 

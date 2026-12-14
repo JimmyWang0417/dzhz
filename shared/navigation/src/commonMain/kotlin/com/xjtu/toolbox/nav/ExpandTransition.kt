@@ -198,9 +198,41 @@ object ExpandOrigins {
     internal enum class Frame { Draw, Hide }
 
 
-    private val contentState = singletonState { mutableStateOf<ContentTransition?>(null) }
+    /**
+     * 一个导航宿主（窗口）自己的起点和转场状态。Android 上主界面和一镜到底的独立窗口各一份：
+     * 独立窗口里压栈不能清掉主界面栈里那些页的返回落点，也不能动主界面的压暗。
+     * 同一时刻只有前台那个窗口在点、在压栈、在播转场，所以全局只读写 [activate] 过的那一份。
+     */
+    class Scope internal constructor() {
+        internal val contentState = mutableStateOf<ContentTransition?>(null)
+        internal val coveredFromOriginState = mutableStateOf(false)
+        internal var armed: Pair<String, Origin>? = null
 
-    private val coveredFromOriginState = singletonState { mutableStateOf(false) }
+        /**
+         * 按页面类型记。转场是按类型注册的（`entry<T>(transition = …)`），拿不到具体的路由值；
+         * 同一类型同时在栈里出现两份的情况（比如两个不同课程的思源学堂）实际不会从首页格子触发。
+         */
+        internal val byType = mutableMapOf<KClass<out AppRoute>, Origin>()
+    }
+
+    /** 只有一个导航宿主的端（以及 Android 的主界面）用的那一份。 */
+    // 状态对象在全局快照里建（见 singletonState）：常在组合里第一次用到，组合那次快照作废时不能连带作废它们
+    val mainScope: Scope = singletonState { Scope() }
+
+    private val scopeState = singletonState { mutableStateOf(mainScope) }
+    private val scope: Scope get() = scopeState.value
+
+    /** 另一个窗口要自己的一份（一镜到底的独立窗口）。 */
+    fun newScope(): Scope = singletonState { Scope() }
+
+    /** 窗口回到前台时切过去：之后的点击、压栈、转场都记在它的那一份上。 */
+    fun activate(target: Scope) {
+        scopeState.value = target
+    }
+
+    private val contentState get() = scope.contentState
+
+    private val coveredFromOriginState get() = scope.coveredFromOriginState
 
     /**
      * 这个元素此刻正在转场里飞着（它的锚点据此藏起来，见 [ZoomOrigin.cover]）。绘制阶段读。
@@ -364,13 +396,11 @@ object ExpandOrigins {
     /** 离原位近到这个程度时，替身已经退完。 */
     private const val STAND_IN_GONE = 0.3f
 
-    private var armed: Pair<String, Origin>? = null
+    private var armed: Pair<String, Origin>?
+        get() = scope.armed
+        set(value) { scope.armed = value }
 
-    /**
-     * 按页面类型记。转场是按类型注册的（`entry<T>(transition = …)`），拿不到具体的路由值；
-     * 同一类型同时在栈里出现两份的情况（比如两个不同课程的思源学堂）实际不会从首页格子触发。
-     */
-    private val byType = mutableMapOf<KClass<out AppRoute>, Origin>()
+    private val byType get() = scope.byType
 
     /**
      * 元素被点时由 [ZoomOrigin.open] 调用（[routeId] 即 [AppRoute.id]）；随后那一次跳转如果正好去这个路由，就用这个起点。
@@ -393,6 +423,14 @@ object ExpandOrigins {
         if (fromOrigin) byType[route::class] = a.second
         else byType.remove(route::class)
         if (aboveRoot) coveredFromOriginState.value = fromOrigin
+    }
+
+    /**
+     * 刚点的那一格没压进这个栈（交给一镜到底的独立窗口了）：只撤掉待用的起点。
+     * 栈里已有页面的返回落点不动，不然从子页里开独立窗口，回来时那些子页都缩不回自己的格子。
+     */
+    fun disarm() {
+        armed = null
     }
 
     /**

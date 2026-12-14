@@ -126,6 +126,22 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     /** 「登录密码可能已变更」弹窗：已登录状态下熔断时弹一次（见 MainScreen）；登录页输错由登录页自己报。 */
     var passwordInvalidatedDialogVisible by mutableStateOf(false)
 
+    /** 上一次看到的熔断值，按会话（[SessionManager]）记：见 [notePasswordLatch]。 */
+    private var lastPasswordLatch: Pair<Int, Boolean>? = null
+
+    /**
+     * 记下这个会话熔断的最新值，返回它是不是刚刚亮起（之前没亮或没记过）。
+     * 主界面和一镜到底的窗口各自收集熔断：同一次熔断只算一回，弹窗点掉后不会因为又开了个窗口再弹。
+     */
+    @Synchronized
+    fun notePasswordLatch(manager: SessionManager, latched: Boolean): Boolean {
+        // 只记身份不持有对象：切号后旧会话不该被这里留住
+        val id = System.identityHashCode(manager)
+        val before = lastPasswordLatch?.takeIf { it.first == id }?.second ?: false
+        lastPasswordLatch = id to latched
+        return latched && !before
+    }
+
     // ── WebVPN：唯一真相是 SessionManager 的 WEBVPN backend，业务站点与浏览器路径共用同一份网关会话 ──
 
     private val webVpnBackend: com.xjtu.toolbox.auth.SessionBackend?
@@ -149,16 +165,32 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
      * Screen 内部捕获 [AuthExpiredException] 时调用：清掉 cached login + 让 nav 自动重新进入。
      * 用户表现为：返回首页 → 简短 loading → 自动回到原页面。
      */
-    fun markStaleAndRetry(route: com.xjtu.toolbox.nav.AppRoute) {
-        android.util.Log.w("AppLoginState", "markStaleAndRetry(${route.id})")
+    fun markStaleAndRetry(route: com.xjtu.toolbox.nav.AppRoute, window: String = PendingRetry.MAIN_WINDOW) {
+        android.util.Log.w("AppLoginState", "markStaleAndRetry(${route.id}, $window)")
         route.loginType?.let(::clearLogin)
-        pendingRetry = PendingRetry(route, retrySession())
+        pendingRetry = PendingRetry(route, retrySession(), window)
     }
 
-    /** 等着重新打开的页面，由 [com.xjtu.toolbox.main.AppRoot] 消费；[session] 不是当前会话（切号、进出演示）就丢弃。 */
+    /**
+     * 等着重新打开的页面，由 [PendingRetry.window] 那个窗口消费（主界面在 [com.xjtu.toolbox.main.AppRoot]，
+     * 一镜到底的独立页在它自己的宿主里）；[session] 不是当前会话（切号、进出演示）就丢弃。
+     */
     var pendingRetry by mutableStateOf<PendingRetry?>(null)
 
-    data class PendingRetry(val route: com.xjtu.toolbox.nav.AppRoute, val session: String)
+    /**
+     * @param window 在哪个窗口里重开（`AppWindow.id`）。主界面被独立页盖住时也还活着：不分窗口的话，
+     * 独立页里过期的页面会被主界面在底下悄悄重开，等用户关掉独立页才莫名弹出来。
+     */
+    data class PendingRetry(
+        val route: com.xjtu.toolbox.nav.AppRoute,
+        val session: String,
+        val window: String = MAIN_WINDOW,
+    ) {
+        companion object {
+            /** 与 `AppWindow.MAIN` 同值（auth 不依赖 main 包）。 */
+            const val MAIN_WINDOW = "main"
+        }
+    }
 
     fun retrySession(): String = "${com.xjtu.toolbox.account.AccountContext.activeAccountId}|${com.xjtu.toolbox.account.AccountContext.switchEpoch}|${com.xjtu.toolbox.dev.DemoOptions.generation}"
 

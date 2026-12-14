@@ -116,10 +116,19 @@ class AppRouter(
      */
     var pidaiOverlay: (() -> Boolean)? = null
 
+    /**
+     * 这个 router 不在主界面上（一镜到底的独立页）时由宿主接上：底栏格、切 tab、回主界面这些只在主界面成立，
+     * 交给它（宿主关掉独立页、让主界面去做，见 [MainHandoff]）。null = 就是主界面。
+     */
+    internal var offMain: ((MainHandoff.Request) -> Unit)? = null
+
     fun open(route: AppRoute) = open(route, asPage = false)
 
     /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
     fun openAsPage(route: AppRoute) = open(route, asPage = true)
+
+    /** [open] 这一页是切到底栏那格（而不是压栈）。 */
+    fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
 
     fun canOpen(route: AppRoute): Boolean {
         if (demo != com.xjtu.toolbox.dev.DemoOptions.isActive()) return false
@@ -141,12 +150,18 @@ class AppRouter(
             return
         }
         if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return
+        // 不在主界面上、又是只在主界面成立的去处：原样交过去，记账、登录、联网提示都由主界面那一侧做一次
+        offMain?.let { handOff ->
+            if (route == AppRoute.Main || !asPage && landsOnBar(route)) {
+                handOff(MainHandoff.Request.Route(route))
+                return
+            }
+        }
         maintenanceRoutes[route]?.let { label ->
             notify("$label 学校系统维护中，暂不可用")
             return
         }
-        // 学期总结用：只记功能页，带参数的（网址、帖子号）不记
-        if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
+        recordOpenUsage(route)
         val type = route.loginType
         when {
             type != null -> openWithLogin(route, type, asPage)
@@ -157,6 +172,10 @@ class AppRouter(
 
     /** 切到底栏 [tab]，顺带退回主界面；用户已把它移出底栏时改为打开那一页。 */
     fun selectTab(tab: BottomTab) {
+        offMain?.let { handOff ->
+            handOff(MainHandoff.Request.Tab(tab))
+            return
+        }
         if (tabs.bar.none { it.core == tab }) {
             tab.route?.let(::open)
             return
@@ -178,8 +197,8 @@ class AppRouter(
 
     /** 真正落地：底栏上有它就切 tab，付款码开覆盖层，其余压栈。 */
     private fun go(route: AppRoute, asPage: Boolean) {
-        if (!demo) com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
         val tab = tabs.bar.firstOrNull { it.route == route }
+        if (!demo) recordLanded(route)
         when {
             route == AppRoute.Main -> selectBarTab(tabs.selectedId)
             tab != null && !asPage -> selectBarTab(tab.id)
@@ -189,7 +208,7 @@ class AppRouter(
     }
 
     private fun openWithLogin(route: AppRoute, type: LoginType, asPage: Boolean) {
-        runCatching { credentialStore.recordSiteUse(type.siteKey()) } // 会话预热据此挑站点
+        recordSiteUse(credentialStore, type)
         if (!isOnline()) {
             if (route.offlineCapable) {
                 go(route, asPage)
@@ -221,6 +240,29 @@ class AppRouter(
     private companion object {
         const val TAG = "AppRouter"
     }
+}
+
+/** 学期总结用：只记功能页，带参数的（网址、帖子号）不记。 */
+internal fun recordOpenUsage(route: AppRoute) {
+    if (route.id.none { it == '?' || it == '/' }) com.xjtu.toolbox.termreport.AppUsage.add("open:${route.id}")
+}
+
+/** 真正落到了这一页（小游戏解锁、常用排序据此记）。 */
+internal fun recordLanded(route: AppRoute) = com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
+
+/** 会话预热据此挑站点。 */
+internal fun recordSiteUse(credentialStore: CredentialStore, type: LoginType) {
+    runCatching { credentialStore.recordSiteUse(type.siteKey()) }
+}
+
+/**
+ * 一镜到底直接起独立页，不经 [AppRouter.open]：同样的三笔账在这里记上，学期总结和会话预热不漏这一次。
+ * 独立页只在非演示、有凭据时才会走（见 `seamlessOpener`），所以不再判演示。
+ */
+internal fun recordStandaloneOpen(credentialStore: CredentialStore, route: AppRoute) {
+    recordOpenUsage(route)
+    route.loginType?.let { recordSiteUse(credentialStore, it) }
+    recordLanded(route)
 }
 
 internal fun isDemoTabAvailable(tab: BarTab?): Boolean = when (tab?.core) {

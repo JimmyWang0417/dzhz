@@ -83,6 +83,8 @@ internal fun rememberAppHome(
     showChannelBadge: Boolean = false,
     bulletinItems: List<Bulletin> = emptyList(),
     onNavigate: (AppRoute) -> Unit,
+    /** 这一页在底栏上：点了切 tab，不走一镜到底另开窗口。 */
+    onBar: (AppRoute) -> Boolean = { false },
     onNavigateToProfile: () -> Unit = {},
     onNavigateToCourses: () -> Unit = {},
     onBulletinTap: (Bulletin) -> Unit = {},
@@ -303,6 +305,7 @@ internal fun rememberAppHome(
     val pluginExtrasNow = rememberUpdatedState(rememberPluginServices())
     val loggedInNow = rememberUpdatedState(isLoggedIn)
     val navigateNow = rememberUpdatedState(onNavigate)
+    val onBarNow = rememberUpdatedState(onBar)
     val profileNow = rememberUpdatedState(onNavigateToProfile)
     val coursesNow = rememberUpdatedState(onNavigateToCourses)
     val bulletinTapNow = rememberUpdatedState(onBulletinTap)
@@ -460,11 +463,11 @@ internal fun rememberAppHome(
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，
         // 否则压 AppRoute.NoticeDetail，走同一条 Compose 放大转场（BulletinNoticePanel 已登记起点）。
         override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
-            seamlessOpener(context, loginState) { navigateNow.value(it) }(AppRoute.NoticeDetail.of(bulletin), source)
+            seamlessOpener(context, loginState, { onBarNow.value(it) }) { navigateNow.value(it) }(AppRoute.NoticeDetail.of(bulletin), source)
 
         // 首页常用功能 / 功能小组件 / 分类入口行：判断规则与全应用一致（见 seamlessOpener）
         override fun onRouteSeamless(route: AppRoute, source: SeamlessCardSource?) =
-            seamlessOpener(context, loginState, ::onRoute)(route, source)
+            seamlessOpener(context, loginState, { onBarNow.value(it) }, ::onRoute)(route, source)
 
         override fun onBulletinDismiss(bulletin: Bulletin) = bulletinDismissNow.value(bulletin)
         override fun onOpenHomeSettings() {

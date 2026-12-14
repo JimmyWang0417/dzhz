@@ -137,6 +137,7 @@ fun SettingsScreen(
     val showScheduleSource = scheduleOptions.isNotEmpty()
     val showScheduleAttendance = SettingsRow.SCHEDULE_ATTENDANCE in host.honoredRows
     val launcherShortcuts = host.launcherShortcutPreference
+    val transitionPreference = host.transitionPreference
 
     var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
@@ -239,8 +240,9 @@ fun SettingsScreen(
 
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
-        if (showDarkMode || showDynamicColor || showNavStyle || showChannelBanner) SmallTitle("主题")
-        if (showDarkMode || showDynamicColor || showNavStyle || showChannelBanner) SettingsCard {
+        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
+        if (themeRows) SmallTitle("主题")
+        if (themeRows) SettingsCard {
             if (showDarkMode) {
                 AppDropdownPreference(
                     title = "深色模式",
@@ -345,6 +347,7 @@ fun SettingsScreen(
                     )
                 }
             }
+            transitionPreference?.invoke()
             if (showChannelBanner) {
                     SwitchPreference(
                         title = "频道 Badge",

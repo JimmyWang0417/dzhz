@@ -120,6 +120,11 @@ class CredentialStore(context: Context) {
         get() = settings.reducedEffects
         set(value) { settings.reducedEffects = value }
 
+    /** 一镜到底开关，见 [SettingsStore.seamlessTransition]。 */
+    var seamlessTransition: Boolean
+        get() = settings.seamlessTransition
+        set(value) { settings.seamlessTransition = value }
+
     /**
      * 课表格子上叠考勤角标。**默认开**。
      *

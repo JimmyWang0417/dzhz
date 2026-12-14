@@ -112,7 +112,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.nav.AppPageAsTab
 import com.xjtu.toolbox.nav.AppPageDeps
-import com.xjtu.toolbox.nav.LocalSeamlessOpener
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.inbox.InboxBell
 import com.xjtu.toolbox.profile.ProfileTab
@@ -186,8 +185,10 @@ internal fun MainScreen(
 ) {
     val demo = pageDeps.demo
     val context = LocalContext.current
-    // 顶栏圆钮也是「从这一块打开某页」的起点：ROM 支持一镜到底时走系统转场，否则用原来的 Compose 浮层/放大。
-    val seamlessOpener = LocalSeamlessOpener.current
+    // 顶栏扫一扫也是「从这一块打开某页」的起点：能走一镜到底就走系统转场，否则从圆钮长出整屏浮层。
+    val seamlessOpener = remember(loginState, router) {
+        com.xjtu.toolbox.sharedview.SeamlessOpener(context, loginState, router::landsOnBar)
+    }
     val density = LocalDensity.current
     val appearance = AppearanceSettings.get(context)
     val navBarStyle by appearance.navBarStyle.collectAsStateWithLifecycle()
@@ -421,7 +422,7 @@ internal fun MainScreen(
                 versionCode = com.xjtu.toolbox.BuildConfig.VERSION_CODE,
                 versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
             )
-            if (demo == null) PasswordInvalidatedDialog(loginState, onUpdatePassword = { router.open(AppRoute.Settings) })
+            if (demo == null) PasswordInvalidatedDialog(loginState, AppWindow.MAIN, onUpdatePassword = { router.open(AppRoute.Settings) })
         },
         onBack = { onMainBack(qr, search, tabs, bar, selectedTab, context, lastBackPressTime) },
         restoring = isRestoring,
@@ -450,6 +451,7 @@ internal fun MainScreen(
                         demo = demo,
                         isRestoring = isRestoring,
                         onNavigate = router::open,
+                        onBar = router::landsOnBar,
                         onNavigateToProfile = { tabs.select(BottomTab.PROFILE) },
                         onNavigateToCourses = { router.selectTab(BottomTab.COURSES) },
                         // 首页不要顶栏，也就没有大标题的展开折叠
@@ -661,26 +663,20 @@ private fun rememberPidaiActions(
     return PidaiActions(onTap, onHoldStart, onSelectTab)
 }
 
-/** 顶栏扫一扫：支持一镜到底就走系统转场，否则从这颗圆钮长出整屏浮层。 */
+/** 顶栏扫一扫：能走一镜到底就从这颗圆钮长成独立的整屏扫码页，否则从圆钮长出整屏浮层。 */
 private fun openQrScan(
     source: ZoomOrigin,
     router: AppRouter,
     qr: QrReveal,
-    seamlessOpener: ((AppRoute, SeamlessCardSource?) -> Unit)?,
+    seamlessOpener: com.xjtu.toolbox.sharedview.SeamlessOpener,
     density: androidx.compose.ui.unit.Density,
 ) {
     if (!router.canOpen(AppRoute.QrScan)) return
     ProactiveBubbleHost.clear()
     val from = source.boundsInWindow()
-    val opener = seamlessOpener
-    if (from != null && opener != null && com.xjtu.toolbox.sharedview.KitOneTake.supported) {
-        // 扫一扫也有独立一镜到底宿主：ROM 支持时从这颗圆钮长成整屏扫码页。
-        opener(
-            AppRoute.QrScan,
-            SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }),
-        )
-    } else {
-        // 不支持 / 拿不到起点：还是原来那颗圆钮长出来的整屏浮层。
+    val card = from?.let { SeamlessCardSource(it, with(density) { (it.width / 2f).toDp() }) }
+    // 不支持、关掉了、开不了、拿不到起点：都是原来那颗圆钮长出来的整屏浮层，不退成普通压栈
+    seamlessOpener.open(AppRoute.QrScan, card) {
         qr.source = source
         qr.show = true
     }
@@ -1374,17 +1370,33 @@ internal fun CoursesTab(
     }
 }
 
-/** 某个站点登录失败、疑似密码已改：暂停其他系统的自动登录，提示去更新密码。 */
+/** 会话层的「密码可能已变更」熔断：一亮就把弹窗状态置上（弹在哪个窗口由 [PasswordInvalidatedDialog] 决定）。 */
 @Composable
-private fun PasswordInvalidatedDialog(loginState: AppLoginState, onUpdatePassword: () -> Unit) {
-    // 会话层一熔断（且已登录）就弹一次；还没登录时是登录页输错，登录页自己会报
+internal fun WatchPasswordInvalidated(loginState: AppLoginState) {
+    // 会话层一熔断（且已登录）就弹一次；还没登录时是登录页输错，登录页自己会报。
+    // 熔断是 StateFlow，新挂上的收集者一上来就拿到 true：只认「熔断新亮起」这一下（按会话记），
+    // 不然点了「稍后」之后，每开一个独立窗口它都会再弹一遍
     val manager = loginState.sessionManager
     LaunchedEffect(manager) {
-        manager?.passwordInvalidated?.collect { latched ->
-            if (latched && loginState.isLoggedIn) loginState.passwordInvalidatedDialogVisible = true
+        manager ?: return@LaunchedEffect
+        manager.passwordInvalidated.collect { latched ->
+            if (loginState.notePasswordLatch(manager, latched) && loginState.isLoggedIn) {
+                loginState.passwordInvalidatedDialogVisible = true
+            }
         }
     }
-    if (!loginState.passwordInvalidatedDialogVisible) return
+}
+
+/** 某个站点登录失败、疑似密码已改：暂停其他系统的自动登录，提示去更新密码。 */
+@Composable
+internal fun PasswordInvalidatedDialog(
+    loginState: AppLoginState,
+    /** 只在前台那个窗口里弹（主界面和一镜到底的独立页各挂一个，状态是同一份）。 */
+    window: String,
+    onUpdatePassword: () -> Unit,
+) {
+    WatchPasswordInvalidated(loginState)
+    if (!loginState.passwordInvalidatedDialogVisible || !AppWindows.isActive(window)) return
     val dismiss = { loginState.passwordInvalidatedDialogVisible = false }
     BackHandler(onBack = dismiss)
     OverlayDialog(

@@ -2,40 +2,23 @@ package com.xjtu.toolbox
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.view.KeyEvent
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.preferredFrameRate
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
 import com.xjtu.toolbox.agent.PidaiAppearanceHost
 import com.xjtu.toolbox.agent.attachAgentImage
-import com.xjtu.toolbox.auth.SessionKeepAlive
-import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.main.AppRoot
+import com.xjtu.toolbox.main.AppWindowActivity
 import com.xjtu.toolbox.inbox.ofRoute
 import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.DeepLinkRouter
 import com.xjtu.toolbox.nav.appRouteOf
-import com.xjtu.toolbox.ui.glass.coui.menu.ProvideCouiMenuBackdrop
-import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -43,19 +26,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class MainActivity : ComponentActivity() {
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putLong(KEY_INSTALLED_AT, installedAt())
-    }
-
-    /** 这一版装上的时间：更新、重装都会变，同一版内恒定。 */
-    private fun installedAt(): Long = runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime }.getOrDefault(0L)
-
+/** 主界面窗口。窗口级的规矩（锁竖屏、换版不还原、边到边、按键防闪退、内容外壳）在 [AppWindowActivity]。 */
+class MainActivity : AppWindowActivity() {
     companion object {
-        /** 存进界面状态的「保存时装的是哪一版」（[installedAt]）。 */
-        private const val KEY_INSTALLED_AT = "installed_at"
-
         /** 通知、小组件、桌面快捷方式专用入口别名；manifest 中不导出，外部应用无法直接拉起。 */
         const val INTERNAL_LAUNCH_ALIAS = "com.xjtu.toolbox.InternalLaunch"
 
@@ -94,34 +67,8 @@ class MainActivity : ComponentActivity() {
     private val launchTab = mutableStateOf<BottomTab?>(null)
     private var incomingImages: Job? = null
 
-    /**
-     * 手机锁竖屏，平板（最短边 ≥ 600dp，含折叠屏展开）随意转。
-     * 只在手机 / 平板结论变化时才改方向，否则会把视频全屏的横屏掰回去。
-     */
-    private var lastIsTablet: Boolean? = null
-
-    private fun applyOrientationPolicy(config: Configuration) {
-        val isTablet = config.smallestScreenWidthDp >= 600
-        if (isTablet == lastIsTablet) return
-        lastIsTablet = isTablet
-        val want = if (isTablet) {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
-        if (requestedOrientation != want) requestedOrientation = want
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        applyOrientationPolicy(newConfig)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
-        // 装了新版（含重装）后不还原上一版留下的界面状态：旧版的页面、列表位置对新版不一定成立，
-        // 回到首页才是冷启动该有的样子。系统回收进程后的普通还原照旧
-        val restored = savedInstanceState?.takeIf { it.getLong(KEY_INSTALLED_AT) == installedAt() }
-        super.onCreate(restored)
+        super.onCreate(savedInstanceState)
         // 底栏小岱图标第一次采样前，先在后台把它的静态表算好（见 warmUpBotEngine）；越早开始越不和首帧抢
         lifecycleScope.launch(Dispatchers.Default) { runCatching { com.xjtu.toolbox.agent.bot.warmUpBotEngine() } }
         // 首页统计快照先读进内存：首页（可能在后台预组合）组合时就不同步读盘
@@ -134,64 +81,22 @@ class MainActivity : ComponentActivity() {
         content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean = isAppReady.also { if (it) content.viewTreeObserver.removeOnPreDrawListener(this) }
         })
-        applyOrientationPolicy(resources.configuration)
-        com.xjtu.toolbox.agent.AgentLocation.register(this)
-        if (restored == null) consumeLaunchIntent(intent)
-        // 导航条全透明，三键导航由系统自己保证对比度
-        enableEdgeToEdge(
-            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        // 换了版本时 restoredState 是 null：和冷启动一样消费启动意图
+        if (restoredState == null) consumeLaunchIntent(intent)
         PidaiAppearanceHost.load(this) // 首帧前读入，免得底栏先闪默认形象
 
-        val appearance = AppearanceSettings.get(this)
-        setContent {
-            val darkMode by appearance.darkMode.collectAsStateWithLifecycle()
-            val dynamicColor by appearance.dynamicColor.collectAsStateWithLifecycle()
-            val customColorHex by appearance.customColorHex.collectAsStateWithLifecycle()
-            val customDarkColorHex by appearance.customDarkColorHex.collectAsStateWithLifecycle()
-            XJTUToolBoxTheme(
-                useHomeWallpaperSeed = true,
-                darkModeOverride = darkMode,
-                dynamicColor = dynamicColor,
-                customColorHex = customColorHex,
-                customDarkColorHex = customDarkColorHex,
-            ) {
-                // 全窗口采样源：COUI 菜单的毛玻璃 / 描边材质从这里取被盖住的窗口内容。
-                // isolateContent = false 是 COUI demo 用的模式（空闲时不强制整窗离屏），内容异常时改单参数版本。
-                //
-                // 同窗口覆盖层宿主（OverlayHost）包在采样源外面：顶栏圆钮变成菜单这类「元素变成浮层」
-                // 画在主窗口自己的根部、所有内容（含底栏）之上，和元素同一帧上屏（Popup 是另一个窗口，做不到）；
-                // 它又不在采样源录制的那一层里，菜单采样时采不到自己。从触点 / 一行弹出的菜单也画在这里；
-                // 只有在底部弹窗、对话框这类独立窗口里打开的菜单才退回 Popup（覆盖层在主窗口，盖不到那些窗口上）。
-                com.xjtu.toolbox.main.SystemWallpaperWindow {
-                    com.xjtu.toolbox.ui.overlay.OverlayHost {
-                        ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->
-                            Box(Modifier.fillMaxSize().preferredFrameRate(androidx.compose.ui.FrameRateCategory.High).then(windowSource)) {
-                                AppRoot(
-                                    initialRoute = launchRoute.value,
-                                    onInitialRouteConsumed = { launchRoute.value = null },
-                                    initialTab = launchTab.value,
-                                    onInitialTabConsumed = { launchTab.value = null },
-                                    onReady = {
-                                        if (!isAppReady) reportFullyDrawn() // 进启动统计（ApplicationStartInfo 的 FULLY_DRAWN）
-                                        isAppReady = true
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        setWindowContent {
+            AppRoot(
+                initialRoute = launchRoute.value,
+                onInitialRouteConsumed = { launchRoute.value = null },
+                initialTab = launchTab.value,
+                onInitialTabConsumed = { launchTab.value = null },
+                onReady = {
+                    if (!isAppReady) reportFullyDrawn() // 进启动统计（ApplicationStartInfo 的 FULLY_DRAWN）
+                    isAppReady = true
+                },
+            )
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        SessionKeepAlive.start()
-        lifecycleScope.launch(Dispatchers.IO) { com.xjtu.toolbox.termreport.recordAppLaunch() }
-        lifecycleScope.launch(Dispatchers.IO) { com.xjtu.toolbox.shortcuts.LauncherShortcuts.sync(this@MainActivity) }
-        // 后台预热金标联盟一镜到底的能力探测：首次点击公告卡不再付反射探测的钱。
-        lifecycleScope.launch(Dispatchers.IO) { com.xjtu.toolbox.sharedview.KitOneTake.prewarm() }
     }
 
     override fun onResume() {
@@ -203,11 +108,6 @@ class MainActivity : ComponentActivity() {
                 android.util.Log.w("PluginTimer", "恢复插件排程失败", e)
             }
         }
-    }
-
-    override fun onStop() {
-        super.onStop()
-        SessionKeepAlive.stop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -282,14 +182,15 @@ class MainActivity : ComponentActivity() {
         }
         intent?.getStringExtra(EXTRA_PLUGIN_LIST)?.let { mode ->
             intent.removeExtra(EXTRA_PLUGIN_LIST)
-            com.xjtu.toolbox.plugin.PluginOverlay.openList(demo = mode == "demo")
+            // 启动意图到的是主界面：这时上面可能还盖着正要被清掉的独立窗口，它仍算「前台」，所以写明窗口
+            com.xjtu.toolbox.plugin.PluginOverlay.openList(demo = mode == "demo", window = com.xjtu.toolbox.main.AppWindow.MAIN)
         }
         val pluginId = intent?.getStringExtra(EXTRA_PLUGIN)
         if (!pluginId.isNullOrBlank()) {
             intent.removeExtra(EXTRA_PLUGIN)
             val page = intent.getStringExtra(EXTRA_PLUGIN_PAGE)?.takeIf { it.isNotBlank() } ?: "home"
             Log.i("NekoPluginDebug", "打开插件页 $pluginId/$page")
-            com.xjtu.toolbox.plugin.PluginOverlay.open(pluginId, page)
+            com.xjtu.toolbox.plugin.PluginOverlay.open(pluginId, page, com.xjtu.toolbox.main.AppWindow.MAIN)
         }
     }
 
@@ -372,17 +273,5 @@ class MainActivity : ComponentActivity() {
                 if (!delivered) paths.forEach { File(it).delete() }
             }
         }
-    }
-
-    /**
-     * 输入框里的文字刚被改短、排版还没跟上时按键，Compose 会抛 offset out of bounds，整个 App 闪退。
-     * 这一次按键丢掉就行，下一帧排版更新后输入照常。
-     */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = try {
-        super.dispatchKeyEvent(event)
-    } catch (e: IllegalArgumentException) {
-        if (e.message?.contains("is out of bounds") != true) throw e
-        Log.w("MainActivity", "dropped key event on stale text layout", e)
-        true
     }
 }
