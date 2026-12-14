@@ -236,13 +236,18 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
             current.forEach { course ->
                 launch {
                     val id = course.id
+                    // 上次没查全的这门课再查一次
                     val loaded = tryHomework {
-                        gate.withPermit { if (!activitiesSynced(id)) syncActivities(source, id) }
+                        gate.withPermit {
+                            if (!activitiesSynced(id) || outlines[id]?.homeworkComplete == false) syncActivities(source, id)
+                        }
                     }
                     if (loaded == null) {
                         incomplete = true
                         return@launch
                     }
+                    // 学校回的活动列表和作业栏都不对：活动是空的也不代表没有待交作业
+                    if (outlines[id]?.homeworkComplete == false) incomplete = true
                     val open = activities[id].orEmpty().filter {
                         it.type == LmsActivityType.HOMEWORK && !it.isClosed && it.deadlineInstant()?.let { due -> due > now } != false
                     }.sortedBy { it.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }

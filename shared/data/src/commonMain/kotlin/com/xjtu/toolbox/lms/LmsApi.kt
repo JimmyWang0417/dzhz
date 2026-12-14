@@ -242,18 +242,21 @@ class LmsApi(private val site: SiteSession) {
     /**
      * 获取课程活动列表
      */
-    suspend fun getCourseActivities(courseId: Int): List<LmsActivity> {
+    suspend fun getCourseActivities(courseId: Int): List<LmsActivity> = fetchCourseActivities(courseId).orEmpty()
+
+    /** 同 [getCourseActivities]，但响应不对（空、不是对象、没有 activities 键）时返回 null，和「这门课确实没活动」分开。 */
+    private suspend fun fetchCourseActivities(courseId: Int): List<LmsActivity>? {
         val data = getJson("$baseUrl/api/courses/$courseId/activities")
         if (data == null) {
             Log.w(TAG, "getCourseActivities($courseId): 响应为空或非 JSON 对象")
-            return emptyList()
+            return null
         }
         val activities = data.arr("activities")
         if (activities == null) {
             // 首页统计发现某些课程恒返回 0 条活动，这里把顶层键打出来，
             // 便于确认是响应结构变了（不再是 {activities:[...]}）还是课程本身没内容。
             Log.w(TAG, "getCourseActivities($courseId): 无 activities 键，顶层键=${data.keys}")
-            return emptyList()
+            return null
         }
         Log.d(TAG, "getCourseActivities($courseId): ${activities.size} 条")
         return activities.mapNotNull { elem ->
@@ -274,7 +277,8 @@ class LmsApi(private val site: SiteSession) {
      * 讨论区、问卷与类型一一对应；都没认领的进「其他」。某个分栏接口失败，那一栏按类型归，不让整页空掉。
      */
     suspend fun getCourseOutline(courseId: Int): LmsCourseOutline {
-        val base = getCourseActivities(courseId)
+        val fetched = fetchCourseActivities(courseId)
+        val base = fetched.orEmpty()
         /** 某一栏拉不到就退回按类型归栏；取消照常往上抛。 */
         suspend fun tab(name: String, fetch: suspend () -> List<JsonObject>): List<JsonObject>? = try {
             fetch()
@@ -328,7 +332,8 @@ class LmsApi(private val site: SiteSession) {
             o.get("id").safeInt() to (o.get("submitted").safeBoolean() || o.get("user_submit_count").safeInt() > 0)
         }
         Log.d(TAG, "getCourseOutline($courseId): ${all.size} 条，分栏 ${categories.map { "${it.key}=${it.activityIds.size}" }}")
-        return LmsCourseOutline(all, categories, submitted)
+        // 活动列表和作业栏都没拿到：作业可能一条都没收进来，标出来，别让上面当成「都交了」
+        return LmsCourseOutline(all, categories, submitted, homeworkComplete = fetched != null || homeworks != null)
     }
 
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────

@@ -13,9 +13,13 @@ class LmsHomeworkScanTest {
         private val activities: Map<Int, List<LmsActivity>> = emptyMap(),
         private val failCourses: Set<Int> = emptySet(),
         private val submitted: Set<Int> = emptySet(),
+        /** 这些课的活动列表和作业栏都没拿到（学校回了响应但不对）：outline 是空的、标成没查全。 */
+        private val unreadableCourses: Set<Int> = emptySet(),
     ) : LmsSource {
         val activityCalls = mutableListOf<Int>()
         override suspend fun todos() = todos
+        override suspend fun courseOutline(courseId: Int): LmsCourseOutline =
+            if (courseId in unreadableCourses) LmsCourseOutline(homeworkComplete = false) else super.courseOutline(courseId)
         override suspend fun myCourses() = emptyList<LmsCourseSummary>()
         override suspend fun courseActivities(courseId: Int): List<LmsActivity> {
             activityCalls += courseId
@@ -101,5 +105,16 @@ class LmsHomeworkScanTest {
         cache.scanOpenHomework(source, listOf(course(10)), coursesSynced = true)
         assertEquals(HomeworkState.READY, cache.homeworkState)
         assertEquals(listOf(1), cache.pendingOf(10).map { it.id })
+    }
+
+    @Test
+    fun `待办和逐课作业都没拿到时不报都交了`() = runTest {
+        val source = FakeSource(todos = null, unreadableCourses = setOf(10))
+        val cache = LmsPageCache(null)
+        cache.loadHomework(source)
+        cache.scanOpenHomework(source, listOf(course(10)), coursesSynced = true)
+
+        assertEquals(HomeworkState.PARTIAL, cache.homeworkState)
+        assertTrue(cache.pendingOf(10).isEmpty())
     }
 }

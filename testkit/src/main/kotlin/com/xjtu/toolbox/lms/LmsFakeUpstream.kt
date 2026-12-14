@@ -179,6 +179,10 @@ window.__TI_GLOBAL_DATA__ = {
     /** `GET /api/courses/{id}/activities` 被要几次。 */
     val activityListCalls = AtomicInteger(0)
 
+    /** 活动列表回一个没有 `activities` 键的对象（学校接口变了 / 出错时的样子）。 */
+    @Volatile
+    var activityListMalformed: Boolean = false
+
     /** 最近一次活动列表请求带的课程 id。 */
     @Volatile
     var lastActivityListCourseId: Int? = null
@@ -265,7 +269,7 @@ window.__TI_GLOBAL_DATA__ = {
             path.startsWith("/api/courses/") && path.endsWith("/activities") -> {
                 lastActivityListCourseId = path.substringAfter("/api/courses/").substringBefore("/activities").toIntOrNull()
                 activityListCalls.incrementAndGet()
-                respondJson(exchange, ACTIVITIES_JSON)
+                respondJson(exchange, if (activityListMalformed) "{\"unexpected\":[]}" else ACTIVITIES_JSON)
             }
             path.startsWith("/api/activities/") && "/students/" in path && path.endsWith("/submission_list") -> {
                 submissionCalls.incrementAndGet()

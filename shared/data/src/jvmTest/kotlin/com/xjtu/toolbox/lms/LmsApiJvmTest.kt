@@ -108,6 +108,24 @@ class LmsApiJvmTest {
     }
 
     @Test
+    fun `课程栏目：活动列表和作业栏都拿不到时标成作业没查全，拿到了就是查全的`() {
+        withLmsLogin { site, fake ->
+            val api = LmsApi(site)
+            val ok = runBlocking { api.getCourseOutline(COURSE_ID) }
+            assertTrue(ok.homeworkComplete)
+            assertTrue(ok.activities.isNotEmpty())
+
+            // 假上游没有 homework-activities 栏；活动列表再坏掉，两路都没拿到
+            fake.lms.activityListMalformed = true
+            val broken = runBlocking { api.getCourseOutline(COURSE_ID) }
+            assertEquals(false, broken.homeworkComplete, "空的活动列表不能当成「没有待交作业」")
+            assertTrue(broken.activities.isEmpty())
+            // 对外的活动列表口径不变：坏响应仍是空表
+            assertTrue(runBlocking { api.getCourseActivities(COURSE_ID) }.isEmpty())
+        }
+    }
+
+    @Test
     fun `课件与页面的正文载体不同：课件走 description、页面型走 content`() {
         withLmsLogin { site, _ ->
             val api = LmsApi(site)

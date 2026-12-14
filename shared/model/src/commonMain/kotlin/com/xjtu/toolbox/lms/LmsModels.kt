@@ -514,12 +514,17 @@ data class LmsForumCategoryResult(
 @Serializable
 data class LmsCategory(val key: String, val activityIds: List<Int>)
 
-/** 一门课的全部活动加分栏；作业交没交（[homeworkSubmitted]）随作业栏一起拿到，不必逐条问详情。 */
+/**
+ * 一门课的全部活动加分栏；作业交没交（[homeworkSubmitted]）随作业栏一起拿到，不必逐条问详情。
+ * [homeworkComplete] = 作业确实查全了（活动列表和作业栏至少有一个拿到）：两个都没拿到时活动可能是空的，
+ * 不能据此说这门课没有待交作业。
+ */
 @Serializable
 data class LmsCourseOutline(
     val activities: List<LmsActivity> = emptyList(),
     val categories: List<LmsCategory> = emptyList(),
     val homeworkSubmitted: Map<Int, Boolean> = emptyMap(),
+    val homeworkComplete: Boolean = true,
 )
 
 /** 新站的栏目名与显示顺序；[OTHER] 收学校分栏接口都没认领的活动。 */
