@@ -607,6 +607,9 @@ private fun FloatingOrb(
     }
 }
 
+/** 页面提议气泡四周留给阴影的透明边（阴影 12dp，略多一点免得边缘发硬）。 */
+private val BUBBLE_SHADOW_ROOM = 16.dp
+
 /**
  * 每类页面第一次出现小岱球时，在球上方冒一句这页的提议（「要我帮你看看哪个教室适合吗？」），
  * 点一下就带着这页把这句问出去；7 秒后自己收起。每类页面只冒一次，记在本机。
@@ -642,6 +645,8 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
     val density = LocalDensity.current
     val provider = remember(right, density) {
         val gap = with(density) { 10.dp.roundToPx() }
+        // 弹层窗口比气泡大一圈（留给阴影），定位时把这圈减回去，气泡本身仍贴着球
+        val room = with(density) { BUBBLE_SHADOW_ROOM.roundToPx() }
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: androidx.compose.ui.unit.IntRect,
@@ -649,10 +654,10 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                 popupContentSize: androidx.compose.ui.unit.IntSize,
             ): IntOffset {
-                val x = if (right) anchorBounds.right - popupContentSize.width else anchorBounds.left
+                val x = if (right) anchorBounds.right - popupContentSize.width + room else anchorBounds.left - room
                 return IntOffset(
-                    x.coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap)),
-                    (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(0),
+                    x.coerceIn(gap - room, (windowSize.width - popupContentSize.width - gap + room).coerceAtLeast(gap - room)),
+                    (anchorBounds.top - popupContentSize.height - gap + room).coerceAtLeast(-room),
                 )
             }
         }
@@ -670,32 +675,36 @@ private fun PageHintBubble(stage: PidaiStage, onOpen: () -> Unit, onRight: () ->
                 topStart = 18.dp, topEnd = 18.dp,
                 bottomStart = if (right) 18.dp else 4.dp, bottomEnd = if (right) 4.dp else 18.dp,
             )
-            androidx.compose.foundation.layout.Row(
-                Modifier
-                    .widthIn(max = 250.dp)
-                    .shadow(12.dp, shape)
-                    .clip(shape)
-                    .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainerHigh)
-                    .clickable {
-                        state.targetState = false
-                        stage.ask(content.second, onOpen)
-                    }
-                    .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                top.yukonga.miuix.kmp.basic.Text(
-                    content.second,
-                    style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.body2,
-                    color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
-                top.yukonga.miuix.kmp.basic.Icon(
-                    androidx.compose.material.icons.Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp),
-                )
+            // 弹层是单独的窗口，窗口外面不画：气泡四周留一圈透明的地方给阴影，不然阴影在窗口边上被齐刷刷切掉。
+            // 这圈放在出场动画的里面，动画图层也一样大，淡入缩放时阴影同样不被裁
+            androidx.compose.foundation.layout.Box(Modifier.padding(BUBBLE_SHADOW_ROOM)) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier
+                        .widthIn(max = 250.dp)
+                        .shadow(12.dp, shape)
+                        .clip(shape)
+                        .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .clickable {
+                            state.targetState = false
+                            stage.ask(content.second, onOpen)
+                        }
+                        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    top.yukonga.miuix.kmp.basic.Text(
+                        content.second,
+                        style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.body2,
+                        color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+                    top.yukonga.miuix.kmp.basic.Icon(
+                        androidx.compose.material.icons.Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.game.net
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -107,7 +108,9 @@ class OnlineGameSessionTest {
         // 收集协程跑在 scope 的默认调度器（多线程）上，下面的 while 在测试线程里同时遍历，
         // 普通 ArrayList 会抛 ConcurrentModificationException，得用线程安全的列表。
         val received = java.util.concurrent.CopyOnWriteArrayList<OnlineGameEvent>()
-        val collectJob = scope.launch { guest.events.collect { received.add(it) } }
+        // UNDISPATCHED：当场执行到 collect 挂起为止，订阅在 start() 之前就挂上了。
+        // 普通 launch 只是排队，CI 机器慢时订阅还没挂上事件就发完了，等满 5 秒超时
+        val collectJob = scope.launch(start = CoroutineStart.UNDISPATCHED) { guest.events.collect { received.add(it) } }
 
         host.start()
         guest.start()
