@@ -15,9 +15,7 @@
         android:id="@+id/widget_todo_accent"
         android:layout_width="3dp"
         android:layout_height="14dp"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/bg_widget_accent" />
+        android:importantForAccessibility="no" />
 
     <TextView
         android:id="@+id/widget_todo_source"

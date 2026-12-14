@@ -3,10 +3,6 @@ package com.xjtu.toolbox.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.text.SpannableString
 import android.text.style.StrikethroughSpan
 import android.widget.RemoteViews
@@ -40,30 +36,6 @@ private class ScheduleWidgetCourseFactory(
     @Volatile private var rows = Rows(-1, emptyList())
     private fun courses() = rows.let { if (it.generation == com.xjtu.toolbox.dev.DemoOptions.generation) it.courses else emptyList() }
 
-    /** 4x2 左侧色条，按颜色缓存（#448，见 [stripe]）。 */
-    private val stripes = HashMap<Int, Bitmap>()
-
-    /**
-     * 4x2 的色条直接画成该颜色的小图交给桌面，不再对共用的白色色条图 `setColorFilter`。
-     *
-     * 同一张 drawable 在桌面进程里各行共用一份状态，HyperOS 桌面上滤镜会串：所有行的色条
-     * 都成了同一种颜色，长按部件、从部件进应用重绘一次又换成另一行的颜色（#448）。
-     * 每行一张自己的位图就没有可串的状态了。尺寸取色条实际的 3dp 宽、两行字高，
-     * `fitXY` 纵向拉伸只影响 2dp 的圆角，看不出来。
-     */
-    private fun stripe(color: Int): Bitmap = stripes.getOrPut(color) {
-        val density = context.resources.displayMetrics.density
-        val w = (3 * density).toInt().coerceAtLeast(1)
-        val h = (32 * density).toInt().coerceAtLeast(1)
-        val r = 2 * density
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-            Canvas(it).drawRoundRect(
-                RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color },
-            )
-        }
-    }
-
     override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
@@ -85,7 +57,6 @@ private class ScheduleWidgetCourseFactory(
 
     override fun onDestroy() {
         rows = Rows(-1, emptyList())
-        stripes.clear()
     }
 
     override fun getCount(): Int = courses().size
@@ -117,16 +88,11 @@ private class ScheduleWidgetCourseFactory(
         fun title(text: String): CharSequence =
             if (!course.done) text
             else SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, length, 0) }
+        // 每行自己的纯色背景（见 setColorBlock）：2x2 是课程色的浅底，4x2 是课程色条；上完的课都是灰的
+        val tone = if (course.done) context.getColor(R.color.widget_course_done) else course.color
         when (widgetSize) {
-            WidgetSize.SMALL -> if (course.done) {
-                views.setColor(colorTarget, "setColorFilter", R.color.widget_course_done)
-            } else {
-                views.setInt(colorTarget, "setColorFilter", course.color)
-            }
-            WidgetSize.LARGE -> views.setImageViewBitmap(
-                colorTarget,
-                stripe(if (course.done) context.getColor(R.color.widget_course_done) else course.color),
-            )
+            WidgetSize.SMALL -> views.setColorBlock(colorTarget, tone.withAlpha(COURSE_TONE_ALPHA), cornerDp = 16f)
+            WidgetSize.LARGE -> views.setColorBlock(colorTarget, tone, cornerDp = 2f)
         }
         views.setColorStateList(
             R.id.widget_course_desc, "setTextColor",
@@ -154,5 +120,9 @@ private class ScheduleWidgetCourseFactory(
 
     override fun getItemId(position: Int): Long = position.toLong()
 
-    override fun hasStableIds(): Boolean = true
+    /**
+     * 不声明稳定身份：这里的条目身份就是行号，可同一行今天是英语、明天是体育，上课前后状态也不同。
+     * 声明了稳定，桌面就可能按「还是那一条」复用旧视图、不重画颜色（#966）。一屏几行，重画没有负担。
+     */
+    override fun hasStableIds(): Boolean = false
 }

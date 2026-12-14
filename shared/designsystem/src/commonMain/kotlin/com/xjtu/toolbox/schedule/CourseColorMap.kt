@@ -14,6 +14,16 @@ val COURSE_COLORS = listOf(
 fun defaultCourseColor(courseName: String): Color =
     COURSE_COLORS[(courseName.trim().hashCode() and Int.MAX_VALUE) % COURSE_COLORS.size]
 
+/**
+ * 一学期配色的输入：这学期**全部**课程（教务 + 自建）的课名，**不按节假日过滤**。
+ *
+ * [courseColorMap] 撞色时按顺序顺延，结果取决于整批课名：同一门课要在课表页、桌面课表卡片、锁屏课表上同色，
+ * 这几处必须拿同一批课名去分。以前课表页用按节假日过滤后的列表、桌面卡片用没过滤的，某门课整段落在假期里时
+ * 两边的顺延就错开了（#966）。各处一律经这里取，不要自己拼。
+ */
+fun termCourseColorNames(courses: Collection<CourseItem>): List<String> =
+    courses.map { it.courseName }.distinct().sorted()
+
 /** 一批课程的「课名 → 颜色」表。 */
 fun courseColorMap(names: Collection<String>, useSavedColors: Boolean = true): Map<String, Color> {
     val n = COURSE_COLORS.size

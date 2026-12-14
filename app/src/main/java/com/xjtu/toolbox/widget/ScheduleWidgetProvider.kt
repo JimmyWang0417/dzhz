@@ -531,7 +531,7 @@ object ScheduleWidgetUpdater {
         }.orEmpty()
 
         // 按整学期的课分配颜色，和课表页一样，避开撞色的顺延结果才对得上
-        private val colors = courseColorMap(all.map { it.courseName }, useSavedColors = demoWeeks == null)
+        private val colors = courseColorMap(com.xjtu.toolbox.schedule.termCourseColorNames(all), useSavedColors = demoWeeks == null)
 
         /** 某一天的课与考试，按开始时间排。节假日只滤掉教务的课，自建日程与考试照常显示。 */
         fun coursesOn(
@@ -751,7 +751,7 @@ object ScheduleWidgetUpdater {
         val allCourses = demo?.all ?: checkNotNull(agenda).courses
         val exams = demo?.exams ?: ScheduleCache.readExams(checkNotNull(cache), termCode).orEmpty()
         // 按整学期的课分配颜色，和课表页一样，避开撞色的顺延结果才对得上
-        val colors = courseColorMap(allCourses.map { it.courseName }, useSavedColors = demo == null)
+        val colors = courseColorMap(com.xjtu.toolbox.schedule.termCourseColorNames(allCourses), useSavedColors = demo == null)
 
         val startDate = if (demo != null) demo.startDate else agenda?.start?.toJavaTime()
 

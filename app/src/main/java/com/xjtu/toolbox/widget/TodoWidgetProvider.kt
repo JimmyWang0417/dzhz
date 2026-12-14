@@ -109,7 +109,7 @@ object TodoWidgetUpdater {
     private fun row(context: Context, item: InboxItem, index: Int, now: Long, accent: Int, scale: Float): RemoteViews {
         val row = RemoteViews(context.packageName, R.layout.widget_todo_row)
         WidgetScale.apply(context, row, R.layout.widget_todo_row, scale)
-        row.setInt(R.id.widget_todo_accent, "setColorFilter", accent)
+        row.setColorBlock(R.id.widget_todo_accent, accent, cornerDp = 2f) // 不对共用的形状图着色，见 setColorBlock
         row.setTextViewText(R.id.widget_todo_source, item.source)
         // 学校不少待办的标题就是系统名，这时拿正文当标题
         row.setTextViewText(R.id.widget_todo_title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)

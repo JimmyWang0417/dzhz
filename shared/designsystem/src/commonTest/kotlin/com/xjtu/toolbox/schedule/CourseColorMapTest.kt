@@ -51,3 +51,24 @@ class CourseColorMapTest {
         }
     }
 }
+
+/** [termCourseColorNames]：课表页和桌面课表卡片的配色输入是同一批课名（#966）。 */
+class TermCourseColorNamesTest {
+    @Test
+    fun `整段落在假期里的课也算进配色输入，课表页按假期滤过的列表不影响配色`() {
+        val start = kotlinx.datetime.LocalDate(2026, 9, 7)
+        val regular = listOf("高等数学", "大学物理", "线性代数").map {
+            CourseItem(courseName = it, weekBits = "1".repeat(18), dayOfWeek = 1, startSection = 1, endSection = 2)
+        }
+        // 只在第 4 周周三上一次，那天正好放假：课表页过滤后这门课整个没了，桌面卡片读的缓存里还有
+        val holidayOnly = CourseItem(courseName = "国庆调课", weekBits = "0001", dayOfWeek = 3, startSection = 1, endSection = 2)
+        val all = regular + holidayOnly
+        val filtered = ScheduleCache.filterByHolidays(all, start, mapOf(TermWeeks.dateOf(start, 4, 3) to "国庆"))
+        assertTrue(filtered.none { it.courseName == "国庆调课" }, "前提：按假期过滤会把这门课整个去掉")
+
+        val names = termCourseColorNames(all)
+        assertTrue("国庆调课" in names)
+        // 重复条目、顺序都不影响
+        assertEquals(names, termCourseColorNames(all.reversed() + all))
+    }
+}

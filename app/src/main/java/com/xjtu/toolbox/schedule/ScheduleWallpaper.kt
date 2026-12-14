@@ -91,7 +91,7 @@ internal object ScheduleWallpaper {
         else maxOf(DAYTIME_SECTIONS, weekCourses.maxOfOrNull { it.endSection } ?: 0).coerceAtMost(XjtuTime.getAllTimes().size)
         val shown = weekCourses.filter { it.startSection in 1..lastSection }
         val times = XjtuTime.getAllTimes().toMap()
-        val colors = courseColorMap(courses.map { it.courseName })
+        val colors = courseColorMap(com.xjtu.toolbox.schedule.termCourseColorNames(courses))
 
         // 卡片尺寸：宽度随缩放；默认高度控制在屏高 52% 内，正好落在时钟之下、指纹区之上
         val pad = 14 * u * s

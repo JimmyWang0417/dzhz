@@ -347,9 +347,8 @@ private fun rememberScheduleData(s: ScheduleScreenState, campusNow: kotlinx.date
         ExamSchedule.maxWeekOf(vm.exams, vm.startOfTerm),
     ).takeIf { it > 0 }
         ?: TermWeeks.DEFAULT_TOTAL_WEEKS
-    val allCourseNames = remember(filteredMergedCourses) {
-        filteredMergedCourses.map { it.courseName }.distinct().sorted()
-    }
+    // 配色按整学期（不滤假期）分，和桌面课表卡片同一批课名（见 termCourseColorNames）
+    val allCourseNames = remember(mergedCourses) { termCourseColorNames(mergedCourses) }
     // 「接下来」：今日两处 TodayTimeline（窄屏 tab、宽屏常驻栏）共用
     // 取 dev 那一份（它把 `campusNow` 带进了 buildUpcoming / ExamCountdown），
     // 并保留 parity 那一条新加的「作业截止没接就带一句缺口说明」
