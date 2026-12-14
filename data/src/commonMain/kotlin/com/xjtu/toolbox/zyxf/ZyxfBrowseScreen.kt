@@ -236,6 +236,7 @@ fun ZyxfBrowseScreen(
           // 每一级目录是一页。点进文件夹 / 退回上一级做一镜到底：文件夹卡上的首字色块长成新一页顶上的
           // 大色带，退回时缩回那张卡（见 ZyxfEntryRows.kt 的 FolderBadge / FolderHero），两页只淡入淡出；
           // 跨级跳（点面包屑）没有对应的那张卡，仍是标准推入 / 退回，按层级深浅定方向
+            val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
             SharedAnimatedContent(
                 targetState = stack.toList(),
                 modifier = Modifier.fillMaxSize(),
@@ -244,7 +245,7 @@ fun ZyxfBrowseScreen(
                     val to = targetState
                     val oneLevel = (to.size == from.size + 1 && to.dropLast(1) == from) ||
                         (from.size == to.size + 1 && from.dropLast(1) == to)
-                    if (oneLevel) sharedFade(FOLDER_SHARED_MS) else drillTransform(from.size, to.size)
+                    if (oneLevel) sharedFade(FOLDER_SHARED_MS) else drillTransform(from.size, to.size, seeThrough)
                 },
                 contentKey = { it.lastOrNull()?.id },
                 label = "zyxfFolder",
