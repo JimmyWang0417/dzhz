@@ -110,7 +110,8 @@ internal class CouiMenuMotion(private val inspecting: Boolean, val morph: Boolea
     private var closing = false
 
     // 参考 MIUIX GlassTransformPopup 的连续双弹簧变形：
-    // center 与 size 各自走物理弹簧，展开时中心先到位、尺寸随后舒展；收起时尺寸先收成圆、中心再滑回按钮。
+    // center 与 size 各自走物理弹簧，展开时中心先到位、尺寸随后舒展；收起时两者同一根弹簧、同步收回按钮
+    // （以前收起时尺寸快、中心慢：圆先缩成按钮大小，再带着皮和图标从旁边滑回原位，就是「收回以后动一下」）。
     // 中途任意时刻打断都原生承接当前位置与速度，无拼接跳变。
     private val morphCenter = Animatable(0f)
     private val morphSize = Animatable(0f)
@@ -330,7 +331,7 @@ internal class CouiMenuMorphFrame(
 
 // 参考 MIUIX GlassMotion 的连续渐变按钮菜单参数：
 // 展开：中心 response=0.25s 先到位，尺寸 response=0.40s 随后舒展带轻微 Q 弹（damping=0.8）
-// 收起：尺寸 response=0.28s 先收成圆，中心 response=0.40s 再优雅滑回按钮
+// 收起：尺寸和中心同一根 response=0.28s 的弹簧，面板右上角全程钉在按钮上
 private fun morphSpring(damping: Float, response: Float): SpringSpec<Float> {
     val omega = (2.0 * PI / response).toFloat()
     return spring(dampingRatio = damping, stiffness = omega * omega, visibilityThreshold = 0.001f)
@@ -340,7 +341,8 @@ private val MorphOpenCenterSpring = morphSpring(damping = 0.8f, response = 0.25f
 private val MorphOpenBoundsSpring = morphSpring(damping = 0.8f, response = 0.40f)
 // 收起用临界阻尼：真按钮不动，面板冲过头再回来的话，换手那几帧就是两颗错开的圆
 private val MorphCloseBoundsSpring = morphSpring(damping = 1f, response = 0.28f)
-private val MorphCloseCenterSpring = morphSpring(damping = 1f, response = 0.36f)
+// 必须和 MorphCloseBoundsSpring 一样：中心比尺寸慢的话，圆收好了还在往回滑
+private val MorphCloseCenterSpring = MorphCloseBoundsSpring
 
 private const val MorphMaterialMs = 80
 private const val MorphMaterialDelayMs = 50
