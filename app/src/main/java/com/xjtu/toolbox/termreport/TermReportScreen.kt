@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -451,6 +452,13 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     }
                 }
 
+                // 年度手账揭晓前一个月：先放一张预告卡（只画过去了几个月，不剧透内容）
+                val today = remember { todayOnCampus() }
+                val yearDaysLeft = (YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
+                if (today.year >= FIRST_REPORT_YEAR && yearDaysLeft in 1..TEASER_DAYS) {
+                    YearTeaser(today.year, today.monthNumber, yearDaysLeft)
+                }
+
                 // 年度总结：北京时间 12 月 26 日起，纸质年历风格的入口卡放在最上面
                 if (reportYear >= FIRST_REPORT_YEAR) {
                     YearCard(reportYear, saved = reportYear in savedYears, enabled = !busy,
@@ -476,10 +484,16 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                             Body("正在查校历…")
                             ReportProgress()
                         }
+                        ended == null && current != null -> {
+                            // 学期进行中：周柱只画进度（过了几周），高低留到揭晓那天
+                            val (t, week) = current
+                            Big("第 $week / ${t.weeks} 周")
+                            WeekProgress(week, t.weeks)
+                            Body("${t.name}进行中。${t.endDate.monthNumber} 月 ${t.endDate.dayOfMonth} 日学期结束后，这里会揭晓你的学期手账。")
+                        }
                         ended == null -> {
                             Big("还没到时候")
-                            Body(current?.let { (t, week) -> "${t.name}现在是第 $week 周，共 ${t.weeks} 周。学期结束后，这里会有一份你的学期手账。" }
-                                ?: "校历里还没有已经结束的学期。")
+                            Body("校历里还没有已经结束的学期。")
                         }
                         ended.code in saved -> {
                             val meta = metas[ended.code]
@@ -654,6 +668,56 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
         if (saved) {
             Text("重新计算", color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
                 modifier = Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onRefresh).padding(vertical = 4.dp))
+        }
+    }
+}
+
+/** 年度手账揭晓前多少天开始放预告卡。 */
+private const val TEASER_DAYS = 30
+
+/** 年度手账预告：12 个月的色点，过去的亮着、没到的是虚圈；不剧透任何数。 */
+@Composable
+private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
+    val ink = Color(0xFF2B2622)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFFFBF7EE), Color(0xFFF0E6D3))))
+            .padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            MONTH_DOT_COLORS.forEachIndexed { i, c ->
+                val passed = i + 1 <= month
+                Box(
+                    Modifier.size(10.dp).clip(CircleShape)
+                        .background(if (passed) c else Color.Transparent)
+                        .border(1.dp, if (passed) c else ink.copy(alpha = 0.25f), CircleShape),
+                )
+            }
+        }
+        Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
+        Text(
+            "年度手账 12 月 26 日揭晓 · " + if (daysLeft == 1) "明天就能看" else "还有 $daysLeft 天",
+            color = ink.copy(alpha = 0.75f), fontSize = 14.sp,
+        )
+        Text("一年从冬天开始，也在冬天结束", color = Color(0xFFD9534F), fontSize = 15.sp, fontFamily = FontFamily.Serif)
+    }
+}
+
+/** 学期进行中的周柱：过了的周亮起，没到的是一道淡线。 */
+@Composable
+private fun WeekProgress(week: Int, total: Int) {
+    Row(
+        Modifier.fillMaxWidth().height(28.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(total.coerceAtLeast(1)) { i ->
+            val passed = i + 1 <= week
+            Box(
+                Modifier.weight(1f).height(if (passed) 28.dp else 3.dp).clip(RoundedCornerShape(3.dp))
+                    .background(if (passed) Color(0xFFA5B4FC).copy(alpha = if (i + 1 == week) 1f else 0.6f) else Color.White.copy(alpha = 0.18f)),
+            )
         }
     }
 }

@@ -190,7 +190,14 @@ object HomeStatsRefresher {
             if (year >= 2026 && year !in com.xjtu.toolbox.termreport.YearReportStore.years(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))) {
                 return@Source HomeStat("年度手账", "$year 年")
             }
-            val ended = com.xjtu.toolbox.termreport.termStatus().ended ?: return@Source HomeStat("还没到时候", "学期结束后生成")
+            // 揭晓前一个月：倒数年度手账
+            val today = com.xjtu.toolbox.util.todayOnCampus()
+            val left = (com.xjtu.toolbox.termreport.YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
+            if (today.year >= 2026 && left in 1..30) return@Source HomeStat(if (left == 1) "明天揭晓" else "$left 天后揭晓", "${today.year} 年度手账")
+            val status = com.xjtu.toolbox.termreport.termStatus()
+            val ended = status.ended ?: return@Source status.current?.let { (t, week) ->
+                HomeStat("第 $week / ${t.weeks} 周", "学期结束后揭晓")
+            } ?: HomeStat("还没到时候", "学期结束后生成")
             val done = ended.code in com.xjtu.toolbox.termreport.TermReportStore.codes(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))
             HomeStat(if (done) "可回顾" else "已就绪", ended.name)
         },
