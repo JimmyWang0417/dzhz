@@ -70,9 +70,25 @@ class YearSeasonsTest {
         )
         assertEquals(listOf(SeasonKey.WINTER_START, SeasonKey.SPRING), list.map { it.key }, "还没到的季节不出")
         val spring = list.last()
-        assertEquals("春见樱花节", spring.moment?.title)
+        assertEquals("第五届春见樱花节", spring.moment?.title)
         assertEquals(LocalDate(2026, 4, 2), spring.moment?.end, "樱花节还没办完时只算到今天")
         assertEquals("2025-2026-2" to "图书馆常客", spring.termTitle)
+    }
+
+    @Test
+    fun firstClassBeatsFestivalsForASlot() {
+        val days = listOf(LocalDate(2026, 3, 3), LocalDate(2026, 4, 5), LocalDate(2026, 5, 1), LocalDate(2026, 3, 30))
+        val courses = YearCourses(
+            courses = 1, sections = 2, perMonth = List(12) { 0 }, early = 0,
+            topTeacher = null, topBuilding = null, topCourse = null, firstClass = LocalDate(2026, 3, 2) to "大学物理",
+        )
+        val list = seasons(
+            year = 2026, until = LocalDate(2026, 5, 31), courses = courses, card = null, txs = emptyList(),
+            traces = traces(txs = days.map { meal(it, "12:00") }), specialDays = emptyList(), termTitles = emptyMap(),
+        )
+        val spring = list.first { it.key == SeasonKey.SPRING }
+        assertTrue(spring.items.any { it.title == "今年第一节课" }, "节日再多也不能把第一节课挤掉：${spring.items.map { it.title }}")
+        assertTrue(spring.items.first { it.title == "今年第一节课" }.priority > spring.items.filter { it.title == "元宵" }.maxOf { it.priority })
     }
 
     @Test
@@ -109,5 +125,22 @@ class JourneyTest {
     @Test
     fun needsAtLeastThreeRegularTerms() {
         assertNull(journeyOf(listOf(term("2025-2026-1", item("A", 80.0)), term("2025-2026-2", item("B", 80.0))), 2025))
+    }
+}
+
+class CompanionTest {
+    private fun t(code: String, start: String, end: String) = KnownTerm(code, code, start, end, 18)
+    private val terms = listOf(
+        t("2024-2025-2", "2025-02-24", "2025-06-30"),
+        t("2024-2025-3", "2025-07-01", "2025-08-01"),
+        t("2025-2026-1", "2025-09-08", "2026-01-18"),
+        t("2025-2026-2", "2026-03-02", "2026-07-05"),
+    )
+
+    @Test
+    fun countsRegularTermsSinceInstall() {
+        assertEquals(3, companionTermCount(terms, terms[3], LocalDate(2025, 4, 1)), "小学期不算")
+        assertEquals(1, companionTermCount(terms, terms[3], LocalDate(2026, 3, 10)), "这学期才装")
+        assertNull(companionTermCount(terms, terms[1], LocalDate(2025, 4, 1)), "小学期本身不数")
     }
 }

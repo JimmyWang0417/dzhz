@@ -30,12 +30,13 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
     val title = mainTitle()
     val weeks = term.weeks.coerceAtLeast(1)
     val slides = buildList {
-        // 封面：砍掉凑数换算格与目录长串，保留纯粹的开篇仪式感
-        add(slide("封面", "#131736", "#262056", "#A5B4FC", Hero.CALENDAR) {
-            lead("calendar", termName)
-            body("这学期一共")
-            count(days.toLong(), 80, suf = "天")
-            small("${start.year} 年 ${start.md()} — ${if (end.year != start.year) "${end.year} 年 " else ""}${end.md()} · 共 $weeks 教学周")
+        // 封面：像一本书的扉页——品牌落款、大大的学期名、这学期每一周你留下的记录、盒子陪你的第几个学期。
+        // 不放「这学期一共 N 天」：人人都一样，开场动画也已经数过一遍
+        add(slide("封面", "#131736", "#262056", "#A5B4FC", null) {
+            raw(coverTitle())
+            raw(weekStrip(weeks))
+            small("${start.year} 年 ${start.md()} — ${if (end.year != start.year) "${end.year} 年 " else ""}${end.md()} · $weeks 个教学周")
+            raw("<div class=\"tc-with hand\">${esc(companionLine())}</div>")
             quote("辛苦了，来看看这学期的你")
         })
 
@@ -557,6 +558,7 @@ internal fun creditsSlide(
     from: String = "#0B1226",
     to: String = "#1C1640",
     accent: String = "#FDE68A",
+    quote: Pair<String, String> = Quotes.PEOPLE,
 ): String = slide("致谢", from, to, accent, null) {
     // 机器人账号（AI 写代码、自动审查、依赖更新）不算同学：名单和人数里都去掉
     fun human(name: String) = !name.endsWith("[bot]") && name.lowercase() !in BOT_ACCOUNTS
@@ -568,7 +570,7 @@ internal fun creditsSlide(
     raw("<div class=\"pj-num\"><div><b data-count=\"$people\">0</b><span>位 GitHub 参与者</span></div>" +
         "<div><b data-count=\"${p.commits}\">0</b><span>次提交</span></div>" +
         "<div><b data-count=\"${p.lateCommits}\">0</b><span>次在凌晨</span></div></div>")
-    cite(Quotes.PEOPLE)
+    cite(quote)
     if (groups.isNotEmpty()) raw(buildString {
         // 名单只有 GitHub 上留过名的；在群里、匿名反馈里提意见的同学没有名字可写，最后单独算上他们
         val lines = groups.sumOf { it.second.size + 1 } + 3
@@ -960,12 +962,15 @@ internal fun slide(
     id: String? = null,
     /** 画在背景层里的装饰（年度总结季节页的花瓣、落叶、雪），不占内容的排版。 */
     decor: String = "",
+    /** 一屏放不下时，页面脚本按优先级藏掉次要内容（见 JS 里的 fitSlides），保证一页就是一屏。 */
+    fit: Boolean = false,
     build: SlideBuilder.() -> Unit,
 ): String {
     val builder = SlideBuilder().apply { build() }
     val art = hero?.takeIf { builder.items <= 8 }
     val content = builder.apply { flush() }.sb
-    val idAttr = id?.let { " id=\"${esc(it)}\"" }.orEmpty() + if (builder.celebrate) " data-celebrate=\"1\"" else ""
+    val idAttr = id?.let { " id=\"${esc(it)}\"" }.orEmpty() + (if (builder.celebrate) " data-celebrate=\"1\"" else "") +
+        if (fit) " data-fit=\"1\"" else ""
     return "<section$idAttr data-toc=\"${esc(toc)}\" style=\"background:linear-gradient(165deg,$from,$to);--a:$accent\">" +
         "<div class=\"bg\"><b class=\"glow g1\"></b><b class=\"glow g2\"></b>$decor</div>" +
         "<div class=\"wrap\">${art?.let { "<div class=\"r hero\">${it.svg}</div>" }.orEmpty()}$content</div></section>"
@@ -975,6 +980,44 @@ internal fun slide(
  * 两份总结里插的引文：一句话 → 作者和出处。每句只用在一处，跟那一页的场景对得上；外国作家用流传最广的中译。
  * 不收劝学、励志一类（「三更灯火五更鸡」）：这份总结不该再催人用功。
  */
+/** 封面上的落款。 */
+internal const val BRAND_LINE = "岱宗盒子 · 陪你温暖前行"
+
+/** 「2025-2026-1」→ 学年小字 +「第一学期」大字（逐字落下）；学期码认不出就用学校给的名字。 */
+private fun TermReport.coverTitle(): String {
+    val m = Regex("""^(\d{4})-(\d{4})-([123])$""").find(term.code)
+    val year = m?.let { "${it.groupValues[1]}—${it.groupValues[2]} 学年" }.orEmpty()
+    val name = when (m?.groupValues?.get(3)) {
+        "1" -> "第一学期"
+        "2" -> "第二学期"
+        "3" -> "小学期"
+        else -> termName
+    }
+    return buildString {
+        append("<div class=\"tc-brand\">$BRAND_LINE</div>")
+        if (year.isNotEmpty()) append("<div class=\"tc-year\">$year</div>")
+        append("<div class=\"tc-term\">")
+        name.forEachIndexed { i, ch -> append("<span style=\"--i:$i\">${esc(ch.toString())}</span>") }
+        append("</div>")
+    }
+}
+
+/** 这学期每一周你在盒子里留下的记录（上课、刷卡、图书馆……合起来）：一周一根柱子，没记录的周是一道淡线。 */
+private fun TermReport.weekStrip(weeks: Int): String {
+    val offset = start.dayOfWeek.ordinal
+    val perWeek = IntArray(weeks)
+    daily.forEachIndexed { i, n -> ((i + offset) / 7).takeIf { it < weeks }?.let { perWeek[it] += n } }
+    val max = perWeek.maxOrNull()?.takeIf { it > 0 } ?: 1
+    return "<div class=\"tc-weeks\" aria-hidden=\"true\">" + perWeek.withIndex().joinToString("") { (i, n) ->
+        if (n == 0) "<i class=\"off\" style=\"--i:$i\"></i>"
+        else "<i style=\"--i:$i;--v:${frac(n.toFloat() / max, 0.08f)}\"></i>"
+    } + "</div>"
+}
+
+/** 盒子陪你的第几个学期；这学期才装的不说第几个（可能只是换了手机）。 */
+private fun TermReport.companionLine(): String = companionTerms?.takeIf { it >= 2 }
+    ?.let { "这是岱宗盒子陪你的第 $it 个学期" } ?: "这学期，岱宗盒子一直在"
+
 internal object Quotes {
     val NEW_YEAR = "我们所谓的开始往往就是结束，而结束就是一个新的开始。" to "T.S. 艾略特《小吉丁》"
     val SPRING = "凌晨四点钟，看到海棠花未眠。" to "川端康成《花未眠》"
@@ -987,6 +1030,11 @@ internal object Quotes {
     val POETIC = "一个人只拥有此生此世是不够的，他还应该拥有诗意的世界。" to "王小波"
     val PEOPLE = "无穷的远方，无数的人们，都和我有关。" to "鲁迅《“这也是生活”……》"
     val SUMMER_WITHIN = "在隆冬，我终于知道，我身上有一个不可战胜的夏天。" to "加缪"
+
+    // 年度总结里和学期总结同位置的页（成绩、还有这些、致谢）换一句，两份放一起看不重样
+    val YEAR_GRADES = "我知道什么？" to "蒙田《随笔集》"
+    val YEAR_EXTRAS = "我步入丛林，因为我希望生活得有意义。" to "梭罗《瓦尔登湖》"
+    val YEAR_PEOPLE = "没有人是一座孤岛。" to "约翰·多恩《沉思录》"
 }
 
 /** 揭晓的大数字外面手画的一圈：起笔和收笔不闭合、略微出头，像随手圈的。 */
@@ -1283,6 +1331,18 @@ body.frozen .credits ol{top:calc(var(--h) * .2);animation:none!important}
 .cite blockquote{margin:0;font-size:16px;line-height:1.7;transform:none;display:block}
 .cite figcaption{margin-top:4px;font-size:12px;color:rgba(255,255,255,.55)}
 body.paper .cite figcaption{color:rgba(43,38,34,.5)}
+/* 封面：落款、学年、大学期名逐字落下，一排周柱依次升起 */
+.tc-brand{font-size:12px;letter-spacing:.28em;color:rgba(255,255,255,.5);margin:0 0 30px}
+.tc-year{font-size:15px;letter-spacing:.06em;color:rgba(255,255,255,.72)}
+.tc-term{display:flex;flex-wrap:wrap;font-size:clamp(64px,22vw,100px);font-weight:900;line-height:1.04;letter-spacing:-.02em;color:#fff;margin:4px 0 0}
+.tc-term span{display:inline-block;opacity:0;transform:translateY(-36px) rotate(-6deg)}
+section.on .tc-term span{transition:opacity .5s ease calc(var(--i) * .12s),transform .7s cubic-bezier(.2,1.5,.4,1) calc(var(--i) * .12s);opacity:1;transform:none}
+.tc-weeks{display:flex;align-items:flex-end;gap:3px;height:58px;margin:26px 0 10px}
+.tc-weeks i{flex:1;min-width:0;border-radius:3px 3px 1px 1px;background:var(--a);height:calc(4px + var(--v) * 54px);opacity:calc(.35 + var(--v) * .65);transform:scaleY(0);transform-origin:bottom}
+.tc-weeks i.off{background:rgba(255,255,255,.18);height:3px;opacity:1}
+section.on .tc-weeks i{transition:transform .5s cubic-bezier(.2,1.3,.4,1) calc(.6s + var(--i) * .04s);transform:none}
+.tc-with{margin:16px 0 0;font-size:17px}
+body.paper .tc-brand{color:rgba(43,38,34,.5)}
 /* 手写的笔迹：圈数字、句子底下的波浪线、批注（.hand）。都是一笔画出来的 */
 .hand-ul{display:block;width:92px;height:12px;margin-top:5px;overflow:visible}
 .hand-ul path,.hand-ring path{fill:none;stroke:var(--a);stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;stroke-dashoffset:100}
@@ -1623,6 +1683,21 @@ window.__showSlidePart=function(i,k,cover){if(!window.__showSlide(i))return fals
   if(k>0&&deck){var top=s.getBoundingClientRect().top+deck.scrollTop;deck.scrollTop=top+Math.min(k*partStep(cover),Math.max(0,s.scrollHeight-vh));}
   return true;};
 // 一键导出：逐页截图前把第 i 页立即放到视口、数字直接到终值、动画定格到结束的样子
+// 季节页一屏放不下（屏幕矮、安全区大）时，从最次要的开始藏，直到放下：时间线按 data-prio 从小往大（同级先藏靠后的，至少留一条），
+// 再藏学期称号，最后藏数据格。季节字、校园那件事、引文不动。导出截图用同一份页面，也就只截一张
+function fitSlides(){var vh=window.innerHeight||1;
+  document.querySelectorAll('section[data-fit]').forEach(function(s){
+    s.querySelectorAll('[data-fitout]').forEach(function(e){e.style.display='';e.removeAttribute('data-fitout');});
+    if(s.offsetHeight<=vh+2)return;
+    var li=[].slice.call(s.querySelectorAll('.yr-ev li')).map(function(e,i){return {e:e,p:+(e.getAttribute('data-prio')||0),i:i};});
+    li.sort(function(a,b){return a.p-b.p||b.i-a.i;});
+    var q=li.slice(0,Math.max(0,li.length-1)).map(function(x){return x.e;});
+    var t=s.querySelector('.ssn-title');if(t)q.push(t.closest('.r')||t);
+    var f=s.querySelector('.tiles');if(f)q.push(f.closest('.r')||f);
+    for(var i=0;i<q.length&&s.offsetHeight>vh+2;i++){q[i].style.display='none';q[i].setAttribute('data-fitout','1');}
+  });}
+fitSlides();window.addEventListener('load',fitSlides);
+var fitTimer;window.addEventListener('resize',function(){clearTimeout(fitTimer);fitTimer=setTimeout(fitSlides,150);});
 window.__slideCount=function(){return secs.length;};
 window.__showSlide=function(i){var s=secs[i];if(!s)return false;
   endIntro();exportGen++;if(exportFrom===null)exportFrom=cur;document.body.classList.add('frozen');

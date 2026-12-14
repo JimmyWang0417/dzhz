@@ -83,21 +83,22 @@ internal object YearEvents {
 
     /**
      * 季节里校园的那件事：樱花节、梧桐节、第一场雪。年度总结的四季页以它开头，后面接一句「那几天你……」。
-     * [title] 是页面上的小标题，[line] 是场景本身怎么说。只收有报道的；没写到的年份季节页用通用的开头。
+     * [title] 是页面上的小标题，[line] 是场景本身怎么说（本机那几天没记录时用）；
+     * [span] 是接「你」那句的开头（「樱花开的那周，你……」）。只收有报道的；没写到的年份季节页用通用的开头。
      */
-    data class Moment(val start: LocalDate, val end: LocalDate, val title: String, val line: String, val source: String)
+    data class Moment(val start: LocalDate, val end: LocalDate, val title: String, val line: String, val span: String, val source: String)
 
     fun moments(year: Int): List<Moment> = when (year) {
         2026 -> listOf(
-            Moment(LocalDate(2026, 3, 28), LocalDate(2026, 4, 3), "春见樱花节",
-                "兴庆、雁塔、创新港的樱花一起开了，第五届春见樱花节办了一整周",
+            Moment(LocalDate(2026, 3, 28), LocalDate(2026, 4, 3), "第五届春见樱花节",
+                "兴庆、雁塔、创新港的樱花一起开了", "樱花开的那周",
                 "http://news.xjtu.edu.cn/info/1033/230262.htm"),
-            Moment(LocalDate(2026, 11, 23), LocalDate(2026, 11, 29), "金色梧桐节",
-                "梧桐道一片金黄，第八届金色梧桐节在三个校区同时开幕",
+            Moment(LocalDate(2026, 11, 23), LocalDate(2026, 11, 29), "第八届金色梧桐节",
+                "梧桐道一片金黄", "梧桐节那周",
                 "https://www.chinanews.com.cn/sh/2026/11-29/10739488.shtml"),
             // 首场降雪的日期各家说法差一天（华商网写 7 日长安区，新浪写 8 日市区）：两天一起算，文案不写具体哪天
-            Moment(LocalDate(2026, 12, 7), LocalDate(2026, 12, 8), "第一场雪",
-                "大雪节气前后，西安下了今冬第一场雪",
+            Moment(LocalDate(2026, 12, 7), LocalDate(2026, 12, 8), "今冬第一场雪",
+                "大雪节气前后，西安下了今冬第一场雪", "下雪那两天",
                 "https://news.hsw.cn/system/2026/1207/1979651.shtml · https://www.sina.cn/weibo/detail/5373791699469763.html"),
         )
         else -> emptyList()

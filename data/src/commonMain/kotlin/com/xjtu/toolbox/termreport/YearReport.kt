@@ -254,11 +254,14 @@ enum class SeasonKey(val glyph: String, val toc: String, val months: IntRange) {
     WINTER_END("冬", "冬 · 12 月", 12..12),
 }
 
-/** 这一季校园里的那件事（樱花节、梧桐节、第一场雪），[you] 是那几天你在做什么。 */
-data class SeasonMoment(val start: LocalDate, val end: LocalDate, val title: String, val line: String, val you: String?)
+/** 这一季校园里的那件事（樱花节、梧桐节、第一场雪），[you] 是那几天你在做什么，接在 [span] 后面。 */
+data class SeasonMoment(val start: LocalDate, val end: LocalDate, val title: String, val line: String, val span: String, val you: String?)
 
-/** 季节页时间线上的一天：[line] 是这件事本身，[you] 是那天你在做什么（都可能空着）。 */
-data class SeasonItem(val date: LocalDate, val title: String, val line: String = "", val you: String? = null)
+/**
+ * 季节页时间线上的一天：[line] 是这件事本身，[you] 是那天你在做什么（都可能空着）。
+ * [priority] 越大越要留：名额不够、或者手机一屏放不下时，先去掉小的（节日垫底）。
+ */
+data class SeasonItem(val date: LocalDate, val title: String, val line: String = "", val you: String? = null, val priority: Int = 0)
 
 data class Season(
     val key: SeasonKey,

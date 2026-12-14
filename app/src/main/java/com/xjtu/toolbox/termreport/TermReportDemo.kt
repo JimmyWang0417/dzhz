@@ -92,6 +92,7 @@ fun demoTermReport(): TermReport {
         },
         project = runCatching { AppJson.decodeFromString<ProjectStory>(PROJECT_STORY_SNAPSHOT) }.getOrNull(),
         installedOn = LocalDate(2026, 3, 10),
+        companionTerms = 2,
         major = MajorChange("机械工程", "计算机科学与技术", "机械工程学院", "计算机科学与技术学院", LocalDate(2026, 3, 2)),
         library = LibraryStats(
             bookings = 46, days = 41, topArea = "主馆 北楼二层外文库（东）" to 23, topSeat = "北楼二层外文库（东） C08" to 9,
@@ -158,8 +159,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             ),
             Season(
                 SeasonKey.SPRING,
-                moment = SeasonMoment(d(3, 28), d(4, 3), "春见樱花节", "兴庆、雁塔、创新港的樱花一起开了，第五届春见樱花节办了一整周",
-                    "上了 22 节课，「高等数学(II)」就有 4 次"),
+                moment = SeasonMoment(d(3, 28), d(4, 3), "第五届春见樱花节", "兴庆、雁塔、创新港的樱花一起开了", "樱花开的那周", "上了 22 节课"),
                 items = listOf(
                     SeasonItem(d(2, 23), "今年第一节课", "", "「大学物理」"),
                     SeasonItem(d(4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", "约了图书馆二楼南"),
@@ -181,8 +181,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             ),
             Season(
                 SeasonKey.AUTUMN,
-                moment = SeasonMoment(d(11, 23), d(11, 29), "金色梧桐节", "梧桐道一片金黄，第八届金色梧桐节在三个校区同时开幕",
-                    "去了 3 趟图书馆，有 2 个晚上过了零点还醒着"),
+                moment = SeasonMoment(d(11, 23), d(11, 29), "第八届金色梧桐节", "梧桐道一片金黄", "梧桐节那周", "去了 3 趟图书馆"),
                 items = listOf(
                     SeasonItem(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了「操作系统」等 3 门课"),
                     SeasonItem(d(9, 25), "中秋", "", "去了趟兴华超市"),
@@ -193,7 +192,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             ),
             Season(
                 SeasonKey.WINTER_END,
-                moment = SeasonMoment(d(12, 7), d(12, 8), "第一场雪", "大雪节气前后，西安下了今冬第一场雪", "上了 6 节课"),
+                moment = SeasonMoment(d(12, 7), d(12, 8), "今冬第一场雪", "大雪节气前后，西安下了今冬第一场雪", "下雪那两天", "上了 6 节课"),
                 items = listOf(
                     SeasonItem(d(12, 12), "四六级", "下半年大学英语四六级笔试", "约了图书馆三楼北"),
                     SeasonItem(d(12, 24), "平安夜", "", "21:30 还在康桥苑吃夜宵"),

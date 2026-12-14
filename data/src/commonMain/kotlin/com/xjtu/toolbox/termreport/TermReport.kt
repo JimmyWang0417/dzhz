@@ -60,6 +60,11 @@ data class TermReport(
     val project: ProjectStory? = null,
     /** 本机第一次装上岱宗盒子的日期。 */
     val installedOn: LocalDate? = null,
+    /**
+     * 这是岱宗盒子陪你的第几个学期：从装上盒子那天起数到这学期（只数正常学期）。
+     * 这学期才装的是 1——分不清是新用户还是换了手机，封面就不说第几个。
+     */
+    val companionTerms: Int? = null,
     val library: LibraryStats? = null,
     val study: StudyStats? = null,
     val major: MajorChange? = null,
@@ -399,6 +404,13 @@ private suspend fun previousTermStats(env: TermReportEnv, account: String?, term
     )
 }
 
+/** 从 [installed] 那天起到 [term] 为止经历的正常学期数（含这学期）；不在学期表里返回 null。 */
+internal fun companionTermCount(all: List<KnownTerm>, term: KnownTerm, installed: LocalDate): Int? {
+    val regular = all.filter { it.code.endsWith("-1") || it.code.endsWith("-2") }
+    if (regular.none { it.code == term.code }) return null
+    return regular.count { it.endDate >= installed && it.startDate <= term.startDate }.coerceAtLeast(1)
+}
+
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
 suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
@@ -425,6 +437,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
         project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
         installedOn = env.installDate(),
+        companionTerms = env.installDate()?.let { d -> runCatching { companionTermCount(knownTerms(), term, d) }.getOrNull() },
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),

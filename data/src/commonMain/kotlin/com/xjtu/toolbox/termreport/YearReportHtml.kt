@@ -32,7 +32,7 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         extrasSlide(),
         usageSlide(),
         project?.let { boxYearSlide(it, logoDataUri) },
-        project?.let { creditsSlide(it, PAPER_FROM, PAPER_TO, monthColor(8)) },
+        project?.let { creditsSlide(it, PAPER_FROM, PAPER_TO, monthColor(8), Quotes.YEAR_PEOPLE) },
         nextYearSlide(),
         posterSlide(logoDataUri),
     )
@@ -55,6 +55,7 @@ private fun LocalDate.plus(days: Int) = LocalDate.fromEpochDays(toEpochDays() + 
 /** 封面：一个大大的年份，下面一排 12 个月的色点。 */
 private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
     raw(buildString {
+        append("<div class=\"tc-brand\">$BRAND_LINE</div>")
         append("<div class=\"yr-cover\"><div class=\"yr-year\">")
         year.toString().forEachIndexed { i, ch -> append("<span style=\"--i:$i\">$ch</span>") }
         append("</div><div class=\"yr-dots\">")
@@ -64,9 +65,10 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
         }
         append("</div></div>")
     })
-    body("这一年，你过了")
-    count(days.toLong(), 72, suf = "天")
-    small("${from.md()} — ${until.md()}" + if (until < LocalDate(year, 12, 31)) " · 统计到今天，年底那几天刷新就能补上" else "")
+    // 不放「这一年你过了 N 天」：人人都一样。换成盒子陪你的第几年（今年才装的不说第几年，可能只是换了手机）
+    small("${from.md()} — ${until.md()}")
+    val with = installedOn?.takeIf { it.year < year }?.let { "这是岱宗盒子陪你的第 ${year - it.year + 1} 年" } ?: "这一年，岱宗盒子一直在"
+    raw("<div class=\"tc-with hand\">${esc(with)}</div>")
     quote("从一个冬天，走到下一个冬天")
 }
 
@@ -130,25 +132,18 @@ private fun seasonFx(key: SeasonKey): String {
 
 private fun LocalDate.dot() = "$monthNumber.$dayOfMonth"
 
-/** 一段日子叫什么：一周、两天…… */
-private fun spanWord(start: LocalDate, end: LocalDate): String = when ((end.toEpochDays() - start.toEpochDays() + 1).toInt()) {
-    1 -> "那天"
-    2 -> "那两天"
-    in 5..8 -> "那一周"
-    else -> "那几天"
-}
-
 private fun YearReport.seasonSlide(s: Season): String {
     val (from, to, accent) = seasonColors(s.key)
     val months = if (s.key.months.first == s.key.months.last) "${s.key.months.first} 月" else "${s.key.months.first}—${s.key.months.last} 月"
-    return slide(s.key.toc, from, to, accent, null, decor = seasonFx(s.key)) {
+    return slide(s.key.toc, from, to, accent, null, decor = seasonFx(s.key), fit = true) {
         raw("<div class=\"ssn-h\"><b>${s.key.glyph}</b><div><span>$year · $months</span><em class=\"hand\">${esc(seasonFlavor(s.key))}</em></div></div>")
         val m = s.moment
         if (m != null) {
             raw(buildString {
                 append("<div class=\"ssn-m\"><div class=\"d\">${m.start.dot()}${if (m.end != m.start) " — ${m.end.dot()}" else ""}</div>")
-                append("<div class=\"t\">${esc(m.title)}</div><p>${esc(m.line)}</p>")
-                m.you?.let { append("<p class=\"you hand\">${esc(spanWord(m.start, m.end))}，你$it</p>") }
+                append("<div class=\"t\">${esc(m.title)}</div>")
+                // 有那几天的记录就只说一句「樱花开的那周，你……」；没有才写场景本身
+                append(m.you?.let { "<p class=\"you hand\">${esc(m.span)}，你${esc(it)}</p>" } ?: "<p>${esc(m.line)}</p>")
                 append("</div>")
             })
         } else {
@@ -162,7 +157,7 @@ private fun YearReport.seasonSlide(s: Season): String {
         if (s.items.isNotEmpty()) raw(buildString {
             append("<ol class=\"yr-ev\">")
             s.items.forEachIndexed { i, e ->
-                append("<li style=\"--c:$accent;--i:$i\"><div class=\"d\"><b>${e.date.dot()}</b><span>${esc(e.title)}</span></div><div class=\"t\">")
+                append("<li data-prio=\"${e.priority}\" style=\"--c:$accent;--i:$i\"><div class=\"d\"><b>${e.date.dot()}</b><span>${esc(e.title)}</span></div><div class=\"t\">")
                 if (e.line.isNotBlank()) append("<div>${esc(e.line)}</div>")
                 e.you?.let { append("<div class=\"you hand\">${esc(it)}</div>") }
                 append("</div></li>")
@@ -199,7 +194,7 @@ private fun YearReport.gradesSlide(): String? = grades?.let { g ->
             g.gpa >= 3.3 -> "扎实的一年"
             else -> "这一年过去了，后面还长"
         })
-        cite(Quotes.GRADES)
+        cite(Quotes.YEAR_GRADES)
     }
 }
 
@@ -251,7 +246,7 @@ private fun YearReport.extrasSlide(): String? {
         // 年度流行语接上你的数据：今年第一名是「词元」，正好和 AI 有关
         val word = YearEvents.wordOfYear[year]
         if (word != null && agent != null) note("chat", "今年的年度流行语第一名是「${word.first}」：${word.second}。这一年，你和小岱聊了 ${agent.messages} 句")
-        cite(Quotes.POETIC)
+        cite(Quotes.YEAR_EXTRAS)
     }
 }
 
