@@ -48,7 +48,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -88,8 +87,7 @@ import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.rememberZoomOrigin
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -401,8 +399,7 @@ private fun ShelfCard(
         "第 ${row.lastReadIndex + 1} 页"
     val whenLabel = relativeReadAt(row.lastReadAt)
     // 书封 → 阅读器的「一镜到底」，见 [COVER_CORNER]
-    val cover = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    val cover = rememberZoomOrigin(COVER_CORNER)
 
     Card(
         modifier = Modifier
@@ -410,10 +407,7 @@ private fun ShelfCard(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
-                onClick = {
-                    cover.arm(AppRoute.Jiaocai1Reader(row.ssno, row.title).id, COVER_CORNER, density)
-                    onOpen()
-                },
+                onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title), fallback = onOpen) },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -427,7 +421,7 @@ private fun ShelfCard(
                 refreshKey = row.lastReadAt,
                 width = 64.dp,
                 height = 88.dp,
-                modifier = Modifier.expandOriginSource(cover),
+                modifier = cover.modifier,
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -680,18 +674,14 @@ private fun Jiaocai1BookCard(
     onClick: () -> Unit,
 ) {
     // 检索结果点开同样从书封长成阅读器（与书架同一套，见 [COVER_CORNER]）
-    val cover = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    val cover = rememberZoomOrigin(COVER_CORNER)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
-                onClick = {
-                    cover.arm(AppRoute.Jiaocai1Reader(book.ssno, book.title).id, COVER_CORNER, density)
-                    onClick()
-                },
+                onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title), fallback = onClick) },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -703,7 +693,7 @@ private fun Jiaocai1BookCard(
                 title = book.title,
                 width = 56.dp,
                 height = 76.dp,
-                modifier = Modifier.expandOriginSource(cover),
+                modifier = cover.modifier,
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {

@@ -73,8 +73,8 @@ import com.xjtu.toolbox.bulletin.BulletinNoticePanel
 import com.xjtu.toolbox.tips.HomeTipPanel
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.rememberZoomOrigin
+import com.xjtu.toolbox.nav.zoomOrigin
 import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.AppCardColor
@@ -1065,13 +1065,13 @@ private fun Modifier.opensRow(
     radius: Dp = 12.dp,
     snapshot: (@Composable (Modifier) -> Unit)? = null,
 ): Modifier {
-    val origin = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    val shape = RoundedCornerShape(radius)
+    val origin = rememberZoomOrigin(shape, face = snapshot)
     val press = remember { MutableInteractionSource() }
     val openWhilePressed = rememberOpenWhilePressed(press)
     return this
-        .expandOriginSource(origin)
-        .clip(RoundedCornerShape(radius))
+        .zoomOrigin(origin)
+        .clip(shape)
         .instantPress(press)
         .clickable(
             interactionSource = press,
@@ -1079,14 +1079,7 @@ private fun Modifier.opensRow(
             onClick = {
                 openWhilePressed {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。
-                    origin.arm(row.key, radius, density, snapshot)
-                    val seamless = row.onSeamlessClick
-                    val bounds = origin.boundsInWindow()
-                    if (seamless != null && bounds != null) {
-                        seamless(SeamlessCardSource(bounds, radius))
-                    } else {
-                        row.onClick()
-                    }
+                    origin.open(row.key, seamless = row.onSeamlessClick, fallback = row.onClick)
                 }
             },
         )

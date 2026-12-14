@@ -34,8 +34,21 @@ import androidx.compose.ui.unit.toSize
  * 3. 藏起来：接手方替元素画着的这段时间元素自己不画（[ElementAnchor.CoverWhile]）。
  *
  * 藏与显只切一次、不淡：接手方「是否在画」和元素「是否藏着」读的是同一份状态，
- * 两边又在同一个窗口里（见 [OverlayHost]），同一帧里一个出现一个消失，不会有两份叠着或一份都没有的帧。
+ * 两边又在同一个窗口里（见 :shared:designsystem 的 `OverlayHost`），同一帧里一个出现一个消失，不会有两份叠着或一份都没有的帧。
  * 收起后如果接手方还带着速度，可以把剩下的回弹交给元素自己演完（[ElementAnchor.rebound]）。
+ *
+ * 同一个锚点既能驱动「元素 → 同窗口浮层」（顶栏圆钮变菜单、扫一扫覆盖层），也能驱动「元素 → 整页」
+ * （首页格子放大成功能页，见 `com.xjtu.toolbox.nav.ZoomOrigin`）。两种接手方用的是同一套东西：
+ * - 位置：都读这里的坐标；
+ * - 外观：浮层认 `GlassAnchorSurface` 之类，整页放大认 `ZoomFace`（卡面），都挂在 [ElementAnchor.appearance]；
+ * - 藏：都是登记一份 [ElementCover]，「藏」只读它的 active，一次硬切；
+ * - 交还：接手方收回时元素还没到原位的那一段，有两种接法，元素画的时候取同一个偏移：
+ *   接手方自己的运动还在跑、由它逐帧给出元素该在哪（[ElementAnchor.followTransform]，整页放大的返回落位用它），
+ *   或者接手方已经停了、把剩下的冲劲交给元素自己弹回去（[ElementAnchor.rebound]）。
+ * 角标这类跟着元素一起藏、一起回来的附件读 [ElementAnchor.presence]（见 [anchorCompanion]）。
+ *
+ * 文件放在 :shared:navigation（包名仍是 ui.overlay，老的 import 不用改）：设计系统依赖导航、反过来不行，
+ * 而整页放大的转场在导航里，两种接手方都得看得见这个锚点。
  */
 
 /**
@@ -45,7 +58,10 @@ import androidx.compose.ui.unit.toSize
  */
 interface ElementAppearance
 
-/** 元素此刻相对自己原位的形变（跟手、按压、回弹）。平移是窗口像素，缩放绕元素中心。 */
+/**
+ * 元素此刻相对自己原位的形变（跟手、按压、回弹、交还时的跟飞）。
+ * 平移是元素本地像素（祖先没被缩放时就是窗口像素），缩放绕元素中心。
+ */
 @Immutable
 data class ElementTransform(
     val translation: Offset = Offset.Zero,
@@ -57,8 +73,17 @@ data class ElementTransform(
     }
 }
 
-/** 接手方登记的「我正替它画着」。 */
-internal class ElementCover(val active: () -> Boolean)
+/**
+ * 接手方登记的「我正替它画着」。三个读数都在绘制 / 图层阶段读，接手方用自己的动画状态现算：
+ * - [active]：此刻元素该不该藏（为真时接手方在画它）；
+ * - [follow]：接手方没在替它画、但运动还没停，元素自己画在偏离原位的这个形变上；null = 就在原位；
+ * - [presence]：跟着元素一起藏的附件（角标）显示几成；null = 藏着为 0、没藏为 1。
+ */
+internal class ElementCover(
+    val active: () -> Boolean,
+    val follow: () -> ElementTransform? = { null },
+    val presence: (() -> Float)? = null,
+)
 
 @Stable
 class ElementAnchor {
@@ -79,6 +104,19 @@ class ElementAnchor {
 
     /** 此刻是否藏着。在绘制 / 图层阶段读，和接手方读的是同一份状态。 */
     val hidden: Boolean get() = cover?.active?.invoke() == true
+
+    /**
+     * 接手方交还了、但它的运动还没停：元素此刻该画在偏离原位的哪儿（由接手方逐帧给）。null = 原位。
+     * 和 [reboundTransform] 是同一件事的两种接法，元素画的时候先取这个，没有再取回弹。
+     */
+    val followTransform: ElementTransform? get() = cover?.follow?.invoke()
+
+    /** 跟着元素一起藏的附件（角标气泡）此刻显示几成：藏着时 0，交还途中由接手方给出渐显。 */
+    val presence: Float
+        get() {
+            val c = cover ?: return 1f
+            return c.presence?.invoke() ?: if (c.active()) 0f else 1f
+        }
 
     private val reboundProgress = Animatable(0f)
     private var reboundFrom by mutableStateOf(ElementTransform.Identity)
@@ -140,13 +178,16 @@ fun Modifier.elementAnchor(anchor: ElementAnchor): Modifier =
             val hidden = anchor.hidden
             alpha = if (hidden) 0f else 1f
             if (!hidden) {
-                val rebound = anchor.reboundTransform
-                translationX = rebound.translation.x
-                translationY = rebound.translation.y
-                scaleX = rebound.scaleX
-                scaleY = rebound.scaleY
+                val handBack = anchor.followTransform ?: anchor.reboundTransform
+                translationX = handBack.translation.x
+                translationY = handBack.translation.y
+                scaleX = handBack.scaleX
+                scaleY = handBack.scaleY
             }
         }
+
+/** 跟着元素一起藏、一起回来的附件（角标气泡）：透明度跟 [ElementAnchor.presence] 走，不在交还那一帧突然冒出来。 */
+fun Modifier.anchorCompanion(anchor: ElementAnchor): Modifier = graphicsLayer { alpha = anchor.presence }
 
 /** 挂在元素可见表面的节点上（发布外观的组件内部用），报告表面的窗口位置。[anchor] 为 null 时什么都不做。 */
 fun Modifier.elementAnchorSurface(anchor: ElementAnchor?): Modifier =
@@ -172,7 +213,7 @@ fun ElementAnchor.PublishAppearance(appearance: ElementAppearance) {
 fun ElementAnchor.CoverWhile(active: () -> Boolean) {
     val anchor = this
     val current = rememberUpdatedState(active)
-    val cover = remember(anchor) { ElementCover { current.value() } }
+    val cover = remember(anchor) { ElementCover(active = { current.value() }) }
     DisposableEffect(anchor, cover) {
         anchor.cover = cover
         onDispose { if (anchor.cover === cover) anchor.cover = null }

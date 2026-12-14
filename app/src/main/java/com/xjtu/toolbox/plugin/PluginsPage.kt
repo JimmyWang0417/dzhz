@@ -115,11 +115,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
-import androidx.compose.ui.platform.LocalDensity
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOrigins
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.rememberZoomOrigin
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
@@ -996,11 +994,10 @@ private fun PressCard(
     zoomTo: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val origin = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    val origin = rememberZoomOrigin(PressCardCorner)
     Card(
         // 挂在外边距之后：起点就是卡片本身的矩形
-        modifier = if (zoomTo != null) modifier.expandOriginSource(origin) else modifier,
+        modifier = if (zoomTo != null) modifier.then(origin.modifier) else modifier,
         cornerRadius = PressCardCorner,
         insideMargin = insideMargin,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -1008,8 +1005,7 @@ private fun PressCard(
         showIndication = true,
         onClick = {
             // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移
-            if (zoomTo != null && !ExpandOrigins.busy) origin.arm(zoomTo, PressCardCorner, density)
-            onClick()
+            if (zoomTo != null && !ExpandOrigins.busy) origin.open(zoomTo, fallback = onClick) else onClick()
         },
     ) { content() }
 }

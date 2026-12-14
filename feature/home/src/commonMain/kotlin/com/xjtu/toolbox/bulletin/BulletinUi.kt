@@ -35,15 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.rememberZoomOrigin
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.ChoiceList
 import com.xjtu.toolbox.ui.components.rememberChoiceState
@@ -95,9 +93,8 @@ fun BulletinNoticePanel(
         }
     }
 
-    // 「卡片 → 公告详情」的起点：KIT 走 Bitmap 源要矩形，Compose 回落的 ExpandOrigins 也要它。
-    val origin = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    // 「卡片 → 公告详情」的起点：KIT 走 Bitmap 源要矩形，Compose 回落的放大转场也要它。
+    val origin = rememberZoomOrigin(NOTICE_PANEL_RADIUS)
 
     val rows: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
@@ -254,14 +251,11 @@ fun BulletinNoticePanel(
                                                 onClick = {
                                                     // 先登记起点再跳：ROM 支持 KIT 时起点给 Bitmap 源用，
                                                     // 不支持时 AppNavigator 压栈会消费它，走 Compose 转场。
-                                                    val route = AppRoute.NoticeDetail.of(bulletin)
-                                                    origin.arm(route.id, NOTICE_PANEL_RADIUS, density, snapshot)
-                                                    onDetail(
-                                                        bulletin,
-                                                        origin.boundsInWindow()?.let {
-                                                            SeamlessCardSource(it, NOTICE_PANEL_RADIUS)
-                                                        },
-                                                    )
+                                                    origin.open(
+                                                        AppRoute.NoticeDetail.of(bulletin).id,
+                                                        seamless = { onDetail(bulletin, it) },
+                                                        face = snapshot,
+                                                    ) { onDetail(bulletin, null) }
                                                 },
                                             ),
                                         )
@@ -275,12 +269,12 @@ fun BulletinNoticePanel(
         }
     }
     if (embedded != null) {
-        Box(Modifier.fillMaxWidth().expandOriginSource(origin)) { rows() }
+        Box(Modifier.fillMaxWidth().then(origin.modifier)) { rows() }
     } else {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .expandOriginSource(origin),
+                .then(origin.modifier),
             cornerRadius = NOTICE_PANEL_RADIUS,
             colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = AppCardColor),
         ) { rows() }

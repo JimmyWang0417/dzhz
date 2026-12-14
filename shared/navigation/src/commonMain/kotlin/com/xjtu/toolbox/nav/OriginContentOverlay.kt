@@ -74,7 +74,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: androidx.compose.ui
             // 贴近原位时不淡出：原卡整段藏着，转场结束那一帧一次换手，不和原卡叠在一起。
             // 结束后叠加层还留两帧（防空帧），这两帧必须不画：原卡已经放出来了，两张半透明玻璃卡叠着会亮一下。
             // 「藏叠加层」和「放原卡」都在绘制阶段读同一个 ending，同一帧生效
-            // 返回接近原位时真卡片接手，替身在它上面淡掉（见 ExpandOrigins.takeover）
+            // 返回接近原位时真卡片接手，替身在它上面淡掉（见 ExpandOrigins.follow）
             alpha = if (transition.ending || !transition.overlayReady) 0f
             else CardZoom.veilAlpha(transition.grown, transition.popping) * transition.standIn
         }
@@ -148,7 +148,7 @@ fun ButtonMorphCover(
     restShadow: Boolean = true,
     /** 转场已结束、真按钮已经放出来：面板这一帧起不画，免得和真按钮叠一帧（绘制阶段读）。 */
     gone: () -> Boolean = { false },
-    /** 面板还剩几成：返回接近按钮时真按钮接手，面板在它上面淡掉（见 [ExpandOrigins.takeover]）。 */
+    /** 面板还剩几成：返回接近按钮时真按钮接手，面板在它上面淡掉（见 [ExpandOrigins.follow]）。 */
     standIn: () -> Float = { 1f },
     icon: @Composable () -> Unit,
 ) {

@@ -46,7 +46,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -55,8 +54,7 @@ import androidx.compose.ui.zIndex
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.rememberZoomOrigin
 import com.xjtu.toolbox.ui.components.ExpressiveIcon
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
@@ -244,10 +242,8 @@ private fun HomeQuickAction(
     onSeamlessClick: ((SeamlessCardSource) -> Unit)? = null,
     labelColor: Color? = null,
 ) {
-    val origin = rememberExpandOriginSource()
-    val density = LocalDensity.current
-    val iconRadius = iconSize * 0.31f
-    val snapshot: @Composable (Modifier) -> Unit = { m ->
+    // 图标方块的圆角就是转场起点的圆角
+    val origin = rememberZoomOrigin(iconSize * 0.31f) { m ->
         Box(m, contentAlignment = Alignment.Center) {
             ExpressiveIcon(icon = icon, color = color, size = iconSize, iconSize = iconSize * 0.5f)
         }
@@ -264,21 +260,14 @@ private fun HomeQuickAction(
                 onLongClick = onLongClick,
                 onClick = {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。
-                    originKey?.let { origin.arm(it, iconRadius, density, snapshot) }
-                    val seamless = onSeamlessClick
-                    val bounds = origin.boundsInWindow()
-                    if (seamless != null && bounds != null) {
-                        seamless(SeamlessCardSource(bounds, iconRadius))
-                    } else {
-                        onClick()
-                    }
+                    if (originKey != null) origin.open(originKey, seamless = onSeamlessClick, fallback = onClick) else onClick()
                 },
             )
             .padding(horizontal = 4.dp, vertical = 6.dp)
     ) {
         // 转场从图标本身长出来：坐标取图标方块，不含下面的名称。
         Box(
-            Modifier.then(if (originKey != null) Modifier.expandOriginSource(origin) else Modifier),
+            Modifier.then(if (originKey != null) origin.modifier else Modifier),
         ) {
             ExpressiveIcon(icon = icon, color = color, size = iconSize, iconSize = iconSize * 0.5f)
         }

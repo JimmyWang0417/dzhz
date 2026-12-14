@@ -10,11 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.foundation.Canvas
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -26,30 +22,19 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.drawscope.draw
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.lerp
 import top.yukonga.miuix.kmp.nav.runtime.NavChange
 import com.xjtu.toolbox.util.singletonState
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import top.yukonga.miuix.kmp.nav.transition.navGraphicsTransition
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import com.xjtu.toolbox.ui.overlay.ElementTransform
 import kotlin.reflect.KClass
 import kotlin.math.PI
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -71,8 +56,8 @@ object ExpandOrigins {
         private val armedBounds: Rect,
         val cornerPx: Float,
         val snapshot: (@Composable (Modifier) -> Unit)? = null,
-        /** 被点的那个元素：转场期间藏起来，飞走的是它自己，原地不留一份。 */
-        val source: ExpandOriginSource? = null,
+        /** 被点的那个元素：转场期间藏起来（经它的 [ElementAnchor]），飞走的是它自己，原地不留一份。 */
+        val source: ZoomOrigin? = null,
         /**
          * 圆钮自己的底色与有无投影（见 [ButtonMorphCover]）：按钮面板缩回按钮的最后一段渐变成它，
          * 落地那一帧和真按钮一模一样。null = 首页玻璃圆钮那种（页面底色半透明 + 投影）。
@@ -139,7 +124,7 @@ object ExpandOrigins {
 
         /**
          * 返回时飞着的那一块离原位还有多远：1 以上 = 还远，0 = 就在原位。大小差到 [NEAR_SIZE]、位置差到短边的 [NEAR_SHIFT] 各算 1，取大的。
-         * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.takeover]），叠加层的替身同时淡出。
+         * 小于 1 起由真元素自己接着飞（见 [ExpandOrigins.follow]），叠加层的替身同时淡出。
          */
         internal val away: Float
             get() {
@@ -218,10 +203,10 @@ object ExpandOrigins {
     private val coveredFromOriginState = singletonState { mutableStateOf(false) }
 
     /**
-     * 这个元素此刻正在转场里飞着。绘制阶段读。
+     * 这个元素此刻正在转场里飞着（它的锚点据此藏起来，见 [ZoomOrigin.cover]）。绘制阶段读。
      * 直接由进行中的转场推出来，不单独存状态：转场一结束自然恢复，不会一直藏着。
      */
-    fun isHidden(source: ExpandOriginSource): Boolean {
+    internal fun isHidden(source: ZoomOrigin): Boolean {
         val transition = contentState.value ?: return false
         if (transition.origin.source !== source || transition.ending) return false
         // 没有叠加层的：页面自己缩回原处并淡出，最后一小段露出原件
@@ -230,33 +215,35 @@ object ExpandOrigins {
         return (ButtonZoom.isCircle(transition.origin) || transition.overlayReady) && transition.away >= 1f
     }
 
-    /** 真元素相对它自己原位的偏移与缩放。[shift] 的单位：[rootUnits] 为真是此刻的根坐标，否则是它本地的像素。 */
-    class Takeover(val shift: Offset, val scaleX: Float, val scaleY: Float, val rootUnits: Boolean)
-
     /**
-     * 返回的最后一段由真元素自己飞：给出它相对原位该怎么画，不在这一段返回 null。
+     * 返回的最后一段由真元素自己飞：给出它相对原位该怎么画（元素本地像素、绕中心缩放，即锚点的
+     * [ElementAnchor.followTransform]），不在这一段返回 null。
      * 真元素在它自己那一页里——压在顶栏下面、跟着页面滚动和缩放，气泡、投影这些旁边的东西也都是真的。
      * 飞行前半程用叠加层的替身（它得盖在一切之上），接近原位时换成真的，替身在上面淡掉：被顶栏盖着的看起来
      * 是钻到了栏下，没被盖的看不出交接；落地时它本来就是它，没有换人那一下。
      */
-    fun takeover(source: ExpandOriginSource): Takeover? {
+    internal fun follow(source: ZoomOrigin): ElementTransform? {
         val transition = contentState.value ?: return null
         if (transition.origin.source !== source || transition.ending || !transition.overlayReady) return null
         if (transition.away >= 1f) return null
+        val size = source.localSize() ?: return null
         val at = transition.flight
         val rest = transition.origin.bounds
-        // 圆钮的原位是点开那一刻记下的（那时页面没缩放，根坐标就是本地像素）；卡片的是此刻现读的根坐标
-        return Takeover(
-            at.topLeft - rest.topLeft, at.width / rest.width.coerceAtLeast(1f), at.height / rest.height.coerceAtLeast(1f),
-            rootUnits = !ButtonZoom.isCircle(transition.origin),
+        val shift = at.topLeft - rest.topLeft
+        // 圆钮的原位是点开那一刻记下的（那时页面没缩放，根坐标就是本地像素）；卡片的是此刻现读的根坐标，
+        // 要按这一页此刻被缩放到的比例换回本地
+        val page = if (ButtonZoom.isCircle(transition.origin)) 1f else
+            ((source.liveBounds()?.width ?: size.width) / size.width).takeIf { it > 0f } ?: 1f
+        return pivotAtCenter(
+            shift / page, at.width / rest.width.coerceAtLeast(1f), at.height / rest.height.coerceAtLeast(1f), size,
         )
     }
 
     /**
      * 原件旁边跟着它一起藏的东西（角标气泡）该显示几成：飞行中为 0，真元素接手后随替身淡出而浮现，
-     * 不在落地那一帧突然冒出来。绘制阶段读。
+     * 不在落地那一帧突然冒出来。绘制阶段读（经锚点的 [ElementAnchor.presence]）。
      */
-    fun presence(source: ExpandOriginSource): Float {
+    internal fun presence(source: ZoomOrigin): Float {
         val transition = contentState.value ?: return 1f
         if (transition.origin.source !== source || transition.ending) return 1f
         return 1f - transition.standIn
@@ -385,8 +372,11 @@ object ExpandOrigins {
      */
     private val byType = mutableMapOf<KClass<out AppRoute>, Origin>()
 
-    /** 格子被点时调用（[routeId] 即 [AppRoute.id]）；随后那一次跳转如果正好去这个路由，就用这个起点。 */
-    fun arm(routeId: String, origin: Origin) {
+    /**
+     * 元素被点时由 [ZoomOrigin.open] 调用（[routeId] 即 [AppRoute.id]）；随后那一次跳转如果正好去这个路由，就用这个起点。
+     * 不对外：起点一律经元素的锚点登记，藏 / 交还才会和转场对得上。
+     */
+    internal fun arm(routeId: String, origin: Origin) {
         armed = routeId to origin
     }
 
@@ -587,152 +577,6 @@ object ButtonZoom {
         alpha = (u / FADE_END).coerceIn(0f, 1f)
     }
 }
-
-/** 一个格子自己的位置记录器：点击时读的是**被点的这一格**，同一服务在首页出现两次也不会拿错。 */
-class ExpandOriginSource internal constructor(private val layer: GraphicsLayer) {
-    internal var coordinates: LayoutCoordinates? = null
-    internal var captureRequested by mutableStateOf(false)
-
-    // 点击那一帧先录一次，叠加层第一帧就有东西画；之后转场里每帧由 [recordLive] 重录。
-    // 平时直接绘制，不为每张首页卡常驻离屏渲染。
-    internal fun capture(draw: androidx.compose.ui.graphics.drawscope.ContentDrawScope) {
-        if (captureRequested) {
-            record(draw)
-            // 录完当帧要画一次，图层才算在用，后面还能再画
-            with(draw) { drawLayer(layer) }
-            captureRequested = false
-        }
-    }
-
-    /**
-     * 这一次转场的叠加层画的是调用方自绘的卡面（[arm] 传了自己的 snapshot），不是这份图层：
-     * 转场里原位就不必每帧重录，录了也没人画。
-     */
-    internal var ownSnapshot = false
-
-    /** 转场里：只把此刻的画面录进图层（叠加层画它），原位不画。 */
-    internal fun recordLive(draw: androidx.compose.ui.graphics.drawscope.ContentDrawScope) = record(draw)
-
-    private fun record(draw: androidx.compose.ui.graphics.drawscope.ContentDrawScope) {
-        layer.record(
-            density = draw,
-            layoutDirection = draw.layoutDirection,
-            size = IntSize(draw.size.width.roundToInt(), draw.size.height.roundToInt()),
-        ) {
-            // drawContent 画在 draw 自己的画布上，要临时换成录制画布，否则录到的是空的
-            val recording = drawContext.canvas
-            draw.draw(draw, draw.layoutDirection, recording, draw.size) { draw.drawContent() }
-        }
-    }
-
-    /**
-     * 不走 [ExpandOrigins] 的覆盖层（首页的搜索、扫码）借走这一格：非 null 期间原位不画，每帧把真实画面录进图层，
-     * 覆盖层用 [content] 画它，落地那帧换回原位像素不变。值是覆盖层的进度，绘制阶段读它只为逐帧重录。
-     */
-    var lifted by mutableStateOf<(() -> Float)?>(null)
-
-    /** 这一格此刻的真实画面（[lifted] 或转场期间每帧重录）。 */
-    val content: @Composable (Modifier) -> Unit get() = capturedContent
-
-    private val capturedContent: @Composable (Modifier) -> Unit = { modifier ->
-        Canvas(modifier) {
-            val recorded = layer.size
-            if (recorded.width > 0 && recorded.height > 0) {
-                scale(size.width / recorded.width, size.height / recorded.height, Offset.Zero) { drawLayer(layer) }
-            }
-        }
-    }
-
-    /** 在跳转之前调用。格子已经脱离布局（拿不到坐标）就什么都不记，退回普通转场。 */
-    fun arm(
-        routeId: String,
-        cornerRadius: Dp,
-        density: Density,
-        snapshot: (@Composable (Modifier) -> Unit)? = null,
-        /** 圆钮自己的底色与投影，见 [ExpandOrigins.Origin.restFill]。 */
-        restFill: androidx.compose.ui.graphics.Color? = null,
-        restShadow: Boolean = true,
-        /** 此刻被按下去的程度，见 [ExpandOrigins.Origin.pressShrink]。 */
-        pressShrink: Float = 0f,
-        /** 纵向内缩，默认与横向相同。 */
-        pressShrinkY: Float = pressShrink,
-        pressDim: Float = 0f,
-        /** 这是一颗圆钮，见 [ExpandOrigins.Origin.round]。 */
-        round: Boolean = false,
-    ) {
-        val c = coordinates?.takeIf { it.isAttached } ?: return
-        val bounds = c.boundsInRoot()
-        if (bounds.isEmpty) return
-        if (snapshot == null) captureRequested = true
-        ownSnapshot = snapshot != null && snapshot !== capturedContent
-        ExpandOrigins.arm(
-            routeId,
-            ExpandOrigins.Origin(
-                bounds, with(density) { cornerRadius.toPx() }, snapshot ?: capturedContent, this,
-                restFill = restFill, restShadow = restShadow, pressShrink = pressShrink, pressShrinkY = pressShrinkY, pressDim = pressDim,
-                round = round,
-            ),
-        )
-    }
-
-    /**
-     * 点击瞬间读这一块在窗口里的矩形：KIT 的 Bitmap 源要它。
-     * 只读已有的坐标记录，不额外挂 `onGloballyPositioned`，避免首页滚动/拖动时每帧回调；
-     * 格子已脱离布局时返回 null，调用方回落普通 Compose 转场。
-     */
-    fun boundsInWindow(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInWindow()
-
-    /** 这个元素此刻在根布局里的矩形，不按屏幕裁（滚出屏幕也照实给）；已脱离布局返回 null。 */
-    internal fun liveBounds(): Rect? {
-        val c = coordinates?.takeIf { it.isAttached } ?: return null
-        val topLeft = c.localToRoot(Offset.Zero)
-        val bottomRight = c.localToRoot(Offset(c.size.width.toFloat(), c.size.height.toFloat()))
-        return Rect(topLeft, bottomRight).takeIf { it.width > 0f && it.height > 0f }
-    }
-}
-
-@Composable
-fun rememberExpandOriginSource(): ExpandOriginSource {
-    val layer = rememberGraphicsLayer()
-    return remember(layer) { ExpandOriginSource(layer) }
-}
-
-/**
- * 起点元素的绘制：平时照常画；转场里它「挪进叠加层」——不在原位画，而是每一帧把**此刻的真实画面**
- * 录进同一个图层，叠加层画的就是它（同 Compose 共享元素 renderInSharedTransitionScopeOverlay 的做法）。
- * 叠加层与原位始终是同一份内容，转场结束换回原位那一帧像素不变，不会闪。
- */
-fun Modifier.expandOriginSource(source: ExpandOriginSource): Modifier =
-    onGloballyPositioned { source.coordinates = it }
-        .drawWithContent {
-            val flying = ExpandOrigins.takeover(source)
-            when {
-                source.captureRequested -> source.capture(this)
-                // 返回的最后一段：真元素自己画在飞行中的位置上。偏移是相对它自己原位的，页面在滚、在缩都跟着
-                flying != null -> {
-                    // 这一页此刻被缩放到的比例：根坐标的位移要换回本地
-                    val page = if (!flying.rootUnits) 1f else
-                        ((source.liveBounds()?.width ?: size.width) / size.width).takeIf { it > 0f } ?: 1f
-                    withTransform({
-                        translate(flying.shift.x / page, flying.shift.y / page)
-                        scale(flying.scaleX, flying.scaleY, Offset.Zero)
-                    }) { this@drawWithContent.drawContent() }
-                }
-                // 叠加层画的是自绘卡面：原位藏起来就行，不逐帧重录一份没人用的图层
-                ExpandOrigins.isHidden(source) && source.ownSnapshot -> Unit
-                ExpandOrigins.isHidden(source) -> {
-                    // 在绘制阶段读一次进度：转场每走一帧都让这里重画、重录。不读的话这一页被盖着时没人
-                    // 触发它重画，图层里一直是点击那一刻的画面（还带着按压反馈），落地时和真元素对不上
-                    ExpandOrigins.contentTransition.value?.progress
-                    source.recordLive(this)
-                }
-                source.lifted != null -> {
-                    source.lifted?.invoke()
-                    source.recordLive(this)
-                }
-                else -> drawContent()
-            }
-        }
 
 /**
  * 给类型 [type] 的页面用的转场。起点每一帧现读，所以起点被清掉以后，返回动画会自动退回普通平移。

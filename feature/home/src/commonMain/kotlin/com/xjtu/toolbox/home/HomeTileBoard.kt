@@ -130,9 +130,9 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOrigins
-import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.ZoomPress
+import com.xjtu.toolbox.nav.rememberZoomOrigin
+import com.xjtu.toolbox.nav.zoomOrigin
 import com.xjtu.toolbox.platform.qrCodeModules
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.ui.components.CodeMatrixView
@@ -925,7 +925,7 @@ private const val PAYMENT_REFRESH_MS = 30_000L
 /**
  * 卡片的点击层：整块点开 + 长按进编辑态，并把「从这一块出发」的矩形交给一镜到底。
  *
- * 和经典屏 `opensRow` 是同一套接线：`expandOriginSource` 登记起点，按下先 `arm`（Compose 回落
+ * 和经典屏 `opensRow` 是同一套接线：`zoomOrigin` 登记起点，按下 `open` 先登记放大（Compose 回落
  * 转场用它画放大），再按宿主有没有接 [HomeServiceRow.onSeamlessClick] 决定走 KIT 独立 Activity
  * （金标联盟 SharedViewKit）还是普通跳转。宿主没接就退回 `onOpen`，桌面 / Web 与老 ROM 的行为不变。
  */
@@ -944,13 +944,12 @@ private fun Modifier.tileOpen(
     onOpen: () -> Unit,
     onStartEdit: () -> Unit,
 ): Modifier {
-    val origin = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    val origin = rememberZoomOrigin(radius, face = snapshot)
     val openWhilePressed = rememberOpenWhilePressed(press)
     // 编辑态不挂点击：哪怕 enabled = false，点击节点仍在命中链上，编辑态拖拽层的长按拾起会被它搅掉
-    if (!enabled) return this.expandOriginSource(origin)
+    if (!enabled) return this.zoomOrigin(origin)
     return this
-        .expandOriginSource(origin)
+        .zoomOrigin(origin)
         .instantPress(press)
         .combinedClickable(
             interactionSource = press,
@@ -960,19 +959,12 @@ private fun Modifier.tileOpen(
                 if (!ExpandOrigins.busy) openWhilePressed {
                     // 回弹途中再点，深度可能还在 0 以下
                     val depth = pressDepth().coerceAtLeast(0f)
-                    origin.arm(
-                        face.key, radius, density, snapshot,
-                        pressShrink = TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH),
-                        pressShrinkY = TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH),
-                        pressDim = TILE_PRESS_DIM * depth,
+                    val pressed = ZoomPress(
+                        shrinkX = TILE_PRESS_SHRINK * depth * (1f - TILE_JELLY_SQUASH),
+                        shrinkY = TILE_PRESS_SHRINK * depth * (1f + TILE_JELLY_SQUASH),
+                        dim = TILE_PRESS_DIM * depth,
                     )
-                    val seamless = face.onSeamlessClick
-                    val bounds = origin.boundsInWindow()
-                    if (seamless != null && bounds != null) {
-                        seamless(SeamlessCardSource(bounds, radius))
-                    } else {
-                        onOpen()
-                    }
+                    origin.open(face.key, pressed, face.onSeamlessClick, fallback = onOpen)
                 }
             },
             onLongClick = onStartEdit,

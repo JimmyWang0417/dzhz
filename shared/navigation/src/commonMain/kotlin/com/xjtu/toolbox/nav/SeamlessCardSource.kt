@@ -6,9 +6,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 
 /**
@@ -36,29 +33,17 @@ val LocalSeamlessOpener = staticCompositionLocalOf<((AppRoute, SeamlessCardSourc
 
 /**
  * 一块「点了打开某页」的卡片：把 [modifier] 挂在转场要从它长出来的那一块上，点击时调 [open]。
- * 坐标只在点击那一刻读，滚动时没有额外开销。
+ * 坐标只在点击那一刻读，滚动时没有额外开销。就是一个 [ZoomOrigin]，只是打开时一律先问一镜到底。
  */
 @Stable
-class SeamlessOrigin internal constructor(
-    private val source: ExpandOriginSource,
-    private val density: Density,
-    private val radius: Dp,
-    private val opener: ((AppRoute, SeamlessCardSource?) -> Unit)?,
-    private val composeFallback: Boolean,
-) {
-    val modifier: Modifier =
-        if (composeFallback) Modifier.expandOriginSource(source)
-        else Modifier.onGloballyPositioned { source.coordinates = it }
+class SeamlessOrigin internal constructor(private val origin: ZoomOrigin) {
+    val modifier: Modifier get() = origin.modifier
 
     /**
      * 先登记 Compose 放大转场的起点（走 KIT 时会被清掉，回落时正好用上），再交给 [LocalSeamlessOpener]；
      * 这一端没有它时调 [fallback]（各页原来的打开方式）。
      */
-    fun open(route: AppRoute, fallback: () -> Unit) {
-        if (composeFallback) source.arm(route.id, radius, density, null)
-        val opener = opener ?: return fallback()
-        opener(route, source.boundsInWindow()?.let { SeamlessCardSource(it, radius) })
-    }
+    fun open(route: AppRoute, fallback: () -> Unit) = origin.openSeamless(route, fallback = fallback)
 }
 
 /**
@@ -67,10 +52,6 @@ class SeamlessOrigin internal constructor(
  */
 @Composable
 fun rememberSeamlessOrigin(radius: Dp, composeFallback: Boolean = true): SeamlessOrigin {
-    val source = rememberExpandOriginSource()
-    val density = LocalDensity.current
-    val opener = LocalSeamlessOpener.current
-    return remember(source, density, radius, opener, composeFallback) {
-        SeamlessOrigin(source, density, radius, opener, composeFallback)
-    }
+    val origin = rememberZoomOrigin(radius, zoom = composeFallback)
+    return remember(origin) { SeamlessOrigin(origin) }
 }

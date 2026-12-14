@@ -60,9 +60,11 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
-import com.xjtu.toolbox.nav.ExpandOriginSource
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import androidx.compose.foundation.shape.CircleShape
+import com.xjtu.toolbox.nav.ZoomOrigin
+import com.xjtu.toolbox.nav.rememberZoomOrigin
+import com.xjtu.toolbox.ui.overlay.CoverWhile
+import com.xjtu.toolbox.ui.overlay.anchorCompanion
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.BoxScope
@@ -467,7 +469,7 @@ internal fun MainScreen(
                         searchContent = homeSearchBody,
                         topActions = {
                             HomeTopActions(
-                                onInbox = { source -> openMainInbox(router, source, density, seamlessOpener) },
+                                onInbox = { source -> openMainInbox(router, source) },
                                 // 搜索钮展开时，右侧铃铛按同一进度渐小、渐淡让位；
                                 // 收起时反过来长回来。
                                 searchState = search.state,
@@ -540,7 +542,7 @@ internal fun MainScreen(
 /** 扫一扫覆盖层：是否显示、从哪颗圆钮长出来（null = 直接淡入）、展开进度（底下的页面跟着往后退）。 */
 private class QrReveal {
     var show by mutableStateOf(false)
-    var source by mutableStateOf<ExpandOriginSource?>(null)
+    var source by mutableStateOf<ZoomOrigin?>(null)
     val progress = androidx.compose.animation.core.Animatable(0f)
 }
 
@@ -663,7 +665,7 @@ private fun rememberPidaiActions(
 
 /** 顶栏扫一扫：支持一镜到底就走系统转场，否则从这颗圆钮长出整屏浮层。 */
 private fun openQrScan(
-    source: ExpandOriginSource,
+    source: ZoomOrigin,
     router: AppRouter,
     qr: QrReveal,
     seamlessOpener: ((AppRoute, SeamlessCardSource?) -> Unit)?,
@@ -852,37 +854,11 @@ private fun MainProactiveBubble(handles: ShellHandles, msg: ProactiveMessage, ma
     )
 }
 
-private fun openMainInbox(
-    router: AppRouter,
-    source: ExpandOriginSource,
-    density: androidx.compose.ui.unit.Density,
-    seamlessOpener: ((AppRoute, SeamlessCardSource?) -> Unit)?,
-) {
+private fun openMainInbox(router: AppRouter, inbox: ZoomOrigin) {
     if (!router.canOpen(AppRoute.Inbox)) return
-    // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom）
-    val from = source.boundsInWindow()
-    if (from != null) {
-        com.xjtu.toolbox.nav.ExpandOrigins.arm(
-            AppRoute.Inbox.id,
-            com.xjtu.toolbox.nav.ExpandOrigins.Origin(
-                from,
-                from.width / 2f,
-                // 面板上画的是圆钮每帧的真实画面，落地时和原位一致（见 RevealOverlay）
-                snapshot = source.content,
-                source = source,
-                restFill = Color.Transparent,
-                restShadow = false,
-                round = true,
-            ),
-        )
-    }
-    // 交给宿主决定走 KIT 还是 Compose 放大；两条路都以这颗圆钮为起点。
-    val opener = seamlessOpener
-    if (from != null && opener != null) {
-        opener(AppRoute.Inbox, SeamlessCardSource(from, with(density) { (from.width / 2f).toDp() }))
-    } else {
-        router.open(AppRoute.Inbox)
-    }
+    // 收纳页以这颗圆钮为支点放大（转场按圆形起点走 ButtonZoom，面板上画的是圆钮每帧的真实画面）；
+    // 交给宿主决定走 KIT 还是 Compose 放大，两条路都以这颗圆钮为起点
+    inbox.openSeamless(AppRoute.Inbox) { router.open(AppRoute.Inbox) }
 }
 
 @Composable
@@ -928,13 +904,13 @@ private const val REVEAL_CLOSE_MS = 460
  * 搜索、扫一扫这类整屏覆盖层的进出场：给了 [source] 就从那颗圆钮长成整页、收起时缩回去
  * （见 ButtonZoom）；没有起点就淡入淡出。
  *
- * 圆钮全程「挪进」覆盖层（[ExpandOriginSource.lifted]）：面板里画的是它每帧的真实画面（玻璃透出的底色、
- * 高光都在），收起落地那一帧再换回原位，前后像素一致。
+ * 圆钮全程「挪进」覆盖层：覆盖层借走它的锚点（`CoverWhile`，和子页放大转场藏元素是同一个开关），
+ * 面板里画的是它每帧的真实画面（[ZoomOrigin.content]，玻璃透出的底色、高光都在），收起落地那一帧再换回原位，前后像素一致。
  */
 @Composable
 private fun RevealOverlay(
     visible: Boolean,
-    source: ExpandOriginSource?,
+    source: ZoomOrigin?,
     progress: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     content: @Composable () -> Unit,
 ) {
@@ -946,19 +922,24 @@ private fun RevealOverlay(
     val screenCornerPx = with(LocalDensity.current) {
         top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius().toPx()
     }
+    // 圆钮挪进覆盖层期间藏着、每帧把真实画面录进图层。覆盖层被直接移出组合时 CoverWhile 自动把圆钮还回去
+    var lifting by remember { mutableStateOf(false) }
+    if (button != null) button.anchor.CoverWhile {
+        // 绘制阶段读一次进度：覆盖层每走一帧，圆钮就重录一次
+        progress.value
+        lifting
+    }
     LaunchedEffect(visible) {
         if (visible) {
-            if (from != null) button?.lifted = { progress.value }
+            if (from != null) lifting = true
             progress.animateTo(1f, tween(REVEAL_OPEN_MS, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
         } else if (shown) {
             progress.animateTo(0f, tween(REVEAL_CLOSE_MS, easing = com.xjtu.toolbox.nav.ButtonZoom.Easing))
             // 同一帧：覆盖层撤走、圆钮回原位
-            button?.lifted = null
+            lifting = false
             shown = false
         }
     }
-    // 覆盖层被直接移出组合时也把圆钮还回去
-    androidx.compose.runtime.DisposableEffect(button) { onDispose { button?.lifted = null } }
     if (!shown) return
     // 一层淡灰压住后面的内容（底栏也在覆盖层下面），和子页转场的变暗同一个意思
     Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(alpha = com.xjtu.toolbox.nav.ButtonZoom.RECEDE_DIM * progress.value)) }) {
@@ -991,9 +972,9 @@ private fun RevealOverlay(
 
 /** 顶栏的「扫一扫」圆钮。[onScan] 收到这颗圆钮，覆盖层从它长出来。 */
 @Composable
-private fun ScanAction(onScan: (ExpandOriginSource) -> Unit) {
+private fun ScanAction(onScan: (ZoomOrigin) -> Unit) {
     val tint = MiuixTheme.colorScheme.onSurface
-    val source = rememberExpandOriginSource()
+    val source = rememberZoomOrigin(CircleShape, round = true)
     HomeRoundAction(onClick = { onScan(source) }, source = source) {
         // 图标与图书馆页顶栏那颗「扫座位码」是同一份矢量（`ScanIcon`）：同一件事不画两个样子
         Icon(
@@ -1008,7 +989,7 @@ private fun ScanAction(onScan: (ExpandOriginSource) -> Unit) {
 /** 首页顶栏右上角那一排圆钮：可展开搜索、消息。 */
 @Composable
 private fun HomeTopActions(
-    onInbox: (ExpandOriginSource) -> Unit,
+    onInbox: (ZoomOrigin) -> Unit,
     searchState: CouiTopAppBarSearchState,
     searchStyle: CouiToolbarStyle,
     onSearchExpand: () -> Unit,
@@ -1016,7 +997,8 @@ private fun HomeTopActions(
     searching: Boolean,
     showInboxBadge: Boolean,
 ) {
-    val inboxSource = rememberExpandOriginSource()
+    // 圆钮本身是玻璃、只有一圈白色微光：面板从透明长起，贴近按钮时不带深色投影
+    val inboxSource = rememberZoomOrigin(CircleShape, round = true, restFill = Color.Transparent, restShadow = false)
     val density = LocalDensity.current
     val actionFullWidth = with(density) { 48.dp.roundToPx() }
     // 融球展开/收起同一条进度：0 = 圆钮，1 = 搜索框 + 取消胶囊。
@@ -1085,7 +1067,7 @@ private fun HomeTopActions(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = (-2).dp, y = 8.dp)
-                        .graphicsLayer { alpha = com.xjtu.toolbox.nav.ExpandOrigins.presence(inboxSource) },
+                        .anchorCompanion(inboxSource.anchor),
                 )
             }
         }
@@ -1106,10 +1088,10 @@ private val HomeTopActionSize = 40.dp
 private fun HomeRoundAction(
     onClick: () -> Unit,
     /** 记下这颗圆钮的位置：点开的页面 / 覆盖层从它长出来。 */
-    source: ExpandOriginSource? = null,
+    source: ZoomOrigin? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(Modifier.then(if (source != null) Modifier.expandOriginSource(source) else Modifier)) {
+    Box(Modifier.then(source?.modifier ?: Modifier)) {
         CouiToolbarActionButton(onClick = onClick, content = content)
     }
 }
@@ -1129,7 +1111,7 @@ private fun MainTopBar(
     courseBottomContent: (@Composable () -> Unit)?,
     /** 学辅 tab：标题下面挂常驻搜索 + 排序胶囊（与日程的分段控件同一个槽位）。 */
     toolsSearchBar: (@Composable () -> Unit)?,
-    onScan: (ExpandOriginSource) -> Unit,
+    onScan: (ZoomOrigin) -> Unit,
     onSettings: () -> Unit,
 ) {
     val color = if (glassStyle) Color.Transparent else MiuixTheme.colorScheme.surface
