@@ -185,4 +185,57 @@ class MorphSheetFrameTest {
             assertEquals(at.y, origin.y + inkLocal.center.y * k * 0.9f, 0.001f)
         }
     }
+
+    // ── 跟手返回：手势拖动时沿收起的路往元素那边走一截 ──
+
+    @Test
+    fun `跟手返回拖到底时进度退到 1 − Reach，色块在元素和终态之间`() = runTest {
+        val motion = motionAt(1f, 1f).apply { back = 1f }
+        val f = motion.computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+        assertTrue(near(f.progress, 1f - PredictiveBackReach))
+        assertTrue(f.block.width < geometry.header.width && f.block.width > element.width)
+        // 松手取消（back 回 0）就回到终态
+        motion.back = 0f
+        val g = motion.computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+        assertTrue(near(g.block, geometry.header))
+    }
+
+    @Test
+    fun `滑入的弹层跟手返回时往下滑一截`() = runTest {
+        val motion = MorphSheetMotion().apply {
+            mode = MorphSheetMode.Slide
+            slide.snapTo(1f)
+            back = 0.5f
+        }
+        val f = motion.computeFrame(geometry, null, 0f, ElementTransform.Identity, sheetCorner, headerCorner)
+        val expected = geometry.sheet.top + PredictiveBackReach * 0.5f * geometry.sheet.height
+        assertTrue(near(f.sheet.top, expected))
+    }
+
+    // ── 没有色块：元素长成整张弹层 ──
+
+    private val plain = MorphSheetGeometry(
+        sheet = Rect(0f, 1500f, 1080f, 2400f),
+        header = Rect(0f, 1500f, 1080f, 2400f),
+        host = Size(1080f, 2400f),
+    )
+
+    @Test
+    fun `没有色块时起点是元素（上下圆角各按元素的），终点是整张弹层（下沿直角）`() = runTest {
+        val top = 36f
+        val bottom = 0f
+        val start = motionAt(0f, 0f).computeFrame(
+            plain, element, top, ElementTransform.Identity, sheetCorner, sheetCorner,
+            elementBottomCorner = bottom, headerBottomCorner = 0f,
+        )
+        assertTrue(near(start.block, element))
+        assertTrue(near(start.blockRadius, top) && near(start.blockBottomRadius, bottom))
+        assertTrue(near(start.sheetTopRadius, top) && near(start.sheetBottomRadius, bottom))
+        val end = motionAt(1f, 1f).computeFrame(
+            plain, element, top, ElementTransform.Identity, sheetCorner, sheetCorner,
+            elementBottomCorner = bottom, headerBottomCorner = 0f,
+        )
+        assertTrue(near(end.block, plain.sheet) && near(end.sheet, plain.sheet))
+        assertTrue(near(end.blockRadius, sheetCorner) && near(end.blockBottomRadius, 0f))
+    }
 }

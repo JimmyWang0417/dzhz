@@ -53,6 +53,7 @@ import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
 /**
@@ -296,6 +297,8 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                             color = muted,
                             modifier = Modifier.weight(1f),
                         )
+                        // 「改名」两个字一路飞成改名框的标题
+                        val renameLabel = rememberMorphSharedText(renameAnchor)
                         Text(
                             "改名",
                             style = MiuixTheme.textStyles.footnote1,
@@ -306,7 +309,9 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: Elemen
                                 .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
                                     Leaderboard.startRename(sheet.game, mine.name, mine.score)
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .then(renameLabel.modifier),
+                            onTextLayout = renameLabel.onTextLayout,
                         )
                     }
                     BoardRowView(mine, isMe = true, muted)

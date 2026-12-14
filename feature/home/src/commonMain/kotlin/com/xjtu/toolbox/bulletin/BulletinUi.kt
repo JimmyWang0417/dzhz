@@ -1,22 +1,19 @@
 package com.xjtu.toolbox.bulletin
 
 
-import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import com.xjtu.toolbox.ui.overlay.MorphSheet
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -344,11 +341,15 @@ fun BulletinLaunchDialog(
     onPrimary: () -> Unit,
     onSubmitPoll: (List<String>) -> Unit = {},
 ) {
-    // 投票且 mustAck 时真正不可跳过：没有返回键关闭，WindowBottomSheet 本身也不许
-    // 手势下拉/点外部关掉（allowDismiss=false）。mustAck 以外的普通通知/更新提示
-    // 保留原来"能关掉，只是关了首页还会再看见"的行为，不动它。
+    // 投票且 mustAck 时真正不可跳过：返回键、手势下拉、点外部都关不掉（allowDismiss=false）。
+    // mustAck 以外的普通通知/更新提示保留原来"能关掉，只是关了首页还会再看见"的行为，不动它。
     val forceAnswer = bulletin.isPoll && bulletin.mustAck
-    BackHandler(enabled = show.value && !forceAnswer) { onDismiss() }
+    // 关掉（稍后 / 知道了 / 提交 / 立即更新）都先演完滑出，再把这一下交给调用方：
+    // 调用方一收到就把这一层移出组合，来不及演
+    var pending by remember(bulletin.id) { mutableStateOf<(() -> Unit)?>(null) }
+    fun closeThen(action: () -> Unit) {
+        if (pending == null) pending = action
+    }
     val isForceUpdate = bulletin.level == BulletinLevel.FORCE_UPDATE
     val title = when {
         bulletin.isPoll -> "小调查"
@@ -357,17 +358,23 @@ fun BulletinLaunchDialog(
         else -> bulletinLevelLabel(bulletin.level)
     }
     val choice = rememberChoiceState(bulletin.id, bulletin.options, bulletin.allowMultiple)
-    WindowBottomSheet(
-        show = show.value,
+    // 画在主窗口根部的同窗口覆盖层里（MorphSheet）：启动时弹，没有触发它的元素，从底边滑上来。
+    // 正文的滚动、导航条避让由弹层自己做
+    MorphSheet(
+        visible = show.value && pending == null,
+        onDismissRequest = { closeThen(onDismiss) },
+        onDismissed = {
+            val action = pending
+            pending = null
+            action?.invoke()
+        },
+        anchor = null,
         title = title,
-        onDismissRequest = if (forceAnswer) null else onDismiss,
         allowDismiss = !forceAnswer,
+        // 桌面端没有同窗口宿主、公告又挂在壳上（没有 Scaffold）：退回自带窗口的底部弹窗，和原来一样
+        fallbackToWindow = true,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             Text(
                 bulletin.title,
                 style = MiuixTheme.textStyles.title4,
@@ -391,7 +398,7 @@ fun BulletinLaunchDialog(
                 val answers = choice.answers
                 Spacer(Modifier.height(20.dp))
                 Button(
-                    onClick = { onSubmitPoll(answers) },
+                    onClick = { closeThen { onSubmitPoll(answers) } },
                     enabled = answers.isNotEmpty() && !choice.otherMissing,
                     colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),
@@ -407,7 +414,7 @@ fun BulletinLaunchDialog(
                 }
             } else if (isForceUpdate) {
                 Button(
-                    onClick = onPrimary,
+                    onClick = { closeThen(onPrimary) },
                     colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -416,7 +423,7 @@ fun BulletinLaunchDialog(
                 Spacer(Modifier.height(8.dp))
                 TextButton(
                     text = "稍后",
-                    onClick = onDismiss,
+                    onClick = { closeThen(onDismiss) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
                 )
@@ -424,13 +431,11 @@ fun BulletinLaunchDialog(
                 // 「知道了」是确认（记账后不再弹）；划走、点外面才是「稍后」
                 TextButton(
                     text = "知道了",
-                    onClick = onPrimary,
+                    onClick = { closeThen(onPrimary) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }

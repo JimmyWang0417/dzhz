@@ -14,17 +14,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.runtime.Composable
@@ -41,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.BuildConfig
-import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
@@ -53,7 +47,7 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import com.xjtu.toolbox.ui.overlay.MorphSheet
 
 // ══════════════════════════════════════════
 //  本地 What's New 弹窗 —— 堆叠展示版
@@ -67,22 +61,19 @@ internal fun UpdateNoticeDialog(
     onDismiss: () -> Unit
 ) {
     if (entries.isEmpty()) return
-    BackHandler(enabled = show.value) { onDismiss() }
+    // 关掉时先演完滑出、再交给调用方（调用方一收到就把这一层移出组合，来不及演）
+    var closing by remember { mutableStateOf(false) }
     val latest = entries.first().first
-    // 用 WindowBottomSheet 而不是 OverlayBottomSheet：本弹窗由 AppNavigation 直接调用，
-    // 那一层**没有任何 Scaffold**（NavHost 也在同层），而 Overlay* 要靠 Scaffold 提供的
-    // LocalDialogStates 宿主才会被渲染 —— 否则注册进空列表，静默不显示。
-    // 后果是「发现新版本」和「更新说明」用户根本看不到。改用自带独立 Window 的变体。
-    // 不设表头：版本号只在题记下的落款里出现一次
-    WindowBottomSheet(
-        show = show.value,
-        onDismissRequest = onDismiss
+    // 画在主窗口根部的同窗口覆盖层里（MorphSheet）：本弹窗由 AppNavigation 直接调用，那一层没有 Scaffold，
+    // Overlay* 渲染不出来；同窗口覆盖层不靠 Scaffold，也不用另开窗口（返回键、跟手返回、下拉、点外部都走 closing）。
+    // 不设表头：版本号只在题记下的落款里出现一次。正文的滚动、导航条避让由弹层自己做
+    MorphSheet(
+        visible = show.value && !closing,
+        onDismissRequest = { closing = true },
+        onDismissed = onDismiss,
+        anchor = null,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             // 卷首：最新那一版的 🪶 引言单独放大，像一本书的题记
             ChangelogEpigraph(
                 quote = entries.first().second.quote,
@@ -101,14 +92,12 @@ internal fun UpdateNoticeDialog(
             }
             Spacer(Modifier.height(20.dp))
             Button(
-                onClick = onDismiss,
+                onClick = { closing = true },
                 modifier = Modifier.fillMaxWidth(),
                 colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
             ) {
                 Text("知道了", color = MiuixTheme.colorScheme.onPrimary)
             }
-            Spacer(Modifier.height(8.dp))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }
@@ -279,28 +268,17 @@ fun AutoUpdateDialog(
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApk by remember { mutableStateOf<java.io.File?>(null) }
 
-    BackHandler(enabled = show.value) {
-        show.value = false
-        onDismiss()
-    }
-
-    // 用 WindowBottomSheet 而不是 OverlayBottomSheet：本弹窗由 AppNavigation 直接调用，
-    // 那一层**没有任何 Scaffold**（NavHost 也在同层），而 Overlay* 要靠 Scaffold 提供的
-    // LocalDialogStates 宿主才会被渲染 —— 否则注册进空列表，静默不显示。
-    // 后果是「发现新版本」和「更新说明」用户根本看不到。改用自带独立 Window 的变体。
-    WindowBottomSheet(
-        show = show.value,
+    // 画在主窗口根部的同窗口覆盖层里（MorphSheet），不靠 Scaffold、不另开窗口。
+    // 关掉统一是 show = false：演完滑出才调 onDismiss（调用方一收到就把这一层移出组合）。
+    // 返回键、跟手返回、下拉、点外部都走这里；正文的滚动、导航条避让由弹层自己做
+    MorphSheet(
+        visible = show.value,
+        onDismissRequest = { show.value = false },
+        onDismissed = onDismiss,
+        anchor = null,
         title = if (isPreview) "发现预览版 $version" else "发现新版本 v$version",
-        onDismissRequest = {
-            show.value = false
-            onDismiss()
-        }
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-        ) {
+        Column(Modifier.fillMaxWidth()) {
             val published = updateInfo.publishedAtMillis.takeIf { it > 0 }?.let {
                 java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
@@ -352,7 +330,6 @@ fun AutoUpdateDialog(
                                 if (AppUpdater.canInstallPackages(context)) {
                                     AppUpdater.install(context, readyApk)
                                     show.value = false
-                                    onDismiss()
                                 } else {
                                     AppUpdater.requestInstallPermission(context)
                                     com.xjtu.toolbox.platform.showBriefMessage("允许安装后，返回并点击“继续安装”")
@@ -374,7 +351,6 @@ fun AutoUpdateDialog(
                                     if (AppUpdater.canInstallPackages(context)) {
                                         AppUpdater.install(context, apkFile)
                                         show.value = false
-                                        onDismiss()
                                     } else {
                                         AppUpdater.requestInstallPermission(context)
                                         com.xjtu.toolbox.platform.showBriefMessage("允许安装后，返回并点击“继续安装”")
@@ -398,15 +374,10 @@ fun AutoUpdateDialog(
             Spacer(Modifier.height(8.dp))
             TextButton(
                 text = "稍后提醒",
-                onClick = {
-                    show.value = false
-                    onDismiss()
-                },
+                onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
                 colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),
             )
-            Spacer(Modifier.height(16.dp))
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
     }
 }

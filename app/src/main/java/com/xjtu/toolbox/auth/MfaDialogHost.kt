@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -29,12 +30,18 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 
 /**
  * MFA 短信验证弹窗，挂在 [SessionManager.activeMfaRequest] 上。
  *
- * 用 [WindowDialog]（自带独立 Window）而不是 Overlay*：后者只能渲染在页面自己的 Scaffold 里，
- * 从 NavHost 子页面触发的重认证弹不出框。所以只在 NavHost 外层挂**一次**，覆盖所有页面。
+ * 只在 NavHost 外层挂**一次**，覆盖所有页面（Overlay* 只能渲染在页面自己的 Scaffold 里，从子页面触发的重认证弹不出框）。
+ * 画在哪，弹出那一刻定下：
+ * - 平时画在主窗口根部的同窗口覆盖层里（[MorphDialog]，层级压在别的同窗口浮层上面），不另开窗口；
+ * - 弹出那一刻主窗口没有焦点——上面盖着别的独立窗口（还没迁到覆盖层的 WindowDialog / WindowBottomSheet、
+ *   获取焦点的 Popup），或者 App 在后台——就用自带窗口的 [WindowDialog]：覆盖层在主窗口里，
+ *   画在那些窗口下面会被挡住。独立窗口一出现主窗口就失焦，所以「主窗口有没有焦点」就是「有没有别的窗口盖着」。
  *
  * 挂载期间向 [SessionManager] 登记为宿主；没有任何宿主时（Activity 已销毁、纯后台）
  * [SessionManager.verifyMfaWithUser] 直接报错，不再占着登录锁空等。
@@ -47,7 +54,11 @@ fun MfaDialogHost(sessionManager: SessionManager?) {
         onDispose { detach?.invoke() }
     }
     val sessionMfaState = sessionManager?.activeMfaRequest?.collectAsStateWithLifecycle()
+    val host = rememberOverlayHost()
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
     sessionMfaState?.value?.let { req ->
+        // 弹出那一刻定下画在哪（之后主窗口失焦 / 回焦都不换，免得输到一半整框换个窗口重来）
+        val inWindow = remember(req) { host != null && windowFocused }
         var phone by remember(req) { mutableStateOf("") }
         var codeInput by remember(req) { mutableStateOf("") }
         var sending by remember(req) { mutableStateOf(false) }
@@ -72,12 +83,7 @@ fun MfaDialogHost(sessionManager: SessionManager?) {
             }
             sending = false
         }
-        WindowDialog(
-            show = true,
-            title = "两步验证",
-            summary = "登录「${req.siteName}」需要短信验证码",
-            onDismissRequest = { req.cancel() }
-        ) {
+        val body: @Composable () -> Unit = {
             Column(
                 Modifier.fillMaxWidth().imePadding(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -124,5 +130,15 @@ fun MfaDialogHost(sessionManager: SessionManager?) {
                 }
             }
         }
+        val title = "两步验证"
+        val summary = "登录「${req.siteName}」需要短信验证码"
+        if (inWindow) {
+            MorphDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, zIndex = MfaZIndex, content = body)
+        } else {
+            WindowDialog(show = true, title = title, summary = summary, onDismissRequest = { req.cancel() }, content = body)
+        }
     }
 }
+
+/** 两步验证压在别的同窗口浮层（详情弹层、对话框、菜单）上面：它可能在那些浮层里的操作触发重新登录时弹出来。 */
+private const val MfaZIndex = 100f

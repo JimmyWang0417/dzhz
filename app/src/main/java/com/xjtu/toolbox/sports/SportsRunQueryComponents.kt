@@ -23,17 +23,27 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 
-/** 卡片标题行：左标题，右侧可点的展开/收起。 */
+/**
+ * 卡片标题行：左标题，右侧可点的展开/收起。
+ * 给了 [anchor] 时这一行交出自己的样子：点开的对话框从这一行长出来，标题一路飞成对话框标题。
+ */
 @Composable
-internal fun RunCardHeader(title: String, action: String? = null, expanded: Boolean = false, onAction: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+internal fun RunCardHeader(
+    title: String, action: String? = null, expanded: Boolean = false, anchor: ElementAnchor? = null, onAction: (() -> Unit)? = null,
+) {
+    val sharedTitle = rememberMorphSharedText(anchor)
+    Row(Modifier.then(if (anchor != null) Modifier.morphSource(anchor, cornerRadius = 12.dp) else Modifier)
+        .fillMaxWidth().clip(RoundedCornerShape(12.dp))
         .then(if (onAction != null) Modifier.clickable(role = Role.Button, onClick = onAction) else Modifier),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+        Text(title, Modifier.weight(1f).then(sharedTitle.modifier), style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.SemiBold, onTextLayout = sharedTitle.onTextLayout)
         if (action != null) Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         if (onAction != null) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
             Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)

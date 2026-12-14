@@ -107,6 +107,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.xjtu.toolbox.ui.overlay.ElementAnchor
 import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 import kotlin.time.Clock
 import kotlinx.datetime.Instant
@@ -878,6 +879,9 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
             }
             // 学校不少消息的标题就是系统名，和上面的来源重复，这时直接拿正文当标题
             val titleIsSource = item.title == item.source && body.isNotBlank()
+            // 标题是和弹窗标题共享的那一行：点开 / 长按时一路飞成弹窗标题（整行变淡时照变淡的样子起步）。
+            // 拿正文顶替标题的那种两边不是同一句话，不飞
+            val sharedTitle = rememberMorphSharedText(anchor, alpha = if (e.dimmed) 0.5f else 1f)
             Row(verticalAlignment = Alignment.Top) {
                 // 重要程度只画角标：顺序仍按截止时间，标签不插队
                 if (e.importance != InboxRules.IMPORTANCE_NONE) {
@@ -890,7 +894,8 @@ private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(top = 2.dp),
+                    modifier = Modifier.weight(1f).padding(top = 2.dp).then(if (titleIsSource) Modifier else sharedTitle.modifier),
+                    onTextLayout = if (titleIsSource) ({}) else sharedTitle.onTextLayout,
                 )
             }
             if (body.isNotBlank() && !titleIsSource) {

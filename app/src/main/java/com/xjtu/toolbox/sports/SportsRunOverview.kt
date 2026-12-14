@@ -23,7 +23,8 @@ import com.xjtu.toolbox.ui.theme.SemanticColors
 import kotlinx.datetime.LocalDate
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
 @Composable
 internal fun SportsRunDashboard(
@@ -186,9 +187,11 @@ private fun RunRecordCheck(
             "明细 A ${weeks.totalA} / B ${weeks.totalB} 次，与学校统计不一致"
         else -> "${weeks.outsidePeriodRecords} 条记录位于第 1–14 周以外"
     }
-    RunCardHeader("记录校对", "查看") { show = true }
+    // 「记录校对」对话框从这一行标题长出来，标题一路飞成对话框标题；关掉时缩回去
+    val anchor = rememberElementAnchor()
+    RunCardHeader("记录校对", "查看", anchor = anchor) { show = true }
     Text(reason, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-    WindowDialog(show = show, title = "记录校对", onDismissRequest = { show = false }) {
+    MorphDialog(show = show, title = "记录校对", anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

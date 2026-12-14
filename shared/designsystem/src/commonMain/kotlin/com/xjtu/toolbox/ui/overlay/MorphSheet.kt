@@ -1,19 +1,11 @@
 package com.xjtu.toolbox.ui.overlay
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -39,11 +31,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,8 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,15 +72,13 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.drawText
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -97,8 +86,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.LocalPageVisible
@@ -114,345 +101,44 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.SquircleDefaults
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.isSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowBottomSheet
 
 /*
- * 元素长成底部弹层（容器变换）：课格、列表卡片这类「一块带底色的圆角块」点开后，
- * 这一块自己长成弹层顶上的色块，弹层的白底从它四周铺开；收起时整张弹层缩回这一块。
+ * 元素长成底部弹层（容器变换）：课格、列表卡片、按钮这类元素点开后，自己长成弹层——
+ * 有色块（[MorphSheet] 的 header）时元素长成弹层顶上的色块，弹层的白底从它四周铺开；
+ * 没有色块时元素直接长成整张弹层。收起时整张弹层缩回元素。
  *
- * 和顶栏圆钮变菜单（coui/menu）同一套做法：
+ * 和顶栏圆钮变菜单（coui/menu）、同窗口对话框（[MorphDialog]）同一套做法：
  * - 画在主窗口自己的根部覆盖层里（[OverlayLayer]），和元素同一个窗口、同一次绘制；
- * - 元素把自己此刻的样子整份交出来（[MorphBlockAppearance]：底、内容、按压的缩放与压暗、圆角的曲线、
- *   压在它身上的网格装饰），覆盖层在元素那一端用**同一份**东西画它，起点和终点都和元素本身一样；
+ * - 元素把自己此刻的样子整份交出来（[MorphAppearance]，见 MorphSource.kt：底、内容或录下来的那一层、
+ *   按压的缩放与压暗、圆角的曲线、压在它身上的网格装饰），覆盖层在元素那一端用**同一份**东西画它，起点和终点都和元素本身一样；
  * - 覆盖层替它画着的这段时间元素藏起来（[ElementAnchor.CoverWhile]），「藏」和「画」读同一份状态
  *   （[MorphSheetMotion.coversElement]），整段只有打开、收起落定两次硬切，不做交叉淡化、不等帧；
- * - 元素有一截压在玻璃顶栏 / 底栏下面时，覆盖层只接手露在外面的那一截（[MorphBlockAppearance.viewport]）：
+ * - 元素有一截压在玻璃顶栏 / 底栏下面时，覆盖层只接手露在外面的那一截（[MorphAppearance.viewport]）：
  *   元素只藏这一截、压着的那截照常由元素自己画（顶栏照常把它糊开），覆盖层的裁剪框随块长大按几何放开，
  *   元素藏的那一块和裁剪框是同一个框（[morphSheetClip]），每个像素在任一帧只有一方在画；
- * - 课名是两头共享的那一行字（[rememberMorphSharedText]）：从课格里的位置和字号一路插值到色块标题，
- *   全程看得见；其余的字元素那头很快淡去、色块那头随后淡入；
+ * - 课名 / 标题是两头共享的那一行字（[rememberMorphSharedText]）：从元素里的位置和字号一路插值到色块标题（或弹层标题），
+ *   全程看得见；其余的字元素那头很快淡去、色块 / 正文那头随后淡入，两头有重叠，中间不空；
+ * - 跟手返回：返回手势拖动时弹层沿同一条路往元素那边缩回去一截（或往下滑一截），取消弹回、确认接着手势的速度收完；
  * - 收起时如果还带着冲劲越过了元素，剩下的回弹交给元素自己演完（[ElementAnchor.rebound]）。
  *
- * 块里几层，自下而上：元素的底（按此刻的外框重排，跟着块一起长大）→ 弹层色块的底（不透明，随尺寸进度盖上来）
- * → 元素的内容（元素原尺寸，居中，很快淡去；按压压暗、网格装饰跟着它）→ 色块上的内容（终态尺寸，从块左上角按宽度缩放着长出来）
- * → 共享的课名。弹层白底和下面的正文另算一个外框，从元素长到终态，正文按宽度等比缩放、淡入。
+ * 块里几层，自下而上：元素的底（按此刻的外框重排，跟着块一起长大）→ 色块的底（不透明，随尺寸进度盖上来）
+ * → 元素的内容（元素原尺寸，居中，很快淡去；按压压暗、网格装饰跟着它；元素没给组合层时这一层是它录下来的绘制）
+ * → 色块上的内容（终态尺寸，从块左上角按宽度缩放着长出来）→ 共享的那一行字。
+ * 弹层白底和下面的正文另算一个外框，从元素长到终态，正文按宽度等比缩放、淡入。
  *
  * 退路：
  * - 这个窗口没有覆盖层宿主（桌面端、调用处在别的窗口里）：退回 MIUIX OverlayBottomSheet，色块直接排在内容上面；
- * - 有宿主但没有锚点 / 元素没交外观 / 打开那一刻元素没有露在外面：同一个弹层从底边滑上来、滑下去；
+ * - 有宿主但没有锚点 / 锚点上没有 [MorphAppearance] / 打开那一刻元素没有露在外面：同一个弹层从底边滑上来、滑下去；
  * - 收起那一刻元素已经不在了（翻页回收、被别的布局换掉）：变形当场换成滑出（完全展开时两者同一帧，看不出换手）。
  */
-
-/**
- * 元素交出来的「一块带底的圆角块」外观（课格、列表卡片）。一般用 [MorphBlockSource.appearance] 建，
- * 按压、可见区域这几样从 [MorphBlockSource] 直接接上。
- *
- * 元素自己也要用 [background] + [content] 这两份画自己，覆盖层在元素那一端画出来才和元素逐像素一样。
- */
-@Stable
-class MorphBlockAppearance(
-    /** 元素自己的圆角（外框由接手方按它裁）。 */
-    val cornerRadius: Dp,
-    /**
-     * 元素的底（实色、描边、玻璃都行），铺满父级（`matchParentSize`）。
-     * 接手方按此刻的外框重新排它，底跟着块一起长大；不要在里面自己裁圆角。
-     */
-    val background: @Composable BoxScope.() -> Unit,
-    /** 底上面的内容（透明底），按元素自己的尺寸排版；接手方把它居中贴在此刻的块里。 */
-    val content: @Composable BoxScope.() -> Unit,
-    /** 元素此刻相对原位的形变（按压缩放）：打开那一帧从元素此刻的样子起步。 */
-    val transform: () -> ElementTransform = { ElementTransform.Identity },
-    /** 元素此刻的按压压暗（整块盖一层的颜色，含透明度）；没有按压反馈或没按着时是透明。 */
-    val highlight: () -> Color = { Color.Transparent },
-    /**
-     * 元素的圆角是不是 miuix 的平滑圆角（G2，miuix Card 的 squircleSurface 就是）：
-     * 是的话接手方从同一条曲线起步；自己 `clip(RoundedCornerShape)` 的元素是圆弧，传 false。
-     */
-    val smoothCorners: Boolean = false,
-    /**
-     * 元素此刻露在外面的那块区域（窗口坐标）：所在滚动区扣掉压在上面的玻璃顶栏 / 底栏，见 [MorphViewport]。
-     * null = 整块都露着。接手方只接手这一块，压着的那截仍由元素自己画。
-     */
-    val viewport: () -> Rect? = { null },
-    /**
-     * 压在元素上面、但不是元素自己画的那一层（课表网格的当前时间线、好友课虚线框），
-     * 按元素自己的坐标（左上角为原点、不含按压缩放）画；接手方把它和元素的内容一起带走。null = 没有。
-     */
-    val decoration: (DrawScope.() -> Unit)? = null,
-) : ElementAppearance
-
-/**
- * 「刚点的是哪个元素」：元素在分发点击时把自己的锚点挂在这里，点击回调同步取走（见 [tapping]），回调一结束就清掉。
- * 这样列表、网格的点击回调签名不用改，接手方也不会拿到上一次别处留下的旧锚点。
- */
-@Stable
-class MorphSourceTracker {
-    /** 正在分发点击的那个元素；不在点击回调里时为 null。 */
-    var tapping: ElementAnchor? = null
-        private set
-
-    fun tap(anchor: ElementAnchor?, onClick: () -> Unit) {
-        val previous = tapping
-        tapping = anchor
-        try {
-            onClick()
-        } finally {
-            tapping = previous
-        }
-    }
-}
-
-/** 页面提供它，里面的元素才报位置、交外观；不提供（例如宽屏点课不弹层）时元素照常画、什么都不交。 */
-val LocalMorphSourceTracker = staticCompositionLocalOf<MorphSourceTracker?> { null }
-
-/**
- * 元素所在的可见区域：滚动容器的窗口矩形，扣掉压在它上面的玻璃顶栏、浮动底栏（见 [morphViewport]）。
- * 滚动容器挂 [morphViewport]、再用 [LocalMorphViewport] 提供给里面的元素，元素交外观时带上它。
- */
-@Stable
-class MorphViewport {
-    internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
-    internal var topInset = 0f
-    internal var bottomInset = 0f
-
-    /** 此刻的可见区域（窗口坐标）；容器不在了时为 null。在布局 / 绘制阶段读。 */
-    val boundsInWindow: Rect?
-        get() {
-            val layout = coordinates?.takeIf { it.isAttached } ?: return null
-            val raw = Rect(layout.positionInWindow(), layout.size.toSize())
-            val inner = Rect(raw.left, raw.top + topInset, raw.right, (raw.bottom - bottomInset).coerceAtLeast(raw.top + topInset))
-            // 祖先的裁剪（翻页里只露出一半的那一页）也算上
-            return inner.intersect(layout.boundsInWindow())
-        }
-}
-
-val LocalMorphViewport = staticCompositionLocalOf<MorphViewport?> { null }
-
-@Composable
-fun rememberMorphViewport(): MorphViewport = remember { MorphViewport() }
-
-/**
- * 挂在滚动容器上（`verticalScroll` / LazyColumn 的外层修饰符，排在滚动修饰符前面，量到的是视口而不是整段内容）：
- * [top] / [bottom] 是压在它上面的玻璃顶栏、浮动底栏占掉的高度（就是页面给滚动内容留的那两段留白）。
- */
-fun Modifier.morphViewport(viewport: MorphViewport, top: Dp = 0.dp, bottom: Dp = 0.dp): Modifier =
-    layout { measurable, constraints ->
-        viewport.topInset = top.toPx()
-        viewport.bottomInset = bottom.toPx()
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-    }.onGloballyPositioned { viewport.coordinates = it }
-
-/** 一个能长成弹层的元素：锚点（页面提供了 [LocalMorphSourceTracker] 时才有）、按压反馈、可见区域、点击来源。 */
-@Stable
-class MorphBlockSource internal constructor(
-    val anchor: ElementAnchor?,
-    internal val tracker: MorphSourceTracker?,
-    val interactionSource: MutableInteractionSource,
-    private val press: State<Float>,
-    private val highlightTint: Color?,
-    private val highlightLevel: State<Float>?,
-    private val viewportHolder: MorphViewport?,
-) {
-    /** 此刻的按压缩放（绕元素中心）。 */
-    val pressScale: Float get() = press.value
-
-    /** 交给 [MorphBlockAppearance.transform]。 */
-    val transform: () -> ElementTransform = {
-        val s = press.value
-        ElementTransform(scaleX = s, scaleY = s)
-    }
-
-    /** 此刻的按压压暗；交给 [MorphBlockAppearance.highlight]。 */
-    val highlight: () -> Color = {
-        val tint = highlightTint
-        val level = highlightLevel?.value ?: 0f
-        if (tint == null || level <= 0f) Color.Transparent else tint.copy(alpha = tint.alpha * PressHighlightAlpha * level)
-    }
-
-    /** 交给 [MorphBlockAppearance.viewport]。 */
-    val viewport: () -> Rect? = { viewportHolder?.boundsInWindow }
-
-    /** 这个元素的外观：按压、可见区域从这里接上。 */
-    fun appearance(
-        cornerRadius: Dp,
-        smoothCorners: Boolean = false,
-        decoration: (DrawScope.() -> Unit)? = null,
-        background: @Composable BoxScope.() -> Unit,
-        content: @Composable BoxScope.() -> Unit,
-    ): MorphBlockAppearance = MorphBlockAppearance(
-        cornerRadius = cornerRadius,
-        background = background,
-        content = content,
-        transform = transform,
-        highlight = highlight,
-        smoothCorners = smoothCorners,
-        viewport = viewport,
-        decoration = decoration,
-    )
-
-    /** 点击由元素自己的组件接时（miuix Card 的 onClick）包一层：先把自己登记成「刚点的那个」。 */
-    fun clickHandler(onClick: () -> Unit): () -> Unit = {
-        val t = tracker
-        if (t != null) t.tap(anchor, onClick) else onClick()
-    }
-}
-
-/**
- * @param pressedScale 按下时缩到多少（1 = 不缩）。
- * @param highlight 按下时整块盖一层这个颜色（缓缓压暗、松手慢慢退，和全局的按压反馈同一条节奏）；null = 不压暗。
- *   按压的缩放和压暗都由这里持有，所以能原样交给接手方（打开那一帧从元素此刻按着的样子起步）。
- */
-@Composable
-fun rememberMorphBlockSource(pressedScale: Float = 0.96f, highlight: Color? = null): MorphBlockSource {
-    val tracker = LocalMorphSourceTracker.current
-    val viewport = LocalMorphViewport.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    // 和 pressScale 一样的按压手感，只是值要交给接手方，所以自己持有
-    val press = animateFloatAsState(
-        if (pressed) pressedScale else 1f,
-        if (pressed) tween(200) else tween(360),
-        label = "morphBlockPress",
-    )
-    val level = if (highlight != null) rememberPressHighlight(interaction) else null
-    val anchor = if (tracker != null) rememberElementAnchor() else null
-    return remember(anchor, tracker, interaction, press, highlight, level, viewport) {
-        MorphBlockSource(anchor, tracker, interaction, press, highlight, level, viewport)
-    }
-}
-
-/** 按压压暗的进度（0~1）：缓缓压下、松手慢慢退，轻点也至少压到一半再退（同全局的 SlowPressIndication）。 */
-@Composable
-private fun rememberPressHighlight(interaction: MutableInteractionSource): State<Float> {
-    val level = remember(interaction) { Animatable(0f) }
-    LaunchedEffect(interaction) {
-        var active = 0
-        var running: Job? = null
-        coroutineScope {
-            interaction.interactions.collect { event ->
-                when (event) {
-                    is PressInteraction.Press -> active++
-                    is PressInteraction.Release, is PressInteraction.Cancel -> active = (active - 1).coerceAtLeast(0)
-                    else -> return@collect
-                }
-                val down = active > 0
-                running?.cancel()
-                running = launch {
-                    if (down) {
-                        level.animateTo(1f, tween(PressHighlightInMs, easing = LinearOutSlowInEasing))
-                    } else {
-                        if (level.value < 0.5f) level.animateTo(0.5f, tween(90))
-                        level.animateTo(0f, tween(PressHighlightOutMs, easing = FastOutSlowInEasing))
-                    }
-                }
-            }
-        }
-    }
-    return level.asState()
-}
-
-/**
- * 挂在元素最外层：报位置（被接手时藏起来）、按压缩放与压暗、点击。点击时先把自己登记成「刚点的那个」，
- * 回调里打开弹层的一方从 [MorphSourceTracker.tapping] 取到它。
- */
-fun Modifier.morphBlockSource(
-    source: MorphBlockSource,
-    role: Role? = Role.Button,
-    onClickLabel: String? = null,
-    onClick: () -> Unit,
-): Modifier = this
-    .morphBlockAnchor(source)
-    .graphicsLayer {
-        val s = source.pressScale
-        scaleX = s
-        scaleY = s
-    }
-    .drawWithContent {
-        drawContent()
-        val tint = source.highlight()
-        if (tint.alpha > 0f) drawRect(tint)
-    }
-    .clickable(
-        interactionSource = source.interactionSource,
-        indication = null,
-        onClickLabel = onClickLabel,
-        role = role,
-        onClick = source.clickHandler(onClick),
-    )
-
-/**
- * 只报位置、被接手时藏起来，不接点击：点击和按压反馈照元素自己的组件原来的样子（例如 miuix Card 的 onClick，
- * 用 [MorphBlockSource.clickHandler] 包一层）。这样的元素没有交出可复刻的按压态，按压反馈要是看得见的
- * （缩放、压暗）就用 [morphBlockSource]。
- */
-fun Modifier.morphBlockAnchor(source: MorphBlockSource): Modifier {
-    val anchor = source.anchor
-    return if (anchor != null) this.elementAnchor(anchor) else this
-}
-
-/** 元素交出自己的外观（没有锚点时什么都不做）。 */
-@Composable
-fun MorphBlockSource.PublishAppearance(appearance: MorphBlockAppearance) {
-    anchor?.PublishAppearance(appearance)
-}
-
-/**
- * 两头共享的那一行字（课名）：课格 / 列表卡片里的课名和弹层色块的标题各挂一份，
- * 把 [modifier] 和 [onTextLayout] 交给那个 Text。平时什么都不做；在变形弹层里这一行由弹层接手，
- * 从元素里的位置和字号一路插值到色块标题的位置和字号（整层缩放、不重新排版），全程看得见。
- */
-@Stable
-class MorphSharedText internal constructor(slot: MorphTextSlot?) {
-    val modifier: Modifier = if (slot == null) Modifier else {
-        Modifier
-            .onGloballyPositioned { slot.node = it }
-            // 这一行由弹层统一画（见 drawSharedTitle），这里不画
-            .drawWithContent { }
-    }
-    val onTextLayout: (TextLayoutResult) -> Unit = if (slot == null) { _ -> } else { result -> slot.layout = result }
-}
-
-@Composable
-fun rememberMorphSharedText(): MorphSharedText {
-    val slot = LocalMorphTextSlot.current
-    return remember(slot) { MorphSharedText(slot) }
-}
-
-/** 弹层里一端（元素的内容 / 色块）那一行共享字的排版与位置。 */
-@Stable
-internal class MorphTextSlot {
-    var layout: TextLayoutResult? by mutableStateOf(null)
-    var node: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
-    var root: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
-
-    /** 这一行字的墨迹范围（各行实际占到的左右、首行顶到末行底），在排版自己的坐标里；还没排好时为 null。 */
-    fun inkLocal(): Rect? {
-        val l = layout ?: return null
-        if (l.lineCount == 0) return null
-        var left = Float.POSITIVE_INFINITY
-        var right = Float.NEGATIVE_INFINITY
-        for (i in 0 until l.lineCount) {
-            left = min(left, l.getLineLeft(i))
-            right = max(right, l.getLineRight(i))
-        }
-        return Rect(left, l.getLineTop(0), right, l.getLineBottom(l.lineCount - 1))
-    }
-
-    /** 同一块墨迹在 [root] 的坐标里（加上这一行在 root 里的位置）；还没排好时为 null。 */
-    fun inkInRoot(): Rect? {
-        val ink = inkLocal() ?: return null
-        val n = node?.takeIf { it.isAttached } ?: return null
-        val r = root?.takeIf { it.isAttached } ?: return null
-        return ink.translate(r.localPositionOf(n, Offset.Zero))
-    }
-}
-
-private val LocalMorphTextSlot = staticCompositionLocalOf<MorphTextSlot?> { null }
 
 object MorphSheetDefaults {
     /** 和 MIUIX 底部弹窗一致。 */
@@ -466,6 +152,7 @@ object MorphSheetDefaults {
     /** 正文的留白（底部另加导航条 / 输入法）。左右和色块对齐。 */
     val ContentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 16.dp)
 
+    /** 带色块（课程详情）时弹层的底色。 */
     @Composable
     fun backgroundColor(): Color = MiuixTheme.colorScheme.background
 
@@ -477,20 +164,25 @@ object MorphSheetDefaults {
 }
 
 /**
- * 从元素长出来的底部弹层：顶上一块色块（元素长成的那块），下面是可滚动的正文。
+ * 从元素长出来的底部弹层：顶上可以有一块色块（元素长成的那块），下面是可滚动的正文；没有色块时元素长成整张弹层。
  *
  * 生命周期和 MIUIX 的 `show` 一样：[visible] 变 false 时演完收起（缩回元素 / 滑出）再调 [onDismissed]，
  * 调用方在那时把它移出组合。调用方直接把它移出组合则立刻消失（元素同时放回来），用在「点了正文里的跳转」这类场合。
  * 收起途中（[visible] 为 false）不收触摸：同一页上可以同时有一张在收、一张在开，各自对着自己的元素。
  *
- * 拖色块 / 拖动条 / 在正文顶端往下拖：弹层跟手往下走，松手时拖得够远或甩得够快就收起（缩回元素），否则弹回。
- * 返回键、点遮罩都走 [onDismissRequest]。
+ * 拖色块 / 拖动条 / 标题 / 在正文顶端往下拖：弹层跟手往下走，松手时拖得够远或甩得够快就收起（缩回元素），否则弹回。
+ * 返回键（含跟手返回）、点遮罩都走 [onDismissRequest]。正文自己会滚动，内容里不要再套 verticalScroll。
  *
- * @param anchor 点出它的元素（见 [MorphBlockSource]）；为 null 或元素没交 [MorphBlockAppearance] 时从底边滑上来。
+ * @param anchor 点出它的元素（见 [rememberMorphSource]）；为 null 或元素没交 [MorphAppearance] 时从底边滑上来。
  * @param headerBackground 色块的底，铺满父级、**必须不透明**（收起到元素那一端前它盖着元素的底）。
- *   块在长大，底按此刻的大小重排（渐变、水印跟着走）。
+ *   块在长大，底按此刻的大小重排（渐变、水印跟着走）。null 且 [header] 也为 null 时没有色块。
  * @param header 色块上的内容（透明底），按色块终态的宽度排版，高度决定色块的高。
  *   标题那一行挂 [rememberMorphSharedText]，和元素里的课名接成同一行字。
+ * @param title 弹层标题（和 MIUIX 底部弹窗一样居中，排在拖动条下面）；元素里挂了共享字的那一行飞成它。
+ * @param allowDismiss 为 false 时不能拖下、点外部、按返回关掉（必须答完的调查），只能由调用方改 [visible]。
+ * @param backgroundColor 弹层底色：有色块时默认 [MorphSheetDefaults.backgroundColor]，没有时和 MIUIX 底部弹窗一样。
+ * @param fallbackToWindow 这个窗口没有同窗口宿主（桌面端）时退回哪种弹窗：false = OverlayBottomSheet
+ *   （要在 miuix Scaffold 里才画得出来，页面里用）；true = 自带窗口的 WindowBottomSheet（挂在壳上、没有 Scaffold 的用）。
  */
 @Composable
 fun MorphSheet(
@@ -498,15 +190,26 @@ fun MorphSheet(
     onDismissRequest: () -> Unit,
     onDismissed: () -> Unit,
     anchor: ElementAnchor?,
-    headerBackground: @Composable BoxScope.() -> Unit,
-    header: @Composable BoxScope.() -> Unit,
+    headerBackground: (@Composable BoxScope.() -> Unit)? = null,
+    header: (@Composable BoxScope.() -> Unit)? = null,
+    title: String? = null,
+    allowDismiss: Boolean = true,
+    backgroundColor: Color = if (header == null && headerBackground == null) {
+        BottomSheetDefaults.backgroundColor()
+    } else {
+        MorphSheetDefaults.backgroundColor()
+    },
     contentPadding: PaddingValues = MorphSheetDefaults.ContentPadding,
+    fallbackToWindow: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     val host = rememberOverlayHost()
     if (host == null) {
-        FallbackSheet(visible, onDismissRequest, onDismissed, headerBackground, header, content)
+        FallbackSheet(
+            visible, onDismissRequest, onDismissed, title, allowDismiss, backgroundColor, fallbackToWindow,
+            headerBackground, header, content,
+        )
         return
     }
     // 所在页面被切走（换了底栏页、被别的页盖住）：整个移出，不演收起——覆盖层在根部，页面走了它不会跟着走
@@ -523,8 +226,9 @@ fun MorphSheet(
         motion.requestDismiss = { currentOnDismissRequest() }
         motion.dismissDragPx = with(density) { DismissDrag.toPx() }
         motion.dismissVelocityPx = with(density) { DismissVelocity.toPx() }
+        motion.allowDismiss = allowDismiss
     }
-    val appearance = anchor?.appearance as? MorphBlockAppearance
+    val appearance = anchor?.appearance as? MorphAppearance
     // 覆盖层替元素画着的这段时间元素藏起来：元素压在顶栏 / 底栏下面的那截不藏，只藏覆盖层此刻画着的那一块
     // （和覆盖层的裁剪框同一个框）。离开组合（收起演完、被直接移出）立即交还
     anchor?.CoverWhile(
@@ -549,11 +253,14 @@ fun MorphSheet(
         }
     }
     val scrimColor = MorphSheetDefaults.scrimColor()
+    val backGesture = remember(motion) { motion.backGesture() }
     OverlayLayer(
         interactive = visible,
         scrim = { scrimColor.copy(alpha = scrimColor.alpha * motion.scrimFraction) },
-        onOutsideTap = { currentOnDismissRequest() },
-        onBack = { currentOnDismissRequest() },
+        // 不许关时点外部也吃掉（不落到页面上），返回键也拦住
+        onOutsideTap = if (allowDismiss) ({ currentOnDismissRequest() }) else ({ }),
+        onBack = if (allowDismiss) ({ currentOnDismissRequest() }) else ({ }),
+        backGesture = backGesture.takeIf { allowDismiss },
     ) {
         Box(
             Modifier
@@ -569,34 +276,63 @@ fun MorphSheet(
                     }
                 },
         ) {
-            MorphSheetLayer(motion, host, anchor, appearance, contentPadding, headerBackground, header, content)
+            MorphSheetLayer(
+                motion, host, anchor, appearance, visible, title, backgroundColor, contentPadding, headerBackground, header, content,
+            )
         }
     }
 }
 
-/** 没有同窗口宿主时：MIUIX 底部弹窗，色块直接排在内容上面。 */
+/** 没有同窗口宿主时：MIUIX 底部弹窗（页面里的 / 自带窗口的），色块直接排在内容上面，内容自己滚动。 */
 @Composable
 private fun FallbackSheet(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     onDismissed: () -> Unit,
-    headerBackground: @Composable BoxScope.() -> Unit,
-    header: @Composable BoxScope.() -> Unit,
+    title: String?,
+    allowDismiss: Boolean,
+    backgroundColor: Color,
+    inWindow: Boolean,
+    headerBackground: (@Composable BoxScope.() -> Unit)?,
+    header: (@Composable BoxScope.() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentOnDismissed by rememberUpdatedState(onDismissed)
     LaunchedEffect(visible) { if (!visible) currentOnDismissed() }
-    BackHandler(enabled = visible) { onDismissRequest() }
+    BackHandler(enabled = visible) { if (allowDismiss) onDismissRequest() }
     val smooth = if (isSquircleEnabled()) 1f else 0f
     val radius = with(LocalDensity.current) { MorphSheetDefaults.HeaderCornerRadius.toPx() }
-    OverlayBottomSheet(show = visible, onDismissRequest = onDismissRequest) {
-        Box(Modifier.fillMaxWidth().clip(MorphCornerShape(radius, radius, smooth))) {
-            Box(Modifier.matchParentSize(), content = headerBackground)
-            Box(content = header)
+    val body: @Composable () -> Unit = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (header != null || headerBackground != null) {
+                Box(Modifier.fillMaxWidth().clip(MorphCornerShape(radius, radius, smooth))) {
+                    if (headerBackground != null) Box(Modifier.matchParentSize(), content = headerBackground)
+                    if (header != null) Box(content = header)
+                }
+            }
+            Column(Modifier.padding(top = 14.dp), content = content)
+            Spacer(Modifier.size(16.dp))
+            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
         }
-        Column(Modifier.padding(top = 14.dp), content = content)
-        Spacer(Modifier.size(16.dp))
-        Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+    }
+    if (inWindow) {
+        WindowBottomSheet(
+            show = visible,
+            title = title,
+            backgroundColor = backgroundColor,
+            onDismissRequest = { if (allowDismiss) onDismissRequest() },
+            allowDismiss = allowDismiss,
+            content = body,
+        )
+    } else {
+        OverlayBottomSheet(
+            show = visible,
+            title = title,
+            backgroundColor = backgroundColor,
+            onDismissRequest = { if (allowDismiss) onDismissRequest() },
+            allowDismiss = allowDismiss,
+            content = body,
+        )
     }
 }
 
@@ -605,29 +341,37 @@ private fun MorphSheetLayer(
     motion: MorphSheetMotion,
     host: OverlayHostState,
     anchor: ElementAnchor?,
-    appearance: MorphBlockAppearance?,
+    appearance: MorphAppearance?,
+    visible: Boolean,
+    title: String?,
+    backgroundColor: Color,
     contentPadding: PaddingValues,
-    headerBackground: @Composable BoxScope.() -> Unit,
-    header: @Composable BoxScope.() -> Unit,
+    headerBackground: (@Composable BoxScope.() -> Unit)?,
+    header: (@Composable BoxScope.() -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
-    val backgroundColor = MorphSheetDefaults.backgroundColor()
+    val hasHeader = header != null || headerBackground != null
     val handleColor = MorphSheetDefaults.handleColor()
+    val titleColor = MiuixTheme.colorScheme.onSurface
     val topInset = WindowInsets.statusBars
         .union(WindowInsets.captionBar)
         .union(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
         .getTop(density)
     val squircle = isSquircleEnabled()
     val sheetCorner = with(density) { MorphSheetDefaults.CornerRadius.toPx() }
-    val headerCorner = with(density) { MorphSheetDefaults.HeaderCornerRadius.toPx() }
-    val elementCorner = with(density) { (appearance?.cornerRadius ?: 0.dp).toPx() }
+    // 没有色块时元素长成整张弹层：「色块」就是弹层本身（上圆角、下直角）
+    val headerCorner = if (hasHeader) with(density) { MorphSheetDefaults.HeaderCornerRadius.toPx() } else sheetCorner
+    val headerBottomCorner = if (hasHeader) headerCorner else 0f
+    val elementTop = with(density) { (appearance?.topCornerRadius ?: 0.dp).toPx() }
+    val elementBottom = with(density) { (appearance?.bottomCornerRadius ?: 0.dp).toPx() }
     val elementSmooth = if (appearance?.smoothCorners == true) 1f else 0f
     val maxWidth = with(density) { MorphSheetDefaults.MaxWidth.roundToPx() }
     val inset = with(density) { MorphSheetDefaults.HeaderInset.roundToPx() }
     val handleHeight = with(density) { MorphSheetDefaults.HandleAreaHeight.roundToPx() }
-    val elementTitle = remember { MorphTextSlot() }
+    val overlayElementTitle = remember { MorphTextSlot() }
     val headerTitle = remember { MorphTextSlot() }
+    val sheetTitle = remember { MorphTextSlot() }
     val scroll = rememberScrollState()
     val dragModifier = Modifier.pointerInput(motion) {
         val tracker = VelocityTracker()
@@ -640,6 +384,7 @@ private fun MorphSheetLayer(
             onDragEnd = { motion.release(tracker.calculateVelocity().y) },
             onDragCancel = { motion.release(0f) },
         ) { change, dy ->
+            if (!motion.allowDismiss) return@detectVerticalDragGestures
             change.consume()
             // 弹层跟着手走，手指在它自己坐标里几乎不动：速度按累计位移算
             travelled += dy
@@ -648,6 +393,9 @@ private fun MorphSheetLayer(
         }
     }
     val connection = remember(motion) { motion.nestedScrollConnection() }
+    val pane = title ?: "弹层"
+    val blockBackground: @Composable BoxScope.() -> Unit = headerBackground
+        ?: { Box(Modifier.matchParentSize().background(backgroundColor)) }
     Layout(
         contents = listOf(
             {
@@ -658,6 +406,8 @@ private fun MorphSheetLayer(
             {
                 Column(
                     Modifier
+                        .semantics { paneTitle = pane }
+                        .overlayInitialFocus(visible)
                         .nestedScroll(connection)
                         .verticalScroll(scroll)
                         .padding(contentPadding)
@@ -665,10 +415,36 @@ private fun MorphSheetLayer(
                     content = content,
                 )
             },
-            { MorphSheetBlock(motion, appearance, headerBackground, dragModifier, elementTitle) },
+            { MorphSheetBlock(motion, appearance, blockBackground, dragModifier, overlayElementTitle) },
             {
-                Box(Modifier.then(dragModifier).onGloballyPositioned { headerTitle.root = it }) {
-                    CompositionLocalProvider(LocalMorphTextSlot provides headerTitle) { header() }
+                if (header != null) {
+                    Box(Modifier.then(dragModifier).onGloballyPositioned { headerTitle.root = it }) {
+                        CompositionLocalProvider(LocalMorphTextSlot provides headerTitle) { header() }
+                    }
+                }
+            },
+            {
+                if (title != null) {
+                    // 弹层标题（和 MIUIX 底部弹窗一样）：这一行由下面的共享字统一画（元素里的那一行飞过来）
+                    Box(
+                        Modifier
+                            .then(dragModifier)
+                            .onGloballyPositioned { sheetTitle.root = it }
+                            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        CompositionLocalProvider(LocalMorphTextSlot provides sheetTitle) {
+                            val shared = rememberMorphSharedText()
+                            Text(
+                                text = title,
+                                modifier = Modifier.fillMaxWidth().then(shared.modifier),
+                                color = titleColor,
+                                fontSize = MiuixTheme.textStyles.title4.fontSize,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                onTextLayout = shared.onTextLayout,
+                            )
+                        }
+                    }
                 }
             },
         ),
@@ -688,26 +464,35 @@ private fun MorphSheetLayer(
                 drawContent()
                 val f = motion.frame ?: return@drawWithContent
                 val p = motion.placement ?: return@drawWithContent
-                drawSharedTitle(f, p, if (squircle) f.smoothness else 0f, elementTitle, headerTitle)
+                val elementTitle = appearance?.faceText(overlayElementTitle)
+                drawSharedTitle(f, p, if (squircle) f.smoothness else 0f, elementTitle, if (hasHeader) headerTitle else sheetTitle, hasHeader)
             },
-    ) { (handleM, bodyM, blockM, headerM), constraints ->
+    ) { (handleM, bodyM, blockM, headerM, titleM), constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val sheetWidth = min(width, maxWidth)
         val left = (width - sheetWidth) / 2
-        val headerWidth = (sheetWidth - inset * 2).coerceAtLeast(0)
+        val headerWidth = if (hasHeader) (sheetWidth - inset * 2).coerceAtLeast(0) else sheetWidth
         val handleP = handleM.first().measure(Constraints.fixed(sheetWidth, handleHeight))
-        val headerP = headerM.first().measure(Constraints(minWidth = headerWidth, maxWidth = headerWidth))
-        val bodyMax = (height - topInset - handleHeight - headerP.height).coerceAtLeast(0)
+        val headerP = headerM.firstOrNull()?.measure(Constraints(minWidth = headerWidth, maxWidth = headerWidth))
+        val headerHeight = headerP?.height ?: 0
+        val titleP = titleM.firstOrNull()?.measure(Constraints(minWidth = sheetWidth, maxWidth = sheetWidth))
+        val titleHeight = titleP?.height ?: 0
+        val bodyMax = (height - topInset - handleHeight - headerHeight - titleHeight).coerceAtLeast(0)
         val bodyP = bodyM.first().measure(Constraints(minWidth = sheetWidth, maxWidth = sheetWidth, maxHeight = bodyMax))
-        val sheetHeight = handleHeight + headerP.height + bodyP.height
+        val sheetHeight = handleHeight + headerHeight + titleHeight + bodyP.height
         val sheetTop = height - sheetHeight
+        val sheetRect = Rect(left.toFloat(), sheetTop.toFloat(), (left + sheetWidth).toFloat(), height.toFloat())
         val geometry = MorphSheetGeometry(
-            sheet = Rect(left.toFloat(), sheetTop.toFloat(), (left + sheetWidth).toFloat(), height.toFloat()),
-            header = Rect(
-                (left + inset).toFloat(), (sheetTop + handleHeight).toFloat(),
-                (left + inset + headerWidth).toFloat(), (sheetTop + handleHeight + headerP.height).toFloat(),
-            ),
+            sheet = sheetRect,
+            header = if (hasHeader) {
+                Rect(
+                    (left + inset).toFloat(), (sheetTop + handleHeight).toFloat(),
+                    (left + inset + headerWidth).toFloat(), (sheetTop + handleHeight + headerHeight).toFloat(),
+                )
+            } else {
+                sheetRect
+            },
             host = Size(width.toFloat(), height.toFloat()),
         )
         if (motion.geometry != geometry) motion.geometry = geometry
@@ -716,9 +501,11 @@ private fun MorphSheetLayer(
         val elementSize = element?.let { IntSize(it.width.roundToInt(), it.height.roundToInt()) } ?: IntSize.Zero
         if (motion.elementSize != elementSize) motion.elementSize = elementSize
         val f = motion.computeFrame(
-            geometry, element, elementCorner,
+            geometry, element, elementTop,
             appearance?.transform?.invoke() ?: ElementTransform.Identity,
             sheetCorner, headerCorner, elementSmooth,
+            elementBottomCorner = elementBottom,
+            headerBottomCorner = headerBottomCorner,
         )
         motion.frame = f
         // 元素露在外面的那块（覆盖层坐标）：只在变形时裁，滑入滑出整张都画
@@ -732,7 +519,8 @@ private fun MorphSheetLayer(
         )
         val bw = blockP.width.toFloat()
         val bh = blockP.height.toFloat()
-        val contentScale = (bw / headerP.width.coerceAtLeast(1)).coerceAtMost(1f)
+        val contentScale = (bw / (headerP?.width ?: headerWidth).coerceAtLeast(1)).coerceAtMost(1f)
+        val titleTop = sheetTop + handleHeight + headerHeight
         motion.placement = MorphSheetPlacement(
             boxWidth = bw,
             boxHeight = bh,
@@ -741,21 +529,44 @@ private fun MorphSheetLayer(
                 ((blockP.height - elementSize.height) / 2).toFloat(),
             ),
             headerScale = contentScale,
+            titleOrigin = Offset(left.toFloat(), titleTop.toFloat()),
+            sheet = sheetRect,
         )
         layout(width, height) {
-            // ── 弹层（拖动条 + 正文）：终态位置排好，按此刻外框的宽度等比缩放、贴住外框左上角，裁到外框里 ──
             val sheet = geometry.sheet
             val sheetScale = (f.sheet.width / sheet.width).coerceIn(0.001f, 1f)
-            val bodyAlpha = bodyAlpha(f.progress)
+            val bodyAlpha = if (hasHeader) bodyAlpha(f.progress) else plainBodyAlpha(f.progress)
             val smooth = if (squircle) f.smoothness else 0f
-            fun placeInSheet(placeable: androidx.compose.ui.layout.Placeable, x: Int, y: Int) {
+            val block = f.block
+            val bx = block.center.x - bw / 2f
+            val by = block.center.y - bh / 2f
+            val sx = block.width / bw
+            val sy = block.height / bh
+            fun placeBlock() {
+                // ── 色块：按此刻的块重排（缩放前的尺寸），绕块中心缩放到此刻的样子 ──
+                val ix = floor(bx).toInt()
+                val iy = floor(by).toInt()
+                blockP.placeWithLayer(ix, iy) {
+                    translationX = bx - ix
+                    translationY = by - iy
+                    scaleX = sx
+                    scaleY = sy
+                    clip = true
+                    shape = MorphCornerShape(f.blockRadius, f.blockBottomRadius, smooth)
+                }
+            }
+            // 没有色块时「色块」就是整张弹层的底：先排它，正文盖在上面
+            if (!hasHeader) placeBlock()
+
+            // ── 弹层（拖动条 + 标题 + 正文）：终态位置排好，按此刻外框的宽度等比缩放、贴住外框左上角，裁到外框里 ──
+            fun placeInSheet(placeable: androidx.compose.ui.layout.Placeable, x: Int, y: Int, alpha: Float) {
                 placeable.placeWithLayer(x, y) {
                     transformOrigin = TransformOrigin(0f, 0f)
                     scaleX = sheetScale
                     scaleY = sheetScale
                     translationX = f.sheet.left + (x - sheet.left) * sheetScale - x
                     translationY = f.sheet.top + (y - sheet.top) * sheetScale - y
-                    alpha = bodyAlpha
+                    this.alpha = alpha
                     // 只有变形途中外框比弹层小，要裁；停稳、滑动、尺寸冲过头时外框都包得住它
                     clip = f.progress < 1f
                     // 此刻的外框换算回这个孩子自己（缩放前）的坐标
@@ -768,61 +579,54 @@ private fun MorphSheetLayer(
                     )
                 }
             }
-            placeInSheet(handleP, left, sheetTop)
-            placeInSheet(bodyP, left, sheetTop + handleHeight + headerP.height)
+            placeInSheet(handleP, left, sheetTop, bodyAlpha)
+            // 标题由共享字统一画，这里只排位置（它自己不画）
+            titleP?.let { placeInSheet(it, left, titleTop, 1f) }
+            placeInSheet(bodyP, left, titleTop + titleHeight, bodyAlpha)
 
-            // ── 色块：按此刻的块重排（缩放前的尺寸），绕块中心缩放到此刻的样子 ──
-            val block = f.block
-            val bx = block.center.x - bw / 2f
-            val by = block.center.y - bh / 2f
-            val ix = floor(bx).toInt()
-            val iy = floor(by).toInt()
-            val sx = block.width / bw
-            val sy = block.height / bh
-            blockP.placeWithLayer(ix, iy) {
-                translationX = bx - ix
-                translationY = by - iy
-                scaleX = sx
-                scaleY = sy
-                clip = true
-                shape = MorphCornerShape(f.blockRadius, f.blockRadius, smooth)
-            }
+            if (hasHeader) placeBlock()
 
             // ── 色块上的内容：终态宽度排版，在块里按宽度缩放、贴左上角，跟块一起缩放，裁到块里 ──
-            val hx = geometry.header.left.toInt()
-            val hy = geometry.header.top.toInt()
-            headerP.placeWithLayer(hx, hy) {
-                transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = sx * contentScale
-                scaleY = sy * contentScale
-                translationX = block.center.x - sx * bw / 2f - hx
-                translationY = block.center.y - sy * bh / 2f - hy
-                alpha = headerContentAlpha(f.progress)
-                clip = f.progress < 1f
-                shape = MorphSheetClipShape(
-                    Rect(0f, 0f, bw / contentScale, bh / contentScale),
-                    f.blockRadius / contentScale, f.blockRadius / contentScale, smooth,
-                )
+            if (headerP != null) {
+                val hx = geometry.header.left.toInt()
+                val hy = geometry.header.top.toInt()
+                headerP.placeWithLayer(hx, hy) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = sx * contentScale
+                    scaleY = sy * contentScale
+                    translationX = block.center.x - sx * bw / 2f - hx
+                    translationY = block.center.y - sy * bh / 2f - hy
+                    alpha = headerContentAlpha(f.progress)
+                    clip = f.progress < 1f
+                    shape = MorphSheetClipShape(
+                        Rect(0f, 0f, bw / contentScale, bh / contentScale),
+                        f.blockRadius / contentScale, f.blockBottomRadius / contentScale, smooth,
+                    )
+                }
             }
         }
     }
 }
 
-/** 色块：元素的底 → 色块的底 → 元素的内容（含按压压暗、网格装饰）。尺寸由外层按此刻的块定（缩放前）。 */
+/**
+ * 色块：元素的底 → 色块的底 → 元素的内容（含按压压暗、网格装饰；元素没给组合层时是它录下来的那一层）。
+ * 尺寸由外层按此刻的块定（缩放前）。
+ */
 @Composable
 private fun MorphSheetBlock(
     motion: MorphSheetMotion,
-    appearance: MorphBlockAppearance?,
+    appearance: MorphAppearance?,
     headerBackground: @Composable BoxScope.() -> Unit,
     dragModifier: Modifier,
     elementTitle: MorphTextSlot,
 ) {
     Box(Modifier.then(dragModifier)) {
-        if (appearance != null) {
+        val elementBackground = appearance?.background
+        if (elementBackground != null) {
             // 元素的底：色块的底不透明、盖满以后就不用画了
             Box(
                 Modifier.matchParentSize().graphicsLayer { alpha = if (motion.progress < HeaderFillEnd) 1f else 0f },
-                content = appearance.background,
+                content = elementBackground,
             )
         }
         Box(
@@ -830,7 +634,9 @@ private fun MorphSheetBlock(
             content = headerBackground,
         )
         if (appearance != null) {
-            Box(
+            MorphFaceContent(
+                appearance,
+                elementTitle,
                 Modifier
                     .matchParentSize()
                     .layout { measurable, constraints ->
@@ -857,98 +663,77 @@ private fun MorphSheetBlock(
                         if (kx <= 0f || ky <= 0f) return@drawWithContent
                         withTransform({ scale(1f / kx, 1f / ky, pivot = center) }) { clipRect { decoration() } }
                     },
-            ) {
-                CompositionLocalProvider(LocalMorphTextSlot provides elementTitle) { appearance.content(this) }
-            }
+            )
         }
     }
 }
 
 /**
- * 共享的课名：元素那一份和色块标题那一份各自的排版不动，整层缩放、平移到同一个位置和字号上，
- * 从元素里的样子一路插值到色块标题的样子；两份在中途换手（一份淡出的同时另一份淡入，透明度之和恒为 1），
- * 所以任何一帧都有一行完整的课名。元素没交共享字时色块标题跟着色块上的其他内容一起淡入。
+ * 共享的那一行字：元素那一份和标题那一份（色块标题，或没有色块时的弹层标题）各自的排版不动，
+ * 整层缩放、平移到同一个位置和字号上，从元素里的样子一路插值到标题的样子；两份在中途换手
+ * （一份淡出的同时另一份淡入，透明度之和恒为 1），所以任何一帧都有一行完整的字。
+ * 元素没交共享字时标题跟着色块上 / 正文里的其他内容一起淡入。
  */
 private fun DrawScope.drawSharedTitle(
     f: MorphSheetFrame,
     p: MorphSheetPlacement,
     smooth: Float,
-    elementTitle: MorphTextSlot,
-    headerTitle: MorphTextSlot,
+    elementTitle: MorphTextSlot?,
+    targetTitle: MorphTextSlot,
+    inHeader: Boolean,
 ) {
-    val headerLayout = headerTitle.layout
-    val headerInk = headerTitle.inkInRoot()
-    // 画字用排版自己坐标里的墨迹中心（drawText 从排版原点画起）；定位用 root 坐标里的那份
-    val headerLocal = headerTitle.inkLocal()
     val block = f.block
     val sx = block.width / p.boxWidth
     val sy = block.height / p.boxHeight
-    // 色块内容（标题）挂在块的左上角，按 sx·contentScale 缩放
-    val blockTopLeft = Offset(block.center.x - sx * p.boxWidth / 2f, block.center.y - sy * p.boxHeight / 2f)
-    val hsx = sx * p.headerScale
-    val hsy = sy * p.headerScale
-    val headerCenter = headerInk?.let { Offset(blockTopLeft.x + it.center.x * hsx, blockTopLeft.y + it.center.y * hsy) }
     // 元素内容居中贴在块里（缩放前的块坐标），跟块一起绕块中心缩放
-    val elementLayout = elementTitle.layout
-    val elementInk = elementTitle.inkInRoot()
-    val elementLocal = elementTitle.inkLocal()
-    val elementCenter = elementInk?.let {
-        val local = p.elementOrigin + it.center
-        Offset(block.center.x + (local.x - p.boxWidth / 2f) * sx, block.center.y + (local.y - p.boxHeight / 2f) * sy)
+    val from = elementTitle?.let { slot ->
+        val layout = slot.layout ?: return@let null
+        val local = slot.inkLocal() ?: return@let null
+        val ink = slot.inkInRoot() ?: return@let null
+        val at = p.elementOrigin + ink.center
+        SharedTextEnd(
+            layout, local,
+            Offset(block.center.x + (at.x - p.boxWidth / 2f) * sx, block.center.y + (at.y - p.boxHeight / 2f) * sy),
+            sx, sy, slot.alpha,
+        )
     }
-    val t = f.progress.coerceIn(0f, 1f)
-    val radius = f.blockRadius * min(sx, sy)
-    val clipShape = morphCornerPath(block, radius, radius, smooth)
+    val targetLayout = targetTitle.layout
+    val targetLocal = targetTitle.inkLocal()
+    val targetInk = targetTitle.inkInRoot()
+    val to = if (targetLayout == null || targetLocal == null || targetInk == null) null else if (inHeader) {
+        // 色块内容（标题）挂在块的左上角，按 sx·contentScale 缩放
+        val blockTopLeft = Offset(block.center.x - sx * p.boxWidth / 2f, block.center.y - sy * p.boxHeight / 2f)
+        val hsx = sx * p.headerScale
+        val hsy = sy * p.headerScale
+        SharedTextEnd(
+            targetLayout, targetLocal,
+            Offset(blockTopLeft.x + targetInk.center.x * hsx, blockTopLeft.y + targetInk.center.y * hsy), hsx, hsy,
+        )
+    } else {
+        // 弹层标题跟着弹层外框：终态位置按此刻外框的宽度等比缩放、贴住外框左上角（和 placeInSheet 同一个换算）
+        val g = p.sheet
+        val k = (f.sheet.width / g.width).coerceIn(0.001f, 1f)
+        val at = p.titleOrigin + targetInk.center
+        SharedTextEnd(
+            targetLayout, targetLocal,
+            Offset(f.sheet.left + (at.x - g.left) * k, f.sheet.top + (at.y - g.top) * k), k, k,
+        )
+    }
+    if (from == null && to == null) return
+    val clipShape = if (inHeader) {
+        morphCornerPath(block, f.blockRadius * min(sx, sy), f.blockBottomRadius * min(sx, sy), smooth)
+    } else {
+        morphCornerPath(f.sheet, f.sheetTopRadius, f.sheetBottomRadius, smooth)
+    }
+    val toAlone = if (inHeader) headerContentAlpha(f.progress) else plainBodyAlpha(f.progress)
     clipPath(clipShape) {
-        if (elementLayout == null || elementInk == null || elementLocal == null || elementCenter == null) {
-            if (headerLayout != null && headerLocal != null && headerCenter != null) {
-                drawTextLayer(headerLayout, headerLocal.center, headerCenter, hsx, hsy, headerContentAlpha(f.progress))
-            }
-            return@clipPath
-        }
-        if (headerLayout == null || headerLocal == null || headerCenter == null) {
-            drawTextLayer(elementLayout, elementLocal.center, elementCenter, sx, sy, 1f)
-            return@clipPath
-        }
-        // 字号按两头各自此刻的大小插值，两份缩放到同一个字号、贴在同一个中心
-        val fe = textSizeOf(elementLayout)
-        val fh = textSizeOf(headerLayout)
-        val ax = lerp(fe * sx, fh * hsx, t)
-        val ay = lerp(fe * sy, fh * hsy, t)
-        val center = Offset(lerp(elementCenter.x, headerCenter.x, t), lerp(elementCenter.y, headerCenter.y, t))
-        val swap = sharedTitleSwap(f.progress)
-        if (swap < 1f) drawTextLayer(elementLayout, elementLocal.center, center, ax / fe, ay / fe, 1f - swap)
-        if (swap > 0f) drawTextLayer(headerLayout, headerLocal.center, center, ax / fh, ay / fh, swap)
+        drawSharedTextFlight(from, to, f.progress.coerceIn(0f, 1f), sharedTitleSwap(f.progress), toAlone)
     }
-}
-
-/** 把排版好的一行字（墨迹中心 [inkCenter]，必须是排版自己的坐标，不是 root 坐标）缩放 [kx] × [ky]、中心贴到 [at]。 */
-private fun DrawScope.drawTextLayer(layout: TextLayoutResult, inkCenter: Offset, at: Offset, kx: Float, ky: Float, alpha: Float) {
-    if (alpha <= 0f) return
-    val origin = sharedTextOrigin(inkCenter, at, kx, ky)
-    withTransform({
-        translate(origin.x, origin.y)
-        scale(kx, ky, pivot = Offset.Zero)
-    }) {
-        drawText(layout, alpha = alpha.coerceIn(0f, 1f))
-    }
-}
-
-/**
- * 共享字整层的原点：排版缩放 [kx] × [ky] 以后，它自己坐标里的墨迹中心 [inkCenterLocal] 正好落在 [at]。
- * [inkCenterLocal] 必须是排版自己的坐标——拿 root 坐标里的中心来减，字会整体偏掉「这一行在 root 里的位置」。
- */
-internal fun sharedTextOrigin(inkCenterLocal: Offset, at: Offset, kx: Float, ky: Float): Offset =
-    Offset(at.x - inkCenterLocal.x * kx, at.y - inkCenterLocal.y * ky)
-
-private fun DrawScope.textSizeOf(layout: TextLayoutResult): Float {
-    val size = layout.layoutInput.style.fontSize
-    return if (size.isSpecified) size.toPx() else (layout.getLineBottom(0) - layout.getLineTop(0)).coerceAtLeast(1f)
 }
 
 internal enum class MorphSheetMode { Pending, Morph, Slide }
 
-/** 终态几何（覆盖层坐标）。 */
+/** 终态几何（覆盖层坐标）。没有色块时 [header] 就是 [sheet]。 */
 internal data class MorphSheetGeometry(val sheet: Rect, val header: Rect, val host: Size)
 
 /** 这一帧（覆盖层坐标）。 */
@@ -962,15 +747,17 @@ internal class MorphSheetFrame(
     /** 色块缩放前的排版尺寸：元素那一端（含越过）是元素原尺寸，靠它缩放出按压 / 越过的形变。 */
     val boxWidth: Float,
     val boxHeight: Float,
-    /** 色块缩放前的圆角。 */
+    /** 色块缩放前的上圆角。 */
     val blockRadius: Float,
     /** 尺寸进度：0 = 元素，1 = 弹层；滑入滑出时恒为 1。各层的淡入淡出都按它算。 */
     val progress: Float,
     /** 圆角曲线：0 = 圆弧（元素自己是圆弧时的起点），1 = miuix 平滑圆角（终态）。 */
     val smoothness: Float = 1f,
+    /** 色块缩放前的下圆角（有色块时和上圆角一样；没有色块时从元素的下圆角收成弹层的直角）。 */
+    val blockBottomRadius: Float = blockRadius,
 )
 
-/** 这一帧块里的排版（布局阶段定下，绘制共享的课名、网格装饰时用）。 */
+/** 这一帧块里的排版（布局阶段定下，绘制共享字、网格装饰时用）。 */
 internal class MorphSheetPlacement(
     /** 色块缩放前的排版尺寸（取整后）。 */
     val boxWidth: Float,
@@ -979,6 +766,10 @@ internal class MorphSheetPlacement(
     val elementOrigin: Offset,
     /** 色块内容（终态宽度排版）缩到此刻块宽的比例。 */
     val headerScale: Float,
+    /** 弹层标题那一行（终态、未拖动）的左上角。 */
+    val titleOrigin: Offset = Offset.Zero,
+    /** 弹层终态（未拖动、未滑动）的外框：弹层里的东西按它排好、再缩放平移到此刻的外框。 */
+    val sheet: Rect = Rect.Zero,
 )
 
 /** 收起时交还元素的那一下：越过了元素就带上剩下的形变和速度交给元素回弹。 */
@@ -992,6 +783,12 @@ internal class MorphSheetMotion {
 
     /** 手指往下拖的距离（像素，≥ 0）。变形时加在终态上：进度收到 0 时它的影响自然归零。 */
     var drag by mutableFloatStateOf(0f)
+
+    /**
+     * 跟手返回拖到哪了（0..1）：此刻的进度 = 动画值 × (1 − [PredictiveBackReach] × back)，
+     * 弹层沿同一条路往元素那边缩回去一截（滑入的往下滑一截）。确认时并进动画值，取消时弹回 0。
+     */
+    var back by mutableFloatStateOf(0f)
     var mode by mutableStateOf(MorphSheetMode.Pending)
 
     /** 覆盖层正替元素画着它：元素藏起来读它，覆盖层画不画也读它（见 [drawing]）。 */
@@ -1014,20 +811,32 @@ internal class MorphSheetMotion {
     var requestDismiss: () -> Unit = {}
     var dismissDragPx = 0f
     var dismissVelocityPx = 0f
+    var allowDismiss = true
     private var settleJob: Job? = null
+    private var backJob: Job? = null
     private var releaseVelocity = 0f
+
+    /** 跟手返回确认时的进度速度（每秒，≤ 0）：收起接着它走。 */
+    private var backVelocity = 0f
     private var dismissing = false
     var rebounding = false
         private set
 
-    val progress: Float get() = if (mode == MorphSheetMode.Morph) size.value else 1f
+    private val backFactor: Float get() = 1f - PredictiveBackReach * back.coerceIn(0f, 1f)
+
+    /** 此刻的中心 / 尺寸 / 滑入进度（含跟手返回）。 */
+    val centerProgress: Float get() = center.value * backFactor
+    val sizeProgress: Float get() = size.value * backFactor
+    val slideProgress: Float get() = slide.value * backFactor
+
+    val progress: Float get() = if (mode == MorphSheetMode.Morph) sizeProgress else 1f
 
     val scrimFraction: Float
         get() {
             if (!drawing) return 0f
             val shown = when (mode) {
-                MorphSheetMode.Morph -> size.value
-                MorphSheetMode.Slide -> slide.value
+                MorphSheetMode.Morph -> sizeProgress
+                MorphSheetMode.Slide -> slideProgress
                 MorphSheetMode.Pending -> 0f
             }.coerceIn(0f, 1f)
             val sheetHeight = geometry?.sheet?.height ?: return shown
@@ -1038,12 +847,13 @@ internal class MorphSheetMotion {
     private fun visiblePart(anchor: ElementAnchor?, host: OverlayHostState): Rect? {
         val element = elementRectOf(anchor, host) ?: return null
         val g = geometry ?: return null
-        val area = viewportOf(anchor?.appearance as? MorphBlockAppearance, host) ?: Rect(Offset.Zero, g.host)
+        val area = viewportOf(anchor?.appearance as? MorphAppearance, host) ?: Rect(Offset.Zero, g.host)
         return element.takeIf { it.overlaps(area) }?.intersect(area)?.takeIf { it.width > 0f && it.height > 0f }
     }
 
     fun canMorph(anchor: ElementAnchor?, host: OverlayHostState): Boolean {
-        if (anchor?.appearance !is MorphBlockAppearance) return false
+        // 锚点上没有能逐像素接手的外观：不从元素长出来（不盖在元素上淡入），直接滑上来
+        if (anchor?.appearance !is MorphAppearance) return false
         // 元素得露出一截，不然从顶栏底下 / 屏外长出来不如直接滑上来
         return visiblePart(anchor, host) != null
     }
@@ -1071,8 +881,19 @@ internal class MorphSheetMotion {
     suspend fun close(anchor: ElementAnchor?, host: OverlayHostState) {
         dismissing = true
         settleJob?.cancel()
+        backJob?.cancel()
         val velocity = releaseVelocity
         releaseVelocity = 0f
+        val fromBack = backVelocity
+        backVelocity = 0f
+        // 跟手返回拖到一半确认的：把手势的那一截并进动画值，从此刻的样子接着收
+        if (back != 0f) {
+            val k = backFactor
+            center.snapTo(center.value * k)
+            size.snapTo(size.value * k)
+            slide.snapTo(slide.value * k)
+            back = 0f
+        }
         if (mode == MorphSheetMode.Morph) {
             val gone = visiblePart(anchor, host) == null
             if (gone && abs(size.value - 1f) < 0.02f && abs(center.value - 1f) < 0.02f) {
@@ -1088,11 +909,12 @@ internal class MorphSheetMotion {
             MorphSheetMode.Pending -> Unit
             MorphSheetMode.Slide -> {
                 val distance = geometry?.sheet?.height?.coerceAtLeast(1f) ?: 1f
-                slide.animateTo(0f, SlideCloseSpring, initialVelocity = -velocity.coerceAtLeast(0f) / distance)
+                val start = if (fromBack < 0f) fromBack else -velocity.coerceAtLeast(0f) / distance
+                slide.animateTo(0f, SlideCloseSpring, initialVelocity = start)
                 finish()
             }
             MorphSheetMode.Morph -> {
-                val handoff = collapse(anchor, host, velocity)
+                val handoff = collapse(anchor, host, velocity, fromBack)
                 // 硬切：此刻覆盖层在元素那一端画的就是元素本身，同一帧里覆盖层停画、元素回来
                 finish()
                 val from = handoff.from
@@ -1108,10 +930,14 @@ internal class MorphSheetMotion {
         }
     }
 
-    private suspend fun collapse(anchor: ElementAnchor?, host: OverlayHostState, velocity: Float): MorphSheetHandoff {
-        // 往下甩着松手：这股劲交给收起（进度每秒的变化量），甩得越快收得越快
+    private suspend fun collapse(anchor: ElementAnchor?, host: OverlayHostState, velocity: Float, fromBack: Float): MorphSheetHandoff {
+        // 往下甩着松手：这股劲交给收起（进度每秒的变化量），甩得越快收得越快；跟手返回确认的接着手势的速度
         val travel = handoffTravel(anchor, host).coerceAtLeast(1f)
-        val start = if (velocity > 0f) -(velocity / travel).coerceAtMost(MaxReleaseProgressVelocity) else 0f
+        val start = when {
+            fromBack < 0f -> fromBack.coerceAtLeast(-MaxReleaseProgressVelocity)
+            velocity > 0f -> -(velocity / travel).coerceAtMost(MaxReleaseProgressVelocity)
+            else -> 0f
+        }
         var result: MorphSheetHandoff? = null
         coroutineScope {
             val springs = listOf(
@@ -1167,19 +993,20 @@ internal class MorphSheetMotion {
         drawing = false
         mode = MorphSheetMode.Pending
         drag = 0f
+        back = 0f
         center.snapTo(0f)
         size.snapTo(0f)
         slide.snapTo(0f)
     }
 
     fun dragBy(dy: Float) {
-        if (dismissing || mode == MorphSheetMode.Pending) return
+        if (dismissing || !allowDismiss || mode == MorphSheetMode.Pending) return
         settleJob?.cancel()
         drag = (drag + dy).coerceAtLeast(0f)
     }
 
     fun release(velocity: Float) {
-        if (dismissing || mode == MorphSheetMode.Pending) return
+        if (dismissing || !allowDismiss || mode == MorphSheetMode.Pending) return
         val g = geometry ?: return
         val threshold = min(g.sheet.height * 0.25f, dismissDragPx)
         if (velocity > dismissVelocityPx || (drag > threshold && velocity > -dismissVelocityPx / 2f)) {
@@ -1189,6 +1016,45 @@ internal class MorphSheetMotion {
             settleJob?.cancel()
             settleJob = scope?.launch {
                 animate(drag, 0f, velocity, SettleSpring) { value, _ -> drag = value }
+            }
+        }
+    }
+
+    /** 跟手返回：拖动时沿收起的路走一截，取消弹回，确认后由 [close] 接着手势的速度收完。 */
+    fun backGesture(): OverlayBackGesture = object : OverlayBackGesture {
+        override fun onStarted() {
+            backJob?.cancel()
+        }
+
+        override fun onProgress(progress: Float) {
+            if (dismissing || mode == MorphSheetMode.Pending) return
+            backJob?.cancel()
+            back = progress
+        }
+
+        override fun onCancelled() {
+            if (dismissing || back == 0f) return
+            backJob?.cancel()
+            backJob = scope?.launch {
+                animate(back, 0f, 0f, BackCancelSpring) { value, _ -> back = value }
+            }
+        }
+
+        override fun onCommitted(velocity: Float) {
+            if (dismissing) return
+            // back 每秒涨 velocity，动画值方向上就是 −Reach × velocity（按此刻的位置折算）
+            val base = if (mode == MorphSheetMode.Slide) slide.value else size.value
+            backVelocity = -PredictiveBackReach * velocity * base
+            // 调用方没有接着收起（onDismissRequest 没把 visible 改掉）时弹回去，不停在半路
+            val s = scope ?: return
+            backJob?.cancel()
+            backJob = s.launch {
+                withFrameNanos { }
+                withFrameNanos { }
+                if (!dismissing && back != 0f) {
+                    backVelocity = 0f
+                    animate(back, 0f, 0f, BackCancelSpring) { value, _ -> back = value }
+                }
             }
         }
     }
@@ -1205,7 +1071,7 @@ internal class MorphSheetMotion {
         }
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (available.y > 0f && source == NestedScrollSource.UserInput && !dismissing) {
+            if (available.y > 0f && source == NestedScrollSource.UserInput && !dismissing && allowDismiss) {
                 dragBy(available.y)
                 return Offset(0f, available.y)
             }
@@ -1229,12 +1095,14 @@ internal class MorphSheetMotion {
         sheetCorner: Float,
         headerCorner: Float,
         elementSmooth: Float = 0f,
+        elementBottomCorner: Float = elementCorner,
+        headerBottomCorner: Float = headerCorner,
     ): MorphSheetFrame {
         val d = drag
         val sheetTarget = g.sheet.translate(0f, d)
         val headerTarget = g.header.translate(0f, d)
         if (mode != MorphSheetMode.Morph || element == null || element.width <= 0f || element.height <= 0f) {
-            val offset = if (mode == MorphSheetMode.Slide) (1f - slide.value) * g.sheet.height else 0f
+            val offset = if (mode == MorphSheetMode.Slide) (1f - slideProgress) * g.sheet.height else 0f
             val block = headerTarget.translate(0f, offset)
             return MorphSheetFrame(
                 sheet = sheetTarget.translate(0f, offset),
@@ -1246,10 +1114,11 @@ internal class MorphSheetMotion {
                 blockRadius = headerCorner,
                 progress = 1f,
                 smoothness = 1f,
+                blockBottomRadius = headerBottomCorner,
             )
         }
-        val cp = center.value
-        val sp = size.value
+        val cp = centerProgress
+        val sp = sizeProgress
         // 元素交出来的形变（按压）只在元素那一端起作用，块长开时按尺寸进度减到零
         val weight = (1f - sp).coerceIn(0f, 1f)
         val ax = 1f + (anchorTransform.scaleX - 1f) * weight
@@ -1273,13 +1142,14 @@ internal class MorphSheetMotion {
         return MorphSheetFrame(
             sheet = sheet,
             sheetTopRadius = lerp(elementCorner, sheetCorner, clamped),
-            sheetBottomRadius = lerp(elementCorner, 0f, clamped),
+            sheetBottomRadius = lerp(elementBottomCorner, 0f, clamped),
             block = block,
             boxWidth = boxWidth,
             boxHeight = boxHeight,
             blockRadius = lerp(elementCorner, headerCorner, clamped),
             progress = sp,
             smoothness = lerp(elementSmooth.coerceIn(0f, 1f), 1f, clamped),
+            blockBottomRadius = lerp(elementBottomCorner, headerBottomCorner, clamped),
         )
     }
 }
@@ -1294,7 +1164,7 @@ internal class MorphSheetMotion {
  * 不再裁；元素压着的那截也在框扫过它的同时交给覆盖层，整段没有一帧两份都画或都不画。收起时原路倒回来。
  */
 internal fun morphSheetClip(viewport: Rect, element: Rect, f: MorphSheetFrame): Rect? {
-    val release = smoothStep(f.progress / ClipReleaseEnd)
+    val release = morphSmoothStep(f.progress / ClipReleaseEnd)
     if (release >= 1f) return null
     if (release <= 0f) return viewport
     // 要包住的东西：元素自己（压着的那截最后也要交给覆盖层）、此刻的色块和弹层白底；多留 1 像素抗锯齿的边
@@ -1316,7 +1186,7 @@ private fun elementRectOf(anchor: ElementAnchor?, host: OverlayHostState): Rect?
     return rect.translate(-host.originInWindow)
 }
 
-private fun viewportOf(appearance: MorphBlockAppearance?, host: OverlayHostState): Rect? =
+private fun viewportOf(appearance: MorphAppearance?, host: OverlayHostState): Rect? =
     appearance?.viewport?.invoke()?.translate(-host.originInWindow)
 
 /** 覆盖层整层的裁剪框（覆盖层坐标，图层就铺满覆盖层）。 */
@@ -1326,7 +1196,7 @@ private class RectClipShape(private val rect: Rect) : Shape {
 }
 
 /** 圆角矩形（上下圆角可以不同），[rect] 可以超出自己的边界（裁剪用）。 */
-private class MorphSheetClipShape(
+internal class MorphSheetClipShape(
     private val rect: Rect,
     private val topRadius: Float,
     private val bottomRadius: Float,
@@ -1337,7 +1207,7 @@ private class MorphSheetClipShape(
 }
 
 /** 铺满自己的圆角矩形，曲线见 [morphCornerPath]。 */
-private class MorphCornerShape(
+internal class MorphCornerShape(
     private val topRadius: Float,
     private val bottomRadius: Float,
     private val smooth: Float,
@@ -1414,31 +1284,27 @@ internal fun morphCornerPath(rect: Rect, topRadius: Float, bottomRadius: Float, 
     return path
 }
 
-private fun smoothStep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
-
 // ── 各层的淡入淡出，都按尺寸进度算：收起时原路倒放 ──
 
 /** 白底：一开始就铺上（元素的底大多半透明，白底在它下面很快铺满）。 */
-private fun sheetBackgroundAlpha(progress: Float): Float = smoothStep(progress / 0.04f)
+private fun sheetBackgroundAlpha(progress: Float): Float = morphSmoothStep(progress / 0.04f)
 
 /** 色块的底盖满元素的底的进度。 */
 private const val HeaderFillEnd = 0.28f
 
-private fun headerFillAlpha(progress: Float): Float = smoothStep(progress / HeaderFillEnd)
+private fun headerFillAlpha(progress: Float): Float = morphSmoothStep(progress / HeaderFillEnd)
 
-/** 元素内容里除课名以外的字（地点、时间）：很快淡去。课名是共享的，不跟着淡。 */
-private fun elementContentAlpha(progress: Float): Float = 1f - smoothStep(progress / 0.2f)
+/** 元素内容里除共享字以外的东西（地点、时间）：很快淡去。共享字不跟着淡。 */
+private fun elementContentAlpha(progress: Float): Float = 1f - morphSmoothStep(progress / 0.2f)
 
 /** 色块上除标题以外的内容（图标、学分）：元素的字快淡完时接着淡入，两头有一段重叠，中间不空一下。 */
-private fun headerContentAlpha(progress: Float): Float = smoothStep((progress - 0.12f) / 0.4f)
+private fun headerContentAlpha(progress: Float): Float = morphSmoothStep((progress - 0.12f) / 0.4f)
 
-/** 共享课名两份换手（元素那份 → 色块标题那份）：两份透明度之和恒为 1。 */
-internal fun sharedTitleSwap(progress: Float): Float = smoothStep((progress - 0.1f) / 0.3f)
+/** 有色块时的正文：色块先长出来，正文随后。 */
+private fun bodyAlpha(progress: Float): Float = morphSmoothStep((progress - 0.35f) / 0.4f)
 
-private fun bodyAlpha(progress: Float): Float = smoothStep((progress - 0.35f) / 0.4f)
+/** 没有色块时的正文（含拖动条）：元素就是整张弹层，元素的内容一淡正文就接上，两头重叠。 */
+private fun plainBodyAlpha(progress: Float): Float = morphSmoothStep((progress - 0.12f) / 0.4f)
 
 /** 裁剪框（元素露在外面的那块）放开到包住所有东西用掉的尺寸进度。 */
 private const val ClipReleaseEnd = 0.25f
@@ -1458,6 +1324,10 @@ private val CloseSpring = responseSpring(damping = 0.86f, response = 0.32f)
 private val SlideOpenSpring = responseSpring(damping = 1f, response = 0.36f)
 private val SlideCloseSpring = responseSpring(damping = 1f, response = 0.28f)
 private val SettleSpring = responseSpring(damping = 0.9f, response = 0.3f, threshold = 0.5f)
+private val BackCancelSpring = responseSpring(damping = 1f, response = 0.3f)
+
+/** 跟手返回拖到底时沿收起的路走掉多少（剩下的交给松手后的收起）。 */
+internal const val PredictiveBackReach = 0.4f
 
 /** 交还元素时块和元素最多差这么多像素。 */
 private const val HandoffPx = 0.75f
@@ -1470,11 +1340,6 @@ private const val MaxReleaseProgressVelocity = 2f
 
 private val DismissDrag = 160.dp
 private val DismissVelocity = 900.dp
-
-// 按压压暗：和全局按压反馈（ui.components.SlowPressIndication）同一条节奏、同一个深度
-private const val PressHighlightInMs = 220
-private const val PressHighlightOutMs = 460
-private const val PressHighlightAlpha = 0.08f
 
 // miuix-squircle（addSquircleTilesRect）的控制柄比例；圆弧的三次贝塞尔近似常数
 private const val SquircleHandle = 0.357f

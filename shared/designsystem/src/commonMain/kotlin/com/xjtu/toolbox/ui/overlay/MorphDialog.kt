@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.overlay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -28,32 +29,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -66,10 +63,9 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
@@ -78,13 +74,13 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.DialogDefaults
-import top.yukonga.miuix.kmp.squircle.SquircleDefaults
-import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.isSquircleEnabled
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -99,12 +95,18 @@ import top.yukonga.miuix.kmp.window.WindowDialog
  * 按钮 / 卡片「变成」对话框时，两边各在各的窗口里提交帧，交接那一下总有一两帧两份叠着或一份都没有。
  *
  * 两种动效：
- * - 给了 [ElementAnchor]（点出它的那个按钮 / 卡片 / 列表行），对话框从元素那里长出来、收起时缩回元素
- *   （容器变形）。元素用 [morphSource] 交出自己这一层的绘制，覆盖层在元素那一端照着画，
- *   和元素逐像素一样；覆盖层替它画着的这段时间元素藏起来（[CoverWhile]），
- *   「元素藏」和「覆盖层画」读同一份状态，同一帧切换——整段只有打开、收起落定两次硬切，没有交叉淡化。
- * - 没给锚点（或打开那一刻元素不在屏上），照 MIUIX DialogContentLayout 的默认动效：
+ * - 给了 [ElementAnchor]（点出它的那个按钮 / 卡片 / 列表行），而且元素交出了 [MorphAppearance]
+ *   （挂了 [morphSource] / [morphAnchor]，见 MorphSource.kt），对话框从元素那里长出来、收起时缩回元素（容器变形）。
+ *   覆盖层在元素那一端照元素交出来的样子画（录下来的那一层，或它的「底 + 内容」），和元素逐像素一样；
+ *   覆盖层替它画着的这段时间元素藏起来（[CoverWhile]），「元素藏」和「覆盖层画」读同一份状态，同一帧切换——
+ *   整段只有打开、收起落定两次硬切。中途：元素里挂了共享字的那一行（消息标题、按钮文字）一路飞成对话框标题，
+ *   两份换手时透明度之和恒为 1；元素的其余部分淡出和对话框内容淡入有一段重叠，任何一帧都有东西看得见。
+ * - 没给锚点、锚点上没有 [MorphAppearance]、或打开那一刻元素不在屏上：照 MIUIX DialogContentLayout 的默认动效，
  *   手机从底边滑上来、平板缩放淡入，遮罩同步，参数照抄 miuix 0.9.5（那份布局是 miuix 的内部函数，调不到）。
+ *   不会出现「元素还在、面板盖在它上面淡入」的画法。
+ *
+ * 跟手返回：返回手势拖动时对话框沿收起的路往元素那边缩回去一截（标准动效时往下滑 / 缩小一截），取消弹回，
+ * 确认后接着手势的速度收完。无障碍：打开时焦点移进对话框（[overlayInitialFocus]），下面的页面退出无障碍树（见 [OverlayHost]）。
  *
  * 布局照抄 DialogContentLayout：手机贴底（离底 12dp + 导航条 / 输入法），平板居中、最高 2/3 屏；
  * 宽最多 420dp；圆角手机按屏幕圆角减边距（32..48dp）、平板 32dp；标题 title4 中粗居中，副标题 body1 居中。
@@ -114,17 +116,18 @@ import top.yukonga.miuix.kmp.window.WindowDialog
  */
 
 /**
- * 同窗口对话框。参数和 MIUIX `WindowDialog` 一一对应（换个名字就能替换），多一个 [anchor]。
+ * 同窗口对话框。参数和 MIUIX `WindowDialog` 一一对应（换个名字就能替换），多一个 [anchor] 和 [zIndex]。
  *
  * 和 WindowDialog 一样：[show] 变 false 时演完退场动画再消失，演完调 [onDismissFinished]；
  * 调用方直接把它移出组合（`if (x) MorphDialog(show = true)` 那种写法）则立刻消失、没有退场动画。
  * 要「缩回元素」就得让它留在组合里、改 [show]。
  *
- * 返回键、点外部都走 [onDismissRequest]；为 null 时两样都不关（和 WindowDialog 一样由调用方自己决定）。
+ * 返回键（含跟手返回）、点外部都走 [onDismissRequest]；为 null 时两样都不关（和 WindowDialog 一样由调用方自己决定）。
  *
- * @param anchor 点出这个对话框的元素。元素外层挂 [morphSource] 才能逐像素接手；
- *   只挂了 [elementAnchor]、没交外观的，对话框照样从它的位置长出来，只是元素不藏、面板在它上面淡入淡出。
- *   元素的轮廓（圆角）要和屏幕上真看到的一致，见 [morphSource] 的 cornerRadius。
+ * @param anchor 点出这个对话框的元素。元素外层挂 [morphSource] / [morphAnchor] 才会从它长出来；
+ *   锚点上没有 [MorphAppearance] 的走标准动效。元素的轮廓（圆角）要和屏幕上真看到的一致，见 [MorphSource.Publish]。
+ *   元素里那一行标题挂 [rememberMorphSharedText]（传同一个锚点），它会飞成对话框标题。
+ * @param zIndex 覆盖层里的层级（大的在上）：要压在别的同窗口浮层上面时给（例如两步验证）。
  */
 @Composable
 fun MorphDialog(
@@ -145,6 +148,7 @@ fun MorphDialog(
     maxWidth: Dp = DialogDefaults.MaxWidth,
     largeScreen: Boolean? = null,
     cornerRadius: Dp? = null,
+    zIndex: Float = 0f,
     content: @Composable () -> Unit,
 ) {
     val host = rememberOverlayHost()
@@ -160,19 +164,22 @@ fun MorphDialog(
         return
     }
     val motion = remember { InWindowDialogMotion() }
-    // 打开那一刻决定走哪条路，之后一直走到收起演完：中途元素滚走、被删掉也不换路
+    motion.scope = rememberCoroutineScope()
+    // 打开那一刻决定走哪条路，之后一直走到收起演完：中途元素滚走、被删掉也不换路（展开着丢了元素的除外，见下）
     if (show && !motion.lastShow) {
         // 不订阅元素位置：元素每次排版都会更新它，读进组合的话列表一滚这里就跟着重组
-        motion.fromElement = anchor != null && Snapshot.withoutReadObservation { anchor.boundsInWindow } != null
+        motion.fromElement = anchor != null && Snapshot.withoutReadObservation {
+            anchor.appearance is MorphAppearance && anchor.boundsInWindow != null
+        }
     }
     motion.lastShow = show
     val element = anchor?.takeIf { motion.fromElement }
-    val appearance = element?.appearance as? LayerAppearance
-    // 元素交出了外观才藏它：没交的话没人替它画，它得一直在，面板在它上面淡入淡出
-    if (element != null && appearance != null) element.CoverWhile { motion.coversElement && !motion.lost }
+    val appearance = element?.appearance as? MorphAppearance
+    // 元素交出了外观才会走到这里：覆盖层替它画着的这段时间元素藏起来（一次硬切，不淡）
+    if (element != null) element.CoverWhile { motion.coversElement && !motion.lost }
 
-    // 元素表面此刻在覆盖层里的位置：元素滚动、跟手时跟着动
-    val startRect: () -> Rect? = {
+    // 元素表面此刻在覆盖层里的位置（不含按压缩放）：元素滚动、跟手时跟着动
+    val rawStart: () -> Rect? = {
         element?.let { (it.surfaceBoundsInWindow ?: it.boundsInWindow)?.translate(-host.originInWindow) }
     }
     val density = LocalDensity.current
@@ -185,7 +192,8 @@ fun MorphDialog(
     LaunchedEffect(show, motion) {
         if (show) {
             motion.visible = true
-            if (element == null) {
+            motion.closing = false
+            if (!motion.fromElement) {
                 coroutineScope {
                     launch { motion.enter.animateTo(1f, if (large) LargeEnterSpring else EnterSpring) }
                     launch { motion.dim.animateTo(1f, DimEnterSpec) }
@@ -204,27 +212,46 @@ fun MorphDialog(
             }
         } else {
             if (!motion.visible) return@LaunchedEffect
-            if (element == null) {
-                coroutineScope {
-                    launch { motion.enter.animateTo(0f, ExitSpec) }
-                    launch { motion.dim.animateTo(0f, ExitSpec) }
+            motion.closing = true
+            val fromBack = motion.foldBack()
+            if (motion.fromElement && (rawStart() == null || !motion.coversElement)) {
+                if (motion.nearlySettled) {
+                    // 元素已经不在了（删掉、挪进别的分组）而对话框是展开的：当场换成标准退场。
+                    // 展开时两种画法是同一帧（同一个面板、同一份内容），看不出换手
+                    motion.coversElement = false
+                    motion.enter.snapTo(1f)
+                    motion.dim.snapTo(1f)
+                    motion.fromElement = false
+                } else {
+                    // 还没展开就丢了元素：没有地方可缩回，也接不上标准动效，原地淡出
+                    motion.lost = true
+                    motion.fade.animateTo(0f, tween(LostFadeMs))
                 }
-            } else if (startRect() == null || !motion.coversElement) {
-                // 元素已经不在了（删掉、挪进别的分组）：没有地方可缩回，原地淡出
-                motion.lost = true
-                motion.fade.animateTo(0f, tween(LostFadeMs))
-            } else {
+            }
+            if (!motion.fromElement) {
                 coroutineScope {
+                    if (fromBack < 0f) {
+                        // 跟手返回确认：接着手势的速度收（tween 接不上速度，换同节奏的弹簧）
+                        launch { motion.enter.animateTo(0f, BackExitSpring, initialVelocity = fromBack) }
+                        launch { motion.dim.animateTo(0f, BackExitSpring, initialVelocity = fromBack) }
+                    } else {
+                        launch { motion.enter.animateTo(0f, ExitSpec) }
+                        launch { motion.dim.animateTo(0f, ExitSpec) }
+                    }
+                }
+            } else if (!motion.lost) {
+                coroutineScope {
+                    val start = fromBack.coerceIn(-MaxBackProgressVelocity, 0f)
                     val springs = listOf(
-                        launch { motion.size.animateTo(0f, CloseSpring) },
-                        launch { motion.center.animateTo(0f, CloseSpring) },
+                        launch { motion.size.animateTo(0f, CloseSpring, initialVelocity = start) },
+                        launch { motion.center.animateTo(0f, CloseSpring, initialVelocity = start) },
                     )
                     // 终点：面板在屏幕上和元素重合到 HandoffPx 以内（临界阻尼的尾巴很长，不必等它爬到 0）
                     snapshotFlow {
-                        val start = startRect() ?: return@snapshotFlow true
+                        val s = rawStart() ?: return@snapshotFlow true
                         val end = motion.end ?: return@snapshotFlow true
-                        val travel = (end.center - start.center).getDistance().coerceAtLeast(1f)
-                        val grow = max(end.width - start.width, end.height - start.height).coerceAtLeast(1f)
+                        val travel = (end.center - s.center).getDistance().coerceAtLeast(1f)
+                        val grow = max(end.width - s.width, end.height - s.height).coerceAtLeast(1f)
                         abs(motion.center.value) <= HandoffPx / travel && abs(motion.size.value) <= HandoffPx * 2f / grow
                     }.first { it }
                     springs.forEach { it.cancel() }
@@ -257,35 +284,93 @@ fun MorphDialog(
     val captionInsets = WindowInsets.captionBar
     val marginBottomPx = with(density) { outsideMargin.height.toPx() }
     val squircle = isSquircleEnabled()
+    val endSmooth = if (squircle) 1f else 0f
     val dimColor = MiuixTheme.colorScheme.windowDimming
     val pane = title ?: summary ?: "对话框"
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val dismiss: () -> Unit = { currentOnDismissRequest?.invoke() }
+    // 元素那一端的共享字（组合层模式登记在这里；录层模式在元素自己那里，见 faceText）、对话框标题那一端
+    val overlayElementTitle = remember { MorphTextSlot() }
+    val dialogTitle = remember { MorphTextSlot() }
+
+    // 元素那一端的排版尺寸（元素原尺寸，取整）：覆盖层在那一端按它排元素的样子
+    fun faceSize(): Pair<Int, Int>? {
+        val raw = rawStart() ?: motion.lastStart ?: return null
+        return raw.width.roundToInt().coerceAtLeast(1) to raw.height.roundToInt().coerceAtLeast(1)
+    }
 
     // 变形的这一帧：容器矩形、圆角、尺寸进度。只在绘制 / 图层阶段调用，不触发重组
     fun geometry(): MorphGeometry? {
         val end = motion.end ?: return null
-        val start = startRect() ?: end
-        val s = motion.size.value
+        val raw = rawStart()?.also { motion.lastStart = it } ?: motion.lastStart ?: end
+        val s = motion.sizeProgress
         val t = s.coerceIn(0f, 1f)
+        // 元素此刻的按压形变只在元素那一端起作用，长开时按尺寸进度减到零
+        val press = appearance?.transform?.invoke() ?: ElementTransform.Identity
+        val w = 1f - t
+        val kx = 1f + (press.scaleX - 1f) * w
+        val ky = 1f + (press.scaleY - 1f) * w
+        val c = raw.center + press.translation * w
+        val start = Rect(c.x - raw.width * kx / 2f, c.y - raw.height * ky / 2f, c.x + raw.width * kx / 2f, c.y + raw.height * ky / 2f)
         val top = with(density) { (appearance?.topCornerRadius ?: 0.dp).toPx() }
         val bottom = with(density) { (appearance?.bottomCornerRadius ?: 0.dp).toPx() }
-        return MorphGeometry(motion.frame(start, end), end, lerp(top, endRadiusPx, t), lerp(bottom, endRadiusPx, t), s)
+        val elementSmooth = if (appearance?.smoothCorners == true) 1f else 0f
+        return MorphGeometry(
+            motion.frame(start, end), end, lerp(top, endRadiusPx, t), lerp(bottom, endRadiusPx, t), s,
+            smooth = if (squircle) lerp(elementSmooth, 1f, t) else 0f,
+        )
     }
 
+    // 共享字此刻是不是由覆盖层统一画（对话框标题那一行自己不画）：替元素画着、还没落定、元素那一端有共享字
+    fun flying(): Boolean {
+        if (appearance == null || !motion.coversElement || motion.lost || motion.settled) return false
+        val slot = appearance.faceText(overlayElementTitle) ?: return false
+        return slot.layout != null && slot.inkInRoot() != null
+    }
+
+    fun DrawScope.drawFlight() {
+        val g = geometry() ?: return
+        if (!flying()) return
+        val slot = appearance?.faceText(overlayElementTitle) ?: return
+        val (fw, _) = faceSize() ?: return
+        val k = g.rect.width / fw
+        val from = run {
+            val layout = slot.layout ?: return@run null
+            val local = slot.inkLocal() ?: return@run null
+            val ink = slot.inkInRoot() ?: return@run null
+            SharedTextEnd(layout, local, g.rect.topLeft + ink.center * k, k, k, slot.alpha)
+        }
+        val to = run {
+            val layout = dialogTitle.layout ?: return@run null
+            val local = dialogTitle.inkLocal() ?: return@run null
+            val ink = dialogTitle.inkInRoot() ?: return@run null
+            val k2 = (g.rect.width / g.end.width).takeIf { it.isFinite() && it > 0f } ?: 1f
+            SharedTextEnd(layout, local, g.rect.topLeft + ink.center * k2, k2, k2)
+        }
+        clipPath(morphCornerPath(g.rect, g.top, g.bottom, g.smooth)) {
+            drawSharedTextFlight(
+                from, to, g.size.coerceIn(0f, 1f), sharedTitleSwap(g.size),
+                toAlone = dialogContentAlpha(g.size), fromAlone = dialogFaceAlpha(g.size),
+            )
+        }
+    }
+
+    val backGesture = remember(motion) { motion.backGesture() }
     OverlayLayer(
         interactive = show,
+        zIndex = zIndex,
         scrim = if (!enableWindowDim) null else ({
             val fraction = when {
-                element == null -> motion.dim.value
+                element == null -> motion.dimProgress
                 motion.lost -> motion.fade.value
-                motion.coversElement -> motion.size.value
+                motion.coversElement -> motion.sizeProgress
                 else -> 0f
             }
             dimColor.copy(alpha = dimColor.alpha * fraction.coerceIn(0f, 1f))
         }),
         onOutsideTap = if (onDismissRequest != null) ({ dismiss() }) else null,
         onBack = if (onDismissRequest != null) dismiss else null,
+        backGesture = backGesture,
     ) {
         Box(
             Modifier
@@ -295,13 +380,13 @@ fun MorphDialog(
                         // 只在「激活」期画：打开前（还在排版）不画，收起落定的同一帧停画——和元素藏 / 显读同一份状态
                         .graphicsLayer { alpha = if (motion.lost) motion.fade.value else if (motion.coversElement) 1f else 0f }
                         .drawBehind {
-                            // 面板：从元素的圆角、元素那块底的颜色长成对话框的圆角与底色
+                            // 面板：从元素的轮廓、元素那块底的颜色长成对话框的圆角与底色
                             val g = geometry() ?: return@drawBehind
-                            val panelAlpha = smoothStep(g.size / PanelFadeIn)
+                            val panelAlpha = morphSmoothStep(g.size / PanelFadeIn)
                             if (panelAlpha <= 0f) return@drawBehind
                             val from = appearance?.containerColor?.takeIf { it != Color.Unspecified } ?: backgroundColor
-                            val color = lerp(from, backgroundColor, smoothStep(g.size / ColorBlend))
-                            drawPath(squirclePath(g.rect, g.top, g.bottom, squircle), color.copy(alpha = color.alpha * panelAlpha))
+                            val color = lerp(from, backgroundColor, morphSmoothStep(g.size / ColorBlend))
+                            drawPath(morphCornerPath(g.rect, g.top, g.bottom, g.smooth), color.copy(alpha = color.alpha * panelAlpha))
                         },
                 ),
         ) {
@@ -326,13 +411,13 @@ fun MorphDialog(
                         scaleY = k
                         translationX = g.rect.left - g.end.left
                         translationY = g.rect.top - g.end.top
-                        alpha = smoothStep((g.size - ContentFadeStart) / ContentFadeLength)
-                        shape = MorphClipShape(g.end.width, g.rect.height / k, g.top / k, g.bottom / k, squircle)
+                        alpha = dialogContentAlpha(g.size)
+                        shape = MorphSheetClipShape(Rect(0f, 0f, g.end.width, g.rect.height / k), g.top / k, g.bottom / k, g.smooth)
                         clip = true
                     }
                     large -> Modifier.graphicsLayer {
                         // 平板：缩放淡入（起始比例照 miuix startScale：最长边越长缩得越少，不小于 0.8）
-                        val p = motion.enter.value
+                        val p = motion.enterProgress
                         val longer = max(size.width, size.height)
                         val from = if (longer <= 0f) 0.8f else max(0.8f, 1f - 60f / longer)
                         val s = lerp(from, 1f, p)
@@ -350,7 +435,7 @@ fun MorphDialog(
                         val travel = placeable.height + marginBottomPx + insetBottom
                         layout(placeable.width, placeable.height) {
                             // 进度只在摆放时读：动画逐帧只重摆、不重新测量
-                            val p = motion.enter.value
+                            val p = motion.enterProgress
                             placeable.place(0, if (p >= 1f) 0 else ((1f - p) * travel).roundToInt())
                         }
                     }
@@ -366,15 +451,18 @@ fun MorphDialog(
                                 motion.end = Rect(it.positionInWindow() - host.originInWindow, it.size.toSize())
                             }
                             .then(motionModifier)
+                            // 变形图层之内的坐标：对话框标题的位置按它算（和图层的缩放分开）
+                            .onGloballyPositioned { dialogTitle.root = it }
                             .closingInert(show)
                             // 对话框上的按下不落到遮罩上（遮罩那一下是「点外部关闭」）
                             .pointerInput(Unit) {}
                             .semantics { paneTitle = pane }
+                            .overlayInitialFocus(show)
                             .then(
                                 // 从元素长出来时面板由外层按此刻的容器画；标准动效时面板跟着对话框一起动
                                 if (element != null) Modifier
                                 else Modifier.drawBehind {
-                                    drawPath(squirclePath(Rect(Offset.Zero, size), endRadiusPx, endRadiusPx, squircle), backgroundColor)
+                                    drawPath(morphCornerPath(Rect(Offset.Zero, size), endRadiusPx, endRadiusPx, endSmooth), backgroundColor)
                                 },
                             )
                             .padding(insideMargin.width, insideMargin.height),
@@ -382,11 +470,17 @@ fun MorphDialog(
                         if (title != null) {
                             Text(
                                 text = title,
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                                    .onGloballyPositioned { dialogTitle.node = it }
+                                    // 共享字飞着的时候这一行由覆盖层统一画（见 drawFlight），落定那一帧自己画回来
+                                    .drawWithContent { if (!flying()) drawContent() },
                                 color = titleColor,
                                 fontSize = MiuixTheme.textStyles.title4.fontSize,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center,
+                                onTextLayout = { dialogTitle.layout = it },
                             )
                         }
                         if (summary != null) {
@@ -402,92 +496,72 @@ fun MorphDialog(
                     }
                 }
             }
-            // 元素那一端：照元素交出来的绘制画一份元素，缩放到此刻容器的宽度、顶边对齐，面板长开时淡去
+            // 元素那一端：照元素交出来的样子画一份元素（元素原尺寸排），缩放到此刻容器的宽度、顶边对齐，面板长开时淡去
             if (appearance != null) {
-                Spacer(
+                val faceBackground = appearance.background
+                Box(
                     Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - smoothStep((geometry()?.size ?: 0f) / FaceFadeOut) }
-                        .drawBehind {
-                            val g = geometry() ?: return@drawBehind
-                            val layer = appearance.layer
-                            if (layer.isReleased || layer.size.width <= 0) return@drawBehind
-                            val k = g.rect.width / layer.size.width
-                            clipPath(squirclePath(g.rect, g.top, g.bottom, squircle)) {
-                                translate(g.rect.left, g.rect.top) {
-                                    scale(k, k, pivot = Offset.Zero) { drawLayer(layer) }
+                        .layout { measurable, constraints ->
+                            val (w, h) = faceSize() ?: (1 to 1)
+                            val placeable = measurable.measure(Constraints.fixed(w, h))
+                            layout(constraints.maxWidth, constraints.maxHeight) {
+                                placeable.placeWithLayer(0, 0) {
+                                    val g = geometry()
+                                    if (g == null) {
+                                        alpha = 0f
+                                        return@placeWithLayer
+                                    }
+                                    val k = g.rect.width / w
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    scaleX = k
+                                    scaleY = k
+                                    translationX = g.rect.left
+                                    translationY = g.rect.top
+                                    alpha = dialogFaceAlpha(g.size)
+                                    shape = MorphSheetClipShape(
+                                        Rect(0f, 0f, g.rect.width / k, g.rect.height / k), g.top / k, g.bottom / k, g.smooth,
+                                    )
+                                    clip = true
                                 }
                             }
                         },
-                )
+                ) {
+                    if (faceBackground != null) Box(Modifier.matchParentSize(), content = faceBackground)
+                    MorphFaceContent(
+                        appearance,
+                        overlayElementTitle,
+                        Modifier
+                            .matchParentSize()
+                            .onGloballyPositioned { overlayElementTitle.root = it }
+                            .drawWithContent {
+                                drawContent()
+                                // 按压压暗、压在元素上的装饰：元素那一端和元素自己一样
+                                val tint = appearance.highlight()
+                                if (tint.alpha > 0f) drawRect(tint)
+                                val decoration = appearance.decoration
+                                if (decoration != null) clipRect { decoration() }
+                            },
+                    )
+                }
+                // 共享字：元素里那一行一路飞成对话框标题
+                Spacer(Modifier.fillMaxSize().drawBehind { drawFlight() })
             }
         }
     }
-}
-
-/**
- * 普通元素（列表行、卡片、按钮）交出来的外观：它自己这一层的绘制（逐帧录在 [layer] 里），
- * 外加圆角和底色——接手方在元素那一端照着画，面板从这个圆角、这个底色长出来。
- */
-@Stable
-class LayerAppearance internal constructor(internal val layer: GraphicsLayer) : ElementAppearance {
-    /**
-     * 元素可见表面上沿 / 下沿两角的圆角，要和屏幕上真看到的轮廓一致（包括被所在卡片裁出来的圆角）：
-     * 覆盖层在元素那一端按这个轮廓画元素、长出面板，差了的话交接那一帧角上会变一下。
-     */
-    var topCornerRadius by mutableStateOf(0.dp)
-        internal set
-    var bottomCornerRadius by mutableStateOf(0.dp)
-        internal set
-
-    /** 元素所在那块底的颜色（例如列表行所在卡片的颜色）；[Color.Unspecified] 时面板直接用对话框底色。 */
-    var containerColor by mutableStateOf(Color.Unspecified)
-        internal set
-}
-
-/**
- * 挂在元素最外层：报告位置（[elementAnchor]），被接手时藏起来，并把自己这一层的绘制交给 [anchor]
- * （[LayerAppearance]），[MorphDialog] 之类的接手方照着画，和元素逐像素一样。
- *
- * @param cornerRadius 元素表面在屏幕上的圆角（见 [LayerAppearance.topCornerRadius]）：
- *   按钮就是按钮的圆角；卡片里的列表行没有自己的圆角，但贴着卡片上 / 下沿的那一行要按卡片的圆角给
- *   （用 [topCornerRadius] / [bottomCornerRadius] 分开给），中间的行是 0。
- * @param containerColor 元素所在那块底的颜色（见 [LayerAppearance.containerColor]）。
- */
-@Composable
-fun Modifier.morphSource(
-    anchor: ElementAnchor,
-    cornerRadius: Dp = 0.dp,
-    containerColor: Color = Color.Unspecified,
-    topCornerRadius: Dp = cornerRadius,
-    bottomCornerRadius: Dp = cornerRadius,
-): Modifier {
-    val layer = rememberGraphicsLayer()
-    val appearance = remember(layer) { LayerAppearance(layer) }
-    SideEffect {
-        appearance.topCornerRadius = topCornerRadius
-        appearance.bottomCornerRadius = bottomCornerRadius
-        appearance.containerColor = containerColor
-    }
-    anchor.PublishAppearance(appearance)
-    return this
-        .elementAnchor(anchor)
-        .elementAnchorSurface(anchor)
-        .drawWithContent {
-            // 元素照常画自己；同一份绘制录下来，元素藏着的时候覆盖层也画得出它此刻的样子（含按压态）
-            layer.record { this@drawWithContent.drawContent() }
-            drawLayer(layer)
-        }
 }
 
 /** 同窗口对话框的状态与动画（两条路共用一份，打开那一刻定下走哪条）。 */
 @Stable
 private class InWindowDialogMotion {
     var lastShow = false
-    var fromElement = false
+
+    /** 从元素长出来（打开那一刻定下）；展开着丢了元素时当场改成标准动效。 */
+    var fromElement by mutableStateOf(false)
 
     /** 覆盖层组合着（打开到收起演完）。 */
     var visible by mutableStateOf(false)
+    var closing = false
+    var scope: CoroutineScope? = null
 
     // ── 标准动效（照 miuix）：进度 0 → 1，遮罩单独一条 ──
     val enter = Animatable(0f)
@@ -501,11 +575,14 @@ private class InWindowDialogMotion {
      */
     var coversElement by mutableStateOf(false)
 
-    /** 收起时元素已经不在了（被删、被挪走）：原地淡出，不再往回缩。 */
+    /** 收起时元素已经不在了、对话框又还没展开：原地淡出，不再往回缩。 */
     var lost by mutableStateOf(false)
 
     /** 对话框排好后的位置（覆盖层坐标）。 */
     var end by mutableStateOf<Rect?>(null)
+
+    /** 最后一次看到的元素位置：元素在收起途中没了时用它把这一帧画完。 */
+    var lastStart: Rect? = null
 
     // 参考顶栏圆钮变菜单（CouiMenuMotion）：中心与尺寸各走一根弹簧，展开时中心先到、尺寸随后舒展；
     // 收起两者同一根临界阻尼弹簧，同步缩回元素
@@ -513,19 +590,93 @@ private class InWindowDialogMotion {
     val size = Animatable(0f)
     val fade = Animatable(1f)
 
+    /** 跟手返回拖到哪了（0..1）：此刻的进度 = 动画值 × (1 − [PredictiveBackReach] × back)。 */
+    var back by mutableFloatStateOf(0f)
+    private var backVelocity = 0f
+    private var backJob: Job? = null
+
+    private val backFactor: Float get() = 1f - PredictiveBackReach * back.coerceIn(0f, 1f)
+    val centerProgress: Float get() = center.value * backFactor
+    val sizeProgress: Float get() = size.value * backFactor
+    val enterProgress: Float get() = enter.value * backFactor
+    val dimProgress: Float get() = dim.value * backFactor
+
     val settled: Boolean
-        get() = !center.isRunning && !size.isRunning && center.value == 1f && size.value == 1f
+        get() = !center.isRunning && !size.isRunning && center.value == 1f && size.value == 1f && back == 0f
+
+    /** 差不多展开了：标准动效和变形在这一帧画出来是同一个样子。 */
+    val nearlySettled: Boolean
+        get() = abs(centerProgress - 1f) < 0.02f && abs(sizeProgress - 1f) < 0.02f
 
     fun frame(start: Rect, end: Rect): Rect {
-        val c = androidx.compose.ui.geometry.lerp(start.center, end.center, center.value)
-        val s = size.value
+        val c = androidx.compose.ui.geometry.lerp(start.center, end.center, centerProgress)
+        val s = sizeProgress
         val w = lerp(start.width, end.width, s).coerceAtLeast(0f)
         val h = lerp(start.height, end.height, s).coerceAtLeast(0f)
         return Rect(c.x - w / 2f, c.y - h / 2f, c.x + w / 2f, c.y + h / 2f)
     }
+
+    /** 收起开始时把跟手返回拖出来的那一截并进动画值；返回手势确认时的进度速度（每秒，≤ 0），没有为 0。 */
+    suspend fun foldBack(): Float {
+        backJob?.cancel()
+        val v = backVelocity
+        backVelocity = 0f
+        if (back != 0f) {
+            val k = backFactor
+            center.snapTo(center.value * k)
+            size.snapTo(size.value * k)
+            enter.snapTo(enter.value * k)
+            dim.snapTo(dim.value * k)
+            back = 0f
+        }
+        return v
+    }
+
+    fun backGesture(): OverlayBackGesture = object : OverlayBackGesture {
+        override fun onStarted() {
+            backJob?.cancel()
+        }
+
+        override fun onProgress(progress: Float) {
+            if (closing) return
+            backJob?.cancel()
+            back = progress
+        }
+
+        override fun onCancelled() {
+            if (closing || back == 0f) return
+            backJob?.cancel()
+            backJob = scope?.launch { animate(back, 0f, 0f, BackCancelSpring) { value, _ -> back = value } }
+        }
+
+        override fun onCommitted(velocity: Float) {
+            if (closing) return
+            val base = if (fromElement) size.value else enter.value
+            backVelocity = -PredictiveBackReach * velocity * base
+            // 调用方没接着关（onDismissRequest 里没改 show）时弹回去，不停在半路
+            val s = scope ?: return
+            backJob?.cancel()
+            backJob = s.launch {
+                withFrameNanos { }
+                withFrameNanos { }
+                if (!closing && back != 0f) {
+                    backVelocity = 0f
+                    animate(back, 0f, 0f, BackCancelSpring) { value, _ -> back = value }
+                }
+            }
+        }
+    }
 }
 
-private class MorphGeometry(val rect: Rect, val end: Rect, val top: Float, val bottom: Float, val size: Float)
+private class MorphGeometry(
+    val rect: Rect,
+    val end: Rect,
+    val top: Float,
+    val bottom: Float,
+    val size: Float,
+    /** 圆角曲线：元素是圆弧时从 0 起步，终态是 miuix 平滑圆角。 */
+    val smooth: Float,
+)
 
 /**
  * 退场途中的对话框不再收按下、也不再出现在无障碍树里：已经点过「确定」的按钮在收起动画里再点一下，
@@ -539,34 +690,6 @@ private fun Modifier.closingInert(show: Boolean): Modifier =
             }
         }
     }
-
-/** 内容层的裁剪：图层自己坐标里的「容器」，顶边对齐，宽是对话框排好的宽。 */
-private class MorphClipShape(
-    private val width: Float,
-    private val height: Float,
-    private val top: Float,
-    private val bottom: Float,
-    private val squircle: Boolean,
-) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Generic(squirclePath(Rect(0f, 0f, width, height), top, bottom, squircle))
-}
-
-/** 和 MIUIX squircleSurface 同一条曲线（miuix-squircle 的 addSquircleRect），圆角随动画变。 */
-private fun squirclePath(rect: Rect, top: Float, bottom: Float, squircle: Boolean): Path {
-    val path = Path()
-    val limit = minOf(rect.width, rect.height) / 2f
-    val t = top.coerceIn(0f, limit)
-    val b = bottom.coerceIn(0f, limit)
-    path.addSquircleRect(rect.width, rect.height, t, t, b, b, SquircleDefaults.Extension, squircle)
-    path.translate(rect.topLeft)
-    return path
-}
-
-private fun smoothStep(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    return x * x * (3f - 2f * x)
-}
 
 // 弹簧写法同 CouiMenuMotion / miuix folmeSpring：damping + response（周期，秒）
 private fun responseSpring(damping: Float, response: Float): SpringSpec<Float> {
@@ -591,6 +714,13 @@ private val OpenSizeSpring = responseSpring(damping = 0.86f, response = 0.42f)
 // 收起用临界阻尼、中心和尺寸同一根：冲过头再回来的话，交还那几帧就是两份错开的元素
 private val CloseSpring = responseSpring(damping = 1f, response = 0.3f)
 
+// 跟手返回：取消弹回、确认后标准退场接着手势的速度走
+private val BackCancelSpring = responseSpring(damping = 1f, response = 0.3f)
+private val BackExitSpring = responseSpring(damping = 1f, response = 0.25f)
+
+/** 跟手返回确认时交给收起的进度速度上限（每秒）。 */
+private const val MaxBackProgressVelocity = 3f
+
 /** 交还元素时面板中心离元素中心最多差这么多屏幕像素。 */
 private const val HandoffPx = 0.75f
 
@@ -600,12 +730,13 @@ private const val PanelFadeIn = 0.05f
 /** 面板底色从元素那块底的颜色换成对话框底色用掉的尺寸进度。 */
 private const val ColorBlend = 0.35f
 
-/** 元素外观淡完的尺寸进度。 */
-private const val FaceFadeOut = 0.3f
+/**
+ * 元素那一端（除共享字以外）淡出、对话框内容淡入：两段有重叠（0.12..0.35），任何一帧两者透明度之和都不小于一半，
+ * 中间不出现只剩面板的空档；共享字全程看得见。
+ */
+internal fun dialogFaceAlpha(size: Float): Float = 1f - morphSmoothStep(size / 0.35f)
 
-/** 对话框内容在元素外观淡完之后才开始显出来（先出后进，不叠着）。 */
-private const val ContentFadeStart = 0.3f
-private const val ContentFadeLength = 0.45f
+internal fun dialogContentAlpha(size: Float): Float = morphSmoothStep((size - 0.12f) / 0.4f)
 
 /** 元素不在了时原地淡出的时长。 */
 private const val LostFadeMs = 180

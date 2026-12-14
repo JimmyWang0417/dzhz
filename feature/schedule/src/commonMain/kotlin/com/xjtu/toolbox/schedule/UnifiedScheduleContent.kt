@@ -12,6 +12,7 @@ import androidx.compose.animation.animateContentSize
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -59,11 +60,11 @@ import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
-import com.xjtu.toolbox.ui.overlay.PublishAppearance
-import com.xjtu.toolbox.ui.overlay.morphBlockAnchor
-import com.xjtu.toolbox.ui.overlay.morphBlockSource
+import com.xjtu.toolbox.ui.overlay.Publish
+import com.xjtu.toolbox.ui.overlay.morphAnchor
+import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.morphViewport
-import com.xjtu.toolbox.ui.overlay.rememberMorphBlockSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSource
 import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
 import com.xjtu.toolbox.ui.theme.SemanticColors
@@ -557,25 +558,21 @@ private fun TimelineRow(
         }
         // 课程卡能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
         // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子，没有缩放、压暗），只多登记一下「刚点的是它」
-        val source = rememberMorphBlockSource(pressedScale = 1f)
+        val source = rememberMorphSource()
         if (e.course != null) {
             val latestColors = rememberUpdatedState(cardColors)
             val latestBody = rememberUpdatedState(body)
-            val appearance = remember(source) {
-                source.appearance(
-                    cornerRadius = 12.dp,
-                    // miuix Card 的底是 squircleSurface：平滑圆角
-                    smoothCorners = true,
-                    background = { Card(Modifier.fillMaxSize(), cornerRadius = 12.dp, colors = latestColors.value) {} },
-                    content = {
-                        CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { latestBody.value() }
-                    },
-                )
+            val background: @Composable BoxScope.() -> Unit = remember(source) {
+                { Card(Modifier.fillMaxSize(), cornerRadius = 12.dp, colors = latestColors.value) {} }
             }
-            source.PublishAppearance(appearance)
+            val content: @Composable BoxScope.() -> Unit = remember(source) {
+                { CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { latestBody.value() } }
+            }
+            // miuix Card 的底是 squircleSurface：平滑圆角
+            source.Publish(cornerRadius = 12.dp, smoothCorners = true, background = background, content = content)
         }
         Card(
-            modifier = Modifier.weight(1f).morphBlockAnchor(source),
+            modifier = Modifier.weight(1f).morphAnchor(source),
             cornerRadius = 12.dp,
             colors = cardColors,
             onClick = source.clickHandler {
@@ -1034,24 +1031,22 @@ private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onC
     val colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
     // 能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
     // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子），只多登记一下「刚点的是它」
-    val source = rememberMorphBlockSource(pressedScale = 1f)
+    val source = rememberMorphSource()
     val latestColors = rememberUpdatedState(colors)
     val latestRow = rememberUpdatedState(row to textbooks)
-    val appearance = remember(source) {
-        source.appearance(
-            cornerRadius = 14.dp,
-            // miuix Card 的底是 squircleSurface：平滑圆角
-            smoothCorners = true,
-            background = { Card(Modifier.fillMaxSize(), cornerRadius = 14.dp, colors = latestColors.value) {} },
-            content = {
-                val (r, books) = latestRow.value
-                CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { SemesterRowContent(r, books) }
-            },
-        )
+    val background: @Composable BoxScope.() -> Unit = remember(source) {
+        { Card(Modifier.fillMaxSize(), cornerRadius = 14.dp, colors = latestColors.value) {} }
     }
-    source.PublishAppearance(appearance)
+    val content: @Composable BoxScope.() -> Unit = remember(source) {
+        {
+            val (r, books) = latestRow.value
+            CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { SemesterRowContent(r, books) }
+        }
+    }
+    // miuix Card 的底是 squircleSurface：平滑圆角
+    source.Publish(cornerRadius = 14.dp, smoothCorners = true, background = background, content = content)
     Card(
-        modifier = Modifier.fillMaxWidth().morphBlockAnchor(source),
+        modifier = Modifier.fillMaxWidth().morphAnchor(source),
         cornerRadius = 14.dp,
         colors = colors,
         onClick = source.clickHandler { onCourseClick(row.course) },
@@ -1066,20 +1061,16 @@ private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onC
  */
 @Composable
 private fun EndedSemesterRow(row: SemesterRow, textbooks: List<TextbookItem>, onCourseClick: (CourseItem) -> Unit) {
-    val source = rememberMorphBlockSource(pressedScale = 1f, highlight = MiuixTheme.colorScheme.onSurface)
+    val source = rememberMorphSource(highlight = MiuixTheme.colorScheme.onSurface)
     val latestRow = rememberUpdatedState(row to textbooks)
-    val appearance = remember(source) {
-        source.appearance(
-            cornerRadius = 0.dp,
-            background = {},
-            content = {
-                val (r, books) = latestRow.value
-                SemesterRowContent(r, books)
-            },
-        )
+    val content: @Composable BoxScope.() -> Unit = remember(source) {
+        {
+            val (r, books) = latestRow.value
+            SemesterRowContent(r, books)
+        }
     }
-    source.PublishAppearance(appearance)
-    SemesterRowContent(row, textbooks, Modifier.morphBlockSource(source, role = null) { onCourseClick(row.course) })
+    source.Publish(cornerRadius = 0.dp, background = {}, content = content)
+    SemesterRowContent(row, textbooks, Modifier.morphSource(source, role = null) { onCourseClick(row.course) })
 }
 
 @Composable

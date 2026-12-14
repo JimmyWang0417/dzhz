@@ -7,15 +7,10 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.SmartToy
@@ -30,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -45,7 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import com.xjtu.toolbox.ui.overlay.MorphSheet
 
 /**
  * 「日程里显示系统日历」（#462）及它的细项。默认关；打开时才申请「读取日历」权限，拒绝了就不打开。
@@ -160,15 +154,17 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
             }
         }
     }
-    BackHandler(onBack = onDismiss)
-    WindowBottomSheet(show = true, title = "系统日历与导入", onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
-        ) {
+    // 同窗口弹层：关掉时先演完滑出再交给调用方移出（返回键、跟手返回、点外部、下拉都走这里）；
+    // 正文的滚动、导航条避让由弹层自己做
+    var visible by remember { mutableStateOf(true) }
+    MorphSheet(
+        visible = visible,
+        onDismissRequest = { visible = false },
+        onDismissed = onDismiss,
+        anchor = null,
+        title = "系统日历与导入",
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             SystemCalendarPreference()
             SmallTitle("导入")
             CouiSettingsCard {

@@ -67,10 +67,10 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
-import com.xjtu.toolbox.ui.overlay.PublishAppearance
-import com.xjtu.toolbox.ui.overlay.morphBlockSource
+import com.xjtu.toolbox.ui.overlay.Publish
+import com.xjtu.toolbox.ui.overlay.morphSource
 import com.xjtu.toolbox.ui.overlay.morphViewport
-import com.xjtu.toolbox.ui.overlay.rememberMorphBlockSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSource
 import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
 import com.xjtu.toolbox.ui.theme.CompactTypography
@@ -785,30 +785,30 @@ fun CourseCell(
     // 课格能长成课程详情弹层（手机上，见 MorphSheet）：底和内容拆成两份，课格自己用这两份画，
     // 交给弹层的也是这两份——弹层在课格那一端画出来和课格逐像素一样，长大时底跟着块重排、内容淡去、课名一路飞到色块标题。
     // 按压缩放是课格自己的手感，值由 source 持有，原样交给弹层；压在课格上的网格装饰也一起交出去
-    val source = rememberMorphBlockSource(pressedScale = 0.96f)
+    val source = rememberMorphSource(pressedScale = 0.96f)
     val latestLook = rememberUpdatedState(look)
     val latestDecoration = rememberUpdatedState(decoration)
     val cellCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val appearance = remember(source) {
-        source.appearance(
-            cornerRadius = radius,
-            decoration = {
-                val cell = cellCoordinates[0]
-                val draw = latestDecoration.value
-                if (cell != null && draw != null) draw(cell)
-            },
-            background = { CourseCellBackground(latestLook.value) },
-            content = { CourseCellContent(latestLook.value) },
-        )
+    // 交出去的几份只读 latest*：课格重组时它们不换实例，弹层那一端不跟着重组
+    val decorationPart: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = remember(source) {
+        {
+            val cell = cellCoordinates[0]
+            val draw = latestDecoration.value
+            if (cell != null && draw != null) draw(cell)
+        }
     }
-    source.PublishAppearance(appearance)
+    val backgroundPart: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit =
+        remember(source) { { CourseCellBackground(latestLook.value) } }
+    val contentPart: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit =
+        remember(source) { { CourseCellContent(latestLook.value) } }
+    source.Publish(cornerRadius = radius, decoration = decorationPart, background = backgroundPart, content = contentPart)
     // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(
         Modifier
             .fillMaxSize()
             // 课格在网格里的位置（按压缩放之外）：网格装饰按它平移过来画
             .onPlaced { cellCoordinates[0] = it }
-            .morphBlockSource(source, onClick = onClick)
+            .morphSource(source, onClick = onClick)
             .clip(shape),
     ) {
         CourseCellBackground(look)
