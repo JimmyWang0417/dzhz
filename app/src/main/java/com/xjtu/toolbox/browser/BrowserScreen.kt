@@ -117,6 +117,28 @@ internal fun serializeCookieForWebView(cookie: okhttp3.Cookie): String = buildSt
     if (cookie.httpOnly) append("; HttpOnly")
 }
 
+/**
+ * 统一认证（login / cas）主机上的 cookie 只给 WebView 带 TGC，别的（主要是它的流程会话 `SESSION`）不带。
+ *
+ * 统一认证在流程会话里记着「这条登录流程登完跳回哪个站」。WebView 和 App 拿着同一个会话号时，两边同时
+ * 走免密跳转（比如网页里点服务、首页后台刷新）会互相覆盖：停在登录页，或者跳回别的站（实测：并发时教务、
+ * 校园卡、移动教务都出现过）。只带 TGC 时统一认证会给 WebView 另发一个它自己的会话，免密照常（实测：
+ * 开放平台入口与一网通办都能直接进，5 轮并发 15/15 不串线）。
+ *
+ * 按 cookie 自己的域判断：挂在 `xjtu.edu.cn` 整个域上的 cookie 不受影响。
+ */
+internal fun keepOutOfWebView(cookie: okhttp3.Cookie): Boolean =
+    (cookie.domain == "login.xjtu.edu.cn" || cookie.domain == "cas.xjtu.edu.cn") && cookie.name != "TGC"
+
+/** 把 [cookie] 从 WebView 里删掉的 Set-Cookie：同名、同 Domain/Path、立即过期。 */
+internal fun expireCookieForWebView(cookie: okhttp3.Cookie): String = buildString {
+    append("${cookie.name}=")
+    if (!cookie.hostOnly) append("; Domain=${cookie.domain}")
+    append("; Path=${cookie.path}")
+    append("; Max-Age=0")
+    if (cookie.secure) append("; Secure")
+}
+
 internal fun syncCookiesToWebView(
     site: SiteSession?,
     extraDomains: List<String> = emptyList()
@@ -153,6 +175,13 @@ internal fun syncCookiesToWebView(
                 // 使用）被静默丢弃——注入看着成功，实际残缺。详见 PersistentCookieJar 里的说明。
                 val cookies = jar.loadAllForHost(domain)
                 for (cookie in cookies) {
+                    if (keepOutOfWebView(cookie)) {
+                        // 以前版本注进去的副本也删掉，否则 WebView 仍拿着和 App 同一个会话号
+                        val expired = expireCookieForWebView(cookie)
+                        webCookieManager.setCookie("https://$domain/", expired)
+                        if (!cookie.secure) webCookieManager.setCookie("http://$domain/", expired)
+                        continue
+                    }
                     val cookieStr = serializeCookieForWebView(cookie)
                     webCookieManager.setCookie("https://$domain/", cookieStr)
                     if (!cookie.secure) webCookieManager.setCookie("http://$domain/", cookieStr)

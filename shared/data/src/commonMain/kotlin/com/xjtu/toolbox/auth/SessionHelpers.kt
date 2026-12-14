@@ -56,3 +56,13 @@ suspend fun SessionManager.ensureLmsWebSso(type: LoginType = LoginType.LMS) {
         is LmsNewSession -> site.ensureWebSso(creds.first, creds.second)
     }
 }
+
+/**
+ * 打开「官方服务」页时把统一认证的登录态补新，见 [YwtbSession.ensureWebSso]。
+ * 前台登录（用户在场，可能弹短信验证）；凭据连同账号代数一起取，途中切号不会登错账号。
+ */
+suspend fun SessionManager.ensureYwtbWebSso() {
+    val site = getSite(YwtbSession.SITE_KEY) as? YwtbSession ?: return
+    val (creds, epoch) = credentialsWithEpoch() ?: throw AuthExpiredException(site.siteName, "未配置凭据")
+    site.ensureWebSso(creds.first, creds.second, epoch)
+}

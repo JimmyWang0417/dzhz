@@ -193,6 +193,7 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
+    AppRoute.OfficialServices,
     AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
     AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
     AppRoute.Match,
@@ -1030,6 +1031,18 @@ private class PageEnv(
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
+        }
+        // 官方服务：学校官方服务入口宫格。点服务走 Browser——内置浏览器注入统一认证的 TGC，
+        // 登录态有效时接入统一认证的服务免密进入；进页时先把统一认证补新（见 OfficialServicesScreen）。
+        page<AppRoute.OfficialServices>(transition = expand(AppRoute.OfficialServices::class)) {
+            WithSite(com.xjtu.toolbox.auth.YwtbSession.SITE_KEY) { site ->
+                com.xjtu.toolbox.officialservices.OfficialServicesScreen(
+                    site = site,
+                    manager = loginState.sessionManager,
+                    onBack = back,
+                    onOpen = { url -> router.open(AppRoute.Browser(url)) },
+                )
+            }
         }
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
             val context = androidx.compose.ui.platform.LocalContext.current

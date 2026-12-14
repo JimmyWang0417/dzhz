@@ -122,6 +122,13 @@ object AppServices {
         AppService(AppRoute.WebVpnConverter, "WebVPN", "非校园网访问转换", ServiceCategory.TOOL, listOf("vpn", "webvpn")),
         AppService(XJTU_LINKS, "网站导航", "xjtu-links 整理的西交常用网站", ServiceCategory.TOOL,
             listOf("官网", "原网站", "网址", "网站", "链接", "导航", "xjtu-links")),
+        AppService(AppRoute.OfficialServices, "官方服务", "学校官方服务入口", ServiceCategory.TOOL,
+            listOf("官方", "服务大厅", "一网通办", "官方服务", "学校服务", "superapp"),
+            features = listOf(
+                "服务宫格：学校服务大厅的分类与服务清单，点开即用",
+                "登录态随行：内置浏览器带着统一认证的登录态打开，登录态有效时接入统一认证的服务不用再输密码",
+                "校内服务：学校标为校内的服务，在校外自动经 WebVPN 打开",
+            )),
         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
         AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),

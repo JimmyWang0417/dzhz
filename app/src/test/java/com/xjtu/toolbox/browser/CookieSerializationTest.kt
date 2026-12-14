@@ -72,4 +72,24 @@ class CookieSerializationTest {
         val s = serializeCookieForWebView(cookie)
         assertFalse(s.contains("Expires="))
     }
+
+    @Test
+    fun `统一认证主机上只给 WebView 带 TGC`() {
+        fun c(name: String, host: String) = Cookie.Builder().name(name).value("v").hostOnlyDomain(host).path("/").build()
+        assertFalse(keepOutOfWebView(c("TGC", "login.xjtu.edu.cn")))
+        assertTrue(keepOutOfWebView(c("SESSION", "login.xjtu.edu.cn")))
+        assertTrue(keepOutOfWebView(c("SESSION", "cas.xjtu.edu.cn")))
+        // 业务站点自己的会话照常注入
+        assertFalse(keepOutOfWebView(c("SESSION", "ywtb.xjtu.edu.cn")))
+        assertFalse(keepOutOfWebView(c("JSESSIONID", "jwxt.xjtu.edu.cn")))
+        // 挂在整个学校域上的 cookie 不受影响
+        val wide = Cookie.Builder().name("SID").value("v").domain("xjtu.edu.cn").path("/").build()
+        assertFalse(keepOutOfWebView(wide))
+    }
+
+    @Test
+    fun `删除用的 Set-Cookie 同名同路径且立即过期`() {
+        val cookie = Cookie.Builder().name("SESSION").value("s-1").hostOnlyDomain("login.xjtu.edu.cn").path("/cas").secure().httpOnly().build()
+        assertEquals("SESSION=; Path=/cas; Max-Age=0; Secure", expireCookieForWebView(cookie))
+    }
 }

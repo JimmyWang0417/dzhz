@@ -54,7 +54,13 @@ class SessionManager {
     private var backends: Map<AccessMode, SessionBackend> = buildBackends(null)
 
     /** 当前 backends 所属账号命名空间；null 为启动时的默认（匿名）。 */
-    private var backendSuffix: String? = null
+    @Volatile private var backendSuffix: String? = null
+
+    /**
+     * 站点会话眼下属于哪个账号命名空间（`AccountContext.suffixFor(账号)`；null = 匿名）。
+     * 切号时它先于 `AccountContext.activeAccountId` 换掉，调用方据此认出「切号进行到一半」。
+     */
+    val accountSuffix: String? get() = backendSuffix
 
     private fun buildBackends(accountSuffix: String?): Map<AccessMode, SessionBackend> =
         AccessMode.entries.associateWith { SessionBackend.create(it, accountSuffix ?: ANONYMOUS_SUFFIX) }

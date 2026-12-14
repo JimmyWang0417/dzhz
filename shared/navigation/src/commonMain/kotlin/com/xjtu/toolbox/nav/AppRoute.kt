@@ -264,6 +264,18 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Accounts : AppRoute { override val id get() = "accounts" }
     @Serializable data object WebVpnConverter : AppRoute { override val id get() = "webvpn_converter" }
 
+    /**
+     * 官方服务：学校官方服务入口的宫格页（`:app` 安卓专属）。
+     *
+     * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，登录态有效时接入
+     * 统一认证的服务免密进入；进页时先把统一认证的登录态补新，补不上时需在网页里登录。
+     */
+    @Serializable data object OfficialServices : AppRoute {
+        override val id get() = "official_services"
+        // 同 6.3.0「移动交大」：清单走一网通办 portal-api，进门前由导航根部先登好一网通办
+        override val loginType get() = LoginType.YWTB
+    }
+
     // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
     @Serializable data object Games : AppRoute { override val id get() = "games" }
     @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
@@ -287,7 +299,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
-    AppRoute.WebVpnConverter, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
+    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
     AppRoute.Tips,
 ).associateBy { it.id }

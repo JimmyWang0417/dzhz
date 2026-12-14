@@ -505,6 +505,11 @@ abstract class SiteSession(
                 // 注销后登记必先被置位拒绝，两端不会漏。
                 synchronized(stateLock) {
                     if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+                    // 装饰之后再核一次账号代数：入口校验后才切号的话，装饰可能已附上新账号的令牌，
+                    // 这时不能再借发起账号的 client 派出去（重放同样走这里）
+                    if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+                        throw AccountSwitchedException(siteName)
+                    }
                     inFlightCalls[call] = Unit
                 }
                 try {
