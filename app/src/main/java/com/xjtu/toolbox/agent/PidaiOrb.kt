@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.overlay.elementAnchor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -116,6 +117,11 @@ internal fun PidaiOrb(
      * 半透明时整层会画进一张矩形离屏图，投影被裁在矩形边上，贴边时露出一道硬边。
      */
     fade: () -> Float = { 1f },
+    /**
+     * 底栏那颗球的元素锚点（见 `ElementAnchor`）：子页上的悬浮球接手时这颗整颗藏起、同一帧换手（#952）。
+     * 玻璃是浮层渲染器画的、不在这颗球的图层里，所以玻璃的透明度也读锚点的「藏着」，不只是外层图层。
+     */
+    anchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
 ) {
     val style = pidaiNavAppearance()
     val gaze = rememberPidaiGaze()
@@ -140,13 +146,14 @@ internal fun PidaiOrb(
         DisposableEffect(glass, body) {
             glass.pull = body.pull
             glass.scale = { body.scale() * (0.6f + 0.4f * currentShown()) }
-            glass.alpha = { currentShown() * currentFade() }
+            glass.alpha = { if (anchor?.hidden == true) 0f else currentShown() * currentFade() }
             onDispose {}
         }
     }
 
     Box(
         modifier
+            .then(if (anchor != null) Modifier.elementAnchor(anchor) else Modifier)
             .onGloballyPositioned { onBoundsChange(it.boundsInRoot()) }
             .graphicsLayer {
                 val k = currentShown()

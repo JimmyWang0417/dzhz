@@ -355,17 +355,15 @@ internal fun MainScreen(
                 modifier = if (search.expanded) Modifier.pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
                 } else Modifier,
-                // 子页上的悬浮球接手多少，它就淡出多少：两颗在同一处交叠着换
-                shown = { shown.value * (1f - pidaiStage.orbLift()) },
+                shown = { shown.value },
+                // 子页上的悬浮球接手时由锚点把这颗整颗藏起（同一帧硬切，见 PidaiStageHost）
+                anchor = pidaiStage.barAnchor,
                 form = form,
                 voice = pidaiStage.voice,
                 onTap = pidai.onTap,
                 onHoldStart = pidai.onHoldStart,
                 onHoldEnd = pidaiStage::holdEnd,
-                onBoundsChange = {
-                    pidaiAnchor = it
-                    pidaiStage.barOrb = it
-                },
+                onBoundsChange = { pidaiAnchor = it },
             )
         },
         topBar = { shellTab, handles ->
@@ -397,7 +395,7 @@ internal fun MainScreen(
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
                 val screenWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
                 // 气泡对准小岱球（它常驻在底栏右边），从球那一点吐出来
-                BarBubbleSlot(anchorX = (pidaiStage.barOrb ?: pidaiAnchor)?.center?.x) { pivot ->
+                BarBubbleSlot(anchorX = (pidaiStage.barAnchor.boundsInWindow ?: pidaiAnchor)?.center?.x) { pivot ->
                     bubbleView(handles, msg, (screenWidth - 32.dp).coerceAtLeast(200.dp), pivot)
                 }
             }

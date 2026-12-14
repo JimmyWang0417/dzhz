@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.ui.overlay.elementAnchor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,17 +72,15 @@ class FloatingPidaiBarTest {
                         nav = ShellNavState(tabs, tabs.first.target, {}),
                         colors = NavigationBarDefaults.navigationBarItemColors(),
                         offsetY = 0.dp,
-                        bubble = { BarBubbleSlot(anchorX = (stage.barOrb ?: fallback)?.center?.x) { BasicText("主动提醒") } },
+                        bubble = { BarBubbleSlot(anchorX = (stage.barAnchor.boundsInWindow ?: fallback)?.center?.x) { BasicText("主动提醒") } },
                         accessory = { form ->
                             assertEquals(ShellBarAccessoryForm.FLOATING, form)
                             Box(
                                 Modifier.size(GLASS_BAR_HEIGHT)
                                     .offset { IntOffset(shift, 0) }
-                                    .onGloballyPositioned {
-                                        val bounds = it.boundsInRoot()
-                                        fallback = bounds
-                                        stage.barOrb = bounds
-                                    }
+                                    // 和正式代码一样：位置由底栏球的元素锚点报告
+                                    .elementAnchor(stage.barAnchor)
+                                    .onGloballyPositioned { fallback = it.boundsInRoot() }
                                     .clickable { taps++ }
                                     .semantics { contentDescription = "小岱助手" },
                             )

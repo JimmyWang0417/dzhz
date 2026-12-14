@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.ui.overlay.CoverWhile
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -100,14 +101,15 @@ internal class PidaiStage(
         }
     private var capturing = false
 
-    /** 底栏那颗球的位置：气泡对着它冒。 */
-    var barOrb by mutableStateOf<Rect?>(null)
+    /**
+     * 底栏那颗球的元素锚点：报告它在窗口里的位置（子页悬浮球在它和停靠点之间走、气泡对着它冒），
+     * 悬浮球接手时由锚点把它整颗藏起（见 [PidaiStageHost]）。
+     */
+    val barAnchor = com.xjtu.toolbox.ui.overlay.ElementAnchor()
 
     /** 主界面此刻被上面的页盖住多少（0 = 没盖，1 = 盖满），跟着转场和返回手势逐帧变。 */
     var mainDepth: () -> Float by mutableStateOf({ 0f })
 
-    /** 悬浮球接手了多少（0..1）：底栏那颗按它淡出，两颗在同一个位置上交叠着换，不是一下子切。 */
-    var orbLift: () -> Float by mutableStateOf({ 0f })
 
     /** 一份「属于哪一页」的东西：页面身份变了就作废。 */
     private class PageBound<T>(val key: Any?, val value: T)
@@ -357,8 +359,6 @@ private fun smooth(x: Float): Float {
     return t * t * t * (t * (t * 6f - 15f) + 10f)
 }
 
-/** 转场头上这一段用来和底栏那颗球交叠着换。 */
-private const val ORB_HANDOFF = 0.3f
 
 /** 球外面留给投影的一圈：挪动时连投影一起重画，不然投影在球的边界外被齐齐切断，像罩了个方框。 */
 private val ORB_SHADOW_ROOM = 28.dp
@@ -418,7 +418,7 @@ internal fun PidaiStageHost(
         track.last = top
     }
     if (top != null) track.allowed = !hidesOrb(top)
-    val dock = stage.barOrb
+    val dock = stage.barAnchor.boundsInWindow
     // 球的位置由「主界面被盖住多少」直接换算，和转场同一拍、手势也跟手；换算用一条两头缓的曲线（见 orbCurve）
     val travel: () -> Float = remember(stage) { { orbCurve(stage.mainDepth().coerceIn(0f, 1f)) } }
     val away by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.mainDepth() > 0.001f } }
@@ -426,15 +426,17 @@ internal fun PidaiStageHost(
     val returning = top == null && track.allowed && away && dock != null
     val visible = (top != null && !hidesOrb(top) || returning) && !stage.hover && !imeShown && orbHiders == 0
     val follow = dock != null
-    // 起步那一小段两颗球几乎重合：这段里悬浮球淡入、底栏那颗淡出，材质是渐渐换过去的
+    // 和底栏那颗交接走元素锚点（同菜单、首页卡片放大）：主界面一被盖住（深度离开 0），悬浮球整颗不透明地接手、
+    // 锚点把底栏那颗整颗藏起；回到主界面落定（深度回到 0，两颗正好重合）那一帧换回去。
+    // 「悬浮球在不在画」和「底栏那颗藏没藏」读的是同一个 covering，又画在同一个窗口里：只硬切一次，同一帧换手（#952）。
+    // 以前在深度 0–0.3 里按 a / 1−a 交叉淡化、底栏那颗还借「显示」一起缩放：中途两颗都半透明、
+    // 位置大小又没对齐，落地那一帧叠出一个发灰的重影（录屏逐帧可见），就是「闪一下」
     val handing = androidx.compose.runtime.rememberUpdatedState(visible && follow)
-    val lift: () -> Float = remember(stage) {
-        { if (handing.value) smooth(stage.mainDepth().coerceIn(0f, 1f) / ORB_HANDOFF) else 0f }
+    val covering: () -> Boolean = remember(stage) {
+        { handing.value && stage.mainDepth() > 0.001f }
     }
-    androidx.compose.runtime.DisposableEffect(stage) {
-        stage.orbLift = lift
-        onDispose { stage.orbLift = { 0f } }
-    }
+    with(stage.barAnchor) { CoverWhile(covering) }
+    val lift: () -> Float = remember(covering) { { if (covering()) 1f else 0f } }
     AnimatedVisibility(
         visible = visible,
         // 从主界面出来、回主界面：球就在底栏那颗的位置上，直接换，不淡不缩
