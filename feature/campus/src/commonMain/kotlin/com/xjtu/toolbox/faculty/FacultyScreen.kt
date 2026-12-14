@@ -50,6 +50,8 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,6 +126,9 @@ fun FacultyScreen(
     val listState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     var picker by remember { mutableStateOf<PickerTarget?>(null) }
     val members = vm.members
+    // 名片墙 / 列表两种排法（#944），记在本机
+    val layoutPrefs = remember { com.xjtu.toolbox.platform.keyValueStore("faculty_prefs") }
+    var asList by remember { mutableStateOf(layoutPrefs.getBoolean(KEY_AS_LIST, false)) }
 
     // 回到顶部单独一个 effect：放在查询成功的回调里时列表还没渲染（仍在转圈），scrollToItem 会一直挂起
     LaunchedEffect(vm.searchGeneration) {
@@ -142,6 +147,17 @@ fun FacultyScreen(
         title = "教师主页",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
+        actions = {
+            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = {
+                asList = !asList
+                layoutPrefs.putBoolean(KEY_AS_LIST, asList)
+            }) {
+                Icon(
+                    if (asList) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
+                    contentDescription = if (asList) "名片排列" else "列表排列",
+                )
+            }
+        },
     ) { page ->
         // 宽屏：左栏检索 + 列表，右栏常驻详情（点左边的老师直接换右边的内容，不再弹底部弹窗）。
         // 以前宽屏只是把整页限宽 720dp 居中，列表窄窄一条，两边空着。
@@ -194,8 +210,10 @@ fun FacultyScreen(
             // 两列名片墙：照片在上、名字与职称在下，宽一点的屏自动多排几列
             val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope) -> androidx.compose.foundation.lazy.grid.GridItemSpan =
                 { androidx.compose.foundation.lazy.grid.GridItemSpan(it.maxLineSpan) }
+            // 列表排法也用这一个网格（单列）：滚动位置、触底加载、上报顶栏都是同一份，切换时不重来
             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 150.dp),
+                columns = if (asList) androidx.compose.foundation.lazy.grid.GridCells.Fixed(1)
+                    else androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 150.dp),
                 state = listState,
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
                 contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
@@ -231,7 +249,8 @@ fun FacultyScreen(
                         )
                     }
                     items(members, key = { it.teacherId }) { member ->
-                        FacultyTile(member, photo) { vm.detail = member }
+                        if (asList) FacultyRow(member, photo) { vm.detail = member }
+                        else FacultyTile(member, photo) { vm.detail = member }
                     }
                     if (vm.loadingMore) {
                         item(span = full) { LoadingState("正在加载更多…") }
@@ -424,6 +443,65 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
         }
     }
 }
+
+/**
+ * 列表里的一行（#944）：左边圆头像，右边名字、身份、研究方向。
+ * 一镜到底的三个键和名片一样（整块、照片、名字）：头像飞成主页的圆头像、名字飞成大标题，两种排法都接得上。
+ */
+@Composable
+private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
+        onClick = onClick,
+        pressFeedbackType = PressFeedbackType.Sink,
+        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
+        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 两端都是圆的：停稳和对方那一端都取 50%
+            photo(
+                member,
+                Modifier
+                    .sharedElementOf(facultyPhotoKey(member.teacherId))
+                    .clip(photoMorphShape(rest = 50f, away = 50f))
+                    .size(52.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    member.name,
+                    style = MiuixTheme.textStyles.subtitle,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.sharedText(facultyNameKey(member.teacherId)),
+                )
+                val meta = buildList {
+                    if (member.proRank.isNotBlank()) add(member.proRank)
+                    if (member.isDoctoralTutor) add("博导") else if (member.isMasterTutor) add("硕导")
+                    if (member.collegeName.isNotBlank()) add(member.collegeName)
+                }
+                if (meta.isNotEmpty()) Text(
+                    meta.joinToString(" · "),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val directions = member.researchDirections.take(3).joinToString("、")
+                if (directions.isNotBlank()) Text(
+                    directions,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private const val KEY_AS_LIST = "as_list"
 
 /** 筛选胶囊：没选时写类别名，选了写出选中的值（主题色），末尾 ▾ 表示能点开选。 */
 @Composable
