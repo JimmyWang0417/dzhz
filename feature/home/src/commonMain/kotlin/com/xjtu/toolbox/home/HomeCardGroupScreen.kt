@@ -638,6 +638,8 @@ private fun CardGroupScroll(
     val board = env.board
     val host = env.host
     val motion = board.motion
+    // 下拉刷新（#950），同经典布局：只包滚动这一列，圈出在顶栏下面
+    HomePullRefresh(host, contentTopPadding + if (collapsible) BAR_HEIGHT else 0.dp) {
     Column(
         Modifier
             .fillMaxSize()
@@ -721,6 +723,7 @@ private fun CardGroupScroll(
             GapNote(note)
         }
         Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
+    }
     }
 }
 
