@@ -24,7 +24,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.pager.HorizontalPager
@@ -46,6 +45,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -55,14 +55,16 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.pressScale
+import com.xjtu.toolbox.ui.overlay.MorphBlockAppearance
+import com.xjtu.toolbox.ui.overlay.PublishAppearance
+import com.xjtu.toolbox.ui.overlay.morphBlockSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphBlockSource
 import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
@@ -659,105 +661,153 @@ fun CourseCell(
         wallpaper != null && !reducedEffects -> Modifier.frostedCardFinish(radius, fillColor, rememberWallpaperGlassLight(isDark), isDark)
         else -> null
     }
-    val interaction = remember { MutableInteractionSource() }
+    val look = CourseCellLook(
+        name = name, location = location, weekInfo = weekInfo, spanSections = spanSections, tag = tag, badge = badge,
+        textColor = textColor, customWallpaper = customWallpaper, flat = flat, backing = backing, courseTint = courseTint,
+    )
+    // 课格能长成课程详情弹层（手机上，见 MorphSheet）：底和内容拆成两份，课格自己用这两份画，
+    // 交给弹层的也是这两份——弹层在课格那一端画出来和课格逐像素一样，长大时底跟着块重排、内容淡去
+    val source = rememberMorphBlockSource(pressedScale = 0.96f)
+    val latestLook = rememberUpdatedState(look)
+    val appearance = remember(source) {
+        MorphBlockAppearance(
+            cornerRadius = radius,
+            background = { CourseCellBackground(latestLook.value) },
+            content = { CourseCellContent(latestLook.value) },
+            transform = source.transform,
+        )
+    }
+    source.PublishAppearance(appearance)
     // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(
         Modifier
             .fillMaxSize()
-            .pressScale(interaction, pressed = 0.96f)
-            .clip(shape)
-            .then(if (backing == null) flat else Modifier)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+            .morphBlockSource(source, onClick = onClick)
+            .clip(shape),
     ) {
-        if (backing != null) Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
-        if (customWallpaper) Spacer(Modifier.matchParentSize().background(courseTint))
-        Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
-            Column(
-                Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (!tag.isNullOrBlank()) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(textColor.copy(alpha = 0.2f))
-                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
-                    ) {
-                        Text(
-                            tag,
-                            fontSize = CompactTypography.fontSize,
-                            lineHeight = CompactTypography.lineHeight,
-                            fontWeight = FontWeight.Bold,
-                            color = textColor,
-                            maxLines = 1,
-                        )
-                    }
-                    Spacer(Modifier.height(1.dp))
+        CourseCellBackground(look)
+        CourseCellContent(look)
+    }
+}
+
+/** 课格这一次的样子：自己画、交给弹层画都用它。 */
+private class CourseCellLook(
+    val name: String,
+    val location: String,
+    val weekInfo: String,
+    val spanSections: Int,
+    val tag: String?,
+    val badge: SlotMark?,
+    val textColor: Color,
+    val customWallpaper: Boolean,
+    /** 没有壁纸玻璃时的实色底 + 描边。 */
+    val flat: Modifier,
+    /** 壁纸玻璃（有它时不画 [flat]）。 */
+    val backing: Modifier?,
+    val courseTint: Color,
+)
+
+/** 课格的底（铺满父级、不裁圆角，外框由课格或弹层裁）。 */
+@Composable
+private fun BoxScope.CourseCellBackground(look: CourseCellLook) {
+    val backing = look.backing
+    if (backing == null) Spacer(Modifier.matchParentSize().then(look.flat))
+    else Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+    if (look.customWallpaper) Spacer(Modifier.matchParentSize().background(look.courseTint))
+}
+
+/** 课格上的字和角标（透明底）。 */
+@Composable
+private fun BoxScope.CourseCellContent(look: CourseCellLook) {
+    val name = look.name
+    val location = look.location
+    val weekInfo = look.weekInfo
+    val spanSections = look.spanSections
+    val tag = look.tag
+    val badge = look.badge
+    val textColor = look.textColor
+    val customWallpaper = look.customWallpaper
+    Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (!tag.isNullOrBlank()) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(textColor.copy(alpha = 0.2f))
+                        .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                ) {
+                    Text(
+                        tag,
+                        fontSize = CompactTypography.fontSize,
+                        lineHeight = CompactTypography.lineHeight,
+                        fontWeight = FontWeight.Bold,
+                        color = textColor,
+                        maxLines = 1,
+                    )
                 }
+                Spacer(Modifier.height(1.dp))
+            }
+            Text(
+                name,
+                fontSize = CompactTypography.fontSize,
+                lineHeight = CompactTypography.lineHeight,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+                textAlign = TextAlign.Center,
+                maxLines = when {
+                    spanSections >= 4 -> 5
+                    spanSections >= 3 -> 4
+                    else -> 2
+                },
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (spanSections >= 2 && location.isNotEmpty()) {
+                Spacer(Modifier.height(1.dp))
                 Text(
-                    name,
+                    "@$location",
                     fontSize = CompactTypography.fontSize,
                     lineHeight = CompactTypography.lineHeight,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor,
+                    color = if (customWallpaper) textColor else textColor.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
-                    maxLines = when {
-                        spanSections >= 4 -> 5
-                        spanSections >= 3 -> 4
-                        else -> 2
-                    },
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (spanSections >= 2 && location.isNotEmpty()) {
-                    Spacer(Modifier.height(1.dp))
-                    Text(
-                        "@$location",
-                        fontSize = CompactTypography.fontSize,
-                        lineHeight = CompactTypography.lineHeight,
-                        color = if (customWallpaper) textColor else textColor.copy(alpha = 0.85f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (weekInfo.isNotEmpty() && spanSections >= 2) {
-                    Text(
-                        weekInfo,
-                        fontSize = CompactTypography.fontSize,
-                        lineHeight = CompactTypography.lineHeight,
-                        color = if (customWallpaper) textColor else textColor.copy(alpha = 0.72f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            }
+            if (weekInfo.isNotEmpty() && spanSections >= 2) {
+                Text(
+                    weekInfo,
+                    fontSize = CompactTypography.fontSize,
+                    lineHeight = CompactTypography.lineHeight,
+                    color = if (customWallpaper) textColor else textColor.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
-        badge?.let { mark ->
-            // 中性标记用课格自己的文字色：深浅底都看得见，又不抢眼。
-            val dot = mark.color ?: textColor.copy(alpha = 0.9f)
-            val ring = if (mark.color == null) {
-                if (textColor == Color.White) Color.Black.copy(alpha = 0.35f)
-                else Color.White.copy(alpha = 0.55f)
-            } else {
-                textColor.copy(alpha = 0.55f)
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(3.dp)
-                    .size(if (mark.color == null) 6.dp else 7.dp)
-                    .background(ring, CircleShape)
-                    .padding(1.dp)
-                    .background(dot, CircleShape)
-            )
+    }
+    // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
+    badge?.let { mark ->
+        // 中性标记用课格自己的文字色：深浅底都看得见，又不抢眼。
+        val dot = mark.color ?: textColor.copy(alpha = 0.9f)
+        val ring = if (mark.color == null) {
+            if (textColor == Color.White) Color.Black.copy(alpha = 0.35f)
+            else Color.White.copy(alpha = 0.55f)
+        } else {
+            textColor.copy(alpha = 0.55f)
         }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(3.dp)
+                .size(if (mark.color == null) 6.dp else 7.dp)
+                .background(ring, CircleShape)
+                .padding(1.dp)
+                .background(dot, CircleShape)
+        )
     }
 }
 

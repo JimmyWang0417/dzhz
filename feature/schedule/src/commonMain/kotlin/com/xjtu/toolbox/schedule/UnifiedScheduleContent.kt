@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditCalendar
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,12 +58,17 @@ import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.overlay.MorphBlockAppearance
+import com.xjtu.toolbox.ui.overlay.PublishAppearance
+import com.xjtu.toolbox.ui.overlay.morphBlockSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphBlockSource
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -534,11 +540,32 @@ private fun TimelineRow(
                 .background(accent.copy(alpha = alpha)),
         )
         Spacer(Modifier.width(10.dp))
+        val cardColors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.12f * alpha))
+        // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来。
+        // 长度由这一行持有：课程卡交给详情弹层画的那一份读的是同一个值，不会在弹层里从零再长一遍
+        val grown = com.xjtu.toolbox.ui.components.rememberRollingValue((progress ?: 0f).toDouble(), 700)
+        val body: @Composable () -> Unit = {
+            TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
+        }
+        // 课程卡能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份
+        val source = rememberMorphBlockSource(pressedScale = 0.98f)
+        if (e.course != null) {
+            val latestColors = rememberUpdatedState(cardColors)
+            val latestBody = rememberUpdatedState(body)
+            val appearance = remember(source) {
+                MorphBlockAppearance(
+                    cornerRadius = 12.dp,
+                    background = { Card(Modifier.fillMaxSize(), cornerRadius = 12.dp, colors = latestColors.value) {} },
+                    content = {
+                        CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { latestBody.value() }
+                    },
+                    transform = source.transform,
+                )
+            }
+            source.PublishAppearance(appearance)
+        }
         Card(
-            modifier = Modifier.weight(1f),
-            cornerRadius = 12.dp,
-            colors = CardDefaults.defaultColors(color = accent.copy(alpha = 0.12f * alpha)),
-            onClick = {
+            modifier = Modifier.weight(1f).morphBlockSource(source) {
                 when {
                     e.course != null -> onCourseClick(e.course)
                     e.todo != null -> onTodoClick(e.todo)
@@ -546,72 +573,86 @@ private fun TimelineRow(
                     else -> e.route?.let(onNavigate)
                 }
             },
+            cornerRadius = 12.dp,
+            colors = cardColors,
         ) {
-            // 正在上的课：卡底从左到右铺一层更深的颜色表示已上的部分，进场时长出来
-            val grown = com.xjtu.toolbox.ui.components.rememberRollingValue((progress ?: 0f).toDouble(), 700)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        if (progress != null) {
-                            drawRect(accent.copy(alpha = 0.14f), size = size.copy(width = size.width * grown.value))
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    e.todo?.let { todo ->
-                        TodoCheck(accent, e.title, onCheck = { onTodoCheck(todo) })
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    val badge = when (e.kind) {
-                        EntryKind.EXAM -> "考试"
-                        EntryKind.HOMEWORK -> "作业"
-                        EntryKind.CALENDAR -> "日历"
-                        EntryKind.TODO -> "待办"
-                        EntryKind.COURSE -> null
-                    }
-                    if (badge != null) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = accent.copy(alpha = 0.9f),
-                        ) {
-                            Text(
-                                badge,
-                                Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = Color.White,
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(
-                        e.title,
-                        style = MiuixTheme.textStyles.body1,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = alpha),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (attendanceStatus != null) {
-                        Spacer(Modifier.width(8.dp))
-                        TodayAttendanceBadge(attendanceStatus)
-                    }
-                }
-                val sub = listOfNotNull(
-                    e.place.takeIf { it.isNotBlank() },
-                    e.detail.takeIf { it.isNotBlank() },
-                ).joinToString("  ·  ")
-                if (sub.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        sub,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
-                    )
+            body()
+        }
+    }
+}
+
+/** 时间轴卡片里的字（透明底）：卡片自己和课程详情弹层画的都是它。 */
+@Composable
+private fun TimelineCardBody(
+    e: TimelineEntry,
+    accent: Color,
+    alpha: Float,
+    ongoing: Boolean,
+    grown: () -> Float,
+    onTodoCheck: (SelfTodo) -> Unit,
+    attendanceStatus: WaterType?,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                if (ongoing) {
+                    drawRect(accent.copy(alpha = 0.14f), size = size.copy(width = size.width * grown()))
                 }
             }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            e.todo?.let { todo ->
+                TodoCheck(accent, e.title, onCheck = { onTodoCheck(todo) })
+                Spacer(Modifier.width(8.dp))
+            }
+            val badge = when (e.kind) {
+                EntryKind.EXAM -> "考试"
+                EntryKind.HOMEWORK -> "作业"
+                EntryKind.CALENDAR -> "日历"
+                EntryKind.TODO -> "待办"
+                EntryKind.COURSE -> null
+            }
+            if (badge != null) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = accent.copy(alpha = 0.9f),
+                ) {
+                    Text(
+                        badge,
+                        Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = Color.White,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                e.title,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Bold,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = alpha),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (attendanceStatus != null) {
+                Spacer(Modifier.width(8.dp))
+                TodayAttendanceBadge(attendanceStatus)
+            }
+        }
+        val sub = listOfNotNull(
+            e.place.takeIf { it.isNotBlank() },
+            e.detail.takeIf { it.isNotBlank() },
+        ).joinToString("  ·  ")
+        if (sub.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                sub,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
+            )
         }
     }
 }
@@ -960,7 +1001,7 @@ fun SemesterCourseList(
                             modifier = Modifier.padding(horizontal = 14.dp),
                             color = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
                         )
-                        SemesterRowContent(row, textbooks, Modifier.clickable { onCourseClick(row.course) })
+                        EndedSemesterRow(row, textbooks, onCourseClick)
                     }
                 }
             }
@@ -970,16 +1011,52 @@ fun SemesterCourseList(
 
 @Composable
 private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onCourseClick: (CourseItem) -> Unit) {
+    // 页面底色就是 surface，卡片再用 surface 就等于没有卡片——
+    // 看上去是一堆字直接浮在背景上。全 app 的卡片都用 surfaceVariant。
+    val colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
+    // 能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份
+    val source = rememberMorphBlockSource(pressedScale = 0.98f)
+    val latestColors = rememberUpdatedState(colors)
+    val latestRow = rememberUpdatedState(row to textbooks)
+    val appearance = remember(source) {
+        MorphBlockAppearance(
+            cornerRadius = 14.dp,
+            background = { Card(Modifier.fillMaxSize(), cornerRadius = 14.dp, colors = latestColors.value) {} },
+            content = {
+                val (r, books) = latestRow.value
+                CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { SemesterRowContent(r, books) }
+            },
+            transform = source.transform,
+        )
+    }
+    source.PublishAppearance(appearance)
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().morphBlockSource(source) { onCourseClick(row.course) },
         cornerRadius = 14.dp,
-        // 页面底色就是 surface，卡片再用 surface 就等于没有卡片——
-        // 看上去是一堆字直接浮在背景上。全 app 的卡片都用 surfaceVariant。
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-        onClick = { onCourseClick(row.course) },
+        colors = colors,
     ) {
         SemesterRowContent(row, textbooks)
     }
+}
+
+/** 「已结束」折叠组里的一行：没有自己的底（底是外面那张卡），从这一行的位置长出课程详情弹层。 */
+@Composable
+private fun EndedSemesterRow(row: SemesterRow, textbooks: List<TextbookItem>, onCourseClick: (CourseItem) -> Unit) {
+    val source = rememberMorphBlockSource(pressedScale = 0.98f)
+    val latestRow = rememberUpdatedState(row to textbooks)
+    val appearance = remember(source) {
+        MorphBlockAppearance(
+            cornerRadius = 0.dp,
+            background = {},
+            content = {
+                val (r, books) = latestRow.value
+                SemesterRowContent(r, books)
+            },
+            transform = source.transform,
+        )
+    }
+    source.PublishAppearance(appearance)
+    SemesterRowContent(row, textbooks, Modifier.morphBlockSource(source) { onCourseClick(row.course) })
 }
 
 @Composable

@@ -103,6 +103,10 @@ import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.nav.AppRoute
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.util.campusTimeHint
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import com.xjtu.toolbox.ui.overlay.LocalMorphSourceTracker
+import com.xjtu.toolbox.ui.overlay.MorphSheet
+import com.xjtu.toolbox.ui.overlay.MorphSourceTracker
 
 private val scheduleSidePaneWidth = 360.dp
 
@@ -215,7 +219,11 @@ fun ScheduleScreen(
             }
         },
     ) { _ ->
-        ScheduleBody(s, d, contentBottomPadding, contentTopPadding, topAppBarScrollBehavior, onNavigate, isWideLayout)
+        // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 MorphSheet）。
+        // 宽屏详情在常驻右栏，不弹层，元素也就不用报位置
+        CompositionLocalProvider(LocalMorphSourceTracker provides s.morphTracker.takeIf { !isWideLayout }) {
+            ScheduleBody(s, d, contentBottomPadding, contentTopPadding, topAppBarScrollBehavior, onNavigate, isWideLayout)
+        }
     }
 
     // 宽屏选中的课长在常驻右栏里，不算一层页面：返回直接走页面自己的返回逻辑，
@@ -225,21 +233,25 @@ fun ScheduleScreen(
     // 下钻能力不能因为从哪一级点进来而不同。
     // 宽屏不走这一支：右栏已经在展示同一份选中，再弹一次就是两份。
     if (!isWideLayout) s.unifiedSelectedCourse?.let { course ->
-        val showDetail = remember(course) { mutableStateOf(true) }
-        CourseDetailDialog(
-            host = host,
-            show = showDetail,
-            course = course,
-            allCourseNames = d.allCourseNames,
-            onDismiss = { s.unifiedSelectedCourse = null },
-            textbooks = vm.textbooks,
-            textbooksProblem = vm.textbooksBackgroundError,
-            credits = vm.credits,
-            termCode = vm.selectedTermCode,
-            occurrence = s.unifiedOccurrence,
-            onRequestTextbooks = vm::requestTextbooksInBackground,
-            onNavigate = onNavigate,
-        )
+        // 按「从哪个元素点开」区分：同一个元素在收起途中又被点一下，接着这一份往回长，不另起一份
+        key(s.unifiedAnchor ?: course) {
+            val showDetail = remember(s.unifiedTap) { mutableStateOf(true) }
+            CourseDetailDialog(
+                host = host,
+                show = showDetail,
+                course = course,
+                anchor = s.unifiedAnchor,
+                allCourseNames = d.allCourseNames,
+                onDismiss = { s.unifiedSelectedCourse = null },
+                textbooks = vm.textbooks,
+                textbooksProblem = vm.textbooksBackgroundError,
+                credits = vm.credits,
+                termCode = vm.selectedTermCode,
+                occurrence = s.unifiedOccurrence,
+                onRequestTextbooks = vm::requestTextbooksInBackground,
+                onNavigate = onNavigate,
+            )
+        }
     }
 }
 
@@ -259,6 +271,12 @@ private class ScheduleScreenState(
     var unifiedSelectedCourse by mutableStateOf<CourseItem?>(null)
     /** 今日那一级点课时带上今天；学期那一级说不出是哪一次，保持 null。 */
     var unifiedOccurrence by mutableStateOf<Occurrence?>(null)
+    /** 点开详情的那个元素（详情弹层从它长出来、收回它）；不是点元素打开的为 null。 */
+    var unifiedAnchor by mutableStateOf<ElementAnchor?>(null)
+    /** 每点一次加一：同一门课再点一次也要重新打开。 */
+    var unifiedTap by mutableIntStateOf(0)
+    /** 手机上点课时元素在这里登记自己（见 MorphSourceTracker）。 */
+    val morphTracker = MorphSourceTracker()
     var showWeekPicker by mutableStateOf(false)
     var showExportMenu by mutableStateOf(false)
     var showCalendarPanel by mutableStateOf(false)
@@ -271,6 +289,8 @@ private class ScheduleScreenState(
         if (custom != null) editingCourse = custom
         else {
             unifiedOccurrence = occurrence
+            unifiedAnchor = morphTracker.tapping
+            unifiedTap++
             unifiedSelectedCourse = course
         }
     }
@@ -1409,6 +1429,10 @@ private fun ScheduleTabContent(
     val allNames = remember(courses) { courses.map { it.courseName }.distinct().sorted() }
     var selectedCourse by remember { mutableStateOf<CourseItem?>(null) }
     var selectedOccurrence by remember { mutableStateOf<Occurrence?>(null) }
+    /** 点开详情的那个课格（详情弹层从它长出来）与点击次数，见 ScheduleScreenState 里同名的那一对。 */
+    var selectedAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
+    var selectedTap by remember { mutableIntStateOf(0) }
+    val morphTracker = LocalMorphSourceTracker.current
     var selectedExam by remember { mutableStateOf<ExamItem?>(null) }
     // PR T：这是独立于 ScheduleScreen 的私有 Composable，haptics 不能从外层直接闭包过来，本地再取一份。
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
@@ -1418,6 +1442,8 @@ private fun ScheduleTabContent(
             onCourseSelected(course, occurrence)
         } else {
             selectedOccurrence = occurrence
+            selectedAnchor = morphTracker?.tapping
+            selectedTap++
             selectedCourse = course
         }
     }
@@ -1560,22 +1586,26 @@ private fun ScheduleTabContent(
     }
 
     // 课程详情弹窗（仅普通课程；自定义课程已在点击时分流到编辑弹窗）
+    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 MorphSheet）
     selectedCourse?.let { course ->
-        val showCourseDetail = remember(course) { mutableStateOf(true) }
-        CourseDetailDialog(
-            host = host,
-            show = showCourseDetail,
-            course = course,
-            allCourseNames = allNames,
-            onDismiss = { selectedCourse = null },
-            textbooks = textbooks,
-            textbooksProblem = textbooksProblem,
-            credits = credits,
-            termCode = selectedTermCode,
-            occurrence = selectedOccurrence,
-            onRequestTextbooks = onRequestTextbooks,
-            onNavigate = onNavigate,
-        )
+        key(selectedAnchor ?: course) {
+            val showCourseDetail = remember(selectedTap) { mutableStateOf(true) }
+            CourseDetailDialog(
+                host = host,
+                show = showCourseDetail,
+                course = course,
+                anchor = selectedAnchor,
+                allCourseNames = allNames,
+                onDismiss = { selectedCourse = null },
+                textbooks = textbooks,
+                textbooksProblem = textbooksProblem,
+                credits = credits,
+                termCode = selectedTermCode,
+                occurrence = selectedOccurrence,
+                onRequestTextbooks = onRequestTextbooks,
+                onNavigate = onNavigate,
+            )
+        }
     }
 
     // 考试详情弹窗（从周视图点击考试格子弹出）
@@ -1924,8 +1954,8 @@ private fun AutoDndPromptCard(dnd: AutoDndAccess, onDismissed: () -> Unit) {
 /**
  * 课程详情的**内容**，不含容器。
  *
- * 手机上被 [CourseDetailDialog] 包在 OverlayBottomSheet 里（行为与抽出前一致），
- * 宽屏下直接长在课表右侧的常驻详情栏里。
+ * 宽屏下直接长在课表右侧的常驻详情栏里。手机上的弹层（[CourseDetailDialog]）不用它的标题行，
+ * 换成课程色块（元素长成的那一块），下面接同一份 [CourseDetailBody]。
  *
  * 不再有底部的「知道了」：弹窗下滑、点外面、返回键都能关，多一颗按钮只占高度。
  */
@@ -1948,16 +1978,6 @@ private fun CourseDetailContent(
     onNavigate: (AppRoute) -> Unit = {},
 ) {
     val isAgenda = course.courseType == "日程"
-        // 异步获取教室座位数。只有本端真接了这一档才去问（见 ScheduleCapability.SEAT_COUNT）：
-        // 空闲教室那套取数在 `:data`、要站点会话，桌面还没接。
-        var seatCount by remember { mutableStateOf<Int?>(null) }
-        LaunchedEffect(course.location) {
-            if (course.location.isNotEmpty() && ScheduleCapability.SEAT_COUNT in host.honored) {
-                seatCount = kotlinx.coroutines.withContext(host.io) {
-                    try { host.roomSeatCount(course.location) } catch (_: Exception) { null }
-                }
-            }
-        }
         // 标题一段、信息一块、下钻一块。原来是所有行平铺、统一 8dp，
         // 标题、地点、时间、教材、回放一视同仁地排下来，看不出哪些是一组的。
         Column(
@@ -1983,11 +2003,7 @@ private fun CourseDetailContent(
                     if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
                 }
                 // 课名下面一行：学分 · 课程性质（有哪个写哪个）
-                val credit = credits[course.courseCode]?.takeIf { !isAgenda }
-                listOfNotNull(
-                    credit?.let { c -> "${if (c % 1.0 == 0.0) c.toInt().toString() else c.toString()} 学分" },
-                    course.courseType.takeIf { it.isNotBlank() && !isAgenda },
-                ).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                courseDetailSubtitle(course, credits, isAgenda)?.let {
                     Spacer(Modifier.height(3.dp))
                     Text(
                         it,
@@ -1996,26 +2012,63 @@ private fun CourseDetailContent(
                     )
                 }
             }
-            // 压成两行：谁在哪、什么时候。原来五行图标各占一行，一加下钻区就爆。
-            CourseDetailMetadata(course, occurrence, isAgenda, seatCount)
-            // 座位数是信息卡里的一行，不是下钻项：没这一档就在卡片下面交代一句。
-            if (ScheduleCapability.SEAT_COUNT !in host.honored) {
-                host.gapNote(ScheduleCapability.SEAT_COUNT)?.let { GapNote(it) }
-            }
-            // 下钻区：教材 → 全文、思源学堂、课程回放、本课考勤。见 CourseLinkSections。
-            CourseLinkSections(
-                host = host,
-                course = course,
-                textbooks = textbooks,
-                textbooksProblem = textbooksProblem,
-                termCode = termCode,
-                occurrence = occurrence,
-                onRequestTextbooks = onRequestTextbooks,
-                onNavigate = onNavigate,
-            )
+            CourseDetailBody(host, course, textbooks, textbooksProblem, termCode, occurrence, onRequestTextbooks, onNavigate)
         }
         Spacer(Modifier.height(16.dp))
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+}
+
+/** 课名下面那一行：学分 · 课程性质（有哪个写哪个）；都没有时为 null。 */
+private fun courseDetailSubtitle(course: CourseItem, credits: Map<String, Double>, isAgenda: Boolean): String? {
+    val credit = credits[course.courseCode]?.takeIf { !isAgenda }
+    return listOfNotNull(
+        credit?.let { c -> "${if (c % 1.0 == 0.0) c.toInt().toString() else c.toString()} 学分" },
+        course.courseType.takeIf { it.isNotBlank() && !isAgenda },
+    ).joinToString(" · ").takeIf { it.isNotEmpty() }
+}
+
+/** 课程详情的信息卡与下钻区（不含标题）：宽屏右栏和手机弹层共用。 */
+@Composable
+private fun CourseDetailBody(
+    host: ScheduleHost,
+    course: CourseItem,
+    textbooks: List<TextbookItem>,
+    textbooksProblem: String?,
+    termCode: String,
+    occurrence: Occurrence?,
+    onRequestTextbooks: () -> Unit,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    val isAgenda = course.courseType == "日程"
+    // 异步获取教室座位数。只有本端真接了这一档才去问（见 ScheduleCapability.SEAT_COUNT）：
+    // 空闲教室那套取数在 `:data`、要站点会话，桌面还没接。
+    var seatCount by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(course.location) {
+        if (course.location.isNotEmpty() && ScheduleCapability.SEAT_COUNT in host.honored) {
+            seatCount = kotlinx.coroutines.withContext(host.io) {
+                try { host.roomSeatCount(course.location) } catch (_: Exception) { null }
+            }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 压成两行：谁在哪、什么时候。原来五行图标各占一行，一加下钻区就爆。
+        CourseDetailMetadata(course, occurrence, isAgenda, seatCount)
+        // 座位数是信息卡里的一行，不是下钻项：没这一档就在卡片下面交代一句。
+        if (ScheduleCapability.SEAT_COUNT !in host.honored) {
+            host.gapNote(ScheduleCapability.SEAT_COUNT)?.let { GapNote(it) }
+        }
+        // 下钻区：教材 → 全文、思源学堂、课程回放、本课考勤。见 CourseLinkSections。
+        CourseLinkSections(
+            host = host,
+            course = course,
+            textbooks = textbooks,
+            textbooksProblem = textbooksProblem,
+            termCode = termCode,
+            occurrence = occurrence,
+            onRequestTextbooks = onRequestTextbooks,
+            onNavigate = onNavigate,
+        )
+    }
 }
 
 @Composable
@@ -2099,14 +2152,23 @@ private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgen
     }
 }
 
+/**
+ * 手机上的课程详情弹层：从点开它的元素（课格 / 时间轴卡片 / 学期列表卡片，[anchor]）长出来，
+ * 元素的色块长成弹层顶上的课程色块，收起时缩回元素（见 MorphSheet）。没有 [anchor] 时从底边滑上来。
+ *
+ * [show] 变 false 时演完收起才调 [onDismiss]（调用方在那时清掉选中）。
+ * 点了下钻入口要跳页时不演收起，直接 [onDismiss]，元素当场放回来。
+ */
 @Composable
 private fun CourseDetailDialog(
-    /** 宿主槽位，原样交给 [CourseDetailContent] 的下钻区。 */
+    /** 宿主槽位，原样交给下钻区。 */
     host: ScheduleHost,
     show: MutableState<Boolean>,
     course: CourseItem,
     allCourseNames: List<String>,
     onDismiss: () -> Unit,
+    /** 点开它的那个元素；null = 从底边滑上来。 */
+    anchor: ElementAnchor? = null,
     textbooks: List<TextbookItem> = emptyList(),
     /** 教材没取到时的原因，null 表示没问题。 */
     textbooksProblem: String? = null,
@@ -2118,26 +2180,37 @@ private fun CourseDetailDialog(
     onRequestTextbooks: () -> Unit = {},
     onNavigate: (AppRoute) -> Unit = {},
 ) {
-    val close = { show.value = false; onDismiss() }
-    BackHandler(enabled = show.value) { close() }
-    OverlayBottomSheet(
-        show = show.value,
-        onDismissRequest = close,
+    val isAgenda = course.courseType == "日程"
+    val color = rememberCourseColors(allCourseNames).colorOf(course.courseName)
+    val glyph = remember(course.courseName, isAgenda) { courseHeaderGlyph(course.courseName, isAgenda) }
+    val subtitle = courseDetailSubtitle(course, credits, isAgenda)
+    var pickColor by remember { mutableStateOf(false) }
+    MorphSheet(
+        visible = show.value,
+        onDismissRequest = { show.value = false },
+        onDismissed = onDismiss,
+        anchor = anchor,
+        headerBackground = { CourseDetailHeaderBackground(course.courseName, color, glyph) },
+        header = {
+            // 原来课名旁那颗 26dp 色点（点了换色）挪进色块右上角：色块本身就是课程色
+            CourseDetailHeader(course.courseName, subtitle, color, glyph, canPickColor = host.rememberCourseNames) {
+                pickColor = true
+            }
+        },
     ) {
-        CourseDetailContent(
+        CourseDetailBody(
             host = host,
             course = course,
-            allCourseNames = allCourseNames,
             textbooks = textbooks,
             textbooksProblem = textbooksProblem,
-            credits = credits,
             termCode = termCode,
             occurrence = occurrence,
             onRequestTextbooks = onRequestTextbooks,
-            // 下钻跳转前先关弹窗，行为与抽出前一致。
-            onNavigate = { route -> close(); onNavigate(route) },
+            // 下钻跳转前先关弹层（不演收起：页面马上要换走），行为与原来一致。
+            onNavigate = { route -> onDismiss(); onNavigate(route) },
         )
     }
+    if (pickColor) CourseColorDialog(course.courseName, color, agenda = isAgenda) { pickColor = false }
 }
 
 /** 没排时间地点的课（#360），常驻页面顶部：每门课可忽略，或填时间地点存成自定义日程。 */
