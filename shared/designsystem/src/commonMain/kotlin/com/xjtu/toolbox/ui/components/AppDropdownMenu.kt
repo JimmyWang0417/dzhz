@@ -106,18 +106,21 @@ fun AppDropdownMenu(
     onVisibleChange: (Boolean) -> Unit = {},
     content: @Composable ColumnScope.() -> Unit
 ) {
-    // 菜单所在的页面被切走：弹层是独立的窗口，不会跟着页面走，整个撤掉、不演收起
+    // 菜单所在的页面被切走：弹层画在 App 根部的覆盖层（或独立的 Popup 窗口）里，不会跟着页面走，整个撤掉、不演收起
     if (!LocalPageVisible.current.value) {
         if (expanded) LaunchedEffect(Unit) { onDismissRequest() }
         return
     }
+    // 同窗口的根部覆盖层宿主（Android 主窗口）：有就画在它里面，和页面同一帧上屏；
+    // 没有（对话框、底部弹窗里，桌面 / Web）才用 Popup 窗口
+    val inWindow = com.xjtu.toolbox.ui.overlay.rememberOverlayHost() != null
     // 收起动画播完之前弹层还得留着
     var shown by remember { mutableStateOf(false) }
     val opening = expanded && !shown
     if (expanded) shown = true
     val progress = remember { Animatable(0f) }
     val sub = remember { MenuSub() }
-    // 弹层窗口要过几帧才上屏：等它量好再开始，否则最快的开头那段没人看见
+    // 弹层量好、摆好才开始，否则开头那段画在错的地方
     var ready by remember { mutableStateOf(false) }
     val visibleCallback by rememberUpdatedState(onVisibleChange)
     val onScreen = shown && ready
@@ -125,7 +128,9 @@ fun AppDropdownMenu(
     LaunchedEffect(expanded, ready) {
         if (expanded) {
             if (ready) {
-                withFrameNanos { }
+                // Popup 窗口量好以后还要再过一帧才真上屏，等它，否则最快的开头那段没人看见。
+                // 覆盖层和页面同一个窗口，摆好的那一帧就在屏幕上，不用等
+                if (!inWindow) withFrameNanos { }
                 if (morph == MenuMorph.FromIcon) progress.animateTo(1f, tween(IconMenuMorph.OPEN_MS, easing = LinearEasing))
                 else progress.animateTo(1f, tween(MENU_OPEN_MS, easing = AppDecelerate))
             }
@@ -146,7 +151,7 @@ fun AppDropdownMenu(
         }
     }
     // 锚点（触发按钮所在的那个父布局）在屏幕上的矩形：用一个零尺寸的探针读父布局的坐标。
-    // 必须用屏幕坐标：弹层窗口的原点在状态栏下面，和应用窗口的坐标差一个状态栏
+    // 用屏幕坐标：Popup 窗口的原点在状态栏下面，和应用窗口的坐标差一个状态栏；覆盖层两边同一个窗口，屏幕坐标照样对得上
     // 收着的时候只记坐标对象、不写状态：页面滚动时这个回调每帧都来，一屏几个菜单就是每帧几次白写
     val anchorOnScreen = remember { mutableStateOf<Rect?>(null) }
     val anchorCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -161,7 +166,9 @@ fun AppDropdownMenu(
     // 打开的那一刻按最新位置定一次锚点
     if (opening) anchorCoordinates[0]?.takeIf { it.isAttached }?.let { anchorOnScreen.value = anchorRect(it) }
     // 菜单自己的毛玻璃底：打开那一刻截一张被盖住的窗口（已缩小、模糊），铺在面板下面。
-    // 要在弹层外面截（这里的 LocalView 是应用窗口），截不到的端面板保持不透明
+    // 要在弹层外面截（这里的 LocalView 是应用窗口），截不到的端面板保持不透明。
+    // 画在覆盖层里时菜单和页面同一个窗口、会被截进去：截图请求在打开那一帧发出，而覆盖层组合、摆好、
+    // 再到进度动起来之前面板一直全透明、没有投影（进度 0），截到的只有页面
     val frost = com.xjtu.toolbox.platform.rememberWindowSnapshot(capture = shown)
     if (!shown) return
 
@@ -170,11 +177,7 @@ fun AppDropdownMenu(
     val dismiss = { if (sub.opened) sub.opened = false else onDismissRequest() }
     // 点外面的手势协程跨重组存活，要调最新的回调
     val latestDismiss by rememberUpdatedState(dismiss)
-    Popup(
-        popupPositionProvider = FullWindowPopup,
-        onDismissRequest = dismiss,
-        properties = PopupProperties(focusable = true),
-    ) {
+    val layer: @Composable () -> Unit = {
         // 弹层自己在屏幕上的原点：锚点减掉它，就是锚点在弹层坐标里的位置
         var popupOrigin by remember { mutableStateOf<Offset?>(null) }
         Box(
@@ -197,9 +200,22 @@ fun AppDropdownMenu(
                 )
                 // 快照左上角在弹层坐标里的位置
                 val frostAt = frost?.let { it.originOnScreen - origin }
-                MorphMenu(bounds, { progress.value }, !expanded, alignEnd, morph, modifier, trigger, sub, frost, frostAt ?: Offset.Zero, content)
+                MorphMenu(bounds, { progress.value }, !expanded, alignEnd, morph, modifier, trigger, sub, frost, frostAt ?: Offset.Zero, inWindow, content)
             }
         }
+    }
+    // 覆盖层：展开期间挡住页面、接返回键；收起动画期间只画不收触摸（和 Popup 收起时放开触摸一样）。
+    // 点外面由上面整层的点按处理，覆盖层自己的外部点击不用
+    val drawn = com.xjtu.toolbox.ui.overlay.OverlayLayer(
+        interactive = expanded,
+        onBack = { latestDismiss() },
+    ) { layer() }
+    if (!drawn) {
+        Popup(
+            popupPositionProvider = FullWindowPopup,
+            onDismissRequest = dismiss,
+            properties = PopupProperties(focusable = true),
+        ) { layer() }
     }
 }
 
@@ -261,6 +277,8 @@ private fun MorphMenu(
     /** 被盖住窗口的模糊快照（null = 这一端截不到，面板不透明）；[frostAt] 是它左上角在弹层里的位置。 */
     frost: com.xjtu.toolbox.platform.WindowSnapshot?,
     frostAt: Offset,
+    /** 画在同窗口的根部覆盖层里：弹层铺满整个窗口（含导航栏、输入法那一块），底边和两侧要自己让开。 */
+    inWindow: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -273,6 +291,11 @@ private fun MorphMenu(
     val hairline = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     val ltr =LocalLayoutDirection.current == LayoutDirection.Ltr
     val safeTop = WindowInsets.statusBars.getTop(density)
+    // Popup 窗口本身不伸到导航栏、输入法后面；覆盖层是整个窗口，底边和两侧按导航栏、输入法、挖孔让出来
+    val safeArea = WindowInsets.safeDrawing
+    val safeBottom = if (inWindow) safeArea.getBottom(density) else 0
+    val safeStart = if (inWindow) safeArea.getLeft(density, LayoutDirection.Ltr) else 0
+    val safeEnd = if (inWindow) safeArea.getRight(density, LayoutDirection.Ltr) else 0
     val endRadius = with(density) { MENU_RADIUS.toPx() }
     val rowDrop = with(density) { ROW_START_DROP.toPx() }
     val closeBlur = with(density) { MENU_CLOSE_BLUR.toPx() }
@@ -472,7 +495,7 @@ private fun MorphMenu(
         modifier = Modifier.fillMaxSize(),
     ) { measurables, constraints ->
         val windowW = constraints.maxWidth
-        val windowH = constraints.maxHeight
+        val windowH = (constraints.maxHeight - safeBottom).coerceAtLeast(0)
         val margin = 8.dp.roundToPx()
         val loose = Constraints(maxWidth = windowW, maxHeight = windowH)
         val menu = measurables[0].measure(loose)
@@ -483,7 +506,7 @@ private fun MorphMenu(
             end -> anchor.right - inset - menu.width
             else -> anchor.left + inset
         }
-            .coerceIn(margin, (windowW - menu.width - margin).coerceAtLeast(margin))
+            .coerceIn(safeStart + margin, (windowW - safeEnd - menu.width - margin).coerceAtLeast(safeStart + margin))
         val top = safeTop + margin
         val y = when (morph) {
             // 顶边略高于这一行的中线，盖住当前值；碰到屏幕底就往上让
@@ -510,7 +533,7 @@ private fun MorphMenu(
         } else {
             null
         }
-        layout(windowW, windowH) {
+        layout(windowW, constraints.maxHeight) {
             menu.placeWithLayer(x, y)
             icon?.placeWithLayer(0, 0)
             panel?.placeWithLayer(x, panelY)

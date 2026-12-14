@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
  * 菜单出现的位置。
  *
  * - [Touch]：从按下的触点长出来（原厂行为，适合设置行、长按菜单这类「点哪从哪展开」）。
+ *   有同窗口的覆盖层宿主时也画在根部覆盖层里（和页面同一帧上屏），没有（对话框、底部弹窗里）才用 Popup 窗口。
  * - [FromElement]：元素本身变成菜单（顶栏圆钮）：面板从元素的可见轮廓长出来、全程盖住它，
  *   收起时缩回原位再交还。面板画在和元素同一个窗口的根部覆盖层里（见 OverlayHost），
  *   元素挂 [com.xjtu.toolbox.ui.overlay.elementAnchor]（[CouiMenuAnchor.element]），变形期间由菜单藏起来。
@@ -70,19 +71,7 @@ class CouiMenuAnchor internal constructor(private val view: View) {
         }
 
     internal val visibleWindowBounds: IntRect?
-        get() {
-            if (!view.isAttachedToWindow) return null
-            val frame = Rect()
-            view.getWindowVisibleDisplayFrame(frame)
-            if (frame.isEmpty) return null
-            val screenLocation = IntArray(2)
-            val windowLocation = IntArray(2)
-            view.getLocationOnScreen(screenLocation)
-            view.getLocationInWindow(windowLocation)
-            // 可见区域包含系统栏和 IME 避让, 必须与触点使用相同的窗口坐标。
-            frame.offset(windowLocation[0] - screenLocation[0], windowLocation[1] - screenLocation[1])
-            return IntRect(frame.left, frame.top, frame.right, frame.bottom)
-        }
+        get() = view.visibleWindowFrame()
 
     /** 从原有 onClick 调用; 键盘和无障碍点击没有触点, 使用菜单原有锚点。 */
     fun open(onOpen: () -> Unit) {
@@ -90,6 +79,24 @@ class CouiMenuAnchor internal constructor(private val view: View) {
         pendingTouchPosition = null
         onOpen()
     }
+}
+
+/**
+ * 视图所在窗口此刻的可见区域（窗口坐标）：扣掉系统栏和输入法，就是 Popup 窗口能占的那块。
+ * 拿不到（视图没挂上、区域为空）时为 null。
+ */
+internal fun View.visibleWindowFrame(): IntRect? {
+    if (!isAttachedToWindow) return null
+    val frame = Rect()
+    getWindowVisibleDisplayFrame(frame)
+    if (frame.isEmpty) return null
+    val screenLocation = IntArray(2)
+    val windowLocation = IntArray(2)
+    getLocationOnScreen(screenLocation)
+    getLocationInWindow(windowLocation)
+    // 可见区域包含系统栏和 IME 避让, 必须与触点使用相同的窗口坐标。
+    frame.offset(windowLocation[0] - screenLocation[0], windowLocation[1] - screenLocation[1])
+    return IntRect(frame.left, frame.top, frame.right, frame.bottom)
 }
 
 @Composable

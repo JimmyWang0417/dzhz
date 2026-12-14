@@ -13,11 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -361,12 +364,21 @@ internal class CouiMenuMotionPositionProvider(
     var menuSize by mutableStateOf<IntSize?>(null)
     /** 菜单所在层（Popup 窗口或根部覆盖层）的原点在宿主窗口里的坐标。 */
     var popupOriginInHostWindow by mutableStateOf<IntOffset?>(null)
-    /** 根部覆盖层的尺寸（≈ 窗口）：拿不到可见区域时的兜底边界。 */
+    /**
+     * 菜单根在根部覆盖层里的尺寸：按钮变形时铺满覆盖层（≈ 窗口），是拿不到可见区域时的兜底边界；
+     * 从触点弹出时摆在窗口可见区域上，当作 Popup 的 windowSize。
+     */
     var hostSize by mutableStateOf(IntSize.Zero)
     var menuPosition by mutableStateOf(IntOffset.Zero)
         private set
     var anchorCenterX by mutableStateOf(0f)
         private set
+
+    /**
+     * 菜单在调用处的父布局（窗口坐标）：根部覆盖层没有 Popup 的定位回调，Popup 交给 [calculatePosition] 的
+     * anchorBounds 由这里补上（调用处放一个零尺寸探针读父布局，和 Popup 自己的做法一样）。
+     */
+    var parentCoordinates by mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy())
 
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -374,9 +386,27 @@ internal class CouiMenuMotionPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val contentSize = menuSize ?: return IntOffset.Zero
-        val popupOrigin = popupOriginInHostWindow ?: return IntOffset.Zero
         if (placement == CouiMenuPlacement.FromElement && placeFromElement(windowSize) != null) return IntOffset.Zero
+        placeFromTouch(anchorBounds, windowSize, layoutDirection)
+        return IntOffset.Zero
+    }
+
+    /**
+     * 从触点弹出、画在根部覆盖层里：在摆放阶段照 Popup 的入参自己算一遍（读的都是状态：
+     * 父布局滚动、触点所在的行移动时跟着重摆）。[hostSize] 是覆盖层里菜单根的尺寸，
+     * 它摆在窗口可见区域上，和 Popup 拿到的 windowSize 是同一个量。还缺尺寸、原点或父布局时返回 null。
+     */
+    fun placeInLayer(layoutDirection: LayoutDirection): IntOffset? {
+        val parent = parentCoordinates?.takeIf { it.isAttached } ?: return null
+        if (hostSize == IntSize.Zero) return null
+        val anchorBounds = IntRect(parent.positionInWindow().round(), parent.size)
+        return placeFromTouch(anchorBounds, hostSize, layoutDirection)
+    }
+
+    /** 从触点弹出：写入弹出路径和菜单位置，返回菜单在层内的位置；还缺尺寸或原点时返回 null。 */
+    private fun placeFromTouch(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection): IntOffset? {
+        val contentSize = menuSize ?: return null
+        val popupOrigin = popupOriginInHostWindow ?: return null
         val touchPosition = anchorPosition()
         val positioningAnchor = touchPosition?.let { IntRect(it.round(), IntSize.Zero) } ?: anchorBounds
         val defaultPosition = delegate.calculatePosition(
@@ -409,8 +439,9 @@ internal class CouiMenuMotionPositionProvider(
             anchorBounds.top.toFloat()
         }
         motion.path = CouiMenuMotionPath.from(Offset(anchorX, anchorY) - menuCenter)
-        menuPosition = position - popupOrigin
-        return IntOffset.Zero
+        val inLayer = position - popupOrigin
+        menuPosition = inLayer
+        return inLayer
     }
 
     /**
