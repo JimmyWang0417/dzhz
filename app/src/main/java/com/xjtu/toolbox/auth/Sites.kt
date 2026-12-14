@@ -33,7 +33,11 @@ class HelloSession : CasSiteSession("hello", "个人信息", mustUseWebVpn = tru
             android.util.Log.w("HelloSession", "onLoginSuccess: unexpected login type ${login.javaClass.name}")
             return
         }
-        hello.accessToken.takeIf { it.isNotBlank() }?.let { localToken["access_token"] = it }
+        // 没拿到令牌就不算登上：否则站点被记成已登录，HelloApi 每次都在发请求前报「缺少访问令牌」，
+        // 连重登的机会都没有
+        val token = hello.accessToken.takeIf { it.isNotBlank() }
+            ?: throw java.io.IOException("个人信息系统没有返回访问令牌")
+        localToken["access_token"] = token
         localToken["system_type"] = hello.systemType
         android.util.Log.d(
             "HelloSession",
