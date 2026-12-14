@@ -71,18 +71,13 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -178,19 +173,22 @@ fun OfficialServicesScreen(
     val showDetail: (OfficialService) -> Unit = { s -> zone = null; detail = s }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = { GlassTopAppBar(title = "官方服务", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        // Scaffold 内容区没有 BoxScope：浮在底部的续期提示和两个 Overlay 都放在这一层 Box 里
+    // 顶栏走统一入口 PageScaffold（#833 之后全仓唯一画顶栏的地方）：这一页原来自己拼 Scaffold + GlassTopAppBar，
+    // 采样、上报滚动位置这些后来在骨架里修的都没吃到，下滑时顶栏的模糊就丢了
+    PageScaffold(
+        title = "官方服务",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        val glassTop = page.top
+        // 两个 Overlay 都放在这一层 Box 里
         Box(Modifier.fillMaxSize()) {
             AppPullToRefresh(
                 isRefreshing = vm.refreshing,
                 onRefresh = vm::refresh,
                 scrollBehavior = scrollBehavior,
                 topPadding = glassTop,
-                modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 when {
                     loaded == null && vm.error != null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
@@ -201,6 +199,8 @@ fun OfficialServicesScreen(
                     }
                     else -> LazyColumn(
                         Modifier.fillMaxSize().overScrollVertical(),
+                        // 实际滚动位置报给顶栏（下拉刷新那层提供的接收方），顶栏的雾和折叠都按它走
+                        state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
                         contentPadding = PaddingValues(top = glassTop + 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
