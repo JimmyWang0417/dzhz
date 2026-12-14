@@ -336,7 +336,9 @@ private fun rememberedTerms(): List<KnownTerm> = runCatching {
 
 /** 优先恢复已经见过的学期，回顾本地存档时无需再请求校历。 */
 suspend fun cachedReportTerm(code: String): KnownTerm? = withContext(Dispatchers.IO) {
-    rememberedTerms().firstOrNull { it.code == code } ?: resolvedTerms().firstOrNull { it.code == code }
+    rememberedTerms().firstOrNull { it.code == code }
+        ?: BUILTIN_TERMS.firstOrNull { it.code == code }
+        ?: resolvedTerms().firstOrNull { it.code == code }
 }
 
 /** 拉校历并和本机记过的合并；拉不到就只用记过的。 */
@@ -353,16 +355,29 @@ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
 }
 
 /**
- * 校历接口只给当前学年，往年的学期另从两处补：问教务补过的（[rememberResolved]）、课表缓存过开学日的。
- * 补出来的只用在往期总结和年度总结：首页「最近结束的学期」、成绩出齐提醒仍只看校历，
- * 不然 12 月的首页会冒出「春季学期结束啦」。暑假（`-4`）不是教学学期，不收。
+ * 往年的学期：校历接口只给当前学年，过去的学年写死在这里（开学日、周数都是教务给的值），
+ * 和 [YearEvents] 一样每年年底追加上一学年。所有人一样，不看个人缓存、不用联网。
+ * 2025 秋季学期留着给年度手账算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
  */
-suspend fun knownTermsWithHistory(
-    cache: com.xjtu.toolbox.schedule.ScheduleCacheStore,
-    base: List<KnownTerm>? = null,
-): List<KnownTerm> = withContext(Dispatchers.IO) {
+internal val BUILTIN_TERMS: List<KnownTerm> = listOf(
+    builtinTerm("2025-2026-1", LocalDate(2025, 9, 8), 19),
+    builtinTerm("2025-2026-2", LocalDate(2026, 3, 2), 18),
+    builtinTerm("2025-2026-3", LocalDate(2026, 7, 6), 4),
+)
+
+private fun builtinTerm(code: String, start: LocalDate, weeks: Int) =
+    KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
+
+/** 往期列表最早列到哪个学期：盒子 2026 年 2 月诞生，春季学期是第一个有盒子记录的学期。 */
+internal const val HISTORY_FLOOR = "2025-2026-2"
+
+/**
+ * 校历（当前学年，连同本机记过的）+ 内置的往年学期 + 问教务补到的（兜底：内置表还没追加的年份）。
+ * 只在往期列表和年度手账里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
+ */
+suspend fun knownTermsWithHistory(base: List<KnownTerm>? = null): List<KnownTerm> = withContext(Dispatchers.IO) {
     val calendar = base ?: knownTerms()
-    val extra = (resolvedTerms() + scheduleTerms(cache)).filter { e -> calendar.none { it.code == e.code } }.distinctBy { it.code }
+    val extra = (BUILTIN_TERMS + resolvedTerms()).filter { e -> calendar.none { it.code == e.code } }.distinctBy { it.code }
     (calendar + extra).filter { TEACHING_TERM.matches(it.code) }.sortedBy { it.start }
 }
 
@@ -379,21 +394,19 @@ internal fun rememberResolved(t: KnownTerm) {
     runCatching { termMemory.putString("resolved", AppJson.encodeToString(all)) }
 }
 
-/** 课表里看过、本机存了开学日的学期。 */
-private fun scheduleTerms(cache: com.xjtu.toolbox.schedule.ScheduleCacheStore): List<KnownTerm> =
-    ScheduleCache.readTermList(cache).filter { TEACHING_TERM.matches(it) }.mapNotNull { code ->
-        val start = ScheduleCache.readStartDate(cache, code) ?: return@mapNotNull null
-        val weeks = ScheduleCache.totalWeeks(cache, code, ScheduleCache.readCourses(cache, code, rememberCourseNames = false).orEmpty())
-            .takeIf { it > 0 } ?: if (code.endsWith("-3")) 4 else 18
-        KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
-    }
-
-/** [cache] 给了，[TermStatus.allEnded]（往期列表）就带上往年补出来的学期；[TermStatus.ended] 始终只看校历。 */
-suspend fun termStatus(today: LocalDate = todayOnCampus(), cache: com.xjtu.toolbox.schedule.ScheduleCacheStore? = null): TermStatus {
+/**
+ * [history] 为真时，[TermStatus.allEnded]（往期列表）带上往年的学期：从 [HISTORY_FLOOR] 起，不列小学期
+ * （只有几周、内容太薄；年度手账里照样算它的课）。[TermStatus.ended] 始终只看校历。
+ */
+suspend fun termStatus(today: LocalDate = todayOnCampus(), history: Boolean = false): TermStatus {
     val all = knownTerms()
     val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
     val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
-    val allEnded = (if (cache != null) knownTermsWithHistory(cache, all) else all).filter { it.endDate < today }.sortedByDescending { it.start }
+    val allEnded = if (history) {
+        knownTermsWithHistory(all).filter { it.endDate < today && it.code >= HISTORY_FLOOR && !it.code.endsWith("-3") }
+    } else {
+        all.filter { it.endDate < today }
+    }.sortedByDescending { it.start }
     return TermStatus(
         ended = ended,
         current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },
@@ -475,7 +488,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
         project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
         installedOn = env.installDate(),
-        companionTerms = env.installDate()?.let { d -> runCatching { companionTermCount(knownTermsWithHistory(env.cache(account)), term, d) }.getOrNull() },
+        companionTerms = env.installDate()?.let { d -> runCatching { companionTermCount(knownTermsWithHistory(), term, d) }.getOrNull() },
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),

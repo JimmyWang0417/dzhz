@@ -306,8 +306,8 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             if (gradeAge == null || gradeAge > 12L * 60 * 60 * 1000) add(FillStep(TermDataFill.GRADES, "成绩"))
             // 「你和这些同学」要年级和学制：智慧社区档案平时就有，换包清了缓存才需要现拉
             if (env.studentYears(account) == null) add(FillStep(PROFILE, "个人档案（年级、学制）"))
-            // 校历只给当前学年：今年 1—7 月的学期不在表里、或者课表没缓存，就去教务补
-            val known = knownTermsWithHistory(cache).map { it.code }.toSet()
+            // 今年涉及的学期课表没缓存（没在课表里点开过）就去教务补；内置表还没追加的学年，学期本身也问教务
+            val known = knownTermsWithHistory().map { it.code }.toSet()
             // 小学期可能问不到（研究生通常没有、教务没给）：不在表里就不强求，不然这一步每次都出现、每次白跑
             val lacking = yearTermCodes().any { code ->
                 if (code !in known) !code.endsWith("-3") else ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null
@@ -335,7 +335,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
                 val site = env.site(LoginType.JWXT) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 var terms = 0
                 var schedules = 0
-                val knownCodes = knownTermsWithHistory(cache).map { it.code }.toSet()
+                val knownCodes = knownTermsWithHistory().map { it.code }.toSet()
                 for (code in yearTermCodes()) {
                     if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                     val known = code in knownCodes

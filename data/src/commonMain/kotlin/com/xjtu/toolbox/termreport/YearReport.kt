@@ -330,8 +330,8 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
         val account = AccountContext.activeAccountId
         val from = LocalDate(year, 1, 1)
         val until = YearReportSchedule.until(year, today)
-        // 校历只给当前学年：今年 1—7 月那两个学期从往年补出来的里找（见 knownTermsWithHistory，补数据时会问教务）
-        val terms = runCatching { knownTermsWithHistory(env.cache(account)) }.getOrDefault(emptyList())
+        // 校历只给当前学年：今年 1—7 月那几个学期从内置的往年学期里找（见 knownTermsWithHistory）
+        val terms = runCatching { knownTermsWithHistory() }.getOrDefault(emptyList())
             .filter { it.startDate <= until && it.endDate >= from }
         val txs = runCatching { yearTransactions(env, account, year, terms) }.getOrDefault(emptyList())
         val courses = runCatching { yearCourses(env, account, terms, from, until) }.getOrNull()

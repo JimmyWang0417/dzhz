@@ -181,8 +181,8 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
 
     LaunchedEffect(Unit) {
         reloadSaved()
-        // 往期列表带上往年补出来的学期（课表看过的、年度总结补数据时问到的），可以补生成
-        val s = termStatus(cache = env.cache(account))
+        // 往期列表带上往年的学期（从 2025-2026 春季起，内置表），可以补生成
+        val s = termStatus(history = true)
         status = s
         progress = s.ended?.let { t ->
             runCatching {
@@ -277,7 +277,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     pendingSourceId = null
                     reloadSaved()
                     // 生成时可能从教务补到了往年的学期（resolveTerm）：往期列表重算一次
-                    runCatching { status = termStatus(cache = env.cache(account)) }
+                    runCatching { status = termStatus(history = true) }
                     if (archive && pendingSource != null) showBriefMessage("已补上这一块，原来那份总结也还在")
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
@@ -354,7 +354,7 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     display(it)
                     reloadSaved()
                     // 年度手账补数据时会从教务补往年的学期：往期列表重算一次，不用退出重进
-                    runCatching { status = termStatus(cache = env.cache(account)) }
+                    runCatching { status = termStatus(history = true) }
                 }.onFailure { e ->
                     if (e is CancellationException) throw e
                     val message = FriendlyError.of(e, "生成年度手账")

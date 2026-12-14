@@ -166,3 +166,16 @@ class CompanionTest {
         assertNull(companionTermCount(terms, terms[1], LocalDate(2025, 4, 1)), "小学期本身不数")
     }
 }
+
+class BuiltinTermsTest {
+    @Test
+    fun builtinTermsAreConsistent() {
+        assertTrue(BUILTIN_TERMS.any { it.code == HISTORY_FLOOR }, "往期起点必须在内置表里")
+        BUILTIN_TERMS.forEach { t ->
+            assertTrue(Regex("""^\d{4}-\d{4}-[123]$""").matches(t.code), t.code)
+            assertEquals(t.startDate.toEpochDays() + t.weeks * 7 - 1, t.endDate.toEpochDays(), "${t.code} 的结束日 = 开学 + 周数")
+        }
+        assertEquals(BUILTIN_TERMS.sortedBy { it.start }, BUILTIN_TERMS, "按时间排")
+        assertEquals(LocalDate(2026, 7, 5), BUILTIN_TERMS.first { it.code == "2025-2026-2" }.endDate)
+    }
+}
