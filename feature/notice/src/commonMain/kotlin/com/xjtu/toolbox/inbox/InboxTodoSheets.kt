@@ -70,7 +70,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 
 /** 新待办默认几点截止：当天结束。用户只改日期时不用再动时间。 */
 private const val DEFAULT_DUE_HOUR = 23
@@ -429,7 +429,7 @@ internal fun EditDueDialog(
     var picking by remember { mutableStateOf(false) }
 
     BackHandler { onDismiss() }
-    WindowDialog(show = true, title = "改截止", summary = title, onDismissRequest = onDismiss) {
+    MorphDialog(show = true, title = "改截止", summary = title, onDismissRequest = onDismiss) {
         Column {
             SheetSection(
                 title = "截止",

@@ -23,7 +23,9 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
 /** 卡片标题行：左标题，右侧可点的展开/收起。 */
 @Composable
@@ -80,7 +82,9 @@ internal fun RunOptionPicker(
     onSelect: (String) -> Unit, modifier: Modifier = Modifier, leadingCalendar: Boolean = false,
 ) {
     var show by remember { mutableStateOf(false) }
-    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+    // 选项框从这个下拉行长出来、选完缩回去
+    val anchor = rememberElementAnchor()
+    Row(modifier.morphSource(anchor, cornerRadius = 8.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
         .clickable(enabled = options.isNotEmpty(), role = Role.Button) { show = true }
         .padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -90,7 +94,7 @@ internal fun RunOptionPicker(
             style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
         Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
-    WindowDialog(show = show, title = title, onDismissRequest = { show = false }) {
+    MorphDialog(show = show, title = title, anchor = anchor, onDismissRequest = { show = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 options.forEach { (value, name) ->
@@ -137,7 +141,10 @@ internal fun RunClassLabel(kind: SportsRunKind?, modifier: Modifier = Modifier) 
 internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onDetail: () -> Unit) {
     var summary by remember(record) { mutableStateOf(false) }
     val remote = record.detailAvailable && record.id.isNotBlank() && record.year.isNotBlank()
-    Column(Modifier.fillMaxWidth()
+    // 记录摘要从这一行长出来、关掉时缩回去。行本身没底色和圆角，底是所在月卡的；
+    // 月卡上下各留了 8dp、上面还有标题行，行不贴卡片圆角，轮廓按直角给
+    val anchor = rememberElementAnchor()
+    Column(Modifier.morphSource(anchor, containerColor = AppCardColor).fillMaxWidth()
         .clickable(role = Role.Button) { if (remote) onDetail() else summary = true }) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +159,7 @@ internal fun RunRecordItem(record: SportsRunRecord, divider: Boolean = true, onD
         }
         if (divider) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp))
     }
-    WindowDialog(show = summary, title = "记录摘要", onDismissRequest = { summary = false }) {
+    MorphDialog(show = summary, title = "记录摘要", anchor = anchor, onDismissRequest = { summary = false }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 RunInformationFields(listOf(SportsField("日期",

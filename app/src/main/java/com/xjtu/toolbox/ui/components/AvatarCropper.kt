@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 import kotlin.math.max
 
 @Composable
@@ -27,7 +27,7 @@ fun AvatarCropDialog(uri: Uri, onCancel: () -> Unit, onConfirm: (Bitmap) -> Unit
         failed = source == null
     }
     BackHandler { onCancel() }
-    WindowDialog(show = true, title = "调整头像", onDismissRequest = onCancel) {
+    MorphDialog(show = true, title = "调整头像", onDismissRequest = onCancel) {
         val bitmap = source
         when {
             failed -> Text("这张图片读不出来，换一张试试")

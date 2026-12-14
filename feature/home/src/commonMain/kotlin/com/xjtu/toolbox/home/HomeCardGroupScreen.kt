@@ -119,7 +119,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 
 /**
  * 首页「卡片组」布局——**dev 那套「小组件」就是这一套的前身**，两者已合成一份。
@@ -1134,7 +1134,7 @@ private fun HomeDragGhost(
  */
 @Composable
 private fun DeleteGroupDialog(group: HomeGroup, kept: List<String>, intoTitle: String?, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    WindowDialog(show = true, title = "删除分组", onDismissRequest = onDismiss) {
+    MorphDialog(show = true, title = "删除分组", onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 "「${group.title.ifBlank { "未命名分组" }}」和里面的 ${group.tiles.size} 个组件将被一并删除，操作无法恢复。",

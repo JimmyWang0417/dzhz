@@ -85,7 +85,7 @@ fun AgentScreen(
     val vm: AgentChatSession = session ?: viewModel(key = "agent") { AgentViewModel(host) }
 
     vm.externalToolRequest?.let { request ->
-        top.yukonga.miuix.kmp.window.WindowDialog(
+        com.xjtu.toolbox.ui.overlay.MorphDialog(
             show = true,
             title = request.title ?: "允许调用远程工具？",
             summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
@@ -334,7 +334,7 @@ fun AgentScreen(
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                top.yukonga.miuix.kmp.window.WindowDialog(
+                com.xjtu.toolbox.ui.overlay.MorphDialog(
                     show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false },
                 ) {
                     Column(Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {

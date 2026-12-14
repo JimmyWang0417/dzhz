@@ -97,7 +97,7 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 正在看的那份总结。[termCode] 非空表示支持随时按最新缓存刷新重算（包括往期补分）。 */
@@ -736,7 +736,7 @@ internal fun FillOverlay(steps: List<FillStep>, skipping: Boolean, onSkip: () ->
         active == null -> "正在准备…"
         else -> "正在读取${active.label}…"
     }
-    WindowDialog(
+    MorphDialog(
         show = true,
         title = "正在整理这学期的记录",
         onDismissRequest = onCancel,

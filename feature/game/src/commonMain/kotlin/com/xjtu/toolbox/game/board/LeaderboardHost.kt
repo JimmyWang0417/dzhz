@@ -22,7 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,21 +50,40 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
 /**
  * 榜单浮层的宿主：只画玩家主动打开的榜单。
  *
- * 和 MFA 弹窗（Android 的 MfaDialogHost、桌面的 DesktopMfaDialog）一样挂在导航外层，用自带 Window 的 [WindowDialog]——
- * Overlay* 只能渲染在页面自己的 Scaffold 里，而榜单是在游戏里被点开的，挂一次覆盖所有页面才靠谱。
+ * 和 MFA 弹窗（Android 的 MfaDialogHost、桌面的 DesktopMfaDialog）一样挂在导航外层，挂一次覆盖所有页面——
+ * Overlay* 只能渲染在页面自己的 Scaffold 里，而榜单是在游戏里被点开的。弹窗用 [MorphDialog]：
+ * 画在主窗口根部的同窗口覆盖层里（压得住所有页面）；没有覆盖层宿主的窗口（桌面）退回自带 Window 的 WindowDialog。
  *
  * 「上榜询问」不在这里：它属于发起那一局的那个页面，见 [LeaderboardAskDialog]。
  */
 @Composable
 fun LeaderboardHost() {
-    (Leaderboard.sheet as? Leaderboard.Sheet.Ranking)?.let { RankingDialog(it) }
-    // 改名框盖在榜单之上：改完 finishRename() 会把榜单的 stamp +1，让它重新拉一次
-    Leaderboard.renaming?.let { RenameDialog(it) }
+    // 改名框从榜单里那个「改名」长出来、取消时缩回去（改成功后榜单重拉、「改名」暂时不在，就原地淡出）
+    val renameAnchor = rememberElementAnchor()
+    (Leaderboard.sheet as? Leaderboard.Sheet.Ranking)?.let { RankingDialog(it, renameAnchor) }
+    // 改名框盖在榜单之上：改完 finishRename() 会把榜单的 stamp +1，让它重新拉一次。
+    // 关掉时不立刻移出组合，留着演完收起动画，演完才清
+    val renaming = Leaderboard.renaming
+    var lastRenaming by remember { mutableStateOf<Leaderboard.Renaming?>(null) }
+    SideEffect { if (renaming != null) lastRenaming = renaming }
+    (renaming ?: lastRenaming)?.let { r ->
+        key(r) {
+            RenameDialog(
+                r,
+                show = renaming == r,
+                anchor = renameAnchor,
+                onDismissFinished = { if (Leaderboard.renaming == null) lastRenaming = null },
+            )
+        }
+    }
 }
 
 /**
@@ -74,7 +95,7 @@ fun LeaderboardHost() {
  * 名字留空就是匿名，按钮文案跟着变，省得再去解释一遍「留空=匿名」。
  * 「后续上榜不再提示」默认勾上：绝大多数人不想每破一次纪录就被问一次。
  *
- * 标题与副标题没有交给 [WindowDialog] 画，而是自己排了一行——这样 × 才能落在右上角。
+ * 标题与副标题没有交给弹窗画，而是自己排了一行——这样 × 才能落在右上角。
  * 字号字色照抄 DialogContentLayout 里那份，视觉上和别的弹窗一致。
  */
 @Composable
@@ -93,9 +114,9 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
         onDone()
     }
 
-    WindowDialog(
+    MorphDialog(
         show = true,
-        // 不能传 null：返回键由弹窗窗口自己处理，先藏内容再回调，没人接的话透明窗口会一直盖着页面。
+        // 不能传 null：返回键 / 点空白都要有人接，否则弹窗（或退回时的透明窗口）会一直盖着页面。
         // 上传中不关（结果回来会走 onDone）
         onDismissRequest = { if (!busy) decline() },
     ) {
@@ -200,7 +221,7 @@ fun LeaderboardAskDialog(pending: Leaderboard.PendingAsk?, onDone: () -> Unit) {
 
 /** 榜单本体。只画名次、名字、分数三列，前三名给个奖牌。 */
 @Composable
-private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking) {
+private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking, renameAnchor: ElementAnchor) {
     val title = boardTitle(sheet.game)
     var reload by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
@@ -218,7 +239,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking) {
         loading = false
     }
 
-    WindowDialog(
+    MorphDialog(
         show = true,
         onDismissRequest = { Leaderboard.dismiss() },
         title = "$title 全服榜",
@@ -280,6 +301,7 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking) {
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.primary,
                             modifier = Modifier
+                                .morphSource(renameAnchor, cornerRadius = 8.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
                                     Leaderboard.startRename(sheet.game, mine.name, mine.score)
@@ -301,15 +323,22 @@ private fun RankingDialog(sheet: Leaderboard.Sheet.Ranking) {
  * 误触关掉只是"这次不改了"。真提交时用的是同一套闸（词表、云审核、昵称独占）。
  */
 @Composable
-private fun RenameDialog(state: Leaderboard.Renaming) {
+private fun RenameDialog(
+    state: Leaderboard.Renaming,
+    show: Boolean,
+    anchor: ElementAnchor,
+    onDismissFinished: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var name by remember(state) { mutableStateOf(state.current.orEmpty()) }
     var busy by remember(state) { mutableStateOf(false) }
     var err by remember(state) { mutableStateOf<String?>(null) }
 
-    WindowDialog(
-        show = true,
+    MorphDialog(
+        show = show,
+        anchor = anchor,
         onDismissRequest = { if (!busy) Leaderboard.cancelRename() },
+        onDismissFinished = onDismissFinished,
         title = "改名",
         summary = "${boardTitle(state.game)} 全服榜",
     ) {

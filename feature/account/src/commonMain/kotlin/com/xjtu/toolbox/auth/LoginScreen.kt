@@ -36,7 +36,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 
 /** 共享的登录屏。 */
 @Composable
@@ -181,7 +181,7 @@ fun MfaCodeDialog(
     var code by remember(siteName, attempt) { mutableStateOf("") }
     var localError by remember(siteName, attempt) { mutableStateOf<String?>(null) }
 
-    WindowDialog(
+    MorphDialog(
         show = true,
         title = "两步验证",
         summary = "登录「$siteName」需要短信验证码",
