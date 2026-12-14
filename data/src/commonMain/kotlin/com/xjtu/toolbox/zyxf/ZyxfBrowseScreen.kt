@@ -2,25 +2,13 @@ package com.xjtu.toolbox.zyxf
 
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.layout.ContentScale
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import com.xjtu.toolbox.ui.components.SharedAnimatedContent
+import com.xjtu.toolbox.ui.components.drillTransform
+import com.xjtu.toolbox.ui.components.sharedFade
 
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -29,8 +17,6 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,18 +31,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -66,10 +49,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -86,14 +66,11 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
  * 而且打爆的是**别人的**服务。所以这里严格保持"一次交互一次请求"，
  * 目录内容按需拉、直链点了才要；关键词输入停止 500ms 后才检索，不预取下载地址。
  *
- * 预览另见 [ZyxfPreviewSheet]：那一层的渲染借阿里云 IMM，不自己造。
+ * 资料站已经不提供在线预览：点文件就是下载，下好的再点一次交给系统里的程序打开。
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun ZyxfBrowseScreen(
     vm: ZyxfBrowseViewModel,
-    /** 预览怎么做：手机在 WebView 里渲染，桌面应用内看图 / 文本、其余交给系统程序。 */
-    preview: ZyxfPreviewHost,
     /** 列表头部的搜索输入；手机传 COUI 搜索胶囊。 */
     searchField: @Composable (query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) -> Unit =
         { query, onQueryChange, onSearch -> ZyxfSearchField(query, onQueryChange, onSearch) },
@@ -148,7 +125,6 @@ fun ZyxfBrowseScreen(
             if (searching) filter("搜索", vm.query)
             else filter("目录", stack.joinToString(" / ") { it.name })
             filter("排序", vm.sort.label)
-            vm.previewing?.let { note("正在预览：${it.name}") }
             val folders = entries.filter { it.isFolder }
             val files = entries.filterNot { it.isFolder }
             if (folders.isNotEmpty()) section("文件夹", folders, max = 20) { it.name }
@@ -158,44 +134,34 @@ fun ZyxfBrowseScreen(
         }
     }
 
-    val isWide = com.xjtu.toolbox.ui.isWideLayout()
     fun locateDownload(entry: ZyxfApi.Entry): (() -> Unit)? {
         val locate = onLocateDownload ?: return null
         val ref = vm.downloadLocation(entry) ?: return null
-        return { vm.previewing = null; locate(ref) }
+        return { locate(ref) }
     }
+    // 点一份文件 = 它唯一的主操作：没下过就下载，下好了就打开，正在下就等它。卡片右边的按钮也走这里
     fun openEntry(entry: ZyxfApi.Entry) {
         if (entry.isFolder) {
             vm.openFolder(entry)
             return
         }
-        if (onLocateDownload != null) {
-            when (vm.openDownloaded(entry)) {
-                ZyxfLocalOpenResult.OPENED -> {
-                    vm.previewing = null
-                    return
+        when (vm.stateFor(entry)) {
+            DOWNLOADING -> showBriefMessage("正在下载，稍等一下")
+            ZYXF_DOWNLOADED -> when (vm.openDownloaded(entry)) {
+                ZyxfLocalOpenResult.OPENED -> Unit
+                // 同名同大小的旧文件认不准是不是这一份：交给用户在下载管理里确认后打开
+                ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
+                // 记录还在、文件已经没了（被删、被挪走）：重新下一份
+                ZyxfLocalOpenResult.FAILED -> {
+                    showBriefMessage("本机那份打不开了，重新下载")
+                    vm.download(entry)
                 }
-                ZyxfLocalOpenResult.NO_VERIFIED_COPY -> {
-                    // 同名同大小的旧文件由用户在下载管理中确认后打开。
-                    locateDownload(entry)?.let { locate ->
-                        locate()
-                        return
-                    }
-                }
-                ZyxfLocalOpenResult.FAILED -> Unit
             }
-        }
-        if (preview.canPreview(entry)) {
-            vm.previewing = entry
-            vm.previewFromSplit = isWide
-        } else {
-            vm.download(entry)
+            else -> vm.download(entry)
         }
     }
 
     // 目录内返回上一级；已在根目录时交给宿主。
-    // 宽屏右栏的预览不算一层：返回不先关预览（和教师主页、日程的分屏同一个约定）。
-    // 窄屏下预览是弹窗，它自己接返回。
     // 隐藏的 visited tab 仍留在组合里，返回键只该由当前可见的这一页接管
     BackHandler(enabled = visible && (stack.size > 1 || searching)) {
         when {
@@ -204,24 +170,6 @@ fun ZyxfBrowseScreen(
         }
     }
 
-
-    // 宽屏分栏里选的预览，转成窄屏后作废（见 previewFromSplit）。在组合里就判断、不渲染，
-    // 所以不会先闪一下全屏再关掉；状态的清理放到 SideEffect 里，不在组合过程中写状态。
-    val splitPreviewStale = !isWide && vm.previewFromSplit && vm.previewing != null
-    if (splitPreviewStale) SideEffect { vm.previewing = null; vm.previewFromSplit = false }
-
-    // 窄屏的预览是接近全高的底部弹窗（盖住底部 Tab 栏），一直留在组合里、按有没有选中文件开合。
-    // 宽屏不走这一支：预览已经长在右栏里。
-    preview.Sheet(
-        file = if (!isWide && !splitPreviewStale) vm.previewing else null,
-        onDismiss = { vm.previewing = null },
-        onDownload = vm::download,
-        downloadState = vm::stateFor,
-        locateDownload = ::locateDownload,
-    )
-
-    // 宽屏：左栏列表、右栏预览。窄屏下 TwoPane 只渲染列表，预览走上面那个底部弹窗。
-    //
     // 搜索框、面包屑、排序条都放进列表里跟着滚，不钉在顶上：玻璃顶栏下面铺的是列表，
     // 钉住的头部要么被压在玻璃后面，要么自己占一截、让玻璃底下永远只是一条纯色。
     val listPane: @Composable () -> Unit = {
@@ -284,13 +232,20 @@ fun ZyxfBrowseScreen(
             topPadding = contentTopPadding,
             modifier = Modifier.fillMaxSize(),
         ) {
-          // 每一级目录是一页：点进文件夹是标准推入（新的一层从右侧滑入、上一层让出变暗），退回反过来；
-          // 跨级跳（点面包屑）按层级深浅定方向。和 App 子页面的推入同一套节奏
-            com.xjtu.toolbox.ui.components.AppDrillContent(
+          // 每一级目录是一页。点进文件夹 / 退回上一级做一镜到底：文件夹卡上的首字色块长成新一页顶上的
+          // 大色带，退回时缩回那张卡（见 ZyxfEntryRows.kt 的 FolderBadge / FolderHero），两页只淡入淡出；
+          // 跨级跳（点面包屑）没有对应的那张卡，仍是标准推入 / 退回，按层级深浅定方向
+            SharedAnimatedContent(
                 targetState = stack.toList(),
-                depthOf = { it.size },
-                contentKey = { it.lastOrNull()?.id },
                 modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val from = initialState
+                    val to = targetState
+                    val oneLevel = (to.size == from.size + 1 && to.dropLast(1) == from) ||
+                        (from.size == to.size + 1 && from.dropLast(1) == to)
+                    if (oneLevel) sharedFade(FOLDER_SHARED_MS) else drillTransform(from.size, to.size)
+                },
+                contentKey = { it.lastOrNull()?.id },
                 label = "zyxfFolder",
             ) { path ->
                 val pageId = path.lastOrNull()?.id ?: 0
@@ -330,6 +285,10 @@ fun ZyxfBrowseScreen(
                         ),
                     ) {
                         header(path, searching)
+                        // 文件夹页顶上的大色带：上一页那张文件夹卡的首字色块长成的（一镜到底的落点）
+                        if (!searching && path.size > 1) {
+                            item(key = "hero", contentType = "hero") { FolderHero(path.last(), entries) }
+                        }
                         // 加载、出错、空目录也是列表里的一项：头部照样在，能改搜索词、能点面包屑回上一级
                         val stateText = when {
                             loading && entries.isEmpty() -> null
@@ -422,8 +381,6 @@ fun ZyxfBrowseScreen(
                                                 last = i == files.lastIndex,
                                                 onClick = { onEntryClick(entry) },
                                                 onLongClick = { menuEntry = entry },
-                                                onDownload = { vm.download(entry) },
-                                                onLocateDownload = locateDownload(entry),
                                             )
                                         }
                                     }
@@ -439,8 +396,6 @@ fun ZyxfBrowseScreen(
                                                     modifier = Modifier.weight(1f),
                                                     onClick = { onEntryClick(entry) },
                                                     onLongClick = { menuEntry = entry },
-                                                    onDownload = { vm.download(entry) },
-                                                    onLocateDownload = locateDownload(entry),
                                                 )
                                             }
                                         }
@@ -456,41 +411,8 @@ fun ZyxfBrowseScreen(
     }
     }
 
-    com.xjtu.toolbox.ui.adaptive.TwoPane(
-        list = listPane,
-        detail = {
-          // 右栏的预览不跟着列表滚，整栏让出顶栏高度
-          Box(Modifier.fillMaxSize().padding(top = contentTopPadding)) {
-            val file = vm.previewing
-            if (file != null) {
-                // 实际预览保留独立底色，空栏才显示共享背景。
-                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                    preview.Pane(
-                        file = file,
-                        onBack = { vm.previewing = null },
-                        onDownload = { vm.download(file) },
-                        downloadState = vm.stateFor(file),
-                        onLocateDownload = locateDownload(file),
-                    )
-                }
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(pageBackgroundColor),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "选择一个文件预览",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-          }
-        },
-        listWidth = 380.dp,
-    )
+    // 宽屏也是整页列表：原来右栏放的在线预览已经下线
+    listPane()
 
     ZyxfEntrySheet(
         entry = menuEntry,
@@ -515,12 +437,8 @@ fun ZyxfBrowseScreen(
     )
 }
 
-/** 文件夹卡片长成整页 / 缩回卡片多久（毫秒）。 */
-private const val FOLDER_MORPH_MS = 420
-
-/** 卡片 ↔ 整页的边框走一条先快后慢、不回弹的曲线。 */
-@OptIn(ExperimentalSharedTransitionApi::class)
-
+/** 文件夹卡上的首字色块长成页头色带 / 缩回去多久（毫秒）。 */
+private const val FOLDER_SHARED_MS = 380
 
 /** 卡片 / 列表视图切换（#199）。 */
 @Composable
@@ -663,16 +581,15 @@ internal fun folderTone(name: String) =
     androidx.compose.ui.graphics.Color(FOLDER_TONES[(name.hashCode() and 0x7fffffff) % FOLDER_TONES.size])
 
 /** 取名字里第一个能当「首字」的字符，跳过开头的括号和空格。 */
-private fun folderInitial(name: String): String =
+internal fun folderInitial(name: String): String =
     name.trim().trimStart('(', '（', '[', '【', '《', '「').firstOrNull()?.toString() ?: "?"
 
 /**
- * 文件夹：课程首字 + 按名字取色的小卡片，两列排开，一屏能看到的目录多一倍。
+ * 文件夹：课程首字色块（[FolderBadge]）+ 名字，两列排开，一屏能看到的目录多一倍。
  * 以前统一一个蓝色文件夹图标，根目录一屏全是同一种颜色，只能靠读字找课。
  */
 @Composable
 private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val tone = folderTone(entry.name)
     Row(
         modifier
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
@@ -680,21 +597,8 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: ()
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tone.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                folderInitial(entry.name),
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Bold,
-                color = tone,
-                maxLines = 1,
-            )
-        }
+        // 点开时这块色块长成文件夹页顶上的大色带（一镜到底）
+        FolderBadge(entry)
         Spacer(Modifier.width(10.dp))
         Text(
             entry.name,
@@ -714,11 +618,7 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: ()
  */
 @Composable
 private fun GridRow(first: Boolean, last: Boolean, count: Int, modifier: Modifier = Modifier, cells: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
-    val r = 18.dp
-    val shape = RoundedCornerShape(
-        topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
-        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
-    )
+    val shape = groupShape(first, last)
     val line = MiuixTheme.colorScheme.dividerLine
     Column(
         modifier
@@ -742,81 +642,6 @@ private fun GridRow(first: Boolean, last: Boolean, count: Int, modifier: Modifie
         }
         if (!last) {
             Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(0.5.dp).background(line))
-        }
-    }
-}
-
-/** 文件格子：类型方块和下载在上，名字（两行）在中，大小 · 时间（搜索时带路径）在下。 */
-@Composable
-private fun FileTile(
-    entry: ZyxfApi.Entry,
-    state: String?,
-    modifier: Modifier,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onDownload: () -> Unit,
-    onLocateDownload: (() -> Unit)?,
-) {
-    Column(
-        modifier
-            .fillMaxHeight()
-            .entryClicks(onClick, onLongClick)
-            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val (tone, label) = extTone(entry.ext)
-            val color = androidx.compose.ui.graphics.Color(tone)
-            Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = MiuixTheme.textStyles.footnote2, fontWeight = FontWeight.Black, color = color, maxLines = 1)
-            }
-            if (entry.isFresh) {
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "新",
-                    style = MiuixTheme.textStyles.footnote2,
-                    fontWeight = FontWeight.Bold,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            when {
-                state == DOWNLOADING -> CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp, progress = null)
-                onLocateDownload != null -> ZyxfLocateDownloadButton(onLocateDownload)
-                state == ZYXF_DOWNLOADED -> Text(state, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.primary, maxLines = 1)
-                else -> IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        Icons.Default.Download,
-                        contentDescription = if (state == ZYXF_DOWNLOAD_FAILED) "下载失败，重试" else "下载",
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            entry.name,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val sub = listOfNotNull(
-            entry.path.takeIf { it.isNotBlank() },
-            entry.sizeText.takeIf { it.isNotBlank() },
-            entry.timeText.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-        if (sub.isNotBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Text(sub, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

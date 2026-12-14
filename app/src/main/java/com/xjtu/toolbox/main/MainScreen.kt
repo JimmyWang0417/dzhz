@@ -147,7 +147,6 @@ import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
-import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
 import com.xjtu.toolbox.zyxf.androidZyxfHost
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSearch
 import com.xjtu.toolbox.zyxf.ZyxfTopBarSortChips
@@ -507,7 +506,6 @@ internal fun MainScreen(
 
                     BottomTab.TOOLS.name -> if (zyxfVm != null) ZyxfBrowseScreen(
                         vm = zyxfVm,
-                        preview = AndroidZyxfPreview,
                         contentPadding = PaddingValues(bottom = insets.bottomBarReserve),
                         scrollBehavior = toolsScrollBehavior,
                         contentTopPadding = insets.contentTopPadding,

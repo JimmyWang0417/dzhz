@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import androidx.compose.foundation.layout.Arrangement
@@ -503,6 +504,8 @@ private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
             if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
             else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
             fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
+            // 活动卡上的标题飞到这里（一镜到底）
+            modifier = Modifier.sharedText(activityTitleKey(activity.id)),
         )
         val timeLine = lmsActivityTimeLine(activity)
         if (timeLine.isNotEmpty() && !timed) {

@@ -37,8 +37,8 @@ fun TermReport.persona(): Persona? {
     ).takeIf { it.isNotEmpty() }?.average()?.toFloat()
     val selfStudy = listOfNotNull(
         library?.let { it.days / 35f },
-        study?.takeIf { it.submitted + it.zyxfPreviews + it.zyxfDownloads > 0 }?.let {
-            (it.submitted * 2 + it.zyxfPreviews + it.zyxfDownloads * 2) / 80f
+        study?.takeIf { it.submitted + it.zyxfDownloads > 0 }?.let {
+            (it.submitted * 2 + it.zyxfDownloads * 2) / 80f
         },
     ).takeIf { it.isNotEmpty() }?.average()?.toFloat()
     val axes = buildList {
@@ -187,9 +187,9 @@ fun TermReport.titleCandidates(): List<TermTitle> {
             if (s.lastMinute >= 4) {
                 add(listOf("截止前冲刺"), "${s.lastMinute} 份作业在截止前 3 小时内交上", s.lastMinute / 5.0, 1.15)
             }
-            val zyxfTotal = s.zyxfPreviews + s.zyxfDownloads
-            if (zyxfTotal >= 30) {
-                add(listOf("资料猎人"), "翻看和下载学辅资料 $zyxfTotal 次", zyxfTotal / 50.0, 1.0)
+            // 学辅只剩下载（在线预览已下线）：门槛按下载份数算
+            if (s.zyxfDownloads >= 15) {
+                add(listOf("资料猎人"), "下载学辅资料 ${s.zyxfDownloads} 份", s.zyxfDownloads / 25.0, 1.0)
             }
             if (s.exams >= 6) {
                 add(listOf("考试周连轴转"), "这学期考了 ${s.exams} 场试", s.exams / 8.0, 0.95)

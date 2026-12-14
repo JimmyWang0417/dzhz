@@ -116,6 +116,18 @@ internal val LocalCommunityBarScroll =
     androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
 
 /**
+ * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：整张卡长成主帖卡，
+ * 标题、作者头像和名字各自飞到主帖卡里对应的位置（都用外框变形 + 交叉淡化：两端字号、头像尺寸不同，
+ * 详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
+ */
+internal object PostShared {
+    fun card(id: String) = "community-post-$id"
+    fun title(id: String) = "community-post-title-$id"
+    fun avatar(id: String) = "community-post-avatar-$id"
+    fun author(id: String) = "community-post-author-$id"
+}
+
+/**
  * 社区里页与页之间的转场：往里走（列表 → 帖子 → 编辑）新页从右边推进来、旧页往左让一点并变淡；
  * 往回走反过来，退出的那页盖在上面滑走。
  */
@@ -215,10 +227,10 @@ data class CommunityUser(val login: String, val avatar: String?)
 
 /** GitHub 头像；没有地址或还没加载出来时显示首字母。 */
 @Composable
-fun CommunityAvatar(url: String?, login: String?, size: Dp) {
+fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     Box(
-        Modifier.size(size).clip(CircleShape).background(colors.surfaceContainerHigh),
+        modifier.size(size).clip(CircleShape).background(colors.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         Text(

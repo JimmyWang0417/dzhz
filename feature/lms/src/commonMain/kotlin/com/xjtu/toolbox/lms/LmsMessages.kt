@@ -57,6 +57,11 @@ internal class LmsMessagesState {
     var tab by mutableStateOf(MessagesTab.Notifications)
     /** 未读公告：全校公告记负 id 以免和课程公告撞号（两张表）。 */
     var unreadBulletins by mutableStateOf<Set<Int>>(emptySet())
+    /**
+     * 最近点开的那条消息：只有它挂一镜到底的键。同一个作业、同一条公告常有好几条消息（开始提交、快截止……），
+     * 都挂上就是同键的几块一起飞；放这里而不是页内 remember，从详情返回时它还在，能飞回原处。
+     */
+    var openedNotification by mutableStateOf<String?>(null)
 
     val unreadTotal: Int get() = unreadNotifications + unreadBulletins.size
 
@@ -79,6 +84,15 @@ internal class LmsMessagesState {
     val bulletinsEnd: Boolean get() = orgEnd && courseEnd
 
     fun isUnread(b: LmsBulletin) = b.unreadKey() in unreadBulletins
+
+    /**
+     * 这条消息点开后落到的详情页上，信息卡用的一镜到底键；落不到详情（只到课程）为 null。
+     * 判断与 LmsScreen 打开消息时一致：公告在已拉到的公告里 → 公告详情，否则有活动 → 活动详情。
+     */
+    fun sharedKeyOf(n: LmsNotification): String? {
+        val bulletin = n.bulletinId?.let { id -> bulletins?.firstOrNull { it.id == id && it.courseId == n.courseId } }
+        return if (bulletin != null) bulletinCardKey(bulletin) else n.activityId?.let(::activityCardKey)
+    }
 
     suspend fun refreshUnread(source: LmsSource) = coroutineScope {
         val n = async { runCatching { source.unreadNotificationCount() }.getOrNull() }
@@ -311,7 +325,10 @@ internal fun LmsMessagesPage(
                     }
                     val more = { scope.launch { state.loadMore(source, tab) }; Unit }
                     when (tab) {
-                        MessagesTab.Notifications -> notificationItems(state, more, onOpenNotification)
+                        MessagesTab.Notifications -> notificationItems(state, more) { n ->
+                            state.openedNotification = n.id
+                            onOpenNotification(n)
+                        }
                         MessagesTab.Bulletins -> bulletinItems(state, more, onOpenBulletin)
                     }
                 }
@@ -327,7 +344,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.notificationItems(
 ) {
     val list = state.notifications.orEmpty()
     if (list.isEmpty()) item(key = "empty_n") { EmptyLine("暂时没有学堂消息") }
-    items(list, key = { "n_${it.id}" }) { n -> Box(Modifier.animateItem()) { NotificationRow(n) { onOpen(n) } } }
+    items(list, key = { "n_${it.id}" }) { n ->
+        // 只有刚点开的那条挂键（见 LmsMessagesState.openedNotification）
+        val sharedKey = if (n.id == state.openedNotification) state.sharedKeyOf(n) else null
+        Box(Modifier.animateItem()) { NotificationRow(n, sharedKey) { onOpen(n) } }
+    }
     if (!state.notificationsEnd) item(key = "more_n") { MoreFooter(list.size, state.loadingMore, state.moreError, onMore) }
 }
 
@@ -338,6 +359,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.bulletinItems(
 ) {
     val list = state.bulletins.orEmpty()
     if (list.isEmpty() && state.bulletinError == null) item(key = "empty_b") { EmptyLine("暂时没有公告") }
+    // 公告栏里一条公告只有一行（按 unreadKey 去重过），每行都挂键
     items(list, key = { "b_${it.unreadKey()}" }) { b -> Box(Modifier.animateItem()) { BulletinRow(b, state.isUnread(b)) { onOpen(b) } } }
     // 某一路公告拉不下来：已有的照常显示，这里给重试
     if (state.bulletinError != null || !state.bulletinsEnd) item(key = "more_b") {
@@ -382,11 +404,16 @@ private fun MessageRow(
     title: String,
     meta: String,
     unread: Boolean,
+    sharedKey: String?,
     onClick: () -> Unit,
 ) {
     val cs = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppCardColor)
+        Modifier.fillMaxWidth()
+            // 点开时这一行长成详情页顶上的信息卡（一镜到底）；挂在裁切之前，飞的是整块卡
+            .let { if (sharedKey != null) it.lmsShared(sharedKey, shape) else it }
+            .clip(shape).background(AppCardColor)
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -412,7 +439,7 @@ private fun MessageRow(
 }
 
 @Composable
-private fun NotificationRow(n: LmsNotification, onClick: () -> Unit) {
+private fun NotificationRow(n: LmsNotification, sharedKey: String?, onClick: () -> Unit) {
     val (icon, tint) = notificationVisual(n.type)
     val meta = listOfNotNull(
         n.courseName.ifBlank { null },
@@ -420,7 +447,7 @@ private fun NotificationRow(n: LmsNotification, onClick: () -> Unit) {
         n.score?.let { "得分 $it" },
         n.timestamp.takeIf { it > 0 }?.let { formatLmsTime(kotlin.time.Instant.fromEpochMilliseconds(it).toString()) },
     ).joinToString(" · ")
-    MessageRow(icon, tint, notificationHeadline(n.type), n.title, meta, n.unread, onClick)
+    MessageRow(icon, tint, notificationHeadline(n.type), n.title, meta, n.unread, sharedKey, onClick)
 }
 
 @Composable
@@ -437,6 +464,7 @@ private fun BulletinRow(b: LmsBulletin, unread: Boolean, onClick: () -> Unit) {
         title = b.title,
         meta = meta,
         unread = unread,
+        sharedKey = bulletinCardKey(b),
         onClick = onClick,
     )
 }

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.ui.graphics.Shape
 
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
@@ -190,6 +191,8 @@ internal fun ActivityListPage(
 
     PageScaffold(
         title = course.name,
+        // 课程卡上的课名飞到这里（一镜到底）
+        titleModifier = Modifier.sharedText(courseTitleKey(course.id)),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -203,15 +206,24 @@ internal fun ActivityListPage(
                 // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
                 // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
                 // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
-                if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload && filter !is CourseContentFilter.Bulletin) {
-                    CouiToolbarActionButton(onClick = {
-                        selecting = !selecting
-                        if (!selecting) picked.clear()
-                    }) {
-                        Icon(
-                            if (selecting) Icons.Default.Close else Icons.Default.Download,
-                            contentDescription = if (selecting) "退出批量下载" else "批量下载",
-                        )
+                // 位置固定留着：这一页能不能批量下载随分类变（切到「公告」就不能），按钮出没会把左边的调色盘挤来挤去。
+                // 不能用时走按钮原生的禁用态（图标变灰、不响应），不设透明度：玻璃按钮半透明时投影画不出来；
+                // 「下载 / 关闭」两个图标原地交叉淡化
+                if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload) {
+                    val batchAvailable = filter !is CourseContentFilter.Bulletin
+                    CouiToolbarActionButton(
+                        enabled = batchAvailable,
+                        onClick = {
+                            selecting = !selecting
+                            if (!selecting) picked.clear()
+                        },
+                    ) {
+                        androidx.compose.animation.Crossfade(selecting, label = "batchIcon") { on ->
+                            Icon(
+                                if (on) Icons.Default.Close else Icons.Default.Download,
+                                contentDescription = if (on) "退出批量下载" else "批量下载",
+                            )
+                        }
                     }
                 }
             }
@@ -711,6 +723,7 @@ private fun LmsActivityCardBody(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
+                    modifier = Modifier.sharedText(activityTitleKey(activity.id)),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
                 // 免得把作业的开放时间当成截止（#266）

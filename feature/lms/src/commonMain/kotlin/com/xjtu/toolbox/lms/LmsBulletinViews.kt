@@ -38,6 +38,13 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 /** 公告主题强调色（暖橙金） */
 val LmsBulletinColor = Color(0xFFD97706)
 
+/**
+ * 公告卡（课程页的公告栏、学堂消息的公告栏和指向公告的消息）↔ 公告详情的信息卡共用的键（一镜到底）。
+ * 全校公告和课程公告是两张表、id 会撞号，所以把是哪种也带上。
+ */
+internal fun bulletinCardKey(bulletin: LmsBulletin) =
+    "lms-bulletin-${if (bulletin.courseId == 0) "org" else "course"}-${bulletin.id}"
+
 // ════════════════════════════════════════
 //  公告卡片（复用 LmsActivityCard 视觉语言）
 // ════════════════════════════════════════
@@ -52,7 +59,9 @@ internal fun LmsBulletinCard(
         pressFeedbackType = PressFeedbackType.Sink,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp),
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            // 点开时这张卡长成公告详情顶上的信息卡（一镜到底）
+            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
         colors = CardDefaults.defaultColors(
             color = com.xjtu.toolbox.ui.components.AppCardColor
         )
@@ -279,7 +288,9 @@ internal fun BulletinDetailPage(
 @Composable
 private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        // 列表里那张公告卡（或那条消息）长成的（一镜到底）；在 LazyColumn 第一项，进页第一帧就在
+        modifier = Modifier.fillMaxWidth()
+            .lmsShared(bulletinCardKey(bulletin), RoundedCornerShape(CardDefaults.CornerRadius)),
         colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
     ) {
         Column(Modifier.padding(16.dp)) {

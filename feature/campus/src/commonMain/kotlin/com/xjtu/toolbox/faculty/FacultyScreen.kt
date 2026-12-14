@@ -3,8 +3,18 @@
 package com.xjtu.toolbox.faculty
 
 
-import androidx.compose.ui.graphics.graphicsLayer
-import com.xjtu.toolbox.ui.components.coveredPage
+import com.xjtu.toolbox.ui.components.sharedText
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.graphics.Shape
+import com.xjtu.toolbox.ui.components.LocalSharedVisibilityScope
+import com.xjtu.toolbox.ui.components.SharedAnimatedContent
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedElementOf
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
@@ -127,12 +137,8 @@ fun FacultyScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
-    val listAlpha by androidx.compose.animation.core.animateFloatAsState(
-        if (narrowDetail == null) 1f else 0f, label = "facultyListAlpha",
-    )
-    Box(Modifier.fillMaxSize()) {
+    val listPage: @Composable () -> Unit = {
     PageScaffold(
-        modifier = Modifier.coveredPage(narrowDetail != null).graphicsLayer { alpha = listAlpha },
         title = "教师主页",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
@@ -304,20 +310,25 @@ fun FacultyScreen(
         )
         }
     }
+    }
 
-    // 窄屏的详情是一层子页面：从右侧滑入，返回回到列表原位——列表一直留在下面，滚动位置不动（#550）。
-    // 宽屏详情在右栏，不走这里。
-    var lastDetail by remember { mutableStateOf<FacultyMember?>(null) }
-    if (narrowDetail != null) lastDetail = narrowDetail
+    // 窄屏的详情是一层子页面：点名片，名片长成教师主页、证件照飞成页头的圆头像（一镜到底），返回时缩回原来那张名片。
+    // 列表与详情是同一个 SharedAnimatedContent 的两页（见 ui/components/SharedTransitions.kt），只淡入淡出，飞的是名片。
+    // 详情期间列表离开组合：滚动位置记在上面的 listState、筛选与结果在 vm 里，筛选条横滑这类可保存的状态
+    // 由 listStates 留着，返回仍停在原位（#550）。宽屏详情在右栏，始终是列表这一页。
+    val listStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     com.xjtu.toolbox.platform.BackHandler(enabled = narrowDetail != null) { vm.detail = null }
-    androidx.compose.animation.AnimatedVisibility(
-        visible = narrowDetail != null,
-        enter = androidx.compose.animation.slideInHorizontally { it } + androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut(),
-    ) {
-        // 收起动画期间 vm.detail 已经是 null，留着最后一位老师，内容才不会塌成空白
-        lastDetail?.let { member ->
-            // 吃掉空白处的点击：不然会穿透到下面的列表上
+    SharedAnimatedContent(
+        targetState = narrowDetail,
+        // 两页同时淡入淡出，中途都是半透明：垫一层页面底色，免得透出导航栈底下那页
+        modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
+        contentKey = { it?.teacherId },
+        label = "FacultyDetail",
+    ) { member ->
+        if (member == null) {
+            listStates.SaveableStateProvider("list") { listPage() }
+        } else {
+            // 吃掉空白处的点击：淡出途中的列表还在下面，不然会点到别的名片上
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
                 androidx.compose.runtime.key(member.teacherId) {
                     FacultyDetailPage(member = member, vm = vm, onOpenUrl = onOpenUrl, photo = photo, onBack = { vm.detail = null })
@@ -325,7 +336,35 @@ fun FacultyScreen(
             }
         }
     }
-    }
+}
+
+/*
+ * 名片 → 教师主页的一镜到底用的两对键：整张名片 ↔ 详情整页（容器变形），证件照 ↔ 页头圆头像（原样飞过去）。
+ * 只在窄屏的列表 ↔ 详情之间成对出现；宽屏右栏的详情不挂，免得和左边名片同键。
+ */
+private fun facultyCardKey(teacherId: Long) = "faculty-card-$teacherId"
+private fun facultyPhotoKey(teacherId: Long) = "faculty-photo-$teacherId"
+/** 名片上的名字飞成主页顶栏的大标题。 */
+private fun facultyNameKey(teacherId: Long) = "faculty-name-$teacherId"
+
+/** 名片的圆角，也是一镜到底途中整页的裁切形状。 */
+private val FacultyCardShape = RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Card)
+
+/**
+ * 证件照在一镜到底途中的裁切：名片上是方角大图（0%），主页上是圆头像（50%），飞行时跟着所在这一页的进出渐变，
+ * 起飞和落地都和原样一致，不会一出发就被裁成圆、或者方块突然出现在头像的位置上。
+ * 飞行中只画目标那一端（sharedElement 的规则），所以两端各自从对方的形状长回自己的：[rest] 是停稳时的圆角，
+ * [away] 是对方那一端的。不在共享过渡里（宽屏、桌面、预览）就是 [rest]。
+ */
+@Composable
+private fun photoMorphShape(rest: Float, away: Float): Shape {
+    val visibility = LocalSharedVisibilityScope.current ?: return RoundedCornerShape(CornerSize(rest))
+    val percent by visibility.transition.animateFloat(
+        // 与共享元素默认的位置动画同一档弹簧，形状和位置一起到
+        transitionSpec = { spring(stiffness = Spring.StiffnessMediumLow) },
+        label = "facultyPhotoCorner",
+    ) { state -> if (state == EnterExitState.Visible) rest else away }
+    return RoundedCornerShape(CornerSize(percent.coerceIn(0f, 50f)))
 }
 
 private enum class PickerTarget { COLLEGE, DISCIPLINE, PRO_RANK }
@@ -336,13 +375,22 @@ private enum class PickerTarget { COLLEGE, DISCIPLINE, PRO_RANK }
 @Composable
 private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
+        modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
         pressFeedbackType = PressFeedbackType.Sink,
         cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
-        photo(member, Modifier.fillMaxWidth().aspectRatio(4f / 5f))
+        // 证件照飞成详情页头的圆头像；平时圆角为 0，上沿的圆角仍由名片裁出
+        photo(
+            member,
+            Modifier
+                .sharedElementOf(facultyPhotoKey(member.teacherId))
+                .clip(photoMorphShape(rest = 0f, away = 50f))
+                .fillMaxWidth()
+                .aspectRatio(4f / 5f),
+        )
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 member.name,
@@ -350,6 +398,7 @@ private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.sharedText(facultyNameKey(member.teacherId)),
             )
             val meta = buildList {
                 if (member.proRank.isNotBlank()) add(member.proRank)
@@ -426,7 +475,10 @@ private fun FacultyDetailPage(
     // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
     val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
     PageScaffold(
+        // 整页就是名片长成的那一块（一镜到底的落点）；顶栏、页底色都在里面，第一帧就在，不等主页加载
+        modifier = Modifier.sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         title = member.name,
+        titleModifier = Modifier.sharedText(facultyNameKey(member.teacherId)),
         onBack = onBack,
         scrollBehavior = scrollBehavior,
     ) { page ->
@@ -435,6 +487,7 @@ private fun FacultyDetailPage(
             homepage = homepage,
             onOpenUrl = onOpenUrl,
             photo = photo,
+            sharedPhoto = true,
             modifier = Modifier
                 .fillMaxSize()
                 .reportScrollToTopBar(scroll, scrollBehavior)
@@ -491,6 +544,8 @@ private fun FacultyDetailBody(
     homepage: HomepageResult?,
     onOpenUrl: (String) -> Unit,
     photo: @Composable (FacultyMember, Modifier) -> Unit,
+    /** 头像接名片证件照的一镜到底：只有窄屏详情页传 true，宽屏右栏和左边名片同屏，挂了会同键。 */
+    sharedPhoto: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
         Column(modifier) {
@@ -503,7 +558,15 @@ private fun FacultyDetailBody(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    photo(shown, Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                    val avatar = if (sharedPhoto) {
+                        Modifier
+                            .sharedElementOf(facultyPhotoKey(shown.teacherId))
+                            .size(64.dp)
+                            .clip(photoMorphShape(rest = 50f, away = 0f))
+                    } else {
+                        Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    }
+                    photo(shown, avatar)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         val meta = buildList {

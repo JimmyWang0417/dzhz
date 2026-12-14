@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 
@@ -327,6 +328,8 @@ private fun LmsCourseTile(
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                // 点开时课名飞成课程页的大标题
+                modifier = Modifier.sharedText(courseTitleKey(course.id)),
             )
             Spacer(Modifier.height(4.dp))
             Text(

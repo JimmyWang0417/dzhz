@@ -67,6 +67,9 @@ object FacultyPhotoLoader {
             .build()
     }
 
+    /** 内存里已有的那张，不发请求。组合时同步读：详情页头像第一帧就是照片（名片 → 主页一镜到底飞的是它）。 */
+    fun cached(url: String): Bitmap? = if (url.isBlank()) null else cache.get(url)
+
     suspend fun load(url: String): Bitmap? {
         if (url.isBlank() || url in failed) return null
         cache.get(url)?.let { return it }
@@ -105,9 +108,10 @@ object FacultyPhotoLoader {
 @Composable
 fun FacultyPhoto(member: FacultyMember, modifier: Modifier) {
     val url = remember(member.picUrl) { FacultyApi.absoluteUrl(member.picUrl) }
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+    // 先拿内存缓存：不然每次新组合（列表滚回来、进详情）都要先画一帧首字再换成照片
+    var bitmap by remember(url) { mutableStateOf(FacultyPhotoLoader.cached(url)) }
     LaunchedEffect(url) {
-        if (url.isNotBlank()) bitmap = FacultyPhotoLoader.load(url)
+        if (url.isNotBlank() && bitmap == null) bitmap = FacultyPhotoLoader.load(url)
     }
     val photo = bitmap
     if (photo == null) {

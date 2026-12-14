@@ -617,7 +617,7 @@ private fun studySlide(s: StudyStats): String = slide("作业与考试", "#131F3
     val stFacts = buildList {
         if (s.submitted > 0) add(Triple("思源交作业", "${s.submitted} 份", "doc"))
         if (s.exams > 0) add(Triple("考试", "${s.exams} 场", "calendar"))
-        if (s.zyxfPreviews + s.zyxfDownloads > 0) add(Triple("学辅资料", "${s.zyxfPreviews + s.zyxfDownloads} 次", "book"))
+        if (s.zyxfDownloads > 0) add(Triple("学辅资料", "${s.zyxfDownloads} 份", "book"))
         if (s.roomQueries > 0) add(Triple("查空教室", "${s.roomQueries} 次", "building"))
     }
     stFacts.forEach { (k, v, ic) -> fact(k, v, ic) }
@@ -631,7 +631,7 @@ private fun studySlide(s: StudyStats): String = slide("作业与考试", "#131F3
         } ?: s.examPeak?.let { (d, n) -> add("flame" to "${d.md()} 一天考了 $n 场") }
     }
     stNotes.take(3).forEach { (ic, txt) -> note(ic, txt) }
-    if (s.submitted + s.zyxfPreviews + s.zyxfDownloads + s.roomQueries > 0) {
+    if (s.submitted + s.zyxfDownloads + s.roomQueries > 0) {
         small("注：作业、学辅与空教室统计基于本机盒子内的使用记录")
     }
 }

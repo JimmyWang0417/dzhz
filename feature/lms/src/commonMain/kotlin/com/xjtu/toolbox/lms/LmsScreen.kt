@@ -426,7 +426,7 @@ fun LmsScreen(
     }
 
     // 前后两页同时淡入淡出，中途都是半透明——没有底色时会透出导航栈底下的主页。
-    // 外面包一层共享过渡：课程卡 ↔ 课程页、活动卡 ↔ 活动详情做一镜到底（见 LmsSharedTransition.kt）
+    // 外面包一层共享过渡：课程卡 ↔ 课程页、活动卡 ↔ 活动详情、消息 / 公告 ↔ 详情做一镜到底（见 LmsSharedTransition.kt）
     com.xjtu.toolbox.ui.components.SharedAnimatedContent(
         targetState = currentPage,
         modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
@@ -440,11 +440,16 @@ fun LmsScreen(
                 targetState is LmsPage.VideoPlayer -> true
                 else -> false
             }
-            // 一镜到底的两对页面只淡入淡出：飞的是那块共享的元素，整页再横滑就乱了
+            // 一镜到底的几对页面只淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。
+            // 学堂消息 ↔ 活动 / 公告详情：消息行、公告行长成详情的信息卡；课程页的公告卡 ↔ 公告详情同理
             val sharedPair = (targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList) ||
                 (targetState is LmsPage.CourseList && initialState is LmsPage.ActivityList) ||
                 (targetState is LmsPage.ActivityDetail && initialState is LmsPage.ActivityList) ||
-                (targetState is LmsPage.ActivityList && initialState is LmsPage.ActivityDetail)
+                (targetState is LmsPage.ActivityList && initialState is LmsPage.ActivityDetail) ||
+                (targetState is LmsPage.BulletinDetail && initialState is LmsPage.ActivityList) ||
+                (targetState is LmsPage.ActivityList && initialState is LmsPage.BulletinDetail) ||
+                ((targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.Messages) ||
+                (targetState is LmsPage.Messages && (initialState is LmsPage.ActivityDetail || initialState is LmsPage.BulletinDetail))
             if (sharedPair) {
                 com.xjtu.toolbox.ui.components.sharedFade()
             } else if (forward) {

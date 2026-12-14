@@ -63,6 +63,7 @@ private class PageTopBarSpec(
     val scrollBehavior: CouiTopBarScrollBehavior,
     val pinned: Boolean,
     val titleSize: TextUnit?,
+    val titleModifier: Modifier,
 )
 
 /**
@@ -97,6 +98,7 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
         actions = { spec.actions?.invoke(this) },
         bottomContent = { spec.bottomContent?.invoke() },
         titleTabs = spec.titleTabs,
+        titleModifier = spec.titleModifier,
     )
 }
 
@@ -132,6 +134,8 @@ fun PageScaffold(
     titleTabs: (@Composable () -> Unit)? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     titleSize: TextUnit? = null,
+    /// 只挂在标题那一小块上（一镜到底：卡片上的名字飞成这里的大标题，见 `Modifier.sharedText`）。
+    titleModifier: Modifier = Modifier,
     /// 不画顶栏，正文铺满（横屏的座位图、点一下收起顶栏的阅读器）。
     /// 可以随时切换：采样层不随它重建，只是隐藏时不挂。
     showTopBar: Boolean = true,
@@ -172,6 +176,7 @@ fun PageScaffold(
         scrollBehavior = behavior,
         pinned = scrollBehavior == null,
         titleSize = titleSize,
+        titleModifier = titleModifier,
     )
     AppPageScaffold(
         modifier = modifier,

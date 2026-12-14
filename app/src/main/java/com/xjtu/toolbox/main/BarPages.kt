@@ -73,7 +73,6 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
-import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
 import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.androidZyxfHost
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -289,7 +288,6 @@ internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Uni
     ) { topPadding, _ ->
         ZyxfBrowseScreen(
             vm = vm,
-            preview = AndroidZyxfPreview,
             searchField = { q, change, search -> CouiZyxfSearchHeader(q, change, search) },
             contentPadding = PaddingValues(bottom = tabBottomPadding),
             scrollBehavior = scrollBehavior,

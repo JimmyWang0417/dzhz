@@ -52,6 +52,9 @@ import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.sharedContainer
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 import top.yukonga.miuix.kmp.basic.*
@@ -279,14 +282,17 @@ private fun PinnedDiscussionSection(
         if (expanded) posts.forEach { discussion ->
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(discussion) }
+                Modifier.fillMaxWidth()
+                    // 置顶帖这一行也长成主帖卡（一镜到底），标题飞到主帖标题上
+                    .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { onOpen(discussion) }
                     .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     discussion.title,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).sharedContainer(PostShared.title(discussion.id), RectangleShape),
                     style = MiuixTheme.textStyles.body2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -302,7 +308,8 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
     val colors = MiuixTheme.colorScheme
     val summary = remember(discussion.body) { markdownSummary(discussion.body) }
     Card(
-        modifier = modifier.fillMaxWidth(),
+        // 点开时整张卡长成帖子详情的主帖卡（一镜到底）；标题、头像、作者名各自飞到主帖卡里同样的位置
+        modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp)),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -313,7 +320,7 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
         Row(verticalAlignment = Alignment.CenterVertically) {
             // 作者一组独占剩余宽度，分类标签才贴右；和 Spacer 各占 weight 会平分空白
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                CommunityAvatar(discussion.authorAvatar, discussion.author, 22.dp)
+                CommunityAvatar(discussion.authorAvatar, discussion.author, 22.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     discussion.author ?: "已注销用户",
@@ -321,7 +328,7 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
                 )
                 if (discussion.authorIsAdmin) {
                     Spacer(Modifier.width(4.dp))
@@ -346,7 +353,7 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 // 编号贴在标题右侧；标题占满两行时给编号留位
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.title(discussion.id), RectangleShape),
             )
             DiscussionNumber(discussion.number)
         }

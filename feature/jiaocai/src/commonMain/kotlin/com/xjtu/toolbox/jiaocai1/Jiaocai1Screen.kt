@@ -48,6 +48,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,6 +88,8 @@ import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.expandOriginSource
+import com.xjtu.toolbox.nav.rememberExpandOriginSource
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -397,6 +400,9 @@ private fun ShelfCard(
     else
         "第 ${row.lastReadIndex + 1} 页"
     val whenLabel = relativeReadAt(row.lastReadAt)
+    // 书封 → 阅读器的「一镜到底」，见 [COVER_CORNER]
+    val cover = rememberExpandOriginSource()
+    val density = LocalDensity.current
 
     Card(
         modifier = Modifier
@@ -404,7 +410,10 @@ private fun ShelfCard(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
-                onClick = onOpen,
+                onClick = {
+                    cover.arm(AppRoute.Jiaocai1Reader(row.ssno, row.title).id, COVER_CORNER, density)
+                    onOpen()
+                },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -418,6 +427,7 @@ private fun ShelfCard(
                 refreshKey = row.lastReadAt,
                 width = 64.dp,
                 height = 88.dp,
+                modifier = Modifier.expandOriginSource(cover),
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -669,13 +679,19 @@ private fun Jiaocai1BookCard(
     images: Jiaocai1PageImages,
     onClick: () -> Unit,
 ) {
+    // 检索结果点开同样从书封长成阅读器（与书架同一套，见 [COVER_CORNER]）
+    val cover = rememberExpandOriginSource()
+    val density = LocalDensity.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
-                onClick = onClick,
+                onClick = {
+                    cover.arm(AppRoute.Jiaocai1Reader(book.ssno, book.title).id, COVER_CORNER, density)
+                    onClick()
+                },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -687,6 +703,7 @@ private fun Jiaocai1BookCard(
                 title = book.title,
                 width = 56.dp,
                 height = 76.dp,
+                modifier = Modifier.expandOriginSource(cover),
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -728,6 +745,8 @@ private fun CoverThumb(
     ssno: String? = null,
     /** 变化时重取缩略图 */
     refreshKey: Any? = null,
+    /** 挂在封面最外层（放大转场的起点，见 [COVER_CORNER]）。 */
+    modifier: Modifier = Modifier,
 ) {
     var bitmap by remember(url, ssno) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(url, ssno, refreshKey) {
@@ -735,11 +754,11 @@ private fun CoverThumb(
     }
     val (top, bottom) = remember(title) { coverPalette(title) }
     val initial = remember(title) { coverInitial(title) }
-    val corner = 8.dp
+    val corner = COVER_CORNER
     val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f)
 
     Box(
-        Modifier
+        modifier
             .width(width)
             .height(height)
             .squircleSurface(color = top, cornerRadius = corner)
@@ -769,6 +788,17 @@ private fun CoverThumb(
         }
     }
 }
+
+/**
+ * 书封圆角，也是书封 → 阅读器放大转场起点的圆角。
+ *
+ * 阅读器是独立路由（`AppRoute.Jiaocai1Reader`，`:app` 里注册成 `expand(...)` 转场），miuix-nav 不支持跨页
+ * 共享元素，所以「一镜到底」走 [com.xjtu.toolbox.nav.ExpandOrigins]：点开那一刻登记这张封面的位置，
+ * 阅读器从封面长到全屏，返回再缩回封面（书架按最近阅读重排后，缩回的是它此刻所在的位置）。
+ * 登记用的路由 id 必须与宿主 `onOpenBook` 压栈的那条一字不差（ssno + title 都参与 id）。
+ * 桌面 / Web 不走 ExpandOrigins 的压栈钩子，登记了也不生效，照常打开。
+ */
+private val COVER_CORNER = 8.dp
 
 private fun coverInitial(title: String): String {
     val ch = title.firstOrNull { !it.isWhitespace() } ?: '书'

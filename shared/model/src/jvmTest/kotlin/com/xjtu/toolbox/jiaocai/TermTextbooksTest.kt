@@ -37,16 +37,15 @@ class TermTextbooksTest {
                     textbookName = "线性代数（第七版）",
                     author = "同济大学数学系",
                     publisher = "高等教育出版社",
-                    isbn = "9787040396614",
                 ),
             ),
             listOf(real, none, stub).toJiaocaiTermTextbooks(),
         )
     }
 
-    /** 映射本身不添判据、也不滤 ISBN（占位号是屏那一侧 `realIsbn` 的事），顺序也原样。 */
+    /** 映射本身不添判据（带占位 ISBN 但书名像样的行照样留下），顺序也原样。 */
     @Test
-    fun mappingCopiesFiveFieldsInOrderAndKeepsEmptyAsEmpty() {
+    fun mappingKeepsInputOrderAndKeepsEmptyAsEmpty() {
         val placeholderIsbn = TextbookItem(
             courseName = "大学物理",
             textbookName = "大学物理（上册）",
@@ -57,7 +56,6 @@ class TermTextbooksTest {
 
         val mapped = listOf(placeholderIsbn, second).toJiaocaiTermTextbooks()
         assertEquals(listOf("大学物理", "艺术导论"), mapped.map { it.courseName }, "顺序 = 输入顺序（不排序）")
-        assertEquals("9780000000000", mapped[0].isbn, "占位号原样搬：滤它是屏那一侧的事")
         assertEquals(emptyList(), emptyList<TextbookItem>().toJiaocaiTermTextbooks(), "空表进 ⇒ 空表出（那一段整段不显示）")
     }
 }

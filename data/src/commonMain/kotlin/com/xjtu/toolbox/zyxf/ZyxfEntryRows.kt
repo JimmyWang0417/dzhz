@@ -8,31 +8,54 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.TextSnippet
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.theme.AppCorner
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -46,8 +69,8 @@ internal fun Modifier.entryClicks(onClick: () -> Unit, onLongClick: () -> Unit):
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
 /** 分组卡片里一行的形状：首行圆上角、末行圆下角，连起来是一整张卡。 */
-private fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {
-    val r = 18.dp
+internal fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {
+    val r = AppCorner.Card
     return RoundedCornerShape(
         topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
         bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
@@ -55,40 +78,262 @@ private fun groupShape(first: Boolean, last: Boolean): RoundedCornerShape {
 }
 
 @Composable
-private fun GroupDivider(start: androidx.compose.ui.unit.Dp) {
+private fun GroupDivider(start: Dp) {
     Box(Modifier.padding(start = start).fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.dividerLine))
 }
 
-/** 列表视图（#199）的文件夹行：一行一个，名字前一个按名字取色的文件夹图标。 */
+// ── 一镜到底：文件夹卡上的首字色块 ↔ 文件夹页顶上的色带 ─────────────────────
+
+/** 文件夹卡上的色块和点进去后页头色带共用的键（见 ui/components/SharedTransitions.kt）。 */
+internal fun zyxfFolderKey(folderId: Int) = "zyxf-folder-$folderId"
+
+/**
+ * 文件夹的首字色块：课程首字 + 按名字取的颜色。点开时它长成文件夹页顶上的大色带（[FolderHero]）。
+ * 共享过渡的作用域由 [ZyxfBrowseScreen] 的 SharedAnimatedContent 提供，拿不到时什么都不做。
+ */
+@Composable
+internal fun FolderBadge(entry: ZyxfApi.Entry, size: Dp = 36.dp) {
+    val tone = folderTone(entry.name)
+    val shape = RoundedCornerShape(AppCorner.Inset)
+    Box(
+        Modifier
+            .sharedContainer(zyxfFolderKey(entry.id), shape)
+            .size(size)
+            .clip(shape)
+            .background(tone.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            folderInitial(entry.name),
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.Bold,
+            color = tone,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 文件夹页顶上的大色带：上一页那张文件夹卡的首字色块长成的。
+ * 按名字取色的渐变、左上角实色首字块、右下角放大倾斜的淡水印，底下是名字和这一层有多少东西。
+ */
+@Composable
+internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
+    val tone = folderTone(crumb.name)
+    val initial = folderInitial(crumb.name)
+    val shape = RoundedCornerShape(AppCorner.Card)
+    val folders = entries.count { it.isFolder }
+    val files = entries.size - folders
+    val facts = listOfNotNull(
+        folders.takeIf { it > 0 }?.let { "$it 个文件夹" },
+        files.takeIf { it > 0 }?.let { "$it 份资料" },
+    ).joinToString(" · ")
+    Box(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .height(112.dp)
+            .sharedContainer(zyxfFolderKey(crumb.id), shape)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(tone.copy(alpha = 0.30f), tone.copy(alpha = 0.10f)))),
+    ) {
+        // 水印：放大、倾斜、很淡，压在右下角
+        Text(
+            initial,
+            fontSize = 96.sp,
+            fontWeight = FontWeight.Black,
+            color = tone.copy(alpha = 0.14f),
+            maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-8).dp, y = 26.dp).rotate(-12f),
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .offset(14.dp, 12.dp)
+                .size(40.dp)
+                .clip(RoundedCornerShape(AppCorner.Inset))
+                .background(tone),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(initial, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 88.dp, bottom = 12.dp)) {
+            Text(
+                crumb.name,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.SemiBold,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (facts.isNotEmpty()) {
+                Text(
+                    facts,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** 列表视图（#199）的文件夹行：首字色块、名字、上传时间、右箭头。 */
 @Composable
 internal fun FolderLine(entry: ZyxfApi.Entry, first: Boolean, last: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Column(
         Modifier
             .padding(horizontal = 16.dp)
             .clip(groupShape(first, last))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(AppCardColor)
             .entryClicks(onClick, onLongClick),
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Folder, contentDescription = null, tint = folderTone(entry.name), modifier = Modifier.size(22.dp))
+        Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            FolderBadge(entry)
             Spacer(Modifier.width(12.dp))
             Text(
                 entry.name,
                 style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (entry.timeText.isNotBlank()) {
-                Text(entry.timeText, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Spacer(Modifier.width(8.dp))
+                Text(entry.timeText, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
             }
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp))
         }
-        if (!last) GroupDivider(50.dp)
+        if (!last) GroupDivider(62.dp)
     }
 }
 
-/** 列表视图的文件行，照官网：类型标、文件名、彩色大小标签、日期、下载。 */
+// ── 文件卡 ──────────────────────────────────────────────────────────────────
+
+/** 一类文件的图标和颜色。颜色沿用 [extTone]，扫一眼按颜色就分得出 PDF、课件、文档。 */
+internal class FileKind(val icon: ImageVector, val tone: Color)
+
+private val IMAGE_EXTS = setOf("png", "jpg", "jpeg", "gif", "bmp", "webp", "heic", "svg")
+private val VIDEO_EXTS = setOf("mp4", "mov", "mkv", "avi", "wmv", "flv", "webm")
+private val AUDIO_EXTS = setOf("mp3", "wav", "flac", "aac", "m4a", "ogg")
+
+internal fun fileKind(ext: String): FileKind {
+    val (tone, label) = extTone(ext)
+    val e = ext.lowercase().removePrefix(".")
+    val icon = when {
+        label == "PDF" -> Icons.Filled.PictureAsPdf
+        label == "DOC" -> Icons.Filled.Description
+        label == "PPT" -> Icons.Filled.Slideshow
+        label == "XLS" -> Icons.Filled.TableChart
+        label == "ZIP" -> Icons.Filled.FolderZip
+        label == "TXT" -> Icons.AutoMirrored.Filled.TextSnippet
+        e in IMAGE_EXTS -> Icons.Filled.Image
+        e in VIDEO_EXTS -> Icons.Filled.VideoFile
+        e in AUDIO_EXTS -> Icons.Filled.AudioFile
+        else -> Icons.AutoMirrored.Filled.InsertDriveFile
+    }
+    return FileKind(icon, Color(tone))
+}
+
+/** 文件卡左边的类型色块：浅色圆角方底 + 同色的类型图标。 */
+@Composable
+private fun FileKindBadge(entry: ZyxfApi.Entry, size: Dp) {
+    val kind = fileKind(entry.ext)
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(AppCorner.Inset)).background(kind.tone.copy(alpha = 0.13f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(kind.icon, contentDescription = null, tint = kind.tone, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+/**
+ * 文件卡底下那一行灰字：大小 · 类型 · 时间（检索结果最前面带上所在目录）。
+ * 一周内上传的打一个「新」，下载失败的换成红字「下载失败」。
+ */
+@Composable
+private fun FileMeta(entry: ZyxfApi.Entry, state: String?) {
+    val cs = MiuixTheme.colorScheme
+    val lead = when {
+        state == ZYXF_DOWNLOAD_FAILED -> "下载失败" to cs.error
+        entry.isFresh -> "新" to cs.primary
+        else -> null
+    }
+    val facts = listOfNotNull(
+        entry.path.takeIf { it.isNotBlank() },
+        entry.sizeText.takeIf { it.isNotBlank() },
+        entry.extNormalized.uppercase().ifBlank { null },
+        entry.timeText.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (lead != null) {
+            Text(lead.first, style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = lead.second, maxLines = 1)
+            if (facts.isNotEmpty()) Spacer(Modifier.width(6.dp))
+        }
+        if (facts.isNotEmpty()) {
+            Text(
+                facts,
+                style = MiuixTheme.textStyles.footnote1,
+                color = cs.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 文件卡右边唯一的操作，同时就是下载状态：
+ * 没下过 = 浅色圆底的下载图标；下载中 = 小转圈；下载失败 = 红色重试；下好了 = 「✓ 打开」小胶囊。
+ * 点它和点整张卡是同一件事（下载，或打开已下好的那份），所以这里只收一个 [onClick]。
+ */
+@Composable
+private fun FileAction(state: String?, onClick: () -> Unit) {
+    val cs = MiuixTheme.colorScheme
+    when (state) {
+        DOWNLOADING -> Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp, progress = null)
+        }
+        ZYXF_DOWNLOADED -> Row(
+            Modifier
+                .clip(CircleShape)
+                .background(cs.primary.copy(alpha = 0.10f))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(start = 8.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Check, contentDescription = null, tint = cs.primary, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(3.dp))
+            Text("打开", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.primary, maxLines = 1)
+        }
+        else -> {
+            val failed = state == ZYXF_DOWNLOAD_FAILED
+            val tint = if (failed) cs.error else cs.primary
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.10f))
+                    .clickable(role = Role.Button, onClick = onClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (failed) Icons.Filled.Refresh else Icons.Filled.Download,
+                    contentDescription = if (failed) "下载失败，重试" else "下载",
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 列表视图的文件行，和思源活动卡同一套样子：左边类型色块，中间文件名（最多两行）和一行灰字，
+ * 右边一个紧凑的下载 / 打开。点整行就是右边那个操作，长按出操作菜单。
+ */
 @Composable
 internal fun FileLine(
     entry: ZyxfApi.Entry,
@@ -97,97 +342,73 @@ internal fun FileLine(
     last: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onDownload: () -> Unit,
-    onLocateDownload: (() -> Unit)?,
 ) {
-    val (tone, label) = extTone(entry.ext)
-    val color = Color(tone)
     Column(
         Modifier
             .padding(horizontal = 16.dp)
             .clip(groupShape(first, last))
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .background(AppCardColor)
             .entryClicks(onClick, onLongClick),
     ) {
-        Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                label,
-                style = MiuixTheme.textStyles.footnote2,
-                fontWeight = FontWeight.Black,
-                color = color,
-                maxLines = 1,
-                modifier = Modifier.width(30.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                entry.name,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (entry.sizeText.isNotBlank()) {
-                Spacer(Modifier.width(8.dp))
-                val pill = sizeTone(entry.sizeBytes)
+        Row(Modifier.padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            FileKindBadge(entry, 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    entry.sizeText,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = pill,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(pill.copy(alpha = 0.12f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    entry.name,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(3.dp))
+                FileMeta(entry, state)
             }
-            entry.shortDate()?.let {
-                Spacer(Modifier.width(8.dp))
-                Text(it, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
-            }
-            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                when {
-                    state == DOWNLOADING -> CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp, progress = null)
-                    onLocateDownload != null -> ZyxfLocateDownloadButton(onLocateDownload)
-                    else -> IconButton(onClick = onDownload, enabled = state != ZYXF_DOWNLOADED, modifier = Modifier.size(34.dp)) {
-                        Icon(
-                            Icons.Default.Download,
-                            contentDescription = state ?: "下载",
-                            tint = if (state == null) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.width(10.dp))
+            FileAction(state, onClick)
         }
-        if (!last) GroupDivider(50.dp)
+        if (!last) GroupDivider(66.dp)
     }
 }
 
+/**
+ * 卡片视图的文件格子：类型色块和下载 / 打开在上，名字（两行）在中，灰字贴底——
+ * 同一排两格的灰字因此对齐。
+ */
 @Composable
-fun ZyxfLocateDownloadButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-        Icon(
-            Icons.Default.Folder,
-            contentDescription = "在下载管理中定位",
-            tint = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.size(19.dp),
+internal fun FileTile(
+    entry: ZyxfApi.Entry,
+    state: String?,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxHeight()
+            .entryClicks(onClick, onLongClick)
+            .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FileKindBadge(entry, 36.dp)
+            Spacer(Modifier.weight(1f))
+            FileAction(state, onClick)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            entry.name,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.weight(1f))
+        FileMeta(entry, state)
     }
 }
-
-/** 大小标签的颜色：按量级分档，扫一眼就分得出大文件。 */
-private fun sizeTone(bytes: Long): Color = Color(
-    when {
-        bytes < 1L shl 20 -> 0xFF2E9E6B
-        bytes < 5L shl 20 -> 0xFF3B82C4
-        bytes < 20L shl 20 -> 0xFF8B5CC7
-        else -> 0xFFD9534F
-    },
-)
-
-private fun ZyxfApi.Entry.shortDate(): String? =
-    createdAt.takeIf { it > 0 }?.let { SimpleDateFormat("yy-MM-dd", Locale.CHINA).format(Date(it)) }
 
 /** 长按一项弹出的操作菜单（#200）：上面是能拿到的全部信息，下面是操作。 */
 @Composable

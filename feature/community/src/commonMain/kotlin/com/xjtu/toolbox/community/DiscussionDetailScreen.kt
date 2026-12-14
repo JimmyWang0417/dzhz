@@ -53,6 +53,8 @@ import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.sharedContainer
+import androidx.compose.ui.graphics.RectangleShape
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
@@ -335,7 +337,8 @@ private fun OriginalPost(
 ) {
     val colors = MiuixTheme.colorScheme
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        // 列表里那张帖子卡长成的（一镜到底，键见 PostShared）；主帖是 LazyColumn 第一项，进页第一帧就在
+        modifier = Modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp)),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(16.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -346,17 +349,22 @@ private fun OriginalPost(
                 style = MiuixTheme.textStyles.title3,
                 fontWeight = FontWeight.Bold,
                 // 编号贴在标题右侧；标题过长时给编号留位
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.title(discussion.id), RectangleShape),
             )
             DiscussionNumber(discussion.number)
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp)
+            CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(discussion.author ?: "已注销用户", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        discussion.author ?: "已注销用户",
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
+                    )
                     Spacer(Modifier.width(6.dp))
                     CommunityTag("楼主")
                     if (discussion.authorIsAdmin) {

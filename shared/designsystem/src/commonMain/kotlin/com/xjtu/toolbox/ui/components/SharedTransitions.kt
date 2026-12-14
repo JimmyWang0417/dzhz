@@ -19,6 +19,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 
 /*
  * 页面内的「一镜到底」（共享元素过渡）：列表里的一块（卡片、色带、封面、头像）飞到详情页里对应的那一块。
@@ -83,6 +84,24 @@ fun Modifier.sharedContainer(key: Any, shape: Shape): Modifier {
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = visibility,
             clipInOverlayDuringTransition = OverlayClip(shape),
+        )
+    }
+}
+
+/**
+ * 文字飞过去（卡片上的课名 → 页头大标题）：按缩放过渡，飞行途中不重新排版，
+ * 两端字号、行宽不同也不会半路换行、被裁。两端挂同一个 [key]。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedText(key: Any): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    return with(shared) {
+        this@sharedText.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = visibility,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.CenterStart),
         )
     }
 }

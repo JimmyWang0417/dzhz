@@ -72,40 +72,6 @@ fun androidZyxfHost(context: Context, demo: Boolean = false): ZyxfBrowseHost {
     }
 }
 
-/** 预览借阿里云 WebOffice，只能在 WebView 里跑（见 [ZyxfPreviewSheet]）。 */
-object AndroidZyxfPreview : ZyxfPreviewHost {
-
-    override fun canPreview(entry: ZyxfApi.Entry): Boolean = ZyxfApi.previewable(entry.ext)
-
-    @Composable
-    override fun Sheet(
-        file: ZyxfApi.Entry?,
-        onDismiss: () -> Unit,
-        onDownload: (ZyxfApi.Entry) -> Unit,
-        downloadState: (ZyxfApi.Entry) -> String?,
-        locateDownload: (ZyxfApi.Entry) -> (() -> Unit)?,
-    ) = ZyxfPreviewSheet(file, onDismiss, onDownload, downloadState, locateDownload)
-
-    @Composable
-    override fun Pane(
-        file: ZyxfApi.Entry,
-        onBack: () -> Unit,
-        onDownload: () -> Unit,
-        downloadState: String?,
-        onLocateDownload: (() -> Unit)?,
-    ) =
-        PreviewContent(
-            fileId = file.id,
-            fileName = file.name,
-            sizeBytes = file.sizeBytes,
-            onBack = onBack,
-            onDownload = onDownload,
-            downloadState = downloadState,
-            onLocateDownload = onLocateDownload,
-            embedded = true,
-        )
-}
-
 /**
  * 搜索头：COUI 常驻搜索胶囊。带放大镜的输入胶囊、占位提示、输入后的圆点清空叉；
  * 一直展开（学辅页的搜索就长在列表里，没有「点开 / 取消」），材质采一条就地录的页面底色。

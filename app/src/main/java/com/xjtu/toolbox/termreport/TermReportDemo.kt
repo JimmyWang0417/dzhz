@@ -98,7 +98,7 @@ fun demoTermReport(): TermReport {
             missed = 2, cancelled = 5, perWeekday = listOf(8, 6, 9, 7, 5, 7, 4), earliestIn = "07:42", leaves = 18,
         ),
         study = StudyStats(
-            submitted = 27, lastMinute = 6, topCourse = "大学物理" to 8, zyxfPreviews = 64, zyxfDownloads = 12,
+            submitted = 27, lastMinute = 6, topCourse = "大学物理" to 8, zyxfDownloads = 36,
             zyxfTop = "高等数学" to 21, roomQueries = 15, topRoomBuilding = "主楼" to 9, exams = 7,
             examPeak = LocalDate(2026, 6, 24) to 2, examSpan = LocalDate(2026, 6, 20) to LocalDate(2026, 7, 2),
         ),

@@ -30,8 +30,6 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
-import com.xjtu.toolbox.ui.components.AppSnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -41,7 +39,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
  * 用 [AppTabPager] 横滑切三栏：
  *
  * - **查教材**：某门课配什么书（全校范围），教材中心检索；搜索框为空时额外挂一段
- *   「本学期我的教材」（读 `schedule_textbooks_$term` 缓存），一键读全文；
+ *   「本学期我的教材」（读 `schedule_textbooks_$term` 缓存，只列出来）；
  * - **书架**：教材全文库的书架，打开过的书连阅读进度一起记着；
  * - **全文库**：读书。关键词为空、也没选分类时先看中图法分类树，
  *   选中分类或输入关键词后切到检索结果——不再是两个平行标签，是同一栏内的两种状态。
@@ -147,13 +145,10 @@ fun TextbookScreen(
     }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val snackbarHostState = remember { SnackbarHostState() }
     PageScaffold(
         title = "教材",
         onBack = onBack,
         scrollBehavior = scrollBehavior,
-        // 导入 / 删除书架的提示靠它弹出来
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
         bottomContent = {
             com.xjtu.toolbox.ui.components.DockedPageTabs(
                 tabs = tabs,
@@ -193,7 +188,6 @@ fun TextbookScreen(
                         jiaocai1 = jiaocai1Source,
                         vm = jiaocaiVm,
                         onOpenFullText = onOpenBook,
-                        snackbarHostState = snackbarHostState,
                         modifier = Modifier.fillMaxSize(),
                     )
                     // 1 / 2 两页只在有全文库那一半时才会被划到（`pageCount = tabs.size`）：

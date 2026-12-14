@@ -298,7 +298,6 @@ data class StudyStats(
     val lastMinute: Int,
     /** 交得最多的课和份数。 */
     val topCourse: Pair<String, Int>?,
-    val zyxfPreviews: Int,
     val zyxfDownloads: Int,
     /** 学辅里翻得最多的目录（课程或类别）。 */
     val zyxfTop: Pair<String, Int>?,
@@ -310,7 +309,7 @@ data class StudyStats(
     /** 第一场和最后一场的日期。 */
     val examSpan: Pair<LocalDate, LocalDate>?,
 ) {
-    val isEmpty get() = submitted == 0 && zyxfPreviews + zyxfDownloads == 0 && roomQueries == 0 && exams == 0
+    val isEmpty get() = submitted == 0 && zyxfDownloads == 0 && roomQueries == 0 && exams == 0
 }
 
 /** 校历里见过的学期，记在本机：换学年后校历可能不再列上学期，总结也不能跟着丢。 */
@@ -555,7 +554,6 @@ private fun studyStats(env: TermReportEnv, account: String?, code: String, start
         submitted = subs.size,
         lastMinute = subs.count { s -> s.deadline?.let { it >= s.submittedAt && it - s.submittedAt < 3 * 3600_000L } == true },
         topCourse = subs.filter { it.course.isNotBlank() }.groupingBy { it.course }.eachCount().top()?.takeIf { it.second >= 2 },
-        zyxfPreviews = count("preview"),
         zyxfDownloads = count("download"),
         zyxfTop = zyxf.filter { it.second.startsWith("course:") }.groupBy { it.second.removePrefix("course:") }
             .mapValues { (_, l) -> l.sumOf { it.third }.toInt() }.top()?.takeIf { it.second >= 2 },

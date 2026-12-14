@@ -100,16 +100,6 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
         return ZyxfLocalOpenResult.FAILED
     }
 
-    private var previewingState by mutableStateOf<ZyxfApi.Entry?>(null)
-
-    /** 正在预览的文件。打开一份新的就记一笔（学期总结用）。 */
-    var previewing: ZyxfApi.Entry?
-        get() = previewingState
-        set(value) {
-            if (value != null && value != previewingState) recordUse(value, "preview")
-            previewingState = value
-        }
-
     /** 学期总结用的本机计数（后台写盘）：用了几次，这一份属于哪个顶层目录（课程或类别）。 */
     private fun recordUse(entry: ZyxfApi.Entry, kind: String) {
         val top = entry.path.ifBlank { location() }.substringBefore('/').trim()
@@ -120,11 +110,6 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
             }
         }
     }
-    /**
-     * 这次预览是不是在宽屏分栏里选的：分栏时点文件只是右栏换内容，不等于打开全屏预览，
-     * 转成窄屏时分栏选的那一份作废，不能被当成全屏预览弹出来。
-     */
-    var previewFromSplit by mutableStateOf(false)
 
     private var job: Job? = null
     private var searchJob: Job? = null

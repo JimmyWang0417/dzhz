@@ -50,6 +50,9 @@ import com.xjtu.toolbox.ui.components.sharedContainer
 /** 一对元素共用的键：课程色带、活动卡。 */
 internal fun courseHeroKey(courseId: Int) = "lms-course-hero-$courseId"
 internal fun activityCardKey(activityId: Int) = "lms-activity-$activityId"
+/** 文字飞过去用的键：课名（卡片 → 课程页大标题）、活动标题（卡片 → 详情信息卡大标题）。 */
+internal fun courseTitleKey(courseId: Int) = "lms-course-title-$courseId"
+internal fun activityTitleKey(activityId: Int) = "lms-activity-title-$activityId"
 
 /** 两页之间同一块东西：外框长过去、内容交叉淡化（见 ui/components/SharedTransitions.kt）。 */
 @Composable

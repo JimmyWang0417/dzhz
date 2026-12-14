@@ -115,6 +115,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
+import androidx.compose.ui.platform.LocalDensity
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.ExpandOrigins
+import com.xjtu.toolbox.nav.expandOriginSource
+import com.xjtu.toolbox.nav.rememberExpandOriginSource
 
 /** web 插件徽章色。 */
 private val WebBadgeColor = Color(0xFF3B82F6)
@@ -644,7 +649,7 @@ private fun PluginRow(
     }
     // 停用的插件标题置灰加删除线，扫一眼就知道它现在不工作
     val dimmed = !record.enabled
-    PressCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    PressCard(onClick = onClick, modifier = modifier.fillMaxWidth(), zoomTo = AppRoute.PluginDetail(record.id).id) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -984,18 +989,32 @@ private fun PressCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     insideMargin: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    /**
+     * 点开去的那一页的 [AppRoute.id]：给了就做「一镜到底」——那一页从这张卡放大出来，返回时缩回这张卡
+     * （[ExpandOrigins]，同首页格子、教材书封）。卡片已经脱离布局时什么都不记，退回普通平移。
+     */
+    zoomTo: String? = null,
     content: @Composable () -> Unit,
 ) {
+    val origin = rememberExpandOriginSource()
+    val density = LocalDensity.current
     Card(
-        modifier = modifier,
-        cornerRadius = 16.dp,
+        // 挂在外边距之后：起点就是卡片本身的矩形
+        modifier = if (zoomTo != null) modifier.expandOriginSource(origin) else modifier,
+        cornerRadius = PressCardCorner,
         insideMargin = insideMargin,
         colors = CardDefaults.defaultColors(color = AppCardColor),
         pressFeedbackType = PressFeedbackType.Sink,
         showIndication = true,
-        onClick = onClick,
+        onClick = {
+            // 上一张卡还在飞就不登记：两次转场抢同一份状态会互相顶掉，这次退回普通平移
+            if (zoomTo != null && !ExpandOrigins.busy) origin.arm(zoomTo, PressCardCorner, density)
+            onClick()
+        },
     ) { content() }
 }
+
+private val PressCardCorner = 16.dp
 
 /** 胶囊尾巴上的下拉箭头。 */
 @Composable
@@ -1083,6 +1102,7 @@ private fun FeaturedCard(
         onClick = onClick,
         modifier = modifier.width(240.dp).height(156.dp),
         insideMargin = PaddingValues(14.dp),
+        zoomTo = AppRoute.PluginDetail(entry.id).id,
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1131,6 +1151,7 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        zoomTo = AppRoute.PluginDetail(entry.id).id,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MarketIcon(entry, 46.dp)
