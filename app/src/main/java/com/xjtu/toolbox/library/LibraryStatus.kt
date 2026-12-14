@@ -7,6 +7,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
+import com.xjtu.toolbox.notification.LibraryArrivalWatch
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
 
 /**
@@ -43,6 +44,8 @@ object LibraryStatus {
     ) {
         LibraryReminderScheduler.sync(context, booking, account)
         publishPresence(context, booking, account, bookedAtDesk)
+        // 人还没进馆：后台盯着，闸机一刷就开勿扰（不依赖签到提醒开没开）
+        LibraryArrivalWatch.sync(context, booking, account)
 
         val isCurrent = account == AccountContext.activeAccountId
         val action = urgentAction(booking)

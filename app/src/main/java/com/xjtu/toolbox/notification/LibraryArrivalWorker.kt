@@ -1,0 +1,159 @@
+package com.xjtu.toolbox.notification
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.auth.StaleSessionOperation
+import com.xjtu.toolbox.auth.withSessionGuard
+import com.xjtu.toolbox.dev.DemoOptions
+import com.xjtu.toolbox.library.AppLibrarySession
+import com.xjtu.toolbox.library.LibraryApi
+import com.xjtu.toolbox.library.LibraryStatus
+import com.xjtu.toolbox.library.MyBookingInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "LibraryArrival"
+
+/**
+ * 到馆即勿扰：约好座、人还没进馆（或暂离还没回来）时，后台每隔几分钟现查一次预约，
+ * 闸机一刷、状态变成「使用中」就交给 [LibraryStatus.publishPresence] 开勿扰。
+ *
+ * 以前只有 App 在前台刷新、或签到提醒到点（约后 15 分钟）才会查，进馆后要过好一阵才静音，
+ * 关了签到提醒的人更是要等回到 App 才开。这条只看自动勿扰开没开、有没有授权，和提醒开关无关。
+ * 签到完成、取消、过期（预约里不再有「入馆签到」「中途返回」）就停。
+ */
+class LibraryArrivalWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext
+        if (!LibraryArrivalWatch.wanted(app)) return Result.success()
+        val owner = inputData.getString(KEY_ACCOUNT) ?: return Result.success()
+        if (AccountStore().activeAccountId() != owner || DemoOptions.isActive()) return Result.success()
+        val attempt = inputData.getInt(KEY_ATTEMPT, 1)
+
+        val booking = try {
+            LibraryBookingProbe.fetch(app, owner)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: StaleSessionOperation) {
+            return Result.success()
+        } catch (e: Exception) {
+            // 查不到（断网、掉登录）不放弃整条：下一轮照查，轮数照样封顶
+            Log.w(TAG, "到馆复查没查到预约：${e.message}")
+            LibraryProbeResult.Failed
+        }
+        val waiting = when (booking) {
+            is LibraryProbeResult.Got -> LibraryArrivalWatch.waiting(booking.booking)
+            LibraryProbeResult.Failed -> true
+            LibraryProbeResult.Skipped -> false
+        }
+        if (waiting && attempt < LibraryArrivalWatch.MAX_CHECKS) LibraryArrivalWatch.next(app, owner, attempt + 1)
+        return Result.success()
+    }
+
+    companion object {
+        const val KEY_ACCOUNT = "account"
+        const val KEY_ATTEMPT = "attempt"
+    }
+}
+
+/** 预约页 / 首页每拿到一份新预约就由 [LibraryStatus.publish] 调 [sync]：要等人进馆就排上，不用等了就撤。 */
+object LibraryArrivalWatch {
+    private const val UNIQUE = "library_arrival"
+
+    /** 两次复查的间隔；签到窗口 30 分钟、暂离 60 分钟，[MAX_CHECKS] 轮约一小时封顶。 */
+    internal const val INTERVAL_MINUTES = 3L
+    internal const val MAX_CHECKS = 20
+
+    /** 自动勿扰开着且有授权才值得在后台查。 */
+    fun wanted(context: Context): Boolean = AutoDndScheduler.isEnabled(context) && AutoDndScheduler.hasAccess(context)
+
+    /** 还在等人进馆：有待做的入馆签到或返座签到。 */
+    internal fun waiting(booking: MyBookingInfo?): Boolean {
+        val pending = booking?.actionUrls?.keys.orEmpty()
+        return LibraryReminderWorker.ACTION_CHECK_IN in pending || LibraryReminderWorker.ACTION_RETURN in pending
+    }
+
+    fun sync(context: Context, booking: MyBookingInfo?, owner: String?) {
+        if (owner == null || owner != AccountContext.activeAccountId) return
+        val app = context.applicationContext
+        val name = "$UNIQUE:$owner"
+        val wm = WorkManager.getInstance(app)
+        if (!wanted(app) || !waiting(booking)) {
+            wm.cancelUniqueWork(name)
+            return
+        }
+        // KEEP：页面每刷新一次都会走到这里，不能把正在跑的这一轮重新计数
+        wm.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request(owner, 1))
+    }
+
+    /** 接着排下一轮：当前这一轮跑完才接上（APPEND），不打断自己。 */
+    internal fun next(context: Context, owner: String, attempt: Int) {
+        WorkManager.getInstance(context.applicationContext)
+            .enqueueUniqueWork("$UNIQUE:$owner", ExistingWorkPolicy.APPEND_OR_REPLACE, request(owner, attempt))
+    }
+
+    private fun request(owner: String, attempt: Int) =
+        OneTimeWorkRequestBuilder<LibraryArrivalWorker>()
+            .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES)
+            .setInputData(
+                Data.Builder()
+                    .putString(LibraryArrivalWorker.KEY_ACCOUNT, owner)
+                    .putInt(LibraryArrivalWorker.KEY_ATTEMPT, attempt)
+                    .build()
+            )
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+}
+
+internal sealed interface LibraryProbeResult {
+    data class Got(val booking: MyBookingInfo?) : LibraryProbeResult
+    /** 没去查或结果作废：没存密码、演示中、账号换了。 */
+    data object Skipped : LibraryProbeResult
+    data object Failed : LibraryProbeResult
+}
+
+/**
+ * 后台现查一次「我的预约」，查到就按「人在不在馆」更新自动勿扰（不碰提醒排程，见 [LibraryStatus.publishPresence]）。
+ * 只认 [owner] 这个账号、只认这一代会话：中途切了账号或进了演示，结果丢掉。
+ */
+internal object LibraryBookingProbe {
+    suspend fun fetch(context: Context, owner: String): LibraryProbeResult = withContext(Dispatchers.IO) {
+        val generation = DemoOptions.generation
+        HeadlessSessions.manager() ?: return@withContext LibraryProbeResult.Skipped
+        val current = DemoOptions.captureNormalSession()
+        fun owns() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
+        var result: LibraryProbeResult = LibraryProbeResult.Skipped
+        withSessionGuard(::owns) {
+            // 静默登不上图书馆：算这一轮没查到，下一轮再试
+            val site = HeadlessSessions.site(LoginType.LIBRARY) ?: run {
+                result = LibraryProbeResult.Failed
+                return@withSessionGuard
+            }
+            val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
+            DemoOptions.publishIfCurrent(generation) {
+                if (owns()) {
+                    LibraryStatus.publishPresence(context, booking, owner)
+                    result = LibraryProbeResult.Got(booking)
+                }
+            }
+        }
+        result
+    }
+}

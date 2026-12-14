@@ -135,20 +135,8 @@ internal object LibraryPresenceCheck {
         if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return
         if (DemoOptions.isActive()) return
         val owner = AccountStore().activeAccountId() ?: return
-        val generation = DemoOptions.generation
         try {
-            withContext(Dispatchers.IO) {
-                HeadlessSessions.manager() ?: return@withContext
-                val current = DemoOptions.captureNormalSession()
-                fun owns() = current() && generation == DemoOptions.generation && AccountContext.activeAccountId == owner
-                withSessionGuard(::owns) {
-                    val site = HeadlessSessions.site(LoginType.LIBRARY) ?: return@withSessionGuard
-                    val booking = LibraryApi(AppLibrarySession(site)).fetchMyBooking().getOrThrow()
-                    DemoOptions.publishIfCurrent(generation) {
-                        if (owns()) com.xjtu.toolbox.library.LibraryStatus.publishPresence(context, booking, owner)
-                    }
-                }
-            }
+            LibraryBookingProbe.fetch(context, owner)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
