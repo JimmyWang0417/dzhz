@@ -461,7 +461,10 @@ private fun AskForm(
                     onValueChange = ::edit,
                     label = guide.prompt,
                     singleLine = false,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                    // 用最少行数撑出高度、不用 heightIn（#956）：高度撑出来时文字在框里竖直居中，像是写在中间；
+                    // 行数撑出来的框文字从顶上开始写，写多了框跟着长
+                    minLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // 这一类的写法：点一下在末尾插一行
