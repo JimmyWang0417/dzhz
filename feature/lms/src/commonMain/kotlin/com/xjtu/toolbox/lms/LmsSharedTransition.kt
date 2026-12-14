@@ -1,9 +1,5 @@
 package com.xjtu.toolbox.lms
 
-import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.SharedTransitionScope.OverlayClip
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -31,7 +27,6 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,37 +40,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Icon
+import com.xjtu.toolbox.ui.components.sharedContainer
 
 /*
  * 思源里的「一镜到底」：课程卡的色带飞成课程页顶上的大色带，活动卡长成活动详情的信息卡。
- * 共享过渡的作用域由 LmsScreen 的 AnimatedContent 提供；拿不到（桌面端单页、预览）就什么都不做。
+ * 共享过渡的作用域由 LmsScreen 的 SharedAnimatedContent 提供；拿不到（桌面端单页、预览）就什么都不做。
  */
-
-@OptIn(ExperimentalSharedTransitionApi::class)
-internal val LocalLmsSharedScope = compositionLocalOf<SharedTransitionScope?> { null }
-internal val LocalLmsPageScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
 /** 一对元素共用的键：课程色带、活动卡。 */
 internal fun courseHeroKey(courseId: Int) = "lms-course-hero-$courseId"
 internal fun activityCardKey(activityId: Int) = "lms-activity-$activityId"
 
-/**
- * 两页之间同一块东西：外框从这边的位置、大小长到那边，内容交叉淡化（容器变形）。
- * [shape] 是飞行途中的裁切形状，两端圆角不同也会顺着过渡。
- */
-@OptIn(ExperimentalSharedTransitionApi::class)
+/** 两页之间同一块东西：外框长过去、内容交叉淡化（见 ui/components/SharedTransitions.kt）。 */
 @Composable
-internal fun Modifier.lmsShared(key: String, shape: Shape): Modifier {
-    val shared = LocalLmsSharedScope.current ?: return this
-    val page = LocalLmsPageScope.current ?: return this
-    return with(shared) {
-        this@lmsShared.sharedBounds(
-            sharedContentState = rememberSharedContentState(key),
-            animatedVisibilityScope = page,
-            clipInOverlayDuringTransition = OverlayClip(shape),
-        )
-    }
-}
+internal fun Modifier.lmsShared(key: String, shape: Shape): Modifier = sharedContainer(key, shape)
 
 /** 课程色带：课程色渐变、学科图标、倾斜的大水印和两团按课名生成的光斑——每门课都不一样。 */
 @Composable
