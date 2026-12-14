@@ -292,7 +292,7 @@ private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse
 }
 
 /**
- * 一门课的名片：顶上一条课程色带（课名首字，和课表同色），下面课名两行、老师一行，
+ * 一门课的名片：顶上一条课程色带（学科图标、水印和光斑，和课表同色；点开时飞成课程页顶上的大色带），下面课名两行、老师一行，
  * 底下一行是待交作业（最近截止的那项）或学分 / 学期。各行位置固定，同一排卡片一样高。
  */
 @Composable
@@ -312,12 +312,13 @@ private fun LmsCourseTile(
         cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        Box(
-            Modifier.fillMaxWidth().height(56.dp).background(accent.copy(alpha = 0.18f)).padding(horizontal = 14.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Text(course.name.take(1), style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = accent)
-        }
+        CourseBand(
+            course,
+            height = 64.dp,
+            shape = RoundedCornerShape(topStart = com.xjtu.toolbox.ui.theme.AppCorner.Card, topEnd = com.xjtu.toolbox.ui.theme.AppCorner.Card),
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            glyphSize = 26.dp,
+        )
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(
                 course.name,

@@ -290,6 +290,8 @@ internal fun ActivityListPage(
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {
+                        // 课程色带：从课程卡飞过来的那一块（一镜到底）
+                        fullLineItem(key = "hero") { CourseHero(course) }
                         val batch = batchState
                         if (batch !is LmsBatchDownload.State.Idle) fullLineItem(key = "batch") {
                             BatchProgressCard(batch, source.publicPathLabel())
@@ -338,6 +340,7 @@ internal fun ActivityListPage(
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(
                                         activity,
+                                        courseName = course.name,
                                         shape = shape,
                                         divider = divider,
                                         submitted = cache.submitted(activity) == true,
@@ -369,6 +372,7 @@ internal fun ActivityListPage(
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(
                                         activity,
+                                        courseName = course.name,
                                         shape = shape,
                                         divider = divider,
                                         submitted = cache.submitted(activity) == true,
@@ -591,9 +595,39 @@ private fun LazyStaggeredGridScope.activityGroups(
     }
 }
 
+/** 课程页顶上的大色带：课程卡上那条色带长成的，写着老师、学分、学期。 */
+@Composable
+private fun CourseHero(course: LmsCourseSummary) {
+    val facts = listOfNotNull(
+        course.instructorNames.takeIf { it.isNotBlank() },
+        course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
+        course.semesterLabel.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+    CourseBand(
+        course,
+        height = 128.dp,
+        shape = RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Card),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(128.dp),
+    ) {
+        if (facts.isNotEmpty()) {
+            Text(
+                facts,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 96.dp, bottom = 14.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LmsActivityCard(
     activity: LmsActivity,
+    /** 用来从标题里去掉重复的课名（见 lmsShortTitle）。 */
+    courseName: String,
     shape: Shape = RoundedCornerShape(20.dp),
     /** 组内非首行：顶上画一道细分隔线。 */
     divider: Boolean = false,
@@ -610,6 +644,7 @@ private fun LmsActivityCard(
     Box {
         LmsActivityCardBody(
             activity = activity,
+            courseName = courseName,
             shape = shape,
             divider = divider,
             submitted = submitted,
@@ -645,6 +680,7 @@ private fun LmsActivityCard(
 @Composable
 private fun LmsActivityCardBody(
     activity: LmsActivity,
+    courseName: String,
     shape: Shape,
     divider: Boolean,
     submitted: Boolean,
@@ -660,6 +696,8 @@ private fun LmsActivityCardBody(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 1.dp)
             .graphicsLayerAlpha(if (enabled) 1f else 0.45f)
+            // 点开时这张卡长成活动详情顶上的信息卡（一镜到底）
+            .lmsShared(activityCardKey(activity.id), shape)
             .clip(shape)
             // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
@@ -672,13 +710,16 @@ private fun LmsActivityCardBody(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(activity.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
+                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
                 // 免得把作业的开放时间当成截止（#266）
                 val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
+                // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
+                val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
                 val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
                 else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
+                    ?.let { if (titleHasRange) it.substringBefore(' ') else it }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(activity.type.displayName(), fontSize = 12.sp, color = color)

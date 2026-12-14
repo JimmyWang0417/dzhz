@@ -215,7 +215,8 @@ internal fun ActivityDetailPage(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
     // 播放器另开全屏页（本函数外的 VideoPlayer 分支），不在这里，不受影响。
     PageScaffold(
-        title = activity.title,
+        // 顶栏只交代是哪门课：活动标题交给下面的信息卡，不在顶栏、卡片里各写一遍
+        title = course.name,
         onBack = onBack,
         scrollBehavior = scrollBehavior,
         actions = {
@@ -244,7 +245,13 @@ internal fun ActivityDetailPage(
     ) { page ->
         Box(Modifier.fillMaxSize()) {
             when {
-                isLoading -> LoadingIndicator("加载活动详情…")
+                // 详情没回来时先摆出列表里就有的那张信息卡：一镜到底的落点要在第一帧就在
+                isLoading -> Column(
+                    Modifier.fillMaxSize().readableWidth().padding(start = 16.dp, end = 16.dp, top = page.top + 12.dp),
+                ) {
+                    ActivityInfoCard(activity, course.name)
+                    Box(Modifier.fillMaxWidth().weight(1f)) { LoadingIndicator("加载活动详情…") }
+                }
                 errorMsg != null -> ErrorRetry(errorMsg!!) { loadDetail() }
                 detail != null -> {
                     val d = detail
@@ -266,7 +273,7 @@ internal fun ActivityDetailPage(
                         contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp))
                     ) {
                         // 基本信息卡
-                        item(key = "info") { ActivityInfoCard(d) }
+                        item(key = "info") { ActivityInfoCard(d, course.name) }
 
                         // 正文（HTML 去标签后展示）
                         // 跨模块无法 smart cast（`public API property declared in different module`）：
@@ -353,9 +360,7 @@ internal fun ActivityDetailPage(
 
                         // 课堂回放 (LESSON 类型)
                         if (d.type == LmsActivityType.LESSON && d.replayVideos.isNotEmpty()) {
-                            item(key = "replay_header") { SectionHeader("课堂回放 (${d.replayVideos.size})") }
-
-                            replayItems("replay", d.title, d.replayVideos, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
+                            replayItems("replay", "课堂回放", d.title, d.replayVideos, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
                         }
 
                         // 直播/录播信息 (LECTURE_LIVE 类型)
@@ -404,8 +409,7 @@ internal fun ActivityDetailPage(
                             val replays = d.liveReplayVideos.filter(LmsReplayPlayback::playable)
                                 .ifEmpty { siblingReplay?.liveReplayVideos?.filter(LmsReplayPlayback::playable).orEmpty() }
                             if (replays.isNotEmpty()) {
-                                item(key = "live_replay_header") { SectionHeader("课堂录播 (${replays.size})") }
-                                replayItems("live_replay", d.title, replays, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
+                                replayItems("live_replay", "课堂录播", d.title, replays, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
                             } else {
                                 val lesson = lessonReplay
                                 if (lesson != null && onOpenActivity != null) {
@@ -471,23 +475,37 @@ internal fun ActivityDetailPage(
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActivityInfoCard(activity: LmsActivity) {
+private fun ActivityInfoCard(activity: LmsActivity, courseName: String) {
     val (icon, color) = activityTypeVisual(activity.type)
     val cs = MiuixTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(22.dp))
+        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            // 活动列表里那张卡长成的（一镜到底）
+            .lmsShared(activityCardKey(activity.id), RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(22.dp))
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.16f), Color.Transparent)))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // 学堂自动生成的标题（课名 + 教室 + 日期 + 时间段）拆开摆：大标题写日期和时间段，教室做成标签，
+        // 下面那行时间就不再重复
+        val parts = lmsTitleParts(activity.title, courseName)
+        val timed = parts.range != null && parts.month != null && parts.day != null
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Pill(activity.type.displayName(), color, icon)
             activityStatus(activity)?.let { (text, c) -> Pill(text, c) }
+            if (timed && parts.rest.isNotEmpty() && activity.liveRoomName.isNullOrBlank()) {
+                Pill(parts.rest, cs.onSurfaceVariantSummary, Icons.Default.MeetingRoom)
+            }
         }
-        Text(activity.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface)
+        Text(
+            if (timed) "${parts.month} 月 ${parts.day} 日 · ${parts.range}"
+            else lmsShortTitle(activity.title, courseName, activity.type.displayName()),
+            fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
+        )
         val timeLine = lmsActivityTimeLine(activity)
-        if (timeLine.isNotEmpty()) {
+        if (timeLine.isNotEmpty() && !timed) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Schedule, null, Modifier.size(15.dp), tint = cs.onSurfaceVariantSummary)
                 Spacer(Modifier.width(6.dp))
@@ -976,6 +994,7 @@ private val ReplayActiveStates = setOf("pending", "downloading", "paused")
 
 private fun LazyListScope.replayItems(
     keyPrefix: String,
+    heading: String,
     title: String,
     videos: List<LmsReplayVideo>,
     headers: Map<String, String>,
@@ -983,90 +1002,90 @@ private fun LazyListScope.replayItems(
     enqueueDownload: ((LmsReplayVideo, String) -> Unit)?,
     onPlayVideo: (VideoPlayRequest) -> Unit,
 ) {
-    LmsReplayPlayback.dual(title, videos, headers)?.let { playback ->
-        item(key = "${keyPrefix}_play_btn") {
-            Button(
-                onClick = { onPlayVideo(playback) },
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    // 一节课的几路回放收在同一张卡里：卡头是「多机位播放」，下面每路一行，点整行播放、右边只留下载
+    item(key = "${keyPrefix}_group") {
+        val dual = LmsReplayPlayback.dual(title, videos, headers)
+        val cs = MiuixTheme.colorScheme
+        Card(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.PlayCircle, null, Modifier.size(18.dp), tint = MiuixTheme.colorScheme.onPrimary)
-                Spacer(Modifier.width(6.dp))
-                Text("多机位播放器", color = MiuixTheme.colorScheme.onPrimary)
+                Text("$heading · ${videos.size} 路", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = cs.onSurface,
+                    modifier = Modifier.weight(1f))
+                if (dual != null) {
+                    Row(
+                        Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(cs.primary)
+                            .clickable { onPlayVideo(dual) }.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(16.dp), tint = cs.onPrimary)
+                        Spacer(Modifier.width(4.dp))
+                        Text("多机位播放", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = cs.onPrimary)
+                    }
+                }
             }
-        }
-    }
-    videos.forEachIndexed { index, video ->
-        item(key = "${keyPrefix}_${index}_${video.id}") {
-            val downloadUrl = video.fileDownloadUrl
-            ReplayVideoCard(
-                video,
-                downloadState = downloadUrl?.let { downloadStates[replayDownloadKey(it)] },
-                onDownload = enqueueDownload?.takeIf { downloadUrl != null }?.let { enqueue ->
-                    { enqueue(video, title) }
-                },
-            ) {
-                val playback = LmsReplayPlayback.single(title, video, headers)
-                if (playback != null) onPlayVideo(playback) else showBriefMessage("暂无可播放的回放地址")
+            videos.forEachIndexed { index, video ->
+                if (index > 0) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
+                val downloadUrl = video.fileDownloadUrl
+                ReplayVideoRow(
+                    video,
+                    downloadState = downloadUrl?.let { downloadStates[replayDownloadKey(it)] },
+                    onDownload = enqueueDownload?.takeIf { downloadUrl != null }?.let { enqueue ->
+                        { enqueue(video, title) }
+                    },
+                ) {
+                    val playback = LmsReplayPlayback.single(title, video, headers)
+                    if (playback != null) onPlayVideo(playback) else showBriefMessage("暂无可播放的回放地址")
+                }
             }
+            Spacer(Modifier.height(6.dp))
         }
     }
 }
 
+/** 回放卡里的一路：摄像机 / 屏幕图标、名字、大小与主音源；点整行播放，右边只有下载。 */
 @Composable
-private fun ReplayVideoCard(
+private fun ReplayVideoRow(
     video: LmsReplayVideo,
     /** 这路回放在下载队列里的状态；null = 没排过（或失败、取消了，可以再下）。 */
     downloadState: String? = null,
     onDownload: (() -> Unit)? = null,
-    // onPlay 必须是最后一个参数：调用方用尾随 lambda 传它，
-    // 放在 onDownload 之前会让尾随 lambda 绑错形参。
+    // onPlay 必须是最后一个参数：调用方用尾随 lambda 传它
     onPlay: () -> Unit,
 ) {
-    Card(
-        onClick = onPlay,
-        pressFeedbackType = PressFeedbackType.Sink,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+    val cs = MiuixTheme.colorScheme
+    val screen = "屏幕" in video.readableLabel || "电脑" in video.readableLabel
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.PlayCircle, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(video.readableLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (video.readableSize.isNotEmpty()) {
-                        Text(video.readableSize, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                    // 不要把 mute 显示成「静音」：上游同时下发 mute 与 is_best_audio，
-                    // mute 是「多机位同放时该路要静音」的播放提示（避免回声），
-                    // 不代表文件没有音轨——单独播放这一路是有声音的。
-                    // 真正有信息量的是哪一路被标为推荐音源。
-                    if (video.isBestAudio) {
-                        Text("主音源", fontSize = 12.sp, color = MiuixTheme.colorScheme.primary)
-                    }
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Icon(if (screen) Icons.AutoMirrored.Filled.ScreenShare else Icons.Default.Videocam, null, tint = cs.primary, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(video.readableLabel, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (video.readableSize.isNotEmpty()) {
+                    Text(video.readableSize, fontSize = 12.sp, color = cs.onSurfaceVariantSummary)
                 }
+                // 不要把 mute 显示成「静音」：mute 是「多机位同放时该路要静音」的播放提示（避免回声），
+                // 单独播放这一路是有声音的。真正有信息量的是哪一路被标为推荐音源。
+                if (video.isBestAudio) Text("主音源", fontSize = 12.sp, color = cs.primary)
             }
-            // 只有拿得到可直接 GET 的地址才给下载入口（HLS 已在调用方排除）
-            // 已经在队列里的不再给下载入口：下完了打勾，还在下的转圈
-            when {
-                downloadState == "completed" -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-                downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-                }
-                onDownload != null -> IconButton(onClick = onDownload) {
-                    Icon(
-                        Icons.Default.Download,
-                        contentDescription = "下载",
-                        tint = MiuixTheme.colorScheme.primary,
-                    )
-                }
+        }
+        // 只有拿得到可直接 GET 的地址才给下载入口；已经在队列里的：下完了打勾，还在下的转圈
+        when {
+            downloadState == "completed" -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.DownloadDone, contentDescription = "已下载", tint = cs.onSurfaceVariantSummary)
             }
-            Icon(Icons.Default.PlayArrow, null, tint = MiuixTheme.colorScheme.primary)
+            downloadState in ReplayActiveStates -> Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+            }
+            onDownload != null -> IconButton(onClick = onDownload) {
+                Icon(Icons.Default.Download, contentDescription = "下载", tint = cs.primary)
+            }
         }
     }
 }

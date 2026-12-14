@@ -426,6 +426,9 @@ fun LmsScreen(
     }
 
     // 前后两页同时淡入淡出，中途都是半透明——没有底色时会透出导航栈底下的主页。
+    // 外面包一层共享过渡：课程卡 ↔ 课程页、活动卡 ↔ 活动详情做一镜到底（见 LmsSharedTransition.kt）
+    androidx.compose.animation.SharedTransitionLayout {
+    val sharedScope = this
     AnimatedContent(
         targetState = currentPage,
         modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
@@ -439,7 +442,14 @@ fun LmsScreen(
                 targetState is LmsPage.VideoPlayer -> true
                 else -> false
             }
-            if (forward) {
+            // 一镜到底的两对页面只淡入淡出：飞的是那块共享的元素，整页再横滑就乱了
+            val sharedPair = (targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList) ||
+                (targetState is LmsPage.CourseList && initialState is LmsPage.ActivityList) ||
+                (targetState is LmsPage.ActivityDetail && initialState is LmsPage.ActivityList) ||
+                (targetState is LmsPage.ActivityList && initialState is LmsPage.ActivityDetail)
+            if (sharedPair) {
+                fadeIn(androidx.compose.animation.core.tween(320)) togetherWith fadeOut(androidx.compose.animation.core.tween(320))
+            } else if (forward) {
                 (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
                     (slideOutHorizontally { -it / 3 } + fadeOut())
             } else {
@@ -455,7 +465,9 @@ fun LmsScreen(
         val ownedByShell = page is LmsPage.CourseList
         androidx.compose.runtime.CompositionLocalProvider(
             com.xjtu.toolbox.ui.components.LocalShellTabPage provides
-                (ownedByShell && com.xjtu.toolbox.ui.components.LocalShellTabPage.current)
+                (ownedByShell && com.xjtu.toolbox.ui.components.LocalShellTabPage.current),
+            LocalLmsSharedScope provides sharedScope,
+            LocalLmsPageScope provides this,
         ) {
         pageStates.SaveableStateProvider(page.stateKey) { when (page) {
             // 带着 courseId 进来时先显示占位：课程列表要等接口回来才能匹配到那门课，
@@ -541,6 +553,7 @@ fun LmsScreen(
             is LmsPage.VideoPlayer -> { /* handled above */ }
         } }
         }
+    }
     }
 }
 // ════════════════════════════════════════
