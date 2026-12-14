@@ -117,8 +117,8 @@ internal val LocalCommunityBarScroll =
 
 /**
  * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：整张卡长成主帖卡，
- * 标题、作者头像和名字各自飞到主帖卡里对应的位置（都用外框变形 + 交叉淡化：两端字号、头像尺寸不同，
- * 详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
+ * 标题、作者头像和名字各自飞到主帖卡里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
+ * 头像和名字用外框变形 + 交叉淡化（详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
  */
 internal object PostShared {
     fun card(id: String) = "community-post-$id"

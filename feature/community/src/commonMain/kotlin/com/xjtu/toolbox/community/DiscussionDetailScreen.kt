@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.ui.graphics.RectangleShape
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -349,7 +350,7 @@ private fun OriginalPost(
                 style = MiuixTheme.textStyles.title3,
                 fontWeight = FontWeight.Bold,
                 // 编号贴在标题右侧；标题过长时给编号留位
-                modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.title(discussion.id), RectangleShape),
+                modifier = Modifier.weight(1f, fill = false).sharedText(PostShared.title(discussion.id)),
             )
             DiscussionNumber(discussion.number)
         }

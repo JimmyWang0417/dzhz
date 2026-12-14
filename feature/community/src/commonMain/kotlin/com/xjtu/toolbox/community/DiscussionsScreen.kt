@@ -53,6 +53,7 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -290,13 +291,17 @@ private fun PinnedDiscussionSection(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    discussion.title,
-                    modifier = Modifier.weight(1f).sharedContainer(PostShared.title(discussion.id), RectangleShape),
-                    style = MiuixTheme.textStyles.body2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // 标题按缩放飞（途中不重新排版）。外面套一层占位的 Box：标题自己只有字那么宽，
+                // 两端都按字宽缩放才对得上（直接 weight 会把右边空白也算进去）
+                Box(Modifier.weight(1f)) {
+                    Text(
+                        discussion.title,
+                        modifier = Modifier.sharedText(PostShared.title(discussion.id)),
+                        style = MiuixTheme.textStyles.body2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 DiscussionNumber(discussion.number)
             }
         }
@@ -353,7 +358,7 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 // 编号贴在标题右侧；标题占满两行时给编号留位
-                modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.title(discussion.id), RectangleShape),
+                modifier = Modifier.weight(1f, fill = false).sharedText(PostShared.title(discussion.id)),
             )
             DiscussionNumber(discussion.number)
         }

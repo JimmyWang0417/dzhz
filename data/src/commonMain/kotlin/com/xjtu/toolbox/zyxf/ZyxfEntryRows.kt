@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedText
 import com.xjtu.toolbox.ui.theme.AppCorner
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -86,6 +87,9 @@ private fun GroupDivider(start: Dp) {
 
 /** 文件夹卡上的色块和点进去后页头色带共用的键（见 ui/components/SharedTransitions.kt）。 */
 internal fun zyxfFolderKey(folderId: Int) = "zyxf-folder-$folderId"
+
+/** 文件夹卡上的名字飞成色带上的名字（按缩放飞，途中不重新排版）。 */
+internal fun zyxfFolderNameKey(folderId: Int) = "zyxf-folder-name-$folderId"
 
 /**
  * 文件夹的首字色块：课程首字 + 按名字取的颜色。点开时它长成文件夹页顶上的大色带（[FolderHero]）。
@@ -132,31 +136,38 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
         Modifier
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .fillMaxWidth()
-            .height(112.dp)
-            .sharedContainer(zyxfFolderKey(crumb.id), shape)
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(tone.copy(alpha = 0.30f), tone.copy(alpha = 0.10f)))),
+            .height(112.dp),
     ) {
-        // 水印：放大、倾斜、很淡，压在右下角
-        Text(
-            initial,
-            fontSize = 96.sp,
-            fontWeight = FontWeight.Black,
-            color = tone.copy(alpha = 0.14f),
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-8).dp, y = 26.dp).rotate(-12f),
-        )
         Box(
             Modifier
-                .align(Alignment.TopStart)
-                .offset(14.dp, 12.dp)
-                .size(40.dp)
-                .clip(RoundedCornerShape(AppCorner.Inset))
-                .background(tone),
-            contentAlignment = Alignment.Center,
+                .matchParentSize()
+                .sharedContainer(zyxfFolderKey(crumb.id), shape)
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(tone.copy(alpha = 0.30f), tone.copy(alpha = 0.10f)))),
         ) {
-            Text(initial, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            // 水印：放大、倾斜、很淡，压在右下角
+            Text(
+                initial,
+                fontSize = 96.sp,
+                fontWeight = FontWeight.Black,
+                color = tone.copy(alpha = 0.14f),
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomEnd).offset(x = (-8).dp, y = 26.dp).rotate(-12f),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .offset(14.dp, 12.dp)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(AppCorner.Inset))
+                    .background(tone),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(initial, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+            }
         }
+        // 名字和计数压在色带上，但不放进色带那一块：放进去名字就嵌在色带的共享过渡里，
+        // 飞行途中会被色带当时的外框裁掉（色带从卡上的小色块长出来，名字却在色块右边）
         Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 88.dp, bottom = 12.dp)) {
             Text(
                 crumb.name,
@@ -165,6 +176,8 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                // 文件夹卡上的名字飞到这里（一镜到底）
+                modifier = Modifier.sharedText(zyxfFolderNameKey(crumb.id)),
             )
             if (facts.isNotEmpty()) {
                 Text(
@@ -191,15 +204,19 @@ internal fun FolderLine(entry: ZyxfApi.Entry, first: Boolean, last: Boolean, onC
         Row(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             FolderBadge(entry)
             Spacer(Modifier.width(12.dp))
-            Text(
-                entry.name,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            // 点开时名字飞成色带上的名字。外面套一层占位的 Box：名字自己只有字那么宽，
+            // 两端都是字的实际宽度，缩放才对得上（直接 weight 会把右边空白也算进去）
+            Box(Modifier.weight(1f)) {
+                Text(
+                    entry.name,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.sharedText(zyxfFolderNameKey(entry.id)),
+                )
+            }
             if (entry.timeText.isNotBlank()) {
                 Spacer(Modifier.width(8.dp))
                 Text(entry.timeText, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)

@@ -9,6 +9,7 @@ import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.ui.components.SharedAnimatedContent
 import com.xjtu.toolbox.ui.components.drillTransform
 import com.xjtu.toolbox.ui.components.sharedFade
+import com.xjtu.toolbox.ui.components.sharedText
 
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -607,7 +608,8 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: ()
             color = MiuixTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            // 点开时名字飞成色带上的名字；fill = false 让名字只有字那么宽，和色带上那一端一样按字宽缩放
+            modifier = Modifier.weight(1f, fill = false).sharedText(zyxfFolderNameKey(entry.id)),
         )
     }
 }
