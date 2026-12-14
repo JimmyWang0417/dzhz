@@ -375,6 +375,15 @@ internal fun PidaiAvoidWebView() {
     DisposableEffect(Unit) { webViewPages++; onDispose { webViewPages-- } }
 }
 
+/** 页内全屏的东西（思源里的视频播放器）开着的个数：路由没变、球却不该出来，见 [PidaiHideOrb]。 */
+private var orbHiders by mutableIntStateOf(0)
+
+/** 页内开了全屏内容（视频播放器）时调用：期间不放悬浮球，挡画面、也破坏沉浸。 */
+@Composable
+internal fun PidaiHideOrb() {
+    DisposableEffect(Unit) { orbHiders++; onDispose { orbHiders-- } }
+}
+
 /** 子页上不放悬浮球的路由：小岱页自己、整屏扫码。 */
 private fun hidesOrb(route: AppRoute): Boolean = route in NO_ORB_ROUTES
 
@@ -415,7 +424,7 @@ internal fun PidaiStageHost(
     val away by remember(stage) { androidx.compose.runtime.derivedStateOf { stage.mainDepth() > 0.001f } }
     // 回主界面的路上（栈顶已经是主界面，但还没缩回完）球也留着
     val returning = top == null && track.allowed && away && dock != null
-    val visible = (top != null && !hidesOrb(top) || returning) && !stage.hover && !imeShown
+    val visible = (top != null && !hidesOrb(top) || returning) && !stage.hover && !imeShown && orbHiders == 0
     val follow = dock != null
     // 起步那一小段两颗球几乎重合：这段里悬浮球淡入、底栏那颗淡出，材质是渐渐换过去的
     val handing = androidx.compose.runtime.rememberUpdatedState(visible && follow)

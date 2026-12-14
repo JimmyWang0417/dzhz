@@ -108,6 +108,8 @@ fun DirectVideoPlayerScreen(
     }
 
     BackHandler { onBack() }
+    // 全屏播放：不放小岱悬浮球（球画在导航最外层，路由还是思源，不按路由藏不掉）
+    com.xjtu.toolbox.main.PidaiHideOrb()
 
     if (request.instructorUrl == null && request.encoderUrl == null) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -400,6 +402,20 @@ private fun DualVideoPlayer(
             delay(4000)
             showControls = false
         }
+    }
+
+    // 系统栏跟控制层一起收起、一起出来（同系统相册 / 视频播放器）；收起时从边缘一滑临时出来。退出播放器时恢复
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (LocalContext.current as? Activity)?.window
+    val bars = remember(window, view) { window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) } }
+    LaunchedEffect(bars, showControls) {
+        val c = bars ?: return@LaunchedEffect
+        c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (showControls) c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        else c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(bars) {
+        onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
     }
 
     // ── UI ──────────────────────────────
