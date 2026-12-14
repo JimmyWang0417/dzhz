@@ -137,10 +137,8 @@ object KitOneTake {
                         val maskColor = runCatching {
                             KitMaskColor.backgroundOf(bitmap, radiusPx)
                         }.getOrDefault(0)
-                        // 截图圆角外还带着点击时的页面像素，动画里会从底板边上露出一圈白；刷成底板同色。
-                        if (maskColor != 0) {
-                            runCatching { paintOutsideRoundedRect(bitmap, radiusPx, maskColor) }
-                        }
+                        // 截图圆角外还带着点击时的页面像素：清成透明（底色先取完再清）
+                        runCatching { clearOutsideRoundedRect(bitmap, radiusPx) }
                         startWithKit(activity, route, bitmap, bounds, source, radiusPx, maskColor, onStarted, fallback)
                     } else {
                         Log.d(TAG, "PixelCopy failed: result=$result, fall back")
@@ -232,13 +230,13 @@ object KitOneTake {
     }
 
     /**
-     * 把截图圆角外那圈页面像素刷成底板色。
+     * 把截图圆角外那四个角清成透明。
      *
-     * KIT 的底板比源元素大一圈，而源截图是矩形的：圆角以外仍然带着点击那一刻的页面像素。
-     * 动画过程中底板和截图错开，这些页面像素就会在底板和卡片之间露出一圈白边。
-     * 刷成与底板相同的颜色后，截图上没有内容的地方和底板连成一片，看不出接缝。
+     * 源截图是矩形的：圆角以外带着点击那一刻的页面像素，动画里会在底板和卡片之间露出一圈白边。
+     * 以前是刷成底板色，可有的 ROM（荣耀，#964）放大时不按传入的圆角裁截图，刷了色的四个角就成了
+     * 卡片外面一个直角方框。清成透明后两种 ROM 都对：裁的看不出区别，不裁的透出底板，也没有方框。
      */
-    private fun paintOutsideRoundedRect(bitmap: Bitmap, radiusPx: Float, color: Int) {
+    private fun clearOutsideRoundedRect(bitmap: Bitmap, radiusPx: Float) {
         val width = bitmap.width.toFloat()
         val height = bitmap.height.toFloat()
         val radius = radiusPx.coerceIn(0f, minOf(width, height) / 2f)
@@ -249,9 +247,9 @@ object KitOneTake {
             addRoundRect(0f, 0f, width, height, radius, radius, Path.Direction.CW)
         }
         val paint = Paint().apply {
-            this.color = color
             isAntiAlias = true
             style = Paint.Style.FILL
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
         }
         Canvas(bitmap).drawPath(path, paint)
     }

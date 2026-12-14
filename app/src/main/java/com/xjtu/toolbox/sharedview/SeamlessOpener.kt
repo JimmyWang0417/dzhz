@@ -64,7 +64,7 @@ internal class SeamlessOpener(
     }
 }
 
-/** 设置里的「一镜到底」开关（默认开）。只有 ROM 支持时设置里才显示它。 */
+/** 设置里的「一镜到底（实验性）」开关，默认关；ROM 不支持时置灰。 */
 internal fun seamlessEnabled(context: Context): Boolean = CredentialStore(context).seamlessTransition
 
 /** [com.xjtu.toolbox.nav.LocalSeamlessOpener] 的形状：开不了独立窗口时调 [open]。 */

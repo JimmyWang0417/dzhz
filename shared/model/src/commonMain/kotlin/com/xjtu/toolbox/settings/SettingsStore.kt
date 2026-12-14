@@ -41,11 +41,12 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         set(value) = store.putBoolean(KEY_REDUCED_EFFECTS, value)
 
     /**
-     * 一镜到底：手机支持金标联盟 SharedViewKit 时，卡片点开走系统级的共享元素转场（页面在独立窗口里）。
-     * 默认开；关掉后一律用 App 自己的放大转场。不支持的手机上这个开关不显示，也不起作用。
+     * 一镜到底（实验性）：手机支持金标联盟 SharedViewKit 时，卡片点开走系统级的共享元素转场（页面在独立窗口里）。
+     * **默认关**：各家 ROM 实现参差（荣耀不裁圆角、进页面先是一块色块），一律用 App 自己的放大转场——
+     * 标题飞行、小岱球交接、弹层从元素长出都只有它做得到。不支持的手机上开关置灰，也不起作用。
      */
     var seamlessTransition: Boolean
-        get() = store.getBoolean(KEY_SEAMLESS_TRANSITION, true)
+        get() = store.getBoolean(KEY_SEAMLESS_TRANSITION, false)
         set(value) = store.putBoolean(KEY_SEAMLESS_TRANSITION, value)
 
     /** 内置浏览器的网页跟随深色模式变暗（单个网站可在浏览器菜单里另行开关）。默认开启。 */

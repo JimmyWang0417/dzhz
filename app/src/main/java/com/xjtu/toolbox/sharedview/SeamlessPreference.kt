@@ -14,8 +14,8 @@ import com.xjtu.toolbox.settings.SettingsIcon
 import com.xjtu.toolbox.ui.components.SwitchPreference
 
 /**
- * 设置里的「一镜到底」：本机支不支持直接写在说明里；支持时可以关掉，不支持时开关是灰的。
- * 关掉后所有卡片都走 App 自己的放大转场，下次点开立即生效（判断在 [SeamlessOpener.canHost] 里每次现读）。
+ * 设置里的「一镜到底（实验性）」：本机支不支持直接写在说明里；默认关，支持时可以打开，不支持时开关是灰的。
+ * 改了下次点开立即生效（判断在 [SeamlessOpener.canHost] 里每次现读）。
  */
 @Composable
 internal fun SeamlessPreference() {
@@ -25,9 +25,9 @@ internal fun SeamlessPreference() {
     var enabled by remember { mutableStateOf(store.seamlessTransition) }
     val supported = protocol > 0
     SwitchPreference(
-        title = "一镜到底",
+        title = "一镜到底（实验性）",
         summary = if (supported) {
-            "本机支持（金标联盟共享元素协议 v$protocol）。卡片点开时由系统把卡片放大成页面"
+            "本机支持（金标联盟共享元素协议 v$protocol）。打开后卡片由系统放大成页面；各家系统效果不一，默认关闭"
         } else {
             "本机不支持：系统没有提供金标联盟共享元素能力，卡片点开用 App 自己的放大转场"
         },
