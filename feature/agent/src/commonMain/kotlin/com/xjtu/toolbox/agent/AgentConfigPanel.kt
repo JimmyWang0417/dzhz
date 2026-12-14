@@ -284,7 +284,7 @@ internal fun ConfigPanel(
                         val formats = AgentConfig.apiFormatsFor(provider)
                         val effectiveFormat = AgentConfig(provider = provider, apiFormat = apiFormat).effectiveApiFormat
                         val defaultFormat = AgentConfig(provider = provider).effectiveApiFormat
-                        fun formatLabel(f: String) = AgentConfig.apiFormatLabel(f) + if (f == defaultFormat) "（默认）" else ""
+                        fun formatLabel(f: String) = AgentConfig.apiFormatLabel(f)
                         val formatIdx = formats.indexOf(effectiveFormat).coerceAtLeast(0)
                         com.xjtu.toolbox.ui.components.AppDropdownPreference(
                             title = "接口格式",
