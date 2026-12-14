@@ -5,6 +5,9 @@ import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 课格长成详情弹层（MorphSheet）每一帧的几何：两头必须和元素 / 弹层终态逐像素重合。 */
@@ -74,5 +77,86 @@ class MorphSheetFrameTest {
         assertTrue(near(f.sheet.top, geometry.sheet.bottom))
         assertTrue(near(f.block.topLeft.y - f.sheet.top, geometry.header.top - geometry.sheet.top))
         assertTrue(f.block.topLeft.x == geometry.header.topLeft.x && f.progress == 1f)
+    }
+    // ── 元素有一截压在顶栏 / 底栏下面：覆盖层只画露着的那块，随长大按几何放开 ──
+
+    /** 顶栏底边在 600，底栏上沿在 2200：元素上沿 500 有 100 像素压在顶栏下面。 */
+    private val viewport = Rect(0f, 600f, 1080f, 2200f)
+
+    private fun contains(outer: Rect, inner: Rect) =
+        outer.left <= inner.left + 0.01f && outer.top <= inner.top + 0.01f &&
+            outer.right >= inner.right - 0.01f && outer.bottom >= inner.bottom - 0.01f
+
+    @Test
+    fun `打开那一帧只画露在外面的那块，正好是可见区域`() = runTest {
+        val f = motionAt(0f, 0f).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+        val clip = morphSheetClip(viewport, element, f)
+        assertEquals(viewport, clip)
+    }
+
+    @Test
+    fun `裁剪框随尺寸进度只放大不缩小，放开到底以后不再裁`() = runTest {
+        var previous: Rect = viewport
+        for (i in 1..40) {
+            val p = i / 40f
+            val f = motionAt(p, p).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+            val clip = morphSheetClip(viewport, element, f) ?: run {
+                // 不裁了：之后的每一帧都不裁
+                for (j in i..40) {
+                    val q = j / 40f
+                    val g = motionAt(q, q).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+                    assertNull(morphSheetClip(viewport, element, g))
+                }
+                return@runTest
+            }
+            assertTrue(contains(clip, viewport), "裁剪框总包住可见区域")
+            assertTrue(contains(clip, previous), "裁剪框不往回缩（第 $i 步）")
+            previous = clip
+        }
+        error("尺寸进度到 1 还在裁")
+    }
+
+    @Test
+    fun `放开途中框的边只在可见区域和要包住的东西之间`() = runTest {
+        val f = motionAt(0.1f, 0.1f).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+        val clip = assertNotNull(morphSheetClip(viewport, element, f))
+        val needTop = minOf(element.top, f.block.top, f.sheet.top) - 1f
+        assertTrue(clip.top <= viewport.top && clip.top >= needTop)
+        // 元素压在顶栏下面的那截（500..600）正在被框扫过：框的上沿在两者之间
+        assertTrue(clip.top < viewport.top && clip.top > element.top - 1f)
+    }
+
+    @Test
+    fun `元素整块都露着时框一开始就包住元素`() = runTest {
+        val inside = Rect(300f, 900f, 440f, 1200f)
+        val f = motionAt(0f, 0f).computeFrame(geometry, inside, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner)
+        val clip = assertNotNull(morphSheetClip(viewport, inside, f))
+        assertTrue(contains(clip, inside))
+    }
+
+    // ── 圆角曲线：元素是圆弧时从圆弧起步，终态是 miuix 平滑圆角 ──
+
+    @Test
+    fun `圆角曲线从元素那一端过渡到平滑圆角`() = runTest {
+        val start = motionAt(0f, 0f).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner, elementSmooth = 0f)
+        assertTrue(near(start.smoothness, 0f))
+        val smoothStart = motionAt(0f, 0f).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner, elementSmooth = 1f)
+        assertTrue(near(smoothStart.smoothness, 1f))
+        val end = motionAt(1f, 1f).computeFrame(geometry, element, elementCorner, ElementTransform.Identity, sheetCorner, headerCorner, elementSmooth = 0f)
+        assertTrue(near(end.smoothness, 1f))
+    }
+
+    // ── 共享的课名：两份换手时透明度之和恒为 1 ──
+
+    @Test
+    fun `课名两份换手，开头全是元素那份，结尾全是标题那份`() {
+        assertTrue(near(sharedTitleSwap(0f), 0f))
+        assertTrue(near(sharedTitleSwap(1f), 1f))
+        var last = 0f
+        for (i in 0..100) {
+            val w = sharedTitleSwap(i / 100f)
+            assertTrue(w in 0f..1f && w >= last)
+            last = w
+        }
     }
 }

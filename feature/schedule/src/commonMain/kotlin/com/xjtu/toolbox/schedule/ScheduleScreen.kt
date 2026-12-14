@@ -232,22 +232,25 @@ fun ScheduleScreen(
     // 今日 / 学期两级点课打开的详情，用的是跟周视图完全同一个弹窗——
     // 下钻能力不能因为从哪一级点进来而不同。
     // 宽屏不走这一支：右栏已经在展示同一份选中，再弹一次就是两份。
-    if (!isWideLayout) s.unifiedSelectedCourse?.let { course ->
-        // 按「从哪个元素点开」区分：同一个元素在收起途中又被点一下，接着这一份往回长，不另起一份
-        key(s.unifiedAnchor ?: course) {
-            val showDetail = remember(s.unifiedTap) { mutableStateOf(true) }
+    SideEffect { s.wide = isWideLayout }
+    // 一张在收起（缩回自己的元素）时又点了另一门课：两张各自对着自己的元素，旧的收完再移出（见 CourseSheets）
+    if (!isWideLayout) s.unifiedSheets.entries.forEach { entry ->
+        key(entry) {
             CourseDetailDialog(
                 host = host,
-                show = showDetail,
-                course = course,
-                anchor = s.unifiedAnchor,
+                show = entry.show,
+                course = entry.course,
+                anchor = entry.anchor,
                 allCourseNames = d.allCourseNames,
-                onDismiss = { s.unifiedSelectedCourse = null },
+                onDismiss = {
+                    s.unifiedSheets.remove(entry)
+                    if (s.unifiedSheets.entries.isEmpty()) s.unifiedSelectedCourse = null
+                },
                 textbooks = vm.textbooks,
                 textbooksProblem = vm.textbooksBackgroundError,
                 credits = vm.credits,
                 termCode = vm.selectedTermCode,
-                occurrence = s.unifiedOccurrence,
+                occurrence = entry.occurrence,
                 onRequestTextbooks = vm::requestTextbooksInBackground,
                 onNavigate = onNavigate,
             )
@@ -271,10 +274,10 @@ private class ScheduleScreenState(
     var unifiedSelectedCourse by mutableStateOf<CourseItem?>(null)
     /** 今日那一级点课时带上今天；学期那一级说不出是哪一次，保持 null。 */
     var unifiedOccurrence by mutableStateOf<Occurrence?>(null)
-    /** 点开详情的那个元素（详情弹层从它长出来、收回它）；不是点元素打开的为 null。 */
-    var unifiedAnchor by mutableStateOf<ElementAnchor?>(null)
-    /** 每点一次加一：同一门课再点一次也要重新打开。 */
-    var unifiedTap by mutableIntStateOf(0)
+    /** 手机上今日 / 学期两级点开的详情弹层（各自从点开它的元素长出来）；宽屏不弹层，不往里放。 */
+    val unifiedSheets = CourseSheets()
+    /** 宽屏：详情在常驻右栏，不弹层。 */
+    var wide = false
     /** 手机上点课时元素在这里登记自己（见 MorphSourceTracker）。 */
     val morphTracker = MorphSourceTracker()
     var showWeekPicker by mutableStateOf(false)
@@ -289,9 +292,8 @@ private class ScheduleScreenState(
         if (custom != null) editingCourse = custom
         else {
             unifiedOccurrence = occurrence
-            unifiedAnchor = morphTracker.tapping
-            unifiedTap++
             unifiedSelectedCourse = course
+            if (!wide) unifiedSheets.open(course, occurrence, morphTracker.tapping)
         }
     }
 
@@ -1430,11 +1432,8 @@ private fun ScheduleTabContent(
     attendanceMarks: AttendanceMarks? = null,
 ) {
     val allNames = remember(courses) { courses.map { it.courseName }.distinct().sorted() }
-    var selectedCourse by remember { mutableStateOf<CourseItem?>(null) }
-    var selectedOccurrence by remember { mutableStateOf<Occurrence?>(null) }
-    /** 点开详情的那个课格（详情弹层从它长出来）与点击次数，见 ScheduleScreenState 里同名的那一对。 */
-    var selectedAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
-    var selectedTap by remember { mutableIntStateOf(0) }
+    /** 点开的课程详情弹层（各自从点开它的课格长出来），见 CourseSheets。 */
+    val sheets = remember { CourseSheets() }
     val morphTracker = LocalMorphSourceTracker.current
     var selectedExam by remember { mutableStateOf<ExamItem?>(null) }
     // PR T：这是独立于 ScheduleScreen 的私有 Composable，haptics 不能从外层直接闭包过来，本地再取一份。
@@ -1444,10 +1443,7 @@ private fun ScheduleTabContent(
         if (onCourseSelected != null) {
             onCourseSelected(course, occurrence)
         } else {
-            selectedOccurrence = occurrence
-            selectedAnchor = morphTracker?.tapping
-            selectedTap++
-            selectedCourse = course
+            sheets.open(course, occurrence, morphTracker?.tapping)
         }
     }
     val badgeOf = rememberSlotBadge(attendanceMarks)
@@ -1589,22 +1585,22 @@ private fun ScheduleTabContent(
     }
 
     // 课程详情弹窗（仅普通课程；自定义课程已在点击时分流到编辑弹窗）
-    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 MorphSheet）
-    selectedCourse?.let { course ->
-        key(selectedAnchor ?: course) {
-            val showCourseDetail = remember(selectedTap) { mutableStateOf(true) }
+    // 课格在翻页里：收起时那一页要是已经被回收（翻走了），弹层就滑下去，不往空处缩（见 MorphSheet）。
+    // 一张在收起时又点了另一格：两张各自对着自己的课格，旧的收完再移出
+    sheets.entries.forEach { entry ->
+        key(entry) {
             CourseDetailDialog(
                 host = host,
-                show = showCourseDetail,
-                course = course,
-                anchor = selectedAnchor,
+                show = entry.show,
+                course = entry.course,
+                anchor = entry.anchor,
                 allCourseNames = allNames,
-                onDismiss = { selectedCourse = null },
+                onDismiss = { sheets.remove(entry) },
                 textbooks = textbooks,
                 textbooksProblem = textbooksProblem,
                 credits = credits,
                 termCode = selectedTermCode,
-                occurrence = selectedOccurrence,
+                occurrence = entry.occurrence,
                 onRequestTextbooks = onRequestTextbooks,
                 onNavigate = onNavigate,
             )
@@ -2152,6 +2148,38 @@ private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgen
         "星期$dayName ${formatTwoDigits(start / 60)}:${formatTwoDigits(start % 60)}-${formatTwoDigits(end / 60)}:${formatTwoDigits(end % 60)}"
     } else {
         "星期$dayName 第${course.startSection}-${course.endSection}节"
+    }
+}
+
+/** 一张课程详情弹层：哪门课、这一次是哪天，从哪个元素点开（null = 不是点元素打开的，从底边滑上来）。 */
+@Stable
+private class CourseSheetEntry(val course: CourseItem, val occurrence: Occurrence?, val anchor: ElementAnchor?) {
+    /** 交给 MorphSheet 的显示开关：变 false 时它演完收起，再从 [CourseSheets] 里移出。 */
+    val show = mutableStateOf(true)
+}
+
+/**
+ * 同一页上的课程详情弹层。通常只有一张；一张正在收起（缩回自己的元素，不收触摸）时又点了另一门课，
+ * 新的一张从新点的元素长出来，旧的那张接着缩回它自己的元素，各自按自己的元素认，谁也不跳到别处。
+ * 同一个元素在收起途中又被点一下：接着那一张往回长，不另起一张。
+ */
+@Stable
+private class CourseSheets {
+    val entries = mutableStateListOf<CourseSheetEntry>()
+
+    fun open(course: CourseItem, occurrence: Occurrence?, anchor: ElementAnchor?) {
+        val same = anchor?.let { a -> entries.lastOrNull { it.anchor === a && it.course == course } }
+        // 别的都收起（打开着的那张挡着页面，正常情况下点到元素时它们已经在收了）
+        entries.forEach { if (it !== same) it.show.value = false }
+        if (same != null) {
+            same.show.value = true
+        } else {
+            entries += CourseSheetEntry(course, occurrence, anchor)
+        }
+    }
+
+    fun remove(entry: CourseSheetEntry) {
+        entries.remove(entry)
     }
 }
 

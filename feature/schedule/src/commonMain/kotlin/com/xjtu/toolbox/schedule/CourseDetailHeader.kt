@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
 import com.xjtu.toolbox.ui.theme.readableOn
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -141,13 +142,17 @@ internal fun CourseDetailHeader(
             }
         }
         Spacer(Modifier.height(14.dp))
+        // 课名和点开它的课格 / 卡片里的课名是同一行字：变形途中从那边的位置和字号一路过来（见 MorphSheet）
+        val sharedName = rememberMorphSharedText()
         Text(
             courseName,
+            modifier = sharedName.modifier,
             style = MiuixTheme.textStyles.headline2,
             fontWeight = FontWeight.Bold,
             color = ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            onTextLayout = sharedName.onTextLayout,
         )
         if (subtitle != null) {
             Spacer(Modifier.height(3.dp))

@@ -58,10 +58,14 @@ import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.remaining
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.overlay.MorphBlockAppearance
+import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
 import com.xjtu.toolbox.ui.overlay.PublishAppearance
+import com.xjtu.toolbox.ui.overlay.morphBlockAnchor
 import com.xjtu.toolbox.ui.overlay.morphBlockSource
+import com.xjtu.toolbox.ui.overlay.morphViewport
 import com.xjtu.toolbox.ui.overlay.rememberMorphBlockSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
+import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
 import com.xjtu.toolbox.ui.theme.SemanticColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -301,76 +305,80 @@ fun TodayTimeline(
     // 顶栏毛玻璃 / 按钮轮廓按列表实际位置（短内容回弹时也对得上）
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
-    LazyColumn(
-        Modifier.fillMaxSize().overScrollVertical(),
-        state = listState,
-        contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding,
-        ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
-        // 今天内要做、没有具体时刻的待办放最上面，圆圈直接勾掉
-        if (untimedTodos.isNotEmpty()) {
-            item(key = "todo_label") { Box(Modifier.enterOnce(0)) { SectionLabel("今天要做") } }
-            itemsIndexed(untimedTodos, key = { _, t -> "todo_${t.id}" }) { i, t ->
-                Box(Modifier.animateItem().enterOnce(1 + i)) {
-                    TodoRow(t, onCheck = { completeTodo(t) }, onClick = { openedTodo = t })
+    // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
+    val viewport = rememberMorphViewport()
+    CompositionLocalProvider(LocalMorphViewport provides viewport) {
+        LazyColumn(
+            Modifier.fillMaxSize().morphViewport(viewport, top = topPadding, bottom = bottomPadding).overScrollVertical(),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
+            // 今天内要做、没有具体时刻的待办放最上面，圆圈直接勾掉
+            if (untimedTodos.isNotEmpty()) {
+                item(key = "todo_label") { Box(Modifier.enterOnce(0)) { SectionLabel("今天要做") } }
+                itemsIndexed(untimedTodos, key = { _, t -> "todo_${t.id}" }) { i, t ->
+                    Box(Modifier.animateItem().enterOnce(1 + i)) {
+                        TodoRow(t, onCheck = { completeTodo(t) }, onClick = { openedTodo = t })
+                    }
                 }
             }
-        }
-        val todoBase = if (untimedTodos.isEmpty()) 0 else untimedTodos.size + 1
-        // 全天日程单独一组放在最上面，不占时间轴上的某个钟点
-        if (allDayEntries.isNotEmpty()) {
-            item(key = "all_day_label") { Box(Modifier.enterOnce(todoBase)) { SectionLabel("全天") } }
-            itemsIndexed(allDayEntries, key = { index, _ -> allDayKeys[index] }) { i, e ->
-                Box(Modifier.enterOnce(todoBase + 1 + i)) { AllDayRow(e) { e.event?.let(onCalendarClick) } }
-            }
-        }
-        val timedBase = todoBase + if (allDayEntries.isEmpty()) 0 else allDayEntries.size + 1
-        if (entries.isEmpty() && untimedTodos.isEmpty()) {
-            // 今天没课也没考试没作业，但「接下来」有内容——给个小卡片交代一下，
-            // 别让页面看着像没加载出来。
-            item(key = "no_courses_today") { Box(Modifier.enterOnce(0)) { NoCourseTodayCard() } }
-        } else {
-            itemsIndexed(timedEntries, key = { index, _ -> timedKeys[index] }) { i, e ->
-                // 已经过去的条目压暗。今天这一级的价值就是"接下来干什么"，
-                // 上午的课到了下午还跟没上过一样醒目，等于每次都要自己再筛一遍。
-                val past = e.endMinute in 1 until nowMinute
-                val progress = if (e.endMinute > e.startMinute && nowMinute in e.startMinute until e.endMinute)
-                    (nowMinute - e.startMinute).toFloat() / (e.endMinute - e.startMinute) else null
-                val attendanceStatus = if (
-                    past && currentWeek > 0 && attendanceMarks != null &&
-                    e.kind == EntryKind.COURSE && e.course != null &&
-                    !e.course.isExam && !e.course.isUserCreated
-                ) {
-                    attendanceMarks.recordOn(e.course, currentWeek)?.status
-                        ?.takeIf { it != WaterType.UNKNOWN }
-                } else {
-                    null
-                }
-                Box(Modifier.enterOnce(timedBase + i)) {
-                    TimelineRow(
-                        e, past, courseColors, onCourseClick, progress, onNavigate,
-                        onTodoClick = { openedTodo = it },
-                        onCalendarClick = onCalendarClick,
-                        onTodoCheck = completeTodo,
-                        attendanceStatus = attendanceStatus,
-                    )
+            val todoBase = if (untimedTodos.isEmpty()) 0 else untimedTodos.size + 1
+            // 全天日程单独一组放在最上面，不占时间轴上的某个钟点
+            if (allDayEntries.isNotEmpty()) {
+                item(key = "all_day_label") { Box(Modifier.enterOnce(todoBase)) { SectionLabel("全天") } }
+                itemsIndexed(allDayEntries, key = { index, _ -> allDayKeys[index] }) { i, e ->
+                    Box(Modifier.enterOnce(todoBase + 1 + i)) { AllDayRow(e) { e.event?.let(onCalendarClick) } }
                 }
             }
-        }
-        if (upcoming.isNotEmpty()) {
-            val base = (timedBase + timedEntries.size).coerceAtLeast(1)
-            item(key = "upcoming_label") { Box(Modifier.enterOnce(base)) { SectionLabel("接下来") } }
-            itemsIndexed(upcoming, key = { index, _ -> upcomingKeys[index] }) { i, item ->
-                Box(Modifier.enterOnce(base + 1 + i)) { UpcomingRow(item, onNavigate, onCalendarClick) }
+            val timedBase = todoBase + if (allDayEntries.isEmpty()) 0 else allDayEntries.size + 1
+            if (entries.isEmpty() && untimedTodos.isEmpty()) {
+                // 今天没课也没考试没作业，但「接下来」有内容——给个小卡片交代一下，
+                // 别让页面看着像没加载出来。
+                item(key = "no_courses_today") { Box(Modifier.enterOnce(0)) { NoCourseTodayCard() } }
+            } else {
+                itemsIndexed(timedEntries, key = { index, _ -> timedKeys[index] }) { i, e ->
+                    // 已经过去的条目压暗。今天这一级的价值就是"接下来干什么"，
+                    // 上午的课到了下午还跟没上过一样醒目，等于每次都要自己再筛一遍。
+                    val past = e.endMinute in 1 until nowMinute
+                    val progress = if (e.endMinute > e.startMinute && nowMinute in e.startMinute until e.endMinute)
+                        (nowMinute - e.startMinute).toFloat() / (e.endMinute - e.startMinute) else null
+                    val attendanceStatus = if (
+                        past && currentWeek > 0 && attendanceMarks != null &&
+                        e.kind == EntryKind.COURSE && e.course != null &&
+                        !e.course.isExam && !e.course.isUserCreated
+                    ) {
+                        attendanceMarks.recordOn(e.course, currentWeek)?.status
+                            ?.takeIf { it != WaterType.UNKNOWN }
+                    } else {
+                        null
+                    }
+                    Box(Modifier.enterOnce(timedBase + i)) {
+                        TimelineRow(
+                            e, past, courseColors, onCourseClick, progress, onNavigate,
+                            onTodoClick = { openedTodo = it },
+                            onCalendarClick = onCalendarClick,
+                            onTodoCheck = completeTodo,
+                            attendanceStatus = attendanceStatus,
+                        )
+                    }
+                }
             }
-        }
-        dueHomeworkGap?.let { gap -> item(key = "homework_gap") { GapNote(gap) } }
-        if (attendanceFailed && courses.any { !it.isExam && !it.isUserCreated }) {
-            item(key = "attendance_failed_note") {
-                GapNote("考勤状态拉取失败，仅展示课表")
+            if (upcoming.isNotEmpty()) {
+                val base = (timedBase + timedEntries.size).coerceAtLeast(1)
+                item(key = "upcoming_label") { Box(Modifier.enterOnce(base)) { SectionLabel("接下来") } }
+                itemsIndexed(upcoming, key = { index, _ -> upcomingKeys[index] }) { i, item ->
+                    Box(Modifier.enterOnce(base + 1 + i)) { UpcomingRow(item, onNavigate, onCalendarClick) }
+                }
+            }
+            dueHomeworkGap?.let { gap -> item(key = "homework_gap") { GapNote(gap) } }
+            if (attendanceFailed && courses.any { !it.isExam && !it.isUserCreated }) {
+                item(key = "attendance_failed_note") {
+                    GapNote("考勤状态拉取失败，仅展示课表")
+                }
             }
         }
     }
@@ -547,25 +555,30 @@ private fun TimelineRow(
         val body: @Composable () -> Unit = {
             TimelineCardBody(e, accent, alpha, progress != null, { grown.value }, onTodoCheck, attendanceStatus)
         }
-        // 课程卡能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份
-        val source = rememberMorphBlockSource(pressedScale = 0.98f)
+        // 课程卡能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
+        // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子，没有缩放、压暗），只多登记一下「刚点的是它」
+        val source = rememberMorphBlockSource(pressedScale = 1f)
         if (e.course != null) {
             val latestColors = rememberUpdatedState(cardColors)
             val latestBody = rememberUpdatedState(body)
             val appearance = remember(source) {
-                MorphBlockAppearance(
+                source.appearance(
                     cornerRadius = 12.dp,
+                    // miuix Card 的底是 squircleSurface：平滑圆角
+                    smoothCorners = true,
                     background = { Card(Modifier.fillMaxSize(), cornerRadius = 12.dp, colors = latestColors.value) {} },
                     content = {
                         CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { latestBody.value() }
                     },
-                    transform = source.transform,
                 )
             }
             source.PublishAppearance(appearance)
         }
         Card(
-            modifier = Modifier.weight(1f).morphBlockSource(source) {
+            modifier = Modifier.weight(1f).morphBlockAnchor(source),
+            cornerRadius = 12.dp,
+            colors = cardColors,
+            onClick = source.clickHandler {
                 when {
                     e.course != null -> onCourseClick(e.course)
                     e.todo != null -> onTodoClick(e.todo)
@@ -573,8 +586,6 @@ private fun TimelineRow(
                     else -> e.route?.let(onNavigate)
                 }
             },
-            cornerRadius = 12.dp,
-            colors = cardColors,
         ) {
             body()
         }
@@ -628,6 +639,8 @@ private fun TimelineCardBody(
                 }
                 Spacer(Modifier.width(6.dp))
             }
+            // 课名是和详情弹层色块标题共享的那一行字（见 MorphSheet）
+            val sharedTitle = rememberMorphSharedText()
             Text(
                 e.title,
                 style = MiuixTheme.textStyles.body1,
@@ -635,7 +648,8 @@ private fun TimelineCardBody(
                 color = MiuixTheme.colorScheme.onSurface.copy(alpha = alpha),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).then(sharedTitle.modifier),
+                onTextLayout = sharedTitle.onTextLayout,
             )
             if (attendanceStatus != null) {
                 Spacer(Modifier.width(8.dp))
@@ -965,43 +979,47 @@ fun SemesterCourseList(
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
-    LazyColumn(
-        Modifier.fillMaxSize().overScrollVertical(),
-        state = listState,
-        contentPadding = PaddingValues(
-            start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding,
-        ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
-        if (examData.total > 0) {
-            // 全考完时不再报「还有 N 场」——那句话在这个场景下没有意义，
-            // 直接就是那一行折叠的「已结束 N 场」。
-            if (examData.active.isNotEmpty()) {
-                item(key = "semester_exam_label") { SectionLabel("考试安排 · 还有 ${examData.active.size} 场") }
+    // 卡片长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由卡片自己画（见 MorphSheet）
+    val viewport = rememberMorphViewport()
+    CompositionLocalProvider(LocalMorphViewport provides viewport) {
+        LazyColumn(
+            Modifier.fillMaxSize().morphViewport(viewport, top = topPadding, bottom = bottomPadding).overScrollVertical(),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 12.dp + bottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (header != null) item(key = "page_header") { Box(Modifier.bleed(16.dp)) { header() } }
+            if (examData.total > 0) {
+                // 全考完时不再报「还有 N 场」——那句话在这个场景下没有意义，
+                // 直接就是那一行折叠的「已结束 N 场」。
+                if (examData.active.isNotEmpty()) {
+                    item(key = "semester_exam_label") { SectionLabel("考试安排 · 还有 ${examData.active.size} 场") }
+                }
+                examListItems(examData, examsEndedExpanded, { examsEndedExpanded = !examsEndedExpanded })
             }
-            examListItems(examData, examsEndedExpanded, { examsEndedExpanded = !examsEndedExpanded })
-        }
-        // 只有一段时不写分组标题
-        val labelled = examData.total > 0 || activeSchedules.isNotEmpty() || ended.isNotEmpty()
-        if (labelled && activeCourses.isNotEmpty()) item(key = "semester_courses_label") { SectionLabel("本学期课程 · ${activeCourses.size} 门") }
-        items(activeCourses, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
-        if (activeSchedules.isNotEmpty()) item(key = "semester_schedules_label") { SectionLabel("日程 · ${activeSchedules.size} 项") }
-        items(activeSchedules, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
-        if (ended.isNotEmpty()) item(key = "semester_ended_group") {
-            Card(
-                modifier = Modifier.fillMaxWidth().animateContentSize(),
-                cornerRadius = 14.dp,
-                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
-            ) {
-                Column {
-                    EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded })
-                    if (coursesEndedExpanded) ended.forEach { row ->
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            color = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
-                        )
-                        EndedSemesterRow(row, textbooks, onCourseClick)
+            // 只有一段时不写分组标题
+            val labelled = examData.total > 0 || activeSchedules.isNotEmpty() || ended.isNotEmpty()
+            if (labelled && activeCourses.isNotEmpty()) item(key = "semester_courses_label") { SectionLabel("本学期课程 · ${activeCourses.size} 门") }
+            items(activeCourses, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
+            if (activeSchedules.isNotEmpty()) item(key = "semester_schedules_label") { SectionLabel("日程 · ${activeSchedules.size} 项") }
+            items(activeSchedules, key = { it.listKey }) { row -> SemesterRowCard(row, textbooks, onCourseClick) }
+            if (ended.isNotEmpty()) item(key = "semester_ended_group") {
+                Card(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                    cornerRadius = 14.dp,
+                    colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
+                ) {
+                    Column {
+                        EndedToggleRow("已结束 · ${ended.size} 项", coursesEndedExpanded, { coursesEndedExpanded = !coursesEndedExpanded })
+                        if (coursesEndedExpanded) ended.forEach { row ->
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                color = MiuixTheme.colorScheme.outline.copy(alpha = 0.12f),
+                            )
+                            EndedSemesterRow(row, textbooks, onCourseClick)
+                        }
                     }
                 }
             }
@@ -1014,49 +1032,54 @@ private fun SemesterRowCard(row: SemesterRow, textbooks: List<TextbookItem>, onC
     // 页面底色就是 surface，卡片再用 surface 就等于没有卡片——
     // 看上去是一堆字直接浮在背景上。全 app 的卡片都用 surfaceVariant。
     val colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
-    // 能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份
-    val source = rememberMorphBlockSource(pressedScale = 0.98f)
+    // 能长成课程详情弹层（见 MorphSheet）：交出去的底和内容就是这张卡自己的那两份。
+    // 点击和按压反馈仍是 miuix Card 自己的 onClick（原来的样子），只多登记一下「刚点的是它」
+    val source = rememberMorphBlockSource(pressedScale = 1f)
     val latestColors = rememberUpdatedState(colors)
     val latestRow = rememberUpdatedState(row to textbooks)
     val appearance = remember(source) {
-        MorphBlockAppearance(
+        source.appearance(
             cornerRadius = 14.dp,
+            // miuix Card 的底是 squircleSurface：平滑圆角
+            smoothCorners = true,
             background = { Card(Modifier.fillMaxSize(), cornerRadius = 14.dp, colors = latestColors.value) {} },
             content = {
                 val (r, books) = latestRow.value
                 CompositionLocalProvider(LocalContentColor provides latestColors.value.contentColor) { SemesterRowContent(r, books) }
             },
-            transform = source.transform,
         )
     }
     source.PublishAppearance(appearance)
     Card(
-        modifier = Modifier.fillMaxWidth().morphBlockSource(source) { onCourseClick(row.course) },
+        modifier = Modifier.fillMaxWidth().morphBlockAnchor(source),
         cornerRadius = 14.dp,
         colors = colors,
+        onClick = source.clickHandler { onCourseClick(row.course) },
     ) {
         SemesterRowContent(row, textbooks)
     }
 }
 
-/** 「已结束」折叠组里的一行：没有自己的底（底是外面那张卡），从这一行的位置长出课程详情弹层。 */
+/**
+ * 「已结束」折叠组里的一行：没有自己的底（底是外面那张卡），从这一行的位置长出课程详情弹层。
+ * 按压反馈照原来整行的样子：不缩放，缓缓压暗（和全局按压反馈同一条节奏），压暗的程度交给弹层，打开那一帧对得上。
+ */
 @Composable
 private fun EndedSemesterRow(row: SemesterRow, textbooks: List<TextbookItem>, onCourseClick: (CourseItem) -> Unit) {
-    val source = rememberMorphBlockSource(pressedScale = 0.98f)
+    val source = rememberMorphBlockSource(pressedScale = 1f, highlight = MiuixTheme.colorScheme.onSurface)
     val latestRow = rememberUpdatedState(row to textbooks)
     val appearance = remember(source) {
-        MorphBlockAppearance(
+        source.appearance(
             cornerRadius = 0.dp,
             background = {},
             content = {
                 val (r, books) = latestRow.value
                 SemesterRowContent(r, books)
             },
-            transform = source.transform,
         )
     }
     source.PublishAppearance(appearance)
-    SemesterRowContent(row, textbooks, Modifier.morphBlockSource(source) { onCourseClick(row.course) })
+    SemesterRowContent(row, textbooks, Modifier.morphBlockSource(source, role = null) { onCourseClick(row.course) })
 }
 
 @Composable
@@ -1065,12 +1088,16 @@ private fun SemesterRowContent(row: SemesterRow, textbooks: List<TextbookItem>, 
     val books = remember(course.courseName, course.courseCode, textbooks) {
         TextbookLinks.textbooksFor(course.courseName, textbooks, course.courseCode)
     }
+    // 课名是和详情弹层色块标题共享的那一行字（见 MorphSheet）
+    val sharedName = rememberMorphSharedText()
     Column(modifier.fillMaxWidth().padding(14.dp)) {
         Text(
             course.courseName,
+            modifier = sharedName.modifier,
             style = MiuixTheme.textStyles.body1,
             fontWeight = FontWeight.Bold,
             color = MiuixTheme.colorScheme.onSurface,
+            onTextLayout = sharedName.onTextLayout,
         )
         // 第一行给上课时间：整学期视图里最常被问的是「这课周几」
         val slotLine = row.slots.joinToString("，") { (dow, sec) ->
