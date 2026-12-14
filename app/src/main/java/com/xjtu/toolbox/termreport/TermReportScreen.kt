@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -815,8 +816,10 @@ private fun ReportViewer(
     var musicOn by remember { mutableStateOf(false) }
     var musicUsed by remember { mutableStateOf(false) }
     var musicState by remember { mutableStateOf(MusicState.OFF) }
-    if (musicUsed) {
+    if (musicUsed) key(v.year != null) {
+        // 学期、年度各一首；换了一份看，播放器跟着换
         BackgroundMusic(
+            songId = if (v.year != null) YEAR_SONG_ID else TERM_SONG_ID,
             playing = musicOn,
             onStateChange = { musicState = it },
             onFailed = {

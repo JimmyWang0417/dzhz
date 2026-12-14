@@ -13,6 +13,7 @@ import com.xjtu.toolbox.card.Transaction
 
 import com.xjtu.toolbox.card.categorizeSpending
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.uniqueKey
 
 
 import com.xjtu.toolbox.game.GameStore
@@ -72,6 +73,8 @@ data class TermReport(
     val insights: List<CrossInsight> = emptyList(),
     /** 上一个正常学期（跳过小学期）的几项数，用来按周对比；没数据就是 null，页面上不提对比。 */
     val previous: PreviousTerm? = null,
+    /** 毕业那学期才有：抛帽和「在交大的最后一次」。 */
+    val farewell: Farewell? = null,
 ) {
     val termName get() = term.name
     val start get() = term.startDate
@@ -268,6 +271,10 @@ data class UsageStats(
     val features: Int = 0,
     /** 打开最多的一天和次数。 */
     val busiestDay: Pair<LocalDate, Long>? = null,
+    /** 最晚的一夜：哪天、凌晨几点（0–3）还打开过盒子；一样晚的取最近的那天。 */
+    val latestNight: Pair<LocalDate, Int>? = null,
+    /** 过了零点还打开过盒子的晚上有几个。 */
+    val lateNightCount: Int = 0,
 )
 
 /** 转专业：学籍档案里的专业在上学期结束后到本学期结束前变了。[seen] 是本机第一次看到新专业的日子。 */
@@ -493,7 +500,23 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         major = runCatching { majorChange(env, account, term) }.getOrNull(),
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
         previous = runCatching { previousTermStats(env, account, term) }.getOrNull(),
+        farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
     )
+}
+
+/** 毕业那学期（按学籍的年级 + 学制算）才有；学籍本机没有就静默拉一次，拉不到就当不是。 */
+private suspend fun farewellOf(env: TermReportEnv, account: String?, term: KnownTerm): Farewell? {
+    if (!term.code.endsWith("-2")) return null
+    val years = env.studentYears(account) ?: env.refreshStudentYears(account) ?: return null
+    if (!isGraduatingTerm(term.code, years)) return null
+    val pg = AccountContext.activeAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE
+    val ceremony = YearEvents.graduation[years.grade + years.schoolingYears]
+        ?.let { if (pg) it.postgradDay to it.postgrad else it.undergradDay to it.undergrad }
+    // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后刷在哪
+    val txs = (termCardTransactions(env, account, term.code).orEmpty() + runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
+        .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
+    val (meal, swipe) = lastSwipesOf(txs, todayOnCampus())
+    return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
 }
 
 /** 体测摘要：优先读按学期补齐的缓存，否则仅当首页推送的体测年份匹配本学期学年时才采用。 */
@@ -1014,5 +1037,12 @@ internal fun usageStats(start: LocalDate, until: LocalDate): UsageStats? {
         hourly = hourly(rows),
         features = opens.keys.count { it in titles },
         busiestDay = launches.groupBy { it.first }.mapValues { (_, l) -> l.sumOf { it.third } }.maxByOrNull { it.value }?.toPair(),
+        latestNight = lateHours(rows).entries.maxWithOrNull(compareBy({ it.value }, { it.key }))?.toPair(),
+        lateNightCount = lateHours(rows).size,
     )
 }
+
+/** 每天凌晨 0–3 点里最晚打开盒子的那个钟点（那天没熬夜就不在里面）。 */
+private fun lateHours(rows: List<Triple<LocalDate, String, Long>>): Map<LocalDate, Int> =
+    rows.filter { it.second.startsWith("hour:") }.mapNotNull { (d, key, _) -> key.removePrefix("hour:").toIntOrNull()?.takeIf { it in 0..3 }?.let { d to it } }
+        .groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.max() }

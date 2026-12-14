@@ -21,25 +21,32 @@ private const val PAPER_TO = "#F2EADB"
 
 fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri: String? = null): String {
     // 每页一个函数，数据不够的页返回 null 不出现；这里只管顺序：先说你是谁，再按四季从冬天走到冬天，最后是整年的数
+    // 「那一刻」的几页（离校返校、节日留校、最晚的一夜）按日期插在所在季节后面，一年读下来是一条时间线；
+    // 季节页没生成出来时就接在「你和这些同学」后面
+    val moments = momentSlides()
+    val story = if (seasons.isEmpty()) moments.map { it.second } else seasons.flatMap { s ->
+        listOf(seasonSlide(s)) + moments.filter { it.first.monthNumber in s.key.months }.map { it.second }
+    }
     val slides = listOfNotNull(
         coverSlide(),
         cohort?.let { cohortSlide(it) },
-    ) + seasons.map { seasonSlide(it) } + listOfNotNull(
+    ) + story + listOfNotNull(
         gradesSlide(),
         journey?.let { j -> cohort?.let { journeySlide(j, it) } },
         spendSlide(),
         bestsSlide(),
         extrasSlide(),
         usageSlide(),
-        project?.let { boxYearSlide(it, logoDataUri) },
+        project?.let { boxYearSlide(it) },
         project?.let { creditsSlide(it, PAPER_FROM, PAPER_TO, monthColor(8), Quotes.YEAR_PEOPLE) },
         nextYearSlide(),
+        letterSlide(),
         posterSlide(logoDataUri),
     )
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>$year 年度手账</title><style>$safeCss$CSS$PAPER_CSS</style></head>
+<title>$year 年度手账</title><style>$safeCss$CSS$PAPER_CSS$MOMENT_CSS${ReportScene.CSS}</style></head>
 <body class="paper">
 ${introHtml("这一年", year, "年", "辛苦了，来翻翻这一年", countFrom = year - 12)}
 <div class="pbar"><b id="pfill"></b></div>
@@ -217,6 +224,7 @@ private fun YearReport.bestsSlide(): String? {
         courses?.topCourse?.let { add(Triple("节数最多的课", "${it.first} · ${it.second} 节", "book")) }
         library?.topSeat?.let { add(Triple("图书馆老位置", "${it.first} · ${it.second} 次", "pin")) }
         card?.topCanteen?.let { add(Triple("最常去的食堂", "${it.first} · ${it.second} 次", "store")) }
+        card?.topWindow?.let { add(Triple("吃得最多的窗口", "${it.first} · ${it.second} 次", "bowl")) }
     }
     if (bests.size < 2) return null
     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
@@ -273,6 +281,11 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
     val n = c.yearInSchool(y)
     val grad = YearEvents.graduation[y]
     val national = YearEvents.nationalGraduates[y]
+    // 插画放在最上面：新生是拖着行李箱走进校门，明年毕业的是两个人搂着肩坐在台阶上
+    if (!c.postgraduate && c.fromProfile) when {
+        c.enrollYear == y -> raw(ReportScene.freshman())
+        c.graduatesNextYear(y) -> raw(ReportScene.friends())
+    }
     lead("user", "你和这些同学")
     if (c.postgraduate) {
         val intake = YearEvents.postgradIntake[y]
@@ -379,6 +392,8 @@ private fun YearReport.nextYearSlide(): String? {
     val y = year
     val next = c.yearInSchool(y + 1)
     return slide("写给明年", PAPER_FROM, PAPER_TO, monthColor(1), null) {
+        // 明年毕业的：先看一眼明年 6 月
+        if (c.fromProfile && c.graduatesNextYear(y) && !c.postgraduate) raw(ReportScene.graduate())
         lead("plane", "写给 ${y + 1}")
         when {
             c.graduatedThisYear(y) -> {
@@ -412,6 +427,130 @@ private fun YearReport.nextYearSlide(): String? {
     }
 }
 
+// ── 那一刻：离校返校、节日留校、最晚的一夜、写给你 ─────────────────
+
+private fun seasonOf(d: LocalDate) = SeasonKey.entries.first { d.monthNumber in it.months }
+
+/** 插进季节之间的那几页：日期 → 页面，按日期排。 */
+private fun YearReport.momentSlides(): List<Pair<LocalDate, String>> = buildList {
+    trips.forEach { add(it.leaveDate to tripSlide(it)) }
+    // 除夕和春节挨着，合成一页；中秋另一页
+    stays.groupBy { seasonOf(it.date) }.values.forEach { add(it.first().date to staySlide(it)) }
+    lateNight?.let { add(it.date to nightSlide(it)) }
+}.sortedBy { it.first }
+
+/** 离校与返校：走之前最后一笔、回来第一顿。 */
+private fun YearReport.tripSlide(t: Trip): String {
+    val (from, to, accent) = seasonColors(seasonOf(t.leaveDate))
+    return slide("${t.label}离校", from, to, accent, null) {
+        raw(ReportScene.trip())
+        lead("plane", "${t.label}，你离开学校")
+        count(t.days.toLong(), 72, suf = "天")
+        raw(buildString {
+            append("<ol class=\"yr-trip\">")
+            append("<li style=\"--i:0\"><b>${t.leaveDate.dot()}</b><span>走之前最后一笔</span><p>${esc(t.leave)}</p></li>")
+            append("<li style=\"--i:1\"><b>${t.backDate.dot()}</b><span>${if (t.backMeal) "回来第一顿" else "回来第一笔"}</span><p>${esc(t.back)}</p></li>")
+            append("</ol>")
+        })
+        quote(when (t.label) {
+            "寒假" -> "回家过年，然后回来"
+            "暑假" -> "一个长长的夏天之后，又回到这里"
+            else -> "放假回家看看"
+        })
+    }
+}
+
+/** 留在学校的节日：除夕、春节一页，中秋一页。 */
+private fun YearReport.staySlide(list: List<StayDay>): String {
+    val autumn = list.all { it.name == "中秋" }
+    val (from, to, accent) = seasonColors(seasonOf(list.first().date))
+    val names = list.joinToString("和") { it.name }
+    return slide("${names}在学校", from, to, accent, null) {
+        raw(ReportScene.festival(moon = autumn))
+        lead("bowl", "$names，你在学校")
+        raw(buildString {
+            append("<ol class=\"yr-stay\">")
+            list.forEachIndexed { i, d -> append("<li style=\"--i:$i\"><b>${esc(d.name)} · ${d.date.dot()}</b><p>${esc(d.line)}</p></li>") }
+            append("</ol>")
+        })
+        quote(if (autumn) "家里看到的，也是这一个月亮" else "这个年，是在交大过的")
+    }
+}
+
+/** 这一年最晚的一夜。 */
+private fun YearReport.nightSlide(n: LateNight): String {
+    val (from, to, accent) = seasonColors(seasonOf(n.date))
+    return slide("最晚的一夜", from, to, accent, null) {
+        raw(ReportScene.night())
+        lead("moon", "这一年最晚的一夜")
+        big(if (n.clock == "零点多") "零点多" else "凌晨 ${n.clock}", 56)
+        body(buildString {
+            append("${n.date.md()}，你还醒着")
+            n.where?.let { append("，在${it}刷了一笔卡") }
+            if (n.examWeek) append("。那是期末周")
+        })
+        if (n.nights > 1) note("moon", "这一年有 ${n.nights} 个晚上，过了零点你还醒着")
+        quote("辛苦了。往后早点睡")
+    }
+}
+
+/**
+ * 写给你：盒子署名的一封短信，拿这一年的数说几句，最后一句「明年见」。
+ * 能说的数不到两样（新装、本机几乎没记录）就不写，硬凑的信不如没有。
+ */
+private fun YearReport.letterSlide(): String? {
+    val nights = lateNight?.nights ?: 0
+    val kept = listOfNotNull(
+        courses?.sections?.takeIf { it > 0 }?.let { "$it 节课" },
+        card?.meals?.takeIf { it > 0 }?.let { "$it 顿饭" },
+        library?.days?.takeIf { it > 0 }?.let { "$it 天图书馆" },
+        nights.takeIf { it > 0 }?.let { "$it 个过了零点的夜晚" },
+    )
+    if (kept.size < 2) return null
+    val lines = buildList {
+        add(if (until >= LocalDate(year, 12, 31)) "$year 年过完了。" else "$year 年快要过完了。")
+        add("这一年，我替你记下了 " + kept.dropLast(1).joinToString("、") + "，还有 " + kept.last() + "。")
+        installedOn?.let { d ->
+            when {
+                d.year == year -> add("${d.md()}，你第一次打开我。谢谢你愿意让我陪着。")
+                d.year < year -> add("这是我陪你的第 ${year - d.year + 1} 年。")
+            }
+        }
+        val stay = stays.firstOrNull()
+        when {
+            stay != null && stay.name != "中秋" -> add("那个没回家的年，我也记得。")
+            stay != null -> add("中秋那天的月亮，我也记得。")
+            lateNight != null -> add("那些很晚的夜里，我也在。")
+        }
+        add("明年见。")
+    }
+    return slide("写给你", PAPER_FROM, PAPER_TO, monthColor(12), null) {
+        raw(ReportScene.letter())
+        raw(buildString {
+            append("<div class=\"yr-letter\">")
+            lines.forEachIndexed { i, t -> append("<p style=\"--i:$i\">${esc(t)}</p>") }
+            append("<p class=\"yr-sign\" style=\"--i:${lines.size}\">—— 岱宗盒子</p></div>")
+        })
+    }
+}
+
+/** 那一刻几页的样式。 */
+private const val MOMENT_CSS = """
+.yr-trip,.yr-stay{list-style:none;margin:10px 0 4px;padding:0}
+.yr-trip li,.yr-stay li{padding:10px 0;border-bottom:1px dashed rgba(43,38,34,.12);opacity:0;transform:translateY(10px)}
+section.on .yr-trip li,section.on .yr-stay li{transition:opacity .5s ease calc(.4s + var(--i,0) * .2s),transform .5s ease calc(.4s + var(--i,0) * .2s);opacity:1;transform:none}
+.yr-trip b{font-size:20px;font-weight:900;color:var(--a);font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-right:10px}
+.yr-trip span{font-size:12px;color:rgba(43,38,34,.55)}
+.yr-stay b{font-size:13px;font-weight:700;color:var(--a);letter-spacing:.04em}
+.yr-trip p,.yr-stay p{margin:4px 0 0;font-size:16.5px;font-weight:600;line-height:1.5;color:#2B2622}
+.yr-letter{margin:2px 0 0;padding:14px 18px 10px;border-radius:16px;background:#FFFDF8 repeating-linear-gradient(180deg,transparent 0 33px,rgba(43,38,34,.07) 33px 34px);border:1px solid rgba(43,38,34,.08);box-shadow:0 2px 0 rgba(43,38,34,.04)}
+.yr-letter p{margin:0;font-family:"Kaiti SC","STKaiti","KaiTi","楷体","Noto Serif CJK SC","Source Han Serif SC","Songti SC",serif;font-size:17px;line-height:34px;color:#2B2622;opacity:0;transform:translateY(6px)}
+section.on .yr-letter p{transition:opacity .7s ease calc(2s + var(--i,0) * .5s),transform .7s ease calc(2s + var(--i,0) * .5s);opacity:1;transform:none}
+.yr-letter .yr-sign{text-align:right;color:var(--a)}
+@media (max-height:720px){.yr-letter p{font-size:15.5px;line-height:30px}.yr-letter{background-image:repeating-linear-gradient(180deg,transparent 0 29px,rgba(43,38,34,.07) 29px 30px)}}
+@media (prefers-reduced-motion:reduce){.yr-trip li,.yr-stay li,.yr-letter p{opacity:1!important;transform:none!important}}
+"""
+
 /** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */
 private fun Double.c1(): String = String.format(java.util.Locale.ROOT, "%.1f", this)
 
@@ -439,8 +578,11 @@ private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {
     }
 }
 
-/** 盒子这一年：今年发了几版、多了几颗星、多少人参与，最后请你推荐给同学。 */
-private fun YearReport.boxYearSlide(p: ProjectStory, logo: String?): String = slide("盒子这一年", PAPER_FROM, PAPER_TO, monthColor(8), null) {
+/**
+ * 盒子这一年：今年发了几版、多了几颗星、多少人参与。
+ * 不在这里放「推荐给同学」的二维码：这页后面就是写给明年、写给你，推广会打断情绪；海报上已经有码了。
+ */
+private fun YearReport.boxYearSlide(p: ProjectStory): String = slide("盒子这一年", PAPER_FROM, PAPER_TO, monthColor(8), null) {
     val y = year.toString()
     val releases = p.releases.filter { it.d.startsWith(y) }
     val starsThisYear = p.stars.count { it.startsWith(y) }
@@ -455,7 +597,7 @@ private fun YearReport.boxYearSlide(p: ProjectStory, logo: String?): String = sl
     fact("一共", "${p.stars.size} 颗 Star", "star")
     if (p.people > 0) fact("参与的人", "${p.people} 位", "user")
     if (p.issuesClosed > 0) fact("解决的问题", "${p.issuesClosed} 个", "check")
-    raw("<div class=\"yr-share\"><div class=\"pz-qr\">${posterQrSvg(logo)}<span>$SITE</span></div><div><b>推荐给同学</b><span>扫码下载岱宗盒子</span></div></div>")
+    small("盒子是同学们用课余时间一起做的")
 }
 
 /** 年度海报：大年份 + 关键词 + 几条这一年的数字，和学期海报同一套入场（翻起、盖章、彩带）。 */

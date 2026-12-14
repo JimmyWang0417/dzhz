@@ -91,6 +91,12 @@ data class YearReport(
     val eventDays: List<EventDay> = emptyList(),
     /** 明年或今年毕业的同学：入学以来的成绩（「你在交大的这几年」）。 */
     val journey: Journey? = null,
+    /** 这一年最晚的一夜。 */
+    val lateNight: LateNight? = null,
+    /** 留在学校的节日。 */
+    val stays: List<StayDay> = emptyList(),
+    /** 寒假、暑假、国庆的离校与返校。 */
+    val trips: List<Trip> = emptyList(),
 ) {
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
@@ -166,6 +172,8 @@ data class YearCard(
     /** 每个月最常去的商户和次数。 */
     val monthTop: Map<Int, Pair<String, Int>> = emptyMap(),
     val monthMeals: Map<Int, Int> = emptyMap(),
+    /** 吃得最多的那个窗口（比食堂名具体时才有）。 */
+    val topWindow: Pair<String, Int>? = null,
 )
 
 data class FestivalDay(val name: String, val date: LocalDate, val line: String)
@@ -378,6 +386,9 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
                     traces.line(e.date, used)?.let { EventDay(e.date, e.title, e.line, it, e.kind == YearEvents.Kind.XJTU) }
                 } + listOfNotNull(worldCup)).sortedBy { it.date }
             },
+            lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
+            stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
+            trips = runCatching { trips(card?.awayStretches.orEmpty(), txs) }.getOrDefault(emptyList()),
         )
     }
 
@@ -520,6 +531,7 @@ private fun yearCard(txs: List<Transaction>, terms: List<KnownTerm>, from: Local
         monthTop = byMonth.mapValues { (_, l) -> l.groupingBy { canteenOf(it.displayMerchant) }.eachCount().filterKeys { it.isNotBlank() }.top() }
             .filterValues { it != null }.mapValues { it.value!! },
         monthMeals = byMonth.mapValues { (_, l) -> l.count { categoryOf(it) == "餐饮" } },
+        topWindow = topWindow(meals),
     )
 }
 

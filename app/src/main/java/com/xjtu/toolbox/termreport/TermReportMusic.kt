@@ -21,17 +21,20 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 背景音乐：CMJ《星星在唱歌（纯音乐）》。 */
-private const val SONG_ID = 1803321138L
+/** 学期手账的背景音乐：四季音色《新愿》（纯音乐）。 */
+internal const val TERM_SONG_ID = 450532725L
+
+/** 年度手账的背景音乐：欧阳娜娜、Wing《我们终将在音乐里相遇》（纯音乐）。 */
+internal const val YEAR_SONG_ID = 2107579370L
 private const val MAX_VOLUME = 0.6f
 
 /**
  * 网易云外链 302 到 CDN 上带临时签名的 mp3，只能播放时现取、不能存进 HTML。
  * CDN 给的是 http，换成 https 一样能取（App 不放行明文流量）。下架或变 VIP 时跳到 404 页，返回 null。
  */
-private suspend fun resolveSongUrl(): String? = withContext(Dispatchers.IO) {
+private suspend fun resolveSongUrl(songId: Long): String? = withContext(Dispatchers.IO) {
     runCatching {
-        val conn = URL("https://music.163.com/song/media/outer/url?id=$SONG_ID.mp3").openConnection() as HttpURLConnection
+        val conn = URL("https://music.163.com/song/media/outer/url?id=$songId.mp3").openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = false
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
@@ -47,9 +50,10 @@ private suspend fun resolveSongUrl(): String? = withContext(Dispatchers.IO) {
 
 internal enum class MusicState { OFF, LOADING, PLAYING }
 
-/** 看总结时循环放背景音乐；[playing] 为 false 或 App 退到后台时暂停，取不到直链或播放失败时回调 [onFailed]。 */
+/** 看总结时循环放背景音乐（[songId] 网易云歌曲 id）；[playing] 为 false 或 App 退到后台时暂停，取不到直链或播放失败时回调 [onFailed]。 */
 @Composable
 internal fun BackgroundMusic(
+    songId: Long,
     playing: Boolean,
     onStateChange: (MusicState) -> Unit,
     onFailed: () -> Unit,
@@ -87,7 +91,7 @@ internal fun BackgroundMusic(
             loading = true
             onStateChange(MusicState.LOADING)
             val url = try {
-                resolveSongUrl()
+                resolveSongUrl(songId)
             } catch (e: CancellationException) {
                 loading = false
                 throw e

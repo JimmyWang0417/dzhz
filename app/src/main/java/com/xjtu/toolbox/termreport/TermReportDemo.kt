@@ -81,6 +81,7 @@ fun demoTermReport(): TermReport {
             lateLaunches = 37, payCodeOpens = 286,
             hourly = listOf(9, 5, 2, 1, 0, 0, 4, 96, 88, 61, 54, 103, 142, 70, 52, 48, 57, 112, 98, 64, 61, 59, 46, 33).map { it.toLong() },
             features = 21, busiestDay = LocalDate(2026, 1, 12) to 31L,
+            latestNight = LocalDate(2026, 1, 8) to 3, lateNightCount = 14,
         ),
         // 周末、国庆、元旦空着，期末那几周最满
         daily = List(133) { i ->
@@ -111,7 +112,7 @@ fun demoTermReport(): TermReport {
     )
 }
 
-/** 年度总结的演示数据：调试入口和预览用，数字随手编的，但量级贴近一个普通本科生的一年。 */
+/** 年度总结的演示数据：调试入口和预览用，数字随手编的，但量级贴近一个普通本科生（大四、明年毕业）的一年。 */
 fun demoYearReport(year: Int = 2026): YearReport {
     val t = demoTermReport()
     val d = { m: Int, day: Int -> LocalDate(year, m, day) }
@@ -136,6 +137,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             longestAway = d(7, 12) to 46,
             firstTx = com.xjtu.toolbox.card.Transaction(time = "$year-01-02 07:42:10", merchant = "康桥苑一楼", amount = -6.5),
             isPartial = false,
+            topWindow = "康桥苑二楼麻辣烫" to 96,
         ),
         usage = t.usage, agent = t.agent, games = t.games, todos = t.todos, library = t.library,
         fitness = "良好 · 82.6 分",
@@ -216,6 +218,12 @@ fun demoYearReport(year: Int = 2026): YearReport {
             EventDay(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着", false),
             EventDay(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了 2 节课，在康桥苑吃了 3 顿", true),
             EventDay(d(12, 19), "考研", "2027 年研究生考试初试（12 月 19—20 日）", "打开了 6 次盒子", false),
+        ),
+        lateNight = LateNight(d(6, 28), "3 点多", null, examWeek = true, nights = 23),
+        stays = listOf(StayDay("中秋", d(9, 25), "18:20，在梧桐苑吃了晚饭")),
+        trips = listOf(
+            Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backMeal = true),
+            Trip("暑假", 46, d(7, 11), "8:15，在兴华超市", d(8, 27), "11:48，在康桥苑", backMeal = true),
         ),
     )
 }

@@ -423,7 +423,16 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 if (u.topFeatures.isNotEmpty()) {
                     note("star", "最常用：" + u.topFeatures.take(3).joinToString("、") { "${it.first}（${it.second} 次）" })
                 }
-                if (u.lateLaunches > 0) note("moon", "凌晨还打开了 ${u.lateLaunches} 次，记得早点睡")
+                // 说最晚的那一夜（哪天、几点），比「凌晨打开了几次」具体
+                val night = u.latestNight
+                if (night != null) {
+                    val (d, h) = night
+                    val clock = if (h == 0) "零点多" else "凌晨 $h 点多"
+                    note("moon", "最晚的一次是 ${d.md()}$clock" +
+                        if (u.lateNightCount > 1) "，这学期有 ${u.lateNightCount} 个晚上过了零点还醒着。辛苦了" else "。辛苦了")
+                } else if (u.lateLaunches > 0) {
+                    note("moon", "凌晨还打开了 ${u.lateLaunches} 次，记得早点睡")
+                }
             })
         }
 
@@ -433,13 +442,16 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 radar(p.axes)
                 quote(p.desc)
                 val growthAxes = setOf("学业", "出勤", "自律", "自习", "干饭")
-                p.axes.filter { it.first in growthAxes }.minByOrNull { it.second }?.takeIf { it.second < 0.5f }?.let { (axis, _) ->
+                // 毕业那学期没有下学期了，不说
+                if (farewell == null) p.axes.filter { it.first in growthAxes }.minByOrNull { it.second }?.takeIf { it.second < 0.5f }?.let { (axis, _) ->
                     note("bulb", "「$axis」是还没点满的一格，" + "下学期可以多给它一点时间")
                 }
             })
         }
 
-        add(slide("写给下学期", "#0D2930", "#1A5752", "#99F6E4", Hero.PLANE) {
+        // 毕业那学期：没有下学期了，换成「在交大的最后一次」和抛帽那一页
+        val f = farewell
+        if (f != null) addAll(farewellSlides(f)) else add(slide("写给下学期", "#0D2930", "#1A5752", "#99F6E4", Hero.PLANE) {
             lead("plane", "写给下学期")
             val next = nextTerm()
             if (next.keep.isNotEmpty()) {
@@ -453,7 +465,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 val gs = next.goals
                 gs.take(if (gs.size == 3) 2 else 4).forEach { (label, value, icon) -> fact(label, value, icon, sens = "GPA" in label) }
             }
-            quote("假期好好休息，下学期见")
+            // 收尾落在盒子写的一句话上：这学期替你记下的几样，再说下学期见
+            boxNote("假期好好休息，下学期见。")?.let { raw(it) } ?: quote("假期好好休息，下学期见")
         })
 
         // 先完成个人总结海报的情绪收束，再把「关于岱宗盒子」放尾页致谢
@@ -497,7 +510,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
     val safeCss = ":root{--safe-top:${topInsetPx.coerceAtLeast(64)}px;--safe-bottom:${bottomInsetPx.coerceAtLeast(44)}px}"
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>${esc(termName)} · 学期手账</title><style>$safeCss$CSS</style></head>
+<title>${esc(termName)} · 学期手账</title><style>$safeCss$CSS${if (farewell != null) ReportScene.CSS + FAREWELL_CSS else ""}</style></head>
 <body>
 ${introHtml(termName, days)}
 <div class="pbar"><b id="pfill"></b></div>
@@ -1037,6 +1050,71 @@ internal object Quotes {
     val YEAR_PEOPLE = "没有人是一座孤岛。" to "约翰·多恩《沉思录》"
 }
 
+/** 盒子署名的一句收尾：这学期替你记下的几样 + [bye]。能说的不到两样就不写（返回 null，调用处换成普通的一句）。 */
+private fun TermReport.boxNote(bye: String): String? {
+    val kept = listOfNotNull(
+        courses?.totalSections?.takeIf { it > 0 }?.let { "$it 节课" },
+        card?.meal?.meals?.takeIf { it > 0 }?.let { "$it 顿饭" },
+        usage?.lateNightCount?.takeIf { it > 0 }?.let { "$it 个过了零点的夜晚" },
+    )
+    if (kept.size < 2) return null
+    return "<div class=\"tc-note hand\"><p>这学期，我替你记下了 ${esc(kept.joinToString("、"))}。</p>" +
+        "<p>${esc(bye)}</p><p class=\"tc-sign\">—— 岱宗盒子</p></div>"
+}
+
+/**
+ * 毕业那学期的最后两页：先是「在交大的最后一次」（最后一节课、离校前最后一顿、最后一次刷卡），
+ * 再是抛帽——和多少同学一起毕业、哪年一起走进交大，最后盒子说一句毕业快乐。
+ */
+private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
+    if (f.lastClass != null || f.lastMeal != null) add(slide("最后一次", "#1C1626", "#40283A", "#FDBA74", null) {
+        raw(ReportScene.friends())
+        lead("clock", "在交大的最后一次")
+        raw(buildString {
+            append("<ol class=\"fw-list\">")
+            var i = 0
+            fun row(d: LocalDate, title: String, line: String, you: String?) {
+                append("<li style=\"--i:${i++}\"><div class=\"d\"><b>${d.monthNumber}.${d.dayOfMonth}</b><span>${esc(title)}</span></div>")
+                append("<div class=\"t\">${esc(line)}${you?.let { "<em class=\"hand\">${esc(it)}</em>" }.orEmpty()}</div></li>")
+            }
+            f.lastClass?.let { c -> row(c.date, "最后一节课", "「${c.course}」", c.teacher?.let { "${it}老师" }) }
+            f.lastMeal?.let { (d, at) -> row(d, "离校前最后一顿", at, null) }
+            f.lastSwipe?.let { (d, at) -> row(d, "最后一次刷卡", at, null) }
+            append("</ol>")
+        })
+        if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿和最后一次刷卡")
+        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天离开的时候，大概还不知道是最后一次")
+    })
+    add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {
+        celebrate = true
+        raw(ReportScene.graduate())
+        val who = if (f.postgraduate) "研究生" else "本科"
+        val c = f.ceremony
+        if (c != null) {
+            big("${c.second} 名", 64)
+            body("${c.first.md()}，你和 ${c.second} 名${who}同学一起毕业")
+        } else {
+            big("毕业了", 64)
+            body("这学期结束，你就从交大毕业了")
+        }
+        if (!f.postgraduate) YearEvents.undergradIntake[f.enrollYear]?.let { note("calendar", "${f.enrollYear} 年，你们 ${it.people}同学一起走进交大") }
+        boxNote("毕业快乐。交大的门一直开着，常回来看看。")?.let { raw(it) } ?: quote("毕业快乐，常回来看看")
+    })
+}
+
+/** 毕业那两页的样式（深色底上）。 */
+private const val FAREWELL_CSS = """
+.fw-list{list-style:none;margin:8px 0 4px;padding:0}
+.fw-list li{display:flex;gap:14px;padding:11px 0;border-bottom:1px dashed rgba(255,255,255,.14);opacity:0;transform:translateY(10px)}
+section.on .fw-list li{transition:opacity .5s ease calc(.5s + var(--i,0) * .25s),transform .5s ease calc(.5s + var(--i,0) * .25s);opacity:1;transform:none}
+.fw-list .d{flex:none;width:92px;display:flex;flex-direction:column;gap:2px}
+.fw-list .d b{font-size:21px;font-weight:900;color:var(--a);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.fw-list .d span{font-size:11.5px;color:rgba(255,255,255,.6)}
+.fw-list .t{font-size:16px;font-weight:600;line-height:1.5;color:#fff}
+.fw-list .t em{display:block;margin-top:3px;font-size:15px;font-style:normal;color:var(--a)}
+@media (prefers-reduced-motion:reduce){.fw-list li{opacity:1!important;transform:none!important}}
+"""
+
 /** 揭晓的大数字外面手画的一圈：起笔和收笔不闭合、略微出头，像随手圈的。 */
 private const val HAND_RING = "<svg class=\"hand-ring\" viewBox=\"0 0 200 80\" preserveAspectRatio=\"none\" aria-hidden=\"true\">" +
     "<path pathLength=\"100\" d=\"M26 30C46 9 160 4 186 28 C204 46 168 72 104 74 C44 76 6 62 12 40 C16 26 40 16 66 13\"/></svg>"
@@ -1342,6 +1420,7 @@ section.on .tc-term span{transition:opacity .5s ease calc(var(--i) * .12s),trans
 .tc-weeks i.off{background:rgba(255,255,255,.18);height:3px;opacity:1}
 section.on .tc-weeks i{transition:transform .5s cubic-bezier(.2,1.3,.4,1) calc(.6s + var(--i) * .04s);transform:none}
 .tc-with{margin:16px 0 0;font-size:17px}
+.tc-note{display:block;margin:16px 0 0;font-size:17px;line-height:1.75}.tc-note p{margin:0}.tc-note .tc-sign{text-align:right;margin-top:4px}
 body.paper .tc-brand{color:rgba(43,38,34,.5)}
 /* 手写的笔迹：圈数字、句子底下的波浪线、批注（.hand）。都是一笔画出来的 */
 .hand-ul{display:block;width:92px;height:12px;margin-top:5px;overflow:visible}
