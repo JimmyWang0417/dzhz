@@ -4,10 +4,10 @@ name: Announce
 # 实现在 xjtu-dzhz/automation。
 #
 #   讨论区有变动：重建 bulletin.json、帖子里回一条解析结果；关帖 = 删除
-#   手动：workflow_dispatch = 统计投票、撤下到期公告、生成 feedback-qa.json 再重建，可选 dry_run（只打印，不提交、不回帖、不写后端）
 #
-# 不再定时跑（原先每 4 天一趟）：App 自 6.3.0 起投票结果从反馈后端实时读（/polls/results）、
-# 到期公告按 endsAt 自己滤掉、「大家在问」优先读后端实时问答（feedback-qa.json 只是后端出错时的兜底）。
+# 不再统计投票（原先每 4 天定时一趟，外加手动 / 评论区 /tally 派发）：App 自 6.3.0 起投票结果从反馈后端
+# 实时读（/polls/results）、到期公告按 endsAt 自己滤掉、「大家在问」优先读后端实时问答
+# （feedback-qa.json 只是后端出错时的兜底），讨论区也不再公布票数。
 #
 # 改实现：automation 推送并通过 Test 后，把下面两处 SHA 一起换掉。
 # discussion 事件只认默认分支上的 workflow，改动要先合到 main。
@@ -15,17 +15,6 @@ name: Announce
 on:
   discussion:
     types: [created, edited, deleted, closed, reopened, category_changed]
-  workflow_dispatch:
-    inputs:
-      dry_run:
-        description: '只打印，不提交、不回帖、不写反馈后端'
-        type: boolean
-        default: false
-      poll:
-        description: '只统计这一帖的投票（帖子号，评论区 /tally 派发）；留空 = 完整的 tally'
-        required: false
-        default: ''
-        type: string
 
 permissions:
   contents: write
@@ -39,15 +28,14 @@ jobs:
   announce:
     # 别的分类的帖子不管；改分类可能是移进 / 移出，都重建一次
     if: >-
-      github.event_name != 'discussion' ||
       github.event.discussion.category.node_id == 'DIC_kwDORTKuMs4DGBYS' ||
       github.event.action == 'category_changed'
     uses: xjtu-dzhz/automation/.github/workflows/announce.yml@54064647674fcb0248d8430b39f2e2e3d8a47e3d
     with:
       ref: 54064647674fcb0248d8430b39f2e2e3d8a47e3d
-      mode: ${{ github.event_name == 'discussion' && 'event' || github.event.inputs.poll && 'poll' || 'tally' }}
-      poll: ${{ github.event.inputs.poll || '' }}
-      dry_run: ${{ github.event.inputs.dry_run == 'true' }}
+      mode: event
+      poll: ''
+      dry_run: false
       feedback_base_url: ${{ vars.FEEDBACK_BASE_URL || 'https://api.dzhz.top/feedback' }}
     secrets:
       FEEDBACK_ADMIN_TOKEN: ${{ secrets.FEEDBACK_ADMIN_TOKEN }}
