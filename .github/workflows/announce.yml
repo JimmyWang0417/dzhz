@@ -4,8 +4,10 @@ name: Announce
 # 实现在 xjtu-dzhz/automation。
 #
 #   讨论区有变动：重建 bulletin.json、帖子里回一条解析结果；关帖 = 删除
-#   每 4 天（北京时间 09:17）：统计投票、撤下到期公告、生成 feedback-qa.json，再重建
-#   手动：workflow_dispatch = 每 4 天那一趟，可选 dry_run（只打印，不提交、不回帖、不写后端）
+#   手动：workflow_dispatch = 统计投票、撤下到期公告、生成 feedback-qa.json 再重建，可选 dry_run（只打印，不提交、不回帖、不写后端）
+#
+# 不再定时跑（原先每 4 天一趟）：App 自 6.3.0 起投票结果从反馈后端实时读（/polls/results）、
+# 到期公告按 endsAt 自己滤掉、「大家在问」优先读后端实时问答（feedback-qa.json 只是后端出错时的兜底）。
 #
 # 改实现：automation 推送并通过 Test 后，把下面两处 SHA 一起换掉。
 # discussion 事件只认默认分支上的 workflow，改动要先合到 main。
@@ -13,8 +15,6 @@ name: Announce
 on:
   discussion:
     types: [created, edited, deleted, closed, reopened, category_changed]
-  schedule:
-    - cron: '17 1 */4 * *'
   workflow_dispatch:
     inputs:
       dry_run:
