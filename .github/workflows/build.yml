@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: "在 dev 分支发布哪一档轨道：beta（测试版，传 R2+OSS+GitHub）或 dev（开发版，仅 GitHub）；main 忽略此项"
+        description: "在 dev 分支发布哪一档轨道：beta（测试版，传 R2+GitHub）或 dev（开发版，仅 GitHub）；main 忽略此项"
         type: choice
         options:
           - beta
@@ -47,11 +47,11 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       released: ${{ steps.gh_release.outcome }}
     env:
-      # 在 dev 上通过 workflow_dispatch（含 beta-sync 定时触发）指定 track=beta 时发布测试版（R2 + OSS + GitHub Pre-release）。
+      # 在 dev 上通过 workflow_dispatch（含 beta-sync 定时触发）指定 track=beta 时发布测试版（R2 + GitHub Pre-release）。
       PUBLISH_PREVIEW: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true') }}
       # 发 beta 时勾选 release_preview，用正式变体（assembleRelease）出 beta 包。
       PREVIEW_RELEASE_BUILD: ${{ github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta' && (github.event.inputs.release_preview == true || github.event.inputs.release_preview == 'true') }}
-      # dev 分支每次推送默认发布开发版（编 debug、只发 GitHub Pre-release，不传 R2 / OSS）；
+      # dev 分支每次推送默认发布开发版（编 debug、只发 GitHub Pre-release，不传 R2）；
       # 带 [skip dev] 或 [skip preview] 时跳过发布。
       PUBLISH_DEV: ${{ github.ref == 'refs/heads/dev' && ((github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'dev' && (github.event.inputs.publish_preview == true || github.event.inputs.publish_preview == 'true')) || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip dev]') && !contains(github.event.head_commit.message, '[skip preview]'))) }}
 
@@ -106,11 +106,11 @@ jobs:
         #   - 最近预览版与本次同核心版本时：code 不得低于它（正式版可与它同号，不能更低）；
         #     预览版核心号不同（更旧或更新）只打印不拦 —— 老版本的 main 重发不该被新预览卡住。
         # 正式版的 code 从 tag 里读（离线、判定稳）；预览版的 code 只在公开清单里，
-        # 拿不到清单时只警告，不因 OSS 抖动红掉构建。
+        # 拿不到清单时只警告，不因 CDN 抖动红掉构建。
         env:
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
-          OSS_PUBLIC_BASE: ${{ secrets.OSS_PUBLIC_BASE }}
+          R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
         run: |
           set -euo pipefail
           case "${VERSION_CODE:-}" in
@@ -134,8 +134,8 @@ jobs:
           # preview.json 是对外公开的：先走 secrets 里的公网直链，取不到再退到客户端用的同一个域名。
           # 都失败时把 curl 原文打出来，别让它静默。
           rm -f /tmp/preview.json /tmp/curl_err.txt
-          for url in "${OSS_PUBLIC_BASE:+${OSS_PUBLIC_BASE%/}/preview.json}" \
-                     "https://dzhz.zyxf.top/xjtu-toolbox/preview.json"; do
+          for url in "${R2_PUBLIC_BASE:+${R2_PUBLIC_BASE%/}/preview.json}" \
+                     "https://dl.dzhz.top/preview.json"; do
             [ -n "$url" ] || continue
             if curl -fsSL --max-time 20 --retry 2 -o /tmp/preview.json "$url" 2>/tmp/curl_err.txt; then
               echo "preview 清单来自 $url"
@@ -289,111 +289,6 @@ jobs:
           echo "Generated release notes:"
           cat /tmp/release_body.md
 
-      - name: Install OSS SDK
-        id: oss_sdk
-        if: github.ref == 'refs/heads/main' || env.PUBLISH_PREVIEW == 'true'
-        continue-on-error: true
-        timeout-minutes: 3
-        run: python3 -m pip install --quiet --disable-pip-version-check --timeout 30 --retries 3 --upgrade oss2
-
-      - name: Publish stable to OSS (primary)
-        id: oss_publish
-        if: github.ref == 'refs/heads/main' && steps.oss_sdk.outcome == 'success'
-        continue-on-error: true
-        # 平时十几秒；OSS 偶尔卡住不报错（6.2.0 首发卡了 12 分钟），超时就交给后面的「Fail if OSS…」判红，Release 照发
-        timeout-minutes: 8
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
-          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
-          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
-          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
-          OSS_PUBLIC_BASE: ${{ secrets.OSS_PUBLIC_BASE }}
-          GITHUB_REPO: xjtu-dzhz/dzhz
-        run: |
-          set -euo pipefail
-          APK=app/build/outputs/apk/release/app-release.apk
-          test -f "$APK"
-          APK_KEY="xjtu-toolbox/apk/$VERSION/app-release.apk"
-          echo "Uploading APK to OSS: $APK_KEY"
-          python3 .github/scripts/oss_upload.py "$APK" "$APK_KEY"
-
-          # 固定别名的「最新正式包」，给官网/文档一条不随版本变化的直链：
-          #   $OSS_PUBLIC_BASE/apk/latest/app-release.apk
-          # no-cache 让 CDN 每次回源校验，否则发版后仍可能下发上一版安装包。
-          LATEST_KEY="xjtu-toolbox/apk/latest/app-release.apk"
-          echo "Uploading APK to OSS (fixed alias): $LATEST_KEY"
-          python3 .github/scripts/oss_upload.py "$APK" "$LATEST_KEY" "no-cache"
-
-          python3 - <<'PY'
-          import datetime
-          import hashlib
-          import json
-          import os
-
-          version = os.environ["VERSION"]
-          base = os.environ["OSS_PUBLIC_BASE"].rstrip("/")
-          repo = os.environ["GITHUB_REPO"]
-          apk = "app/build/outputs/apk/release/app-release.apk"
-          notes = open("/tmp/release_body.md", encoding="utf-8").read()
-          manifest = {
-              "schema": 1,
-              "channel": "stable",
-              "versionName": version,
-              "versionCode": int(os.environ["VERSION_CODE"]),
-              "apkUrl": f"{base}/apk/{version}/app-release.apk",
-              "mirrors": [
-                  f"https://github.com/{repo}/releases/download/v{version}/app-release.apk",
-              ],
-              "sha256": hashlib.sha256(open(apk, "rb").read()).hexdigest(),
-              "size": os.path.getsize(apk),
-              "notes": notes,
-              "releaseUrl": f"https://github.com/{repo}/releases/tag/v{version}",
-              "publishedAt": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-              "rollout": 100,
-          }
-          with open("/tmp/stable.json", "w", encoding="utf-8") as f:
-              json.dump(manifest, f, ensure_ascii=False, indent=2)
-          PY
-
-          echo "Uploading manifest last: stable.json"
-          python3 .github/scripts/oss_upload.py /tmp/stable.json "xjtu-toolbox/stable.json" "no-cache"
-          python3 .github/scripts/oss_upload.py /tmp/stable.json "xjtu-toolbox/history/stable-$VERSION.json"
-
-          echo "Verifying OSS manifest and APK via SDK"
-          python3 - <<'PY'
-          import json
-          import os
-          import oss2
-
-          endpoint = os.environ["OSS_ENDPOINT"]
-          if not endpoint.startswith(("http://", "https://")):
-              endpoint = "https://" + endpoint
-          bucket = oss2.Bucket(
-              oss2.Auth(os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"]),
-              endpoint,
-              os.environ["OSS_BUCKET"],
-          )
-          version = os.environ["VERSION"]
-          local = json.load(open("/tmp/stable.json", encoding="utf-8"))
-          remote = json.loads(bucket.get_object("xjtu-toolbox/stable.json").read())
-          assert remote["versionName"] == version, remote
-          assert remote["sha256"] == local["sha256"], remote
-          assert len(remote["sha256"]) == 64, remote
-          head = bucket.head_object(f"xjtu-toolbox/apk/{version}/app-release.apk")
-          assert head.content_length == local["size"], (head.content_length, local["size"])
-          latest = bucket.head_object("xjtu-toolbox/apk/latest/app-release.apk")
-          assert latest.content_length == local["size"], (latest.content_length, local["size"])
-          alias_headers = getattr(latest, "headers", None) or {}
-          cache_control = {k.lower(): v for k, v in alias_headers.items()}.get("cache-control", "")
-          if cache_control != "no-cache":
-              print(f"::warning::latest alias Cache-Control is {cache_control!r}, expected 'no-cache'")
-          print("manifest/APK ok:", remote["versionName"], remote["sha256"], remote["size"])
-          PY
-          # 不再从 runner 抽查公网 CDN：跨境访问几乎每次超时，SDK 校验已证明对象就位
-          echo "OSS primary publish verified"
-
       - name: Publish stable to Cloudflare R2
         id: r2_publish
         if: github.ref == 'refs/heads/main'
@@ -407,7 +302,6 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
-          OSS_PUBLIC_BASE: ${{ secrets.OSS_PUBLIC_BASE }}
           GITHUB_REPO: xjtu-dzhz/dzhz
         run: |
           set -euo pipefail
@@ -420,39 +314,22 @@ jobs:
             --version-code "$VERSION_CODE" \
             --notes-file /tmp/release_body.md
 
-      # 学期总结「关于岱宗盒子」那几页的线上数据；App 读不到就用源码里的快照。失败不影响发版。
-      - name: Publish project story to OSS
-        if: github.ref == 'refs/heads/main' && steps.oss_sdk.outcome == 'success'
+      # 学期手账「关于岱宗盒子」那几页的线上数据，和 stable.json 一起放在 R2；App 读不到就用源码里的快照。失败不影响发版。
+      - name: Publish project story to Cloudflare R2
+        if: github.ref == 'refs/heads/main'
         continue-on-error: true
         timeout-minutes: 5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
-          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
-          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
-          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
+          set -euo pipefail
           python3 .github/scripts/project_story.py /tmp/project_story.json
-          python3 .github/scripts/oss_upload.py /tmp/project_story.json "xjtu-toolbox/project_story.json" "no-cache"
-
-      # ESA 不认源站缓存头：清单已改成「不缓存」，但安装包走 30 天缓存。latest 别名会被覆盖写，
-      # 重跑同一版本时版本目录里的 APK 也会被重新构建（字节不同），所以两处都要主动刷新（#519）；
-      # 没配 ESA_* secrets 就跳过
-      - name: Purge ESA cache for stable
-        if: github.ref == 'refs/heads/main' && steps.oss_publish.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          ESA_SITE_ID: ${{ secrets.ESA_SITE_ID }}
-          ESA_ACCESS_KEY_ID: ${{ secrets.ESA_ACCESS_KEY_ID }}
-          ESA_ACCESS_KEY_SECRET: ${{ secrets.ESA_ACCESS_KEY_SECRET }}
-        run: |
-          if [ -n "$ESA_SITE_ID" ]; then
-            python3 -m pip install --quiet --disable-pip-version-check --timeout 30 --retries 3 alibabacloud_esa20240910 \
-              || { echo "::warning::装不上 ESA SDK，跳过缓存刷新"; exit 0; }
-          fi
-          python3 .github/scripts/esa_purge.py "apk/$VERSION/app-release.apk" apk/latest/app-release.apk
+          python3 -m pip install --quiet --disable-pip-version-check --timeout 30 --retries 3 boto3
+          python3 .github/scripts/r2_publish.py json --src /tmp/project_story.json --key project_story.json
 
       - name: Delete existing tag (if any)
         if: github.ref == 'refs/heads/main'
@@ -483,7 +360,7 @@ jobs:
           make_latest: true
           prerelease: ${{ contains(steps.version.outputs.version, 'alpha') || contains(steps.version.outputs.version, 'beta') }}
 
-      # ── beta 专属步骤：在 dev 上由 workflow_dispatch(track=beta) 触发，构建测试包并发布到 OSS + Cloudflare R2 + GitHub Pre-release ──
+      # ── beta 专属步骤：在 dev 上由 workflow_dispatch(track=beta) 触发，构建测试包并发布到 Cloudflare R2 + GitHub Pre-release ──
       # 手动/定时触发时由 publish_preview 输入控制；false 时只做校验、测试和 lint，不构建、不发布。
       - name: Decide preview publication
         if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta'
@@ -622,90 +499,6 @@ jobs:
           path: app/build/outputs/mapping/${{ steps.preview.outputs.variant }}/mapping.txt
           retention-days: 90
 
-      - name: Publish preview to OSS (primary)
-        id: oss_preview_publish
-        if: env.PUBLISH_PREVIEW == 'true' && steps.oss_sdk.outcome == 'success'
-        continue-on-error: true
-        env:
-          VERSION: ${{ steps.preview.outputs.version }}
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-          # 预览版已改为全量推送：rollout 固定 100，保留字段只为兼容旧客户端。
-          TAG: ${{ steps.preview.outputs.tag }}
-          COMMIT_SHA: ${{ github.sha }}
-          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
-          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
-          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
-          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
-          OSS_PUBLIC_BASE: ${{ secrets.OSS_PUBLIC_BASE }}
-          GITHUB_REPO: xjtu-dzhz/dzhz
-        run: |
-          set -euo pipefail
-          APK="xjtu-toolbox-$VERSION.apk"
-          test -f "$APK"
-          APK_KEY="xjtu-toolbox/apk/preview/$VERSION/app-preview.apk"
-          echo "Uploading preview APK to OSS: $APK_KEY"
-          python3 .github/scripts/oss_upload.py "$APK" "$APK_KEY"
-
-          python3 - <<'PY'
-          import datetime
-          import hashlib
-          import json
-          import os
-
-          version = os.environ["VERSION"]
-          base = os.environ["OSS_PUBLIC_BASE"].rstrip("/")
-          repo = os.environ["GITHUB_REPO"]
-          tag = os.environ["TAG"]
-          apk = f"xjtu-toolbox-{version}.apk"
-          manifest = {
-              "schema": 1,
-              "channel": "preview",
-              "versionName": version,
-              "versionCode": int(os.environ["VERSION_CODE"]),
-              "apkUrl": f"{base}/apk/preview/{version}/app-preview.apk",
-              "mirrors": [
-                  f"https://github.com/{repo}/releases/download/{tag}/xjtu-toolbox-{version}.apk",
-              ],
-              "sha256": hashlib.sha256(open(apk, "rb").read()).hexdigest(),
-              "size": os.path.getsize(apk),
-              "notes": f"预览版 {version}（提交 {os.environ['COMMIT_SHA']}）\n\n这是尚在测试的版本，仅推送给在设置中开启「接收预览版更新」的用户。",
-              "releaseUrl": f"https://github.com/{repo}/releases/tag/{tag}",
-              "publishedAt": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
-              "rollout": 100,
-          }
-          with open("/tmp/preview.json", "w", encoding="utf-8") as f:
-              json.dump(manifest, f, ensure_ascii=False, indent=2)
-          PY
-
-          echo "Uploading manifest last: preview.json"
-          python3 .github/scripts/oss_upload.py /tmp/preview.json "xjtu-toolbox/preview.json" "no-cache"
-
-          echo "Verifying OSS preview manifest and APK via SDK"
-          python3 - <<'PY'
-          import json
-          import os
-          import oss2
-
-          endpoint = os.environ["OSS_ENDPOINT"]
-          if not endpoint.startswith(("http://", "https://")):
-              endpoint = "https://" + endpoint
-          bucket = oss2.Bucket(
-              oss2.Auth(os.environ["OSS_ACCESS_KEY_ID"], os.environ["OSS_ACCESS_KEY_SECRET"]),
-              endpoint,
-              os.environ["OSS_BUCKET"],
-          )
-          version = os.environ["VERSION"]
-          local = json.load(open("/tmp/preview.json", encoding="utf-8"))
-          remote = json.loads(bucket.get_object("xjtu-toolbox/preview.json").read())
-          assert remote["versionName"] == version, remote
-          assert remote["sha256"] == local["sha256"], remote
-          assert len(remote["sha256"]) == 64, remote
-          head = bucket.head_object(f"xjtu-toolbox/apk/preview/{version}/app-preview.apk")
-          assert head.content_length == local["size"], (head.content_length, local["size"])
-          print("preview manifest/APK ok:", remote["versionName"], remote["sha256"], remote["size"])
-          PY
-          echo "OSS preview publish verified"
-
       - name: Publish preview to Cloudflare R2
         id: r2_preview_publish
         if: env.PUBLISH_PREVIEW == 'true'
@@ -721,7 +514,6 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_PUBLIC_BASE: ${{ secrets.R2_PUBLIC_BASE }}
-          OSS_PUBLIC_BASE: ${{ secrets.OSS_PUBLIC_BASE }}
           GITHUB_REPO: xjtu-dzhz/dzhz
         run: |
           set -euo pipefail
@@ -735,24 +527,6 @@ jobs:
             --tag "$TAG" \
             --commit "$COMMIT_SHA" \
             --keep 5
-
-      # 重跑同一版本会重新构建出字节不同的 APK：版本目录里的旧包若已被边缘缓存，清单里的
-      # sha256 就对不上，客户端会报「安装包 SHA-256 校验失败」。清单本身不缓存，只需刷这个 APK。
-      - name: Purge ESA cache for preview APK
-        if: env.PUBLISH_PREVIEW == 'true' && steps.oss_preview_publish.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 5
-        env:
-          VERSION: ${{ steps.preview.outputs.version }}
-          ESA_SITE_ID: ${{ secrets.ESA_SITE_ID }}
-          ESA_ACCESS_KEY_ID: ${{ secrets.ESA_ACCESS_KEY_ID }}
-          ESA_ACCESS_KEY_SECRET: ${{ secrets.ESA_ACCESS_KEY_SECRET }}
-        run: |
-          if [ -n "$ESA_SITE_ID" ]; then
-            python3 -m pip install --quiet --disable-pip-version-check --timeout 30 --retries 3 alibabacloud_esa20240910 \
-              || { echo "::warning::装不上 ESA SDK，跳过缓存刷新"; exit 0; }
-          fi
-          python3 .github/scripts/esa_purge.py "apk/preview/$VERSION/app-preview.apk"
 
       - name: Create GitHub Pre-release
         if: env.PUBLISH_PREVIEW == 'true'
@@ -787,19 +561,7 @@ jobs:
               echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
             done
 
-      - name: Prune old OSS previews
-        # 预览 APK 按版本号分目录，与 GitHub 保留数对齐只留最近 5 个；
-        # 删除后留下的历史版本交给 bucket 生命周期规则清。
-        if: env.PUBLISH_PREVIEW == 'true' && steps.oss_sdk.outcome == 'success'
-        continue-on-error: true
-        env:
-          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
-          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
-          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
-          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
-        run: python3 .github/scripts/oss_prune_previews.py --keep 5
-
-      # ── dev 专属步骤：每次提交编译 Debug APK，只发 GitHub Pre-release，不传 OSS / Cloudflare R2 ──
+      # ── dev 专属步骤：每次提交编译 Debug APK，只发 GitHub Pre-release，不传 Cloudflare R2 ──
       - name: Decide dev publication
         if: github.ref == 'refs/heads/dev' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta')
         run: |
@@ -895,7 +657,7 @@ jobs:
           body: |
             开发版 ${{ steps.dev_build.outputs.version }}（提交 ${{ github.sha }}）
 
-            本包由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），仅托管在 GitHub Releases，不上传 OSS / Cloudflare R2。
+            本包由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），仅托管在 GitHub Releases，不上传 Cloudflare R2。
           files: xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk
 
       - name: Prune old dev releases
@@ -910,18 +672,6 @@ jobs:
               echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
             done
 
-      - name: Fail if OSS stable publish failed
-        if: github.ref == 'refs/heads/main' && steps.oss_publish.outcome != 'success'
-        run: |
-          echo "::error::OSS primary publish failed; GitHub fallback was published. Re-run the workflow to fix OSS."
-          exit 1
-
-      - name: Fail if OSS preview publish failed
-        if: env.PUBLISH_PREVIEW == 'true' && steps.oss_preview_publish.outcome != 'success'
-        run: |
-          echo "::error::OSS preview publish failed; GitHub pre-release fallback was published. Re-run the workflow to fix OSS."
-          exit 1
-
       # R2 是客户端默认渠道，没传上去用户就收不到这一版
       - name: Fail if R2 publish failed
         if: >-
@@ -931,8 +681,8 @@ jobs:
           echo "::error::R2 publish failed; the default update channel still serves the previous version. Re-run the workflow to fix R2."
           exit 1
 
-  # ── 正式版的桌面两端：安卓 Release 发出后再出包，挂到同一个 Release，不上 OSS ──
-  # 用 always() 是为了 OSS 失败（build 最后一步判红）时 Release 已在，桌面包照样补上。
+  # ── 正式版的桌面两端：安卓 Release 发出后再出包，挂到同一个 Release ──
+  # 用 always() 是为了 R2 失败（build 最后一步判红）时 Release 已在，桌面包照样补上。
   desktop-linux:
     needs: build
     if: always() && github.ref == 'refs/heads/main' && needs.build.outputs.released == 'success'

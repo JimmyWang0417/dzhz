@@ -1,7 +1,7 @@
 name: Release Beta from dev (every 2 days)
 
 # 每 2 天定时检查 dev 相比最近一次 Beta 发布是否有新提交：
-# 有新提交时直接触发 build.yml 在 dev 分支构建并发布 Beta 测试版（上传 Cloudflare R2 + OSS + GitHub Pre-release）；
+# 有新提交时直接触发 build.yml 在 dev 分支构建并发布 Beta 测试版（上传 Cloudflare R2 + GitHub Pre-release）；
 # 若无新提交则静默跳过，不发空包。
 
 on:

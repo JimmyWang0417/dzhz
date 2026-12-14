@@ -2,7 +2,7 @@ name: Desktop Windows Packaging
 
 # 出 .exe 安装程序（jpackage 不能交叉构建，只能在 Windows 上打）。PR 上只在打包配置、图标、版本目录或
 # JVM 平台存储代码变动时跑，并在真 Windows 上验文件存储与 DPAPI（Linux 上 DPAPI 测试会自行跳过）；
-# 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release（不走 OSS）。
+# 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release。
 
 on:
   pull_request:

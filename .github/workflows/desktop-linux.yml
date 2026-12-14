@@ -1,7 +1,7 @@
 name: Desktop Linux Packaging
 
 # 出 .deb 与免安装 tar.gz。PR 上只在打包配置、图标或版本目录变动时验证出包（编译与测试在 pr-gate.yml）；
-# 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release（不走 OSS）。
+# 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release。
 
 on:
   pull_request:

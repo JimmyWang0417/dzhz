@@ -10,7 +10,6 @@ import sys
 import time
 
 DEFAULT_PUBLIC_BASE = "https://dl.dzhz.top"
-DEFAULT_OSS_BASE = "https://dzhz.zyxf.top/xjtu-toolbox"
 DEFAULT_REPO = "xjtu-dzhz/dzhz"
 CACHE_IMMUTABLE = "public, max-age=31536000, immutable"
 CACHE_NO_CACHE = "no-cache"
@@ -108,7 +107,6 @@ def verify_manifest(client, bucket: str, manifest_key: str, apk_key: str, versio
 def publish_stable(client, cfg, args) -> None:
     bucket = cfg["R2_BUCKET"]
     base = cfg["R2_PUBLIC_BASE"]
-    oss_base = (os.environ.get("OSS_PUBLIC_BASE", "").strip() or DEFAULT_OSS_BASE).rstrip("/")
     repo = os.environ.get("GITHUB_REPO", DEFAULT_REPO).strip() or DEFAULT_REPO
     version = args.version
     sha256, size = apk_digest_and_size(args.apk)
@@ -127,7 +125,6 @@ def publish_stable(client, cfg, args) -> None:
         "versionCode": args.version_code,
         "apkUrl": f"{base}/{apk_key}",
         "mirrors": [
-            f"{oss_base}/apk/{version}/app-release.apk",
             f"https://github.com/{repo}/releases/download/v{version}/app-release.apk",
         ],
         "sha256": sha256,
@@ -179,7 +176,6 @@ def prune_previews(client, bucket: str, keep: int) -> None:
 def publish_preview(client, cfg, args) -> None:
     bucket = cfg["R2_BUCKET"]
     base = cfg["R2_PUBLIC_BASE"]
-    oss_base = (os.environ.get("OSS_PUBLIC_BASE", "").strip() or DEFAULT_OSS_BASE).rstrip("/")
     repo = os.environ.get("GITHUB_REPO", DEFAULT_REPO).strip() or DEFAULT_REPO
     version = args.version
     sha256, size = apk_digest_and_size(args.apk)
@@ -194,7 +190,6 @@ def publish_preview(client, cfg, args) -> None:
         "versionCode": args.version_code,
         "apkUrl": f"{base}/{apk_key}",
         "mirrors": [
-            f"{oss_base}/apk/preview/{version}/app-preview.apk",
             f"https://github.com/{repo}/releases/download/{args.tag}/xjtu-toolbox-{version}.apk",
         ],
         "sha256": sha256,
@@ -227,6 +222,11 @@ def main() -> int:
     p_prev.add_argument("--commit", required=True)
     p_prev.add_argument("--keep", type=int, default=5)
 
+    # 其它不带版本的 JSON（如学期手账的 project_story.json）：原样传到桶根目录，不缓存
+    p_json = sub.add_parser("json")
+    p_json.add_argument("--src", required=True)
+    p_json.add_argument("--key", required=True)
+
     args = parser.parse_args()
     cfg = require_r2_config()
     if cfg is None:
@@ -236,6 +236,9 @@ def main() -> int:
     client = build_client(cfg)
     if args.cmd == "stable":
         publish_stable(client, cfg, args)
+    elif args.cmd == "json":
+        json.load(open(args.src, encoding="utf-8"))  # 传坏的 JSON 上去 App 会解析失败，先在这里拦
+        upload_file(client, cfg["R2_BUCKET"], args.src, args.key, CACHE_NO_CACHE, "application/json; charset=utf-8")
     else:
         publish_preview(client, cfg, args)
     return 0

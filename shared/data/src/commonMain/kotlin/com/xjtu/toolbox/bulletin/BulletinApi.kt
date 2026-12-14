@@ -2,11 +2,7 @@ package com.xjtu.toolbox.bulletin
 
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.util.safeParseJsonObject
-import com.xjtu.toolbox.util.safeString
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -14,13 +10,11 @@ import java.util.concurrent.TimeUnit
 /**
  * announce 分支上的文件（公告 `bulletin.json`、大家在问 `feedback-qa.json`）的取数。
  *
- * 公告同时问阿里云 OSS 和 GitHub 上的 announce 分支，取 `updatedAt` 较新的那份：OSS 国内快，
- * 但前面的 ESA 边缘缓存可能还停在旧版本，不能让它盖掉分支上的新公告。其余文件 OSS 优先、GitHub 兜底。
- * 分支由 announce.yml 从讨论区「通知公告」生成，生成后同步到 OSS。
+ * 都从 GitHub 上的 announce 分支取；分支由 announce.yml 从讨论区「通知公告」生成。
+ * （原先还有一份阿里云 OSS 镜像，渠道已下线。）
  */
 object BulletinApi {
     private const val TAG = "BulletinApi"
-    private const val OSS_BASE = "https://dzhz.zyxf.top/xjtu-toolbox/"
     private const val GITHUB_BASE = "https://raw.githubusercontent.com/xjtu-dzhz/dzhz/announce/"
 
     private val client = HttpClients.base.newBuilder()
@@ -36,31 +30,17 @@ object BulletinApi {
     )
 
     suspend fun fetch(uaVersion: String): FetchResult? = withContext(Dispatchers.IO) {
-        val json = coroutineScope {
-            val github = async { fetchUrl(GITHUB_BASE + BULLETIN_FILE, uaVersion) }
-            val oss = async { fetchUrl(OSS_BASE + BULLETIN_FILE, uaVersion) }
-            newer(github.await(), oss.await())
-        }
+        val json = fetchUrl(GITHUB_BASE + BULLETIN_FILE, uaVersion)
         json?.let { FetchResult(BulletinRules.parsePayload(it), it) }
     }
 
-    /**
-     * 两份公告取较新的：比 `updatedAt`（announce.py 写的 ISO 时间，同一格式可直接按字符串比）。
-     * 没有这个字段的是旧文件，算最旧；一样新时用 [primary]（GitHub 分支是源头）。
-     */
-    internal fun newer(primary: String?, secondary: String?): String? {
-        if (primary == null || secondary == null) return primary ?: secondary
-        fun stamp(json: String) = json.safeParseJsonObject()["updatedAt"].safeString()
-        return if (stamp(secondary) > stamp(primary)) secondary else primary
-    }
-
-    /** announce 分支上的一个 JSON 文件（OSS 优先，GitHub 兜底）；两边都拿不到返回 null。 */
+    /** announce 分支上的一个 JSON 文件；拿不到返回 null。 */
     suspend fun fetchFile(name: String, uaVersion: String): String? = withContext(Dispatchers.IO) {
         fetchFileNow(name, uaVersion)
     }
 
     private fun fetchFileNow(name: String, uaVersion: String): String? =
-        fetchUrl(OSS_BASE + name, uaVersion) ?: fetchUrl(GITHUB_BASE + name, uaVersion)
+        fetchUrl(GITHUB_BASE + name, uaVersion)
 
     private fun fetchUrl(url: String, uaVersion: String): String? {
         return try {
