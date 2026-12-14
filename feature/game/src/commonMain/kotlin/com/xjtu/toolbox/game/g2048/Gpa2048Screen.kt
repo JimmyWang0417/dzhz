@@ -104,7 +104,7 @@ private data class Snapshot(val state: GameState, val tiles: List<UiTile>)
 
 @Composable
 fun Gpa2048Screen(onBack: () -> Unit) {
-    val haptics = rememberHaptics()
+    val haptics = com.xjtu.toolbox.game.rememberGameHaptics()
     var nextId by remember { mutableStateOf(0L) }
     var stamp by remember { mutableIntStateOf(0) }
 

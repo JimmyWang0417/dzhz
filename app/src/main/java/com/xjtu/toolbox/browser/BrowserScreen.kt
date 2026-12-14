@@ -353,7 +353,11 @@ fun BrowserScreen(
     // 菜单里切了当前网站的深色开关后 +1，重新套一遍
     var darkRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(isDark, webViewRef, darkRevision) {
-        webViewRef?.let { WebViewNightMode.apply(it, isDark) }
+        webViewRef?.let {
+            // 先登记文档开始脚本（之后每一页一开始就是深色），再给眼下这页套一遍
+            WebViewNightMode.installEarly(it, isDark)
+            WebViewNightMode.apply(it, isDark)
+        }
     }
     val siteDarkOn = remember(currentUrl, darkRevision) { WebViewNightMode.enabledFor(currentUrl) }
 
@@ -633,6 +637,7 @@ fun BrowserScreen(
                                 }
                                 currentUrl = it
                             }
+                            view?.let { WebViewNightMode.prepare(it, url, darkState.value) }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {

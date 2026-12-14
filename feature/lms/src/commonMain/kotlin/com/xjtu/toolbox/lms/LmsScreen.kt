@@ -183,25 +183,49 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     suspend fun scanOpenHomework(source: LmsSource, current: List<LmsCourseSummary>) {
         if (scanStarted) return
         scanStarted = true
+        // 先按盘上上次的活动和「已交」把待交一览画出来（#937），不让卡片一直停在「正在看各门课的作业」；
+        // 联网扫完、交没交查完再换成最新的
+        restoreSubmitted()
+        current.forEach { c ->
+            if (activities[c.id] == null) {
+                val saved = runCatching {
+                    disk?.readOutline(c.id) ?: disk?.readActivities(c.id)?.let { LmsCourseOutline(it, lmsCategoriesByType(it)) }
+                }.getOrNull()
+                saved?.let { applyOutline(c.id, it, live = false) }
+            }
+        }
+        if (current.any { activities[it.id] != null }) {
+            provisional = true
+            openHomework = openOf(current)
+        }
         val gate = Semaphore(3)
         coroutineScope {
             current.filter { !activitiesSynced(it.id) }.map { c ->
                 async { gate.withPermit { runCatching { syncActivities(source, c.id) } } }
             }.awaitAll()
         }
+        val open = openOf(current)
+        runCatching { syncSubmitted(source, open.values.flatten()) }
+        openHomework = open
+        provisional = false
+    }
+
+    /** 各课还没截止的作业，按截止排好。 */
+    private fun openOf(current: List<LmsCourseSummary>): Map<Int, List<LmsActivity>> {
         val now = kotlin.time.Clock.System.now()
-        val open = current.associate { c ->
+        return current.associate { c ->
             c.id to activities[c.id].orEmpty()
                 .filter { it.type == LmsActivityType.HOMEWORK && !it.isClosed && (it.deadlineInstant()?.let { d -> d > now } == true) }
                 .sortedBy { it.deadlineInstant() }
         }
-        runCatching { syncSubmitted(source, open.values.flatten()) }
-        openHomework = open
     }
 
-    /** 没交的（查不到交没交的不算，免得误报）。 */
+    /** 眼下的一览是按盘上的旧数据先画的：交没交还没现查，没记成「已交」的先按待交算。 */
+    private var provisional by mutableStateOf(false)
+
+    /** 没交的（查不到交没交的不算，免得误报；先画的那一版按上次的结论，没交过的都算）。 */
     fun pendingOf(courseId: Int): List<LmsActivity> =
-        openHomework?.get(courseId).orEmpty().filter { submitted(it) == false }
+        openHomework?.get(courseId).orEmpty().filter { if (provisional) submitted(it) != true else submitted(it) == false }
 
     /** 落盘失败只记日志，不影响这一次取数的结果。 */
     private inline fun writeSafe(block: () -> Unit) {

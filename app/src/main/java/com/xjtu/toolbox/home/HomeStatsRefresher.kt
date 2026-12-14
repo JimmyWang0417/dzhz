@@ -133,6 +133,12 @@ object HomeStatsRefresher {
      * 首页各卡片的状态源。`manager` 只在需要「整条会话」的源里用（学业进度要按培养方案取一遍），
      * 所以这张表按轮次构造而不是写成常量表。
      */
+    /** 下拉刷新时，这么久之内刚取过的源不重取。 */
+    private const val FORCE_MIN_MS = 30_000L
+
+    /** 首页有没有一张卡是从 [route] 这一页取数的（回到首页时只让这些卡过期，#951）。 */
+    fun hasCardFor(route: AppRoute): Boolean = sources(null).any { it.route.id == route.id }
+
     private fun sources(manager: SessionManager?): List<Source> = listOf(
         // 校车：下一班 + 余座。10 分钟一刷够用（班次表本身是按点走的），不登录取公开信息。
         Source(AppRoute.CampusBus, 10 * 60 * 1000L, null) { _, _ ->
@@ -520,8 +526,12 @@ object HomeStatsRefresher {
         context: Context,
         manager: SessionManager?,
         accountType: AccountType = AccountType.UNDERGRADUATE,
+        /** 用户下拉（#950）：不看有效期，[FORCE_MIN_MS] 内刚取过的才跳过；有一轮在跑就等它跑完再来。 */
+        force: Boolean = false,
     ) {
-        if (!runLock.tryLock()) {
+        if (force) {
+            runLock.lock()
+        } else if (!runLock.tryLock()) {
             Log.d(TAG, "skip: another refresh in flight")
             return
         }
@@ -550,7 +560,8 @@ object HomeStatsRefresher {
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
-                val ttl = s.ttlNow()
+                // 下拉时有效期缩到 FORCE_MIN_MS：连拉几下不会把每个站点都重打一遍（统一认证会限流）
+                val ttl = if (force) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
                 if (now - last < ttl && !(coldStart && !hasContent)) {
                     Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
                     continue

@@ -57,6 +57,8 @@ internal data class SportsConfirmation(val detail: SportsCourseDetail, val actio
 internal class CampusSportsViewModel(
     private var source: CampusSportsSource,
     private val writeStore: SportsWriteStore = SportsWriteStore(),
+    /** 入学那一年（档案里的年级）；乐跑学期只列这一学年以后的（#940），不知道就不筛。 */
+    private val enrollYear: () -> Int? = { null },
     private val termStart: suspend (SportsTerm) -> LocalDate? = { null },
 ) : ViewModel() {
     private val pages = mutableStateMapOf<SportsDestination, SportsPageState>()
@@ -221,7 +223,7 @@ internal class CampusSportsViewModel(
     }
 
     private suspend fun fetchRun(target: SportsDestination.Run, previous: SportsPage?, source: CampusSportsSource): SportsPage.Run {
-        val terms = source.runTerms(target.records)
+        val terms = com.xjtu.toolbox.util.TermYears.sinceEnroll(source.runTerms(target.records), enrollYear()) { it.name.ifBlank { it.id } }
         val term = target.term.ifBlank { (terms.firstOrNull { it.current } ?: terms.firstOrNull())?.id.orEmpty() }
         if (term.isBlank()) return SportsPage.Run(terms, "", null, null)
         var scoreError: String? = null

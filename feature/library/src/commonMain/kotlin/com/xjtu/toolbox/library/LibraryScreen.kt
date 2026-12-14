@@ -82,7 +82,6 @@ fun LibraryScreen(
     onFirstUseHintRead: () -> Unit = {},
     /** 顶栏「扫一扫」：宿主打开扫码层，扫到座位码时调传进去的回调。`null` = 这一端扫不了码。 */
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
-    loans: List<Pair<String, String>> = emptyList(),
     demo: Boolean = false,
 ) {
     val appAuthExpiry = LocalAuthExpiry.current
@@ -141,7 +140,7 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LibraryToolbarActions(s, onScan, loans)
+                LibraryToolbarActions(s, onScan)
             }
         },
     ) { page ->
@@ -323,12 +322,11 @@ private class ConfirmAction(
     val action: () -> Unit,
 )
 
-/** 顶栏的快捷工具区（扫一扫 + 校区 / 视图 / 在借菜单）。 */
+/** 顶栏的快捷工具区（扫一扫 + 校区 / 视图菜单）。 */
 @Composable
 private fun LibraryToolbarActions(
     s: LibraryPageState,
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
-    loans: List<Pair<String, String>> = emptyList(),
 ) {
     val vm = s.vm
     val source = s.source
@@ -364,14 +362,6 @@ private fun LibraryToolbarActions(
             if (vm.viewMode == VIEW_PLAN && planMapOf(vm.selectedAreaCode) != null) {
                 var redraw by s.seatPlanUi.redraw
                 check("显示学校原图", checked = !redraw) { redraw = !redraw }
-            }
-            // 在借的书：不占页面，收在菜单里，按到期先后列
-            if (loans.isNotEmpty()) {
-                submenu(title = "在借", summary = "${loans.size} 本") {
-                    loans.sortedBy { it.second }.forEach { (title, due) ->
-                        option("$title · $due 到期", enabled = false) {}
-                    }
-                }
             }
         }
     }

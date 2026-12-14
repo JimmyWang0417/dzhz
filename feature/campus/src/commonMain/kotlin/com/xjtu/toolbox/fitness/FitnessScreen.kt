@@ -2,6 +2,7 @@ package com.xjtu.toolbox.fitness
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -255,6 +256,14 @@ fun FitnessScreen(
                                                 fontWeight = FontWeight.SemiBold,
                                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                             )
+                                            if (result.items.any { it.value == "未测" }) {
+                                                Text(
+                                                    "灰色的项目学校还没有成绩：可能是这一年还没测，也可能是你这个年级不用测，以体育部的通知为准。",
+                                                    style = MiuixTheme.textStyles.footnote1,
+                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).offset(y = (-6).dp),
+                                                )
+                                            }
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
                                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
@@ -342,9 +351,13 @@ private fun ScoreHero(score: FitnessScore) {
 }
 @Composable
 private fun FitnessItemRow(item: FitnessItem) {
-    val accent = when (item.tone.lowercase()) {
-        "green" -> Color(0xFF2E7D32)
-        "red" -> MiuixTheme.colorScheme.error
+    // 学校没给成绩的项目（还没测、这一级不测）：整行灰掉、写「暂未测试」，不当成缺考的红字（#941）
+    val untested = item.value == "未测"
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val accent = when {
+        untested -> muted.copy(alpha = 0.5f)
+        item.tone.lowercase() == "green" -> Color(0xFF2E7D32)
+        item.tone.lowercase() == "red" -> MiuixTheme.colorScheme.error
         else -> MiuixTheme.colorScheme.primary
     }
     Row(
@@ -359,19 +372,24 @@ private fun FitnessItemRow(item: FitnessItem) {
             item.name,
             modifier = Modifier.weight(1f),
             style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            color = if (untested) muted else MiuixTheme.colorScheme.onSurface,
         )
         Column(horizontalAlignment = Alignment.End) {
-            Text(
-                item.value,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                item.grade,
-                color = accent,
-                style = MiuixTheme.textStyles.footnote1
-            )
+            if (untested) {
+                Text("暂未测试", style = MiuixTheme.textStyles.body2, color = muted)
+            } else {
+                Text(
+                    item.value,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    item.grade,
+                    color = accent,
+                    style = MiuixTheme.textStyles.footnote1
+                )
+            }
         }
     }
 }

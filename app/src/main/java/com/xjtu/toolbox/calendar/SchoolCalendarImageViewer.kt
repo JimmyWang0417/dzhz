@@ -41,7 +41,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 校历图片加载状态：原图字节（下载用）+ 按屏宽采样后的位图（显示用）。 */
-class LoadedCalendarImage(val image: SchoolCalendarImage, val bytes: ByteArray, val bitmap: Bitmap)
+/** [fromDisk] = 本机缓存里读的，不是这次下载的：直接显示，不播铺开动画（#948）。 */
+class LoadedCalendarImage(val image: SchoolCalendarImage, val bytes: ByteArray, val bitmap: Bitmap, val fromDisk: Boolean = false)
 
 /**
  * 解码成显示用位图。原图约 4600×2000，全尺寸解码要 30 多 MB，
@@ -94,7 +95,8 @@ fun SchoolCalendarImageCard(
             val shownRatio by animateFloatAsState(ratio, tween(320), label = "calendarRatio")
             val reveal = remember { Animatable(0f) }
             LaunchedEffect(loaded) {
-                if (loaded != null) reveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+                if (loaded == null) return@LaunchedEffect
+                if (loaded.fromDisk) reveal.snapTo(1f) else reveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
             }
             Box(
                 Modifier

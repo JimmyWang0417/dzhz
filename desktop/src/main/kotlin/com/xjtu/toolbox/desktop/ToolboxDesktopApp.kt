@@ -663,8 +663,7 @@ private fun DesktopCampusPage(
         )
         // 与 `:app` 的 WithSite("library") 同位：先建会话再进屏；每次进门新建取数，ViewModel 跟着换新
         AppRoute.Library -> if (demo != null) {
-            LibraryScreen(source = demo.library, onBack = back, demo = true,
-                loans = demo.library.loans.map { it.title to it.due.toString() })
+            LibraryScreen(source = demo.library, onBack = back, demo = true)
         } else DesktopSiteGate(auth, DesktopAuth.LIBRARY_SITE_KEY, "图书馆") { site ->
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(

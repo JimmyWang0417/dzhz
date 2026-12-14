@@ -319,7 +319,20 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         val last = LibraryCampus.byId(prefs.getString(KEY_LAST_CAMPUS + account))
         LibraryLastView.campusToRestore(free, last, campus)
             ?.let { target -> home?.let { switchAway(target, it) } }
-        if (!free) return loadFloor(campus.floorCodes.first(), remember = false)
+        if (!free) {
+            // 有预约（含已入馆）：直接打开预约所在的楼层和区域（#936）。区域名换不成代码，
+            // 用记下的上次座位（在本 App 约的、或之前在本层认出过的）对上座位号才跳；对不上照旧开第一层
+            val booked = myBooking?.takeIf { !source.isForeignArea(it.area) }
+            val area = LibraryLastSeat.load(account)
+                ?.takeIf { booked?.seatId != null && it.campusId == campus.id && it.seatId == booked.seatId }
+                ?.areaCode
+            val floor = area?.let { code ->
+                runCatching { source.warmCampusAreas(campus); source.floorOfArea(code) }.getOrNull()
+                    ?: LibraryQrArea.byCode(code)?.floorCode?.takeIf { it in campus.floorCodes }
+            }
+            return if (floor != null) loadFloor(floor, preferArea = area, remember = false)
+            else loadFloor(campus.floorCodes.first(), remember = false)
+        }
         val floor = LibraryLastView.restore(prefs.getString(KEY_LAST_FLOOR + account), campus, campus.floorCodes)
             ?: campus.floorCodes.first()
         val area = LibraryLastView.decode(prefs.getString(KEY_LAST_AREA + account), campus)

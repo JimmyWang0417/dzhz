@@ -64,10 +64,10 @@ fun DemoScheduleHost.homeStats(today: LocalDate = todayOnCampus()): Map<String, 
     if (week > 0) stats[AppRoute.SchoolCalendar.id] = HomeStat("第 $week 周", "${term.id} 学期")
     else stats.remove(AppRoute.SchoolCalendar.id)
     stats[AppRoute.CampusCard.id] = HomeStat("¥${formatTwoDecimals(student.cardInfo.balance)}")
+    // 和真实账号一样只报座位预约；没有预约就不出这张卡（不编「在借」，#949）
     val booking = library.bookingInfo()
-    val due = library.loans.minByOrNull { it.due }
-    stats[AppRoute.Library.id] = if (booking != null) HomeStat("已预约 ${booking.seatId.orEmpty()}", booking.area)
-        else HomeStat("${library.loans.size} 本在借", due?.let { "${it.title} ${it.due} 到期" })
+    if (booking != null) stats[AppRoute.Library.id] = HomeStat("已预约 ${booking.seatId.orEmpty()}", booking.area)
+    else stats.remove(AppRoute.Library.id)
     return stats
 }
 

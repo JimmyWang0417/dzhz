@@ -562,7 +562,7 @@ class CampusSportsUiTest {
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         compose.runOnIdle { page = page.copy(records = records(2, 2)) }
         compose.onNodeWithText("本周已计入 4 次", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("本学期名额不足").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("剩余次数不够达标").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun longCourseConfirmationKeepsCancelAndConfirmVisible() {

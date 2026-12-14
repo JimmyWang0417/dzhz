@@ -225,6 +225,27 @@ fun AppNavHost(
         ExpandOriginPopOverlay(screenCornerPx)
     }
     com.xjtu.toolbox.nav.TrackSystemMotion()
+    RefreshHomeOnReturn(backStack)
+}
+
+/**
+ * 从某页回到首页时，首页上从那一页取数的卡过期、重取一次（#951）：比如在图书馆点了临时离馆，
+ * 回首页卡片就是新的，不用等那张卡的有效期。挂在宿主上而不是栈底页：栈深时栈底页会退出组合，记不住从哪回来。
+ */
+@Composable
+private fun RefreshHomeOnReturn(backStack: NavBackStack) {
+    androidx.compose.runtime.LaunchedEffect(backStack) {
+        var lastTop: AppRoute? = null
+        androidx.compose.runtime.snapshotFlow { backStack.lastOrNull() as? AppRoute }.collect { top ->
+            val from = lastTop
+            lastTop = top
+            if (top is AppRoute.Main && from != null && from !is AppRoute.Main &&
+                com.xjtu.toolbox.home.HomeStatsRefresher.hasCardFor(from)
+            ) {
+                com.xjtu.toolbox.home.HomeSignals.requestRefresh(force = false, from = from)
+            }
+        }
+    }
 }
 
 /** 栈底的主界面：被盖住时算不可见，并按盖住的深度压暗。 */
@@ -575,8 +596,7 @@ private class PageEnv(
     fun NavEntryBuilder.campusLifePages() {
         page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
             val libraryContext = LocalContext.current
-            if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true,
-                loans = demo.library.loans.map { it.title to it.due.toString() })
+            if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
             else WithSite("library") { site ->
                 val hintPrefs = remember(libraryContext) {
                     libraryContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE)

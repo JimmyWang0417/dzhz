@@ -48,7 +48,9 @@ import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
 private data class SportsNavigationFrame(
     val destination: SportsDestination,
@@ -79,7 +81,13 @@ fun CampusSportsScreen(
         factory = remember(source, loadTermStart, writeStore) {
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = CampusSportsViewModel(source, writeStore, loadTermStart) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = CampusSportsViewModel(
+                    source, writeStore, termStart = loadTermStart,
+                    enrollYear = {
+                        com.xjtu.toolbox.termreport.AndroidTermReportEnv(context)
+                            .studentYears(com.xjtu.toolbox.account.AccountContext.activeAccountId)?.grade
+                    },
+                ) as T
             }
         },
     )
@@ -139,6 +147,8 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
     var releaseCandidate by remember(vm) { mutableStateOf<PendingSportsWrite?>(null) }
     var schoolRecordsChecked by remember(vm, releaseCandidate) { mutableStateOf(false) }
     var releaseRiskAccepted by remember(vm, releaseCandidate) { mutableStateOf(false) }
+    // 「解除本地限制」确认框从点它的那个按钮长出来、关掉时缩回去
+    val releaseAnchor = rememberElementAnchor()
     val scroll = rememberCouiTopAppBarScrollBehavior()
     val listState = if (target is SportsDestination.Run) {
         val lists = key(runTerm) { rememberLazyListState() to rememberLazyListState() }
@@ -210,6 +220,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
                         if (vm.writeReleaseCandidate != null) TextButton(
                             if (vm.unknownWrite) "恢复损坏日志" else "手动解除本地限制",
                             { releaseCandidate = vm.writeReleaseCandidate },
+                            modifier = Modifier.morphSource(releaseAnchor, cornerRadius = ButtonDefaults.CornerRadius),
                         )
                     }
                 }
@@ -245,7 +256,7 @@ internal fun SportsPageScaffold(vm: CampusSportsViewModel, target: SportsDestina
             }
         }
         SportsConfirmationDialog(vm)
-        WindowDialog(show = releaseCandidate != null, title = "解除本机办理限制？",
+        MorphDialog(show = releaseCandidate != null, title = "解除本机办理限制？", anchor = releaseAnchor,
             onDismissRequest = { releaseCandidate = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -337,7 +348,7 @@ private fun SportsConfirmationDialog(vm: CampusSportsViewModel) {
     val favorite = selected.action == SportsCourseAction.FAVORITE
     val title = if (favorite) { if (selected.detail.favorite) "取消收藏" else "收藏课程" } else selected.detail.buttonName
     var passCode by remember(selected) { mutableStateOf("") }
-    WindowDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
+    MorphDialog(show = true, title = title, onDismissRequest = vm::dismissConfirmation) {
         Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 说明可能很长：只让正文滚动，按钮始终留在可视区
             Column(Modifier.weight(1f, fill = false).heightIn(max = 310.dp).verticalScroll(rememberScrollState()),

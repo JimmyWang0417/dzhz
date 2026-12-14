@@ -122,6 +122,15 @@ interface HomeHost {
     /** 点版本 Badge 的提示回调（`:app` 弹短提示）；默认空实现，Badge 照画但点了没反应。 */
     val onChannelBadgeTap: () -> Unit get() = {}
 
+    /** 能不能下拉刷新首页（#950）；不能的端（默认）下拉只有回弹。 */
+    val canPullRefresh: Boolean get() = false
+
+    /** 下拉刷新正在跑：下拉圈转到它变回 false。 */
+    val pullRefreshing: Boolean get() = false
+
+    /** 用户下拉松手。 */
+    fun onPullRefresh() {}
+
     /** 顶部公告条的内容（空 = 不画）。 */
     val bulletins: List<Bulletin> get() = emptyList()
 

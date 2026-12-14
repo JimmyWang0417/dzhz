@@ -110,15 +110,26 @@ fun SchoolCalendarScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
     LaunchedEffect(source) {
-        isLoading = true
+        // 本机存的上一份先画出来，不等联网（#948）；联网回来再换成最新的，选中的学期按新数据重算
+        val cached = runCatching { source.cachedTerms() }.getOrNull()
+        if (cached != null && terms.isEmpty()) {
+            terms = cached
+            selectedTermIndex = defaultTermIndex(cached, today)
+        }
+        isLoading = cached == null
         try {
             val result = source.terms()
+            // 先画的那份上用户已经换了学期就别跳回去：按学期名在新数据里找回来
+            val picked = terms.getOrNull(selectedTermIndex)?.termName
+            val userMoved = cached != null && selectedTermIndex != defaultTermIndex(cached, today)
             terms = result
-            selectedTermIndex = defaultTermIndex(result, today)
+            selectedTermIndex = result.indexOfFirst { it.termName == picked }.takeIf { userMoved && it >= 0 }
+                ?: defaultTermIndex(result, today)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            errorMessage = FriendlyError.of(e, "加载校历")
+            // 已经画着本机那份就不换成出错页
+            if (cached == null) errorMessage = FriendlyError.of(e, "加载校历")
         }
         isLoading = false
     }

@@ -161,6 +161,13 @@ fun FeedbackScreen(
     val tab = FeedbackTab.valueOf(tabName)
     // 「大家在问」里要展开、搜索的那一条（从提反馈页的胶囊、查重结果跳过来）
     var qaQuery by rememberSaveable { mutableStateOf("") }
+    // 从「提反馈」页点「大家常问」跳过来的：返回手势回提反馈页，不直接退出整页（#957）
+    var qaFromAsk by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = qaFromAsk && tabName == FeedbackTab.QA.name) {
+        qaFromAsk = false
+        qaQuery = ""
+        tabName = FeedbackTab.ASK.name
+    }
 
     // 这一次停留里哪些是新回复：一直高亮、展开
     var freshThisVisit by remember { mutableStateOf(emptySet<String>()) }
@@ -211,14 +218,23 @@ fun FeedbackScreen(
 
     PageScaffold(
         title = "反馈中心",
-        onBack = onBack,
+        // 顶栏返回键与返回手势一致：从提反馈页跳到「大家常问」的，先回提反馈页
+        onBack = {
+            if (qaFromAsk && tabName == FeedbackTab.QA.name) {
+                qaFromAsk = false
+                qaQuery = ""
+                tabName = FeedbackTab.ASK.name
+            } else {
+                onBack()
+            }
+        },
         scrollBehavior = scrollBehavior,
         // 分段条挂在顶栏下沿，跟顶栏一起折叠、一起取样，不被顶栏的雾盖住（同日程页）
         bottomContent = {
             com.xjtu.toolbox.ui.components.DockedPageTabs(
                 tabs = tabs.map { if (it == FeedbackTab.MINE && unread.isNotEmpty()) "${it.label} ${unread.size}" else it.label },
                 selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0),
-                onTabSelected = { tabName = tabs[it].name },
+                onTabSelected = { qaFromAsk = false; tabName = tabs[it].name },
                 visible = source.isConfigured,
             )
         },
@@ -264,7 +280,7 @@ fun FeedbackScreen(
                                     onSubmitted = { tickets = store.tickets() },
                                     submission = submission,
                                     submitScope = scope,
-                                    onOpenQa = { q -> qaQuery = q; tabName = FeedbackTab.QA.name },
+                                    onOpenQa = { q -> qaQuery = q; qaFromAsk = true; tabName = FeedbackTab.QA.name },
                                     onOpenMine = { tabName = FeedbackTab.MINE.name },
                                     onOpenCommunity = { onOpenCommunity?.invoke() ?: onOpenUrl(FEEDBACK_DISCUSSIONS_URL) },
                                     onOpenUrl = onOpenUrl,

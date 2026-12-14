@@ -142,7 +142,8 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
             forecast == null -> "待获取日程"
             forecast.outlook == SportsRunOutlook.POSSIBLE -> "仍可达标"
             forecast.outlook == SportsRunOutlook.CHECK_THIS_WEEK -> "需核对本周记录"
-            else -> "本学期名额不足"
+            // 不是名额：学校按周、按天限跑的次数，剩下能跑的次数不够凑满分数（#939）
+            else -> "剩余次数不够达标"
         }
         val tone = when {
             counts.points >= 40 -> SemanticColors.current.success.foreground
@@ -154,7 +155,7 @@ private fun RunOutlook(forecast: SportsRunForecast?, counts: SportsRunCounts) {
         if (counts.points < 40) {
             RunStat("还差", "${sportsPoints(40 - counts.points)} 分")
             if (forecast != null) {
-                RunStat("剩余名额", if (forecast.remainingMin == forecast.remainingMax) "${forecast.remainingMax} 次"
+                RunStat("剩余可跑次数", if (forecast.remainingMin == forecast.remainingMax) "${forecast.remainingMax} 次"
                     else "${forecast.remainingMin}–${forecast.remainingMax} 次")
                 RunStat("最高可得", "${sportsPoints(forecast.maximumPoints)} 分")
             }

@@ -789,7 +789,6 @@ private fun WebCampusPage(
             val hintPrefs = remember { keyValueStore("feature_hints") }
             LibraryScreen(
                 demo = demo != null,
-                loans = demo?.library?.loans.orEmpty().map { it.title to it.due.toString() },
                 source = demo?.library ?: remember(client, mode) { CampusLibraryApi(client, API_BASE, mode) },
                 onBack = back,
                 showFirstUseHint = demo == null && !hintPrefs.getBoolean("library_hint_shown", false),

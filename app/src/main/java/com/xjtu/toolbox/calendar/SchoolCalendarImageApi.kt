@@ -31,6 +31,23 @@ class SchoolCalendarImageApi(context: Context) {
     /** 页面上的全部校历图片，新学年在前。 */
     fun getImages(): List<SchoolCalendarImage> = parseImages(XjtuSiteFetcher.document(PAGE_URL))
 
+    private val listStore = com.xjtu.toolbox.platform.keyValueStore("school_calendar_image")
+
+    /** 上次拿到的图片列表（#948）：进页面先按它出卡片，不等教务处页面。一行一张，「学年\t地址」。 */
+    fun cachedImages(): List<SchoolCalendarImage> =
+        listStore.getString(LIST_KEY).orEmpty().lines().mapNotNull { line ->
+            val parts = line.split('\t')
+            if (parts.size != 2 || parts[1].isBlank()) null else SchoolCalendarImage(parts[0].ifBlank { null }, parts[1])
+        }
+
+    /** 联网取一遍并存下；取到空的不覆盖。 */
+    fun refreshImages(): List<SchoolCalendarImage> = getImages().also { list ->
+        if (list.isNotEmpty()) listStore.putString(LIST_KEY, list.joinToString("\n") { "${it.year.orEmpty()}\t${it.url}" })
+    }
+
+    /** 这张图已经在本机：读它不用联网，界面可以直接显示、不播加载动画。 */
+    fun isCached(image: SchoolCalendarImage): Boolean = File(cacheDir, sha256(image.url)).let { it.isFile && it.length() > 0 }
+
     /** 原图字节。同一地址的图片缓存在 cacheDir，教务处换图会换文件名，不用担心过期。 */
     fun getImageBytes(image: SchoolCalendarImage): ByteArray {
         val file = File(cacheDir, sha256(image.url))
@@ -46,6 +63,7 @@ class SchoolCalendarImageApi(context: Context) {
 
     companion object {
         const val PAGE_URL = "https://dean.xjtu.edu.cn/xxfw/xl.htm"
+        private const val LIST_KEY = "image_list"
         private val IMAGE_URL = Regex("""\.(?:jpe?g|png)(?:\?|$)""", RegexOption.IGNORE_CASE)
         private val YEAR = Regex("""(\d{4})-(\d{4})""")
 

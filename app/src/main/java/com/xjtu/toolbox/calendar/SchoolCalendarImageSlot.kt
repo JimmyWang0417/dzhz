@@ -21,19 +21,21 @@ fun AppSchoolCalendarImage(selectedYear: String?) {
         ratioStore.getString(RATIO_KEY)?.toFloatOrNull()?.takeIf { it in 0.3f..5f } ?: DEFAULT_RATIO
     }
 
-    var calendarImages by remember { mutableStateOf<List<SchoolCalendarImage>>(emptyList()) }
+    // 先用上次存下的列表，卡片马上出来（#948）；联网拿到新的再换
+    var calendarImages by remember { mutableStateOf(runCatching { imageApi.cachedImages() }.getOrDefault(emptyList())) }
     var loadedImage by remember { mutableStateOf<LoadedCalendarImage?>(null) }
     var showImageViewer by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        calendarImages = try {
-            withContext(Dispatchers.IO) { imageApi.getImages() }
+        val fresh = try {
+            withContext(Dispatchers.IO) { imageApi.refreshImages() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("SchoolCalendar", "校历图片列表获取失败", e)
             emptyList()
         }
+        if (fresh.isNotEmpty() && fresh != calendarImages) calendarImages = fresh
     }
 
     // 显示所选学期那一学年的校历；教务处还没发这一学年的，就显示最新一张
@@ -46,8 +48,9 @@ fun AppSchoolCalendarImage(selectedYear: String?) {
         if (loadedImage?.image == image) return@LaunchedEffect
         loadedImage = try {
             withContext(Dispatchers.IO) {
+                val local = imageApi.isCached(image)
                 val bytes = imageApi.getImageBytes(image)
-                decodeCalendarBitmap(bytes)?.let { LoadedCalendarImage(image, bytes, it) }
+                decodeCalendarBitmap(bytes)?.let { LoadedCalendarImage(image, bytes, it, fromDisk = local) }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

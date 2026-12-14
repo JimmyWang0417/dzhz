@@ -41,7 +41,7 @@ class LibraryPagePreviewJvmTest {
         val source = SnapshotSource(dump)
         for (dark in listOf(false, true)) {
             shot(File(out, "page-${if (dark) "dark" else "light"}.png"), dark) {
-                LibraryScreen(source = source, onBack = {}, demo = true, loans = listOf("线性代数导论" to "2026-12-20"))
+                LibraryScreen(source = source, onBack = {}, demo = true)
             }
         }
         // 平板横放：卡放到右侧一栏

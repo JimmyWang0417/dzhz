@@ -233,6 +233,8 @@ fun HomeClassicScreen(
             blur = wallpaperBlur,
             opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
+        // 下拉刷新（#950）：圈出在顶栏下面
+        HomePullRefresh(host, contentTopPadding + if (topActions != null) BAR_HEIGHT else 0.dp) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -320,6 +322,7 @@ fun HomeClassicScreen(
                 GapNote(note)
             }
             Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
+        }
         }
         if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }

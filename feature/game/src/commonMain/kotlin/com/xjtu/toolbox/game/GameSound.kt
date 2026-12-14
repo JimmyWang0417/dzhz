@@ -53,3 +53,44 @@ object GameSound {
 
     private val SCALE = floatArrayOf(1f, 9 / 8f, 5 / 4f, 4 / 3f, 3 / 2f, 5 / 3f, 15 / 8f, 2f)
 }
+
+/**
+ * 小游戏的震动开关（#946），和 [GameSound] 一样所有小游戏共用、存盘。
+ * 只是在 App 的「触感反馈」总开关之上再加一道：总开关关了照样不震，默认开 = 跟随总开关。
+ */
+object GameHaptics {
+    private const val PREF = "game_haptics"
+    private val enabledState = singletonState { mutableStateOf(true) }
+    private var enabledLoaded = false
+
+    private fun ensureEnabledLoaded() {
+        if (enabledLoaded) return
+        enabledLoaded = true
+        enabledState.value = runCatching { GameStore.getBoolean(PREF, true) }.getOrDefault(true)
+    }
+
+    var enabled: Boolean
+        get() {
+            ensureEnabledLoaded()
+            return enabledState.value
+        }
+        set(value) {
+            ensureEnabledLoaded()
+            enabledState.value = value
+            runCatching { GameStore.putBoolean(PREF, value) }
+        }
+}
+
+/** 小游戏里用它代替 `rememberHaptics()`：多一道 [GameHaptics] 开关。 */
+@androidx.compose.runtime.Composable
+fun rememberGameHaptics(): com.xjtu.toolbox.ui.HapticsController {
+    val base = com.xjtu.toolbox.ui.rememberHaptics()
+    return androidx.compose.runtime.remember(base) {
+        object : com.xjtu.toolbox.ui.HapticsController {
+            override fun tick() { if (GameHaptics.enabled) base.tick() }
+            override fun lowTick() { if (GameHaptics.enabled) base.lowTick() }
+            override fun success() { if (GameHaptics.enabled) base.success() }
+            override fun error() { if (GameHaptics.enabled) base.error() }
+        }
+    }
+}

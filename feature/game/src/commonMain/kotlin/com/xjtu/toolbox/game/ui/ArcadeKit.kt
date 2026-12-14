@@ -11,6 +11,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import top.yukonga.miuix.kmp.utils.SinkFeedback
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +100,8 @@ fun GameMenu(
     ink: Color,
     scrim: Color = Color.Black.copy(alpha = 0.45f),
     big: String? = null,
+    /** 按钮下面的一行小控件（暂停菜单的音效 / 震动开关）。 */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val visible = remember { MutableTransitionState(false) }.apply { targetState = true }
     AnimatedVisibility(visibleState = visible, enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
@@ -132,8 +142,14 @@ fun GameMenu(
                             .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (i == 0) Color.White else ink)
+                        // 填充色由游戏传（方块的关卡色有黄、浅青、薄荷绿）：浅底配白字对比度不到 2:1（#947），按亮度换深字
+                        val onAccent = if (accent.luminance() > 0.5f) Color(0xFF1B1B1F) else Color.White
+                        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (i == 0) onAccent else ink)
                     }
+                }
+                if (footer != null) {
+                    Spacer(Modifier.height(14.dp))
+                    footer()
                 }
             }
         }
@@ -169,7 +185,44 @@ fun PauseMenu(
     subtitle = subtitle,
     actions = listOfNotNull("继续" to onResume, onRestart?.let { "重新开始" to it }, "退出" to onExit),
     accent = accent, panel = panel, ink = ink, big = big,
+    // 玩的时候就能开关音效和震动（#945、#946），不用退回大厅
+    footer = { GameFeelToggles(ink) },
 )
+
+/** 暂停菜单底部的音效 / 震动开关：两颗小胶囊，开着是实心字、关着是淡的。 */
+@Composable
+private fun GameFeelToggles(ink: Color) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val sound = com.xjtu.toolbox.game.GameSound.enabled
+        FeelChip(
+            icon = if (sound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+            label = if (sound) "音效开" else "音效关",
+            on = sound, ink = ink,
+        ) { com.xjtu.toolbox.game.GameSound.enabled = !sound }
+        val buzz = com.xjtu.toolbox.game.GameHaptics.enabled
+        FeelChip(
+            icon = Icons.Filled.Vibration,
+            label = if (buzz) "震动开" else "震动关",
+            on = buzz, ink = ink,
+        ) { com.xjtu.toolbox.game.GameHaptics.enabled = !buzz }
+    }
+}
+
+@Composable
+private fun FeelChip(icon: ImageVector, label: String, on: Boolean, ink: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(ink.copy(alpha = if (on) 0.1f else 0.04f))
+            .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = ink.copy(alpha = if (on) 0.85f else 0.4f), modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = ink.copy(alpha = if (on) 0.85f else 0.45f))
+    }
+}
 
 /** 重开前的二次确认：当前这一局不保留，最高分由调用方先交给 GameStore。 */
 @Composable

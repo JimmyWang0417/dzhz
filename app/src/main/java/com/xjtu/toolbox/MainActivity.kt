@@ -161,7 +161,8 @@ class MainActivity : ComponentActivity() {
                 //
                 // 同窗口覆盖层宿主（OverlayHost）包在采样源外面：顶栏圆钮变成菜单这类「元素变成浮层」
                 // 画在主窗口自己的根部、所有内容（含底栏）之上，和元素同一帧上屏（Popup 是另一个窗口，做不到）；
-                // 它又不在采样源录制的那一层里，菜单采样时采不到自己。从触点弹出的菜单仍是 Popup。
+                // 它又不在采样源录制的那一层里，菜单采样时采不到自己。从触点 / 一行弹出的菜单也画在这里；
+                // 只有在底部弹窗、对话框这类独立窗口里打开的菜单才退回 Popup（覆盖层在主窗口，盖不到那些窗口上）。
                 com.xjtu.toolbox.main.SystemWallpaperWindow {
                     com.xjtu.toolbox.ui.overlay.OverlayHost {
                         ProvideCouiMenuBackdrop(isolateContent = false) { windowSource ->

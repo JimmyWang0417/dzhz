@@ -1249,6 +1249,25 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
         }
     }
 
+    // 首页下拉（#950）、从某页回到首页（#951）：一条一条按顺序处理
+    val loginNow = androidx.compose.runtime.rememberUpdatedState(loginState)
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { HomeSignals.refreshRequest }
+            .collect { req ->
+                if (req == null) return@collect
+                try {
+                    req.from?.let { HomeStats.invalidate(context, it) }
+                    refreshHomeStats(context, loginNow.value, force = req.force)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("MainScreen", "首页刷新失败", e)
+                } finally {
+                    if (req.force) HomeSignals.pullRefreshing = false
+                }
+            }
+    }
+
     ProactiveReminderLoop(loginState)
 }
 
@@ -1307,9 +1326,9 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
 }
 
 /** 日程页：副标题、按钮、标签行由日程页送上来，挂到宿主的顶栏（主顶栏或压栈页自己的）。 */
-private suspend fun refreshHomeStats(context: android.content.Context, loginState: AppLoginState) {
+private suspend fun refreshHomeStats(context: android.content.Context, loginState: AppLoginState, force: Boolean = false) {
     com.xjtu.toolbox.dev.DemoOptions.normalOperation {
-        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType)
+        HomeStatsRefresher.refreshDue(context, loginState.sessionManager, loginState.accountType, force = force)
         com.xjtu.toolbox.auth.checkSessionGuard()
         HomeSignals.bumpStatsVersion()
     }

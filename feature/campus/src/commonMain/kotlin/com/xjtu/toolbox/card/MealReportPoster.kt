@@ -87,8 +87,9 @@ private val PAPER_BASE = Color(0xFFF7F6F3)
 private val PAPER_BASE_DARK = Color(0xFF1C1A17)
 
 @Composable
-private fun posterColors(dark: Boolean): PosterColors {
-    val primary = MiuixTheme.colorScheme.primary
+private fun posterColors(dark: Boolean, appPrimary: Color? = null): PosterColors {
+    // 弹窗里外面包了一层固定深色的 MiuixTheme，那里的 primary 是默认色：用调用方带进来的 App 主题色（#935）
+    val primary = appPrimary ?: MiuixTheme.colorScheme.primary
     return remember(dark, primary) {
         if (!dark) {
             // 深色模式下的主题色偏亮，在浅纸上压暗一些保证对比
@@ -176,8 +177,11 @@ private fun MealReportEntryContent(report: MealReport, onOpen: () -> Unit) {
 internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val layer = rememberGraphicsLayer()
-    // 默认浅色那张（与以前一致），想要暗色的自己切；切了存图也是暗色那张
-    var darkPoster by remember { mutableStateOf(false) }
+    // 打开时跟 App 的深浅、主题色一致（#935）；想要另一种自己切，切了存图也是那张。
+    // 下面要包一层固定深色的主题（弹窗底色、按钮），在那之前把 App 的两项取出来
+    val appDark = LocalIsDarkTheme.current
+    val appPrimary = MiuixTheme.colorScheme.primary
+    var darkPoster by remember { mutableStateOf(appDark) }
     // 铺到系统栏下面；底色不透明（半透明会把底下的图表、小岱球透上来），固定深色，按钮也跟着用深色配色
     ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = false) {
         MiuixTheme(colors = top.yukonga.miuix.kmp.theme.darkColorScheme()) {
@@ -193,6 +197,7 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
                         drawLayer(layer)
                     },
                     dark = darkPoster,
+                    appPrimary = appPrimary,
                 )
             }
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -225,8 +230,8 @@ internal fun MealReportDialog(report: MealReport, exporter: MealReportExport, on
  * 版式按竖排杂志页来：左对齐、大留白。
  */
 @Composable
-fun MealReportPoster(report: MealReport, modifier: Modifier = Modifier, dark: Boolean = false) {
-    CompositionLocalProvider(LocalPosterColors provides posterColors(dark)) {
+fun MealReportPoster(report: MealReport, modifier: Modifier = Modifier, dark: Boolean = false, appPrimary: Color? = null) {
+    CompositionLocalProvider(LocalPosterColors provides posterColors(dark, appPrimary)) {
         MealReportPosterContent(report, modifier)
     }
 }

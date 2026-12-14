@@ -329,6 +329,10 @@ internal fun rememberAppHome(
         override val dateLabel: String get() = dateNow.value
         override val weekNumber: Int get() = currentWeekNumber
         override val statusLine: HomeStatusLine? get() = statusNow.value
+        // 演示账号没有刷新循环（MainSessionRefresh 只在真实账号下挂），不给下拉
+        override val canPullRefresh: Boolean get() = demo == null
+        override val pullRefreshing: Boolean get() = HomeSignals.pullRefreshing
+        override fun onPullRefresh() = HomeSignals.requestRefresh(force = true)
         override val channelBadge: HomeChannelBadge?
             get() = if (channelBadgeNow.value) {
                 com.xjtu.toolbox.main.appChannel?.let { HomeChannelBadge(it, com.xjtu.toolbox.BuildConfig.VERSION_NAME) }

@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -150,6 +152,12 @@ fun OfficialServicesScreen(
             .distinctBy { Triple(it.name, it.url.ifEmpty { it.id }, it.campusOnly) }
     }
     val results = remember(everything, query) { if (query.isBlank()) emptyList() else everything.filter { it.matches(query) } }
+    // 收藏（#959）：只存本机，按收藏先后排；清单里已经没有的服务不显示
+    val favorites = remember { ServiceFavorites() }
+    val favoriteServices = remember(everything, favorites.keys) {
+        val byKey = everything.associateBy { favoriteKey(it) }
+        favorites.keys.mapNotNull { byKey[it] }
+    }
     // 分类胶囊：选中某一类只画这一类；在线清单替换后原选择不在了就回到「全部」
     val shown = if (selected == ALL) categories else categories.filter { it.name == selected }.ifEmpty { categories }
     LaunchedEffect(categories.map { it.name }) {
@@ -203,6 +211,7 @@ fun OfficialServicesScreen(
                             query = query,
                             selected = selected,
                             serviceCount = everything.count { !it.isZone },
+                            favorites = favoriteServices,
                             onQueryChange = { query = it },
                             onSelect = { selected = it },
                             onOpen = open,
@@ -216,6 +225,8 @@ fun OfficialServicesScreen(
         ZoneServicesSheet(zone, onDismiss = { zone = null }, onOpen = open, onDetail = showDetail)
         ServiceInfoSheet(
             detail,
+            favored = detail?.let { favorites.has(it) } == true,
+            onToggleFavorite = { favorites.toggle(it) },
             autoVpn = detail?.let { it.campusOnly && offCampus() } == true,
             onDismiss = { detail = null },
             // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
@@ -236,6 +247,8 @@ private fun LazyListScope.officialServiceItems(
     query: String,
     selected: String,
     serviceCount: Int,
+    /** 收藏的服务（#959），排在分类前面；空就不画。 */
+    favorites: List<OfficialService>,
     onQueryChange: (String) -> Unit,
     onSelect: (String) -> Unit,
     onOpen: (OfficialService) -> Unit,
@@ -258,6 +271,11 @@ private fun LazyListScope.officialServiceItems(
             }
         }
     } else {
+        if (favorites.isNotEmpty() && selected == ALL) {
+            item(key = "favorites") {
+                SectionCard(title = "我的收藏", count = favorites.size) { ServiceGrid(favorites, onOpen, onDetail) }
+            }
+        }
         item(key = "chips") {
             AppChipTabRow(
                 options = listOf(ALL) + allCategories.map { it.name },
@@ -294,11 +312,21 @@ private fun ZoneServicesSheet(zone: OfficialService?, onDismiss: () -> Unit, onO
 
 /** 服务详情弹层。 */
 @Composable
-private fun ServiceInfoSheet(detail: OfficialService?, autoVpn: Boolean, onDismiss: () -> Unit, onOpen: (OfficialService) -> Unit, onOpenAlt: (OfficialService) -> Unit) {
+private fun ServiceInfoSheet(
+    detail: OfficialService?,
+    favored: Boolean,
+    onToggleFavorite: (OfficialService) -> Unit,
+    autoVpn: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: (OfficialService) -> Unit,
+    onOpenAlt: (OfficialService) -> Unit,
+) {
     OverlayBottomSheet(show = detail != null, title = detail?.name.orEmpty(), onDismissRequest = onDismiss) {
         detail?.let {
             ServiceDetail(
                 it,
+                favored = favored,
+                onToggleFavorite = { onToggleFavorite(it) },
                 autoVpn = autoVpn,
                 onOpen = { onDismiss(); onOpen(it) },
                 onOpenAlt = { onDismiss(); onOpenAlt(it) },
@@ -378,20 +406,23 @@ private fun ServiceTile(s: OfficialService, modifier: Modifier, onClick: () -> U
 }
 
 /**
- * 学校的图标是透明底的黑色线稿，深色模式直接放上去看不见，所以深浅主题都垫一块浅色底板。
- * 图没到或取不到时显示服务名的首字。
+ * 学校的图标是透明底的黑色线稿：浅色模式垫浅色底板；深色模式换深色底板、线稿染成浅色（#954），
+ * 单色线稿这样等于反色，又不会像整体反色那样把彩色图标染偏。图没到或取不到时显示服务名的首字。
  */
 @Composable
 private fun ServiceIcon(s: OfficialService, size: Dp) {
     var loaded by remember(s.icon) { mutableStateOf(false) }
+    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(ICON_PLATE),
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(if (dark) ICON_PLATE_DARK else ICON_PLATE),
         contentAlignment = Alignment.Center,
     ) {
-        if (!loaded) Text(s.name.take(1), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold, color = ICON_FALLBACK)
+        if (!loaded) Text(s.name.take(1), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.SemiBold,
+            color = if (dark) ICON_FALLBACK_DARK else ICON_FALLBACK)
         if (s.icon != null) AsyncImage(
             model = s.icon,
             contentDescription = null,
+            colorFilter = if (dark) androidx.compose.ui.graphics.ColorFilter.tint(ICON_INK_DARK) else null,
             modifier = Modifier.size(size * 0.68f),
             onState = { loaded = it is AsyncImagePainter.State.Success },
         )
@@ -418,11 +449,55 @@ private fun firstDialableTel(contact: String): String? {
     return null
 }
 
+/** 收藏用的键：名称 + 地址（没有地址的专区用 id），清单刷新后还能对上。 */
+private fun favoriteKey(s: OfficialService): String = s.name + "|" + s.url.ifEmpty { s.id }
+
+/** 收藏的官方服务（#959），只存本机，新收藏的排后面。 */
+private class ServiceFavorites {
+    private val store = com.xjtu.toolbox.platform.keyValueStore("official_service_favorites")
+    var keys by mutableStateOf(store.getString(KEY).orEmpty().split('\n').filter { it.isNotBlank() })
+        private set
+
+    fun has(s: OfficialService) = favoriteKey(s) in keys
+
+    fun toggle(s: OfficialService) {
+        val k = favoriteKey(s)
+        keys = if (k in keys) keys - k else keys + k
+        store.putString(KEY, keys.joinToString("\n").ifEmpty { null })
+    }
+
+    private companion object { const val KEY = "keys" }
+}
+
 private val ICON_PLATE = Color(0xFFEFF3F9)
 private val ICON_FALLBACK = Color(0xFF2F6BD8)
+private val ICON_PLATE_DARK = Color(0xFF262A31)
+private val ICON_INK_DARK = Color(0xFFE3E7EE)
+private val ICON_FALLBACK_DARK = Color(0xFF8DB4FF)
+
+/** 使用次数：一万以下照写，一万起写「x.x万」、百万起写整万、一亿起写「x.x亿」（#955）。 */
+internal fun formatUses(n: Int): String {
+    fun oneDecimal(v: Double): String {
+        val r = kotlin.math.round(v * 10) / 10
+        return if (r % 1.0 == 0.0) r.toLong().toString() else r.toString()
+    }
+    return when {
+        n < 10_000 -> n.toString()
+        n < 1_000_000 -> oneDecimal(n / 10_000.0) + "万"
+        n < 100_000_000 -> (n / 10_000).toString() + "万"
+        else -> oneDecimal(n / 100_000_000.0) + "亿"
+    }
+}
 
 @Composable
-private fun ServiceDetail(s: OfficialService, autoVpn: Boolean, onOpen: () -> Unit, onOpenAlt: () -> Unit) {
+private fun ServiceDetail(
+    s: OfficialService,
+    favored: Boolean,
+    onToggleFavorite: () -> Unit,
+    autoVpn: Boolean,
+    onOpen: () -> Unit,
+    onOpenAlt: () -> Unit,
+) {
     val dial = rememberPhoneDialer()
     Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
         Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
@@ -434,9 +509,16 @@ private fun ServiceDetail(s: OfficialService, autoVpn: Boolean, onOpen: () -> Un
                     val meta = listOfNotNull(
                         "校内服务".takeIf { s.campusOnly },
                         "${s.children.size} 项服务".takeIf { s.isZone },
-                        "${s.clicks} 次使用".takeIf { s.clicks > 0 },
+                        "${formatUses(s.clicks)} 次使用".takeIf { s.clicks > 0 },
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+                top.yukonga.miuix.kmp.basic.IconButton(onClick = onToggleFavorite) {
+                    top.yukonga.miuix.kmp.basic.Icon(
+                        if (favored) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Filled.StarBorder,
+                        contentDescription = if (favored) "取消收藏" else "收藏",
+                        tint = if (favored) Color(0xFFF5B400) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
             }
             s.openIssue?.let { issue ->

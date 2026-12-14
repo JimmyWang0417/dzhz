@@ -4,16 +4,10 @@ import com.xjtu.toolbox.library.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlin.time.Clock
-import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.plus
 
+@Suppress("UNUSED_PARAMETER")
 class DemoLibrarySource(clock: Clock) : LibrarySource {
-    data class Loan(val title: String, val due: kotlinx.datetime.LocalDate)
-    val loans = listOf(
-        Loan("程序设计基础", todayOnCampus(clock).plus(4, DateTimeUnit.DAY)),
-        Loan("线性代数导论", todayOnCampus(clock).plus(12, DateTimeUnit.DAY)),
-    )
+    // 不编真实账号没有的功能（#949）：图书馆页没有「在借」，演示账号也不给
     private data class Booking(val area: String, val seat: String)
     private val booking = MutableStateFlow<Booking?>(null)
     val currentBooking: kotlinx.coroutines.flow.Flow<MyBookingInfo?> = booking.map { bookingInfo() }
