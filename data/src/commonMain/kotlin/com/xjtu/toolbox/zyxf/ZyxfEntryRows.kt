@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.zyxf
 
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -179,14 +181,18 @@ internal fun FolderHero(crumb: Crumb, entries: List<ZyxfApi.Entry>) {
                 // 文件夹卡上的名字飞到这里（一镜到底）
                 modifier = Modifier.sharedText(zyxfFolderNameKey(crumb.id)),
             )
-            if (facts.isNotEmpty()) {
-                Text(
-                    facts,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.68f),
-                    maxLines = 1,
-                )
-            }
+            // 计数这一行一直占着位置：这一层的条目是后到的，以前到了才冒出这一行，
+            // 名字压在色带底边上，会被它往上顶一下。现在只让字淡入，名字从头到尾不挪
+            val factsShown by androidx.compose.animation.core.animateFloatAsState(
+                if (facts.isNotEmpty()) 1f else 0f, label = "folderFacts",
+            )
+            Text(
+                facts.ifEmpty { " " },
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                maxLines = 1,
+                modifier = Modifier.graphicsLayer { alpha = factsShown },
+            )
         }
     }
 }
