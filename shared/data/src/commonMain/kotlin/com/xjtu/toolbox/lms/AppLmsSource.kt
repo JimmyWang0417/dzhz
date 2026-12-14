@@ -9,12 +9,15 @@ class AppLmsSource private constructor(
     /** 第一次取数时才要会话：页面可以先显示缓存，登录放在后台。 */
     private val siteProvider: suspend () -> SiteSession,
     private val sink: LmsDownloadSink,
+    override val siteUrl: String = LmsLogin.BASE_URL,
 ) : LmsSource {
 
-    constructor(site: SiteSession, sink: LmsDownloadSink = LmsDownloadSink.Unsupported) : this({ site }, sink)
+    constructor(site: SiteSession, sink: LmsDownloadSink = LmsDownloadSink.Unsupported) :
+        this({ site }, sink, LmsLogin.BASE_URL)
 
     companion object {
-        fun lazy(siteProvider: suspend () -> SiteSession, sink: LmsDownloadSink): AppLmsSource = AppLmsSource(siteProvider, sink)
+        fun lazy(siteProvider: suspend () -> SiteSession, sink: LmsDownloadSink, siteUrl: String = LmsLogin.BASE_URL): AppLmsSource =
+            AppLmsSource(siteProvider, sink, siteUrl)
     }
 
     private var current: Pair<SiteSession, LmsApi>? = null
@@ -32,11 +35,37 @@ class AppLmsSource private constructor(
     override suspend fun courseActivities(courseId: Int): List<LmsActivity> =
         withContext(Dispatchers.IO) { api().getCourseActivities(courseId) }
 
+    override suspend fun courseOutline(courseId: Int): LmsCourseOutline =
+        withContext(Dispatchers.IO) { api().getCourseOutline(courseId) }
+
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity =
         withContext(Dispatchers.IO) { api().getActivityDetail(activityId, brief) }
 
     override suspend fun courseBulletins(courseId: Int): List<LmsBulletin> =
         withContext(Dispatchers.IO) { api().getCourseBulletins(courseId) }
+
+    override val supportsMessages: Boolean get() = true
+
+    override suspend fun orgBulletins(page: Int): List<LmsBulletin> =
+        withContext(Dispatchers.IO) { api().getOrgBulletins(page) }
+
+    override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> =
+        withContext(Dispatchers.IO) { api().getAllCourseBulletins(page) }
+
+    override suspend fun unreadBulletinIds(org: Boolean): Set<Int> =
+        withContext(Dispatchers.IO) { api().unreadBulletinIds(org) }
+
+    override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
+        withContext(Dispatchers.IO) { api().markBulletinRead(bulletin) }
+
+    override suspend fun notifications(offset: Int): List<LmsNotification> =
+        withContext(Dispatchers.IO) { api().getNotifications(offset) }
+
+    override suspend fun unreadNotificationCount(): Int =
+        withContext(Dispatchers.IO) { api().unreadNotificationCount() }
+
+    override suspend fun markNotificationsRead(): Boolean =
+        withContext(Dispatchers.IO) { api().markNotificationsRead() }
 
     override suspend fun forumCategoryTopics(categoryId: Int, page: Int): LmsForumCategoryResult =
         withContext(Dispatchers.IO) { api().getForumCategoryTopics(categoryId, page) }
@@ -60,6 +89,8 @@ class AppLmsSource private constructor(
             .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
             .build()
     }
+
+    override suspend fun todos(): List<LmsTodo> = withContext(Dispatchers.IO) { api().getTodos() }
 
     override suspend fun userSubmitCount(activityId: Int): Int =
         withContext(Dispatchers.IO) { api().getUserSubmitCount(activityId) }

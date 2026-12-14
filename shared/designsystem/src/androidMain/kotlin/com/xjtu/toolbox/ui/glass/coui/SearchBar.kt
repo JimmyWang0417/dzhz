@@ -185,6 +185,10 @@ fun SearchBar(
     }
     val contour = LocalCouiContourGlowEnabled.current
     val themeTint = CouiTheme.materialTintFor(dark)
+    // 在顶栏里就减薄、投影收轻：胶囊跟着后面的渐进模糊走，不自成一块实底
+    val inToolbar = LocalCouiToolbarBackdrop.current != null
+    val base = CouiTopAppBarButtonDefaults.systemMaterial(dark, true)
+        .let { if (inToolbar) it.thinned(toolbarControlThin) else it }
     var normalShadow by remember { mutableFloatStateOf(shadowProgress) }
     if (!state.active) SideEffect { normalShadow = shadowProgress }
     // 首页在搜索弹簧期间暂停滚动投影回调；不能用搜索主动折叠产生的 offset 提前点亮投影。
@@ -193,12 +197,13 @@ fun SearchBar(
         else retainedShadow > .5f
     val drop = if (keepScrollShadow) retainedShadow.coerceIn(0f, 1f)
         else ((state.widthProgress - .8f) / .2f).coerceIn(0f, 1f)
-    val baseShadow = CouiTopAppBarButtonDefaults.shadow(dark, true, density.density, contour, search = true, alphaScale = drop)
+    val baseShadow = CouiTopAppBarButtonDefaults.shadow(dark, true, density.density, contour, search = true,
+        alphaScale = if (inToolbar) drop * .4f else drop)
     val shadow = baseShadow.copy(causticColor = baseShadow.causticColor.copy(alpha = baseShadow.causticColor.alpha * drop))
     val surfaceModifier = Modifier.couiFloatingPair(
-        surfaceBackdrop, renderer, listOf(CouiTopAppBarButtonDefaults.systemMaterial(dark, true).copy(index = 1,
+        surfaceBackdrop, renderer, listOf(base.copy(index = 1,
             blurRadius = CouiSearchBarDefaults.blurRadius, extension = with(density) { 4.dp.roundToPx() }, themeTint = themeTint),
-            CouiTopAppBarButtonDefaults.systemMaterial(dark, true).copy(index = 2,
+            base.copy(index = 2,
                 blurRadius = CouiSearchBarDefaults.blurRadius, extension = with(density) { 4.dp.roundToPx() }, themeTint = themeTint)),
         listOf(shadow, shadow), listOf(shape, shape), listOf(bodyLayer, cancelLayer), contour,
         // 原厂 bringChildToFront(functional) 后再提升 searchBarBackgroundView。

@@ -51,6 +51,13 @@ class LayerBackdrop internal constructor(
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
 
     /**
+     * [岱宗盒子 vendor 改动] 内容在绘制阶段真的重录了一遍时回调。
+     * 不能靠 [onDraw] 被调用来判断：把这一层导出成位图（`toImageBitmap`）时平台会把同一个
+     * 录制块再执行一遍，那不是内容变了。
+     */
+    var onRecorded: (() -> Unit)? = null
+
+    /**
      * [onDraw] 是不是「原样画一遍内容」（默认那份）。是的话，录进这一层的东西与屏幕上该出现的东西
      * 逐像素相同，`LayerBackdropNode` 就能把这一层本身当屏幕内容画出去，内容树只渲染一遍。
      */

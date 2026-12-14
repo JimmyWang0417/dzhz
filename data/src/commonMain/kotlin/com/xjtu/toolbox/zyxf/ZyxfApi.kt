@@ -10,12 +10,8 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,9 +23,7 @@ import java.util.concurrent.TimeUnit
  *
  * 只做"查"和"读"两件事：
  * - 查：[search] / [listFolder]，把资料站当成一棵可检索的目录树；
- * - 读：[readText] 只认纯文本（txt/csv/md）。PDF、Office 走服务端的 WebOffice 预览，
- *   在 App 里解析它们要拖进一整套文档解析库，投入和收益不成比例——
- *   这类文件就给出直链，让用户去资料页看或下载。
+ * - 读：[readBytes] 把整份文件取回来交给小岱解析；页面上只给下载（资料站已不再提供在线预览）。
  */
 object ZyxfApi {
 
@@ -37,25 +31,8 @@ object ZyxfApi {
     const val SITE = "https://zyxf.top"
     private const val API = "$SITE/api"
 
-    /**
-     * 能走 WebOffice 在线预览的扩展名。
-     *
-     * 与服务端 `extPolicy.js` 的 PREVIEWABLE_EXTS 对齐（允许上传的类型减去压缩包）。
-     * 这里多留一份是为了在点开之前就知道该不该给"预览"入口——
-     * 不然只能先打一次请求再拿 415 回来，白占人家的限流配额。
-     */
-    private val PREVIEWABLE_EXTS = setOf(
-        "doc", "dot", "wps", "wpt", "docx", "dotx", "rtf",
-        "ppt", "pptx", "ppsx", "pps", "potx", "dpt", "dps",
-        "xls", "xlt", "et", "xlsx", "xltx", "csv",
-        "pdf", "txt",
-    )
-
-    /** 能直接读成文字的扩展名。其余一律只给链接。 */
+    /** 纯文本扩展名（小岱的检索结果里据此标「不可直接阅读」）。 */
     private val TEXT_EXTS = setOf("txt", "csv", "md", "markdown", "tex", "json", "log")
-
-    /** 读文本的字节上限。资料站单个 txt 可以很大，整份灌进对话只会把上下文撑爆。 */
-    private const val MAX_TEXT_BYTES = 256 * 1024
 
     private val client: OkHttpClient by lazy {
         HttpClients.base.newBuilder()
@@ -98,12 +75,7 @@ object ZyxfApi {
 
         /** 人读的大小。目录没有 size，返回空串。 */
         val sizeText: String
-            get() = when {
-                isFolder || sizeBytes <= 0 -> ""
-                sizeBytes < 1024 -> "${sizeBytes}B"
-                sizeBytes < 1024 * 1024 -> "${sizeBytes / 1024}KB"
-                else -> String.format("%.1fMB", sizeBytes / 1024.0 / 1024.0)
-            }
+            get() = if (isFolder || sizeBytes <= 0) "" else com.xjtu.toolbox.util.formatByteSize(sizeBytes)
     }
 
     data class SearchResult(
@@ -261,80 +233,6 @@ object ZyxfApi {
             // 接口给的名字是干净的 UTF-8，比从 latin-1 的响应头里猜可靠。
             trustFallbackName = true,
         )
-    }
-
-    /**
-     * WebOffice 预览凭证。
-     *
-     * 服务端转发阿里云 IMM 的 GenerateWebofficeToken，返回一个 `WebofficeURL` 加一枚
-     * 30 分钟有效的 access token；真正把 doc/ppt/pdf 渲染出来的是阿里云的 JS-SDK，
-     * 不是资料站也不是我们。所以预览这一层**只能在 WebView 里跑**，
-     * 我们借的就是这套解析渲染。
-     */
-    data class Weboffice(
-        val url: String,
-        val token: String,
-        val refreshToken: String,
-    )
-
-    /** 取预览凭证。415 表示这个类型本来就不支持预览（压缩包之类）。 */
-    fun webofficeToken(fileId: Int): Weboffice? = runCatching {
-        val json = get("$API/files/$fileId/weboffice-token").safeParseJsonObject()
-        val url = json["url"].safeString()
-        val token = json["token"].safeString()
-        if (url.isBlank() || token.isBlank()) null
-        else Weboffice(url, token, json["refresh_token"].safeString())
-    }.onFailure { Log.w(TAG, "weboffice token failed: $fileId", it) }.getOrNull()
-
-    /**
-     * 续期预览凭证。
-     *
-     * access token 只活 30 分钟，SDK 会在到期前回调续期；refresh token 活一天，
-     * 它也过期时返回 null，调用方重新 [webofficeToken] 即可。
-     */
-    fun webofficeRefresh(fileId: Int, accessToken: String, refreshToken: String): Weboffice? = runCatching {
-        val payload = buildJsonObject {
-            put("access_token", accessToken)
-            put("refresh_token", refreshToken)
-        }
-        val req = Request.Builder()
-            .url("$API/files/$fileId/weboffice-refresh")
-            .header("Accept", "application/json")
-            .header("Referer", "$SITE/")
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) return null
-            val json = body.safeParseJsonObject()
-            Weboffice("", json["token"].safeString(), json["refresh_token"].safeString())
-        }
-    }.onFailure { Log.w(TAG, "weboffice refresh failed: $fileId", it) }.getOrNull()
-
-    /** 这个类型能不能走 WebOffice 预览。和服务端 PREVIEWABLE_EXTS 保持一致。 */
-    fun previewable(ext: String): Boolean =
-        ext.lowercase().removePrefix(".") in PREVIEWABLE_EXTS
-
-    /**
-     * 把纯文本资料读成字符串，最多 [MAX_TEXT_BYTES]。
-     *
-     * 非文本格式返回 null——调用方该给链接，而不是把二进制硬解成乱码丢给模型。
-     */
-    fun readText(entry: Entry): String? {
-        if (!entry.readable) return null
-        val link = runCatching { fileLink(entry.id) }.getOrNull() ?: return null
-        val req = Request.Builder().url(link.url).get().build()
-        return runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val bytes = resp.body?.source()?.let { source ->
-                    source.readByteArray(
-                        minOf(MAX_TEXT_BYTES.toLong(), resp.body?.contentLength()?.takeIf { it > 0 } ?: MAX_TEXT_BYTES.toLong())
-                    )
-                } ?: return null
-                bytes.toString(Charsets.UTF_8)
-            }
-        }.onFailure { Log.w(TAG, "readText failed: ${entry.name}", it) }.getOrNull()
     }
 
     /** 整个文件的字节（屁岱读 PDF / Office 用），超过 [maxBytes] 返回 null。 */

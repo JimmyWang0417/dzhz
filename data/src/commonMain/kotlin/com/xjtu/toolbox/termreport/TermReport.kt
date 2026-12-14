@@ -13,6 +13,7 @@ import com.xjtu.toolbox.card.Transaction
 
 import com.xjtu.toolbox.card.categorizeSpending
 import com.xjtu.toolbox.card.categoryOf
+import com.xjtu.toolbox.card.uniqueKey
 
 
 import com.xjtu.toolbox.game.GameStore
@@ -30,6 +31,7 @@ import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -53,19 +55,26 @@ data class TermReport(
     val games: GameStats?,
     val agent: AgentStats?,
     val usage: UsageStats?,
-    /** 挑文案、称号的种子：学期 + 账号，同一人每次打开一样，不同人不重样。只在本机用，不写进 HTML。 */
-    val seed: String = term.code,
     /** 学期里每天的动静（打卡 + 刷卡 + 打开盒子 + 找小岱），从开学那天排起；画学期日历用。 */
     val daily: List<Int> = emptyList(),
     /** 「关于岱宗盒子」那一页的数据，生成时取最新的一份写进 HTML。 */
     val project: ProjectStory? = null,
     /** 本机第一次装上岱宗盒子的日期。 */
     val installedOn: LocalDate? = null,
+    /**
+     * 这是岱宗盒子陪你的第几个学期：从装上盒子那天起数到这学期（只数正常学期）。
+     * 这学期才装的是 1——分不清是新用户还是换了手机，封面就不说第几个。
+     */
+    val companionTerms: Int? = null,
     val library: LibraryStats? = null,
     val study: StudyStats? = null,
     val major: MajorChange? = null,
     /** 跨模块交叉洞察（如早八与早餐、迟到与前夜熬夜、考试周与图书馆/夜宵）。 */
     val insights: List<CrossInsight> = emptyList(),
+    /** 上一个正常学期（跳过小学期）的几项数，用来按周对比；没数据就是 null，页面上不提对比。 */
+    val previous: PreviousTerm? = null,
+    /** 毕业那学期才有：抛帽和「在交大的最后一次」。 */
+    val farewell: Farewell? = null,
 ) {
     val termName get() = term.name
     val start get() = term.startDate
@@ -74,13 +83,54 @@ data class TermReport(
 
     /** 本机没缓存到的几块，以及去哪一页加载一次就能补上。 */
     val missing: List<Pair<String, AppRoute>>
-        get() = listOfNotNull(
-            ("课表" to AppRoute.Schedule).takeIf { courses == null },
-            ("考勤" to AppRoute.Attendance).takeIf { attendance == null },
-            ("成绩" to AppRoute.JwappScore).takeIf { grades == null },
-            ("校园卡" to AppRoute.CampusCard).takeIf { card == null },
-            ("体测" to AppRoute.Fitness).takeIf { fitness == null && !term.code.endsWith("-3") },
-        )
+        get() = reportBlocks(term).filter { (_, route) ->
+            when (route) {
+                AppRoute.Schedule -> courses == null
+                AppRoute.Attendance -> attendance == null
+                AppRoute.JwappScore -> grades == null
+                AppRoute.CampusCard -> card == null
+                AppRoute.Fitness -> fitness == null
+                else -> false
+            }
+        }
+}
+
+private fun reportBlocks(term: KnownTerm): List<Pair<String, AppRoute>> = listOfNotNull(
+    "课表" to AppRoute.Schedule,
+    "考勤" to AppRoute.Attendance,
+    "成绩" to AppRoute.JwappScore,
+    "校园卡" to AppRoute.CampusCard,
+    ("体测" to AppRoute.Fitness).takeUnless { term.code.endsWith("-3") },
+)
+
+/** 回顾存档时从本机数据判断缺项，保留存档原本的页面和内容。 */
+suspend fun cachedReportMissing(env: TermReportEnv, term: KnownTerm): List<Pair<String, AppRoute>> = withContext(Dispatchers.IO) {
+    val account = AccountContext.activeAccountId
+    val unavailable = unavailableBlocks(account, term.code)
+    reportBlocks(term).filter { (label, route) ->
+        MISSING_LABEL_KEYS[label] !in unavailable && !hasCachedReportBlock(env, term, route, account)
+    }
+}
+
+suspend fun cachedReportHasBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean =
+    withContext(Dispatchers.IO) { hasCachedReportBlock(env, term, route, account) }
+
+private suspend fun hasCachedReportBlock(env: TermReportEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean {
+    val code = term.code
+    return try {
+        when (route) {
+            AppRoute.Schedule -> courseStats(env, account, code, term.weeks) != null
+            AppRoute.Attendance -> attendanceStats(account, code) != null
+            AppRoute.JwappScore -> gradeStats(env, account, code) != null
+            AppRoute.CampusCard -> cardStats(env, account, code, term.startDate, term.endDate) != null
+            AppRoute.Fitness -> fitnessStats(env, account, code) != null
+            else -> false
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
 }
 
 /** 跨模块交叉洞察：图标名、短标题、一句话具体数字发现。 */
@@ -221,6 +271,10 @@ data class UsageStats(
     val features: Int = 0,
     /** 打开最多的一天和次数。 */
     val busiestDay: Pair<LocalDate, Long>? = null,
+    /** 最晚的一夜：哪天、凌晨几点（0–3）还打开过盒子；一样晚的取最近的那天。 */
+    val latestNight: Pair<LocalDate, Int>? = null,
+    /** 过了零点还打开过盒子的晚上有几个。 */
+    val lateNightCount: Int = 0,
 )
 
 /** 转专业：学籍档案里的专业在上学期结束后到本学期结束前变了。[seen] 是本机第一次看到新专业的日子。 */
@@ -251,7 +305,6 @@ data class StudyStats(
     val lastMinute: Int,
     /** 交得最多的课和份数。 */
     val topCourse: Pair<String, Int>?,
-    val zyxfPreviews: Int,
     val zyxfDownloads: Int,
     /** 学辅里翻得最多的目录（课程或类别）。 */
     val zyxfTop: Pair<String, Int>?,
@@ -263,7 +316,7 @@ data class StudyStats(
     /** 第一场和最后一场的日期。 */
     val examSpan: Pair<LocalDate, LocalDate>?,
 ) {
-    val isEmpty get() = submitted == 0 && zyxfPreviews + zyxfDownloads == 0 && roomQueries == 0 && exams == 0
+    val isEmpty get() = submitted == 0 && zyxfDownloads == 0 && roomQueries == 0 && exams == 0
 }
 
 /** 校历里见过的学期，记在本机：换学年后校历可能不再列上学期，总结也不能跟着丢。 */
@@ -283,11 +336,20 @@ data class TermStatus(
 
 private val termMemory get() = keyValueStore("term_report_terms")
 
+private fun rememberedTerms(): List<KnownTerm> = runCatching {
+    AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
+}.getOrDefault(emptyList())
+
+/** 优先恢复已经见过的学期，回顾本地存档时无需再请求校历。 */
+suspend fun cachedReportTerm(code: String): KnownTerm? = withContext(Dispatchers.IO) {
+    rememberedTerms().firstOrNull { it.code == code }
+        ?: BUILTIN_TERMS.firstOrNull { it.code == code }
+        ?: resolvedTerms().firstOrNull { it.code == code }
+}
+
 /** 拉校历并和本机记过的合并；拉不到就只用记过的。 */
 suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
-    val remembered = runCatching {
-        AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
-    }.getOrDefault(emptyList())
+    val remembered = rememberedTerms()
     val fetched = runCatching { SchoolCalendarApi().terms() }.getOrDefault(emptyList()).mapNotNull { t ->
         val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
         val weeksEnd = t.startDate.plus(t.totalWeeks * 7 - 1, DateTimeUnit.DAY)
@@ -298,19 +360,116 @@ suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
     all
 }
 
-suspend fun termStatus(today: LocalDate = todayOnCampus()): TermStatus {
+/**
+ * 往年的学期：校历接口只给当前学年，过去的学年写死在这里（开学日、周数都是教务给的值），
+ * 和 [YearEvents] 一样每年年底追加上一学年。所有人一样，不看个人缓存、不用联网。
+ * 2025 秋季学期留着给年度手账算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
+ */
+internal val BUILTIN_TERMS: List<KnownTerm> = listOf(
+    builtinTerm("2025-2026-1", LocalDate(2025, 9, 8), 19),
+    builtinTerm("2025-2026-2", LocalDate(2026, 3, 2), 18),
+    builtinTerm("2025-2026-3", LocalDate(2026, 7, 6), 4),
+)
+
+private fun builtinTerm(code: String, start: LocalDate, weeks: Int) =
+    KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
+
+/** 往期列表最早列到哪个学期：盒子 2026 年 2 月诞生，春季学期是第一个有盒子记录的学期。 */
+internal const val HISTORY_FLOOR = "2025-2026-2"
+
+/**
+ * 校历（当前学年，连同本机记过的）+ 内置的往年学期 + 问教务补到的（兜底：内置表还没追加的年份）。
+ * 只在往期列表和年度手账里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
+ */
+suspend fun knownTermsWithHistory(base: List<KnownTerm>? = null): List<KnownTerm> = withContext(Dispatchers.IO) {
+    val calendar = base ?: knownTerms()
+    val extra = (BUILTIN_TERMS + resolvedTerms()).filter { e -> calendar.none { it.code == e.code } }.distinctBy { it.code }
+    (calendar + extra).filter { TEACHING_TERM.matches(it.code) }.sortedBy { it.start }
+}
+
+private val TEACHING_TERM = Regex("""^\d{4}-\d{4}-[123]$""")
+
+private fun resolvedTerms(): List<KnownTerm> = runCatching {
+    AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("resolved") ?: "[]")
+}.getOrDefault(emptyList())
+
+/** 记下问教务补到的学期（开学日、周数），往期总结和年度总结以后都能用。 */
+internal fun rememberResolved(t: KnownTerm) {
+    if (!TEACHING_TERM.matches(t.code)) return
+    val all = (resolvedTerms().filter { it.code != t.code } + t).sortedBy { it.start }.takeLast(16)
+    runCatching { termMemory.putString("resolved", AppJson.encodeToString(all)) }
+}
+
+/**
+ * [history] 为真时，[TermStatus.allEnded]（往期列表）带上往年的学期：从 [HISTORY_FLOOR] 起，不列小学期
+ * （只有几周、内容太薄；年度手账里照样算它的课）。[TermStatus.ended] 始终只看校历。
+ */
+suspend fun termStatus(today: LocalDate = todayOnCampus(), history: Boolean = false): TermStatus {
     val all = knownTerms()
     val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
-    val allEnded = all.filter { it.endDate < today }.sortedByDescending { it.start }
+    val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
+    val allEnded = if (history) {
+        knownTermsWithHistory(all).filter { it.endDate < today && it.code >= HISTORY_FLOOR && !it.code.endsWith("-3") }
+    } else {
+        all.filter { it.endDate < today }
+    }.sortedByDescending { it.start }
     return TermStatus(
-        ended = allEnded.firstOrNull(),
+        ended = ended,
         current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },
         allEnded = allEnded,
     )
 }
 
+/**
+ * 上一个正常学期的几项数。学期长短不一（秋季 20 周、春季 18 周…），对比一律按周折算；
+ * 小学期（`-3`）只有几周、内容也不一样，不拿来比。
+ */
+@kotlinx.serialization.Serializable
+data class PreviousTerm(
+    val name: String,
+    val weeks: Int,
+    /** 校园卡总支出；那学期流水不全时为 null。 */
+    val spend: Double? = null,
+    val meals: Int? = null,
+    val sections: Int? = null,
+) {
+    fun perWeek(v: Number) = v.toDouble() / weeks.coerceAtLeast(1)
+}
+
+/** 本学期之前最近的一个正常学期（秋、春），跳过小学期。 */
+internal fun previousRegularTerm(terms: List<KnownTerm>, term: KnownTerm): KnownTerm? =
+    terms.filter { !it.code.endsWith("-3") && it.code < term.code && it.endDate < term.startDate }
+        .maxByOrNull { it.startDate }
+
+private suspend fun previousTermStats(env: TermReportEnv, account: String?, term: KnownTerm): PreviousTerm? {
+    val prev = previousRegularTerm(knownTerms(), term) ?: return null
+    // 金额只在上学期的流水确定是整学期的时候才比：补齐过整学期，或校园卡页那份快照明确覆盖了开学到期末。
+    // 只查过开学一周的快照也能过 isPartial（首笔在开学两周内），按整学期周数一折算就错了
+    // 覆盖检查和统计用同一次读到的快照：分两次读，中间校园卡页存了一份更短的，统计出来的就是部分流水
+    val snap = if (termCardTransactions(env, account, prev.code) == null) runCatching { env.cardSnapshot(account) }.getOrNull() else null
+    val fullTerm = termCardTransactions(env, account, prev.code) != null ||
+        snap?.let { s -> s.transactionsComplete && s.rangeStart.isNotBlank() && s.rangeStart <= prev.start && s.rangeEnd >= prev.end } == true
+    val card = if (fullTerm) runCatching { cardStats(env, account, prev.code, prev.startDate, prev.endDate, snap) }.getOrNull() else null
+    val courses = runCatching { courseStats(env, account, prev.code, prev.weeks) }.getOrNull()
+    if (card == null && courses == null) return null
+    return PreviousTerm(
+        name = prev.name,
+        weeks = prev.weeks,
+        spend = card?.spend,
+        meals = card?.meal?.meals,
+        sections = courses?.totalSections,
+    )
+}
+
+/** 从 [installed] 那天起到 [term] 为止经历的正常学期数（含这学期）；不在学期表里返回 null。 */
+internal fun companionTermCount(all: List<KnownTerm>, term: KnownTerm, installed: LocalDate): Int? {
+    val regular = all.filter { it.code.endsWith("-1") || it.code.endsWith("-2") }
+    if (regular.none { it.code == term.code }) return null
+    return regular.count { it.endDate >= installed && it.startDate <= term.startDate }.coerceAtLeast(1)
+}
+
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
-suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm): TermReport = withContext(Dispatchers.IO) {
+suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
     val account = AccountContext.activeAccountId
     val start = term.startDate
     val end = term.endDate
@@ -332,15 +491,32 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm): TermReport = wi
         games = runCatching { gameStats(start, end) }.getOrNull(),
         agent = runCatching { agentStats(start, end) }.getOrNull(),
         usage = runCatching { usageStats(start, end) }.getOrNull(),
-        seed = "${term.code}:${account.orEmpty()}",
         daily = runCatching { dailyActivity(env, account, term.code, start, end) }.getOrDefault(emptyList()),
-        project = runCatching { loadProjectStory() }.getOrNull(),
+        project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
         installedOn = env.installDate(),
+        companionTerms = env.installDate()?.let { d -> runCatching { companionTermCount(knownTermsWithHistory(), term, d) }.getOrNull() },
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
+        previous = runCatching { previousTermStats(env, account, term) }.getOrNull(),
+        farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
     )
+}
+
+/** 毕业那学期（按学籍的年级 + 学制算）才有；学籍本机没有就静默拉一次，拉不到就当不是。 */
+private suspend fun farewellOf(env: TermReportEnv, account: String?, term: KnownTerm): Farewell? {
+    if (!term.code.endsWith("-2")) return null
+    val years = env.studentYears(account) ?: env.refreshStudentYears(account) ?: return null
+    if (!isGraduatingTerm(term.code, years)) return null
+    val pg = AccountContext.activeAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE
+    val ceremony = YearEvents.graduation[years.grade + years.schoolingYears]
+        ?.let { if (pg) it.postgradDay to it.postgrad else it.undergradDay to it.undergrad }
+    // 学期补齐的流水只到学期结束；校园卡页那份快照可能更新，两份合起来看最后刷在哪
+    val txs = (termCardTransactions(env, account, term.code).orEmpty() + runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
+        .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
+    val (meal, swipe) = lastSwipesOf(txs, todayOnCampus())
+    return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
 }
 
 /** 体测摘要：优先读按学期补齐的缓存，否则仅当首页推送的体测年份匹配本学期学年时才采用。 */
@@ -354,9 +530,7 @@ private fun fitnessStats(env: TermReportEnv, account: String?, code: String): St
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */
 private fun majorChange(env: TermReportEnv, account: String?, term: KnownTerm): MajorChange? {
-    val remembered = runCatching {
-        AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
-    }.getOrDefault(emptyList())
+    val remembered = rememberedTerms()
     val after = remembered.filter { it.endDate < term.startDate }.maxOfOrNull { it.endDate }
         ?: term.startDate.plus(-100, DateTimeUnit.DAY)
     return env.majorHistory(account).zipWithNext().lastOrNull { (_, b) ->
@@ -366,7 +540,7 @@ private fun majorChange(env: TermReportEnv, account: String?, term: KnownTerm): 
 
 private fun localOf(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(CampusTimeZone)
 
-private fun libraryStats(account: String?, start: LocalDate, until: LocalDate): LibraryStats? {
+internal fun libraryStats(account: String?, start: LocalDate, until: LocalDate): LibraryStats? {
     val cards = com.xjtu.toolbox.library.LibraryLog.readCards(account)
         .filter { c -> dateOf(c.date)?.let { it in start..until } == true }
     if (cards.isEmpty()) return null
@@ -403,7 +577,6 @@ private fun studyStats(env: TermReportEnv, account: String?, code: String, start
         submitted = subs.size,
         lastMinute = subs.count { s -> s.deadline?.let { it >= s.submittedAt && it - s.submittedAt < 3 * 3600_000L } == true },
         topCourse = subs.filter { it.course.isNotBlank() }.groupingBy { it.course }.eachCount().top()?.takeIf { it.second >= 2 },
-        zyxfPreviews = count("preview"),
         zyxfDownloads = count("download"),
         zyxfTop = zyxf.filter { it.second.startsWith("course:") }.groupBy { it.second.removePrefix("course:") }
             .mapValues { (_, l) -> l.sumOf { it.third }.toInt() }.top()?.takeIf { it.second >= 2 },
@@ -573,15 +746,15 @@ private suspend fun crossInsights(
 }.take(4)
 
 /** "2025-09-08 12:03:21" / "2025-09-08" → 日期。 */
-private fun dateOf(s: String): LocalDate? = runCatching { LocalDate.parse(s.take(10)) }.getOrNull()
+internal fun dateOf(s: String): LocalDate? = runCatching { LocalDate.parse(s.take(10)) }.getOrNull()
 
-private fun <K> Map<K, Int>.ranked(n: Int): List<Pair<K, Int>> =
+internal fun <K> Map<K, Int>.ranked(n: Int): List<Pair<K, Int>> =
     entries.sortedByDescending { it.value }.take(n).map { it.toPair() }
 
-private fun <K> Map<K, Int>.top(): Pair<K, Int>? = maxByOrNull { it.value }?.toPair()
+internal fun <K> Map<K, Int>.top(): Pair<K, Int>? = maxByOrNull { it.value }?.toPair()
 
 /** 「主楼A-301」「东3-205」→「主楼A」「东3」：教室号前那段当楼名。 */
-private fun buildingOf(location: String): String =
+internal fun buildingOf(location: String): String =
     location.trim().replace(Regex("""[-—\s]*\d{3,4}[A-Za-z]?$"""), "").ifBlank { location.trim() }
 
 private suspend fun courseStats(env: TermReportEnv, account: String?, code: String, weeks: Int): CourseStats? {
@@ -667,7 +840,8 @@ private suspend fun gradeStats(env: TermReportEnv, account: String?, code: Strin
     val terms = StoreJwappScoreCache(env.cache(account)).read(Long.MAX_VALUE) ?: return null
     val list = terms.firstOrNull { it.termCode == code }?.scoreList?.takeIf { it.isNotEmpty() } ?: return null
     val info = ScoreCalculator.calculateGpaForCourses(list)
-    val previous = terms.filter { it.termCode < code && it.scoreList.isNotEmpty() }.maxByOrNull { it.termCode }
+    // 上学期 = 上一个正常学期；小学期（-3）不比
+    val previous = terms.filter { it.termCode < code && !it.termCode.endsWith("-3") && it.scoreList.isNotEmpty() }.maxByOrNull { it.termCode }
         ?.let { ScoreCalculator.calculateGpaForCourses(it.scoreList).gpa }
     // 分档按「等效分」：数字成绩直接用，等级制（A+ / 优- 等）按绩点折回该档下限分；通过/不通过不分档
     val level = list.associateWith { equivalentScore(it) }
@@ -727,13 +901,13 @@ fun termShortName(code: String): String {
 private val GPA_FLOOR = listOf(4.3 to 95.0, 4.0 to 90.0, 3.7 to 85.0, 3.3 to 81.0, 3.0 to 78.0, 2.7 to 75.0,
     2.3 to 72.0, 2.0 to 68.0, 1.7 to 64.0, 1.3 to 60.0)
 
-private fun equivalentScore(item: ScoreItem): Double? {
+internal fun equivalentScore(item: ScoreItem): Double? {
     item.scoreValue?.let { return it }
     val gpa = ScoreCalculator.scoreToGpa(item.score.trim()) ?: return null
     return GPA_FLOOR.firstOrNull { gpa >= it.first - 0.01 }?.second ?: 0.0
 }
 
-private fun todoStats(account: String?, start: LocalDate, until: LocalDate): TodoStats? {
+internal fun todoStats(account: String?, start: LocalDate, until: LocalDate): TodoStats? {
     fun due(t: SelfTodo) = t.dueDate?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     fun created(t: SelfTodo) = t.createdTime.takeIf { it > 0 }
         ?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(CampusTimeZone).date }
@@ -749,10 +923,18 @@ private fun todoStats(account: String?, start: LocalDate, until: LocalDate): Tod
     )
 }
 
-private suspend fun cardStats(env: TermReportEnv, account: String?, code: String, start: LocalDate, until: LocalDate): CardStats? {
+/** [snapshot]：调用方已经读过的快照（要和它自己的覆盖检查用同一份）；不给就现读。 */
+private suspend fun cardStats(
+    env: TermReportEnv,
+    account: String?,
+    code: String,
+    start: LocalDate,
+    until: LocalDate,
+    snapshot: com.xjtu.toolbox.card.CampusCardSnapshot? = null,
+): CardStats? {
     // 优先用生成前补齐的整学期流水；没补过才用校园卡页那份快照（可能只有最近几页）
     val fullTerm = termCardTransactions(env, account, code)
-    val snap = if (fullTerm == null) env.cardSnapshot(account) else null
+    val snap = if (fullTerm == null) snapshot ?: env.cardSnapshot(account) else null
     val source = fullTerm ?: snap?.transactions ?: return null
     fun dateOf(tx: Transaction) = dateOf(tx.time)
     val txs = source.filter { tx -> dateOf(tx)?.let { it in start..until } == true }
@@ -791,9 +973,9 @@ private suspend fun cardStats(env: TermReportEnv, account: String?, code: String
     )
 }
 
-private fun minutesOf(hhmm: String) = (hhmm.take(2).toIntOrNull() ?: 0) * 60 + (hhmm.drop(3).take(2).toIntOrNull() ?: 0)
+internal fun minutesOf(hhmm: String) = (hhmm.take(2).toIntOrNull() ?: 0) * 60 + (hhmm.drop(3).take(2).toIntOrNull() ?: 0)
 
-private fun gameStats(start: LocalDate, until: LocalDate): GameStats? {
+internal fun gameStats(start: LocalDate, until: LocalDate): GameStats? {
     val rows = GamePlaytime.between(start, until)
     val records = GameStore.titles.mapNotNull { (route, title) ->
         GameStore.summary(route)?.takeIf { !it.startsWith("继续") }?.let { "$title：$it" }
@@ -818,7 +1000,7 @@ private fun hourly(rows: List<Triple<LocalDate, String, Long>>): List<Long> {
     return out.toList()
 }
 
-private fun agentStats(start: LocalDate, until: LocalDate): AgentStats? {
+internal fun agentStats(start: LocalDate, until: LocalDate): AgentStats? {
     val rows = AgentUsage.between(start, until)
     fun grouped(prefix: String) = rows.filter { it.second.startsWith(prefix) }
         .groupBy { it.second.removePrefix(prefix) }.mapValues { (_, l) -> l.sumOf { it.third } }
@@ -838,7 +1020,7 @@ private fun agentStats(start: LocalDate, until: LocalDate): AgentStats? {
     )
 }
 
-private fun usageStats(start: LocalDate, until: LocalDate): UsageStats? {
+internal fun usageStats(start: LocalDate, until: LocalDate): UsageStats? {
     val rows = AppUsage.between(start, until)
     val launches = rows.filter { it.second == "launch" }
     if (launches.isEmpty()) return null
@@ -855,5 +1037,12 @@ private fun usageStats(start: LocalDate, until: LocalDate): UsageStats? {
         hourly = hourly(rows),
         features = opens.keys.count { it in titles },
         busiestDay = launches.groupBy { it.first }.mapValues { (_, l) -> l.sumOf { it.third } }.maxByOrNull { it.value }?.toPair(),
+        latestNight = lateHours(rows).entries.maxWithOrNull(compareBy({ it.value }, { it.key }))?.toPair(),
+        lateNightCount = lateHours(rows).size,
     )
 }
+
+/** 每天凌晨 0–3 点里最晚打开盒子的那个钟点（那天没熬夜就不在里面）。 */
+private fun lateHours(rows: List<Triple<LocalDate, String, Long>>): Map<LocalDate, Int> =
+    rows.filter { it.second.startsWith("hour:") }.mapNotNull { (d, key, _) -> key.removePrefix("hour:").toIntOrNull()?.takeIf { it in 0..3 }?.let { d to it } }
+        .groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.max() }

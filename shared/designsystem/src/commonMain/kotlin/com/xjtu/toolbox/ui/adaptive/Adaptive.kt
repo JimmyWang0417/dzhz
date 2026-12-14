@@ -87,13 +87,19 @@ fun AdaptiveCardGrid(
      */
     horizontalSpacing: Dp = spacing,
     minColumnWidth: Dp = 280.dp,
+    /** 名片墙：非 null 时手机上也按这个最小宽度排多列（一排两三张小卡），宽屏同理。 */
+    tileMinWidth: Dp? = null,
     content: LazyStaggeredGridScope.() -> Unit,
 ) {
     val wide = isWideLayout()
     // 实际滚动位置报给本页顶栏（按钮轮廓、折叠状态都按它）；外面没有顶栏时不报
     com.xjtu.toolbox.ui.glass.ReportScrollPosition(state)
     LazyVerticalStaggeredGrid(
-        columns = if (wide) StaggeredGridCells.Adaptive(minColumnWidth) else StaggeredGridCells.Fixed(1),
+        columns = when {
+            tileMinWidth != null -> StaggeredGridCells.Adaptive(tileMinWidth)
+            wide -> StaggeredGridCells.Adaptive(minColumnWidth)
+            else -> StaggeredGridCells.Fixed(1)
+        },
         modifier = if (wide) {
             modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = WideContentMaxWidth)
         } else {

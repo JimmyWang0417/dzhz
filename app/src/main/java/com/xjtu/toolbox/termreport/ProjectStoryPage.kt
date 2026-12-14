@@ -53,7 +53,7 @@ fun ProjectStoryBody(openUrl: (String) -> Unit) {
     val asOf = LocalDate.parse(p.date)
     val multi = p.multiNames
 
-    SmallTitle("它的来历")
+    SmallTitle("缘起")
     StoryCard {
         Text(
             "${born.year} 年 ${born.md()}",
@@ -67,7 +67,7 @@ fun ProjectStoryBody(openUrl: (String) -> Unit) {
             append("晚上 ${p.born.drop(11)}，第一次提交写着：「${p.firstCommit.substringAfter(": ")}」")
         })
         p.firstStarGap()?.let { gap ->
-            Para(when (gap) { 0L -> "当天"; 1L -> "第二天"; else -> "第 ${gap + 1} 天" } + "，它收到了第一颗星。")
+            Para(when (gap) { 0L -> "当天"; 1L -> "第二天"; else -> "第 ${gap + 1} 天" } + "，仓库收到了第一颗星。")
         }
         if (p.releases.isNotEmpty()) Para("到 ${asOf.year} 年 ${asOf.md()}，一共发了 ${p.releases.size} 个版本。")
     }
@@ -75,12 +75,12 @@ fun ProjectStoryBody(openUrl: (String) -> Unit) {
     installed?.takeIf { it >= born }?.let { d ->
         val then = p.releases.lastOrNull { LocalDate.parse(it.d) <= d }
         val after = p.releases.count { LocalDate.parse(it.d) > d }
-        SmallTitle("你和它")
+        SmallTitle("你与岱宗盒子")
         StoryCard {
             // 安装日期按系统的首次安装时间，卸载重装会往后推，所以说「这一段」
-            Para("你和它的这一段从 ${d.year} 年 ${d.md()}开始，那是它出生后的第 ${d.toEpochDays() - born.toEpochDays() + 1} 天" +
-                (then?.let { "，那时它还是 v${it.v}" } ?: "") + "。")
-            if (after > 0) Para("从那天到现在，它又更新了 $after 个版本。")
+            Para("${d.year} 年 ${d.md()}，你装上了岱宗盒子——项目起步的第 ${d.toEpochDays() - born.toEpochDays() + 1} 天" +
+                (then?.let { "，那时的版本还是 v${it.v}" } ?: "") + "。")
+            if (after > 0) Para("从那天起，又陪你走过了 $after 次更新。")
         }
     }
 
@@ -93,14 +93,14 @@ fun ProjectStoryBody(openUrl: (String) -> Unit) {
     }
 
     if (p.coders.isNotEmpty()) {
-        SmallTitle("写代码的人 · ${p.coders.size} 位")
+        SmallTitle("写过代码的同学 · ${p.coders.size} 位")
         StoryCard {
             Para("${p.commits} 次提交，分布在 ${p.commitDays} 天里，其中 ${p.lateCommits} 次在凌晨 0 点到 5 点。")
             NameWall(p.coders, multi)
         }
     }
     if (p.askers.isNotEmpty()) {
-        SmallTitle("提问题的人 · ${p.askers.size} 位")
+        SmallTitle("提过反馈的同学 · ${p.askers.size} 位")
         StoryCard {
             Para(buildString {
                 append("${p.issues} 个 issue，${p.issuesClosed} 个已经关闭。")
@@ -115,13 +115,13 @@ fun ProjectStoryBody(openUrl: (String) -> Unit) {
         }
     }
     if (p.talkers.isNotEmpty()) {
-        SmallTitle("在讨论区说话的人 · ${p.talkers.size} 位")
+        SmallTitle("在讨论区聊过天的同学 · ${p.talkers.size} 位")
         StoryCard {
             Para("${p.discussions} 个帖子。")
             NameWall(p.talkers, multi)
         }
     }
-    Note("名字后的小点：在不止一处留下过名字。这面墙只认得 GitHub 上的名字，QQ 群、集市、飞书表单里的同学也一起做了它。")
+    Note("带圆点的名字在多处都有参与。这面墙只记下了 GitHub 上的 ID，QQ 群、集市和反馈表单里出过主意的同学，同样是这份作品的一部分。")
 
     SmallTitle("写在最后")
     StoryCard {

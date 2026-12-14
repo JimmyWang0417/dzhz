@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.datetime.LocalDate
 
 /**
@@ -10,6 +11,9 @@ import kotlinx.datetime.LocalDate
  * 存进 `start_date_<学期>` 的是 ISO 文本，序列化走 `AppJson` ⇒ 老缓存逐字节可读。
  */
 object ScheduleCache {
+    /** 日程页和首页后台补课表共用，避免原始课表和过滤结果交错写入。 */
+    val courseWriteMutex = Mutex()
+
     /** 学期内数据的 TTL（90 天）。`:app` 的 `DataCache.TERM_TTL_MS` 与它同值。 */
     const val TERM_TTL_MS = 90L * 24 * 60 * 60 * 1000L
     private const val FOREVER = Long.MAX_VALUE
@@ -63,6 +67,15 @@ object ScheduleCache {
         if (weeks != null && weeks > 0) runCatching { cache.write(weeksKey(termCode), weeks) }
     }
 
+    /** 当前学期今天的教学周，不在教学周内为 0；没有学期或开学日缓存时 null。总周数见 [totalWeeks]，也算不出时只看是否已开学。 */
+    fun currentWeek(cache: ScheduleCacheStore, today: LocalDate = todayOnCampus()): Int? {
+        val term = readCurrentTerm(cache) ?: return null
+        val start = readStartDate(cache, term) ?: return null
+        val week = TermWeeks.weekOf(start, today)
+        val total = totalWeeks(cache, term, readCourses(cache, term, rememberCourseNames = false).orEmpty())
+        return if (week >= 1 && (total <= 0 || week <= total)) week else 0
+    }
+
     /** 见 [TermWeeks.total]。 */
     fun totalWeeks(cache: ScheduleCacheStore, termCode: String, courses: List<CourseItem>): Int =
         TermWeeks.total(cache.read<Int>(weeksKey(termCode), FOREVER) ?: 0, courses)
@@ -74,19 +87,19 @@ object ScheduleCache {
         runCatching { cache.write(examsKey(termCode), exams) }
     }
 
+    /** 课程号 → 学分（课表接口不给，另外查来的，见 [JwxtScheduleSource.courseCredits]）；学分不会变，长期有效。 */
+    fun readCredits(cache: ScheduleCacheStore, termCode: String): Map<String, Double> =
+        cache.read<Map<String, Double>>("credits_$termCode", FOREVER).orEmpty()
+
+    fun writeCredits(cache: ScheduleCacheStore, termCode: String, credits: Map<String, Double>) {
+        runCatching { cache.write("credits_$termCode", credits) }
+    }
+
     fun readUnscheduled(cache: ScheduleCacheStore, termCode: String): List<UnscheduledCourse> =
         cache.read<List<UnscheduledCourse>>("unscheduled_$termCode", FOREVER).orEmpty()
 
     fun writeUnscheduled(cache: ScheduleCacheStore, termCode: String, courses: List<UnscheduledCourse>) {
         runCatching { cache.write("unscheduled_$termCode", courses) }
-    }
-
-    /** 用户点了「忽略」的未排课（[UnscheduledCourse.id]）。 */
-    fun readDismissedUnscheduled(cache: ScheduleCacheStore, termCode: String): Set<String> =
-        cache.read<Set<String>>("unscheduled_dismissed_$termCode", FOREVER).orEmpty()
-
-    fun writeDismissedUnscheduled(cache: ScheduleCacheStore, termCode: String, ids: Set<String>) {
-        runCatching { cache.write("unscheduled_dismissed_$termCode", ids) }
     }
 
     fun readOptimizedCourses(cache: ScheduleCacheStore, termCode: String, ttlMs: Long = TERM_TTL_MS): List<CourseItem>? =
@@ -106,19 +119,37 @@ object ScheduleCache {
         if (termCode.isNotBlank()) runCatching { cache.write(rawKey(termCode), courses) }
     }
 
+    /**
+     * 一份刚从网络取到的整学期课表落盘：原样一份（变更检测用）+ 剔除节假日的一份（展示用）。
+     * 日程页、后台补缓存、后台课表变更检查都走这一处，首页、小组件、提醒读到的永远是同一份。
+     * 调用方持有 [courseWriteMutex]，并在里面确认过还是同一个账号。返回剔除节假日后的那份。
+     */
+    fun storeFreshCourses(
+        cache: ScheduleCacheStore,
+        termCode: String,
+        fresh: List<CourseItem>,
+        holidays: Map<LocalDate, String>,
+        startOfTerm: LocalDate? = readStartDate(cache, termCode),
+    ): List<CourseItem> {
+        val optimized = filterByHolidays(fresh, startOfTerm, holidays)
+        writeRawCourses(cache, termCode, fresh)
+        writeOptimizedCourses(cache, termCode, optimized)
+        return optimized
+    }
+
     /** 优先剔除过节假日的版本，没有再用原样的。 */
-    fun readCourses(cache: ScheduleCacheStore, termCode: String): List<CourseItem>? =
+    fun readCourses(cache: ScheduleCacheStore, termCode: String, rememberCourseNames: Boolean = true): List<CourseItem>? =
         (readOptimizedCourses(cache, termCode, FOREVER) ?: readRawCourses(cache, termCode, FOREVER))
             // 顺手记下这学期出现过的课名：收纳里「自建待办」的快捷色片按这些课名算颜色
             // （见 [ScheduleColorSeen]）。只记不读，读不到课表时什么也不发生。
-            ?.also { courses -> ScheduleColorSeen.note(courses.map { it.courseName }) }
+            ?.also { courses -> if (rememberCourseNames) ScheduleColorSeen.note(courses.map { it.courseName }) }
 
     /** 本学期的课表和开学日期：首页、屁岱、桌面小组件共用。 */
     data class TermSchedule(val code: String, val courses: List<CourseItem>, val start: LocalDate?)
 
-    fun readCurrentTermSchedule(cache: ScheduleCacheStore): TermSchedule? {
+    fun readCurrentTermSchedule(cache: ScheduleCacheStore, rememberCourseNames: Boolean = true): TermSchedule? {
         val code = readCurrentTerm(cache) ?: return null
-        return TermSchedule(code, readCourses(cache, code).orEmpty(), readStartDate(cache, code))
+        return TermSchedule(code, readCourses(cache, code, rememberCourseNames).orEmpty(), readStartDate(cache, code))
     }
 
     /** [term]（默认本学期）的课表和开学日期都在，首页才算得出下一项安排。 */
@@ -178,10 +209,10 @@ object ScheduleCache {
     }
 
     /** 已结束且本地该有的都有：封存后不再为它发请求。 */
-    fun isSealed(cache: ScheduleCacheStore, term: String): Boolean {
+    fun isSealed(cache: ScheduleCacheStore, term: String, rememberCourseNames: Boolean = true): Boolean {
         if (term.isBlank()) return false
         val start = readStartDate(cache, term) ?: return false
-        val courses = readCourses(cache, term) ?: return false
+        val courses = readCourses(cache, term, rememberCourseNames) ?: return false
         return isFinishedByDate(start, totalWeeks(cache, term, courses))
     }
 }

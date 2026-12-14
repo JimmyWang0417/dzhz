@@ -25,6 +25,7 @@ class AppearanceSettings private constructor(context: Context) {
     private val _navBarStyle = MutableStateFlow(store.navBarStyle)
     private val _reducedEffects = MutableStateFlow(store.reducedEffects)
     private val _showQuickActions = MutableStateFlow(store.showQuickActions)
+    private val _showChannelBanner = MutableStateFlow(store.showChannelBanner)
     private val _bottomTabs = MutableStateFlow(store.bottomTabs)
 
     /** "system" / "light" / "dark"，见 [CredentialStore.DARK_MODE_SYSTEM] 等。 */
@@ -37,6 +38,7 @@ class AppearanceSettings private constructor(context: Context) {
     /** 简化光效，见 [CredentialStore.reducedEffects]。 */
     val reducedEffects: StateFlow<Boolean> = _reducedEffects.asStateFlow()
     val showQuickActions: StateFlow<Boolean> = _showQuickActions.asStateFlow()
+    val showChannelBanner: StateFlow<Boolean> = _showChannelBanner.asStateFlow()
 
     /** 底栏从左到右的格子 id，见 [CredentialStore.bottomTabs]。 */
     val bottomTabs: StateFlow<List<String>> = _bottomTabs.asStateFlow()
@@ -51,6 +53,7 @@ class AppearanceSettings private constructor(context: Context) {
         _navBarStyle.value = store.navBarStyle
         _reducedEffects.value = store.reducedEffects
         _showQuickActions.value = store.showQuickActions
+        _showChannelBanner.value = store.showChannelBanner
         _bottomTabs.value = store.bottomTabs
     }
 

@@ -103,12 +103,14 @@ jobs:
         with:
           cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
           cache-disabled: ${{ inputs.no_cache == true }}
+          # transforms 每次推送都存一份（约 300MB），很快顶满仓库 10GB 上限，把依赖挤掉；它本地重新生成也快
+          gradle-home-cache-excludes: caches/*/transforms
 
-      # 与 build.yml 一致：compileSdk 37 不在镜像里
+      # 与 build.yml 一致：compileSdk 37.2 不在镜像里
       - name: 装 Android SDK 37
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" --channel=3 > /dev/null
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
 
       - name: 装中日字体（离屏布局测试要量中文字宽）
         run: |
@@ -161,12 +163,14 @@ jobs:
         with:
           cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
           cache-disabled: ${{ inputs.no_cache == true }}
+          # transforms 每次推送都存一份（约 300MB），很快顶满仓库 10GB 上限，把依赖挤掉；它本地重新生成也快
+          gradle-home-cache-excludes: caches/*/transforms
 
       # :core / :data 带 android 目标，配置阶段就得有 SDK。
       - name: 装 Android SDK 37
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" --channel=3 > /dev/null
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
 
       # 桌面端测试里有离屏渲染的断言，中文字宽同样要量。
       - name: 装中日字体
@@ -216,11 +220,13 @@ jobs:
         with:
           cache-read-only: ${{ env.CACHE_READ_ONLY == 'true' }}
           cache-disabled: ${{ inputs.no_cache == true }}
+          # transforms 每次推送都存一份（约 300MB），很快顶满仓库 10GB 上限，把依赖挤掉；它本地重新生成也快
+          gradle-home-cache-excludes: caches/*/transforms
 
       - name: 装 Android SDK 37
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.0" "build-tools;37.0.0" --channel=3 > /dev/null
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
 
       # 镜像里自带 Chrome；web/build.gradle.kts 会自己去 /usr/bin/google-chrome 找，
       # Karma 用 ChromeHeadlessNoSandbox 跑。

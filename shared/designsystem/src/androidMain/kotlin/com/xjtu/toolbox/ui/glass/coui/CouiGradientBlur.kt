@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.CompositingStrategy as ComposeCompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -37,26 +36,23 @@ fun Modifier.drawCouiGradientBackdrop(
     backdrop: CouiBackdrop,
     fadeHeightPx: Float,
     referenceBlurRadiusPx: Float,
-    gradientSpeed: Float? = null,
 ): Modifier {
-    require(gradientSpeed == null || gradientSpeed.isFinite() && gradientSpeed > 0f)
+    // passes[1] 本身已是离屏结果，外层只需裁剪，不再多开一层冗余的 Offscreen FBO。
     return graphicsLayer {
         shape = RectangleShape
         clip = true
-        compositingStrategy = ComposeCompositingStrategy.Offscreen
-    }.then(GradientBackdropElement(backdrop, fadeHeightPx, referenceBlurRadiusPx, gradientSpeed))
+    }.then(GradientBackdropElement(backdrop, fadeHeightPx, referenceBlurRadiusPx))
 }
 
 private data class GradientBackdropElement(
     val backdrop: CouiBackdrop,
     val fadeHeightPx: Float,
     val referenceBlurRadiusPx: Float,
-    val gradientSpeed: Float?,
 ) : ModifierNodeElement<GradientBackdropNode>() {
-    override fun create() = GradientBackdropNode(backdrop, fadeHeightPx, referenceBlurRadiusPx, gradientSpeed)
+    override fun create() = GradientBackdropNode(backdrop, fadeHeightPx, referenceBlurRadiusPx)
     override fun update(node: GradientBackdropNode) {
-        node.backdrop = backdrop
-        node.update(fadeHeightPx, referenceBlurRadiusPx, gradientSpeed)
+        node.updateBackdrop(backdrop)
+        node.update(fadeHeightPx, referenceBlurRadiusPx)
     }
     override fun InspectorInfo.inspectableProperties() { name = "drawCouiGradientBackdrop" }
 }
@@ -65,7 +61,6 @@ private class GradientBackdropNode(
     backdrop: CouiBackdrop,
     private var fadeHeightPx: Float,
     private var referenceBlurRadiusPx: Float,
-    private var gradientSpeed: Float?,
 ) : DrawCouiBackdropNode(backdrop) {
     private var passes = emptyList<GraphicsLayer>()
     private var renderer: CouiGradientRenderer? = null
@@ -84,12 +79,10 @@ private class GradientBackdropNode(
         super.onDetach()
     }
 
-    fun update(fadeHeightPx: Float, referenceBlurRadiusPx: Float, gradientSpeed: Float?) {
-        if (this.fadeHeightPx != fadeHeightPx || this.referenceBlurRadiusPx != referenceBlurRadiusPx ||
-            this.gradientSpeed != gradientSpeed) {
+    fun update(fadeHeightPx: Float, referenceBlurRadiusPx: Float) {
+        if (this.fadeHeightPx != fadeHeightPx || this.referenceBlurRadiusPx != referenceBlurRadiusPx) {
             this.fadeHeightPx = fadeHeightPx
             this.referenceBlurRadiusPx = referenceBlurRadiusPx
-            this.gradientSpeed = gradientSpeed
             renderer = null
         }
     }
@@ -97,7 +90,7 @@ private class GradientBackdropNode(
     override fun configureEffects(scope: CouiBackdropEffectScope) {
         val density = scope.recordingDensity
         val current = renderer?.takeIf { rendererDensity == density }
-            ?: CouiGradientRenderer(fadeHeightPx, referenceBlurRadiusPx, gradientSpeed, density, passes).also {
+            ?: CouiGradientRenderer(fadeHeightPx, referenceBlurRadiusPx, density, passes).also {
                 renderer = it
                 rendererDensity = density
             }
@@ -118,7 +111,6 @@ private class GradientBackdropNode(
 private class CouiGradientRenderer(
     private val fadeHeightPx: Float,
     private val referenceBlurRadiusPx: Float,
-    private val gradientSpeed: Float?,
     private val density: Density,
     private val passes: List<GraphicsLayer>,
 ) {
@@ -127,7 +119,7 @@ private class CouiGradientRenderer(
         (referenceBlurRadiusPx * SigmaScale + 0.5f) * 3f / BlurOffsetPx,
     ).toInt()
     // 两遍共用一份程序，每次建 effect 前重设全部 uniform（见 CouiShaderCache）
-    private val shader by lazy { CouiShaderCache.get(gradientGaussianShader(kernelRadius, gradientSpeed)) }
+    private val shader by lazy { CouiShaderCache.get(gradientGaussianShader(kernelRadius)) }
 
     /** 中间图相对原尺寸的比例：低版本整块 BlurEffect 不降。 */
     private val resolution = if (couiEffectsSupported) 0.5f else 1f
@@ -186,7 +178,7 @@ private class CouiGradientRenderer(
             lastHeight = height
             return
         }
-        val gradientHeight = if (gradientSpeed == null) fadeHeightPx else height
+        val gradientHeight = fadeHeightPx.coerceAtMost(height)
         // 中间图坐标 = 原尺寸 × resolution；采样间距仍对应原尺寸的 BlurOffsetPx
         val offset = BlurOffsetPx * resolution
         repeat(2) { index ->
@@ -206,9 +198,8 @@ private class CouiGradientRenderer(
 
 // libhwui.so: OplusGradientGaussianBlurEffect::make_blur_effect, 保留整数半径、权重和剩余中心权重。
 // shortcut: 噪声种子固定, 不复刻原厂逐次随机的时间变化; 需要动态噪声时再接入渲染时钟。
-private fun gradientGaussianShader(kernelRadius: Int, gradientSpeed: Float?): String = """
+private fun gradientGaussianShader(kernelRadius: Int): String = """
     const int in_blurRadius = $kernelRadius;
-    const float PI = 3.1415926;
     uniform shader child;
     uniform float2 inputSize;
     uniform float gradientTop;
@@ -229,36 +220,45 @@ private fun gradientGaussianShader(kernelRadius: Int, gradientSpeed: Float?): St
     half4 main(float2 coord) {
         float4 c = sampleChild(coord);
         float position = clamp((coord.y - gradientTop) / gradientHeight, 0.0, 1.0);
-        // 通用入口保留 smoothstep；显式原厂分支使用 1-pow(1-ratio,speed)。
-        float ratio = ${if (gradientSpeed == null) "smoothstep(0.0, 1.0, 1.0 - position)" else "1.0 - pow(position, ${gradientSpeed})"};
-        float radiusF = float(in_blurRadius) * ratio;
-        int radius = int(radiusF);
-        float keep = in_fadeOut > 0.5 ? smoothstep(1.0, 4.0, radiusF) : 1.0;
-        if (radius <= 1) return half4(c * keep);
+        // 半径按二次曲线收到零：末端斜率为零，越往下糊得越轻，没有「糊 → 清」的线。
+        // 全程是真的变半径模糊；清晰页面只在半径不足两像素时才换上来——
+        // 提前把清晰层和模糊层叠在一起，字会带着一圈晕。
+        float ratio = 1.0 - position;
+        float radiusF = float(in_blurRadius) * ratio * ratio;
+        float keep = in_fadeOut > 0.5 ? smoothstep(0.4, 3.2, radiusF) : 1.0;
+        if (radiusF <= 0.5) return half4(c * keep);
         // 卷积结果恢复中心 alpha 后恒为零; 保留清晰端直通, 不截断低但非零的覆盖率。
         if (c.a == 0.0) return half4(0.0);
         float2 offset = float2(0.0);
-        float sumWeight = 0.0;
-        // 颜色累加与覆盖率归一保持 float，避免 half 舍入随整数半径形成横向色带。
-        float4 finalColor = float4(0.0);
-        // 原厂权重 N(0, radius/3)；逐项递推 w(i+1) = w(i)·e^{-(2i+1)/2σ²}，每像素只算三次 exp
-        float sigma = float(radius) / 3.0;
-        float twoSigma2 = 2.0 * sigma * sigma + 0.00000001;
-        float w = exp(-1.0 / twoSigma2) / sqrt(2.0 * PI * sigma * sigma);
+        // 颜色累加与覆盖率归一保持 float，避免 half 舍入形成横向色带。
+        float4 finalColor = c;
+        float sumWeight = 1.0;
+        // 利用硬件双线性插值把相邻两项 (i, i+1) 合并为 1 次采样，纹理采样次数减半、视觉等价
+        float sigma = radiusF / 3.0;
+        float twoSigma2 = 2.0 * sigma * sigma;
+        float w1 = exp(-1.0 / twoSigma2);
         float ratioStep = exp(-3.0 / twoSigma2);
         float ratioGrowth = exp(-2.0 / twoSigma2);
-        for (int i = 1; i <= in_blurRadius; i++) {
-            if (i > radius) break;
-            float weight = clamp(w, 0.0, 1.0);
-            offset.x = min(in_blurOffset.x, float(radius)) * float(i);
-            offset.y = min(in_blurOffset.y, float(radius)) * float(i);
-            finalColor += sampleChild(coord - offset) * weight;
-            finalColor += sampleChild(coord + offset) * weight;
-            sumWeight += 2.0 * weight;
-            w *= ratioStep;
+        for (int i = 1; i <= in_blurRadius; i += 2) {
+            if (float(i) > radiusF + 1.0) break;
+            float w2 = w1 * ratioStep;
             ratioStep *= ratioGrowth;
+            if (i + 1 <= in_blurRadius && float(i + 1) <= radiusF + 1.0) {
+                float wPair = w1 + w2;
+                float tap = float(i) + w2 / max(wPair, 1e-6);
+                offset = float2(in_blurOffset) * tap;
+                finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * wPair;
+                sumWeight += 2.0 * wPair;
+                w1 = w2 * ratioStep;
+                ratioStep *= ratioGrowth;
+            } else {
+                offset = float2(in_blurOffset) * float(i);
+                finalColor += (sampleChild(coord - offset) + sampleChild(coord + offset)) * w1;
+                sumWeight += 2.0 * w1;
+                break;
+            }
         }
-        finalColor += c * (1.0 - sumWeight);
+        finalColor /= sumWeight;
         // 屏幕外没有页面采样; 恢复有效颜色但不扩张中心覆盖度, 避免顶边变暗或补成不透明。
         if (finalColor.a <= 0.0) return half4(0.0);
         finalColor = float4(finalColor.rgb * (c.a / finalColor.a), c.a);

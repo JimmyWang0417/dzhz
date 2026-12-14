@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.web
 
+import com.xjtu.toolbox.archive.ArchivePaths
+
+import com.xjtu.toolbox.archive.ArchiveRowFamilies
+
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveFixture
 import com.xjtu.toolbox.archive.ArchiveImportTarget
@@ -33,7 +37,8 @@ class ArchiveInteropTest {
 
         val result = StoreArchive.import(archiveSourceOf(archiveFromFixture()), target)
 
-        assertEquals(ImportResult.Ok(keysWritten = 7, keysKept = 0, filesWritten = 2), result)
+        // 夹具里的自建日程是空数组：行族逐行合并，没有行就什么都不写（空数组不等于「这一族是空的」）
+        assertEquals(ImportResult.Ok(keysWritten = 7, keysKept = 0, filesWritten = 1), result)
 
         val appSettings = assertNotNull(target.store("app_settings"), "app_settings 应当落下来了")
         assertEquals(ArchiveFixture.appSettings.keys, appSettings.keys)
@@ -66,8 +71,11 @@ class ArchiveInteropTest {
 
         assertNull(target.store("xjtu_credentials"), "凭据族不进档案（A8），导入也不该写它")
 
-        // files 那一层：两条都带着自己的命名空间落下来
-        assertEquals(ArchiveFixture.files.map { it.relPath }.sorted(), target.filePaths().sorted())
+        // files 那一层：整份文件那条带着自己的命名空间落下来；空的行族不落
+        assertEquals(
+            ArchiveFixture.files.filterNot { isEmptyRowFamily(it.relPath, it.content) }.map { it.relPath }.sorted(),
+            target.filePaths().sorted(),
+        )
     }
 
     @Test
@@ -87,12 +95,17 @@ class ArchiveInteropTest {
         )
 
         // manifest 元数据各端不同 ⇒ 只比 stores/ 与 files/ 的字节；路径集合不比顺序。
+        // 空的行族导入时不落、导出时也不写，往返后本来就没有它
+        val expected = archive.filterKeys { path ->
+            path != "manifest.json" &&
+                ArchivePaths.parseFilePath(path)?.let { (relPath, _) -> isEmptyRowFamily(relPath, archive.getValue(path)) } != true
+        }
         assertEquals(
-            archive.keys.filterNot { it == "manifest.json" }.toSet(),
+            expected.keys,
             again.keys.filterNot { it == "manifest.json" }.toSet(),
             "档案里的条目集合在本端往返之后应当逐字相同",
         )
-        archive.filterKeys { it != "manifest.json" }.forEach { (path, bytes) ->
+        expected.forEach { (path, bytes) ->
             assertEquals(bytes, again[path], "「$path」在本端往返之后应当逐字相同")
         }
     }
@@ -137,3 +150,7 @@ private class MemoryTarget : ArchiveImportTarget {
     /** 端内现有文件的相对路径（断言用）。 */
     fun filePaths(): List<String> = files.keys.map { it.second }
 }
+
+/** 行族（自建日程等）里一行都没有的条目：导入不落、导出也不写。 */
+private fun isEmptyRowFamily(relPath: String, content: String): Boolean =
+    ArchiveRowFamilies.of(relPath) != null && content.trim() == "[]"

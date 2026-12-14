@@ -61,11 +61,16 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
+    <!--
+        预测性返回（#736）：打开后返回栈里「划入划出」的子页支持跟手返回（miuix-nav 内建）。
+        从首页卡片放大进来的页跟手缩回卡片观感差，由 AppNavHost.page() 里的 BackHandler 截住，
+        返回键仍照常弹栈；一镜到底的 SeamlessPageActivity 仍单独关闭，见其注释。
+    -->
     <application
         android:name=".XjtuApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:enableOnBackInvokedCallback="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -172,7 +177,8 @@
 
         <receiver
             android:name=".widget.ScheduleWidget2x2Provider"
-            android:exported="true">
+            android:label="@string/schedule_widget_2x2_name"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -183,7 +189,8 @@
 
         <receiver
             android:name=".widget.ScheduleWidget4x2Provider"
-            android:exported="true">
+            android:label="@string/schedule_widget_4x2_name"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -194,6 +201,7 @@
 
         <receiver
             android:name=".widget.CampusCardWidgetProvider"
+            android:label="@string/campus_card_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -205,6 +213,7 @@
 
         <receiver
             android:name=".widget.NoticeWidgetProvider"
+            android:label="@string/notice_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -216,6 +225,7 @@
 
         <receiver
             android:name=".widget.TodoWidgetProvider"
+            android:label="@string/todo_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -227,7 +237,8 @@
 
         <receiver
             android:name=".widget.SmartWidgetProvider"
-            android:exported="true">
+            android:label="@string/smart_widget_name"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -248,6 +259,17 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".plugin.PluginTimerReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
@@ -284,6 +306,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_provider_paths" />
         </provider>
+        <receiver android:name=".dev.SecretCodeReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SECRET_CODE" />
+                <action android:name="android.telephony.action.SECRET_CODE" />
+                <data android:scheme="android_secret_code" android:host="3949338" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

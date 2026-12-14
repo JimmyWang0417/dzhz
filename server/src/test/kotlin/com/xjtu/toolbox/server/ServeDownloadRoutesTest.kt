@@ -31,7 +31,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 /**
  * 下载那一族的契约测试（`docs/api-contract.md`）。
  *
- * ⚠️ 注入一份**可控的** [DownloadManager]：生产装配里的 `JvmDownloadEngine` 会真发 HTTP、
+ * ⚠️ 注入一份**可控的** [DownloadManager]：生产装配里的 `HttpDownloadEngine` 会真发 HTTP、
  * `JvmDownloadFileSystem` 会往操作者的 `~/Downloads` 写文件 —— 契约测试不该碰这两样。
  * 引擎用一个闸门卡住，好让「下载中」那一档能被钉住（进度那一条是屏上轮询的）。
  */
@@ -518,6 +518,10 @@ private class FakeTaskStore : DownloadTaskStore {
 
     override suspend fun updateSpeed(id: Long, speed: Long) {
         replace(id) { it.copy(downloadSpeed = speed) }
+    }
+
+    override suspend fun requeue(id: Long, videoUrl: String) {
+        replace(id) { it.copy(videoUrl = videoUrl, status = DownloadStatus.PENDING, errorMessage = null, downloadSpeed = 0, completeTime = null) }
     }
 
     private fun replace(id: Long, transform: (DownloadTask) -> DownloadTask) {

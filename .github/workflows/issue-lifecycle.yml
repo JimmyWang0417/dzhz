@@ -1,0 +1,119 @@
+name: Issue lifecycle
+
+# PR 与关联 issue 的状态联动。dev 不是默认分支，GitHub 自带的「Closes #N 自动关闭」
+# 只在 PR 合入默认分支时生效，合入 dev 永远不触发——这里用 workflow 补上整套联动：
+#
+#   PR 打开 / 重开：正文 Closes/Fixes/Resolves 关联的 open issue → 🔍 State:In Review
+#   PR 合并：→ 清掉所有 State:*，挂 ✅ State:Completed，关闭并留一条溯源评论
+#   PR 未合并就关（被拒）：→ 🔍 State:In Review 回退 🔧 State:In Progress
+#
+# 关联识别用 GraphQL closingIssuesReferences（按 PR 正文关键字算，与合并提交信息无关），
+# 再拿正文正则兜底；已关闭 / 找不到的 issue 跳过，单个失败不影响其余。
+# 草稿 PR 也联动（引用了 issue 的草稿同样算 In Review）；fork 来的 PR 无写权限，直接跳过。
+# pull_request 事件跑的是 PR 合并引用上的本文件，所以本 PR 起即可对所有后续 PR 生效。
+
+on:
+  pull_request:
+    types: [opened, reopened, closed]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+# 同一 PR 的事件（opened 与 closed）可能几乎同时到，按 PR 编号串行执行，
+# 后跑的读到的才是最新标签状态；不取消在跑的（事件语义都该落地）
+concurrency:
+  group: issue-lifecycle-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: ${{ !github.event.pull_request.head.repo.fork }}
+    steps:
+      - name: 同步关联 issue 的状态
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          REPO: ${{ github.repository }}
+          # runner 上没有 git 仓库上下文，gh 靠它定位仓库；GraphQL 查询仍显式传 owner/name
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # 关联的 issue：closingIssuesReferences 按正文关键字算（与合并提交信息无关），正则兜底。
+          # 跨仓引用（Fixes other/repo#N）按 nameWithOwner 过滤，防止编号串到本仓库同名 issue 上
+          linked=$(gh api graphql -f owner="${REPO%%/*}" -f name="${REPO#*/}" -F pr="$PR" -f query='
+            query($owner:String! $name:String! $pr:Int!){
+              repository(owner:$owner name:$name){
+                pullRequest(number:$pr){
+                  closingIssuesReferences(first:20){ nodes{ number state repository{ nameWithOwner } } }
+                }
+              }
+            }' --jq '.data.repository.pullRequest.closingIssuesReferences.nodes[]
+                     | select(.repository.nameWithOwner == "'"$REPO"'")
+                     | "\(.number) \(.state)"' || true)
+          body=$(gh pr view "$PR" --json body --jq .body || true)
+          extra=$(printf '%s' "$body" \
+            | grep -oiE '(close[sd]?|fix(e[sd]?)?|resolv(e[sd]?|es))[: \t,，；]*#[0-9]+' \
+            | grep -oE '[0-9]+' | sort -un || true)
+
+          issues=$( { [ -n "$linked" ] && printf '%s\n' "$linked" | awk '{print $1}'; printf '%s\n' "$extra"; } | sort -un | grep -v '^$' || true )
+          if [ -z "$issues" ]; then
+            echo "PR 正文没有 Closes/Fixes/Resolves 关联任何 issue，跳过"
+            exit 0
+          fi
+
+          # 目标状态：合并 → 关闭+Completed；开/重开 → In Review；被拒 → 回退 In Progress
+          if [ "$ACTION" = "closed" ]; then
+            if [ "$MERGED" = "true" ]; then TARGET=completed; else TARGET=revert; fi
+          else
+            TARGET=review
+          fi
+          echo "事件=$ACTION merged=$MERGED → $TARGET；关联 issue：$(echo "$issues" | tr '\n' ' ')"
+
+          # 单个 issue 的写入失败只记日志继续，不中断其余 issue（不用 set -e 放大故障）
+          while IFS= read -r n; do
+            state=$(gh issue view "$n" --json state --jq .state 2>/dev/null || echo MISSING)
+            if [ "$state" != "OPEN" ]; then
+              echo "#$n 已是 $state，跳过"
+              continue
+            fi
+            # 清掉所有 State:*，再挂目标标签。标签名带空格（🔍 State:In Review），必须逐行读。
+            # 任一删除失败就跳过这个 issue：不然旧状态标签还挂着，新状态又叠上去，两个 State 并存
+            failed=0
+            while IFS= read -r l; do
+              [ -n "$l" ] || continue
+              if ! gh issue edit "$n" --remove-label "$l" >/dev/null; then
+                echo "#$n 移除标签「$l」失败，跳过该 issue"
+                failed=1
+              fi
+            done < <(gh issue view "$n" --json labels --jq '.labels[].name' | grep 'State:' || true)
+            if [ "$failed" = 1 ]; then continue; fi
+            case "$TARGET" in
+              completed)
+                # 先挂 Completed 再关闭：挂标签失败时留在 OPEN，下个事件还能补齐；
+                # 关了却没标签的话，这个脚本对已关闭 issue 直接跳过，永远补不回来
+                if gh issue edit "$n" --add-label "✅ State:Completed" >/dev/null; then
+                  gh issue close "$n" --comment "已在 PR #$PR「$TITLE」修复并合入 $BASE。" \
+                    || echo "#$n 关闭失败（标签已挂好），继续"
+                else
+                  echo "#$n 挂 Completed 标签失败，保持 OPEN，继续"
+                  continue
+                fi
+                ;;
+              review)
+                gh issue edit "$n" --add-label "🔍 State:In Review" >/dev/null \
+                  || echo "#$n 挂 In Review 标签失败，继续"
+                ;;
+              revert)
+                gh issue edit "$n" --add-label "🔧 State:In Progress" >/dev/null \
+                  || echo "#$n 回退 In Progress 标签失败，继续"
+                ;;
+            esac
+            echo "#$n → $TARGET"
+          done <<< "$issues"

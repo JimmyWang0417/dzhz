@@ -56,6 +56,7 @@ internal object AgentPdfReader {
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             if (e is IllegalArgumentException) throw e
             return AgentDocReader.Doc(ToolReply.failed("read_pdf", e.message ?: e.javaClass.simpleName))
         }

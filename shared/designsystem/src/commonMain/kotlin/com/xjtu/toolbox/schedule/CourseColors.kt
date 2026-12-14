@@ -95,8 +95,11 @@ object CourseColors {
 }
 
 /** 课程集合或用户改色（[CourseColors.revision]）变化时重算；课格只查表，不用每格读一次存储。 */
+val LocalUseSavedCourseColors = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 @Composable
 fun rememberCourseColors(names: List<String>): Map<String, Color> {
+    if (!LocalUseSavedCourseColors.current) return remember(names) { courseColorMap(names, useSavedColors = false) }
     val revision = CourseColors.revision
     val account = AccountContext.activeAccountId
     return remember(names, revision, account) { courseColorMap(names) }

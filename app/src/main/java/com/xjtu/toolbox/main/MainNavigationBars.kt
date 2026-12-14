@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -223,7 +224,7 @@ internal class AndroidShellTabArt(
  * null（屁岱不在底栏上）时气泡居中。
  */
 @Composable
-internal fun BarBubbleSlot(anchorX: Float?, content: @Composable () -> Unit) {
+internal fun BarBubbleSlot(anchorX: Float?, content: @Composable (pivot: TransformOrigin) -> Unit) {
     var hostLeft by remember { mutableFloatStateOf(0f) }
     var hostWidth by remember { mutableIntStateOf(0) }
     var bubbleWidth by remember { mutableIntStateOf(0) }
@@ -250,7 +251,16 @@ internal fun BarBubbleSlot(anchorX: Float?, content: @Composable () -> Unit) {
                     layout(constraints.maxWidth, placeable.height) { placeable.place(x, 0) }
                 }
                 .onSizeChanged { bubbleWidth = it.width },
-        ) { content() }
+        ) {
+            // 弹出的原点落在锚点（小岱球）上：横向是球在气泡里的位置，纵向在气泡底边再往下一截
+            val left = leftOf(bubbleWidth)
+            val pivotX = if (anchorX != null && left != null && bubbleWidth > 0) {
+                ((anchorX - hostLeft - left) / bubbleWidth).coerceIn(0f, 1f)
+            } else {
+                0.5f
+            }
+            content(TransformOrigin(pivotX, 1.5f))
+        }
     }
 }
 

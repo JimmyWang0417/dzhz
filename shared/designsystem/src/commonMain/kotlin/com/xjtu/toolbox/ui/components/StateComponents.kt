@@ -60,6 +60,7 @@ fun LoadingState(
             .graphicsLayer { alpha = shown.value },
         contentAlignment = Alignment.Center
     ) {
+        val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             MorphingLoader()
             if (message != null) {
@@ -67,7 +68,7 @@ fun LoadingState(
                 Text(
                     message,
                     style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    color = ink
                 )
             }
         }
@@ -90,6 +91,7 @@ fun ErrorState(
             .padding(vertical = 48.dp),
         contentAlignment = Alignment.Center
     ) {
+        val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
                 icon,
@@ -101,7 +103,7 @@ fun ErrorState(
             Text(
                 message,
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = ink,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 32.dp)
             )
@@ -131,25 +133,26 @@ fun EmptyState(
             .padding(vertical = 48.dp),
         contentAlignment = Alignment.Center
     ) {
+        val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.size(48.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f)
+                tint = ink.copy(alpha = ink.alpha * 0.6f)
             )
             Spacer(Modifier.height(16.dp))
             Text(
                 title,
                 style = MiuixTheme.textStyles.subtitle,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                color = ink
             )
             if (subtitle.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     subtitle,
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+                    color = ink.copy(alpha = ink.alpha * 0.7f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 32.dp)
                 )

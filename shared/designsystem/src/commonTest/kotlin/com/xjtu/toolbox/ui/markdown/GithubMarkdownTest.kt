@@ -103,4 +103,113 @@ class GithubMarkdownTest {
         assertEquals("\\<details\\> 🎉 :core:", githubHtmlToMarkdown("&lt;details&gt; :tada: :core:"))
         assertEquals("`<b>x</b>`", githubHtmlToMarkdown("`<b>x</b>`"))
     }
+
+    @Test
+    fun `行首的块级公式切成公式块，可跨行`() {
+        assertEquals(
+            listOf(PostPart.Math("E = mc^2", "\$\$\nE = mc^2\n\$\$")),
+            splitPostParts("\$\$\nE = mc^2\n\$\$"),
+        )
+        assertEquals(
+            listOf(PostPart.Math("a^2+b^2=c^2", "\$\$a^2+b^2=c^2\$\$"), PostPart.Text("后文")),
+            splitPostParts("\$\$a^2+b^2=c^2\$\$\n后文"),
+        )
+        assertEquals(
+            listOf(PostPart.Math("E = mc^2", "\\[\nE = mc^2\n\\]")),
+            splitPostParts("\\[\nE = mc^2\n\\]"),
+        )
+    }
+
+    @Test
+    fun `闭合标记同行的后缀留给正文，公式正文可以反斜杠开头`() {
+        // CodeRabbit Major：$$…$$ 后面同行的字不能跟着闭合标记一起被吞掉
+        assertEquals(
+            listOf(PostPart.Math("a+b", "\$\$a+b\$\$"), PostPart.Text("后文")),
+            splitPostParts("\$\$a+b\$\$ 后文"),
+        )
+        assertEquals(
+            listOf(PostPart.Math("x", "\\[x\\]"), PostPart.Text("尾\n\n下一段")),
+            splitPostParts("\\[x\\] 尾\n\n下一段"),
+        )
+        // 正文以反斜杠开头是合法 latex（\alpha…），不能被当转义挡掉
+        assertEquals(
+            listOf(PostPart.Math("\\alpha + \\beta", "\$\$\\alpha + \\beta\$\$")),
+            splitPostParts("\$\$\\alpha + \\beta\$\$"),
+        )
+    }
+
+    @Test
+    fun `同一段里一串未闭合的行内公式记号不重复扫，原文完整保留`() {
+        val md = (1..40).joinToString("\n") { "\\[x$it" }
+        assertEquals(listOf(PostPart.Text(md)), splitPostParts(md))
+    }
+
+    @Test
+    fun `引用行与围栏行截断公式扫描，两种标记互不吞`() {
+        // 引用里的闭合标记不能收掉前面的公式（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("\\[x\n> \\] 尾")),
+            splitPostParts("\\[x\n> \\] 尾"),
+        )
+        // \[ 的失败扫描不能把后面 $$…$$ 的识别也跳掉（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("\\[a"), PostPart.Math("b", "\$\$b\$\$"), PostPart.Text("c")),
+            splitPostParts("\\[a\n\$\$b\$\$\nc"),
+        )
+    }
+
+    @Test
+    fun `未闭合或不在行首的公式记号当普通文字，引用与代码围栏里不识别`() {
+        // 空行截断，扫不到闭合就整段留给正文
+        assertEquals(
+            listOf(PostPart.Text("\$\$\nE = mc^2\n\n后文")),
+            splitPostParts("\$\$\nE = mc^2\n\n后文"),
+        )
+        assertEquals(listOf(PostPart.Text("段落里 \$\$x\$\$ 不动")), splitPostParts("段落里 \$\$x\$\$ 不动"))
+        assertEquals(listOf(PostPart.Text("> \$\$\n> x\n> \$\$")), splitPostParts("> \$\$\n> x\n> \$\$"))
+        assertEquals(listOf(PostPart.Text("```python\n\$\$\n```")), splitPostParts("```python\n\$\$\n```"))
+    }
+
+    @Test
+    fun `围栏代码块解析出语言和正文，嵌套围栏的闭合只去一根`() {
+        assertEquals("kotlin" to "val a = 1", parseFence("```kotlin\nval a = 1\n```"))
+        assertEquals("java" to "int x;", parseFence("~~~java\nint x;\n~~~"))
+        assertEquals("```text\nx\n```", parseFence("````markdown\n```text\nx\n```\n````")?.second)
+        // 闭合围栏要同字符、长度不短于开头：``` 块的结尾不能被 ~~~ 行收掉
+        assertEquals("x\n~~~", parseFence("```kotlin\nx\n~~~")?.second)
+        assertEquals("```rust\ny\n```", parseFence("~~~\n```rust\ny\n```")?.second)
+        // 顶层缩进超过 3 格的 ``` 是代码正文，不是闭合（CodeRabbit）
+        assertEquals("x\n    ```", parseFence("```kotlin\nx\n    ```")?.second)
+        // 容器里的围栏：缩进相对开头围栏不超过 3 格就算闭合，正文剥掉容器缩进
+        assertEquals("kotlin" to "val a = 1", parseFence("  ```kotlin\n  val a = 1\n  ```"))
+        // 引用里的围栏切片先剥掉 "> " 前缀再解析（CodeRabbit）
+        assertEquals("kotlin" to "val a = 1", parseFenceSlice("> ```kotlin\n> val a = 1\n> ```"))
+        // 正文里字面量的 ">" 不能跟着引用前缀一起被剥掉（CodeRabbit）
+        assertEquals("" to "> quoted", parseFenceSlice("> ```\n> > quoted\n> ```"))
+        // 缩进不足容器的正文行剥现有的，不残留
+        assertEquals("kotlin" to "val a = 1", parseFence("  ```kotlin\n val a = 1\n  ```"))
+        assertEquals(null, parseFence("普通文字"))
+        assertEquals(null, parseFenceSlice("普通文字"))
+    }
+
+    @Test
+    fun `切块的围栏闭合与 parseFence 同一套缩进规则`() {
+        // 顶层缩 4 格的 ``` 是代码正文，不解除围栏状态，后面的 $$ 不进公式渲染（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("```\nx\n    ```\n\$\$y\$\$")),
+            splitPostParts("```\nx\n    ```\n\$\$y\$\$"),
+        )
+        // 合法闭合之后公式照常识别
+        assertEquals(
+            listOf(PostPart.Text("```\nx\n```"), PostPart.Math("y", "\$\$y\$\$")),
+            splitPostParts("```\nx\n```\n\$\$y\$\$"),
+        )
+        // 行首缩进 4 格的 ``` 按缩进代码处理，不启动围栏状态（CodeRabbit）
+        assertEquals(
+            listOf(PostPart.Text("    ```"), PostPart.Math("y", "\$\$y\$\$"), PostPart.Text("    ```")),
+            splitPostParts("    ```\n\$\$y\$\$\n    ```"),
+        )
+        // 闭合行缩进比开头少（容器剥掉后 ≤3 格）也收得掉
+        assertEquals("kotlin" to "x", parseFence("  ```kotlin\nx\n```"))
+    }
 }

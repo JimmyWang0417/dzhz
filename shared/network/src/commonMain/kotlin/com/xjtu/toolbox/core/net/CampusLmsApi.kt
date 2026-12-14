@@ -2,6 +2,11 @@ package com.xjtu.toolbox.core.net
 
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
+import com.xjtu.toolbox.lms.LmsBulletin
+import com.xjtu.toolbox.lms.LmsNotification
+import com.xjtu.toolbox.lms.LmsCategory
+import com.xjtu.toolbox.lms.LmsCourseOutline
+import com.xjtu.toolbox.lms.lmsCategoriesByType
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult
@@ -15,6 +20,7 @@ import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeDoubleOrNull
 import com.xjtu.toolbox.util.safeInt
+import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.safeIntOrNull
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeStringOrNull
@@ -23,13 +29,23 @@ import kotlin.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
-/** 思源学堂（`lms.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。 */
+/** 思源学堂（`lms-new.xjtu.edu.cn`）的 serve 版取数：给 `:web` 用，实现 [LmsSource]。 */
 class CampusLmsApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
     /** 见 [ApiMode]：这一份取数只认 serve 契约。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : LmsSource {
+
+    private val coursesPath = "/api/lms/courses"
+    private val activitiesPath = "/api/lms/activities"
+    private val activityPath = "/api/lms/activity"
+    private val outlinePath = "/api/lms/outline"
+    private val notificationsPath = "/api/lms/notifications"
+    private val bulletinsPath = "/api/lms/bulletins"
+    private val unreadPath = "/api/lms/unread"
+    private val duePath = "/api/lms/due"
+    private val courseMatchPath = "/api/lms/course-match"
 
     /** 见类 KDoc：回放 / 直播的地址不投影，本端也没有下载队列 ⇒ 与桌面端同一条 seam。 */
     override val supportsVideoQueue: Boolean get() = false
@@ -41,7 +57,7 @@ class CampusLmsApi(
 
     override suspend fun myCourses(): List<LmsCourseSummary> {
         requireServe()
-        val data = client.serveData("加载学堂课程", baseUrl, COURSES_PATH)
+        val data = client.serveData("加载学堂课程", baseUrl, coursesPath)
         val courses = data.arr("courses") ?: return emptyList()
         // ⚠️ `instructors` 不在响应里 ⇒ 解出来是空表。
         return AppJson.decodeFromJsonElement<List<LmsCourseSummary>>(courses)
@@ -52,12 +68,69 @@ class CampusLmsApi(
         val data = client.serveData(
             "加载课程活动",
             baseUrl,
-            ACTIVITIES_PATH,
+            activitiesPath,
             listOf(COURSE_ID_PARAM to courseId.toString()),
         )
         return data.arr("activities").orEmpty().mapNotNull { element ->
             (element as? JsonObject)?.toBriefActivity()
         }
+    }
+
+    // ── 学堂消息与公告（serve 的 /notifications、/bulletins、/unread 与两个标已读）──
+
+    override val supportsMessages: Boolean get() = mode == ApiMode.SERVE
+
+    override suspend fun notifications(offset: Int): List<LmsNotification> {
+        requireServe()
+        val data = client.serveData("加载学堂消息", baseUrl, notificationsPath, listOf("offset" to offset.toString()))
+        return AppJson.decodeFromJsonElement(data.arr("notifications") ?: return emptyList())
+    }
+
+    override suspend fun orgBulletins(page: Int): List<LmsBulletin> = bulletins("org", page)
+
+    override suspend fun allCourseBulletins(page: Int): List<LmsBulletin> = bulletins("course", page)
+
+    private suspend fun bulletins(kind: String, page: Int): List<LmsBulletin> {
+        requireServe()
+        val data = client.serveData("加载公告", baseUrl, bulletinsPath, listOf("kind" to kind, "page" to page.toString()))
+        return AppJson.decodeFromJsonElement(data.arr("bulletins") ?: return emptyList())
+    }
+
+    override suspend fun unreadNotificationCount(): Int =
+        client.serveData("加载未读数", baseUrl, unreadPath)["notifications"].safeInt()
+
+    override suspend fun unreadBulletinIds(org: Boolean): Set<Int> =
+        client.serveData("加载未读数", baseUrl, unreadPath).arr(if (org) "orgBulletins" else "courseBulletins")
+            .orEmpty().mapTo(HashSet()) { it.safeInt() }
+
+    override suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean =
+        client.serveAction(baseUrl, "$bulletinsPath/read", "", listOf("id" to bulletin.id.toString(), COURSE_ID_PARAM to bulletin.courseId.toString())).readOk()
+
+    override suspend fun markNotificationsRead(): Boolean =
+        client.serveAction(baseUrl, "$notificationsPath/read", "").readOk()
+
+    /** 信封成功只说明服务端处理了；学校认没认看 `data.ok`（学校拒了服务端照样回 code=0）。 */
+    private fun ServeActionOutcome.readOk() = ok && data?.get("ok").safeBoolean()
+
+    /** `GET /api/lms/outline`：活动加分栏；服务端还没有这个端点时退回活动列表加按类型归栏。 */
+    override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
+        requireServe()
+        val data = try {
+            client.serveData("加载课程栏目", baseUrl, outlinePath, listOf(COURSE_ID_PARAM to courseId.toString()))
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return super.courseOutline(courseId)
+        }
+        val activities = data.arr("activities").orEmpty().mapNotNull { (it as? JsonObject)?.toBriefActivity() }
+        val categories = data.arr("categories").orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val key = o["key"].safeString().ifEmpty { return@mapNotNull null }
+            LmsCategory(key, o.arr("activityIds").orEmpty().map { it.safeInt() })
+        }
+        val submitted = data.obj("homeworkSubmitted").orEmpty()
+            .mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.safeBoolean() } }.toMap()
+        return LmsCourseOutline(activities, categories.ifEmpty { lmsCategoriesByType(activities) }, submitted)
     }
 
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
@@ -69,14 +142,14 @@ class CampusLmsApi(
         // `?courseId=` 必需且只能取自列表那条 brief：猜错会把别的活动的 `deadline` 画到这一页。
         val courseId = brief?.courseId?.takeIf { it > 0 }
             ?: throw UnsupportedOperationException(
-                "serve 契约的详情端点要 courseId（GET $ACTIVITY_PATH?$COURSE_ID_PARAM=&$ACTIVITY_ID_PARAM=）：" +
+                "serve 契约的详情端点要 courseId（GET $activityPath?$COURSE_ID_PARAM=&$ACTIVITY_ID_PARAM=）：" +
                     "它按 courseId 把列表里那条 `deadline` 并进来（docs/api-contract.md）——" +
                     "这一枪没有 brief，本端拿不到课程号，不猜一个",
             )
         val data = client.serveData(
             "加载学堂活动详情",
             baseUrl,
-            ACTIVITY_PATH,
+            activityPath,
             listOf(
                 COURSE_ID_PARAM to courseId.toString(),
                 ACTIVITY_ID_PARAM to activityId.toString(),
@@ -132,7 +205,7 @@ class CampusLmsApi(
      */
     suspend fun dueHomeworks(): List<LmsDue> {
         requireServe()
-        val data = client.serveData("加载作业截止", baseUrl, DUE_PATH)
+        val data = client.serveData("加载作业截止", baseUrl, duePath)
         return data.arr("items").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
             LmsDue(
@@ -167,7 +240,7 @@ class CampusLmsApi(
         val data = client.serveData(
             "配思源课程",
             baseUrl,
-            COURSE_MATCH_PATH,
+            courseMatchPath,
             listOf(
                 "courseCode" to courseCode,
                 "courseName" to courseName,
@@ -182,7 +255,7 @@ class CampusLmsApi(
 
     private fun requireServe() {
         if (mode != ApiMode.SERVE) {
-            serveOnly("思源学堂取数", "$COURSES_PATH + $ACTIVITIES_PATH + $ACTIVITY_PATH + $DUE_PATH + $COURSE_MATCH_PATH")
+            serveOnly("思源学堂取数", "$coursesPath + $activitiesPath + $activityPath + $duePath + $courseMatchPath")
         }
     }
 
@@ -195,6 +268,7 @@ private fun JsonObject.toBriefActivity() = LmsActivity(
     id = this["id"].safeInt(),
     courseId = this["courseId"].safeInt(),
     type = LmsActivityType.fromString(this["type"].safeString()),
+    typeValue = this["type"].safeString(),
     title = this["title"].safeString(),
     // `moduleId` 那一类可空格用 `safeIntOrNull`：JSON null 与缺字段都是「不知道」，不是 0
     moduleId = this["moduleId"].safeIntOrNull(),
@@ -221,13 +295,14 @@ private fun JsonObject.toDetailActivity(): LmsActivity {
             id = row["id"].safeInt(),
             name = row["name"].safeString(),
             type = row["type"].safeString(),
-            size = row["size"].safeInt(),
+            size = row["size"].safeLong(),
         )
     }
     return LmsActivity(
         id = this["id"].safeInt(),
         courseId = this["courseId"].safeInt(),
         type = LmsActivityType.fromString(this["type"].safeString()),
+        typeValue = this["type"].safeString(),
         title = this["title"].safeString(),
         moduleId = this["moduleId"].safeIntOrNull(),
         startTime = this["startTime"].safeStringOrNull(),
@@ -287,21 +362,6 @@ private fun serveHtmlToPlainText(html: String): String {
 
 /** 见 [serveHtmlToPlainText]：标换行用的哨兵（HTML 正文里不会出现的控制字符）。 */
 private const val NEWLINE_MARK = "\u0000"
-
-/** 作业截止：服务端读它自己落盘的那一份，不为此请求学堂。 */
-private const val DUE_PATH = "/api/lms/due"
-
-/** 思源课程配对。 */
-private const val COURSE_MATCH_PATH = "/api/lms/course-match"
-
-/** 我的课程列表（`/api/lms/courses`）。 */
-private const val COURSES_PATH = "/api/lms/courses"
-
-/** 某门课的活动列表。 */
-private const val ACTIVITIES_PATH = "/api/lms/activities"
-
-/** 单个活动详情。 */
-private const val ACTIVITY_PATH = "/api/lms/activity"
 
 private const val COURSE_ID_PARAM = "courseId"
 private const val ACTIVITY_ID_PARAM = "activityId"

@@ -65,6 +65,7 @@ fun EditorialSectionHeader(
     modifier: Modifier = Modifier,
     note: String? = null,
 ) {
+    val ink = MiuixTheme.colorScheme.onSurface
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -74,13 +75,13 @@ fun EditorialSectionHeader(
                 modifier = Modifier.padding(bottom = 3.dp),
             )
             Spacer(Modifier.width(10.dp))
-            Text(title, style = Editorial.section, color = MiuixTheme.colorScheme.onSurface)
+            Text(title, style = Editorial.section, color = ink)
             if (note != null) {
                 Spacer(Modifier.width(10.dp))
                 Text(
                     note,
                     style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = ink.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(bottom = 3.dp),

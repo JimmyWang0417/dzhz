@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.account
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Settings
+import com.xjtu.toolbox.ui.adaptive.readableWidth
+import com.xjtu.toolbox.ui.components.CouiSectionDivider
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -235,6 +241,7 @@ fun ProfileMenuRow(
     titleColor: Color = MiuixTheme.colorScheme.onSurface,
     trailingIcon: ImageVector? = Icons.AutoMirrored.Filled.KeyboardArrowRight,
     route: AppRoute? = null,
+    subtitleMaxLines: Int = 1,
 ) {
     val origin = rememberSeamlessOrigin(16.dp, composeFallback = false)
     Row(
@@ -268,7 +275,7 @@ fun ProfileMenuRow(
                     subtitle,
                     fontSize = CouiPreferenceSpec.summarySize,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
+                    maxLines = subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -308,9 +315,9 @@ fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) ->
 fun ProfileDownloadsRow(tint: Color, summary: String?, onNavigate: (AppRoute) -> Unit) =
     ProfileMenuRow(
         Icons.Default.Download, tint, "下载管理",
-        onClick = { onNavigate(AppRoute.DownloadManager) },
+        onClick = { onNavigate(AppRoute.DownloadManager()) },
         subtitle = summary ?: "查看下载进度和记录",
-        route = AppRoute.DownloadManager,
+        route = AppRoute.DownloadManager(),
     )
 
 @Composable
@@ -323,6 +330,62 @@ fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
 @Composable
 fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
     ProfileMenuRow(
-        Icons.Default.Feedback, tint, "反馈与投票", subtitle = "不用登录，回复和投票都在这里",
+        Icons.Default.Feedback, tint, "反馈中心", subtitle = "不用登录，提反馈、看回复、参与投票",
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
     )
+
+/** Profile layout for hosts with an account summary and the common actions. */
+@Composable
+fun AccountProfileContent(
+    name: String,
+    accountId: String,
+    subtitle: String?,
+    accountCount: Int,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    onNavigate: (AppRoute) -> Unit,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    extra: @Composable ColumnScope.() -> Unit = {},
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .readableWidth()
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = topPadding + 12.dp, end = 16.dp, bottom = bottomPadding + 12.dp),
+            verticalArrangement = Arrangement.spacedBy(PROFILE_GAP),
+        ) {
+            ProfileHeroCard(
+                isLoggedIn = accountId.isNotEmpty(),
+                name = name,
+                subtitle = listOfNotNull(accountId.takeIf { it != name }, subtitle).joinToString("\n"),
+                tags = emptyList(),
+                avatar = null,
+                avatarVersion = 0,
+                onClick = { onNavigate(AppRoute.Accounts) },
+            )
+            ProfileMenuGroup {
+                ProfileAccountsRow(Color(0xFF5C6BC0), accountCount, onNavigate)
+                CouiSectionDivider()
+                ProfileDownloadsRow(Color(0xFFFFA726), null, onNavigate)
+                CouiSectionDivider()
+                ProfileTipsRow(Color(0xFFFFA726), onNavigate)
+            }
+            ProfileMenuGroup {
+                ProfileFeedbackRow(Color(0xFF42A5F5), onNavigate)
+                CouiSectionDivider()
+                ProfileMenuRow(
+                    Icons.Default.Forum, Color(0xFF26A69A), "社区", subtitle = "提建议 · 报问题",
+                    onClick = { onNavigate(AppRoute.Community) }, route = AppRoute.Community,
+                )
+            }
+            ProfileMenuGroup {
+                ProfileMenuRow(
+                    Icons.Default.Settings, Color(0xFF7E57C2), "设置", subtitle = "外观及应用偏好",
+                    onClick = { onNavigate(AppRoute.Settings) }, route = AppRoute.Settings,
+                )
+            }
+            extra()
+        }
+    }
+}

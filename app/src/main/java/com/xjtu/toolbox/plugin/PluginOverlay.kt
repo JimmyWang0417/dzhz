@@ -79,13 +79,14 @@ import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /** 全局"要打开哪个插件页"的信号；设置页写它，[PluginPageOverlayHost] 读它。 */
 internal object PluginOverlay {
-    data class Request(val pluginId: String, val pageId: String)
+    /** [window]：在哪个窗口里打开的（`AppWindow.id`），只画在那个窗口里；那个窗口关了它也跟着关。 */
+    data class Request(val pluginId: String, val pageId: String, val window: String = com.xjtu.toolbox.main.AppWindow.MAIN)
 
     var current by mutableStateOf<Request?>(null)
         private set
@@ -101,8 +102,13 @@ internal object PluginOverlay {
     var listDemo by mutableStateOf(false)
         private set
 
-    fun openList(demo: Boolean = false) {
+    /** 「打开插件管理」该由哪个窗口来开（`AppWindow.id`）；发请求那一刻在前台的那个。 */
+    var listWindow by mutableStateOf(com.xjtu.toolbox.main.AppWindow.MAIN)
+        private set
+
+    fun openList(demo: Boolean = false, window: String = activeWindow()) {
         listDemo = demo
+        listWindow = window
         listOpen = true
     }
 
@@ -115,8 +121,16 @@ internal object PluginOverlay {
         listOpen = false
     }
 
-    fun open(pluginId: String, pageId: String) {
-        current = Request(pluginId, pageId)
+    fun open(pluginId: String, pageId: String, window: String = activeWindow()) {
+        current = Request(pluginId, pageId, window)
+    }
+
+    private fun activeWindow(): String = com.xjtu.toolbox.main.AppWindows.active?.id ?: com.xjtu.toolbox.main.AppWindow.MAIN
+
+    /** 窗口关掉时收起它打开的插件页，不留到别的窗口里冒出来。 */
+    fun closeOwnedBy(window: String) {
+        if (current?.window == window) current = null
+        if (listOpen && listWindow == window) listOpen = false
     }
 
     fun close() {
@@ -156,9 +170,9 @@ internal object PluginLauncher {
  * 插件管理页（列表 / 详情）不在这儿，它走路由 `AppRoute.Plugins`。
  */
 @Composable
-internal fun PluginPageOverlayHost() {
+internal fun PluginPageOverlayHost(window: String) {
     // 插件管理页（列表/详情）走路由，不在这里画；这里只剩插件自己的公开页兜底
-    val request = PluginOverlay.current ?: return
+    val request = PluginOverlay.current?.takeIf { it.window == window } ?: return
     PluginPageScreen(request.pluginId, request.pageId) { PluginOverlay.close() }
 }
 
@@ -174,7 +188,8 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val scroll = rememberScrollState()
+    // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
+    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
 
     val record = manager.records.firstOrNull { it.id == pluginId }
     val pages = record?.manifest?.pages.orEmpty()
@@ -271,7 +286,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
     }
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
+        AppPageScaffold(
             topBar = {
                 GlassTopAppBar(
                     title = title,
@@ -310,7 +325,7 @@ internal fun PluginPageScreen(pluginId: String, pageId: String, onBack: () -> Un
                             if (askRemove) {
                                 ConfirmDialog(
                                     title = "从主页移除？",
-                                    summary = "只是去掉首页那一格，插件本身和它的数据都不动。",
+                                    summary = "仅移除首页快捷方式，不影响插件数据。",
                                     confirm = "移除",
                                     onConfirm = {
                                         askRemove = false

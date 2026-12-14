@@ -9,6 +9,14 @@ import kotlinx.datetime.LocalDateTime
 
 /** 屁岱（Agent 域）的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface AgentHost {
+
+    /** Capture ownership before launching work, not after the coroutine resumes. */
+    fun memory(): AgentMemory = AgentMemory()
+
+    /** 当前学期的教学周（0 = 不在教学周内）；这一端没有课表缓存时 null。 */
+    fun termWeek(): Int? = null
+
+    fun captureSession(): () -> Boolean = { true }
     /** 「谁去跑阻塞 IO」由端上说：`:core` 的 commonMain 没有 `Dispatchers.IO`（wasm 目标更没有）。 */
     val io: CoroutineDispatcher get() = Dispatchers.Default
 
@@ -53,6 +61,12 @@ interface AgentHost {
     val supportsMcp: Boolean get() = false
     fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools = AgentTools.None
     suspend fun testMcp(config: AgentConfig): String = "此端暂不支持 MCP"
+
+    /**
+     * 「我的」学生资料工具（#721）：公开字段直接读，个人级每次调用要 [confirm]（弹窗写清字段），
+     * 敏感级永远不返回。没接学生资料的端（桌面、web）保持 None。
+     */
+    fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools = AgentTools.None
 
     /** 这一端的「发一次请求」：`:app` 与桌面都交 `:data` 的 `SseAgentTransport`。 */
     fun transport(): AgentTransport = AgentTransport.None

@@ -436,8 +436,6 @@ private fun classifyMerchant(merchant: String, description: String, time: String
 }
 
 
-private val UTILITY_KEYS = listOf("电控", "水控", "能源", "电量", "电费", "水费")
-
 /** 从流水里算今天的消费汇总。 */
 fun todaySummaryOf(transactions: List<Transaction>, today: LocalDate = todayOnCampus()): TodaySpendSummary {
     val todayStr = today.toString()
@@ -450,24 +448,6 @@ fun todaySummaryOf(transactions: List<Transaction>, today: LocalDate = todayOnCa
         dinner = sumIn("晚餐"),
     )
 }
-
-/** 近 30 天的在校日均：支出 ÷ 有消费的天数。 */
-fun dailySpendRate(transactions: List<Transaction>, today: LocalDate = todayOnCampus()): Double? {
-    val since = today.minus(29, DateTimeUnit.DAY).toString()
-    val until = today.toString()
-    val spends = transactions.filter { tx ->
-        val date = tx.time.take(10)
-        tx.amount < 0 && date >= since && date <= until &&
-            UTILITY_KEYS.none { tx.merchant.contains(it) || tx.description.contains(it) }
-    }
-    val days = spends.map { it.time.take(10) }.distinct().size
-    if (days < 7) return null
-    return spends.sumOf { -it.amount } / days
-}
-
-/** 余额按日均 [rate] 还能撑几天；算不出来返回 null。 */
-fun runwayDays(balance: Double, rate: Double?): Int? =
-    if (rate == null || rate <= 0 || balance < 0) null else (balance / rate).toInt()
 
 /** 「照现在的吃法约够 N 天」。三天以内改口催充值。 */
 fun runwayText(days: Int): String =

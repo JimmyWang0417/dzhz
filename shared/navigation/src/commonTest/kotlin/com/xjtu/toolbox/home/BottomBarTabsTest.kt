@@ -18,7 +18,7 @@ class BottomBarTabsTest {
     @Test
     fun `候选是首页上的一级功能，付款码这种弹层和小岱除外`() {
         val routes = BottomBarTabs.candidates(ug).map { it.route }
-        assertEquals(AppServices.homeFor(ug).map { it.route } - AppRoute.PaymentCode - AppRoute.Agent, routes)
+        assertEquals(AppServices.homeFor(ug).map { it.route } - AppRoute.PaymentCode - AppRoute.Agent - AppServices.XJTU_LINKS, routes)
         assertTrue(AppRoute.Library in routes && AppRoute.Games in routes)
         assertFalse(AppRoute.Settings in routes, "设置不在首页上")
     }
@@ -47,5 +47,14 @@ class BottomBarTabsTest {
         val bar = BottomBarTabs.barIds("schedule,notification", ug)
         assertEquals("HOME", BottomBarTabs.defaultTab("PIDAI", bar))
         assertEquals("notification", BottomBarTabs.defaultTab("notification", bar))
+    }
+
+    @Test
+    fun `并存期存下的新思源默认启动页落到思源学堂`() {
+        // 底栏里的 lms_new 读出来就是 lms；默认启动页那一项也要跟着认，不能退回首页
+        val bar = BottomBarTabs.barIds("lms_new,notification", ug)
+        assertTrue("lms" in bar)
+        assertEquals("lms", BottomBarTabs.defaultTab("lms_new", bar))
+        assertEquals("lms", BottomBarTabs.defaultTab("lms", bar))
     }
 }

@@ -6,7 +6,12 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.webvpn.WebVpnUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -67,6 +72,56 @@ abstract class SiteSession(
     /** 由 [SessionManager.register] 注入，用于报告凭据失效、弹 MFA、取凭据等跨站点动作。 */
     @Volatile var manager: SessionManager? = null
 
+    /**
+     * 已从 [SessionManager] 注销（插件站点停用/卸载，#631）。置位后任何快照写回都不再生效：
+     * 注销时登录可能还在途，不拦的话登录完成时会把刚删掉的快照写回原 backend，
+     * 重新启用插件的新实例又能从快照复活，违背「卸载后清除会话」。
+     */
+    @Volatile internal var unregistered: Boolean = false
+
+    /**
+     * 会话生命周期（CodeRabbit 八轮）：[markUnregistered] 时取消。登录流程经 [withLifecycle]
+     * 派发——注销后登录流程在下一个挂起点被协作式取消，而不是让它跑完再把结果丢弃。
+     */
+    private val lifecycle = Job()
+
+    /**
+     * 在途业务请求登记表（CodeRabbit 八轮）：注销时统一 [okhttp3.Call.cancel]，
+     * 正阻塞在 socket 上的请求会被 OkHttp 立即中止，而不是等响应回来才发现会话已注销。
+     * 登记（含注销检查）在 [stateLock] 内一次完成，与置位严格互斥：要么登记前看到置位被拒，
+     * 要么登记后必被 sweep 扫到——「检查通过后注销再派发」的窗口不存在。
+     */
+    private val inFlightCalls = ConcurrentHashMap<okhttp3.Call, Unit>()
+
+    /**
+     * 在 [lifecycle] 下执行会话网络工作（目前用于登录流程）：注销后调用立即失败，
+     * 执行中被注销则在下一个挂起点取消。取消一律映射成 [AuthExpiredException]——对调用方
+     * 语义是「站点已注销」，不是协程取消；调用方自身的取消照常传播（未注销时原样抛出）。
+     *
+     * 双向取消的实现：包裹任务的 job 既挂调用方（coroutineScope 的结构化父子），
+     * 又经 [Job.invokeOnCompletion] 挂 [lifecycle]——任一侧取消都会中止块内执行。
+     */
+    private suspend fun <T> withLifecycle(block: suspend () -> T): T =
+        try {
+            coroutineScope {
+                val self = coroutineContext[Job]!!
+                val watcher = lifecycle.invokeOnCompletion { cause ->
+                    self.cancel(
+                        cause as? CancellationException
+                            ?: CancellationException("SiteSession lifecycle cancelled", cause),
+                    )
+                }
+                try {
+                    withContext(Dispatchers.IO) { block() }
+                } finally {
+                    watcher.dispose()
+                }
+            }
+        } catch (e: CancellationException) {
+            if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+            throw e
+        }
+
     /** 同站点串行保护：同一时刻仅一个 ensureLogin 流程进行。 */
     private val loginLock = Mutex()
 
@@ -107,6 +162,13 @@ abstract class SiteSession(
     @Volatile protected var silentLogin: Boolean = false
         private set
 
+    /**
+     * 下一轮 [executeWithReAuth] / [sendWithReAuth] 触发的重认证是否走静默（#631，插件后台请求用）。
+     * true 时需要 MFA/图形验证码直接抛错，不弹窗。请求发起方在调用前设置——同一会话的
+     * 插件请求经互斥串行（PluginRuntime 侧），不会出现两个并发请求各要一种模式的竞态。
+     */
+    @Volatile var reAuthSilent: Boolean = false
+
     /** 当前 active backend 的 OkHttpClient。 */
     val client: OkHttpClient
         get() = backend?.client
@@ -121,7 +183,7 @@ abstract class SiteSession(
      * 调用 [SessionManager.verifyMfaWithUser] 等待 UI 输入。
      */
     @Throws(IOException::class)
-    protected abstract suspend fun runLogin(username: String, password: String)
+    protected abstract suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?)
 
     /**
      * 用轻量接口探测当前会话有效性。
@@ -160,7 +222,17 @@ abstract class SiteSession(
         staleEpoch: Long = -1L,
         userInitiated: Boolean = false,
         silent: Boolean = false,
+        /**
+         * 发起方观察到凭据时的账号代数（CodeRabbit 三轮）：调用方传入后，等锁、探活、
+         * 真正 runLogin 之前发现账号已切换就立即抛 [AccountSwitchedException]，
+         * 保证传入的凭据只可能登录进它所属的那个账号的会话。
+         */
+        accountEpoch: Long? = null,
     ) {
+        checkSessionGuard()
+        // 凭据属于哪个账号代数：调用方没传就按进门这一刻算。不能等到后面（等 WebVPN、等锁、探活之后）
+        // 才记——那时可能已经切了号，记下的是新账号的代数，旧账号的密码就会被放进新账号的会话里
+        val expectedEpoch = accountEpoch ?: AccountContext.switchEpoch
         // 快路径：会话新鲜且非强制时，连 manager 的各项检查与 WebVPN 网关确认都不必做。
         if (!force && hasLogin && isFresh()) return
 
@@ -176,14 +248,21 @@ abstract class SiteSession(
         }
         // 校内外还没判定完时，跟随全局模式的站点先等：按旧模式去连校内地址，校外会白等到连接超时
         if (mustUseWebVpn) mgr?.awaitAccessMode()
+        checkSessionGuard()
         if (currentAccessMode == AccessMode.WEBVPN) {
             mgr?.ensureWebVpnLogin(foreground = !silent)
         }
         loginLock.withLock {
+            checkSessionGuard()
+            // 传入凭据所属账号的代数校验：排队等锁期间切了账号，旧凭据绝不能登进新账号的会话
+            if (AccountContext.switchEpoch != expectedEpoch) {
+                throw AccountSwitchedException(siteName)
+            }
             val bound = backend
             val boundEpoch = bindEpoch
             fun rebound() = bindEpoch != boundEpoch
             withContext(Dispatchers.IO) { restoreIfNeeded(bound, boundEpoch) }
+            checkSessionGuard()
             // 等锁期间别人可能刚登完，再判一次新鲜度，避免排队者逐个重复探活。
             if (!force && hasLogin && isFresh()) return
             // 防踩踏：force 调用方若传入其观察到失效时的代数，而等锁期间其他协程
@@ -194,7 +273,8 @@ abstract class SiteSession(
             }
             if (!force && hasLogin) {
                 try {
-                    val valid = withContext(Dispatchers.IO) { validateLogin() }
+                    val valid = withContext(Dispatchers.IO) { checkSessionGuard(); validateLogin() }
+                    checkSessionGuard()
                     if (valid != false) {
                         // 探活途中换了绑：结论属于另一边，这边下次再确认
                         if (rebound()) return
@@ -214,31 +294,74 @@ abstract class SiteSession(
             // 登录途中切了账号，这轮登录属于旧账号：token 不能留给新账号，失败也不能记到新账号头上
             val epoch = AccountContext.switchEpoch
             fun switched() = AccountContext.switchEpoch != epoch
+            // 先捕获 backend 再校验代数，两者一致才允许 runLogin 用这份 backend（CodeRabbit 七轮核）：
+            // 若先校验后捕获，切号（reconfigureForAccount 会 bind 新账号的 backend）可能插进中间，
+            // A 的凭据就会落在 B 的 backend 上；先捕获的话，切号要么让校验拒绝，要么 runLogin
+            // 仍然用捕获时的旧账号 backend，凭据与 backend 必然同源。
+            val boundBackend = backend
+            if (AccountContext.switchEpoch != expectedEpoch) {
+                throw AccountSwitchedException(siteName)
+            }
             try {
                 silentLogin = silent
-                withContext(Dispatchers.IO) {
-                    runLogin(username, password)
+                // 注销后不再启动登录（CodeRabbit 八轮）：与 markUnregistered 同锁互斥的检查
+                // 紧贴派发；检查后到 runLogin 首个网络调用之间若发生注销，withLifecycle
+                // 会在下一个挂起点取消整个登录流程，而不是让它跑完再丢弃结果。
+                withLifecycle {
+                    checkSessionGuard()
+                    synchronized(stateLock) {
+                        if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+                    }
+                    runLogin(username, password, boundBackend)
                 }
+                checkSessionGuard()
                 if (switched()) throw AccountSwitchedException(siteName)
-                if (rebound()) {
-                    // 登录途中切了网：这轮会话属于换绑前那一边，这边不认，下次按这边的快照来
-                    forget()
+                // 注销检查与登录状态提交放在与 markUnregistered 相同的 stateLock 内一次完成
+                // （CodeRabbit 七轮核 #5657）：注销先完成则提交看到置位并丢弃；提交先完成则
+                // 注销在其后，入口检查与快照屏障兜底——「检查通过后注销再提交」的窗口不存在。
+                // rebound 的检查也一并入锁，与 bind()（持同一把锁）严格互斥。
+                val denied = synchronized(stateLock) {
+                    when {
+                        unregistered -> {
+                            forget()   // stateLock 重入
+                            "unregistered"
+                        }
+                        rebound() -> {
+                            // 登录途中切了网：这轮会话属于换绑前那一边，这边不认，下次按这边的快照来
+                            forget()
+                            "rebound"
+                        }
+                        else -> {
+                            hasLogin = true
+                            loginEpoch++
+                            null
+                        }
+                    }
+                }
+                if (denied == "unregistered") {
+                    Log.d(TAG, "[$siteKey] login finished after unregister, dropped")
+                    return
+                }
+                if (denied == "rebound") {
                     Log.d(TAG, "[$siteKey] login finished after rebind, dropped")
                     return
                 }
-                hasLogin = true
-                loginEpoch++
                 lastValidatedAt = elapsedRealtimeMs()
                 saveSnapshot(bound)
                 manager?.clearLoginFailure(siteKey)
                 Log.d(TAG, "[$siteKey] login ok (mode=${currentAccessMode.key})")
                 manager?.recordDiagnostic("INFO", siteKey, "登录成功（${currentAccessMode.key}）")
             } catch (e: IOException) {
+                // 取消打断的请求也抛 IOException，不算登录失败；切过号的话先清掉旧账号的 token
+                if (switched()) forget()
+                currentCoroutineContext().ensureActive()
                 if (switched()) {
                     forget()
                     manager?.recordDiagnostic("INFO", siteKey, "登录途中切换了账号，本次登录作废")
                     throw e as? AccountSwitchedException ?: AccountSwitchedException(siteName)
                 }
+                // 会话被注销掐掉的登录不算登录失败：不进冷却、不上报（withLifecycle 的取消映射）
+                if (e is AuthExpiredException) throw e
                 if (e is PasswordInvalidatedException) {
                     manager?.reportPasswordInvalidated(siteKey, siteName)
                     throw e
@@ -250,6 +373,7 @@ abstract class SiteSession(
                 manager?.recordDiagnostic("ERROR", siteKey, "登录失败：${e.message ?: e.javaClass.simpleName}")
                 throw e
             } catch (e: Exception) {
+                if (e is StaleSessionOperation || switched() || rebound()) forget()
                 if (e !is kotlinx.coroutines.CancellationException) AuthTrace.error("[$siteKey] runLogin(silent=$silent) 非 IO 异常", e)
                 throw e
             } finally {
@@ -257,6 +381,9 @@ abstract class SiteSession(
             }
         }
     }
+
+    /** 会话近期确认有效：现在用它取数不会触发登录。首页下拉 / 返回刷新据此决定能不能提前取（不为刷新去登录）。 */
+    val recentlyValidated: Boolean get() = isFresh()
 
     /** 会话是否处于「近期确认有效」窗口内。 */
     private fun isFresh(): Boolean {
@@ -318,7 +445,22 @@ abstract class SiteSession(
     }
 
     private fun saveSnapshot(target: SessionBackend?) {
-        target?.snapshots?.save(siteKey, HashMap(localToken))
+        // 检查与写回要在 stateLock 内一次完成：unregister 在同一把锁里置位，两边互斥（CodeRabbit 二轮）
+        synchronized(stateLock) {
+            if (unregistered) return
+            target?.snapshots?.save(siteKey, HashMap(localToken))
+        }
+    }
+
+    /**
+     * 注销置位：先在 [stateLock] 内置位（之后的快照写回、请求登记、登录启动都不再生效），
+     * 再取消生命周期（掐掉登录流程）并 sweep 在途请求（[okhttp3.Call.cancel] 中止阻塞中的
+     * socket 读写）。置位必须先行：sweep 与登记不共锁，后登记的调用靠置位检查拒绝。
+     */
+    internal fun markUnregistered() {
+        synchronized(stateLock) { unregistered = true }
+        lifecycle.cancel()
+        inFlightCalls.keys.forEach { runCatching { it.cancel() } }
     }
 
     /**
@@ -335,15 +477,61 @@ abstract class SiteSession(
         request: Request,
         retried: Boolean = false,
         followRedirects: Boolean = true,
+        /**
+         * 请求发起时的账号代数（CodeRabbit 三轮）：整个「请求 → 重认证 → 重放」过程
+         * 都绑定在发起账号上，中途切号立即抛 [AccountSwitchedException]，绝不拿新账号
+         * 的凭据重登并重放旧请求。null = 不校验（内置 UI 调用方的既有行为）。
+         */
+        accountEpoch: Long? = null,
     ): Response {
+        // 已注销的会话不再执行任何请求：unregister 后残留的运行时调用直接报失效
+        if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+        // 先捕获 client 再校验代数，之后只用捕获值：校验后才切号的话请求仍走发起账号的 cookie 仓库，
+        // 不会以新账号身份执行旧请求
+        val boundClient = client
+        if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+            throw AccountSwitchedException(siteName)
+        }
         val epochBefore = loginEpoch
-        val response = withContext(Dispatchers.IO) {
-            val finalRequest = decorateRequest(request.newBuilder()).build()
-            val callClient = if (followRedirects) client else client.newBuilder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .build()
-            callClient.newCall(finalRequest).execute()
+        val response = try {
+            withContext(Dispatchers.IO) {
+                checkSessionGuard()
+                val finalRequest = decorateRequest(request.newBuilder()).build()
+                val callClient = if (followRedirects) boundClient else boundClient.newBuilder()
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .build()
+                val call = callClient.newCall(finalRequest)
+                // 登记与注销检查在同一把 stateLock 内一次完成（CodeRabbit 八轮）：入口检查
+                // 通过后、真正派出请求前，可能发生注销——在这里（持锁）复查并登记。
+                // markUnregistered 先持锁置位再 sweep 登记表：登记后注销必被 cancel，
+                // 注销后登记必先被置位拒绝，两端不会漏。
+                synchronized(stateLock) {
+                    if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+                    // 装饰之后再核一次账号代数：入口校验后才切号的话，装饰可能已附上新账号的令牌，
+                    // 这时不能再借发起账号的 client 派出去（重放同样走这里）
+                    if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+                        throw AccountSwitchedException(siteName)
+                    }
+                    inFlightCalls[call] = Unit
+                }
+                try {
+                    call.execute()
+                } finally {
+                    inFlightCalls.remove(call)
+                }
+            }
+        } catch (e: IOException) {
+            // 在途请求被注销 sweep 掐掉时 execute 抛 IOException("Canceled")：映射回注销语义
+            if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
+            throw e
+        }
+
+        try {
+            checkSessionGuard()
+        } catch (e: StaleSessionOperation) {
+            response.close()
+            throw e
         }
 
         // 只对文本类响应做预览。二进制流（PDF/图片/附件下载）不可能是 CAS 登录页，
@@ -354,7 +542,15 @@ abstract class SiteSession(
             }
         } else null
 
-        if (!isAuthFailureResponse(response, bodyPreview)) return response
+        if (!isAuthFailureResponse(response, bodyPreview)) {
+            // 响应交回调用方前再校验一次账号代数（CodeRabbit 六轮）：请求派发或执行期间
+            // 发生了换绑/切号的话，这份响应（可能来自换绑后的 client）不再回给插件
+            if (accountEpoch != null && AccountContext.switchEpoch != accountEpoch) {
+                withContext(Dispatchers.IO) { response.close() }
+                throw AccountSwitchedException(siteName)
+            }
+            return response
+        }
 
         // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
         // 只打一句 "auth failure" 的话，遇到误判（业务接口返回 403 但会话其实是好的）
@@ -374,17 +570,27 @@ abstract class SiteSession(
             "[$siteKey] 失效页正文：${AuthTrace.redact(pageText, 400)} | 响应头：${response.headers.names().joinToString(",")}",
         )
         withContext(Dispatchers.IO) { response.close() }
-        // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口
-        if (WebVpnUtil.isLoginLanding(response.request.url)) backend?.markWebVpnStale()
+        // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口。
+        // 不跟随重定向的调用（插件 siteRequest）里，网关登录页在 Location 上而不是
+        // response.request.url（那是业务站），两处都要查；相对 Location（如 "/login"）
+        // 要先按请求 URL 解析成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
+        val gatewayLanding = isGatewayLanding(response.request.url, response.headers["Location"])
+        if (gatewayLanding) backend?.markWebVpnStale()
         if (retried) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
         manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
         val mgr = manager ?: throw AuthExpiredException(siteName)
-        val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
+        // 凭据与代数取原子快照（CodeRabbit 五轮）：两者必然同属一个账号
+        val (creds, currentEpoch) = mgr.credentialsWithEpoch()
+            ?: throw AuthExpiredException(siteName, "未配置凭据")
+        // 请求进行中切了账号：重认证绝不能用新账号凭据重放旧请求，直接报错回给调用方
+        if (accountEpoch != null && currentEpoch != accountEpoch) {
+            throw AccountSwitchedException(siteName)
+        }
         // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
         // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore)
-        return executeWithReAuth(request, retried = true, followRedirects = followRedirects)
+        ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent, accountEpoch = currentEpoch)
+        return executeWithReAuth(request, retried = true, followRedirects = followRedirects, accountEpoch = accountEpoch)
     }
 
     /** 站点会话的 Ktor 形状出口。惰性建、**永不 close**（见 [com.xjtu.toolbox.network.asToolboxKtorClient] 的 KDoc：
@@ -412,7 +618,8 @@ abstract class SiteSession(
         request: io.ktor.client.request.HttpRequestBuilder.() -> Unit,
     ): com.xjtu.toolbox.core.net.KtorReply {
         val epochBefore = loginEpoch
-        return ReAuthCall(ktor).execute(
+        checkSessionGuard()
+        val result = ReAuthCall(ktor).execute(
             block = { decorateKtorRequest(this); request() },
             isAuthFailure = { isAuthFailureReply(it) },
             onAuthFailureDetected = { reply ->
@@ -426,18 +633,30 @@ abstract class SiteSession(
                 )
             },
             onAuthFailure = { reply ->
+                checkSessionGuard()
                 // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口
                 if (WebVpnUtil.isLoginLanding(reply.finalUrl)) backend?.markWebVpnStale()
                 Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
                 manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
                 val mgr = manager ?: throw AuthExpiredException(siteName)
-                val creds = mgr.credentials ?: throw AuthExpiredException(siteName, "未配置凭据")
+                val (creds, accountEpoch) = mgr.credentialsWithEpoch() ?: throw AuthExpiredException(siteName, "未配置凭据")
                 // 不在锁外 invalidate（会误伤并发协程刚建立的新会话），
                 // 由 ensureLogin 依据代数决定是复用还是真正重登录。
-                ensureLogin(creds.first, creds.second, force = true, staleEpoch = epochBefore)
+                ensureLogin(
+                    creds.first, creds.second, force = true, staleEpoch = epochBefore, silent = reAuthSilent,
+                    accountEpoch = accountEpoch,
+                )
             },
+            beforeSend = ::checkSessionGuard,
             onRepeatFailure = { throw AuthExpiredException(siteName, "$siteName 登录态已失效") },
         )
+        try {
+            checkSessionGuard()
+        } catch (e: StaleSessionOperation) {
+            result.discard()
+            throw e
+        }
+        return result
     }
 
     /** Content-Type 是否属于「可能是登录页/JSON 错误」的文本类型。缺省无 CT 时按文本处理（保守）。 */
@@ -445,6 +664,15 @@ abstract class SiteSession(
         val ct = response.header("Content-Type")?.lowercase() ?: return true
         return "json" in ct || "html" in ct || "text" in ct || "xml" in ct || "javascript" in ct
     }
+
+    /**
+     * 判「这次响应是不是网关打回登录前页」：
+     * 响应 URL 本身是网关登录页，或 Location 头指向网关登录页——相对地址（如 "/login"）
+     * 先按请求 URL resolve 成绝对地址再判（CodeRabbit 七轮核）。判据本体在文件顶层
+     * [isGatewayLanding]，jvmTest 直测。
+     */
+    private fun gatewayLanding(response: Response): Boolean =
+        isGatewayLanding(response.request.url, response.headers["Location"])
 
     companion object {
         private const val TAG = "SiteSession"
@@ -456,6 +684,15 @@ abstract class SiteSession(
         private const val VALIDATE_TTL_MS = 5 * 60_000L
     }
 }
+
+/**
+ * 判「响应是不是网关打回登录前页」（纯判据，jvmTest 直测）：
+ * 响应 URL 本身是网关登录页，或 Location 头指向网关登录页——相对地址（如 "/login"）
+ * 先按请求 URL resolve 成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
+ */
+internal fun isGatewayLanding(requestUrl: okhttp3.HttpUrl, locationHeader: String?): Boolean =
+    WebVpnUtil.isLoginLanding(requestUrl) ||
+        locationHeader?.let { requestUrl.resolve(it) }?.let { WebVpnUtil.isLoginLanding(it) } == true
 
 /**
  * 本账号凭据明确无效时抛出。

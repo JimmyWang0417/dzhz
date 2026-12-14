@@ -122,7 +122,7 @@ class AppArchiveImportTest {
 
                 assertTrue("$name：$outcome", outcome is ArchiveImportOutcome.Failed)
                 assertEquals("$name：端内键集合与值零变化", before, local.snapshot())
-                assertFalse("$name：失败不落标记", AppArchiveImport.markerFileFor(root).exists())
+                assertFalse("$name：失败不记进已导入清单", ledgerOf(root).exists())
             } finally {
                 root.deleteRecursively()
             }
@@ -154,7 +154,7 @@ class AppArchiveImportTest {
     // ── 「已导入」标记 + 幂等 ───────────────────────────────────────────────
 
     @Test
-    fun `已导入标记写在档案落地目录里 身份一致则再导一次只跳过`() {
+    fun `导入成功记进已导入清单 身份一致则再导一次只跳过`() {
         val local = Prefs()
         val entries = archiveOf(
             StoreSnapshot("library_favorites", mapOf("favorite_seats" to StoreValue.SetValue(listOf("A-101")))),
@@ -165,14 +165,11 @@ class AppArchiveImportTest {
             val first = importInto(local, AppArchiveUx.readArchive(root).orEmpty(), root)
             assertTrue("$first", first is ArchiveImportOutcome.Imported)
 
-            val marker = File(root, AppArchiveImport.MARKER_NAME)
-            assertTrue("标记落在档案目录里：${marker.path}", marker.isFile)
             val identity = AppArchiveImport.identityOf(ArchiveCodec.decodeManifest(entries.getValue("manifest.json")))
-            assertEquals(identity, AppArchiveImport.readMarkerIdentity(marker))
-            // 标记不当成档案条目：读档案时被跳过（点开头）
-            assertFalse(AppArchiveUx.readArchive(root).orEmpty().containsKey(AppArchiveImport.MARKER_NAME))
+            assertEquals(listOf(identity), ledgerOf(root).readLines())
+            assertFalse("档案目录里不再写标记", File(root, AppArchiveImport.MARKER_NAME).exists())
 
-            // 端内先被改掉，再导一次同一份档案：跳过（不重写、标记也不变）
+            // 端内先被改掉，再导一次同一份档案：跳过（不重写）
             local.of("library_favorites").edit().putStringSet("favorite_seats", setOf("Z-9")).commit()
             val second = importInto(local, AppArchiveUx.readArchive(root).orEmpty(), root)
 
@@ -184,59 +181,62 @@ class AppArchiveImportTest {
     }
 
     @Test
-    fun `zip 形态的标记写在 zip 旁边`() {
-        val local = Prefs()
+    fun `旧版本留在档案旁边的标记照样认`() {
         val entries = archiveOf(StoreSnapshot("app_settings", mapOf("default_tab" to StoreValue.S("HOME"))))
-        val root = newTempDir("xjtu-zip")
+        val root = newTempDir("xjtu-legacy")
         try {
-            val zip = File(root, "xjtu-toolbox-archive.zip")
-            zip.writeBytes(AppArchiveUx.zipArchive(entries))
-            assertEquals(entries, AppArchiveUx.readArchive(zip))
-
-            val outcome = importInto(local, AppArchiveUx.readArchive(zip).orEmpty(), zip)
-
-            assertTrue("$outcome", outcome is ArchiveImportOutcome.Imported)
-            assertTrue(File(root, "xjtu-toolbox-archive.zip.imported").isFile)
-            assertEquals("HOME", local.of("app_settings").getString("default_tab", null))
+            writeEntries(root, entries)
+            val identity = AppArchiveImport.identityOf(ArchiveCodec.decodeManifest(entries.getValue("manifest.json")))
+            File(root, AppArchiveImport.MARKER_NAME).writeText(identity + "\n")
+            val outcome = importInto(Prefs(), AppArchiveUx.readArchive(root).orEmpty(), root)
+            assertTrue("$outcome", outcome is ArchiveImportOutcome.AlreadyImported)
         } finally {
             root.deleteRecursively()
         }
     }
 
-    // ── files 层：Room 三表的行数组 ─────────────────────────────────────────
+    // ── files 层：Room 三表的行，逐行按业务身份合并 ─────────────────────────────
 
     @Test
-    fun `Room 行数组真写回 且再导出时六键升序稳定`() {
-        // 档案里的行数组故意是乱的（id 3 / 1 / 2），写回之后「再导出一次」必须是规定的排序
+    fun `Room 行族按业务身份逐行合并 新行一次事务写入 结果按族报数`() {
         val rows = """
-            [{"id":3,"accountId":"B","courseName":"c","weekBits":"1","dayOfWeek":5,"startSection":3,"endSection":4,"termCode":"2026-2027-1"},
-             {"id":1,"accountId":"A","courseName":"a","weekBits":"1","dayOfWeek":1,"startSection":1,"endSection":2,"termCode":"2026-2027-1"},
-             {"id":2,"accountId":"A","courseName":"b","weekBits":"1","dayOfWeek":1,"startSection":2,"endSection":3,"termCode":"2026-2027-1"}]
+            [{"id":3,"accountId":"B","courseName":"c","weekBits":"1","dayOfWeek":5,"startSection":3,"endSection":4,"termCode":"2026-2027-1","createdAt":3},
+             {"id":1,"accountId":"A","courseName":"a","weekBits":"1","dayOfWeek":1,"startSection":1,"endSection":2,"termCode":"2026-2027-1","createdAt":1}]
         """.trimIndent()
-        val room = RecordingRoomRows()
+        // 本机已有 a（id 不同），档案里的 c 是新的
+        val room = RecordingRoomRows(
+            local = mutableMapOf(
+                RoomArchiveFamilies.CUSTOM_COURSES_REL to
+                    """[{"id":7,"accountId":"A","courseName":"a","weekBits":"1","dayOfWeek":1,"startSection":1,"endSection":2,"termCode":"2026-2027-1","createdAt":1}]""",
+            ),
+        )
         val entries = archiveOf(files = listOf(ArchiveFile("", RoomArchiveFamilies.CUSTOM_COURSES_REL, rows)))
 
-        val outcome = importInto(Prefs(), entries, files = AndroidArchiveFileWriter(newTempDir("xjtu-f"), null, room))
+        val outcome = importInto(Prefs(), entries, files = AndroidArchiveFileWriter(newTempDir("xjtu-f"), null, room), rows = room)
 
-        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 0, filesWritten = 1), (outcome as ArchiveImportOutcome.Imported).result)
-        val written = room.written.getValue(RoomArchiveFamilies.CUSTOM_COURSES_REL)
-        assertEquals(listOf(3L, 1L, 2L), RoomArchiveFamilies.customCoursesFrom(written).map { it.id })
-        val reexported = RoomArchiveFamilies.customCoursesFile(RoomArchiveFamilies.customCoursesFrom(written)).content
-        assertEquals(reexported, RoomArchiveFamilies.customCoursesFile(RoomArchiveFamilies.customCoursesFrom(reexported)).content)
-        assertEquals(listOf("1", "2", "3"), idsOf(reexported))
+        val result = (outcome as ArchiveImportOutcome.Imported).result
+        assertEquals(1, result.rows.single().added)
+        assertEquals(1, result.rows.single().unchanged)
+        assertEquals(listOf("c"), room.added.getValue(RoomArchiveFamilies.CUSTOM_COURSES_REL).map { it["courseName"].toString().trim('"') })
     }
 
     @Test
-    fun `本端已有那一族行数组时不动它`() {
+    fun `下载任务同一个视频签名不同也不重复导入`() {
         val room = RecordingRoomRows(
-            local = mutableMapOf(RoomArchiveFamilies.DOWNLOAD_TASKS_REL to """[{"id":9,"status":"completed"}]"""),
+            local = mutableMapOf(RoomArchiveFamilies.DOWNLOAD_TASKS_REL to """[{"id":9,"videoUrl":"https://v.example.invalid/a.mp4?s=1","status":"completed"}]"""),
         )
-        val entries = archiveOf(files = listOf(ArchiveFile("", RoomArchiveFamilies.DOWNLOAD_TASKS_REL, """[{"id":1}]""")))
+        val entries = archiveOf(
+            files = listOf(
+                ArchiveFile(
+                    "", RoomArchiveFamilies.DOWNLOAD_TASKS_REL,
+                    """[{"id":1,"videoUrl":"https://v.example.invalid/a.mp4?s=2"},{"id":2,"videoUrl":"https://v.example.invalid/b.mp4"}]""",
+                ),
+            ),
+        )
 
-        val outcome = importInto(Prefs(), entries, files = AndroidArchiveFileWriter(newTempDir("xjtu-f"), null, room))
+        importInto(Prefs(), entries, files = AndroidArchiveFileWriter(newTempDir("xjtu-f"), null, room), rows = room)
 
-        assertEquals(ImportResult.Ok(keysWritten = 0, keysKept = 0, filesWritten = 0), (outcome as ArchiveImportOutcome.Imported).result)
-        assertTrue("本端那一族没被覆盖", room.written.isEmpty())
+        assertEquals("只有 b 是新的", 1, room.added.getValue(RoomArchiveFamilies.DOWNLOAD_TASKS_REL).size)
     }
 
     // ── files 层：两族真文件 ────────────────────────────────────────────────
@@ -325,10 +325,14 @@ class AppArchiveImportTest {
         entries: Map<String, String>,
         archive: File = newTempDir("xjtu-archive-target"),
         files: AppArchiveFileWriter? = null,
+        rows: RoomRowWriter? = null,
     ): ArchiveImportOutcome =
-        AppArchiveImport.run(archive, entries) {
-            AppArchiveImportTarget(prefsOf = { name -> prefs.of(name) }, storeBackend = prefs.backend, files = files)
+        AppArchiveImport.run(archive, entries, ledgerOf(archive)) {
+            AppArchiveImportTarget(prefsOf = { name -> prefs.of(name) }, storeBackend = prefs.backend, files = files, rows = rows)
         }
+
+    /** 测试用的已导入清单：跟着档案走，同一份档案两次导入共用一份。 */
+    private fun ledgerOf(archive: File): File = File(archive.parentFile, archive.name + ".ledger")
 
     private fun writeEntries(root: File, entries: Map<String, String>) {
         entries.forEach { (rel, content) ->
@@ -375,13 +379,20 @@ private class Prefs {
 /** Room 三表那一半的记账实现（真 DAO 要真 SQLite，`:app:testDebugUnitTest` 里没有） */
 private class RecordingRoomRows(private val local: MutableMap<String, String> = mutableMapOf()) : RoomRowWriter {
 
-    val written = mutableMapOf<String, String>()
+    val added = mutableMapOf<String, List<kotlinx.serialization.json.JsonObject>>()
 
     override fun read(relPath: String): String? = local[relPath]
 
-    override fun write(relPath: String, content: String) {
-        written[relPath] = content
+    override fun writeRows(
+        relPath: String,
+        add: List<kotlinx.serialization.json.JsonObject>,
+        replace: List<kotlinx.serialization.json.JsonObject>,
+    ): RowsUndo {
+        added[relPath] = add
+        return RowsUndo.Snapshot(local[relPath])
     }
+
+    override fun undoRows(relPath: String, undo: RowsUndo): Boolean = true
 }
 
 /** `:app` 单测没有真 `Context`，把 `AndroidKeyValueStore` 的同一串调用架在 `InMemorySharedPreferences` 上。 */

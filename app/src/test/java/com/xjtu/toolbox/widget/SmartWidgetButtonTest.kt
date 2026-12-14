@@ -160,5 +160,7 @@ class SmartWidgetButtonTest {
         val codes = SmartWidgetUpdater.requestCodesOf(widgetId = 23)
         assertEquals("六个位置就该有六个不同的请求码", 6, codes.toSet().size)
         assertTrue("实例之间也不能撞", codes.intersect(SmartWidgetUpdater.requestCodesOf(24).toSet()).isEmpty())
+        // 实例号不定：任何实例的码都不能落进别的段（通知 2xxx、小组件广播 5xxx）
+        assertTrue("不与其他请求码段相撞", (0..500).flatMap { SmartWidgetUpdater.requestCodesOf(it) }.all { it >= 1_000_000 })
     }
 }

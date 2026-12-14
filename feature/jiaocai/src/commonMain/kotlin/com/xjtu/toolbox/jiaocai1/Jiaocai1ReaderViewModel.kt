@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.util.LatestRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,8 +39,13 @@ class Jiaocai1ReaderViewModel(
     /** 页图（字节来自 [source]，解码与内存 LRU 在这一层）。屏用它取页面与封面。 */
     val images: Jiaocai1PageImages by lazy { Jiaocai1PageImages(source) }
 
+    suspend fun pageBytes(book: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
+        source.pageBytes(book, page)
+
     private var bound = false
     private var progressJob: Job? = null
+    /** 打开（含清缓存重开）只认最后一次：先清再开按顺序跑，旧的一次晚到也不会把新下好的页删掉或覆盖状态。 */
+    private val opens = LatestRequest(viewModelScope)
 
     fun bind(ssno: String, title: String) {
         this.ssno = ssno
@@ -50,11 +57,10 @@ class Jiaocai1ReaderViewModel(
 
     fun retry() = open(restoreShelf = true)
 
-    /** 页面取不到（多半是阅读令牌过期）：丢掉这本书的本地缓存，重新开一次，且不恢复进度。 */
-    fun onTokenExpired() {
-        viewModelScope.launch { source.evictBook(ssno) }
+    /** 单页重试也不行（多半是阅读令牌过期）：丢掉这本书的本地缓存，重新开一次，停在当前页。 */
+    fun reopenFresh() {
         images.clear()
-        open(restoreShelf = false)
+        open(restoreShelf = false, evictFirst = true)
     }
 
     fun setPage(index: Int) {
@@ -66,13 +72,16 @@ class Jiaocai1ReaderViewModel(
         scheduleProgress()
     }
 
-    private fun open(restoreShelf: Boolean) {
+    private fun open(restoreShelf: Boolean, evictFirst: Boolean = false) {
         val id = ssno
-        viewModelScope.launch {
-            loading = true
-            error = null
+        loading = true
+        error = null
+        opens.restart {
             try {
+                // 清缓存必须在重新打开之前做完：并发跑的话可能删掉刚下好的页
+                if (evictFirst) source.evictBook(id)
                 val h = source.openBook(id)
+                if (!isCurrent) return@restart
                 if (h == null || h.pages.isEmpty()) {
                     error = "暂时无法阅读，请稍后重试。"
                 } else {
@@ -82,12 +91,15 @@ class Jiaocai1ReaderViewModel(
                     // 首页落进磁盘缓存，书架据此画缩略图（#206）；在预取窗口（±2）内就交给预取
                     if (pageIndex > 2) launch { source.pageBytes(h, h.pages.first()) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (!isCurrent) return@restart
                 // 与 [Jiaocai1ViewModel] 同一条写法：`:core` 只能按标记接口认会话失效。
                 if (e is SessionExpiredFailure) authExpired = true
                 else error = FriendlyError.of(e, "打开")
             } finally {
-                loading = false
+                if (isCurrent) loading = false
             }
         }
     }

@@ -61,7 +61,7 @@ class AppUpdaterPickReleaseTest {
     fun pickRelease_previewEnabled_returnsPreviewIfGreater() {
         val releases = buildJsonArray {
             add(buildReleaseJson(tagName = "v4.9.7", name = "v4.9.7", prerelease = false))
-            add(buildReleaseJson(tagName = "dev-1", name = "4.9.8-dev.1", prerelease = true))
+            add(buildReleaseJson(tagName = "v4.9.8-beta.1", name = "4.9.8-beta.1", prerelease = true))
         }
 
         val result = AppUpdater.pickRelease(
@@ -71,15 +71,96 @@ class AppUpdaterPickReleaseTest {
         )
 
         assertNotNull(result)
-        assertEquals("4.9.8-dev.1", result!!.version)
+        assertEquals("4.9.8-beta.1", result!!.version)
         assertTrue(result.isPreview)
+    }
+
+    @Test
+    fun pickRelease_betaTrackSkipsDev_devTrackIncludesDev() {
+        val releases = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.3.0", name = "v6.3.0", prerelease = false))
+            add(buildReleaseJson(tagName = "v6.3.1-dev.3", name = "6.3.1-dev.3", prerelease = true))
+        }
+
+        // stable 只看正式版
+        val stablePick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.STABLE)
+        assertEquals("6.3.0", stablePick!!.version)
+
+        // beta 不接收 dev，回落到 6.3.0
+        val betaPick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.BETA)
+        assertEquals("6.3.0", betaPick!!.version)
+
+        // dev 能收到 6.3.1-dev.3
+        val devPick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.DEV)
+        assertEquals("6.3.1-dev.3", devPick!!.version)
+        assertTrue(devPick.isPreview)
+
+        // 同基号下 beta 不进 dev 轨道：beta 是 dev 某次提交切出来的快照，比同核心最新的 dev 旧。
+        // 以前这里断言「dev 平滑升到 beta」——那正是 #725 里 beta/dev 横跳的根源，现已改成只收 dev。
+        val mixed = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.3.1-dev.5", name = "6.3.1-dev.5", prerelease = true))
+            add(buildReleaseJson(tagName = "v6.3.1-beta.1", name = "6.3.1-beta.1", prerelease = true))
+        }
+        val devPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-dev.4", UpdateTrack.DEV)
+        assertEquals("6.3.1-dev.5", devPickMixed!!.version)
+        // beta 轨道照旧只收 beta，dev 依旧被跳过
+        val betaPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-beta.1", UpdateTrack.BETA)
+        assertEquals("6.3.1-beta.1", betaPickMixed!!.version)
+    }
+
+    @Test
+    fun devTrackTreatsNewerDevAsUpdateOverInstalledBeta() {
+        fun info(version: String, isPreview: Boolean = true) = AppUpdateInfo(
+            version = version,
+            notes = "",
+            downloadUrl = "https://example.com/$version.apk",
+            releaseUrl = "https://example.com/$version",
+            isPreview = isPreview,
+        )
+
+        // 装 beta.2、切到 dev 轨道：同核心的 dev 不落后于 beta（beta 是 dev 的快照），应当提示更新
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-beta.2", info("6.3.1-dev.9"), UpdateTrack.DEV))
+        // 反向：本机已是更新的 dev 时，同核心的 beta 不能把用户拉回去
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-beta.2"), UpdateTrack.DEV))
+        // 跨核心仍按核心号：核心更高的 beta 比本机的 dev 新
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.2-beta.1"), UpdateTrack.DEV))
+        // 同核心的正式版仍高于任何预发布（晋升正常）
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1", isPreview = false), UpdateTrack.DEV))
+        // dev 之间照常按序号比
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-dev.10"), UpdateTrack.DEV))
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.10", info("6.3.1-dev.9"), UpdateTrack.DEV))
+    }
+
+    @Test
+    fun devTrackComparesLocalBuildByCommitTime() {
+        fun info(version: String, publishedAt: Long) = AppUpdateInfo(
+            version = version,
+            notes = "",
+            downloadUrl = "https://example.com/$version.apk",
+            releaseUrl = "https://example.com/$version",
+            isPreview = true,
+            publishedAtMillis = publishedAt,
+        )
+        val commit = 1_000_000L
+        // 远端 dev 发布在本机提交之后：要提示（按语义号 local 会压过所有数字序号，以前永远检测不到）
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.48", commit + 1), UpdateTrack.DEV, commit))
+        // 发布在本机提交之前：本地已经更新，不提示
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.47", commit - 1), UpdateTrack.DEV, commit))
+        // 时间不明：宁可多提示一次
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.47", 0), UpdateTrack.DEV, commit))
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1-dev.47", commit + 1), UpdateTrack.DEV, 0))
+        // 跨核心照常按核心号
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.2-dev.1", commit - 1), UpdateTrack.DEV, commit))
+        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.0-dev.9", commit + 1), UpdateTrack.DEV, commit))
+        // 同核心正式版仍高于本地预发布
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.local", info("6.3.1", commit - 1).copy(isPreview = false), UpdateTrack.DEV, commit))
     }
 
     @Test
     fun pickRelease_previewEnabled_ignoresLegacyRolloutField() {
         // 旧 Release 说明里可能还留着 rollout: 0；新客户端不再按它分桶，开启预览就必须能收到。
         val releases = buildJsonArray {
-            add(buildReleaseJson(tagName = "dev-1", name = "4.9.8-dev.1", prerelease = true, body = "rollout: 0"))
+            add(buildReleaseJson(tagName = "v4.9.8-beta.1", name = "4.9.8-beta.1", prerelease = true, body = "rollout: 0"))
         }
 
         val result = AppUpdater.pickRelease(
@@ -89,22 +170,29 @@ class AppUpdaterPickReleaseTest {
         )
 
         assertNotNull(result)
-        assertEquals("4.9.8-dev.1", result!!.version)
+        assertEquals("4.9.8-beta.1", result!!.version)
     }
 
     @Test
-    fun sameBasePreviewUsesReleaseTimeRegardlessOfGithubListOrder() {
-        val stable = buildReleaseJson("v5.2.0", publishedAt = "2026-10-20T08:00:00Z")
-        val preview = buildReleaseJson("dev-100", "5.2.0-dev.100", prerelease = true, publishedAt = "2026-10-22T08:00:00Z")
+    fun sameBaseStableBeatsPreviewEvenIfPreviewPublishedLater() {
+        val stable = buildReleaseJson("v6.3.0", publishedAt = "2026-11-30T12:27:30Z")
+        val preview = buildReleaseJson("6.3.0-beta.4", "6.3.0-beta.4", prerelease = true, publishedAt = "2026-11-30T12:28:43Z")
         for (ordered in listOf(listOf(stable, preview), listOf(preview, stable))) {
-            val picked = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "5.2.0", includePreview = true)!!
-            assertEquals("5.2.0-dev.100", picked.version)
-            assertTrue(AppUpdater.isNewerUpdate("5.2.0", picked))
-            assertFalse(AppUpdater.isNewerUpdate("5.2.0-dev.100", picked))
-            assertFalse(AppUpdater.isNewerUpdate("5.3.0", picked))
+            val picked = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.3.0-beta.4", includePreview = true)!!
+            assertEquals("6.3.0", picked.version)
+            assertFalse(picked.isPreview)
+            assertTrue(AppUpdater.isNewerUpdate("6.3.0-beta.4", picked))
+            assertFalse(AppUpdater.isNewerUpdate("6.3.0", picked))
+            assertFalse(AppUpdater.isNewerUpdate("6.3.1-beta.1", picked))
         }
-        val pickedStable = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(listOf(preview, stable)), "5.2.0", includePreview = false)!!
-        assertFalse(pickedStable.isPreview)
+        val previewInfo = AppUpdateInfo(
+            version = "6.3.0-beta.4",
+            notes = "",
+            downloadUrl = "https://example.com/beta.apk",
+            releaseUrl = "https://example.com/beta",
+            isPreview = true,
+        )
+        assertFalse(AppUpdater.isNewerUpdate("6.3.0", previewInfo))
     }
 
     @Test
@@ -178,23 +266,30 @@ class AppUpdaterPickReleaseTest {
     }
 
     @Test
-    fun newestManifestUsesPublishTimeForSameBasePreview() {
+    fun newestManifestPrefersStableOverSameBasePreviewEvenIfPublishedEarlier() {
         val stable = UpdateManifest(
             schema = 1,
             channel = "stable",
-            versionName = "5.2.0",
+            versionName = "6.3.0",
             apkUrl = "https://example.com/app.apk",
             sha256 = "a".repeat(64),
-            publishedAt = "2026-10-20T08:00:00Z",
+            publishedAt = "2026-11-30T12:27:30Z",
         )
         val preview = stable.copy(
             channel = "preview",
-            versionName = "5.2.0-dev.100",
-            publishedAt = "2026-10-22T08:00:00Z",
+            versionName = "6.3.0-beta.4",
+            publishedAt = "2026-11-30T12:28:43Z",
+        )
+        val nextPreview = stable.copy(
+            channel = "preview",
+            versionName = "6.3.1-beta.1",
+            publishedAt = "2026-12-01T08:00:00Z",
         )
 
-        assertEquals("5.2.0-dev.100", AppUpdater.pickNewestManifest(stable, preview)!!.versionName)
-        assertEquals("5.2.0", AppUpdater.pickNewestManifest(stable, null)!!.versionName)
+        assertEquals("6.3.0", AppUpdater.pickNewestManifest(stable, preview)!!.versionName)
+        assertEquals("6.3.0", AppUpdater.pickNewestManifest(preview, stable)!!.versionName)
+        assertEquals("6.3.1-beta.1", AppUpdater.pickNewestManifest(stable, nextPreview)!!.versionName)
+        assertEquals("6.3.0", AppUpdater.pickNewestManifest(stable, null)!!.versionName)
     }
 
     @Test

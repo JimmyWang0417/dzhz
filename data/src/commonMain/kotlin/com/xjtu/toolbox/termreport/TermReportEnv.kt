@@ -9,6 +9,9 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.datetime.LocalDate
 import java.io.File
 
+/** 学籍里的年级（入学年份，如 2023）和学制年数（4、5、8…）。 */
+data class StudentYears(val grade: Int, val schoolingYears: Int)
+
 /** 学期总结里一次专业变化的原始记录：何时第一次见到、专业、学院。 */
 data class TermMajorRecord(val at: Long, val profession: String, val department: String = "")
 
@@ -44,4 +47,10 @@ interface TermReportEnv {
     suspend fun site(type: LoginType): SiteSession?
 
     suspend fun manager(): SessionManager?
+
+    /** 本机存的年级、学制（智慧社区档案或个人档案页的公开字段）；这一端没有就 null。 */
+    fun studentYears(account: String?): StudentYears? = null
+
+    /** 本机没有时静默现拉一次（不发验证码、不弹窗）；拉不到 null。 */
+    suspend fun refreshStudentYears(account: String?): StudentYears? = null
 }

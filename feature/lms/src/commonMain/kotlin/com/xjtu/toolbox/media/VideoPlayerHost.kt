@@ -10,6 +10,11 @@ data class VideoPlayRequest(
     val isLive: Boolean,
     val headers: Map<String, String> = emptyMap(),
     val startInDual: Boolean = false,
+    val instructorMimeType: String? = null,
+    val encoderMimeType: String? = null,
+    /** 主地址播放出错时改播的地址（思源回放：`play_url` 不通退 `download_url`，#824）。 */
+    val instructorFallbackUrl: String? = null,
+    val encoderFallbackUrl: String? = null,
 )
 
 /** 视频播放的宿主端口：屏只说「要播这两路流」，怎么播由各端自己填。 */

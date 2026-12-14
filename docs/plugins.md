@@ -4,6 +4,7 @@
 
 - **dex 插件**：用一个独立的 `DexClassLoader` 把包里 APK 的入口类加载进 App 进程，插件只返回界面描述（`UiNode` 树），宿主用 miuix 自己画；
 - **web 插件**：不跑代码，只是"用盒子内置浏览器打开这个网页"；
+- **web-ui 插件**：用户单独启用后，在宿主开放的指定学校页面运行包内签名脚本；不提供独立页面或小岱工具；
 - **declarative 插件**：暂不支持（解析到就报错）。
 
 插件源码与模板在单独仓库：<https://github.com/xjtu-dzhz/dzhz-plugin-template>（dex）、<https://github.com/xjtu-dzhz/dzhz-plugin-web-template>（web）。两个都是 GitHub 模板仓库，带 Actions 自动构建。
@@ -61,10 +62,39 @@ plugin.zip
 | `name` | 1–14 个字（详情页顶栏放得下） |
 | `versionCode` | 每次更新必须变大 |
 | `minAppVersionCode` | 需要的最低 App 版本；插件用新组件时要跟着提 |
-| `type` | `dex` / `web` / `declarative` |
+| `type` | `dex` / `web` / `web-ui` / `declarative` |
 | `apiVersion` | dex 插件必填，必须等于宿主的 `PluginApi.VERSION`（现在是 2） |
 | `files[]` | 包里**所有**可被宿主读取的文件，逐条带 sha256 与大小 |
 | `pubkey` | 签名公钥；第一次安装时它的 sha256 被记下来 |
+| `casSites[]` | 要借宿主身份访问的统一认证站点，最多 4 个（见下文「统一认证站点」） |
+
+### 统一认证站点（`casSites`，宿主 107+）
+
+学校大多数业务站点登录形态相同：访问入口地址 → 跳到统一认证 → 验证完落回本站。
+插件声明了这类站点后，宿主替它维护登录会话，插件经 `siteRequest` 借用发请求，不用自己管 cookie：
+
+```json
+"casSites": [
+  { "id": "my_system", "entryUrl": "https://yjs.xjtu.edu.cn/", "domains": ["yjs.xjtu.edu.cn"], "mustUseWebVpn": false }
+]
+```
+
+| 字段 | 说明 |
+|---|---|
+| `id` | 站点标识（1–32 位字母数字 `_` `-`），插件内唯一；`siteRequest` 的 `siteId` |
+| `entryUrl` | 入口地址，必须是 https 且不带路径；宿主从这里跟完 CAS 跳转，落到本站即算登录成功 |
+| `domains` | 请求允许落上的域名白名单（小写主机名，含其子域），最多 8 个；空 = 只允许入口主机 |
+| `mustUseWebVpn` | 域名是否校外直连不通（`true` 时跟随 App 的校内外判定走 WebVPN） |
+
+规则：
+
+- 插件启用时宿主为每个声明注册一个会话（siteKey 带插件前缀），停用或卸载时注销并清除会话快照；
+- 登录排队、密码限速、MFA、失效重登、账号切换、WebVPN 地址改写都与内置站点同一套，插件无需关心；
+- 站点不参与后台预热；更新清单后换了入口地址或 WebVPN 策略，会话会作废重建；
+- 首次请求自动登录，之后复用会话；会话失效自动重登并重试。重试发生在**同一请求内**、且整个请求（登录 → 发送 → 失效重认证 → 重放）绑定在发起时的账号上，中途切换账号会直接报错；
+- 写类请求（POST/PUT/PATCH/DELETE）的自动重放依赖「CAS 失效响应产生于鉴权层、先于业务处理」这一前提：如果某个站点在已提交业务变更之后才返回登录页形态的响应，宿主的重登重试可能重复执行一次变更。宿主在返回前自动重放一次，插件无法在重放前拦截。对不可重复的写操作，除非站点保证认证失效先于业务处理，插件不应使用 `siteRequest` 发送；
+- cookie 不对插件开放，`Cookie` 请求头不许自己带；
+- 由小岱工具发起的请求按后台静默处理，需要 MFA/验证码时直接返回错误；由插件页面发起时可以弹 MFA。
 
 ## 校验
 
@@ -224,6 +254,8 @@ error     success bug    tool      code      lightbulb
 | API | 说明 |
 |---|---|
 | `schoolTool(name, argsJson)` | 只读取学校数据，19 个白名单工具（课表、成绩、考试、空教室、图书馆……）。返回 `{"ok":true,"tool":"…","text":"…","widgets":[…]}` |
+| `siteRequest(siteId, method, url, headersJson, body)` | 宿主 107+。用清单 `casSites` 里声明的站点会话发 HTTP 请求。返回 `{"ok":true,"status":200,"body":"…"}`（body 超过 2MB 截断；**不跟随重定向**，3xx 原样返回）；失败 `{"ok":false,"error":"…"}`。url 必须落在该站点声明的域名里且是 https；`Cookie` 头不许自己带，响应不回任何 `Set-Cookie`；登录 / MFA / WebVPN / 重登由宿主代管；小岱工具发起时静默（需要验证直接报错），插件页面发起时可弹 MFA。必须在非主线程调用 |
+| `currentUserProfile()` | 需要宿主 `minAppVersionCode: 104` 或更高。若要兼容已安装插件遇到宿主回滚，调用前检查 `appVersionCode >= 104`，否则回退到手动输入。只读当前账号已有缓存中的结构化公开资料，不联网、不触发登录或 MFA；不返回凭据、令牌、出生日期、校园卡号、头像地址或教师信息 |
 | `openAsset(name)` | 读插件 APK 里的 `assets/` |
 | `openPackageFile(path)` | 读插件包里的文件（相对包根目录） |
 | `dataDir()` | 插件自己的可写目录 |
@@ -236,7 +268,41 @@ error     success bug    tool      code      lightbulb
 
 写类工具（加日程、设闹钟、改设置、存文件）**不在白名单里**，硬调返回 `not_allowed`。
 
+`currentUserProfile()` 只使用经过账号激活校验后写入的 Hello 档案缓存。`name` 取档案姓名，缺失时为空字符串。Hello 档案没有身份类型，目前 `identityType` 返回空字符串。没有可用资料时返回 `profile_unavailable`。提供姓名自动填入的插件遇到上述错误或空白姓名时，应允许手动输入。
+
 ---
+
+### 后台计时（宿主 108+）
+
+DEX 插件如果需要计时到点后在后台运行，可以让返回的 `Plugin` 实例实现 `PluginTimerListener`，并将 `PluginEntry.create` 收到的 `PluginContext` 安全转换为可选的 `PluginTimerHost`。旧宿主上没有这个 API，使用该接口的插件要把 `minAppVersionCode` 设为至少 108。
+
+- 在用户启动计时后，从 IO 线程调用 `scheduleTimer(endsAtMs, focusDnd)`。传入 Unix 毫秒时间戳，每个插件保留一项，重复调用覆盖原排程。用 `cancelTimer()` 取消。
+- 到点时宿主在后台线程调用 `onTimerElapsed(endsAtMs)`，无需打开页面，可以通过已有的 `notify` 提醒并按需安排下一段。回调应尽快完成，只做短小的本地工作。插件自身的阶段和暂停状态应独立落盘，页面恢复时根据时间戳补算错过的回调。
+- 勿扰需要用户的系统授权，可用 `hasTimerDndAccess()` 查询。到期、取消、插件被停用、更新或卸载时，宿主会释放该请求。课程、图书馆或其他插件仍需要勿扰时会继续保持。
+- 系统未允许精确闹钟时，后台唤醒可能延迟。设备重启、宿主更新或下次回到盒子时重查本机排程。安装、启用和启动盒子不会自动为插件新建计时。
+
+### 教材阅读器与小岱
+
+DEX 插件可以在签名清单的 `dex` 段加可选的 `readerAssistant`，在教材阅读器的顶栏提供一个小岱入口。
+
+```json
+"readerAssistant": {
+  "actionLabel": "问小岱",
+  "presentation": "sidebar_on_wide",
+  "prompt": "请讲解教材的{page}，总结主要概念。"
+}
+```
+
+- `actionLabel` 是入口的无障碍名称，限 1–24 个单行字符，默认「问小岱」。
+- `presentation` 取 `sidebar_on_wide`（默认）或 `agent_panel`。前者在可用宽度达到 840 dp 的平板布局中并排展示阅读器和小岱，其余情况使用普通小岱面板。
+- `prompt` 是填写进输入框的默认问题，限 1–1000 个字符，`{page}` 会被当前页的页标替换。
+- 同时启用多个声明时，宿主使用已安装列表中第一个可用的声明。用户点击入口后，宿主把当前页图加到可编辑的本地草稿，用户点发送时才会把页图交给当前视觉模型。此声明无需更改 DEX API 版本。
+
+教材助手可在 `dex.readerAnnotations` 声明手写笔和荧光笔的色板。每套提供 1–16 种颜色，每种颜色包含名称 `label` 和 `#RRGGBB` 格式的 `rgb`。第一种为默认颜色。宿主仅在启用兼容的教材助手时把色板接入阅读器，绘制和手势由宿主处理。每套 1–6 色兼容宿主 106。任一套使用 7–16 色时，插件的 `minAppVersionCode` 须至少为 107。
+
+手写笔和荧光笔可分别声明 `dex.readerAnnotations.inkWidths` 和 `dex.readerAnnotations.highlighterWidths`。每组包含 `minPercent`、`maxPercent` 和 `defaultPercent`，宿主据此渲染连续滑杆。上下限须在 20–300% 内且下限小于上限，默认值须在范围内。带笔宽配置的包须声明 `minAppVersionCode` 至少为 107。
+
+新版宿主写入批注时会另存页面的新版数据。降级后，旧宿主读取和编辑旧版批注副本。重新升级后，已迁移的页面继续使用新版副本，保留颜色、压力、粗细和荧光笔笔迹。
 
 ## web 插件
 
@@ -247,13 +313,15 @@ error     success bug    tool      code      lightbulb
   "origins": ["https://ehall.xjtu.edu.cn"],
   "allowSubdomains": true,
   "capabilities": ["theme"],
+  "casSites": ["my_system"],
   "vpn": "optional_on"
 }
 ```
 
 - 打开时走盒子自己的内置浏览器（缓存、Cookie、夜间模式、下载都和盒子其它网页一致）；
 - `origins` 是**主框架导航**白名单，跳到别的主机会被拦下并提示；子资源不受限；
-- 白名单空 = 不限制。
+- 白名单空 = 不限制；
+- `casSites` 引用顶层 `casSites[].id`（宿主 107+）：打开页面前宿主先替用户完成登录，会话 cookie 由内置浏览器的统一同步在网页存储清理之后、首载之前注入（保留 Domain / Path / Expires / Secure 属性，子域共享行为与浏览器一致）。
 
 **`vpn` 四档**（校内 WebVPN，开了校外也能访问校内站点）：
 
@@ -267,6 +335,46 @@ error     success bug    tool      code      lightbulb
 走 VPN 时先探测登录态（失效会在 App 内重登），再把地址改写成网关地址。**这时页面全在 `webvpn.xjtu.edu.cn` 下，原始域名被加密在路径里，白名单只能按网关放行**——想严格限制站点就别开 VPN。
 
 ---
+
+## 网页界面扩展（web-ui）
+
+此类型与仅打开网址的 `web` 插件分开，不改变现有 web 插件的行为，也不改变 DEX API v2。
+目前仅开放 `sports-run`，作用于 `https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/`。
+宿主在加载当前账号学校页面时，把主题数据传给包内函数：
+
+```json
+"type": "web-ui",
+"webUi": {
+  "target": "sports-run",
+  "script": "sports-run-ui.js"
+},
+"files": [
+  { "path": "sports-run-ui.js", "sha256": "…64 位小写十六进制…", "size": 1234 }
+]
+```
+
+脚本是一个函数表达式，接收 `{background, foreground, primary, dark}`，前三项为 `#RRGGBB`，
+最后一项为布尔值，成功时返回 `true`。须能重复调用以更新主题，避免重复注册监听器。
+只允许包内声明过的 `.js` 文件，上限 512 KB；使用现有清单签名、文件摘要、同作者更新校验，
+每次进入页面还会核对脚本摘要。缺失、篡改、停用或多个同目标启用记录时不注入。
+不支持远程脚本入口或原生 JavaScript bridge；宿主仅在指定 HTTPS 主机和 H5 路径下调用它。
+
+安装弹窗及首次启用确认说明脚本与学校网页拥有相同权限，可读取登录数据、
+站点存储和请求，并以当前账号执行网页操作；此能力不局限于样式。**新安装默认停用**，
+在插件详情中开启或关闭后，必须重启 App；重启后进入对应页面生效。同一目标只启用一个扩展。
+开关保存期间不可重复操作，只有清单写入成功后才显示重启提示；写入失败会显示错误，
+不会把尚未保存的变更提示为已生效。
+更新仅在同一 `id` 仍为 `web-ui` 且目标相同时保留已有的启用选择；类型或目标变化默认停用。
+更新确认框会明确提示：如果原扩展已启用，同目标新脚本会在下次进入页面时继续以当前权限运行。
+确认绑定检查时的已安装记录；安装、卸载和开关写入串行执行。如果确认前该插件的版本、
+启用状态或其他设置发生变化，本次安装会拒绝并要求重新选择安装包确认，不沿用过期的启用选择。
+运行页面固定使用进入时的脚本快照，插件开关、更新或卸载
+不会重载正在跑步的网页；关闭或卸载后，必须重启 App，重启后显示学校原页面。
+此类型不生成首页快捷入口，也不注册小岱工具。
+
+现有乐跑界面优化的唯一源码仓库为
+[`xjtu-dzhz/dzhz-plugin-sports-run-ui`](https://github.com/xjtu-dzhz/dzhz-plugin-sports-run-ui)；
+App 仓库不保留插件源码副本。生成的包须由用户安装和启用，不随 App 自动安装。
 
 ## 安装与更新
 
@@ -322,14 +430,15 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
 |---|---|
 | `schema` | 目录格式版本，现在是 1；比 App 认识的新就整份拒绝，提示更新 App |
 | `tags`（根） | 市场「标签」筛选的选项；不写就从各条目的 `tags` 汇总 |
-| `id` `name` `type` `download` | 必填；`type` 只认 `dex` / `web`，`download` 与 `mirrors[]` 必须是 https，缺一条就跳过这一条 |
+| `id` `name` `type` `download` | 必填；`type` 只认 `dex` / `web` / `web-ui`，`download` 与 `mirrors[]` 必须是 https，缺一条就跳过这一条 |
 | `versionCode` | 和包里清单一致；大于已装版本时市场标「可更新」，否则点进去直接到详情页 |
 | `minAppVersionCode` | App 版本不够时不下载，提示先更新 App |
 | `sha256` | **整包 zip** 的摘要（可带 `sha256:` 前缀，就是 GitHub Release 资产的 digest）；没有就不让装 |
 | `mirrors` | 同一个包的备用地址，主地址失败按顺序试 |
 | `featured` | 进顶部横滑「精选」 |
+| `notes` `notesUrl` | 可省；这一版的更新说明（纯文本）和原文链接，安装弹窗里显示。`/update-market` 从更新跟帖自动填 |
 
-安装流程：确认下载 → 下到缓存（`plugin_import_` 前缀，「清空插件缓存」会清）→ 核对整包 sha256 → 走和「从文件安装」相同的验签、`files[]` 核对与 TOFU → 再确认一次 → 落盘。目录只决定「去哪下、下的是不是这个包」，信任仍以包内签名为准。
+安装流程：点插件弹窗（新旧版本、更新说明），同时下到缓存（`plugin_import_` 前缀，「清空插件缓存」会清）→ 核对整包 sha256 → 走和「从文件安装」相同的验签、`files[]` 核对与 TOFU → 在同一个弹窗里确认 → 落盘。目录只决定「去哪下、下的是不是这个包」，信任仍以包内签名为准。
 
 目录先进内存，再在缓存目录留一份：开着「只在 Wi-Fi 下加载」且不在不计流量的网络上、或者拉取失败时，用上一份并提示「显示的是上次的目录」。
 
@@ -342,6 +451,9 @@ App 从**索引地址**拉一份目录（默认 `https://dzhz.top/plugin-market.
 - dex 插件和 App **同进程、同 uid**：权限等同 App，能读私有目录、登录会话、本机数据。`PluginContext` 那些接口是「方便」，不是「隔离」；
 - 所以只装信任来源的插件，`dump` 类工具跑不出这个前提；
 - web 插件不跑代码，只加载网页，风险小得多；但它仍带着登录态访问校内站点。
+- web-ui 插件执行本地包内的 JavaScript，与目标网页同权限，可读取和修改 DOM、站点存储和网页请求。
+  目标白名单限制宿主注入的位置，不构成 JavaScript 沙箱；签名只证明包和更新来源，仍须信任作者。
+  脚本异常会停止本次调用，已执行的 DOM 修改不保证回滚；可关闭插件后重新进入原网页。
 
 ## 开发
 

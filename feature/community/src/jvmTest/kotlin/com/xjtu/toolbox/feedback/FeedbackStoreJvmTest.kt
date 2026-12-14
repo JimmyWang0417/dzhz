@@ -18,28 +18,40 @@ class FeedbackStoreJvmTest {
     }
 
     @Test
-    fun `工单账本：落在 feedback 的 tickets 上，最新在前且只留 20 条`() {
+    fun `工单账本：落在 feedback 的 tickets 上，最新在前且全部保留`() {
         for (i in 1..25) {
             FeedbackStore.addTicket(FeedbackStore.Ticket("T${i}0000000", "类型$i", "内容$i", i.toLong()))
         }
         val tickets = FeedbackStore.tickets()
-        assertEquals(20, tickets.size, "只留最近 20 条（搬迁前就是 take(20)）")
+        assertEquals(25, tickets.size, "不设上限")
         assertEquals("T250000000", tickets.first().id, "最新的在最前面")
         assertEquals(25L, tickets.first().createdAt)
-        assertEquals("T60000000", tickets.last().id, "保留的是最后加进去的那 20 条（i=6 起）")
+        assertEquals("T10000000", tickets.last().id, "最早那条还在")
         assertTrue(raw.getString("tickets")!!.startsWith("[{"), "落的是一个 JSON 数组：${raw.getString("tickets")}")
     }
 
     @Test
-    fun `已读标记：落在 read_replies 上，值是一组字符串`() {
-        FeedbackStore.markRead(listOf("T1"))
-        FeedbackStore.markRead(listOf("T2", "T1"))
-        assertEquals(setOf("T1", "T2"), FeedbackStore.readTickets())
-        assertEquals(setOf("T1", "T2"), raw.getStringSet("read_replies"))
+    fun `新回复：看过算已读，回复内容变了重新算`() {
+        val first = mapOf("T1" to FeedbackReply("收到", "", ""), "T2" to FeedbackReply("已修", "", ""))
+        assertEquals(setOf("T1", "T2"), FeedbackStore.unread(first))
+        FeedbackStore.markRead(first)
+        assertEquals(emptySet(), FeedbackStore.unread(first))
+        val edited = first + ("T1" to FeedbackReply("收到，下个版本修", "", ""))
+        assertEquals(setOf("T1"), FeedbackStore.unread(edited), "T1 的回复改了 ⇒ 又是新回复")
+        assertEquals(2, raw.getStringSet("read_replies")!!.size, "落在 read_replies 上")
     }
 
     @Test
-    fun `回复缓存：键值对往返（节流命中时屏直接拿它渲染）`() {
+    fun `分类归一：旧名归进四类，认不出的算其他`() {
+        assertEquals("有bug", FeedbackStore.normalizeCategory("功能坏了"))
+        assertEquals("待改进", FeedbackStore.normalizeCategory("有点难用"))
+        assertEquals("新点子", FeedbackStore.normalizeCategory("想要新功能"))
+        assertEquals("其他", FeedbackStore.normalizeCategory("版本评价"))
+        assertEquals("有bug", FeedbackStore.normalizeCategory("有bug"))
+    }
+
+    @Test
+    fun `回复缓存：键值对往返（进页面先拿它画）`() {
         FeedbackStore.cacheReplies(mapOf("TA" to FeedbackReply("示例回复", "2026-10-01 12:00", "user1")))
         val cached = FeedbackStore.cachedReplies()
         assertEquals(setOf("TA"), cached.keys)
@@ -59,24 +71,6 @@ class FeedbackStoreJvmTest {
         assertEquals(1, cached.size, "两份不完整的都该被丢掉：$cached")
         assertEquals("示例提问", cached.single().question)
         assertEquals("想要新功能", cached.single().category)
-    }
-
-    @Test
-    fun `拉取回复的节流：有待回的每天一次，没有就只靠下拉，下拉也防连点`() {
-        assertTrue(FeedbackStore.shouldFetchReplies(hasPending = true), "从没拉过、有待回 ⇒ 该拉")
-        assertFalse(FeedbackStore.shouldFetchReplies(hasPending = false), "没有待回 ⇒ 进页面不自动拉")
-        assertTrue(FeedbackStore.shouldFetchReplies(hasPending = false, manual = true), "下拉 ⇒ 该拉")
-        FeedbackStore.markRepliesFetched()
-        assertFalse(FeedbackStore.shouldFetchReplies(hasPending = true), "刚拉过 ⇒ 当天不再自动拉")
-        assertFalse(FeedbackStore.shouldFetchReplies(hasPending = false, manual = true), "刚拉过 ⇒ 下拉也先不查")
-    }
-
-    @Test
-    fun `公开问答的节流：拉过一次之后就不再放行`() {
-        assertTrue(FeedbackStore.shouldFetchPublicQa(manual = false), "从没拉过 ⇒ 该拉")
-        FeedbackStore.cachePublicQa(listOf(FeedbackPublicQa("示例提问", "示例回答")))
-        assertFalse(FeedbackStore.shouldFetchPublicQa(manual = false), "刚拉过 ⇒ 不该再拉")
-        assertTrue(FeedbackStore.shouldFetchPublicQa(manual = true), "下拉刷新照拉")
     }
 
     @Test

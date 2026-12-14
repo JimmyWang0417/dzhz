@@ -17,7 +17,7 @@ object AppDownloadManager {
         return instance ?: synchronized(this) {
             instance ?: DownloadManager(
                 store = AppDownloadTaskStore(AppDatabase.getInstance(appContext).downloadTaskDao()),
-                engine = AppDownloadEngine(),
+                engine = HttpDownloadEngine(),
                 fileSystem = AppDownloadFileSystem(appContext),
                 scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
             ).also { instance = it }

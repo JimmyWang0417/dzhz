@@ -12,7 +12,6 @@
   一个字段都没有，用户看到的会是一张空白卡。`initialLayout` 仍然是运行时那套。
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:label="@string/smart_widget_name"
     android:description="@string/smart_widget_desc"
     android:minWidth="110dp"
     android:minHeight="110dp"

@@ -7,8 +7,6 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.YwtbSession
-import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.card.CampusCardStore
 import com.xjtu.toolbox.card.CardInfo
@@ -21,13 +19,9 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomStore
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.lms.LmsDownloadStore
 import com.xjtu.toolbox.library.PlanImageDiskCache
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.CustomCourseStore
 import com.xjtu.toolbox.schedule.RoomCustomCourseStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
-import com.xjtu.toolbox.superapp.SuperAppApi
-import com.xjtu.toolbox.superapp.SuperAppService
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import com.xjtu.toolbox.yellowpage.appYellowPageApi
 import com.xjtu.toolbox.ywtb.YwtbApi
@@ -47,8 +41,9 @@ class AndroidAgentToolEnv(
 
     override val activeUsername: String get() = loginState.activeUsername
 
+    /** 当前登录账号的身份（随切账号、学校识别更新），不是不分账号的旧偏好。 */
     override val accountType: AccountType
-        get() = runCatching { CredentialStore(context).accountType }.getOrDefault(AccountType.UNDERGRADUATE)
+        get() = loginState.accountType
 
     // DataCache 构造时绑账号：换账号必须重建，否则工具读写的是旧账号缓存（见 AgentViewModel）。
     override val cache: ScheduleCacheStore = DataCache(this.context, account)
@@ -77,13 +72,22 @@ class AndroidAgentToolEnv(
             p.className.takeIf { it.isNotBlank() }?.let { add("- 班级：$it") }
             p.campusName.takeIf { it.isNotBlank() }?.let { add("- 校区：$it") }
             if (p.grade > 0) add("- 年级：${p.grade} 级")
-            // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
+            // 系统提示每段对话都发给服务商：辅导员、班主任只带名字，电话、办公室要用时经学生资料工具（逐次确认）读
+            if (p.counselorName.isNotBlank()) add("- 辅导员：${p.counselorName}")
+            if (p.classTeacherName.isNotBlank()) add("- 班主任：${p.classTeacherName}")
+        }
+    }
+
+    // 请假、证明、心情不好时最该找的人；「我辅导员电话多少」黄页里查不到
+    override fun advisorContacts(): List<String> {
+        val p = HelloProfileStore.cached(context) ?: return emptyList()
+        return buildList {
             if (p.counselorName.isNotBlank()) {
-                val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "辅导员办公室：$it" }
-                add("- 辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office).filter { it.isNotBlank() }.joinToString("｜"))
+                val office = p.counselorOffice.takeIf { it.isNotBlank() }?.let { "办公室：$it" }
+                add("辅导员：" + listOfNotNull(p.counselorName, p.counselorPhone, office).filter { it.isNotBlank() }.joinToString("｜"))
             }
             if (p.classTeacherName.isNotBlank()) {
-                add("- 班主任：" + listOf(p.classTeacherName, p.classTeacherPhone).filter { it.isNotBlank() }.joinToString("｜"))
+                add("班主任：" + listOf(p.classTeacherName, p.classTeacherPhone).filter { it.isNotBlank() }.joinToString("｜"))
             }
         }
     }
@@ -92,6 +96,10 @@ class AndroidAgentToolEnv(
         val p = HelloProfileStore.cached(context)
         return p?.departmentName to p?.academyName
     }
+
+    override fun profileCampus(): String? = HelloProfileStore.cached(context)?.campusName?.takeIf { it.isNotBlank() }
+
+    override suspend fun locate(): Pair<Double, Double>? = AgentLocation.current(context)
 
     override val docBackend: AgentDocBackend = AndroidDocBackend(this.context)
 
@@ -105,25 +113,14 @@ class AndroidAgentToolEnv(
     override suspend fun planImage(name: String, download: suspend (String) -> ByteArray?): ByteArray? =
         PlanImageDiskCache.get(context, name, download)
 
-    /** 先用服务页留下的缓存，没有再现拉一次；精确同名优先，其次点击量最高的模糊匹配。 */
-    override suspend fun superAppRoute(service: String): Pair<String, AppRoute>? {
-        val hit = findSuperAppService(service) ?: return null
-        val offCampus = sessionManager?.currentAccessMode?.value == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-        val url = if (hit.campusOnly && offCampus) WebVpnUtil.toVpnUrl(hit.url) else hit.url
-        return "移动交大·${hit.name}" to AppRoute.Browser(url, bare = true)
-    }
-
-    private suspend fun findSuperAppService(query: String): SuperAppService? {
-        val api = SuperAppApi
-        val raw = cache.readJsonStale(api.CACHE_KEY)
-            ?: runCatching { sessionManager?.ensureSite(YwtbSession.SITE_KEY, silent = false, userInitiated = true) }.getOrNull()?.let { site ->
-                runCatching { SuperAppApi(site).fetchRaw() }.getOrNull()
-                    ?.also { if (api.parse(it).isNotEmpty()) cache.writeJson(api.CACHE_KEY, it) }
+    override suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (com.xjtu.toolbox.calendar.SystemCalendar.shareWithAgent(context)) {
+                com.xjtu.toolbox.calendar.SystemCalendar.events(context, from, to)
+            } else {
+                emptyList()
             }
-            ?: return null
-        val all = api.parse(raw).flatMap { c -> c.services.flatMap { listOf(it) + it.children } }.filter { !it.isZone && it.url.isNotBlank() }
-        return all.firstOrNull { it.name == query } ?: all.filter { it.matches(query) }.maxByOrNull { it.clicks }
-    }
+        }
 
     override fun onScheduleEventAdded() {
         // 日程页经 Room 的 Flow 自动刷新；桌面小组件得单独叫一声

@@ -116,7 +116,8 @@ fun normalizeCjcxCourseName(name: String): String = name.trim()
     .replace("ⅰ", "I").replace("ⅱ", "II").replace("ⅲ", "III")
     .replace("ⅳ", "IV").replace("ⅴ", "V").replace("ⅵ", "VI")
     .replace(Regex("[◇◆◎○●★☆※▲△▼▽]"), "")
-    .replace(Regex("\\([A-Z]{2,}\\d{4,}\\)$"), "")
+    // 课名尾巴上的课程号（`(CORE1234)`、`(0HYS303500)` 这种以数字开头的也算）去掉再比
+    .replace(Regex("\\([0-9A-Z]*[A-Z]{2,}\\d{4,}\\)$"), "")
     .trim().lowercase()
 
 /**
@@ -125,11 +126,12 @@ fun normalizeCjcxCourseName(name: String): String = name.trim()
  */
 fun List<TermScore>.withPreciseScores(precise: List<CjcxScore>?): List<TermScore> {
     val lookup = precise?.associateBy { "${it.termCode}|${normalizeCjcxCourseName(it.courseName)}" }.orEmpty()
-    val byCode = precise?.associateBy { it.kch }.orEmpty()
+    // 课程号兜底也要带学期：重修过的课两个学期同一个课程号，不带学期会把重修的分数写到初修那行上
+    val byCode = precise?.associateBy { "${it.termCode}|${it.kch}" }.orEmpty()
     return map { ts ->
         ts.copy(scoreList = ts.scoreList.map { score ->
             val p = lookup["${ts.termCode}|${normalizeCjcxCourseName(score.courseName)}"]
-                ?: score.courseCode?.let { byCode[it] }
+                ?: score.courseCode?.let { byCode["${ts.termCode}|$it"] }
             val merged = if (p == null) score else score.copy(
                 scoreValue = p.zcj,
                 gpa = p.xfjd,

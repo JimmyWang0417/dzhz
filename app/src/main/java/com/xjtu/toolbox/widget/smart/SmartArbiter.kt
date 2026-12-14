@@ -173,7 +173,7 @@ internal object SmartArbiter {
         // 12 放假 / 今天没课 / 今天的课上完了。
         val holiday = facts.holiday
         if (holiday != null || facts.courses.isEmpty() || facts.courses.all { it.endMinute <= now }) {
-            out += holidayBlock(facts, holiday)
+            out += holidayBlock(facts, holiday, balanceShown = out.any { it.module == SmartModule.CAMPUS_CARD })
         }
 
         // 13 兜底：余额。
@@ -307,21 +307,33 @@ internal object SmartArbiter {
         route = AppRoute.Library,
     )
 
-    /** M8 放假 / 今天没课 / 今天的课上完了：三种都是「今天没事」，说法必须分开。 */
-    private fun holidayBlock(facts: SmartFacts, holiday: String?): SmartBlock {
+    /**
+     * M8 放假 / 今天没课 / 今天的课上完了：三种都是「今天没事」，说法必须分开。
+     * 后两种先报下一节课；没有下一节、且卡上还没有校园卡块时才报余额——同一个金额不出现两次。
+     */
+    private fun holidayBlock(facts: SmartFacts, holiday: String?, balanceShown: Boolean): SmartBlock {
+        val idle = if (facts.courses.isEmpty()) "今天没课" else "今天的课上完了"
+        val next = facts.nextClass
         val (label, title, detail, route) = when {
             holiday != null ->
-                Four("放假", holiday, "今天不上课", AppRoute.SchoolCalendar)
-            facts.courses.isEmpty() ->
-                Four("今天没课", facts.balance ?: "余额未同步", "点开 App 同步课表", AppRoute.CampusCard)
+                Four("放假", holiday, next?.let { "下一节 ${it.first}" } ?: "今天不上课", AppRoute.SchoolCalendar)
+            next != null ->
+                Four(idle, next.first, next.second, AppRoute.Schedule)
+            // 课表还没同步：说不准有没有课，不说「近两周都没有课」；余额已在卡上就不再报
+            !facts.scheduleSynced && balanceShown ->
+                Four(idle, "课表未同步", "点开 App 同步课表", AppRoute.Schedule)
+            !facts.scheduleSynced ->
+                Four(idle, facts.balance ?: "余额未同步", "点开 App 同步课表", AppRoute.CampusCard)
+            !balanceShown ->
+                Four(idle, facts.balance ?: "余额未同步", "近两周都没有课", AppRoute.CampusCard)
             else ->
-                Four("今天的课上完了", facts.balance ?: "余额未同步", "明天的课已经排好", AppRoute.CampusCard)
+                Four(idle, "近两周没课", "", AppRoute.Schedule)
         }
         return SmartBlock(
             module = SmartModule.HOLIDAY,
             label = label,
             title = title,
-            detail = detail,
+            detail = detail.ifEmpty { null },
             rank = SmartRank.P2,
             anchor = facts.nowMinute,
             route = route,
@@ -363,7 +375,8 @@ internal object SmartArbiter {
                 out += SmartHint(SmartModule.EXAM, if (it.daysLeft == 0) "今天考试" else "考试 ${it.daysLeft} 天")
             }
         }
-        if (SmartModule.CAMPUS_CARD !in used) {
+        // 「今天没事」那块兜底报了余额时，提示行不再报一遍
+        if (SmartModule.CAMPUS_CARD !in used && blocks.none { it.title == facts.balance }) {
             facts.balance?.let { out += SmartHint(SmartModule.CAMPUS_CARD, "余额 $it") }
         }
         facts.notice?.takeIf { SmartModule.NOTICE !in used }?.let {
@@ -395,11 +408,11 @@ internal object SmartArbiter {
             SmartModule.LIBRARY -> libraryKeys(facts.library)
             // 点块进校园卡页 ⇒ 唯一的动作键是「付款码」
             SmartModule.CAMPUS_CARD -> listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
-            // 放假 / 今天没课点块进校历 ⇒ 补日程；「今天的课上完了」点块进校园卡 ⇒ 补付款码
-            SmartModule.HOLIDAY -> if (block.route == AppRoute.SchoolCalendar) {
-                listOf(NavKey(SmartKeyKind.CALENDAR, "日程", AppRoute.Schedule))
-            } else {
-                listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
+            // 放假点块进校历 ⇒ 补日程；报下一节时点块进日程，不补键；兜底报余额时点块进校园卡 ⇒ 补付款码
+            SmartModule.HOLIDAY -> when (block.route) {
+                AppRoute.SchoolCalendar -> listOf(NavKey(SmartKeyKind.CALENDAR, "日程", AppRoute.Schedule))
+                AppRoute.CampusCard -> listOf(NavKey(SmartKeyKind.PAYMENT, "付款码", AppRoute.PaymentCode))
+                else -> emptyList()
             }
             SmartModule.EXAM, SmartModule.SCHEDULE_DIFF, SmartModule.NOTICE -> emptyList()
         }.filterNot { it is NavKey && it.route == block.route }

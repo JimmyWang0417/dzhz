@@ -3,8 +3,6 @@ package com.xjtu.toolbox.attendance
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.COLLEGE
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.COURSE_CODE
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.COURSE_NAME
-import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.LEAVE_ID
-import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.LEAVE_REASON
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.NAME
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.REQUEST_ID
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.ROOM
@@ -19,7 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
-/** 考勤取数的字段级口径：`AttendanceApi` + `LeaveApi`（以及它们包的 `:core` 端口 [AttendanceSource]）对着 `:testkit` 的 [AttendanceFakeUpstream] 逐行读。 */
+/** 考勤取数的字段级口径：`AttendanceApi`（以及它包的 `:core` 端口 [AttendanceSource]）对着 `:testkit` 的 [AttendanceFakeUpstream] 逐行读。 */
 class AttendanceApiJvmTest {
 
     @Test
@@ -86,49 +84,4 @@ class AttendanceApiJvmTest {
             assertTrue(streams.single().effective)
         }
     }
-
-    @Test
-    fun `请假：窗口、流程预览、分页、提交、撤回的字段与请求形状按夹具钉住`() {
-        withAttendanceLogin { site, fake ->
-            val leave = LeaveApi(site)
-
-            val window = runBlocking { leave.getSemesterWindow() }
-            assertEquals(1440, window.maxStudentLeaveMinutes)
-            assertEquals("2026-2027", window.academicYear)
-
-            val preview = runBlocking { leave.getFlowPreview(LeaveType.SICK) }
-            assertEquals(1, preview.nextApprovers.size)
-            assertEquals("U-假-1001", preview.nextApprovers.single().userId)
-
-            val page = runBlocking { leave.getLeavePage() }
-            assertEquals(1, page.total)
-            val rec = page.records.single()
-            assertEquals(LEAVE_ID, rec.leaveId)
-            assertEquals("SICK", rec.leaveType)
-            assertEquals(LEAVE_REASON, rec.reason)
-            assertEquals("PENDING", rec.effectiveStatus)
-            assertTrue(rec.withdrawable)
-            assertTrue(!rec.cancellable)
-
-            val created = runBlocking {
-                leave.createLeave(
-                    type = LeaveType.SICK,
-                    startTime = "2026-09-20 08:00:00",
-                    endTime = "2026-09-20 18:00:00",
-                    reason = LEAVE_REASON,
-                    nextApproverUserId = "U-假-1001",
-                    evidenceFiles = emptyList(),
-                )
-            }
-            assertEquals(LEAVE_ID, created)
-            assertTrue(fake.attendance.createLeaveBodies.single().contains("\"requestId\""), "幂等键要带（实现方补 UUID）")
-            assertTrue(fake.attendance.createLeaveBodies.single().contains(LEAVE_REASON))
-
-            runBlocking {
-                leave.withdrawLeave(LEAVE_ID, "学生撤回")
-                leave.cancelLeave(LEAVE_ID)
-            }
-        }
-    }
 }
-

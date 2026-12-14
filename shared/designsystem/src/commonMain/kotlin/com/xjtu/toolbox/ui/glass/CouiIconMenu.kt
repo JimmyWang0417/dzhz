@@ -109,9 +109,9 @@ internal fun rememberCouiMenuEntries(content: CouiMenuScope.() -> Unit): List<Co
 }
 
 /**
- * 顶栏右上角图标按钮 + 它弹出的菜单。
+ * 顶栏右上角图标按钮 + 它弹出的菜单：按钮本身变成菜单，收起时缩回按钮。
  *
- * Android 上是 COUI 原厂菜单（材质、开合动画、两级子菜单）；桌面 / Web 退回仓库原有的
+ * Android 上是 COUI 原厂菜单（材质、两级子菜单）；桌面 / Web 退回仓库原有的
  * `AppDropdownMenu`。触发按钮三端都是 [CouiToolbarActionButton]。
  *
  * @param expanded 菜单是否展开

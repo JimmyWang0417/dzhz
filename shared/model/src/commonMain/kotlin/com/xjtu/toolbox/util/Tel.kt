@@ -14,6 +14,9 @@ fun String.toDialableTel(): String {
     // 只抹空白，不抹「-」：「82668888-101」里的「-」后面是分机号，粘起来会拨错号码，
     // 留着反而让正则只截到正确的主号码。
     val compact = replace(WHITESPACE, "")
+    // 已带区号（「0755-82668888」「029 8266 8888」）：区号原样保留。不能交给下面的 DIGITS——
+    // 它只截到 8 位主号码，再被当成西安固话补上 029，外地号码就拨错了。
+    AREA_CODE_NUMBER.find(compact)?.let { return it.groupValues[1] + it.groupValues[2] }
     // 「+86 138 1234 5678」压完是 13 位。国家码在国内拨不出去，但仅在后面正好跟一个
     // 11 位手机号时才去掉，免得误伤本就以 86 开头的号码。
     val number = DIGITS.find(compact.replaceFirst(COUNTRY_CODE, ""))?.value.orEmpty()
@@ -23,6 +26,9 @@ fun String.toDialableTel(): String {
 
 /** 显示用：把没带区号的 8 位固话写成「029-xxxxxxxx」，已带区号、分机号不动。 */
 fun String.withXianAreaCode(): String = replace(BARE_LANDLINE_IN_TEXT) { "029-${it.value}" }
+
+/** 区号（0 开头 3～4 位）+ 7～8 位主号码，中间可有「-」；后面的「-分机」不算进去。 */
+private val AREA_CODE_NUMBER = Regex("""(?<!\d)(0\d{2,3})-?(\d{7,8})(?!\d)""")
 
 /** 不以 0（已带区号）或 1（手机）开头的 8 位号。 */
 private val BARE_LANDLINE = Regex("""[2-9]\d{7}""")

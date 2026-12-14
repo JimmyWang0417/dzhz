@@ -1,85 +1,83 @@
 package com.xjtu.toolbox.archive
 
 /**
- * 导入档位选择的那一份话术（「以存档为准」）—— **三端逐字同一句**。
+ * 导入弹窗的话术 —— **三端逐字同一句**（弹窗本身见 [ArchiveImportDialog]）。
  *
- * 放在共享层是为了让 Android / 桌面 / web 不可能各写一套：三端只负责把
- * 标题 + 档位说明 + 差异那一行摆进各自的弹窗里。
+ * 说结果，不说机制：「将新增 3 条日程、补上 12 项设置」，而不是「写入 N 个键」。
+ * 默认就是合并（本机已有的不动）；用备份替换本机是单独一步，按钮直接写「替换并删除」。
  */
 object ArchiveImportPrompt {
 
-    /** 弹窗标题。 */
-    const val TITLE: String = "导入方式"
-
-    /** 默认档的选项名。 */
-    const val MERGE_LABEL: String = "只补上本机没有的（默认）"
-
-    /** 默认档的说明。 */
-    const val MERGE_DETAIL: String =
-        "本机已有的偏好、收藏、缓存一概不动；档案里有、本机没有的照写。"
-
-    /** 镜像档的选项名。 */
-    const val MIRROR_LABEL: String = "以档案为准（镜像）"
-
-    /** 镜像档的说明。 */
-    const val MIRROR_DETAIL: String =
-        "档案里出现过的 store 按档案对齐：档案里没有的键会被删掉；" +
-            "档案里没出现的 store（含账号相关）一个字不动；凭据、登录态等红线项永不删。"
-
-    /** 镜像档那块「不做后悔药」的交代（用户已明确接受：覆盖前不自动备份）。 */
-    const val NO_BACKUP: String = "覆盖前不会自动备份，删掉的数据在本机找不回来。"
-
-    /** 确认键。 */
-    const val CONFIRM: String = "确认导入"
-
-    /** 取消键。 */
+    const val TITLE: String = "导入数据存档"
+    const val CONFIRM: String = "导入"
     const val CANCEL: String = "取消"
 
-    /** 档位 → 选项名。 */
-    fun label(mode: ArchiveImportMode): String = when (mode) {
-        ArchiveImportMode.MERGE -> MERGE_LABEL
-        ArchiveImportMode.MIRROR -> MIRROR_LABEL
+    /** 第一屏底下那个入口：进第二屏看替换会删掉什么。 */
+    const val MIRROR_ENTRY: String = "用备份替换本机…"
+    const val MIRROR_TITLE: String = "用备份替换本机"
+    const val MIRROR_CONFIRM: String = "替换并删除"
+    const val BACK: String = "返回"
+
+    /** 替换前的交代（用户已明确接受：覆盖前不自动备份）。 */
+    const val NO_BACKUP: String = "替换前不会自动备份，删掉的数据在本机找不回来。登录信息、账号列表不会被删。"
+
+    /** 合并会发生什么：只写本机没有的。 */
+    fun mergeSummary(diff: ArchiveImportDiff): String {
+        val parts = rowParts(diff.rows, replaced = false) + settingParts(added = diff.keysAdded + diff.keysOverwritten, files = diff.filesAdded + diff.filesOverwritten)
+        if (parts.isEmpty()) return "本机已经有这份备份里的全部内容，导入不会改动什么。"
+        return "将" + parts.joinToString("、") + "；本机已有的内容不动。" + skippedTail(diff)
     }
 
-    /** 档位 → 说明。 */
-    fun detail(mode: ArchiveImportMode): String = when (mode) {
-        ArchiveImportMode.MERGE -> MERGE_DETAIL
-        ArchiveImportMode.MIRROR -> MIRROR_DETAIL
+    /** 替换会发生什么：删掉、改写、新增各多少。 */
+    fun mirrorSummary(diff: ArchiveImportDiff): String {
+        val parts = buildList {
+            if (diff.deletes > 0) add("删除本机 ${diff.deletes} 项备份里没有的设置和记录")
+            if (diff.overwrites > 0) add("按备份改写 ${diff.overwrites} 项")
+            addAll(rowParts(diff.rows, replaced = true))
+            if (diff.keysAdded + diff.filesAdded > 0) add("补上 ${diff.keysAdded + diff.filesAdded} 项")
+        }
+        if (parts.isEmpty()) return "本机与这份备份已经一致，替换不会改动什么。"
+        return "将" + parts.joinToString("、") + "。" +
+            (if (diff.keysProtected > 0) "另有 ${diff.keysProtected} 项登录相关的设置保留不动。" else "") +
+            skippedTail(diff)
     }
 
-    /**
-     * 差异那一行：「将删除 N 个键、覆盖 M 个键、新写入 K 个键」。
-     *
-     * 默认档不出现「删除」二字 —— 它压根不会删（用户看一眼就知道自己选的是哪一档）。
-     */
-    fun diffSummary(mode: ArchiveImportMode, diff: ArchiveImportDiff): String = buildString {
-        if (mode == ArchiveImportMode.MIRROR) {
-            append("将删除 ")
-            append(diff.deletes)
-            append(" 条、覆盖 ")
-        } else {
-            append("将覆盖 ")
+    /** 导入做完之后那一句。 */
+    fun resultMessage(result: ImportResult.Ok): String {
+        val parts = buildList {
+            result.rows.forEach { r ->
+                if (r.added > 0) add("新增 ${r.added} ${r.family.label}")
+                if (r.replaced > 0) add("替换 ${r.replaced} ${r.family.label}")
+            }
+            if (result.keysDeleted + result.filesDeleted > 0) add("删除 ${result.keysDeleted + result.filesDeleted} 项")
+            val settings = result.keysWritten + result.filesWritten
+            if (settings > 0) add("写入 $settings 项设置和记录")
         }
-        append(diff.overwrites)
-        append(" 条、新写入 ")
-        append(diff.keysAdded + diff.filesAdded)
-        append(" 条")
-        if (diff.keysProtected > 0) {
-            append("；另有 ")
-            append(diff.keysProtected)
-            append(" 个键在红线清单上，保留不动")
-        }
-        if (diff.filesSkipped > 0) {
-            append("；")
-            append(diff.filesSkipped)
-            append(" 条档案条目转不到本机，跳过")
+        val head = if (parts.isEmpty()) "导入完成，本机没有需要改动的" else "导入完成：" + parts.joinToString("、")
+        val failed = result.rowsFailed.takeIf { it.isNotEmpty() }
+            ?.joinToString("、") { it.title }
+            ?.let { "；$it 没写进去，可以再导一次" }.orEmpty()
+        return head + failed
+    }
+
+    private fun rowParts(rows: List<RowFamilyChange>, replaced: Boolean): List<String> = buildList {
+        rows.forEach { r ->
+            if (r.added > 0) add("新增 ${r.added} ${r.family.label}")
+            if (replaced && r.replaced > 0) add("替换 ${r.replaced} ${r.family.label}")
         }
     }
 
-    /** 镜像档落地前的最后一句提醒；默认档 ⇒ null（没什么好提醒的）。 */
-    fun warning(mode: ArchiveImportMode, diff: ArchiveImportDiff): String? = when {
-        mode != ArchiveImportMode.MIRROR -> null
-        diff.quiet -> "本机与这份档案在档案声明过的范围内已经一致，导入不会改动什么。"
-        else -> NO_BACKUP
+    private fun settingParts(added: Int, files: Int): List<String> = buildList {
+        if (added > 0) add("补上 $added 项设置")
+        if (files > 0) add("$files 份记录")
     }
+
+    private fun skippedTail(diff: ArchiveImportDiff): String {
+        val skipped = diff.filesSkipped + diff.rows.sumOf { it.skipped }
+        return if (skipped > 0) "有 $skipped 条在本机用不上，会跳过。" else ""
+    }
+
+    // ── 兼容旧调用（[ArchiveImportPlan.summary]）──
+    fun diffSummary(mode: ArchiveImportMode, diff: ArchiveImportDiff): String =
+        if (mode == ArchiveImportMode.MIRROR) mirrorSummary(diff) else mergeSummary(diff)
 }

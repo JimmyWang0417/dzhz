@@ -184,13 +184,18 @@ class DesktopArchiveRowsJvmTest {
         put("createdAt", FIXED_NOW)
     }.toString()
 
-    private fun archiveDownloadRow(id: Long, title: String, createTime: Long): String = buildJsonObject {
+    private fun archiveDownloadRow(
+        id: Long,
+        title: String,
+        createTime: Long,
+        videoUrl: String = "https://example.invalid/activity/100.m3u8",
+    ): String = buildJsonObject {
         put("id", id)
         put("activityId", 100)
         put("courseName", "在线课程")
         put("activityTitle", title)
         put("cameraType", "teacher")
-        put("videoUrl", "https://example.invalid/activity/100.m3u8")
+        put("videoUrl", videoUrl)
         put("audioSource", "")
         put("filePath", "/tmp/xjtu-archive-rows/100.ts")
         put("fileSize", 10_000)
@@ -270,7 +275,7 @@ class DesktopArchiveRowsJvmTest {
     // ── 导入合并 ───────────────────────────────────────────
 
     @Test
-    fun `导入 三族分别合进三个键值店 端内已有主键整行保留 只追加新主键`() = withRoot { root ->
+    fun `导入 三族按业务身份逐行合进三个键值店 本机已有的不动 新行换本机 id`() = withRoot { root ->
         AccountContext.activeAccountId = ACCOUNT_ID
         runBlocking {
             courses().insert(course(name = "本机的日程", dayOfWeek = 2))
@@ -287,8 +292,9 @@ class DesktopArchiveRowsJvmTest {
                 archiveCourseRow(id = 5, name = "档案新增的日程", dayOfWeek = 4),
             ),
             ArchiveRowFamilies.DOWNLOAD_TASKS_REL to rowsText(
+                // 和本机那条是同一个视频（地址相同）⇒ 本机胜
                 archiveDownloadRow(id = 1, title = "档案里的课", createTime = 1_500),
-                archiveDownloadRow(id = 7, title = "档案新增的下载", createTime = 2_000),
+                archiveDownloadRow(id = 7, title = "档案新增的下载", createTime = 2_000, videoUrl = "https://example.invalid/activity/200.mp4"),
             ),
             ArchiveRowFamilies.JIAOCAI_SHELF_REL to rowsText(
                 archiveShelfRow(ssno = "S-1", title = "档案里的教材"),
@@ -298,26 +304,23 @@ class DesktopArchiveRowsJvmTest {
 
         val outcome = importArchive(entries, root)
         assertTrue(outcome is DesktopImportOutcome.Imported, "$outcome")
-        assertEquals(
-            ImportResult.Ok(keysWritten = 0, keysKept = 0, filesWritten = 3),
-            outcome.result,
-            "三族各一条行数组条目（这三族在桌面不是 store 投影）",
-        )
+        val rows = outcome.result.rows.associateBy { it.family }
+        assertEquals(2, rows.getValue(ArchiveRowFamilies.Family.CUSTOM_COURSES).added, "两门课都和本机的不同（id 撞了也不算同一条）")
+        assertEquals(1, rows.getValue(ArchiveRowFamilies.Family.DOWNLOAD_TASKS).added)
+        assertEquals(1, rows.getValue(ArchiveRowFamilies.Family.DOWNLOAD_TASKS).unchanged)
+        assertEquals(1, rows.getValue(ArchiveRowFamilies.Family.JIAOCAI_SHELF).added)
 
         val merged = secureKeyValueStore(DesktopScheduleHost.CUSTOM_COURSE_STORE)
             .getString(KeyValueCustomCourseStore.KEY)!!
-        assertTrue(merged.startsWith(localCourses.dropLast(1)), "端内已有主键整行保留，只往后面追加：$merged")
-        assertEquals(listOf(1L, 2L, 5L), (AppJson.parseToJsonElement(merged) as JsonArray).ids())
+        assertTrue(merged.startsWith(localCourses.dropLast(1)), "本机的行整行保留在前，新行追加在后：$merged")
+        assertEquals(listOf(1L, 2L, 3L, 4L), (AppJson.parseToJsonElement(merged) as JsonArray).ids(), "新行拿本机的下一个 id")
 
         val mine = runBlocking { courses().getAll(ACCOUNT_ID) }
-        assertEquals("本机的日程", mine.first { it.id == 1L }.courseName, "主键撞上时端内胜")
-        assertEquals("档案新增的日程", mine.first { it.id == 5L }.courseName)
-        assertEquals(TERM, mine.first { it.id == 5L }.termCode, "新行按档案里自己的值装回来")
+        assertEquals("本机的日程", mine.first { it.id == 1L }.courseName, "id 撞上的本机那行不被覆盖")
+        assertEquals(setOf("档案里的日程", "档案新增的日程"), mine.filter { it.id >= 3L }.map { it.courseName }.toSet())
 
         val downloadsNow = runBlocking { downloads().getAll() }
-        assertEquals(listOf(7L, 1L), downloadsNow.map { it.id }, "按 createTime 倒序：档案那一行 2000 在前")
-        assertEquals("本机的课", downloadsNow.first { it.id == 1L }.activityTitle, "主键撞上时端内胜")
-        assertEquals(2_000L, downloadsNow.first { it.id == 7L }.createTime)
+        assertEquals(listOf("档案新增的下载", "本机的课"), downloadsNow.map { it.activityTitle }, "按 createTime 倒序")
 
         assertEquals("本机的教材", runBlocking { shelf().get("S-1")!!.title }, "主键撞上时端内胜")
         assertEquals("档案新增的教材", runBlocking { shelf().get("S-2")!!.title })
@@ -357,17 +360,18 @@ class DesktopArchiveRowsJvmTest {
         )
         val merged = props(root, DesktopDownloadTaskStore.storeName(ACCOUNT_ID))
             .getProperty(ArchiveRowFamilies.Family.DOWNLOAD_TASKS.key)
+        // 档案行的 id 是另一台设备的：落到这个账号的店里重新编号
         assertEquals(
-            listOf(8L),
+            listOf(1L),
             (AppJson.parseToJsonElement(merged) as JsonArray).ids(),
         )
         assertEquals(
-            listOf(8L),
-            runBlocking { downloads().getAll() }.map { it.id },
+            listOf("档案新增的下载"),
+            runBlocking { downloads().getAll() }.map { it.activityTitle },
         )
         assertTrue(runBlocking { shelf().observeAll().first().isEmpty() })
         val exportedAfterImport = DesktopArchiveHost.exportArchive(now = { FIXED_NOW })
-        assertEquals(listOf(8L), rowsOf(exportedAfterImport, ArchiveRowFamilies.DOWNLOAD_TASKS_REL).ids())
+        assertEquals(listOf(1L), rowsOf(exportedAfterImport, ArchiveRowFamilies.DOWNLOAD_TASKS_REL).ids())
         assertTrue(ArchivePaths.storePath(DesktopDownloadTaskStore.STORE_NAME, "") !in exportedAfterImport)
         assertTrue(ArchivePaths.storePath(DesktopJiaocai1ShelfStore.STORE_NAME, "") !in exportedAfterImport)
         assertEquals(legacyShelf, props(root, DesktopJiaocai1ShelfStore.STORE_NAME).getProperty("rows"))

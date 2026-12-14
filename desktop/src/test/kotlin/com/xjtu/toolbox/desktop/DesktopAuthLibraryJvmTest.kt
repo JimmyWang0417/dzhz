@@ -1272,9 +1272,9 @@ class DesktopAuthLibraryJvmTest {
         )
 
         val source = AppAttendanceSource(site)
-        val (terms, leaves) = runBlocking { source.getTermList() to source.getLeavePage() }
+        val (terms, records) = runBlocking { source.getTermList() to source.getWaterRecords() }
         assertEquals(AttendanceFakeUpstream.TERM_CURRENT_CODE, terms.first().code)
-        assertEquals(AttendanceFakeUpstream.LEAVE_REASON, leaves.records.single().reason)
+        assertTrue(records.isNotEmpty())
         assertEquals(AttendanceFakeUpstream.TOKEN, fake.attendance.lastBusinessToken, "业务请求要带会话装饰器的令牌头")
 
         // 路由那一行：这条也进了「真能用」

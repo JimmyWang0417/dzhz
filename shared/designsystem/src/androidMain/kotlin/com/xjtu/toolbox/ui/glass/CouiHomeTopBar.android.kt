@@ -20,9 +20,9 @@ import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * 首页自定义顶栏（头像 + 三颗按钮）的 COUI 渐变模糊底。
+ * 首页自定义顶栏（头像 + 三颗按钮）的 COUI 顶栏底。
  *
- * 语义和 COUI `TopAppBarSurface` 一样：把「模糊 + 渐隐色」录一层，按钮通过
+ * 语义和 COUI `TopAppBarSurface` 一样：把模糊 + 叠色录一层，按钮通过
  * `LocalCouiToolbarBackdrop` 采它。与 COUI 的区别只在内容槽——首页那排不是 COUI 的 AppBar
  * 版式，所以在外面单独包一层，暂时不换组件本身。
  *
@@ -33,6 +33,7 @@ actual fun CouiHomeTopBarSurface(
     pageBackdrop: CouiPageBackdrop?,
     gradientColor: Color,
     modifier: Modifier,
+    backgroundAlpha: () -> Float,
     content: @Composable () -> Unit,
 ) {
     val backdrop = (pageBackdrop as? AndroidCouiPageBackdrop)?.backdrop
@@ -51,6 +52,7 @@ actual fun CouiHomeTopBarSurface(
         CouiTopAppBarSurface(
             modifier = modifier,
             backdrop = backdrop,
+            backgroundAlpha = backgroundAlpha,
             content = content,
         )
     }

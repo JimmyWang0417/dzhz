@@ -26,6 +26,8 @@ data class ArchiveImportDiff(
     val filesDeleted: Int = 0,
     /** 拼不出端内名 / 转不动形状 / 读不出来的条目数（一条都没写）。 */
     val filesSkipped: Int = 0,
+    /** 行族（自建日程、下载任务、书架）逐行比对的结果，弹窗按族说「新增几条日程、替换几条」。 */
+    val rows: List<RowFamilyChange> = emptyList(),
 ) {
 
     /** 会写进端内的键数。 */
@@ -44,8 +46,17 @@ data class ArchiveImportDiff(
     val destructive: Boolean get() = deletes > 0
 
     /** 一笔都不会写（档案与端内已经一致）。 */
-    val quiet: Boolean get() = keysWritten == 0 && deletes == 0 && filesWritten == 0
+    val quiet: Boolean get() = keysWritten == 0 && deletes == 0 && filesWritten == 0 && rows.none { it.added + it.replaced > 0 }
 }
+
+/** 一族行的变化：新增 [added] 行、按档案改写 [replaced] 行、两边一致不动 [unchanged] 行、不完整跳过 [skipped] 行。 */
+data class RowFamilyChange(
+    val family: ArchiveRowFamilies.Family,
+    val added: Int,
+    val replaced: Int,
+    val unchanged: Int,
+    val skipped: Int,
+)
 
 /**
  * 算好差异、**端内还没动**的一步。
@@ -97,6 +108,13 @@ internal sealed interface ArchiveImportStep {
 
     /** 删掉端内一条 `files/`（只有镜像档会产生这一笔）。 */
     data class RemoveFile(val suffix: String, val relPath: String) : ArchiveImportStep
+
+    /** 一族行一次写完（[ArchiveImportTarget.writeRows]）。 */
+    data class WriteRows(
+        val relPath: String,
+        val add: List<kotlinx.serialization.json.JsonObject>,
+        val replace: List<kotlinx.serialization.json.JsonObject>,
+    ) : ArchiveImportStep
 }
 
 /** 回滚用的反向操作（[StoreArchive.apply] 每一笔动之前先记一份「原来是什么」）。 */
@@ -118,4 +136,7 @@ internal sealed interface ArchiveUndo {
 
     /** 这条 `files/` 本来是**没有**的 ⇒ 回滚就是删掉它。 */
     data class RemoveFile(val suffix: String, val relPath: String) : ArchiveUndo
+
+    /** 撤销一族行的写入（端上给的撤销记录）。 */
+    data class Rows(val relPath: String, val undo: RowsUndo) : ArchiveUndo
 }

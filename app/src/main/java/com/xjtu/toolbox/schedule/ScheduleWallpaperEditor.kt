@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.schedule
 
-import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,13 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
+import com.xjtu.toolbox.ui.components.ImmersiveDialog
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -92,27 +86,11 @@ internal fun ScheduleWallpaperEditor(courses: List<CourseItem>, week: Int, onDis
                 try { action(bitmap) } finally { bitmap.recycle() }
             }
             busy = false
-            Toast.makeText(context, if (ok) done else "没成功，请稍后再试", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage(if (ok) done else "没成功，请稍后再试")
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        // 弹窗自己的窗口也要沉浸：铺到状态栏、小白条下面，不压暗、不加导航栏衬底，图标深浅跟页面
-        val view = LocalView.current
-        val lightBars = MiuixTheme.colorScheme.surface.luminance() > 0.5f
-        SideEffect {
-            (view.parent as? DialogWindowProvider)?.window?.let { window ->
-                window.setDimAmount(0f)
-                window.isNavigationBarContrastEnforced = false
-                WindowCompat.getInsetsController(window, view).apply {
-                    isAppearanceLightStatusBars = lightBars
-                    isAppearanceLightNavigationBars = lightBars
-                }
-            }
-        }
+    ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = MiuixTheme.colorScheme.surface.luminance() > 0.5f) {
         Column(
             Modifier
                 .fillMaxSize()

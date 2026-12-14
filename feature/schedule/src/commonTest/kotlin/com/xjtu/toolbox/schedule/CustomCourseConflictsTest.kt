@@ -77,6 +77,24 @@ class CustomCourseConflictsTest {
     }
 
     @Test
+    fun batchFindsOnlyOverlappingSlotsInTheSameWeekAndTerm() {
+        val first = CustomCourse(
+            courseName = "实验", weekBits = weeks(1, 2), dayOfWeek = 1,
+            startSection = 1, endSection = 2, startMinuteOfDay = 480, endMinuteOfDay = 540,
+            termCode = "term",
+        )
+        val overlapping = first.copy(weekBits = weeks(2), startMinuteOfDay = 510, endMinuteOfDay = 570)
+        val adjacent = first.copy(startMinuteOfDay = 570, endMinuteOfDay = 600)
+        val anotherWeek = overlapping.copy(weekBits = weeks(3))
+        val anotherDay = overlapping.copy(dayOfWeek = 2)
+        val anotherTerm = overlapping.copy(termCode = "other")
+        assertEquals(
+            listOf(CustomCourseConflicts.BatchOverlap(0, 1, listOf(2))),
+            CustomCourseConflicts.withinBatch(listOf(first, overlapping, adjacent, anotherWeek, anotherDay, anotherTerm)),
+        )
+    }
+
+    @Test
     fun sharedWeeks_handlesDifferentLengths() {
         assertEquals(listOf(2, 3), CustomCourseConflicts.sharedWeeks("0111", "011"))
     }

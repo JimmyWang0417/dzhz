@@ -114,10 +114,30 @@ internal object AgentWidgetPresentation {
         return JsonObject(definition + ("function" to JsonObject(fn + ("parameters" to parameters))))
     }
 
-    fun toolDefinition(results: Map<String, String>) = agentTool(TOOL,
-        "把本轮某次查询的结果展示成卡片和页面入口（没有数据卡片的结果只显示入口）。display 可筛选、排序已有数据；对同一结果再次调用会替换旧卡片。${AgentRunner.DISPLAY_ENDS_TURN}",
-        agentParams("result_id" to agentEnumProp("查询完成后返回的 result_id。", *results.keys.toTypedArray()),
-            "display" to schema(results.values.mapNotNull { kinds[it] }.distinct().singleOrNull()), required = listOf("result_id")))
+    /** 整段会话固定不变（#748）：result_id 是普通字符串，display 用通用 schema，执行时再按结果类型校验。 */
+    fun toolDefinition() = agentTool(TOOL,
+        "把本轮某次查询的结果展示成卡片和页面入口（没有数据卡片的结果只显示入口）。display 可筛选、排序已有数据，各字段只对对应类型的结果有效；对同一结果再次调用会替换旧卡片。${AgentRunner.DISPLAY_ENDS_TURN}",
+        agentParams("result_id" to agentStrProp("查询完成后返回的 result_id。"),
+            "display" to schema(), required = listOf("result_id")))
+
+    /** 按结果的卡片类型规范化 display（将 2.0、"2" 等转成原生整数/布尔），保证校验与 [apply] 看到同一份值。 */
+    fun normalize(tool: String, display: JsonObject?): JsonObject? {
+        if (display == null) return null
+        val kind = kinds[tool] ?: return display
+        return AgentSchemaCheck.coerce(schema(kind), display)
+    }
+
+    /**
+     * display 按该结果的卡片类型校验取值（类型、枚举）。别的类型才有的字段不算错，[apply] 本来就忽略它们，
+     * 为此拒掉整次展示只会白费一轮。没有卡片类型的结果不校验。
+     */
+    fun displayErrors(tool: String, display: JsonObject?): List<String> {
+        val kind = kinds[tool] ?: return emptyList()
+        val schema = schema(kind)
+        val known = (schema["properties"] as? JsonObject)?.keys.orEmpty()
+        val normalized = normalize(tool, display) ?: return emptyList()
+        return AgentSchemaCheck.errors(schema, JsonObject(normalized.filterKeys { it in known }), "display")
+    }
 
     fun options(args: String): JsonObject? {
         val root = AppJson.parseToJsonElement(args.ifBlank { "{}" }) as? JsonObject ?: error("参数须为对象")

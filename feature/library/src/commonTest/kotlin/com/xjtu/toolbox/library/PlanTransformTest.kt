@@ -108,4 +108,136 @@ class PlanTransformTest {
         assertFalse(t.zoomedIn)
         assertNear(0.4f, t.scale, 1e-4f)
     }
+
+    @Test
+    fun bottomOverlayShrinksFitAndLetsLastRowBeDraggedAboveIt() {
+        val t = PlanTransform()
+        // 竖长的一片：400 × 1000，视口 400 × 800，底下浮层盖住 200
+        val home = Rect(0f, 0f, 400f, 1000f)
+        t.bind("area-1", 400, 1000, home)
+        t.updateViewport(IntSize(400, 800))
+        t.updateInsets(top = 0, bottom = 200)
+
+        // 未放大：整片框在可见区（600 高）里，下沿不进浮层
+        assertNear(0.6f, t.scale, 1e-4f)
+        assertTrue(t.toScreen(Offset(200f, 1000f)).y <= 600.5f, "图的下沿应在浮层上沿之上")
+
+        // 放大后拖到最底：最后一排（y=990）要能露在浮层上面
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 300f))
+        t.offsetY = -1e6f
+        t.clamp()
+        assertNear(600f, t.toScreen(Offset(200f, 1000f)).y)
+        assertTrue(t.toScreen(Offset(200f, 990f)).y < 600f)
+    }
+
+    @Test
+    fun overlayAppearingAtHomeRefitsButKeepsZoomedView() {
+        val t = PlanTransform()
+        t.bind("area-1", 1000, 600, Rect(0f, 0f, 1000f, 600f))
+        t.updateViewport(IntSize(400, 800))
+        val before = t.scale
+        t.updateInsets(top = 0, bottom = 300)
+        assertFalse(t.zoomedIn)
+        assertNear(before, t.scale, 1e-4f) // 宽度受限，缩放不变，只是在可见区里居中
+        assertNear(250f, t.toScreen(Offset(500f, 300f)).y)
+
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 250f))
+        val zoomed = t.scale
+        val center = t.viewCenterInImage
+        t.updateInsets(top = 0, bottom = 100)
+        assertNear(zoomed, t.scale, 1e-4f)
+        assertTrue(abs(center.x - t.viewCenterInImage.x) < 1f, "放大时浮层变化不挪横向视野")
+    }
+
+    @Test
+    fun gapKeepsLastRowOffTheOverlayEdge() {
+        val t = PlanTransform()
+        t.bind("area-1", 400, 1000, Rect(0f, 0f, 400f, 1000f))
+        t.updateViewport(IntSize(400, 800))
+        t.updateInsets(top = 0, bottom = 200, gap = 30)
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 300f))
+        t.offsetY = -1e6f
+        t.clamp()
+        // 图的下沿停在浮层上沿再往上 30 处
+        assertNear(570f, t.toScreen(Offset(200f, 1000f)).y)
+    }
+
+    @Test
+    fun quarterTurnSpinsContinuouslyAroundViewCenter() {
+        val t = PlanTransform()
+        val home = Rect(0f, 0f, 1000f, 400f)
+        t.bind("a", 1000, 400, home, quarterTurns = 0)
+        t.updateViewport(IntSize(400, 800))
+        t.zoomAround(t.homeScale * 3f, Offset(200f, 400f))
+        val center = t.viewCenterInImage
+        val probe = Offset(center.x + 50f, center.y)
+        val before = t.toScreen(probe)
+
+        // 换朝向：离散态立刻是终点，画面从起点开始连续转
+        t.bind("a", 1000, 400, home, quarterTurns = 1)
+        val sp = t.spin!!
+        t.spinProgress = 0f
+        assertNear(before.x, t.toScreen(probe).x)
+        assertNear(before.y, t.toScreen(probe).y)
+
+        // 一半：转了 45°，中心那一点钉在轴心上不动
+        t.spinProgress = 0.5f
+        val pivot = t.toScreen(t.viewCenterInImage)
+        assertNear(200f, pivot.x, 1f)
+        val mid = t.toScreen(probe) - pivot
+        assertNear(mid.x, mid.y, 1f) // 45° 方向上 x、y 等长
+        // 映射可逆：点哪里就是哪里
+        val back = t.toImage(t.toScreen(probe))
+        assertNear(probe.x, back.x)
+        assertNear(probe.y, back.y)
+
+        // 结束：交还离散态，和过渡终点一致
+        t.spinProgress = 1f
+        val end = t.toScreen(probe)
+        t.endSpin(sp)
+        assertNear(end.x, t.toScreen(probe).x)
+        assertNear(end.y, t.toScreen(probe).y)
+    }
+
+    private fun freeTurn(degrees: Float): Pair<PlanTransform, Int> {
+        val t = PlanTransform()
+        t.bind("a", 1000, 400, Rect(0f, 0f, 1000f, 400f))
+        t.updateViewport(IntSize(400, 800))
+        t.zoomAround(t.homeScale * 2f, Offset(200f, 400f))
+        t.beginFreeRotation()
+        // 分几帧转，跟手指一样
+        repeat(4) { t.freeGesture(Offset(200f, 400f), 1f, degrees / 4, Offset.Zero) }
+        return t to t.endFreeRotation()
+    }
+
+    @Test
+    fun freeRotationSnapsToNearestQuarter() {
+        assertEquals(1, freeTurn(100f).second)
+        assertEquals(2, freeTurn(200f).second)
+        assertEquals(-1, freeTurn(-80f).second)
+        assertEquals(0, freeTurn(30f).second)
+        assertEquals(0, freeTurn(-40f).second)
+    }
+
+    @Test
+    fun freeRotationKeepsWhatIsUnderTheFingersThenSpinsHome() {
+        val t = PlanTransform()
+        t.bind("a", 1000, 400, Rect(0f, 0f, 1000f, 400f))
+        t.updateViewport(IntSize(400, 800))
+        t.zoomAround(t.homeScale * 2f, Offset(200f, 400f))
+        val c = Offset(150f, 300f)
+        val under = t.toImage(c)
+        t.beginFreeRotation()
+        t.freeGesture(c, 1f, 37f, Offset.Zero)
+        // 绕质心转：手指下的那一点不动
+        assertNear(c.x, t.toScreen(under).x)
+        assertNear(c.y, t.toScreen(under).y)
+        val atRelease = t.toScreen(Offset(500f, 200f))
+        t.endFreeRotation()
+        // 松手那一帧和自由旋转的最后一帧一致，之后由过渡转到 90° 的整数倍
+        t.spinProgress = 0f
+        assertNear(atRelease.x, t.toScreen(Offset(500f, 200f)).x)
+        assertNear(atRelease.y, t.toScreen(Offset(500f, 200f)).y)
+        assertEquals(0, t.quarterTurns)
+    }
 }

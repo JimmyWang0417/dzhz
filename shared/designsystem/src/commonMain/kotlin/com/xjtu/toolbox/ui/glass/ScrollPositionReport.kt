@@ -7,13 +7,15 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,54 +37,60 @@ val LocalCouiScrollReporter = staticCompositionLocalOf<CouiTopBarScrollBehavior?
  */
 val LocalScrollReportActive = compositionLocalOf { true }
 
-/** 正文滚过这么多才算压到顶栏下面。 */
-private val ScrolledUnderThreshold = 24.dp
+/** 正文滚过这么多才算压到顶栏下面（按钮轮廓、折叠状态按它切）。 */
+internal val ScrolledUnderThreshold = 24.dp
 
-/** 把 [scrolled]（正文是否已压到顶栏下面）报给 [behavior]，值变了才报。 */
+/** 把 [scrolled]（正文是否已压到顶栏下面）报给 [behavior]，值变了才报。拿得到像素的列表用 [ReportScrollOffset]。 */
 @Composable
 fun ReportScrollPosition(
     scrolled: () -> Boolean,
     behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current,
-) {
+) = ReportScroll(scrolled, behavior) { reportScrolled(it) }
+
+/** 把正文滚过的像素报给 [behavior]；滚出第一项之后报 [Float.MAX_VALUE] 即可，到不了顶栏下面的正文报负数。 */
+@Composable
+fun ReportScrollOffset(
+    offset: () -> Float,
+    behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current,
+) = ReportScroll(offset, behavior) { reportScrollOffset(it) }
+
+@Composable
+private fun <T> ReportScroll(value: () -> T, behavior: CouiTopBarScrollBehavior?, report: CouiTopBarScrollBehavior.(T) -> Unit) {
     if (behavior == null) return
     val active = LocalScrollReportActive.current
-    val latest by rememberUpdatedState(scrolled)
+    val latest by rememberUpdatedState(value)
     LaunchedEffect(behavior, active) {
         if (!active) return@LaunchedEffect
-        snapshotFlow { latest() }.distinctUntilChanged().collect { behavior.reportScrolled(it) }
+        snapshotFlow { latest() }.distinctUntilChanged().collect { behavior.report(it) }
     }
-    // 这一屏不再是看得见的那页（切到别的分栏、换成加载中 / 空白）：先把顶栏摆回「在顶部」。
-    // onDispose 在组合提交时同步执行，早于接手那一页的上报协程，所以接手的列表报的位置一定后到、以它为准；
-    // 接手的是没有列表的状态（加载中、空白、没接上报的页）时，顶栏就停在顶部，不会留着上一页的轮廓。
+    // 这一屏不再是看得见的那页（切到别的分栏、换成加载中 / 空白）：撤掉上报，顶栏背景随之收起。
+    // onDispose 在组合提交时同步执行，早于接手那一页的上报协程，所以接手的列表报的位置一定后到、以它为准。
     if (active) {
         DisposableEffect(behavior) {
-            onDispose { behavior.reportScrolled(false) }
+            behavior.reporterAttached(true)
+            onDispose { behavior.reporterAttached(false) }
         }
     }
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyListState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > px }, behavior)
+    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyGridState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > px }, behavior)
+    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
 }
 
 @Composable
 fun ReportScrollPosition(state: LazyStaggeredGridState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > px }, behavior)
+    ReportScrollOffset({ if (state.firstVisibleItemIndex > 0) Float.MAX_VALUE else state.firstVisibleItemScrollOffset.toFloat() }, behavior)
 }
 
 @Composable
 fun ReportScrollPosition(state: ScrollState, behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current) {
-    val px = with(LocalDensity.current) { ScrolledUnderThreshold.toPx() }
-    ReportScrollPosition({ state.value > px }, behavior)
+    ReportScrollOffset({ state.value.toFloat() }, behavior)
 }
 
 /** 页面正文用的滚动状态，位置顺手报给顶栏 [behavior]；等价于 `rememberScrollState()` + [ReportScrollPosition]。 */
@@ -107,23 +115,71 @@ fun Modifier.reportScrollToTopBar(
     behavior: CouiTopBarScrollBehavior?,
 ): Modifier {
     if (behavior == null) return this
-    val connection = remember(state, behavior) {
-        val inner = behavior.nestedScrollConnection
-        object : NestedScrollConnection {
-            private val scrollable: Boolean get() = state.maxValue > 0
+    // 在 PageScaffold 里：骨架已经接了同一份折叠行为，而且嵌套滚动里外层先收到事件，
+    // 这里再挂一份拦不住它。改为向骨架登记，由骨架那一份按「正文能不能滚」放行
+    val gate = LocalTopBarScrollGate.current
+    if (gate != null) {
+        DisposableEffect(gate, state) {
+            gate.guards += state
+            onDispose { gate.guards -= state }
+        }
+        return this
+    }
+    val connection = remember(state, behavior) { behavior.nestedScrollConnection.gated { state.maxValue > 0 } }
+    return this.nestedScroll(connection)
+}
 
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-                if (scrollable) inner.onPreScroll(available, source) else Offset.Zero
+/**
+ * 页面骨架上那一份折叠连接的闸：页面经 [reportScrollToTopBar] 登记的滚动状态都能滚时才放行。
+ * 没人登记就一直放行（列表页靠 `rememberReported*` 报位置，不登记）。
+ */
+@Stable
+class TopBarScrollGate {
+    internal var guards by mutableStateOf(emptyList<ScrollState>())
+    fun allows(): Boolean = guards.all { it.maxValue > 0 }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-                if (scrollable) inner.onPostScroll(consumed, available, source) else Offset.Zero
+    // 正文里的下拉刷新已把这一段滚动 / 这一次惯性转给顶栏（它在里层、先收到）时置位，
+    // 骨架那份收到同一次事件就跳过，否则 COUI 顶栏会把同一段滚动计两次
+    internal var scrollForwarded = false
+    internal var flingForwarded = false
 
-            override suspend fun onPreFling(available: Velocity): Velocity =
-                if (scrollable) inner.onPreFling(available) else Velocity.Zero
+    /** 骨架挂在正文外层的那份连接：按 [allows] 放行，并跳过里层已经转过的事件。 */
+    internal fun wrap(inner: NestedScrollConnection): NestedScrollConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+            if (allows()) inner.onPreScroll(available, source) else Offset.Zero
 
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                if (scrollable) inner.onPostFling(consumed, available) else Velocity.Zero
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (scrollForwarded) { scrollForwarded = false; return Offset.Zero }
+            return if (allows()) inner.onPostScroll(consumed, available, source) else Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity =
+            if (allows()) inner.onPreFling(available) else Velocity.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (flingForwarded) { flingForwarded = false; return Velocity.Zero }
+            return if (allows()) inner.onPostFling(consumed, available) else Velocity.Zero
         }
     }
-    return this.nestedScroll(connection)
+}
+
+/** [PageScaffold] 给正文提供的闸；不在骨架里为 null。 */
+val LocalTopBarScrollGate = staticCompositionLocalOf<TopBarScrollGate?> { null }
+
+/** 只在 [allowed] 为真时把滚动转给这一份连接。 */
+fun NestedScrollConnection.gated(allowed: () -> Boolean): NestedScrollConnection {
+    val inner = this
+    return object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+            if (allowed()) inner.onPreScroll(available, source) else Offset.Zero
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+            if (allowed()) inner.onPostScroll(consumed, available, source) else Offset.Zero
+
+        override suspend fun onPreFling(available: Velocity): Velocity =
+            if (allowed()) inner.onPreFling(available) else Velocity.Zero
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+            if (allowed()) inner.onPostFling(consumed, available) else Velocity.Zero
+    }
 }

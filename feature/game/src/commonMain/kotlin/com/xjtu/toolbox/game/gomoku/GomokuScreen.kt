@@ -83,8 +83,9 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 五子棋：西交 vs 上交。棋盘、棋子、对阵栏的画法和围棋/象棋共用 `game/ui/BoardGameKit.kt`。
@@ -244,17 +245,11 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     val leave = rememberLeaveGuard(inProgress) { online.leave(); onBack() }
     val leaveSubtitle = if (isOnline) "联机对局中，退出会断开连接" else "已下 ${ui.board.moveCount()} 手"
 
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = "五子棋",
-                navigationIcon = { LeaveButton(inProgress, leave::request) },
-                color = MiuixTheme.colorScheme.background,
-                pinned = true,
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+    PageScaffold(
+        title = "五子棋",
+        navigationIcon = { LeaveButton(inProgress, leave::request) },
+    ) { page ->
+        Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
             AppSegmentedTabs(
                 // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只有前两格）。
                 tabs = if (onlineLobby != null) listOf("人机对战", "同屏双人", "联机对战") else listOf("人机对战", "同屏双人"),

@@ -13,12 +13,16 @@ object RequestCodes {
     const val SCHEDULE_WIDGET = 1000
     const val CAMPUS_CARD_WIDGET = 1100
     const val NOTICE_WIDGET = 1200
-    /** + 行号（< 10）。 */
+    /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val NOTICE_WIDGET_ROW = 1210
     const val TODO_WIDGET = 1300
-    /** + 行号（< 10）。 */
+    /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val TODO_WIDGET_ROW = 1310
-    const val SMART_WIDGET = 1400
+    /**
+     * 智能卡片按「实例号 × 10 + 位置」编号，实例号不定，所以独占一百万以上：
+     * 放在 1400 时实例号 60～71 就会撞上 2xxx 的通知（点通知打开了卡片的页面，或反过来）。
+     */
+    const val SMART_WIDGET = 1_000_000
 
     // 2xxx 系统通知
     const val NOTICE_PUSH = 2000
@@ -40,6 +44,15 @@ object RequestCodes {
     const val AGENT_GENERATION = 2110
     /** 新成绩提醒，点开去成绩页。 */
     const val REMINDER_GRADE = 2111
+    /** 校园卡低余额提醒，点开去校园卡页。 */
+    const val REMINDER_CAMPUS_CARD = 2112
+    /** 演示通知剧本的签到按钮：与真实签到按钮分开，PendingIntent 不比较 extras，共用会互相改写。 */
+    const val REMINDER_LIBRARY_DEMO_ACTION = 2113
+    /** 学堂新消息提醒，点开去思源。 */
+    const val REMINDER_LMS_MESSAGE = 2114
+    /** 学期总结提醒（学期结束 / 成绩出齐），点开去学期总结。 */
+    const val REMINDER_TERM_REPORT = 2115
+    const val REMINDER_YEAR_REPORT = 2116
 
     // 5xxx 发给小组件自己的广播
     /** + WidgetSize.ordinal。沿用旧值：AlarmManager 里排着的闹钟要靠同一个码才取消得掉。 */
@@ -47,6 +60,7 @@ object RequestCodes {
     const val SCHEDULE_DAY_PREV = 5010
     const val SCHEDULE_DAY_NEXT = 5011
     const val DYNAMIC_SCHEDULE_ALARM = 5020
+    const val PLUGIN_TIMER_ALARM = 5021
     const val SMART_WIDGET_REFRESH = 5040
 
     /** 卡片上那颗「刷新」：用户主动要立刻查一次，与定时自查分开一个码。 */

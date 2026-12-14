@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.shell
 
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.background
+import com.xjtu.toolbox.ui.components.PageWallpaperHost
+import com.xjtu.toolbox.ui.components.PageWallpaper
+import com.xjtu.toolbox.ui.components.rememberWallpaperBackdrop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -10,9 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalCouiPageBackdrop
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
 
@@ -20,7 +28,9 @@ import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
  * 一页和它自己的顶栏：两者同在页面容器里，切页、放大、淡出时是一个整体，也不必各算一份变换。
  *
  * 玻璃风格下内容铺到顶栏下面，并按这一页见过的最高顶栏留白；顶栏折叠多少就把内容上移多少，
- * 这样折叠时内容不用逐帧重组。顶栏采样的是这一页自己的内容层。
+ * 这样折叠时内容不用逐帧重组。壁纸层不跟着动：它钉在屏幕上，折叠期间几何不变，
+ * 课程卡的玻璃采样（快照 + 按坐标取块）才不会对着旧位置糊（#846）。
+ * 顶栏采样的是这一页自己的内容层。
  * 经典风格下内容排在顶栏之下；[ownTopBar] 的页例外，两种风格都从屏幕顶边画起（见 [ShellTab.drawsOwnTopBar]）。
  * 没有顶栏时 [statusTop] 就是顶部要让出的高度。
  *
@@ -39,38 +49,56 @@ internal fun ShellBarPage(
     statusTop: Dp,
     bar: (@Composable () -> Unit)?,
     seed: BarHeightSeed,
+    wallpaper: PageWallpaper?,
+    solidBehindPage: Boolean,
+    frostCards: Boolean,
     page: @Composable (contentTop: Dp, contentShift: () -> Dp) -> Unit,
 ) {
     val density = LocalDensity.current
-    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建
-    val couiPageBackdrop = if (glass) rememberCouiPageBackdrop() else null
-    val couiGlass = glass && bar != null
+    // 这一页正文的 COUI 采样源；非 Android 平台、经典风格（顶栏实色）都不建。
+    // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
+    val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
+    val couiPageBackdrop = if (glass && bar != null) rememberCouiPageBackdrop(wallpaperBackdrop) else null
+    com.xjtu.toolbox.ui.glass.SampleForGlassBar(couiPageBackdrop, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     val statusTopPx = with(density) { statusTop.roundToPx() }
     // 没有顶栏时留白就是状态栏高度，组合时就是准的；有顶栏时先按壳里记住的估
     val heights = remember { BarHeights(if (bar != null) maxOf(seed.withBar, statusTopPx) else statusTopPx) }
     val underTop = glass || ownTopBar
-    val pageModifier = Modifier
-        .fillMaxSize()
-        .then(if (couiGlass) couiPageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier)
+    val pageModifier = Modifier.fillMaxSize()
+    val contentModifier = Modifier.fillMaxSize().then(couiPageBackdrop?.recordInto(Modifier) ?: Modifier)
     val shift: () -> Dp = { with(density) { (heights.stable - heights.actual).toDp() } }
 
     Layout(
         contents = listOf(
             {
-                Box(pageModifier) {
-                    if (underTop) {
-                        val top = heights.stable
-                        heights.composed = top
-                        page(with(density) { top.toDp() }, shift)
-                    } else {
-                        page(0.dp) { 0.dp }
+                PageWallpaperHost(
+                    wallpaper,
+                    if (solidBehindPage && wallpaper == null) pageModifier.background(MiuixTheme.colorScheme.surface) else pageModifier,
+                    frostCards = frostCards,
+                    backdrop = wallpaperBackdrop,
+                ) {
+                    // 壁纸钉在屏幕上；顶栏折叠的上移由 [underCollapsingTop] 只落在正文这一层，
+                    // 壁纸层的几何全程不变，玻璃卡片的采样快照才不会过期（#846）。
+                    // 注意它在 [contentModifier]（含采样层）外面：上移是摆放位移，不能录进采样层里，
+                    // 否则层内坐标就带上了折叠量，顶栏的模糊采样会跟着错位
+                    Box(Modifier.underCollapsingTop(heights, underTop).then(contentModifier)) {
+                        CompositionLocalProvider(LocalShellTabPage provides ownTopBar) {
+                            if (underTop) {
+                                val top = heights.stable
+                                heights.composed = top
+                                page(with(density) { top.toDp() }, shift)
+                            } else {
+                                page(0.dp) { 0.dp }
+                            }
+                        }
                     }
                 }
             },
             {
                 if (bar != null) {
                     CompositionLocalProvider(
-                        LocalCouiPageBackdrop provides if (couiGlass) couiPageBackdrop else null,
+                        LocalCouiPageBackdrop provides couiPageBackdrop,
+                        LocalShellTabPage provides true,
                     ) {
                         bar()
                     }
@@ -88,19 +116,37 @@ internal fun ShellBarPage(
         heights.measured = true
         if (bar != null) seed.withBar = stable
 
-        val pageTop = if (underTop) actual - stable else actual
+        // 玻璃风格：壁纸层铺满全屏钉住（正文的上移在层内 underCollapsingTop 处理）；
+        // 经典风格：页面照旧排在顶栏之下
+        val pageTop = if (underTop) 0 else actual
         val pageHeight = (constraints.maxHeight - pageTop).coerceAtLeast(0)
         val pagePlaceables = pageMeasurables.map { it.measure(constraints.copy(minHeight = pageHeight, maxHeight = pageHeight)) }
 
         layout(constraints.maxWidth, constraints.maxHeight) {
-            // 页面这一帧还是按旧留白组合的：整体错开差值，内容落在该在的位置。
-            // 在摆放阶段读：页面按新值重组时写 composed，这里随之重摆、错开归零
-            val lag = if (underTop) stable - heights.composed else 0
-            pagePlaceables.forEach { it.place(0, pageTop + lag) }
+            pagePlaceables.forEach { it.place(0, pageTop) }
             barPlaceables.forEach { it.place(0, 0) }
         }
     }
 }
+
+/**
+ * 玻璃风格：正文按这一页见过的最高顶栏留白，顶栏折叠多少就把正文上移多少（测量时先多量出这段折叠量，
+ * 上移后底部照样铺到屏幕底）。经典风格原样透传。
+ * 壁纸层不加这个：它钉在屏幕上，课程卡玻璃采样才不会对着折叠前的旧快照取块（#846）。
+ */
+private fun Modifier.underCollapsingTop(heights: BarHeights, underTop: Boolean): Modifier =
+    if (!underTop) this
+    else layout { measurable, constraints ->
+        val extra = (heights.stable - heights.actual).coerceAtLeast(0)
+        val height = constraints.maxHeight + extra
+        val placeable = measurable.measure(
+            Constraints(minWidth = constraints.minWidth, maxWidth = constraints.maxWidth, minHeight = height, maxHeight = height),
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // 摆放阶段读 composed：页面按新顶栏高重组时这里随之归零（不读 stable，避免自触发重组）
+            placeable.place(0, heights.actual - heights.composed)
+        }
+    }
 
 /** 顶栏实际高度（只在布局阶段读）与这一页见过的最高值（px；页面留白在组合里读它）。 */
 private class BarHeights(initialStable: Int) {

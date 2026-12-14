@@ -51,16 +51,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.glass.*
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.nav.AppRoute
@@ -160,46 +156,33 @@ fun GamesScreen(
         )
     }
 
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = "小游戏",
-                largeTitle = "小游戏",
-                // 这页顶栏原来用 background 而非 surface（卡片本身才是 surface），
-                // 玻璃时透明，经典时保持原色，不借 glassBarColor 的默认值
-                color = if (glass != null) Color.Transparent else MiuixTheme.colorScheme.background,
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = { com.xjtu.toolbox.ui.components.BackButton(onBack) },
-                actions = {
-                    // 所有小游戏共用这一个音效开关
-                    CouiToolbarActionButton(onClick = { GameSound.enabled = !GameSound.enabled }) {
-                        Icon(
-                            if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (GameSound.enabled) "关闭游戏音效" else "打开游戏音效",
-                        )
-                    }
-                },
-            )
+    PageScaffold(
+        title = "小游戏",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            // 所有小游戏共用这一个音效开关
+            CouiToolbarActionButton(onClick = { GameSound.enabled = !GameSound.enabled }) {
+                Icon(
+                    if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    contentDescription = if (GameSound.enabled) "关闭游戏音效" else "打开游戏音效",
+                )
+            }
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         Box(
-            Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
                 Modifier
                     .readableWidth()
                     .fillMaxSize()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .overScrollVertical()
                     .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     .padding(horizontal = 16.dp),
             ) {
-                Spacer(Modifier.height(glassTop + 8.dp))
+                Spacer(Modifier.height(page.top + 8.dp))
                 // 休闲游戏两两并排做成大卡：分数就是它们的全部，所以最高分放大当主角
                 arcade.filter { canOpen(it.route) }.chunked(2).forEachIndexed { i, pair ->
                     if (i > 0) Spacer(Modifier.height(12.dp))

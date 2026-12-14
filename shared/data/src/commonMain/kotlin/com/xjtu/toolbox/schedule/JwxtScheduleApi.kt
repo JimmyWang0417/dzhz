@@ -16,6 +16,7 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.stringValue
+import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -25,9 +26,11 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.FormBody
 import okhttp3.Request
 import org.jsoup.Jsoup
-import java.time.LocalDate
 
 private const val TAG = "JwxtScheduleApi"
+
+/** 查一门课的学分最多翻这么多页（模糊匹配的结果一般一两页就有）。 */
+private const val MAX_CREDIT_PAGES = 5
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
 /** 学期号形状：`YYYY-YYYY-N`（教务的学期起点查询要把它切成 `XN` + `XQ` 两格）。 */
@@ -102,9 +105,11 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             throw AuthExpiredException("教务系统")
         }
         val json = responseBody.safeParseJsonObject()
+        // 假期里教务可能没配「当前学期」，rows 是空数组：按日期推算，不缓存（开学配好后再问一次）
         val row = json.requireObj("datas")
             .requireObj("dqxnxq")
-            .requireArr("rows")[0].jsonObject
+            .requireArr("rows").firstOrNull()?.jsonObject
+            ?: return currentTermFromDate().also { Log.w(TAG, "教务未配置当前学期，按日期推算为 $it") }
         val code = row.get("DM").safeString().trim()
         if (code.isEmpty()) throw IllegalStateException("教务未返回当前学期代码")
         rememberTermName(code, row)
@@ -146,6 +151,41 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
     override suspend fun unscheduled(term: String): List<UnscheduledCourse> =
         wdkbRows("xskcb/xswpkc.do", "xswpkc", term).mapNotNull(UnscheduledCourse::of)
+
+    /**
+     * 学分：课表接口（`xskcb.do`）的行里没有 `XF`，按课程号逐门去全校课程（`kcbcx` 的 `qxfbkccx.do`）查。
+     * 一门查失败不影响别的，那门就不在结果里；同一会话共用一个 [SchoolCourseApi]（应用初始化只做一次）。
+     */
+    override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
+        val api = SchoolCourseApi(site)
+        val credits = HashMap<String, Double>()
+        val notFound = HashSet<String>()
+        for (code in codes.distinct().filter { it.isNotBlank() }) {
+            try {
+                // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
+                var page = 1
+                var found: Double? = null
+                var exhausted = false
+                while (true) {
+                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
+                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
+                    if (found != null) break
+                    if (page >= r.totalPages) { exhausted = true; break }
+                    if (page >= MAX_CREDIT_PAGES) break
+                    page++
+                }
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
+                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
+                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 请求失败：不算「查不到」，下次还能再查
+                Log.w(TAG, "credit of $code failed: ${e.message}")
+            }
+        }
+        return CreditLookup(credits, notFound)
+    }
 
     /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
     private suspend fun rawChanges(term: String): List<JwxtChange> = try {
@@ -296,11 +336,14 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         return terms
     }
 
-    /** 仅凭本地日期推算当前学期代码（无网络）。9月起为秋季学期(-1)，否则为春季学期(-2)。 */
+    /**
+     * 仅凭本地日期推算当前学期代码（无网络）：与 [XjtuTime.expectedTermCode] 同一口径（1 月归秋季）；
+     * 7、8 月它分不清，取刚结束的春季学期。
+     */
     private fun currentTermFromDate(): String {
-        val now = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
-        val y = now.year
-        return if (now.monthValue >= 9) "$y-${y + 1}-1" else "${y - 1}-$y-2"
+        val today = todayOnCampus()
+        val year = XjtuTime.currentAcademicYear(today)
+        return XjtuTime.expectedTermCode(today) ?: "$year-${year + 1}-2"
     }
 
     /**

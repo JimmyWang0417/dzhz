@@ -17,8 +17,8 @@ class DesktopBrowserJvmTest {
     @Test
     fun `中转页不进索引页（空地址点进去只有「链接为空」）`() {
         assertNull(
-            DESKTOP_SUPPORTED_ROUTES.firstOrNull { it.first is AppRoute.Browser },
-            "AppRoute.Browser 只由别的页带着地址跳进来，索引页不列它",
+            DESKTOP_SUPPORTED_ROUTES.firstOrNull { (it.first as? AppRoute.Browser)?.url?.isBlank() == true },
+            "不带地址的 AppRoute.Browser 只由别的页带着地址跳进来，索引页只列带固定地址的（如「网站导航」）",
         )
     }
 

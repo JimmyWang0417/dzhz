@@ -1,12 +1,25 @@
 package com.xjtu.toolbox.jiaocai1
 
 
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
-import com.xjtu.toolbox.ui.components.BackButton
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +31,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,6 +42,9 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.runtime.Composable
@@ -34,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,24 +69,27 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.glass.glassSource
-import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.withoutTop
 import androidx.compose.foundation.layout.PaddingValues
+import com.xjtu.toolbox.ui.components.AppDropdownMenu
+import com.xjtu.toolbox.ui.components.MenuMorph
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 private const val DEFAULT_ASPECT = 700f / 1050f
+
+typealias Jiaocai1AskAgent = suspend (pageLabel: String, loadPage: suspend () -> ByteArray?) -> Unit
 
 /**
  * 教材全文阅读器。
@@ -89,6 +111,11 @@ fun Jiaocai1ReaderScreen(
     ssno: String,
     fallbackTitle: String = "",
     onBack: () -> Unit,
+    onOpenPageTools: ((title: String, pageIndex: Int) -> Unit)? = null,
+    annotationStore: Jiaocai1AnnotationStore? = null,
+    penPalette: Jiaocai1PenPalette? = null,
+    onAskAgent: Jiaocai1AskAgent? = null,
+    askAgentLabel: String = "问小岱",
 ) {
     val authExpiry = LocalAuthExpiry.current
     val vm: Jiaocai1ReaderViewModel = viewModel(key = "jiaocai1-reader-$ssno") {
@@ -120,25 +147,22 @@ fun Jiaocai1ReaderScreen(
             images = images,
             title = title,
             onBack = onBack,
+            onOpenPageTools = onOpenPageTools,
+            annotationStore = annotationStore,
+            penPalette = penPalette,
+            onAskAgent = onAskAgent,
+            askAgentLabel = askAgentLabel,
         )
     }
 }
 
 @Composable
 private fun ReaderShell(title: String, onBack: () -> Unit, body: @Composable () -> Unit) {
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = title,
-                color = MiuixTheme.colorScheme.surface,
-                pinned = true,
-                navigationIcon = {
-                    BackButton(onBack)
-                }
-            )
-        }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { body() }
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+    ) { page ->
+        Box(Modifier.fillMaxSize().padding(page.toPaddingValues()), contentAlignment = Alignment.Center) { body() }
     }
 }
 
@@ -149,6 +173,11 @@ private fun ReaderContent(
     images: Jiaocai1PageImages,
     title: String,
     onBack: () -> Unit,
+    onOpenPageTools: ((String, Int) -> Unit)?,
+    annotationStore: Jiaocai1AnnotationStore?,
+    penPalette: Jiaocai1PenPalette?,
+    onAskAgent: Jiaocai1AskAgent?,
+    askAgentLabel: String,
 ) {
     val scope = rememberCoroutineScope()
     val pages = handle.pages
@@ -156,6 +185,11 @@ private fun ReaderContent(
     var vertical by remember { mutableStateOf(Jiaocai1Prefs.verticalScroll()) }
     var chromeVisible by remember { mutableStateOf(true) }
     var showToc by remember { mutableStateOf(false) }
+    var showPenTools by remember { mutableStateOf(false) }
+    var preparingPage by remember(handle.ssno) { mutableStateOf(false) }
+    val pen = remember(handle.ssno, annotationStore, penPalette, scope) {
+        TextbookPenControls(penPalette, annotationStore, scope)
+    }
     var aspect by remember(handle.ssno) { mutableFloatStateOf(DEFAULT_ASPECT) }
     var currentScale by remember { mutableFloatStateOf(1f) }
     var sliderValue by remember { mutableFloatStateOf(vm.pageIndex.toFloat()) }
@@ -194,67 +228,108 @@ private fun ReaderContent(
         }
     }
 
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
-    // 上下滚动时书页从顶栏下面滚过去；左右翻页时每页让出顶栏高度
-    val glass = com.xjtu.toolbox.ui.glass.rememberPageGlass()
-    Scaffold(
-        topBar = {
-            if (chromeVisible) {
-                CouiPageTopAppBar(
-                    title = title,
-                    color = com.xjtu.toolbox.ui.glass.glassBarColor(glass),
-                    pageBackdrop = com.xjtu.toolbox.ui.glass.couiPageBackdropFor(glass),
-                    pinned = true,
-                    navigationIcon = {
-                        BackButton(onBack)
-                    },
-                    actions = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                        Box {
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                                expanded = showToc,
-                                onExpandedChange = { showToc = it },
-                                icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
-                            ) {
-                                // COUI 菜单项没有 trailing 槽：页码并进标题（「章节 · 第 N 页」）
-                                Jiaocai1Paging.sectionStarts(pages).forEach { (typeIndex, start) ->
-                                    option("${Jiaocai1Paging.TYPE_NAMES[typeIndex]} · 第 ${start + 1} 页") {
-                                        jumpTo(start)
-                                    }
-                                }
+    // 上下滚动时书页从顶栏下面滚过去；左右翻页时每页让出顶栏高度。点书页收起顶栏和底部进度条
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        showTopBar = chromeVisible,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        expanded = showToc,
+                        onExpandedChange = { showToc = it },
+                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "目录") },
+                    ) {
+                        // COUI 菜单项没有 trailing 槽：页码并进标题（「章节 · 第 N 页」）
+                        Jiaocai1Paging.sectionStarts(pages).forEach { (typeIndex, start) ->
+                            option("${Jiaocai1Paging.TYPE_NAMES[typeIndex]} · 第 ${start + 1} 页") {
+                                jumpTo(start)
                             }
-                        }
-                        CouiToolbarActionButton(
-                            onClick = {
-                                vertical = !vertical
-                                Jiaocai1Prefs.setVerticalScroll(vertical)
-                            }
-                        ) {
-                            Icon(
-                                if (vertical) Icons.Default.SwapHoriz else Icons.Default.SwapVert,
-                                contentDescription = if (vertical) "改为左右翻页" else "改为上下滚动",
-                            )
-                        }
                         }
                     }
-                )
+                }
+                if (annotationStore != null) {
+                    Box {
+                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                            expanded = showPenTools,
+                            onExpandedChange = { showPenTools = it },
+                            icon = {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = pen.tool?.let { "触控笔 · ${it.label}" } ?: "触控笔批注",
+                                    tint = if (pen.tool == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
+                                )
+                            },
+                        ) {
+                            TextbookPenTool.entries.forEach { candidate ->
+                                val label = if (candidate == TextbookPenTool.Highlight && penPalette == null) "矩形高亮"
+                                    else candidate.label
+                                option(label, selected = pen.tool == candidate) {
+                                    pen.tool = candidate
+                                }
+                            }
+                            if (pen.tool != null) option("退出批注模式") { pen.tool = null }
+                        }
+                    }
+                }
+                if (onAskAgent != null && pages.isNotEmpty()) {
+                    CouiToolbarActionButton(
+                        enabled = !preparingPage,
+                        onClick = {
+                            val index = if (vertical) listState.firstVisibleItemIndex else pagerState.currentPage
+                            val page = pages.getOrNull(index) ?: return@CouiToolbarActionButton
+                            preparingPage = true
+                            scope.launch {
+                                try {
+                                    onAskAgent(page.label) { vm.pageBytes(handle, page) }
+                                } catch (failure: CancellationException) {
+                                    throw failure
+                                } catch (_: Exception) {
+                                    com.xjtu.toolbox.platform.showBriefMessage("当前页图读取失败，请稍后重试")
+                                } finally {
+                                    preparingPage = false
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Default.SmartToy, contentDescription = if (preparingPage) "正在准备页图" else askAgentLabel)
+                    }
+                }
+                if (onOpenPageTools != null && vm.pageIndex in pages.indices) {
+                    CouiToolbarActionButton(onClick = { onOpenPageTools(title, vm.pageIndex) }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "教材助手")
+                    }
+                }
+                CouiToolbarActionButton(
+                    onClick = {
+                        vertical = !vertical
+                        Jiaocai1Prefs.setVerticalScroll(vertical)
+                    }
+                ) {
+                    Icon(
+                        if (vertical) Icons.Default.SwapHoriz else Icons.Default.SwapVert,
+                        contentDescription = if (vertical) "改为左右翻页" else "改为上下滚动",
+                    )
+                }
             }
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        },
+    ) { chrome ->
+        val showAnnotationBar = chromeVisible && penPalette != null && pen.tool != null
+        val glassTop = chrome.top + if (showAnnotationBar) 48.dp else 0.dp
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
                 .background(MiuixTheme.colorScheme.surfaceVariant)
         ) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val targetPx = with(LocalDensity.current) { maxWidth.toPx().toInt() }
                 if (vertical) {
+                    // 顶栏起雾按列表真实位置（钉住的顶栏由骨架那份 behavior 接）
+                    com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
@@ -276,6 +351,8 @@ private fun ReaderContent(
                                     vm = vm,
                                     isCurrent = index == vm.pageIndex,
                                     currentScale = if (index == vm.pageIndex) currentScale else 1f,
+                                    annotationStore = annotationStore,
+                                    pen = pen,
                                     passHorizontalAtEdge = false,
                                     passVerticalAtEdge = true,
                                     onAspectResolved = { if (page.index == 0 || aspect == DEFAULT_ASPECT) aspect = it },
@@ -302,6 +379,8 @@ private fun ReaderContent(
                             vm = vm,
                             isCurrent = index == vm.pageIndex,
                             currentScale = if (index == vm.pageIndex) currentScale else 1f,
+                            annotationStore = annotationStore,
+                            pen = pen,
                             passHorizontalAtEdge = true,
                             passVerticalAtEdge = false,
                             onAspectResolved = { if (page.index == 0 || aspect == DEFAULT_ASPECT) aspect = it },
@@ -310,6 +389,10 @@ private fun ReaderContent(
                         )
                     }
                 }
+            }
+
+            if (showAnnotationBar) {
+                TextbookAnnotationBar(pen, Modifier.align(Alignment.TopCenter).padding(top = chrome.top))
             }
 
             if (chromeVisible && pages.isNotEmpty()) {
@@ -333,6 +416,105 @@ private fun ReaderContent(
 }
 
 @Composable
+private fun TextbookAnnotationBar(
+    pen: TextbookPenControls,
+    modifier: Modifier,
+) {
+    val colors = when (pen.tool) {
+        TextbookPenTool.Ink -> pen.palette?.ink.orEmpty()
+        TextbookPenTool.Highlight -> pen.palette?.highlighter.orEmpty()
+        else -> emptyList()
+    }
+    val selected = if (pen.tool == TextbookPenTool.Ink) pen.ink else pen.highlighter
+    val editor = pen.activeEditor
+    val pageLabel = pen.activePage?.second
+    Row(
+        modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).height(48.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            colors.forEach { color ->
+                val active = color == selected
+                Box(
+                    Modifier.size(44.dp).selectable(active, role = Role.RadioButton) {
+                        if (pen.tool == TextbookPenTool.Ink) pen.ink = color else pen.highlighter = color
+                    }.semantics { contentDescription = color.label },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(24.dp).background(Color(color.argb), CircleShape)
+                            .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.3f), CircleShape),
+                    )
+                    if (active) {
+                        Box(Modifier.size(32.dp).border(2.dp, MiuixTheme.colorScheme.onSurface, CircleShape))
+                    }
+                }
+            }
+        }
+        val tool = pen.tool
+        val width = pen.widthFor(tool)
+        val widths = pen.widthsFor(tool)
+        if (width != null && widths != null) {
+            Box {
+                var widthMenu by remember(tool) { mutableStateOf(false) }
+                TextButton(
+                    "笔宽",
+                    { widthMenu = true },
+                    modifier = Modifier.semantics { stateDescription = "${width.roundToInt()}%" },
+                )
+                AppDropdownMenu(
+                    expanded = widthMenu,
+                    onDismissRequest = { widthMenu = false },
+                    morph = MenuMorph.FromRow,
+                ) {
+                    Column(
+                        Modifier.widthIn(min = 200.dp, max = 250.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("笔宽 ${width.roundToInt()}%")
+                        val kind = if (tool == TextbookPenTool.Ink) Jiaocai1AnnotationKind.Ink
+                            else Jiaocai1AnnotationKind.Highlighter
+                        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+                            val previewWidth = 480.dp.toPx() * kind.strokeWidthFraction(width)
+                            drawLine(
+                                color = selected?.let { Color(it.argb) } ?: Color.Black,
+                                start = Offset(size.width * 0.2f, size.height / 2),
+                                end = Offset(size.width * 0.8f, size.height / 2),
+                                strokeWidth = previewWidth,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                        Slider(
+                            value = width,
+                            onValueChange = {
+                                if (tool == TextbookPenTool.Ink) pen.inkWidth = it else pen.highlighterWidth = it
+                            },
+                            valueRange = widths.minPercent.toFloat()..widths.maxPercent.toFloat(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+        if (pageLabel != null) {
+            Text(
+                editor?.error?.let { "$pageLabel · $it" } ?: pageLabel,
+                modifier = Modifier.widthIn(max = 76.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = if (editor?.error == null) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
+            )
+        }
+        TextButton("撤销", { editor?.undo() }, enabled = editor?.canUndo == true)
+        TextButton("重做", { editor?.redo() }, enabled = editor?.canRedo == true)
+    }
+}
+
+@Composable
 private fun PageSlot(
     handle: Jiaocai1BookHandle,
     page: Jiaocai1Page,
@@ -342,6 +524,8 @@ private fun PageSlot(
     vm: Jiaocai1ReaderViewModel,
     isCurrent: Boolean,
     currentScale: Float,
+    annotationStore: Jiaocai1AnnotationStore?,
+    pen: TextbookPenControls,
     passHorizontalAtEdge: Boolean,
     passVerticalAtEdge: Boolean,
     onAspectResolved: (Float) -> Unit,
@@ -354,7 +538,7 @@ private fun PageSlot(
         passVerticalAtEdge = passVerticalAtEdge,
         onTap = onTap,
         onScaleChange = onScaleChange,
-    ) {
+    ) { zoom ->
         PageImage(
             handle = handle,
             page = page,
@@ -362,7 +546,10 @@ private fun PageSlot(
             targetWidthPx = targetWidthPx,
             tier = if (isCurrent && currentScale > 1.5f) Jiaocai1DecodeTier.DETAIL else Jiaocai1DecodeTier.SCREEN,
             onAspectResolved = onAspectResolved,
-            onFailed = { vm.onTokenExpired() },
+            onReopen = vm::reopenFresh,
+            annotationStore = annotationStore,
+            pen = pen,
+            zoom = zoom,
         )
     }
 }
@@ -375,12 +562,18 @@ private fun PageImage(
     targetWidthPx: Int,
     tier: Jiaocai1DecodeTier,
     onAspectResolved: (Float) -> Unit,
-    onFailed: () -> Unit,
+    /** 丢掉这本书的缓存整本重开：单页重试连着失败几次才给这一招。 */
+    onReopen: () -> Unit,
+    annotationStore: Jiaocai1AnnotationStore?,
+    pen: TextbookPenControls,
+    zoom: () -> Float,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
+    // 点「重试」只重取这一页；连着失败到第二次才露出「清缓存重新打开」
+    var attempt by remember(page.fileName) { mutableIntStateOf(0) }
 
-    LaunchedEffect(page.fileName, targetWidthPx, tier) {
+    LaunchedEffect(page.fileName, targetWidthPx, tier, attempt) {
         if (targetWidthPx <= 0) return@LaunchedEffect
         val raw = images.load(handle, page, targetWidthPx, tier)
         if (raw == null) {
@@ -400,6 +593,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen, zoom)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,
@@ -413,7 +607,12 @@ private fun PageImage(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(8.dp))
-                com.xjtu.toolbox.ui.components.TextLink(text = "重新打开", onClick = onFailed)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    com.xjtu.toolbox.ui.components.TextLink(text = "重试", onClick = { failed = false; attempt++ })
+                    if (attempt >= REOPEN_AFTER_FAILURES) {
+                        com.xjtu.toolbox.ui.components.TextLink(text = "清缓存重新打开", onClick = onReopen)
+                    }
+                }
             }
             else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
@@ -474,3 +673,6 @@ private fun ReaderBottomBar(
         }
     }
 }
+
+/** 同一页连着失败几次后才提供整本清缓存重开。 */
+private const val REOPEN_AFTER_FAILURES = 2

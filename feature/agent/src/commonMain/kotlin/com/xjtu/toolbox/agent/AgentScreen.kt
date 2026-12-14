@@ -75,6 +75,7 @@ fun AgentScreen(
      * 顶栏下面、把这段留白放进列表里；不滚动的宽屏会话栏自己让出这段高度。
      */
     contentTopPadding: Dp = 0.dp,
+    localPromptInbox: AgentPendingPrompt.LocalInbox? = null,
 ) {
     var config by remember { mutableStateOf(host.loadConfig()) }
     // 不要 rememberSaveable：冷启动第一帧可能读到空 key，之后会把设置页钉死。
@@ -84,13 +85,15 @@ fun AgentScreen(
     val vm: AgentChatSession = session ?: viewModel(key = "agent") { AgentViewModel(host) }
 
     vm.externalToolRequest?.let { request ->
-        top.yukonga.miuix.kmp.window.WindowDialog(
-            show = true, title = "允许调用远程工具？", summary = "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
+        com.xjtu.toolbox.ui.overlay.MorphDialog(
+            show = true,
+            title = request.title ?: "允许调用远程工具？",
+            summary = request.summary ?: "确认后，以下参数将发送至此服务。服务返回的数据也会交给当前 AI 模型。",
             onDismissRequest = { vm.answerExternalTool(false) },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
-                    Text("服务：${request.endpoint}\n工具：${request.tool}\n参数：${request.arguments}")
+                    Text(request.body ?: "服务：${request.endpoint}\n工具：${request.tool}\n参数：${request.arguments}")
                 }
                 val leaks = remember(request.arguments) { personalDataHints(request.arguments) }
                 if (leaks.isNotEmpty()) {
@@ -123,29 +126,33 @@ fun AgentScreen(
     // 只在这一页真显示着时取：底栏会在后台提前落地这一页，不看可见性的话，用户还没切过来消息就发出去了
     // （在副作用里等，不在组合里读：读了整页每次切底栏都要重组）
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    LaunchedEffect(config.isConfigured, AgentPendingPrompt.generation) {
+    val promptKey = if (localPromptInbox == null) AgentPendingPrompt.generation else localPromptInbox.pending
+    LaunchedEffect(config.isConfigured, promptKey) {
         androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-        val pending = AgentPendingPrompt.consume() ?: return@LaunchedEffect
+        val pending = (if (localPromptInbox == null) AgentPendingPrompt.consume() else localPromptInbox.take())
+            ?: return@LaunchedEffect
+        if (!pending.isCurrent()) {
+            pending.abandon()
+            return@LaunchedEffect
+        }
         showConfig = false
         val page = pending.label.takeIf { pending.fromPage }
         val context = pending.snapshot?.let {
-            AgentDraftContext(pending.label ?: "页面内容", it, pending.fromPage, if (pending.attachOnly) pending.images else emptyList())
+            AgentDraftContext(pending.label ?: "页面内容", it, pending.fromPage)
         }
         if (page != null) {
-            // 小岱球带进来的页面：这页 1 小时内聊过就接着那段（提示词缓存还热），否则开新的；当前是空对话就不另开
+            // 页面气泡带进来的页面：这页 1 小时内聊过就接着那段（提示词缓存还热），否则开新的；当前是空对话就不另开
             val reuse = AgentPageSessions.recent(page, vm.sessions, kotlin.time.Clock.System.now().toEpochMilliseconds())
             when {
                 reuse != null -> if (vm.currentSessionId != reuse) vm.switchSession(reuse)
                 vm.messages.isNotEmpty() -> vm.newSession()
             }
         }
-        if (pending.attachOnly) {
-            // 点小岱球：只把这一页挂到输入框上方（截图进待发图片），用户发下一句时一起带上
-            vm.draftContext = context
-            return@LaunchedEffect
-        }
-        if (page == null) vm.newSession()
+        if (page == null && (!pending.keepSession || vm.contextExhausted ||
+                vm.currentSessionId == AgentPushFocus.SESSION_ID)) vm.newSession()
         if (pending.draftOnly || !config.isConfigured) {
+            host.deleteImageFiles(vm.draftImages)
+            vm.draftImages = pending.images
             // 只填进输入框等用户自己发；未配置密钥时也先把内容与上下文放好，点发送再去配密钥
             vm.draft = pending.text
             vm.draftContext = context
@@ -252,9 +259,9 @@ fun AgentScreen(
         }
     }
 
-    // 标题是当前对话的名字；新对话还没名字时用助手名（用户可改名）
+    // 标题是当前对话的名字；新对话还没名字时不写（底栏那一格已经叫小岱，顶上再写一遍只是压在滚上去的内容上）
     val hostTitle = vm.sessions.firstOrNull { it.id == vm.currentSessionId }?.title
-        ?.takeIf { it.isNotBlank() } ?: config.effectiveName
+        ?.takeIf { it.isNotBlank() }.orEmpty()
     LaunchedEffect(hostTitle) { onTitleChange(hostTitle) }
     // 交出去的是固定的转发，画的时候读最新那一版：直接交闭包，宿主拿着的永远是交出那一刻的
     val latestActions by rememberUpdatedState(headerActions)
@@ -276,6 +283,8 @@ fun AgentScreen(
                 enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
                 exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
             ) {
+              // 设置页自己铺实底盖住聊天，看不到壁纸：不按壁纸页画白标题
+              com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper {
                 AgentSettingsPage(
                     config = config,
                     host = host,
@@ -293,6 +302,7 @@ fun AgentScreen(
                         )
                     },
                 )
+              }
             }
         }
     }
@@ -324,7 +334,7 @@ fun AgentScreen(
             )
 
             if (showPushPreferences && pushPreferences != null) {
-                top.yukonga.miuix.kmp.window.WindowDialog(
+                com.xjtu.toolbox.ui.overlay.MorphDialog(
                     show = true, title = "推送设置", onDismissRequest = { showPushPreferences = false },
                 ) {
                     Column(Modifier.heightIn(max = 440.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) {

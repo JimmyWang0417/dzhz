@@ -231,6 +231,16 @@ class BulletinRulesTest {
         assertFalse(BulletinRules.isActive(b, now, "4.72", currentVersionCode = 51))
     }
 
+    /** #772：预览 / 开发版与目标正式版同 versionCode，带 targetVersionCode 的强制更新不再追着它们降级。 */
+    @Test
+    fun targetVersionCode_releasesPrereleaseOfSameCore() {
+        val b = sample(level = BulletinLevel.FORCE_UPDATE, targetVersion = "6.3.1", targetVersionCode = 104)
+        assertFalse(BulletinRules.isActive(b, now, "6.3.1-dev.9", currentVersionCode = 104))
+        assertFalse(BulletinRules.isActive(b, now, "6.3.1-beta.2", currentVersionCode = 104))
+        assertTrue(BulletinRules.isActive(b, now, "6.3.0", currentVersionCode = 103))
+        assertTrue(BulletinRules.isActive(b, now, "6.3.0-dev.4", currentVersionCode = 103))
+    }
+
     @Test
     fun syntheticUpdate_usesUpdateLevel() {
         val syn = BulletinRules.syntheticUpdate("4.8", "gitee")

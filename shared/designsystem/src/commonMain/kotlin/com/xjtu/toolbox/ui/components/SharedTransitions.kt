@@ -1,0 +1,121 @@
+package com.xjtu.toolbox.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SharedTransitionScope.OverlayClip
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+
+/*
+ * 页面内的「一镜到底」（共享元素过渡）：列表里的一块（卡片、色带、封面、头像）飞到详情页里对应的那一块。
+ *
+ * 用法：
+ * 1. 页面内切换的 AnimatedContent 换成 [SharedAnimatedContent]（它包一层 SharedTransitionLayout，
+ *    并把两个作用域经 CompositionLocal 交给里面的页面）；
+ * 2. 两端对应的那块各挂一个同键的 [sharedContainer]（外框长过去、内容交叉淡化）或 [sharedElementOf]（同一个东西原样飞过去）。
+ * 拿不到作用域（不在 SharedAnimatedContent 里、桌面单页、预览）时两个修饰符什么都不做，可以放心挂。
+ *
+ * 只适用于同一个 AnimatedContent 里的两页。跨路由（导航库换页）不支持共享元素，用 nav 的卡片放大转场（ExpandOrigins）。
+ */
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
+val LocalSharedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+
+/** 共享过渡时两页之间默认的淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。 */
+fun sharedFade(durationMillis: Int = 320): ContentTransform =
+    fadeIn(tween(durationMillis)) togetherWith fadeOut(tween(durationMillis))
+
+/** 带共享过渡作用域的 AnimatedContent；参数与 AnimatedContent 相同。 */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun <S> SharedAnimatedContent(
+    targetState: S,
+    modifier: Modifier = Modifier,
+    transitionSpec: AnimatedContentTransitionScope<S>.() -> ContentTransform = { sharedFade() },
+    contentAlignment: Alignment = Alignment.TopStart,
+    label: String = "SharedAnimatedContent",
+    contentKey: (targetState: S) -> Any? = { it },
+    content: @Composable AnimatedContentScope.(targetState: S) -> Unit,
+) {
+    SharedTransitionLayout(modifier) {
+        val shared = this
+        AnimatedContent(
+            targetState = targetState,
+            transitionSpec = transitionSpec,
+            contentAlignment = contentAlignment,
+            label = label,
+            contentKey = contentKey,
+        ) { state ->
+            CompositionLocalProvider(
+                LocalSharedTransitionScope provides shared,
+                LocalSharedVisibilityScope provides this,
+            ) { content(state) }
+        }
+    }
+}
+
+/**
+ * 容器变形：外框从这一端的位置、大小长到另一端，内容交叉淡化。[shape] 是飞行途中的裁切形状。
+ * 两端圆角、内容不同也没关系（卡片 → 详情页的信息卡、课程色带 → 页头大色带）。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedContainer(key: Any, shape: Shape): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    return with(shared) {
+        this@sharedContainer.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = visibility,
+            clipInOverlayDuringTransition = OverlayClip(shape),
+        )
+    }
+}
+
+/**
+ * 文字飞过去（卡片上的课名 → 页头大标题）：按缩放过渡，飞行途中不重新排版，
+ * 两端字号、行宽不同也不会半路换行、被裁。两端挂同一个 [key]。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedText(key: Any): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    return with(shared) {
+        this@sharedText.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = visibility,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.CenterStart),
+        )
+    }
+}
+
+/** 同一个东西原样飞过去（封面、头像、图标）：两端内容一样，只是位置和大小不同。 */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedElementOf(key: Any): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    return with(shared) {
+        this@sharedElementOf.sharedElement(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = visibility,
+        )
+    }
+}

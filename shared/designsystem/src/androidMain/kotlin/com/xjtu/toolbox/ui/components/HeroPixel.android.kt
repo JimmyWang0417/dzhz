@@ -29,15 +29,16 @@ actual fun HeroPixelBackground(modifier: Modifier, animated: Boolean) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val running = animated && LocalPageVisible.current.value && !LocalPageSettling.current.value && !LocalReducedEffects.current &&
-        lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && com.xjtu.toolbox.nav.SystemMotion.scale > 0f
     val seconds = remember { mutableFloatStateOf(0f) }
     if (running) {
         LaunchedEffect(Unit) {
-            val base = seconds.floatValue
-            val start = TimeSource.Monotonic.markNow()
+            var last = TimeSource.Monotonic.markNow()
             while (true) {
                 androidx.compose.ui.util.trace("xjtu:loop:heroPixel") {
-                    seconds.floatValue = base + start.elapsedNow().inWholeMicroseconds / 1_000_000f
+                    // 按系统动画时长缩放推进（见 SystemMotion）
+                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * com.xjtu.toolbox.nav.SystemMotion.loopRate
+                    last = TimeSource.Monotonic.markNow()
                 }
                 delay(PIXEL_FRAME_MS)
             }
@@ -119,7 +120,8 @@ private fun RuntimePixel(modifier: Modifier, seconds: () -> Float) {
         modifier
             .fillMaxSize()
             .preferredFrameRate(FrameRateCategory.Normal)
-            .graphicsLayer()
+            // 离屏缓存成一块位图：首页滚动时直接平移这块图，不必每帧把逐像素着色器整块重跑（LiquidBackground 同理）
+            .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
             .drawWithCache {
                 shader.setFloatUniform("size", size.width, size.height)
                 shader.setFloatUniform("seed", 3.7f)

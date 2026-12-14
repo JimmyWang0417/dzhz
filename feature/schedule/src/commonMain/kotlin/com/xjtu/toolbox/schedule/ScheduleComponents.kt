@@ -1,5 +1,18 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.components.LocalFrostedWallpaper
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.LocalReducedEffects
+import com.xjtu.toolbox.ui.components.frostedCardFinish
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
+import com.xjtu.toolbox.ui.components.liquidGlass
+import com.xjtu.toolbox.ui.components.softGlass
+import com.xjtu.toolbox.ui.components.rememberWallpaperGlassLight
+import com.xjtu.toolbox.ui.components.wallpaperGlassFill
+import com.xjtu.toolbox.ui.components.wallpaperGlassRimAlpha
+import com.xjtu.toolbox.ui.components.wallpaperGlassSupported
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.LocalDate
 
@@ -11,7 +24,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.pager.HorizontalPager
@@ -24,25 +36,43 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.ui.components.pressScale
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import com.xjtu.toolbox.ui.overlay.LocalMorphViewport
+import com.xjtu.toolbox.ui.overlay.Publish
+import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.morphViewport
+import com.xjtu.toolbox.ui.overlay.rememberMorphSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
+import com.xjtu.toolbox.ui.overlay.rememberMorphViewport
 import com.xjtu.toolbox.ui.theme.CompactTypography
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.SemanticColors
@@ -71,6 +101,57 @@ private val FRIEND_CORNER: Dp = 12.dp
 /** 叠加对比的好友课：包一层只为在排好的条目里认出它。节次课，起止按作息表查。 */
 private class FriendSlot(val course: CourseItem) : ScheduleSlot by course
 
+/**
+ * 一格的身份：课程号 + 课名 + 星期 + 起止（节次和钟点）+ 周次。数据刷新后同一门课的格子还是这个键，
+ * 课格的状态（锚点、按压）跟着课走，不会换到别的格子上（点开的详情弹层收起时缩回的还是它）。
+ */
+internal fun slotKey(slot: ScheduleSlot): String {
+    val course = (slot as? FriendSlot)?.course ?: slot as? CourseItem
+    return buildString {
+        if (slot is FriendSlot) append("friend:")
+        append(course?.courseCode.orEmpty()).append('|')
+        append(slot.slotName).append('|')
+        append(slot.slotDayOfWeek).append('|')
+        append(slot.slotStartSection).append('-').append(slot.slotEndSection)
+        if (course != null) {
+            append('|').append(course.startMinuteOfDay).append('-').append(course.endMinuteOfDay)
+            append('|').append(course.weekBits)
+            append('|').append(course.courseType)
+        }
+    }
+}
+
+/** 一组格子各自的键；完全相同的两格（重复的数据）按出现次序补一个序号，键仍然两两不同（翻页要求唯一）。 */
+internal fun slotKeys(slots: List<ScheduleSlot>): List<String> {
+    val seen = HashMap<String, Int>()
+    return slots.map { slot ->
+        val key = slotKey(slot)
+        val n = seen[key] ?: 0
+        seen[key] = n + 1
+        if (n == 0) key else "$key#$n"
+    }
+}
+
+/**
+ * 压在课格上面、但不是课格自己画的那一层（好友课虚线框、当前时间线）：网格画它，
+ * 课格交给详情弹层的样子里也带着压在自己身上的那一截（按课格在网格里的位置平移过去画），
+ * 弹层在课格那一端画出来和屏幕上逐像素一样。
+ */
+private class GridDecor {
+    /** 网格主体的坐标（装饰按它画）。 */
+    var grid: LayoutCoordinates? = null
+    var draw: DrawScope.() -> Unit = {}
+
+    /** 按 [cell] 自己的坐标画网格装饰（课格左上角为原点）。 */
+    val overCell: DrawScope.(LayoutCoordinates) -> Unit = { cell ->
+        val g = grid?.takeIf { it.isAttached }
+        if (g != null && cell.isAttached) {
+            val offset = g.localPositionOf(cell, Offset.Zero)
+            translate(-offset.x, -offset.y) { draw() }
+        }
+    }
+}
+
 // 纵轴按节次排版（节号与起止时间画在左轴，大空档插成「午休」「晚休」带），条目按真实钟点落位，
 // 见 WeekGridLayout。
 //
@@ -93,6 +174,8 @@ fun ScheduleGrid(
     bottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 顶部留白，放在纵向滚动里面：顶栏是玻璃时，星期头和网格要能从它下面滚过去。 */
     topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    /** 排在星期头上面、跟着网格一起滚的一段（页面的提示与入口）。 */
+    header: (@Composable () -> Unit)? = null,
     /**
      * 这一格右上角要不要点标记，null = 不点。
      *
@@ -103,11 +186,14 @@ fun ScheduleGrid(
     /** 叠加对比的好友课：只画不参与冲突分组，见下面「好友课」两层。 */
     overlaySlots: List<CourseItem> = emptyList(),
     onOverlayClick: (CourseItem) -> Unit = {},
+    /** 纵向滚动位置。各周和全学期共用一份时，切周不会跳回顶上。 */
+    scrollState: androidx.compose.foundation.ScrollState = rememberScrollState(),
     onSlotClick: (ScheduleSlot) -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
-    // 周网格按实际滚动位置告诉顶栏要不要铺毛玻璃：内容不满一屏时上滑只是回弹，不算压到顶栏下面
-    com.xjtu.toolbox.ui.glass.ReportScrollPosition(scrollState)
+    // 周网格按实际滚动位置告诉顶栏要不要起雾。顶部留白为 0 = 网格上面隔着钉住的横幅、自己裁在视口里，
+    // 根本到不了顶栏下面：报负数，滚动和回弹都不起雾
+    val underBar = topPadding > 0.dp
+    com.xjtu.toolbox.ui.glass.ReportScrollOffset({ if (underBar) scrollState.value.toFloat() else -1f })
     val courseColors = rememberCourseColors(allCourseNames)
     // 左轴标哪一套作息：默认跟这一周自己的令时；这一周跨了令时切换（5/1 起夏秋、10/1 起冬春）就按
     // "今天"所在令时标，另一套时间不同的节次在下面补一行。课块各按自己那天的作息对齐（见 WeekGridLayout）。
@@ -185,6 +271,7 @@ fun ScheduleGrid(
     }
 
     val timeLineColor = SemanticColors.current.danger.foreground
+    val dayHighlight = MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     // 当前时间线位置计算（仅在当前周激活），每分钟及恢复前台时校准。
     val timeLineInfo = if (isCurrentWeek) {
@@ -192,13 +279,18 @@ fun ScheduleGrid(
         val todayDow = campusNow.date.dayOfWeek.ordinal + 1  // 1=Mon...7=Sun
         Pair(todayDow, layout.positionOf(now.hour * 60 + now.minute, todaySummer))
     } else null
+    // 课格长成详情弹层时只接手露在外面的那截：顶栏、底栏压着的那截仍由课格自己画（见 MorphSheet）
+    val viewport = rememberMorphViewport()
+    val decor = remember { GridDecor() }
     Column(
         Modifier
             .fillMaxSize()
+            .morphViewport(viewport, top = topPadding, bottom = bottomPadding)
             .overScrollVertical()
             .verticalScroll(scrollState)
     ) {
         if (topPadding > 0.dp) Spacer(Modifier.height(topPadding))
+        header?.invoke()
         // ── 星期头 ──
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
             Spacer(Modifier.width(leftColWidth))
@@ -211,6 +303,8 @@ fun ScheduleGrid(
                 Column(
                     Modifier
                         .weight(1f)
+                        .padding(horizontal = 2.dp)
+                        .background(if (isToday) dayHighlight else Color.Transparent, RoundedCornerShape(8.dp))
                         .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -250,6 +344,7 @@ fun ScheduleGrid(
             Modifier
                 .fillMaxWidth()
                 .height(gridHeight)
+                .onPlaced { decor.grid = it }
         ) {
             val dayWidth = (maxWidth - leftColWidth) / 7
 
@@ -326,7 +421,8 @@ fun ScheduleGrid(
                     .height(yOf(placed.end) - top)
                     .padding(CELL_GAP)
             }
-            friendPlaced.forEach { placed ->
+            val friendKeys = remember(friendPlaced) { slotKeys(friendPlaced.map { it.slot }) }
+            friendPlaced.forEachIndexed { i, placed -> key(friendKeys[i]) {
                 val course = (placed.slot as FriendSlot).course
                 Column(
                     Modifier
@@ -353,116 +449,124 @@ fun ScheduleGrid(
                         )
                     }
                 }
-            }
+            } }
 
             // 前景层：课程卡片（冲突课程翻页显示）
             val conflictGroups = remember(layout) { buildConflictGroups(layout.slots.filter { it.slot !is FriendSlot }) }
 
-            conflictGroups.forEach { group ->
-                val topOffset = yOf(group.start)
-                val cellHeight = yOf(group.end) - topOffset
-                val dayLeft = leftColWidth + dayWidth * (group.dayOfWeek - 1)
+            // 按课认格子（不是按排在第几个）：数据刷新后锚点、按压态不会落到别的格子上
+            val groupKeys = remember(conflictGroups) { conflictGroups.map { g -> slotKeys(g.slots.map { it.slot }).joinToString("/") } }
+            CompositionLocalProvider(LocalMorphViewport provides viewport) {
+                conflictGroups.forEachIndexed { gi, group -> key(groupKeys[gi]) {
+                    val topOffset = yOf(group.start)
+                    val cellHeight = yOf(group.end) - topOffset
+                    val dayLeft = leftColWidth + dayWidth * (group.dayOfWeek - 1)
 
-                Box(
-                    Modifier
-                        .offset(x = dayLeft, y = topOffset)
-                        .width(dayWidth)
-                        .height(cellHeight)
-                        // 和背景那层灰格子同一份内缩，课程块才正好盖在格子上
-                        .padding(CELL_GAP)
-                ) {
-                    if (group.slots.size == 1) {
-                        val placed = group.slots[0]
-                        val slot = placed.slot
-                        val isExam = (slot as? CourseItem)?.isExam == true
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(yOf(placed.end) - yOf(placed.start))
-                                .offset(y = yOf(placed.start) - topOffset)
-                        ) {
-                            CourseCell(
-                                name = slot.slotName,
-                                location = slot.slotLocation,
-                                weekInfo = formatWeekInfo(slot, showWeeks),
-                                spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
-                                color = if (isExam) MiuixTheme.colorScheme.error else courseColors.colorOf(slot.slotName),
-                                tag = if (isExam) "考试" else null,
-                                badge = slotBadge(slot),
-                                onClick = { onSlotClick(slot) }
+                    Box(
+                        Modifier
+                            .offset(x = dayLeft, y = topOffset)
+                            .width(dayWidth)
+                            .height(cellHeight)
+                            // 和背景那层灰格子同一份内缩，课程块才正好盖在格子上
+                            .padding(CELL_GAP)
+                    ) {
+                        if (group.slots.size == 1) {
+                            val placed = group.slots[0]
+                            val slot = placed.slot
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .offset(y = yOf(placed.start) - topOffset)
+                                    .height(yOf(placed.end) - yOf(placed.start) - CELL_GAP * 2)
+                            ) {
+                                CourseCell(
+                                    name = slot.slotName,
+                                    location = slot.slotLocation,
+                                    weekInfo = formatWeekInfo(slot, showWeeks),
+                                    spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
+                                    color = slotColor(slot, courseColors),
+                                    tag = slotTag(slot),
+                                    badge = slotBadge(slot),
+                                    decoration = decor.overCell,
+                                    onClick = { onSlotClick(slot) }
+                                )
+                            }
+                        } else {
+                            FlippableCourseCell(
+                                slots = group.slots,
+                                groupStart = group.start,
+                                yOf = ::yOf,
+                                courseColors = courseColors,
+                                showWeeks = showWeeks,
+                                slotBadge = slotBadge,
+                                decoration = decor.overCell,
+                                onSlotClick = onSlotClick
                             )
                         }
-                    } else {
-                        FlippableCourseCell(
-                            slots = group.slots,
-                            groupStart = group.start,
-                            yOf = ::yOf,
-                            courseColors = courseColors,
-                            showWeeks = showWeeks,
-                            slotBadge = slotBadge,
-                            onSlotClick = onSlotClick
-                        )
                     }
+                } }
+            }
+
+            // 压在课格上面的一层，画成一张（见 GridDecor）：课格交给详情弹层的样子里也带着压在它身上的那一截。
+            // 好友课顶层：只描虚线框，压在自己的课上就是两人这时都有课。不接点击，点到的仍是自己的课。
+            // 位置照原来那几个 offset / width / height / padding 修饰符的取整算，画出来和它们逐像素一样
+            val friendFrames = friendPlaced.map { placed ->
+                val top = yOf(placed.start)
+                Triple(leftColWidth + dayWidth * (placed.slot.slotDayOfWeek - 1), top, yOf(placed.end) - top)
+            }
+            // 当前时间线（虚线 + 实线 + 圆点）。不画「现在」两字：左轴已经被节次和时间占满，
+            // 再塞红字只会让人去读它，而那条线本身已经够说明位置了。
+            val timeLine = timeLineInfo?.let { (todayDow, yFrac) -> todayDow to with(density) { yOf(yFrac).toPx() } }
+            val leftColPx = with(density) { leftColWidth.toPx() }
+            val dayWidthPx = with(density) { dayWidth.toPx() }
+            val gridWidthPx = constraints.maxWidth.toFloat()
+            val drawDecor: DrawScope.() -> Unit = {
+                val gap = CELL_GAP.roundToPx()
+                for ((x, y, h) in friendFrames) {
+                    val w = dayWidth.roundToPx() - gap * 2
+                    val frameHeight = h.roundToPx() - gap * 2
+                    if (w <= 0 || frameHeight <= 0) continue
+                    drawRoundRect(
+                        color = friendInk,
+                        topLeft = Offset((x.roundToPx() + gap).toFloat(), (y.roundToPx() + gap).toFloat()),
+                        size = androidx.compose.ui.geometry.Size(w.toFloat(), frameHeight.toFloat()),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(FRIEND_CORNER.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = 1.5.dp.toPx(),
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
+                        ),
+                    )
+                }
+                if (timeLine != null) {
+                    val (todayDow, yPos) = timeLine
+                    // 虚线横跨整行（淡色）
+                    drawLine(
+                        color = timeLineColor.copy(alpha = 0.4f),
+                        start = Offset(leftColPx, yPos),
+                        end = Offset(gridWidthPx, yPos),
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            floatArrayOf(6.dp.toPx(), 3.dp.toPx())
+                        )
+                    )
+                    // 今日列：加粗实线
+                    val dayLeft = leftColPx + dayWidthPx * (todayDow - 1)
+                    drawLine(
+                        color = timeLineColor,
+                        start = Offset(dayLeft, yPos),
+                        end = Offset(dayLeft + dayWidthPx, yPos),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                    // 左侧圆点
+                    drawCircle(
+                        color = timeLineColor,
+                        radius = 4.dp.toPx(),
+                        center = Offset(dayLeft, yPos)
+                    )
                 }
             }
-
-            // 好友课顶层：只描虚线框，压在自己的课上就是两人这时都有课。不接点击，点到的仍是自己的课
-            friendPlaced.forEach { placed ->
-                Box(
-                    Modifier.friendCell(placed).drawBehind {
-                        drawRoundRect(
-                            color = friendInk,
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(FRIEND_CORNER.toPx()),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 1.5.dp.toPx(),
-                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())),
-                            ),
-                        )
-                    },
-                )
-            }
-
-            // ── 当前时间线（横跨整行 + "现在"标签）──
-            if (timeLineInfo != null) {
-                val (todayDow, yFrac) = timeLineInfo
-                val leftColPx = with(density) { leftColWidth.toPx() }
-                val dayWidthPx = with(density) { dayWidth.toPx() }
-                val timelineY = yOf(yFrac)
-                val yPos = with(density) { timelineY.toPx() }
-
-                // 时间线（虚线 + 实线 + 圆点）。不画「现在」两字：左轴已经被节次和时间占满，
-                // 再塞红字只会让人去读它，而那条线本身已经够说明位置了。
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            // 虚线横跨整行（淡色）
-                            drawLine(
-                                color = timeLineColor.copy(alpha = 0.4f),
-                                start = Offset(leftColPx, yPos),
-                                end = Offset(size.width, yPos),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                    floatArrayOf(6.dp.toPx(), 3.dp.toPx())
-                                )
-                            )
-                            // 今日列：加粗实线
-                            val dayLeft = leftColPx + dayWidthPx * (todayDow - 1)
-                            drawLine(
-                                color = timeLineColor,
-                                start = Offset(dayLeft, yPos),
-                                end = Offset(dayLeft + dayWidthPx, yPos),
-                                strokeWidth = 2.dp.toPx()
-                            )
-                            // 左侧圆点
-                            drawCircle(
-                                color = timeLineColor,
-                                radius = 4.dp.toPx(),
-                                center = Offset(dayLeft, yPos)
-                            )
-                        }
-                )
-            }
+            decor.draw = drawDecor
+            if (friendFrames.isNotEmpty() || timeLine != null) Box(Modifier.fillMaxSize().drawBehind(drawDecor))
         }
         if (bottomPadding > 0.dp) Spacer(Modifier.height(bottomPadding))
     }
@@ -477,6 +581,21 @@ private fun formatWeekInfo(slot: ScheduleSlot, showWeeks: Boolean): String {
 private fun formatMinuteOfDay(minute: Int): String =
     "${formatTwoDigits(minute / 60)}:${formatTwoDigits(minute % 60)}"
 
+/** 格子颜色：考试红、系统日历一个固定色，其余按课名配色。 */
+@Composable
+private fun slotColor(slot: ScheduleSlot, courseColors: Map<String, Color>): Color {
+    val course = slot as? CourseItem
+    return when {
+        course?.isExam == true -> MiuixTheme.colorScheme.error
+        course?.isSystemCalendar == true -> SystemCalendarAccent
+        else -> courseColors.colorOf(slot.slotName)
+    }
+}
+
+private fun slotTag(slot: ScheduleSlot): String? = (slot as? CourseItem)?.let {
+    if (it.isExam) "考试" else if (it.isSystemCalendar) "日历" else null
+}
+
 // ── 冲突课程翻页卡片 ──
 
 @Composable
@@ -487,15 +606,58 @@ private fun FlippableCourseCell(
     courseColors: Map<String, Color>,
     showWeeks: Boolean,
     slotBadge: (ScheduleSlot) -> SlotMark? = { null },
+    decoration: (DrawScope.(LayoutCoordinates) -> Unit)? = null,
     onSlotClick: (ScheduleSlot) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { slots.size })
+    // 每一页按课认：数据刷新后页里的课格（锚点、按压态）跟着课走
+    val pageKeys = remember(slots) { slotKeys(slots.map { it.slot }) }
     val groupY = yOf(groupStart)
+    // 这一格的横划只管这一格：翻到最后一张还继续划时，剩下的位移与惯性在边界上被吞掉，
+    // 不再冒到外层「横滑切周」那一层去（#724：划的是同时间的两门课，动的却是整张课表）。
+    // 还能翻的时候一律让开，内层翻页的手感一点不变。单张的格子（slots.size == 1）两头都到头，
+    // 这里的横向手势整片不接——那种格子里的横划本来就该交给外层的周翻页。
+    //
+    // 方向要按 RTL 折算：横向位移的正负在镜像排版下语义是反的，写死 LTR 会让首页 / 末页划不动。
+    // 排版方向是本页的组合期常量（运行中变它必然整体重组），直接进 remember 的 key 就行
+    val layoutDirection = LocalLayoutDirection.current
+    val swipeGuard = remember(pagerState, slots.size, layoutDirection) {
+        HorizontalSwipeGuard(
+            canForward = { pagerState.canScrollForward },
+            canBackward = { pagerState.canScrollBackward },
+            layoutDirection = { layoutDirection },
+        )
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    // 翻页指示器：贴着当前这门课的下沿。同组的课长短不一时钉在整组底下，会离课块很远
+    val current = slots[pagerState.currentPage.coerceIn(0, slots.lastIndex)]
+    val currentBottom by animateDpAsState(yOf(current.end) - groupY - CELL_GAP * 2, label = "flipDots")
+    // 指示器压在课格上面：课格长成详情弹层时它也算课格此刻样子的一部分，和网格装饰一起交出去
+    val groupCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val latestDecoration by rememberUpdatedState(decoration)
+    val pageDecoration: DrawScope.(LayoutCoordinates) -> Unit = remember(pagerState, slots.size) {
+        { cell ->
+            val group = groupCoordinates[0]?.takeIf { it.isAttached }
+            if (group != null && cell.isAttached) {
+                val offset = group.localPositionOf(cell, Offset.Zero)
+                translate(-offset.x, -offset.y) {
+                    drawFlipDots(slots.size, pagerState.currentPage, group.size.width.toFloat(), currentBottom.toPx())
+                }
+            }
+            latestDecoration?.invoke(this, cell)
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPlaced { groupCoordinates[0] = it }
+            .then(if (slots.size > 1) Modifier.nestedScroll(swipeGuard) else Modifier)
+    ) {
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            key = { page -> pageKeys.getOrElse(page) { "page:$page" } },
         ) { page ->
             val placed = slots[page]
             val slot = placed.slot
@@ -504,45 +666,58 @@ private fun FlippableCourseCell(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(yOf(placed.end) - yOf(placed.start))
                         .offset(y = yOf(placed.start) - groupY)
+                        .height(yOf(placed.end) - yOf(placed.start) - CELL_GAP * 2)
                 ) {
-                    val isExam = (slot as? CourseItem)?.isExam == true
                     CourseCell(
                         name = slot.slotName,
                         location = slot.slotLocation,
                         weekInfo = formatWeekInfo(slot, showWeeks),
                         spanSections = ceil(placed.end - placed.start).toInt().coerceAtLeast(1),
-                        color = if (isExam) MiuixTheme.colorScheme.error else courseColors.colorOf(slot.slotName),
-                        tag = if (isExam) "考试" else null,
+                        color = slotColor(slot, courseColors),
+                        tag = slotTag(slot),
                         badge = slotBadge(slot),
+                        decoration = pageDecoration,
                         onClick = { onSlotClick(slot) }
                     )
                 }
             }
         }
 
-        // 翻页指示器
-        Row(
+        Spacer(
             Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 2.dp)
-                .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 3.dp, vertical = 1.5.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            repeat(slots.size) { index ->
-                Box(
-                    Modifier
-                        .size(4.dp)
-                        .background(
-                            if (pagerState.currentPage == index) Color.White
-                            else Color.White.copy(alpha = 0.4f),
-                            CircleShape
-                        )
-                )
-            }
-        }
+                .matchParentSize()
+                .drawBehind { drawFlipDots(slots.size, pagerState.currentPage, size.width, currentBottom.toPx()) },
+        )
+    }
+}
+
+/**
+ * 翻页指示器：半透明黑底的小胶囊，里面一排小圆点（当前页实白），横向居中、下沿离 [bottom] 2dp（这一组自己的坐标）。
+ * 画成一笔而不是一排小方块：课格交给详情弹层的样子里要带上压在它身上的这一截，两边画的是同一笔。
+ */
+private fun DrawScope.drawFlipDots(count: Int, current: Int, width: Float, bottom: Float) {
+    if (count <= 1) return
+    val dot = 4.dp.roundToPx().toFloat()
+    val gap = 2.dp.roundToPx().toFloat()
+    val padH = 3.dp.roundToPx().toFloat()
+    val padV = 1.5.dp.toPx()
+    val pillWidth = padH * 2 + dot * count + gap * (count - 1)
+    val pillHeight = padV * 2 + dot
+    val left = floor((width - pillWidth) / 2f)
+    val top = bottom - 2.dp.roundToPx() - pillHeight
+    drawRoundRect(
+        Color.Black.copy(alpha = 0.35f),
+        topLeft = Offset(left, top),
+        size = androidx.compose.ui.geometry.Size(pillWidth, pillHeight),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+    )
+    for (i in 0 until count) {
+        drawCircle(
+            if (i == current) Color.White else Color.White.copy(alpha = 0.4f),
+            radius = dot / 2f,
+            center = Offset(left + padH + i * (dot + gap) + dot / 2f, top + padV + dot / 2f),
+        )
     }
 }
 
@@ -565,37 +740,125 @@ fun CourseCell(
     tag: String? = null,
     /** 右上角小圆点，null = 不画。见 [SlotMark]。 */
     badge: SlotMark? = null,
+    /**
+     * 压在课格上面、不是课格自己画的那一层（网格的当前时间线、好友课虚线框），按课格自己的坐标画（参数是课格的坐标）。
+     * 课格长成详情弹层时它跟课格的内容一起交出去，弹层在课格那一端画出来和屏幕上一样。null = 没有。
+     */
+    decoration: (DrawScope.(LayoutCoordinates) -> Unit)? = null,
     onClick: () -> Unit = {}
 ) {
     val isDark = LocalIsDarkTheme.current
-    val shape = RoundedCornerShape(12.dp)
-    val fillColor = color.copy(alpha = 0.85f)
-    val effectiveBg = fillColor.compositeOver(MiuixTheme.colorScheme.surface)
-    val textColor = readableOn(effectiveBg, preferred = Color.White)
+    val radius = 12.dp
+    val shape = RoundedCornerShape(radius)
+    val colors = MiuixTheme.colorScheme
+    val wallpaper = LocalPageWallpaper.current
+    val reducedEffects = LocalReducedEffects.current
+    val frost = LocalFrostedWallpaper.current
+    val glass = LocalWallpaperGlass.current
+    val customWallpaper = wallpaper != null && !wallpaper.system
+    val refraction = customWallpaper && wallpaper?.cardRefraction == true && !reducedEffects &&
+        frost != null && glass != null && glass.ready && wallpaperGlassSupported
+    val glassFill = if (frost != null) wallpaperGlassFill(isDark) else Color.Transparent
+    val courseTint = color.copy(alpha = if (isDark) 0.24f else 0.19f)
+    val fillColor = when {
+        wallpaper == null -> color.copy(alpha = 0.85f)
+        customWallpaper -> courseTint
+        else -> lerp(colors.surfaceContainer, color, if (isDark) 0.34f else 0.22f).copy(alpha = 0.68f)
+    }
+    val effectiveBg = fillColor.compositeOver(glassFill.compositeOver(colors.surface))
+    // 壁纸已经盖到主题字色看得清（见 WallpaperCover）：格子底按主题底色算，不看壁纸
+    val textColor = readableOn(effectiveBg, preferred = if (wallpaper == null) Color.White else colors.onSurface)
     val borderColor = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.08f)
-    val interaction = remember { MutableInteractionSource() }
-    // 周课表一屏有几十个课格，背后也只是纯色底，不用逐格开 AGSL 离屏玻璃层；
-    // 用圆角色块 + 细描边 + 按压缩放保持层次与反馈。
+    val flat = Modifier.background(fillColor).border(0.5.dp, borderColor, shape)
+    val backing = when {
+        refraction -> Modifier.liquidGlass(requireNotNull(glass), radius, glassFill, wallpaperGlassRimAlpha(isDark))
+        customWallpaper -> Modifier.softGlass(
+            frost, radius, glassFill, rememberWallpaperGlassLight(isDark), isDark, reducedEffects,
+        )
+        wallpaper != null && !reducedEffects -> Modifier.frostedCardFinish(radius, fillColor, rememberWallpaperGlassLight(isDark), isDark)
+        else -> null
+    }
+    val look = CourseCellLook(
+        name = name, location = location, weekInfo = weekInfo, spanSections = spanSections, tag = tag, badge = badge,
+        textColor = textColor, customWallpaper = customWallpaper, flat = flat, backing = backing, courseTint = courseTint,
+    )
+    // 课格能长成课程详情弹层（手机上，见 MorphSheet）：底和内容拆成两份，课格自己用这两份画，
+    // 交给弹层的也是这两份——弹层在课格那一端画出来和课格逐像素一样，长大时底跟着块重排、内容淡去、课名一路飞到色块标题。
+    // 按压缩放是课格自己的手感，值由 source 持有，原样交给弹层；压在课格上的网格装饰也一起交出去
+    val source = rememberMorphSource(pressedScale = 0.96f)
+    val latestLook = rememberUpdatedState(look)
+    val latestDecoration = rememberUpdatedState(decoration)
+    val cellCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // 交出去的几份只读 latest*：课格重组时它们不换实例，弹层那一端不跟着重组
+    val decorationPart: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = remember(source) {
+        {
+            val cell = cellCoordinates[0]
+            val draw = latestDecoration.value
+            if (cell != null && draw != null) draw(cell)
+        }
+    }
+    val backgroundPart: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit =
+        remember(source) { { CourseCellBackground(latestLook.value) } }
+    val contentPart: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit =
+        remember(source) { { CourseCellContent(latestLook.value) } }
+    source.Publish(cornerRadius = radius, decoration = decorationPart, background = backgroundPart, content = contentPart)
+    // 玻璃单独重画，滚动时可以复用课格的文字层。
     Box(
         Modifier
             .fillMaxSize()
-            .pressScale(interaction, pressed = 0.96f)
-            .clip(shape)
-            .background(fillColor)
-            .border(0.5.dp, borderColor, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+            // 课格在网格里的位置（按压缩放之外）：网格装饰按它平移过来画
+            .onPlaced { cellCoordinates[0] = it }
+            .morphSource(source, onClick = onClick)
+            .clip(shape),
     ) {
+        CourseCellBackground(look)
+        CourseCellContent(look)
+    }
+}
+
+/** 课格这一次的样子：自己画、交给弹层画都用它。 */
+private class CourseCellLook(
+    val name: String,
+    val location: String,
+    val weekInfo: String,
+    val spanSections: Int,
+    val tag: String?,
+    val badge: SlotMark?,
+    val textColor: Color,
+    val customWallpaper: Boolean,
+    /** 没有壁纸玻璃时的实色底 + 描边。 */
+    val flat: Modifier,
+    /** 壁纸玻璃（有它时不画 [flat]）。 */
+    val backing: Modifier?,
+    val courseTint: Color,
+)
+
+/** 课格的底（铺满父级、不裁圆角，外框由课格或弹层裁）。 */
+@Composable
+private fun BoxScope.CourseCellBackground(look: CourseCellLook) {
+    val backing = look.backing
+    if (backing == null) Spacer(Modifier.matchParentSize().then(look.flat))
+    else Spacer(Modifier.matchParentSize().graphicsLayer().then(backing))
+    if (look.customWallpaper) Spacer(Modifier.matchParentSize().background(look.courseTint))
+}
+
+/** 课格上的字和角标（透明底）。 */
+@Composable
+private fun BoxScope.CourseCellContent(look: CourseCellLook) {
+    val name = look.name
+    val location = look.location
+    val weekInfo = look.weekInfo
+    val spanSections = look.spanSections
+    val tag = look.tag
+    val badge = look.badge
+    val textColor = look.textColor
+    val customWallpaper = look.customWallpaper
+    // 课名是和详情弹层色块标题共享的那一行字（见 MorphSheet）
+    val sharedName = rememberMorphSharedText()
+    Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
         Column(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 4.dp, vertical = 3.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (!tag.isNullOrBlank()) {
                 Box(
@@ -617,6 +880,7 @@ fun CourseCell(
             }
             Text(
                 name,
+                modifier = sharedName.modifier,
                 fontSize = CompactTypography.fontSize,
                 lineHeight = CompactTypography.lineHeight,
                 fontWeight = FontWeight.Bold,
@@ -628,6 +892,7 @@ fun CourseCell(
                     else -> 2
                 },
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = sharedName.onTextLayout,
             )
             if (spanSections >= 2 && location.isNotEmpty()) {
                 Spacer(Modifier.height(1.dp))
@@ -635,7 +900,7 @@ fun CourseCell(
                     "@$location",
                     fontSize = CompactTypography.fontSize,
                     lineHeight = CompactTypography.lineHeight,
-                    color = textColor.copy(alpha = 0.85f),
+                    color = if (customWallpaper) textColor else textColor.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -646,33 +911,33 @@ fun CourseCell(
                     weekInfo,
                     fontSize = CompactTypography.fontSize,
                     lineHeight = CompactTypography.lineHeight,
-                    color = textColor.copy(alpha = 0.72f),
+                    color = if (customWallpaper) textColor else textColor.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
-        badge?.let { mark ->
-            // 中性标记用课格自己的文字色：深浅底都看得见，又不抢眼。
-            val dot = mark.color ?: textColor.copy(alpha = 0.9f)
-            val ring = if (mark.color == null) {
-                if (textColor == Color.White) Color.Black.copy(alpha = 0.35f)
-                else Color.White.copy(alpha = 0.55f)
-            } else {
-                textColor.copy(alpha = 0.55f)
-            }
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(3.dp)
-                    .size(if (mark.color == null) 6.dp else 7.dp)
-                    .background(ring, CircleShape)
-                    .padding(1.dp)
-                    .background(dot, CircleShape)
-            )
+    }
+    // 叠在最上层不占布局，格子已经很挤。描一圈免得跟课程色撞在一起。
+    badge?.let { mark ->
+        // 中性标记用课格自己的文字色：深浅底都看得见，又不抢眼。
+        val dot = mark.color ?: textColor.copy(alpha = 0.9f)
+        val ring = if (mark.color == null) {
+            if (textColor == Color.White) Color.Black.copy(alpha = 0.35f)
+            else Color.White.copy(alpha = 0.55f)
+        } else {
+            textColor.copy(alpha = 0.55f)
         }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(3.dp)
+                .size(if (mark.color == null) 6.dp else 7.dp)
+                .background(ring, CircleShape)
+                .padding(1.dp)
+                .background(dot, CircleShape)
+        )
     }
 }
 

@@ -57,6 +57,7 @@ internal class DesktopReminderService(
         ReminderScheduler.Task("schedule", 4 * HOUR_MS, run = { checks.schedule() }),
         ReminderScheduler.Task("lms", 4 * HOUR_MS, run = { checks.lms() }),
         ReminderScheduler.Task("grade", 6 * HOUR_MS, run = { checks.grade() }),
+        ReminderScheduler.Task("campus_card", 4 * HOUR_MS, run = { checks.campusCard() }),
         ReminderScheduler.Task("community", 4 * HOUR_MS, run = { checks.community() }),
         ReminderScheduler.Task(
             "notice",

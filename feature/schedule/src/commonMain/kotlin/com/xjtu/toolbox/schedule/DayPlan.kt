@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.InsightSpec
-import com.xjtu.toolbox.agent.PidaiCard
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
@@ -40,7 +39,8 @@ import com.xjtu.toolbox.ui.components.MenuMorph
 import com.xjtu.toolbox.ui.components.PidaiChip
 import com.xjtu.toolbox.ui.components.PidaiComposer
 import com.xjtu.toolbox.ui.components.PidaiIconAction
-import com.xjtu.toolbox.ui.components.PidaiInsightCard
+import com.xjtu.toolbox.ui.components.PidaiInsightPanel
+import com.xjtu.toolbox.ui.components.PidaiPanelScope
 import com.xjtu.toolbox.ui.components.PidaiSummary
 import com.xjtu.toolbox.ui.components.PidaiTip
 import com.xjtu.toolbox.ui.components.PidaiToken
@@ -77,7 +77,6 @@ private val DAY_PLAN = InsightSpec(
 只输出：
 {"summary":"不超过 30 字，这一天的主线","blocks":[{"start":"14:00","end":"15:50","title":"不超过 12 字","place":"楼名/食堂/图书馆区域，没有就空串","kind":"class|exam|study|meal|move|sport|rest|other","type":"event|todo","note":"不超过 20 字，可空"}],"tips":["最多两条，不超过 25 字"]}
     """.trimIndent(),
-    card = PidaiCard.DAY_PLAN,
 )
 
 /** 交给小岱的今日快照（本地已有的数据，小岱就不必再查课表）。 */
@@ -126,10 +125,10 @@ private fun addTodo(date: LocalDate, item: PlanItem): Boolean {
 }
 
 @Composable
-internal fun DayPlanCard(
+internal fun DayPlanPanel(
+    scope: PidaiPanelScope,
     snapshot: String,
     today: LocalDate,
-    modifier: Modifier = Modifier,
     /** 把安排写进日程；null = 这一端不能写（只陈列）。 */
     onAdd: ((LocalDate, List<PlanItem>) -> Unit)? = null,
 ) {
@@ -171,11 +170,13 @@ internal fun DayPlanCard(
     }
     fun pending(json: JsonObject) = planBlocks(json).map(::planItemOf).withIndex()
         .mapNotNull { (i, it) -> it?.takeIf { addable(it) && i !in added }?.let { i to it } }
-    PidaiInsightCard(
-        title = "小岱排日程",
+    // 排的是哪天，标题和输入框里的标记都跟着说
+    val dayName = choices.firstOrNull { it.second == targetDate }?.first ?: target.substring(5).replace('-', '/')
+    PidaiInsightPanel(
+        title = "排$dayName",
         state = state,
-        modifier = modifier,
-        askPrompt = { "你排的${dayLabel(targetDate, today)}这个安排，再帮我调一调。" },
+        hint = "说一句这天想怎么过，小岱照课表和考试排出时间和路线；不说也行，只整理已有的安排。",
+        trailing = scope.trailing,
         controls = {
             PidaiComposer(
                 value = draft,
@@ -184,11 +185,12 @@ internal fun DayPlanCard(
                 onSubmit = { submit() },
                 busy = state.loading,
                 suggestions = DAY_PLAN_PRESETS,
+                // 还没排过：常用说法直接摆出来，不用先点进输入框
+                showSuggestions = state.outcome == null && !state.loading,
+                submitLabel = "让小岱排",
                 leading = {
                     Box {
-                        PidaiToken(choices.firstOrNull { it.second == targetDate }?.first ?: target.substring(5).replace('-', '/')) {
-                            choosingDay = true
-                        }
+                        PidaiToken(dayName) { choosingDay = true }
                         AppDropdownMenu(
                             expanded = choosingDay,
                             onDismissRequest = { choosingDay = false },

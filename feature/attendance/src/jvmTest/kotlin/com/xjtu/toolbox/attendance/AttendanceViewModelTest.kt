@@ -6,16 +6,16 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 
 /** 考勤编排（[AttendanceViewModel]）在 JVM 上的口径。 */
 class AttendanceViewModelTest {
@@ -31,7 +31,7 @@ class AttendanceViewModelTest {
     }
 
     @Test
-    fun `打开即加载：姓名、学期、流水、打卡流水、统计、请假窗口一次拉齐`() {
+    fun `打开即加载：姓名、学期、流水、打卡流水、统计一次拉齐`() {
         val source = FakeAttendanceSource()
         val vm = AttendanceViewModel(source, SavedStateHandle())
 
@@ -43,12 +43,10 @@ class AttendanceViewModelTest {
         assertEquals("光电子学（假）", state.records.single().courseName)
         assertEquals(1, state.streams.size)
         assertEquals(1, state.stats.size)
-        assertEquals(1440, state.window?.maxStudentLeaveMinutes)
-        assertEquals(1, state.leaves.size)
         assertTrue(!state.loading)
         assertNull(state.error)
         assertEquals(
-            listOf("getStudentInfo", "getTermList", "getTermBh", "getWaterRecords", "computeCourseStatsFromRecords", "getStreams", "getLeavePage", "getSemesterWindow"),
+            listOf("getStudentInfo", "getTermList", "getTermBh", "getWaterRecords", "computeCourseStatsFromRecords", "getStreams"),
             source.calls,
             "统计按整学期流水算，不再调只有本周的 getKqtjCurrentWeek（#134）",
         )
@@ -84,24 +82,66 @@ class AttendanceViewModelTest {
         val vm = AttendanceViewModel(source, SavedStateHandle())
 
         assertTrue(vm.state.value.streams.isEmpty(), "流水挂了给空表")
+        assertNotNull(vm.state.value.streamsError, "要记下是失败，不能显示成「暂无打卡流水」")
         assertEquals(1, vm.state.value.records.size, "流水那一栏失败不连累考勤记录")
         assertNull(vm.state.value.error)
+
+        source.failStreams = false
+        vm.retryStreams()
+        assertEquals(1, vm.state.value.streams.size)
+        assertNull(vm.state.value.streamsError)
+        assertEquals(1, source.recordsCalls.size, "只重拉流水，不重拉考勤记录")
     }
 
     @Test
-    fun `撤回请假：成功给提示并重新加载，失败给操作文案`() {
+    fun `换学期失败：留在原学期的数据和标题，提示失败，不写 saved state`() {
+        val source = FakeAttendanceSource()
+        val saved = SavedStateHandle()
+        val vm = AttendanceViewModel(source, saved)
+        source.failRecordsFor += "999"
+
+        vm.selectTerm("999")
+        val state = vm.state.value
+        assertEquals("646", state.termBh, "数据还是 646 的，学期也得是 646")
+        assertEquals("646", state.menuTermBh, "菜单勾选退回 646")
+        assertEquals("646", saved["termBh"])
+        assertEquals(1, state.records.size)
+        assertNull(state.error, "已有数据时不换成整页错误")
+        assertTrue(!state.refreshing && !state.loading)
+        val event = runBlocking { vm.events.first() }
+        assertTrue(event is AttendanceEvent.Message && "失败" in event.text)
+    }
+
+    @Test
+    fun `首次加载失败：整页失败态，重试成功后正常显示`() {
+        val source = FakeAttendanceSource().apply { failRecordsFor += "646" }
+        val vm = AttendanceViewModel(source, SavedStateHandle())
+        assertNotNull(vm.state.value.error)
+        assertTrue(!vm.state.value.loaded)
+
+        source.failRecordsFor.clear()
+        vm.load()
+        assertTrue(vm.state.value.loaded)
+        assertNull(vm.state.value.error)
+        assertEquals("646", vm.state.value.termBh)
+    }
+
+    @Test
+    fun `快速 A→B→C：B 晚到也不落地，最后显示 C`() {
         val source = FakeAttendanceSource()
         val vm = AttendanceViewModel(source, SavedStateHandle())
-        val before = source.calls.size
+        val gate = CompletableDeferred<Unit>()
+        source.gates["999"] = gate
 
-        vm.act(LeaveAction.WITHDRAW, LeaveRecord(leaveId = "L-1", leaveType = "SICK", reason = "病假", startTime = "",
-            endTime = "", status = "PENDING", displayStatus = "", approvalStatus = "", cancelStatus = "",
-            sourceType = "", durationMinutes = 0, durationText = "", archiveId = "", withdrawable = true,
-            cancellable = false, evidenceFiles = emptyList(), approvalNodes = emptyList(), courses = emptyList(),
-            applyTime = ""))
-        assertEquals(AttendanceEvent.Message("请假申请已撤回"), runBlocking { vm.events.first() })
-        assertTrue(source.calls.size > before, "撤回成功后要重新加载一轮")
-        assertTrue("withdrawLeave" in source.calls)
+        vm.selectTerm("999")
+        assertEquals("999", vm.state.value.switchingTo)
+        vm.selectTerm("777")
+        gate.complete(Unit)
+
+        val state = vm.state.value
+        assertEquals("777", state.termBh)
+        assertNull(state.switchingTo)
+        assertEquals("777", source.recordsCalls.last())
     }
 
     private class FakeAttendanceSource : AttendanceSource {
@@ -109,6 +149,8 @@ class AttendanceViewModelTest {
         val recordsCalls = mutableListOf<String>()
         var failAuth = false
         var failStreams = false
+        val failRecordsFor = mutableSetOf<String>()
+        val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
 
         private fun maybeExpire() {
             if (failAuth) throw FakeExpired()
@@ -136,6 +178,8 @@ class AttendanceViewModelTest {
             calls += "getWaterRecords"
             recordsCalls += termBh.orEmpty()
             maybeExpire()
+            gates[termBh]?.await()
+            if (termBh in failRecordsFor) throw java.io.IOException("考勤服务超时（假）")
             return listOf(
                 AttendanceWaterRecord(
                     sbh = "r-1", termString = "", startTime = 1, endTime = 2, week = 1,
@@ -169,49 +213,6 @@ class AttendanceViewModelTest {
             return records.groupBy { it.courseName }.map { (name, recs) ->
                 CourseAttendanceStat(name, recs.first().courseCode, recs.size, 0, 0, 0, 0, recs.size)
             }
-        }
-
-        override suspend fun getSemesterWindow(): LeaveSemesterWindow {
-            calls += "getSemesterWindow"
-            maybeExpire()
-            return LeaveSemesterWindow("646", "2026-2027", "第一学期", "2026-09-14", "2027-02-21", 1440)
-        }
-
-        override suspend fun getFlowPreview(type: LeaveType): LeaveFlowPreview {
-            calls += "getFlowPreview"
-            return LeaveFlowPreview(1, emptyList(), emptyList())
-        }
-
-        override suspend fun getLeavePage(pageNum: Int, pageSize: Int, status: String, leaveType: String): LeavePage {
-            calls += "getLeavePage"
-            maybeExpire()
-            return LeavePage(
-                records = listOf(LeaveRecord("L-1", "SICK", "发烧（假）", "", "", "", "PENDING", "", "", "", "", 0, "", "", true, false, emptyList(), emptyList(), emptyList())),
-                total = 1, pageNum = 1, pageSize = 20,
-            )
-        }
-
-        override suspend fun uploadEvidence(fileName: String, contentType: String, bytes: ByteArray): JsonObject {
-            calls += "uploadEvidence"
-            return buildJsonObject { }
-        }
-
-        override suspend fun createLeave(
-            type: LeaveType, startTime: String, endTime: String, reason: String,
-            nextApproverUserId: String, evidenceFiles: List<JsonObject>, requestId: String,
-        ): String {
-            calls += "createLeave"
-            return "L-new"
-        }
-
-        override suspend fun withdrawLeave(leaveId: String, reason: String, requestId: String) {
-            calls += "withdrawLeave"
-            maybeExpire()
-        }
-
-        override suspend fun cancelLeave(leaveId: String, requestId: String) {
-            calls += "cancelLeave"
-            maybeExpire()
         }
     }
 

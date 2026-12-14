@@ -128,6 +128,9 @@ object ScoreCalculator {
         skipFailedRetake: Boolean = false,
     ): GpaInfo {
         var totalCredits = 0.0
+        // GPA 的分母只算有绩点的课：「合格」这类二级制写法（scoreToGpa 归成「通过」返回 null）
+        // 学分照样计入总学分，但不能进分母——进了分母、分子却是 0，GPA 就被白白拉低
+        var gpaCredits = 0.0
         var weightedGpa = 0.0
         var weightedScore = 0.0
         var scoreCredits = 0.0
@@ -156,6 +159,7 @@ object ScoreCalculator {
             totalCredits += item.coursePoint
             if (g != null) {
                 weightedGpa += g * item.coursePoint
+                gpaCredits += item.coursePoint
             }
             if (numeric != null && numeric > 0.0) {
                 weightedScore += numeric * item.coursePoint
@@ -164,7 +168,7 @@ object ScoreCalculator {
         }
 
         return GpaInfo(
-            gpa = if (totalCredits > 0) weightedGpa / totalCredits else 0.0,
+            gpa = if (gpaCredits > 0) weightedGpa / gpaCredits else 0.0,
             averageScore = if (scoreCredits > 0) weightedScore / scoreCredits else 0.0,
             totalCredits = totalCredits,
             courseCount = courseCount,

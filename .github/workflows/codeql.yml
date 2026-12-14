@@ -1,0 +1,82 @@
+name: CodeQL
+
+# 代码扫描走「高级设置」(#734)：默认设置检测到的语言是 csharp/js/python/actions——
+# 都不是本项目的主语言 Kotlin，核心代码零覆盖。改高级设置的原因：
+#   1. Kotlin 不支持免构建的 none 模式（只有 autobuild / manual）；
+#   2. autobuild 在 KMP 上会自动找构建目标，web/iOS 等变体全要编，时间长且不可控；
+#   3. manual 模式自己指定构建命令：只编 app 的 debug 变体和 desktop 两个 JVM 目标，
+#      覆盖 Android / JVM 侧的全部 Kotlin 源（commonMain 也会随这两个目标被抽取），
+#      wasm 侧的 Kotlin 因不编 wasm 目标而不进数据库——本就是给浏览器跑的产物，风险面小。
+#
+# 注意：默认设置与本工作流不能共存，启用本工作流前须在 Settings → Code security 里
+# 关掉默认设置（或用 API 删除 default-setup）。
+# ⚠️ 权限：analyze 需要 security-events: write，别在仓库级别收紧后忘了这里。
+
+on:
+  push:
+    branches: [ main, dev ]
+    # 纯文档 / 模板的提交不值得烧一次 CodeQL 数据库构建
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
+      - '.github/scripts/**'
+  pull_request:
+  schedule:
+    # 每周三 04:23 UTC（北京 12:23），错开整点高峰
+    - cron: '23 4 * * 3'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (java-kotlin)
+    runs-on: ubuntu-latest
+    # 编译只要几分钟，大头是查询评估：冷启动的 java-kotlin 数据库全量跑查询
+    # 30 分钟不够（首跑实测 35 分钟被掐）
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # CodeQL 只要编译产物喂给抽取器，缓存只读，不给别人污染缓存
+          cache-read-only: true
+
+      # :core / :data 带 android 目标，配置阶段就得有 SDK
+      - name: 装 Android SDK 37
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3 > /dev/null
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      - name: 编译（CodeQL 抽取数据源）
+        # --rerun-tasks：抽取靠拦截 Kotlin 编译器调用，任何 UP-TO-DATE 跳过都意味着
+        # 那部分代码进不了数据库（CodeRabbit）；runner 是全新的不会有 UP-TO-DATE，
+        # 但显式强制重跑，把缓存和增量都排除掉
+        run: ./gradlew --rerun-tasks :app:compileDebugKotlin :desktop:compileKotlin
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:java-kotlin"

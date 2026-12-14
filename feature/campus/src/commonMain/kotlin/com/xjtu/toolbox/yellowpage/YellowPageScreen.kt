@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.yellowpage
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.ui.components.FullPageState
@@ -56,7 +58,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -113,27 +114,21 @@ fun YellowPageScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "校园黄页",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "校园黄页",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         AppPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = { scope.launch { load(force = true) } },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
-            error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 8, rowHeight = 64.dp) }
+            error != null && data == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                 ErrorState(
                     "加载失败：$error",
                     onRetry = { scope.launch { load(force = true) } },
@@ -145,7 +140,7 @@ fun YellowPageScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical(),
-                contentPadding = PaddingValues(top = glassTop, bottom = 24.dp),
+                contentPadding = PaddingValues(top = page.top, bottom = 24.dp),
                 spacing = 10.dp,
                 horizontalSpacing = 0.dp,
             ) {
@@ -192,7 +187,8 @@ fun YellowPageScreen(
                 } else {
                     itemsIndexed(shown, key = { _, it -> it.id }) { i, department ->
                         DepartmentCard(
-                            modifier = Modifier.enterOnce(i),
+                            // 换分类：留下的挪位，新出现的淡入
+                            modifier = Modifier.animateItem().enterOnce(i),
                             department = department,
                             onDial = { number -> dial(number) }
                         )

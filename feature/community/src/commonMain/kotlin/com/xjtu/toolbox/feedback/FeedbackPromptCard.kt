@@ -122,7 +122,7 @@ fun FeedbackPromptSheet(
         ) {
             if (sent) {
                 Text(
-                    "谢了，收到。有回复会在「反馈与投票」里看到。",
+                    "谢了，收到。有回复会在「反馈中心」里看到。",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

@@ -48,7 +48,22 @@ data class CustomCourseDraft(
     val endMinute: Int = 0,
     val selectedWeeks: Set<Int> = emptySet(),  // 默认空，由 Dialog 用 totalWeeks 填充
     val colorHex: String? = null,
+    val slots: List<CustomCourseSlot> = emptyList(),
+    val activeSlotIndex: Int = 0,
+    val preferredDuration: Int? = null,
 )
+
+data class CustomCourseSlot(
+    val location: String,
+    val dayOfWeek: Int,
+    val startMinute: Int,
+    val endMinute: Int,
+    val weeks: Set<Int>,
+    val duration: Int,
+)
+
+internal fun shiftedScheduleEnd(startMinute: Int, duration: Int): Int =
+    (startMinute + duration).coerceAtMost(PICK_END_HOUR * 60)
 
 /**
  * 自定义日程编辑弹窗 (MIUIX 风格)
@@ -66,7 +81,7 @@ fun CustomCourseDialog(
     totalWeeks: Int = 20,
     draft: CustomCourseDraft = CustomCourseDraft(),
     onAutoSave: ((CustomCourseDraft) -> Unit)? = null,
-    onSave: (CustomCourse) -> Unit,
+    onSave: (List<CustomCourse>) -> Unit,
     onDelete: ((CustomCourse) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -90,8 +105,10 @@ fun CustomCourseDialog(
         mutableStateOf(if (existing != null) existing.courseName else draft.courseName)
     }
     val teacher = existing?.teacher.orEmpty()
-    var color by remember(existing, draft) {
-        mutableStateOf(existing?.let { CourseColors.of(it.courseName) } ?: draft.colorHex?.let(CourseColors::parseHex))
+    val useSavedColors = LocalUseSavedCourseColors.current
+    var color by remember(existing, draft, useSavedColors) {
+        mutableStateOf(existing?.takeIf { useSavedColors }?.let { CourseColors.of(it.courseName) }
+            ?: draft.colorHex?.let(CourseColors::parseHex))
     }
     var location by remember(existing, draft) {
         mutableStateOf(if (existing != null) existing.location else draft.location)
@@ -106,6 +123,10 @@ fun CustomCourseDialog(
     var startMinute by remember { mutableIntStateOf((initialStartMinuteOfDay % 60).coerceIn(0, 59)) }
     var endHour by remember { mutableIntStateOf((initialEndMinuteOfDay / 60).coerceIn(PICK_START_HOUR, PICK_END_HOUR)) }
     var endMinute by remember { mutableIntStateOf((initialEndMinuteOfDay % 60).coerceIn(0, 59)) }
+    // 原有日程里超出本学期周数的周（比如教务后来缩了学期）：界面上选不到，保存时原样带回，不悄悄丢掉
+    val beyondWeeks = remember(existing, totalWeeks) {
+        existing?.weekBits.orEmpty().mapIndexedNotNull { i, c -> if (c == '1' && i + 1 > totalWeeks) i + 1 else null }.toSet()
+    }
     var selectedWeeks by remember(existing, draft) {
         mutableStateOf(
             if (existing != null) {
@@ -115,10 +136,24 @@ fun CustomCourseDialog(
                     .toSet()
             } else {
                 val filtered = draft.selectedWeeks.filter { it in 1..totalWeeks }.toSet()
-                if (filtered.isEmpty()) (1..totalWeeks).toSet() else filtered
+                if (filtered.isEmpty() && draft.slots.isEmpty()) (1..totalWeeks).toSet() else filtered
             }
         )
     }
+
+    var slots by remember(existing, draft) { mutableStateOf(draft.slots.map { slot -> slot.copy(weeks = slot.weeks.filter { it in 1..totalWeeks }.toSet()) }) }
+    var activeSlotIndex by remember(existing, draft) { mutableIntStateOf(draft.activeSlotIndex) }
+    var duration by remember { mutableIntStateOf(draft.preferredDuration ?: (initialEndMinuteOfDay - initialStartMinuteOfDay).coerceAtLeast(1)) }
+
+    fun currentSlot() = CustomCourseSlot(
+        location, dayOfWeek, startHour * 60 + startMinute,
+        endHour * 60 + if (endHour == PICK_END_HOUR) 0 else endMinute,
+        selectedWeeks, duration,
+    )
+
+    fun allSlots(): List<CustomCourseSlot> =
+        if (slots.isEmpty()) listOf(currentSlot())
+        else slots.toMutableList().apply { this[activeSlotIndex] = currentSlot() }
 
     fun buildDraft(): CustomCourseDraft {
         val draftSafeEndMinute = if (endHour == PICK_END_HOUR) 0 else endMinute
@@ -133,6 +168,9 @@ fun CustomCourseDialog(
             endMinute = draftSafeEndMinute,
             selectedWeeks = selectedWeeks,
             colorHex = color?.let(CourseColors::toHex),
+            slots = if (slots.size > 1) allSlots() else emptyList(),
+            activeSlotIndex = if (slots.size > 1) activeSlotIndex else 0,
+            preferredDuration = duration,
         )
     }
 
@@ -147,6 +185,37 @@ fun CustomCourseDialog(
     var customWeeks by remember(existing, draft) {
         val all = (1..totalWeeks).toSet()
         mutableStateOf(selectedWeeks != all && selectedWeeks != all.filter { it % 2 == 1 }.toSet() && selectedWeeks != all.filter { it % 2 == 0 }.toSet())
+    }
+
+    var singleWeek by remember { mutableStateOf(selectedWeeks.size == 1) }
+
+    fun openSlot(index: Int) {
+        val slot = slots[index]
+        activeSlotIndex = index
+        location = slot.location
+        dayOfWeek = slot.dayOfWeek
+        startHour = slot.startMinute / 60
+        startMinute = slot.startMinute % 60
+        endHour = slot.endMinute / 60
+        endMinute = slot.endMinute % 60
+        duration = slot.duration
+        selectedWeeks = slot.weeks
+        val all = (1..totalWeeks).toSet()
+        customWeeks = slot.weeks != all && slot.weeks != all.filter { it % 2 == 1 }.toSet() &&
+            slot.weeks != all.filter { it % 2 == 0 }.toSet()
+        singleWeek = slot.weeks.size == 1
+        editingTime = null
+    }
+
+    fun updateEndFromStart() {
+        val end = shiftedScheduleEnd(startHour * 60 + startMinute, duration)
+        endHour = end / 60
+        endMinute = end % 60
+    }
+
+    fun updateDuration() {
+        val minutes = endHour * 60 + endMinute - (startHour * 60 + startMinute)
+        if (minutes > 0) duration = minutes
     }
 
     val showDeleteConfirm = remember { mutableStateOf(false) }
@@ -211,16 +280,6 @@ fun CustomCourseDialog(
             onDismiss()
         }
     ) {
-        // 工具：开始变化后自动调整结束 = start + 30，越界就到 24:00
-        fun ensureEndAfterStart() {
-            val s = startHour * 60 + startMinute
-            val e = endHour * 60 + endMinute
-            if (e <= s) {
-                val target = (s + 30).coerceAtMost(dayMinutes)
-                endHour = target / 60
-                endMinute = target % 60
-            }
-        }
         // 面板本身是一个限高（窗口高 − 状态栏）的 Column。可滚动区必须用 weight(fill = false)：
         // 不限高的 verticalScroll 会把剩余高度吃光，底部的保存 / 删除按钮就被挤出面板。
         // 这样内容少时面板贴合内容高度，内容多时中间滚动、按钮始终钉在底部。
@@ -249,11 +308,38 @@ fun CustomCourseDialog(
                         .size(48.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                        .clickable { showColorPicker = true },
+                        .clickable {
+                            if (useSavedColors) showColorPicker = true
+                            else com.xjtu.toolbox.platform.showBriefMessage("演示模式下该功能暂不可用")
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.size(22.dp).clip(CircleShape).background(color ?: defaultCourseColor(courseName)))
                 }
+            }
+            if (!isEdit) {
+                if (slots.size > 1) {
+                    val selected = activeSlotIndex
+                    SectionHeader("时段 ${selected + 1} / ${slots.size}")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton("上一段", onClick = { slots = allSlots(); openSlot(selected - 1) },
+                            enabled = selected > 0, modifier = Modifier.weight(1f))
+                        TextButton("下一段", onClick = { slots = allSlots(); openSlot(selected + 1) },
+                            enabled = selected < slots.lastIndex, modifier = Modifier.weight(1f))
+                        TextButton("移除这段", onClick = {
+                            slots = allSlots().filterIndexed { index, _ -> index != selected }
+                            openSlot(selected.coerceAtMost(slots.lastIndex))
+                        }, modifier = Modifier.weight(1f))
+                    }
+                }
+                TextButton(
+                    text = "添加时段",
+                    onClick = {
+                        slots = allSlots() + currentSlot().copy(location = "")
+                        openSlot(slots.lastIndex)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             TextField(
                 value = location,
@@ -305,8 +391,12 @@ fun CustomCourseDialog(
                             onHour = {
                                 endHour = it
                                 if (endHour == PICK_END_HOUR) endMinute = 0
+                                updateDuration()
                             },
-                            onMinute = { endMinute = if (endHour == PICK_END_HOUR) 0 else it },
+                            onMinute = {
+                                endMinute = if (endHour == PICK_END_HOUR) 0 else it
+                                updateDuration()
+                            },
                         )
                     } else {
                         TimeWheels(
@@ -314,8 +404,8 @@ fun CustomCourseDialog(
                             minute = startMinute,
                             hourRange = PICK_START_HOUR until PICK_END_HOUR,
                             minuteRange = 0..59,
-                            onHour = { startHour = it; ensureEndAfterStart() },
-                            onMinute = { startMinute = it; ensureEndAfterStart() },
+                            onHour = { startHour = it; updateEndFromStart() },
+                            onMinute = { startMinute = it; updateEndFromStart() },
                         )
                     }
                 }
@@ -330,27 +420,48 @@ fun CustomCourseDialog(
                 trailing = when {
                     selectedWeeks.isEmpty() -> "至少选一周"
                     selectedWeeks == all -> "第 1–$totalWeeks 周"
+                    selectedWeeks.size == 1 -> "第 ${selectedWeeks.first()} 周"
                     else -> "已选 ${selectedWeeks.size} 周"
                 },
                 trailingColor = if (selectedWeeks.isEmpty()) MiuixTheme.colorScheme.error
                 else MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
+            if (beyondWeeks.isNotEmpty()) {
+                Text(
+                    "另有第 ${beyondWeeks.sorted().joinToString("、")} 周超出本学期的 $totalWeeks 周，保存时会保留",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                WeekPresetChip("全部", !customWeeks && selectedWeeks == all, Modifier.weight(1f)) { customWeeks = false; selectedWeeks = all }
-                WeekPresetChip("单周", !customWeeks && selectedWeeks == odd && odd.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; selectedWeeks = odd }
-                WeekPresetChip("双周", !customWeeks && selectedWeeks == even && even.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; selectedWeeks = even }
-                WeekPresetChip("自选", customWeeks, Modifier.weight(1f)) { customWeeks = true }
+                WeekPresetChip("全部", !customWeeks && selectedWeeks == all, Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = all }
+                WeekPresetChip("单周", !customWeeks && selectedWeeks == odd && odd.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = odd }
+                WeekPresetChip("双周", !customWeeks && selectedWeeks == even && even.isNotEmpty(), Modifier.weight(1f)) { customWeeks = false; singleWeek = false; selectedWeeks = even }
+                WeekPresetChip("自选", customWeeks && !singleWeek, Modifier.weight(1f)) {
+                    customWeeks = true
+                    singleWeek = false
+                }
+                WeekPresetChip("选一周", customWeeks && singleWeek, Modifier.weight(1f)) {
+                    customWeeks = true
+                    singleWeek = true
+                    // 只留一周：原来选着好几周时收成最早那周，免得显示「选一周」却按多周保存
+                    selectedWeeks = selectedWeeks.minOrNull()?.let(::setOf) ?: emptySet()
+                }
             }
             androidx.compose.animation.AnimatedVisibility(customWeeks) {
                 GroupCard {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // 只排某几周时先清空再点，省得从全选里一个个去掉
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!singleWeek) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             WeekPresetChip("清空", false, Modifier.weight(1f)) { selectedWeeks = emptySet() }
                             WeekPresetChip("全选", false, Modifier.weight(1f)) { selectedWeeks = all }
                         }
                         WeekCheckboxGrid(totalWeeks = totalWeeks, selectedWeeks = selectedWeeks, onToggle = { week ->
-                            selectedWeeks = if (week in selectedWeeks) selectedWeeks - week else selectedWeeks + week
+                            selectedWeeks = when {
+                                singleWeek -> setOf(week)
+                                week in selectedWeeks -> selectedWeeks - week
+                                else -> selectedWeeks + week
+                            }
                         })
                     }
                 }
@@ -372,40 +483,44 @@ fun CustomCourseDialog(
             )
         }
         TextButton(
-            text = if (isEdit) "保存" else "添加日程",
+            text = if (isEdit) "保存" else if (slots.size > 1) "添加 ${slots.size} 段日程" else "添加日程",
             colors = ButtonDefaults.textButtonColorsPrimary(),
             onClick = {
-                val weekBitsStr = (1..totalWeeks).joinToString("") { if (it in selectedWeeks) "1" else "0" }
-                // 节次按学校作息表换算，不是「8 点起每小时一节」：14:00–18:00 是第 5–8 节，
-                // 按小时算会成第 7–10 节，冲突判定和详情里的节次就都错了。
-                // 结束时刻正好落在某节下课（刻度整数）时算到那一节为止，不多占下一节。
-                val startScale = XjtuTime.sectionScaleOf(startTotalMinutes)
-                val endScale = XjtuTime.sectionScaleOf(endTotalMinutes)
-                val startSection = floor(startScale).toInt().coerceIn(1, MAX_SECTIONS)
-                val endSection = (ceil(endScale).toInt() - 1).coerceIn(startSection, MAX_SECTIONS)
-                val entity = (existing ?: CustomCourse(
-                    courseName = "", teacher = "", location = "", weekBits = "",
-                    dayOfWeek = 1, startSection = 1, endSection = 1, termCode = termCode
-                )).copy(
-                    courseName = courseName.trim(),
-                    teacher = teacher.trim(),
-                    location = location.trim(),
-                    weekBits = weekBitsStr,
-                    dayOfWeek = dayOfWeek,
-                    startSection = startSection,
-                    endSection = endSection,
-                    startMinuteOfDay = startTotalMinutes,
-                    endMinuteOfDay = endTotalMinutes,
-                    termCode = termCode,
-                    note = encodeAgendaNote(note)
-                )
-                CourseColors.set(entity.courseName, color)
-                onSave(entity)
-                if (!isEdit) onAutoSave?.invoke(CustomCourseDraft())
+                val summer = XjtuTime.isSummerTime()
+                // 按真正决定日程的字段去重：duration 只是时间轮的辅助值（结束被夹到 24:00 时不跟着变），不该让两段一样的时段都存下
+                val entities = allSlots().distinctBy { listOf(it.location.trim(), it.dayOfWeek, it.startMinute, it.endMinute, it.weeks) }.map { slot ->
+                    val startScale = XjtuTime.sectionScaleOf(slot.startMinute, summer)
+                    val endScale = XjtuTime.sectionScaleOf(slot.endMinute, summer)
+                    val startSection = floor(startScale).toInt().coerceIn(1, MAX_SECTIONS)
+                    val endSection = (ceil(endScale).toInt() - 1).coerceIn(startSection, MAX_SECTIONS)
+                    (existing ?: CustomCourse(
+                        courseName = "", weekBits = "", dayOfWeek = 1,
+                        startSection = 1, endSection = 1, termCode = termCode,
+                    )).copy(
+                        courseName = courseName.trim(),
+                        teacher = teacher.trim(),
+                        location = slot.location.trim(),
+                        weekBits = (slot.weeks + beyondWeeks).let { weeks ->
+                            (1..maxOf(totalWeeks, weeks.maxOrNull() ?: 0)).joinToString("") { if (it in weeks) "1" else "0" }
+                        },
+                        dayOfWeek = slot.dayOfWeek,
+                        startSection = startSection,
+                        endSection = endSection,
+                        startMinuteOfDay = slot.startMinute,
+                        endMinuteOfDay = slot.endMinute,
+                        termCode = termCode,
+                        note = encodeAgendaNote(note),
+                    )
+                }
+                if (useSavedColors) CourseColors.set(entities.first().courseName, color)
+                if (!isEdit) onAutoSave?.invoke(buildDraft())
+                onSave(entities)
                 show.value = false
                 onDismiss()
             },
-            enabled = courseName.isNotBlank() && selectedWeeks.isNotEmpty() && isTimeValid,
+            enabled = courseName.isNotBlank() && allSlots().all {
+                it.weeks.isNotEmpty() && it.endMinute > it.startMinute
+            },
             modifier = Modifier.weight(if (isEdit) 1.6f else 1f)
         )
         }

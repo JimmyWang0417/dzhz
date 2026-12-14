@@ -136,12 +136,9 @@ internal object WebArchiveHost {
         val unlandedFiles = unlandedFilesCount(picked.entries)
         return when (val result = importArchive(picked.entries)) {
             is ImportResult.Failed -> "「${picked.fileName}」无法导入，数据未改动：${result.reason}"
-            is ImportResult.Ok -> buildString {
-                append("「${picked.fileName}」已导入：写入 ${result.keysWritten} 项，保留 ${result.keysKept} 项")
-                if (result.filesWritten > 0) append("，自建日程 ${result.filesWritten} 条")
-                // 浏览器没有文件系统，其余 files/ 条目没有落点
-                if (unlandedFiles > 0) append("，$unlandedFiles 项网页版不支持")
-            }
+            // 浏览器没有文件系统，其余 files/ 条目没有落点：如实报个数
+            is ImportResult.Ok -> "「${picked.fileName}」" + ArchiveImportPrompt.resultMessage(result) +
+                if (unlandedFiles > 0) "；$unlandedFiles 项网页版用不上" else ""
         }
     }
 }
@@ -202,11 +199,6 @@ internal class WebArchiveActions {
     /** 还有待确认的导入吗（屏上决定弹不弹窗）。 */
     val pending: Boolean get() = planFor(mode) != null
 
-    /** 当前选中档位的差异那一行（话术来自共享层 [ArchiveImportPrompt]）。 */
-    val diffText: String? get() = planFor(mode)?.plan?.summary
-
-    /** 当前选中档位的额外提醒（镜像档会删东西时非空）；屏上把它倒红字。 */
-    val warningText: String? get() = planFor(mode)?.let { ArchiveImportPrompt.warning(mode, it.plan.diff) }
 
     private fun planFor(mode: ArchiveImportMode): WebArchivePlanOutcome.Planned? =
         if (mode == ArchiveImportMode.MIRROR) mirrorPlan else mergePlan
@@ -224,9 +216,7 @@ internal class WebArchiveActions {
     /**
      * 第一步（带档位选择的那一条）：选 zip → 解 → 把两个档位的差异都算出来（`localStorage` 零改动）。
      *
-     * 屏上拿到非空的 [mergePlan] / [mirrorPlan] 就弹窗：标题用 [ArchiveImportPrompt.TITLE]，
-     * 两个选项的文字用 [ArchiveImportPrompt.label] / [ArchiveImportPrompt.detail]，差异行用 [diffText]，
-     * 提醒用 [warningText]，按钮用 [ArchiveImportPrompt.CONFIRM] / [ArchiveImportPrompt.CANCEL]。
+     * 屏上拿到非空的 [mergePlan] 就弹 [WebArchiveImportDialog]。
      */
     fun choose() {
         WebArchiveIo.pick { picked ->
@@ -251,13 +241,7 @@ internal class WebArchiveActions {
         mirrorPlan = null
         status = when (val result = WebArchiveHost.applyImport(planned)) {
             is ImportResult.Failed -> "导入失败，数据未改动：${result.reason}"
-            is ImportResult.Ok -> buildString {
-                append("已导入：写入 ${result.keysWritten} 项，保留 ${result.keysKept} 项")
-                // 删除不碰红线清单上的键
-                if (result.keysDeleted > 0 || result.filesDeleted > 0) {
-                    append("，删除 ${result.keysDeleted + result.filesDeleted} 项")
-                }
-            }
+            is ImportResult.Ok -> ArchiveImportPrompt.resultMessage(result)
         }
     }
 

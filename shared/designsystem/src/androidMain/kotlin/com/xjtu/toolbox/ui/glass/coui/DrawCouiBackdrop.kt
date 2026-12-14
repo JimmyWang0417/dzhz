@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -30,18 +32,40 @@ internal abstract class DrawCouiBackdropNode(var backdrop: CouiBackdrop) : Modif
     private var coordinates: LayoutCoordinates? = null
     private var effectScope: CouiBackdropEffectScope? = null
 
-    override fun onAttach() { layer = requireGraphicsContext().createGraphicsLayer() }
+    override fun onAttach() {
+        layer = requireGraphicsContext().createGraphicsLayer()
+        backdrop.retain()
+    }
 
     override fun onDetach() {
+        backdrop.release()
         layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         layer = null
         coordinates = null
         effectScope = null
     }
 
+    internal fun updateBackdrop(newBackdrop: CouiBackdrop) {
+        if (backdrop === newBackdrop) return
+        if (isAttached) {
+            backdrop.release()
+            newBackdrop.retain()
+        }
+        backdrop = newBackdrop
+    }
+
+    private var lastPosition = Offset.Unspecified
+    private var lastSize = IntSize.Zero
+
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         this.coordinates = coordinates
-        invalidateDraw()
+        // 回调不等于挪了位置：没动就不重画，重画要重录输入、两遍模糊都得重跑
+        val position = coordinates.positionInWindow()
+        if (position != lastPosition || coordinates.size != lastSize) {
+            lastPosition = position
+            lastSize = coordinates.size
+            invalidateDraw()
+        }
     }
 
     protected abstract fun configureEffects(scope: CouiBackdropEffectScope)

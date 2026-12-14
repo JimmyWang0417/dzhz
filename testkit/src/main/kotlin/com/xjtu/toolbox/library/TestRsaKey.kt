@@ -17,7 +17,8 @@ object TestRsaKey {
     /** 解 `__RSA__<base64>` 形状的密码；认不出来（没加密 / 坏数据）返回 null。 */
     fun decrypt(encrypted: String): String? = runCatching {
         val body = encrypted.removePrefix("__RSA__")
-        val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        // 学校统一认证只认 PKCS1，这里模拟它的解密端，不能换填充
+        val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding") // NOSONAR
         cipher.init(Cipher.DECRYPT_MODE, pair.private)
         cipher.doFinal(Base64.getDecoder().decode(body)).decodeToString()
     }.getOrNull()

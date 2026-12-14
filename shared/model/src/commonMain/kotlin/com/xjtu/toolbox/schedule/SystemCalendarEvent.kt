@@ -24,6 +24,8 @@ data class SystemCalendarEvent(
     val location: String = "",
     /** 来自哪个日历账户（「工作」「生日」…），显示在副标题里。 */
     val calendarName: String = "",
+    /** 日历库里的编号，用来在系统日历里打开；0 = 不知道。 */
+    val eventId: Long = 0,
 )
 
 /**
@@ -44,6 +46,7 @@ data class SystemCalendarRow(
     val selfAttendeeStatus: Int? = null,
     /** `Calendars.VISIBLE`：用户在日历 App 里把这个日历设为隐藏时为 false。 */
     val visible: Boolean = true,
+    val eventId: Long = 0,
 )
 
 /** 读系统日历的规则：查询窗口、过滤、全天日程换算。和 Android 的 `CalendarContract` 约定一致。 */
@@ -115,9 +118,10 @@ object SystemCalendarRules {
                     allDay = r.allDay,
                     location = r.location?.trim().orEmpty(),
                     calendarName = r.calendarName?.trim().orEmpty(),
+                    eventId = r.eventId,
                 )
             }
-            .distinct()
+            .distinctBy { it.copy(eventId = 0) }
             .sortedWith(compareBy<SystemCalendarEvent> { it.begin }.thenBy { !it.allDay })
             .toList()
 }

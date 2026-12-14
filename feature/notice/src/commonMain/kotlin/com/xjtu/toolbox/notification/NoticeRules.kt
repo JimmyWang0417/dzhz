@@ -19,6 +19,29 @@ internal data class NoticeRule(val only: String = "", val block: String = "") {
 internal fun noticeRuleWords(raw: String): List<String> =
     raw.split(Regex("""[,，、;；\s]+""")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
+internal data class NoticeBlockAddition(
+    val source: NotificationSource,
+    val previous: String,
+    val updated: String,
+    val added: List<String>,
+) {
+    fun undo(rule: NoticeRule): NoticeRule = rule.copy(
+        block = if (rule.block == updated) previous else rule.blockWords
+            .filterNot { word -> added.any { it.equals(word, ignoreCase = true) } }
+            .joinToString("，"),
+    )
+}
+
+internal fun NoticeRule.addBlockedWords(source: NotificationSource, words: List<String>): NoticeBlockAddition? {
+    val existing = blockWords.toMutableList()
+    val added = words.flatMap(::noticeRuleWords).filter { word ->
+        existing.none { it.equals(word, ignoreCase = true) } && existing.add(word)
+    }
+    if (added.isEmpty()) return null
+    val updated = listOf(block.trim(), added.joinToString("，")).filter(String::isNotBlank).joinToString("，")
+    return NoticeBlockAddition(source, block, updated, added)
+}
+
 /** 规则和来源选择存在同一个按账号分开的偏好里，每个来源两个键。 */
 internal class NoticeRuleStore(private val preferences: KeyValueStore) {
     fun load(): Map<NotificationSource, NoticeRule> = NotificationSource.entries.mapNotNull { source ->

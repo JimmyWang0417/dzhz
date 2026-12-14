@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.faculty
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -16,15 +16,13 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 教师头像的兜底画法：主题色的圆，中间放姓名首字。 */
+/** 教师照片的兜底画法：主题色底，中间放姓名首字。尺寸、形状由 [modifier] 给。 */
 @Composable
-fun InitialsFacultyAvatar(member: FacultyMember, size: Int) {
+fun InitialsFacultyPhoto(member: FacultyMember, modifier: Modifier) {
     val accent = MiuixTheme.colorScheme.primary
     val initial = member.name.trim().firstOrNull()?.toString() ?: "师"
-    Box(
-        Modifier
-            .size(size.dp)
-            .clip(CircleShape)
+    BoxWithConstraints(
+        modifier
             .background(
                 Brush.verticalGradient(
                     listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.55f))
@@ -36,7 +34,7 @@ fun InitialsFacultyAvatar(member: FacultyMember, size: Int) {
             initial,
             color = Color.White,
             fontWeight = FontWeight.Bold,
-            fontSize = (size * 0.4f).sp,
+            fontSize = (minOf(maxWidth, maxHeight).value * 0.4f).sp,
         )
     }
 }

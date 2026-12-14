@@ -48,12 +48,16 @@ fun TopAppBar(
     },
     /** 见 [LargeTopAppBar] 同名参数。 */
     bottomContent: (@Composable () -> Unit)? = null,
+    /** 背景（模糊 + 叠色）的不透明度，绘制阶段读；正文没压到顶栏下面时给 0。 */
+    backgroundAlpha: () -> Float = { 1f },
+    /** 集成侧扩展：标题在整条栏里居中（标题式标签用）。 */
+    centerTitle: Boolean = false,
 ) {
-    CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop) {
+    CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop, backgroundAlpha = backgroundAlpha) {
         CompositionLocalProvider(LocalCouiDarkTheme provides dark) {
             Column {
                 AppBarLayout(title, navigationIcon, actions, colors, windowInsets,
-                    CouiTopAppBarDefaults.height, CouiTopAppBarDefaults.height, null)
+                    CouiTopAppBarDefaults.height, CouiTopAppBarDefaults.height, null, centerTitle = centerTitle)
                 bottomContent?.invoke()
             }
         }
@@ -87,6 +91,8 @@ fun LargeTopAppBar(
     collapsedTitleStyle: TextStyle = TextStyle.Default,
     /** 集成侧扩展：标题行下面的一排部件（分段控件、分类胶囊），放在同一块模糊表面里、采它的模糊层。 */
     bottomContent: (@Composable () -> Unit)? = null,
+    /** 见 [TopAppBar] 同名参数。 */
+    backgroundAlpha: () -> Float = { 1f },
 ) {
     require(expandedHeight.value.isFinite() && collapsedHeight.value.isFinite() &&
         collapsedHeight > 0.dp && expandedHeight > collapsedHeight) {
@@ -110,8 +116,7 @@ fun LargeTopAppBar(
     }
     CouiTopAppBarSurface(modifier.fillMaxWidth(), backdrop,
         referenceBlurRadius = with(density) { CouiCollapsingAppBarDefaults.referenceBlurRadiusPx.toDp() },
-        bottomExtension = CouiCollapsingAppBarDefaults.titleOnlyBlurExtension,
-        gradientSpeed = 3f,
+        backgroundAlpha = backgroundAlpha,
         topExtension = {
             with(density) {
                 val range = (expandedHeight.roundToPx() - collapsedHeight.roundToPx()).coerceAtLeast(0)
@@ -140,6 +145,7 @@ private fun AppBarLayout(
     state: CouiCollapsingAppBarState?,
     expandedTitleStyle: TextStyle = TextStyle.Default,
     collapsedTitleStyle: TextStyle = TextStyle.Default,
+    centerTitle: Boolean = false,
 ) {
     val large = expandedHeight > collapsedHeight
     val density = LocalDensity.current
@@ -217,6 +223,10 @@ private fun AppBarLayout(
         val titleWidth = minOf(expandedRoom, collapsedRoom).coerceAtLeast(0f).roundToInt()
         val titleNode = nodes[2].measure(Constraints(maxWidth = titleWidth))
         val titleOrigin = TransformOrigin(if (layoutDirection == LayoutDirection.Rtl) 1f else 0f, 0f)
+        // 集成侧扩展：标题在整条栏里居中，被导航键或按钮挡住时退到两者之间
+        val titleX = if (centerTitle && !large) {
+            ((width - titleNode.width) / 2f).coerceIn(start, maxOf(start, width - end - titleNode.width))
+        } else start
         layout(width, height) {
             val navigationY = (toolbarHeight - navigation.height) / 2
             navigation.placeRelative(padding, navigationY, zIndex = 1f)
@@ -236,7 +246,7 @@ private fun AppBarLayout(
                     expandedY + (range + collapsedY - expandedY) * progress - offset
                 }
             } else (height - titleNode.height) / 2f
-            titleNode.placeRelativeWithLayer(start.roundToInt(),
+            titleNode.placeRelativeWithLayer(titleX.roundToInt(),
                 (if (curvedTitle) titleY.coerceAtLeast(0f) else
                     titleY.coerceIn(0f, (height - titleNode.height * scale).coerceAtLeast(0f))).roundToInt()) {
                 scaleX = scale

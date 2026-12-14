@@ -104,6 +104,14 @@ class SessionBackend(
             }
         }
 
+        /** 删掉某账号两边快照里的这些站点，不需要 backend 实例（插件站点停用、卸载时清所有账号的残留）。 */
+        fun removeSnapshots(accountSuffix: String, siteKeys: Collection<String>) {
+            AccessMode.entries.forEach { mode ->
+                val snapshots = SiteSnapshots(secureKeyValueStore(snapshotPrefs(mode, accountSuffix)))
+                siteKeys.forEach(snapshots::remove)
+            }
+        }
+
         private fun cookiePrefs(mode: AccessMode, suffix: String) = "cookies_${mode.key}$suffix"
         private fun snapshotPrefs(mode: AccessMode, suffix: String) = "sites_${mode.key}$suffix"
     }

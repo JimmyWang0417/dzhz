@@ -24,6 +24,15 @@ class TelTest {
     }
 
     @Test
+    fun `外地区号原样保留，不误补 029`() {
+        assertEquals("075582668888", "0755-82668888".toDialableTel())
+        assertEquals("01062751234", "010 6275 1234".toDialableTel())
+        // 区号后的分机号不粘进来
+        assertEquals("075582668888", "0755-82668888-101".toDialableTel())
+        assertEquals(listOf("075582668888", "13812345678"), "0755-82668888 / 138 1234 5678".toDialableTels())
+    }
+
+    @Test
     fun `空白被抹掉，分段写的手机号能拼起来`() {
         assertEquals("13812345678", "138 1234 5678".toDialableTel())
         // 全角空格

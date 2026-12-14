@@ -127,9 +127,9 @@ class SmartWidgetCapacityTest {
     fun `形态按实例宽度选，尺寸单位不统一也要认对`() {
         assertEquals(SmartLayout.Form.COMPACT, SmartLayout.formOf(110))
         assertEquals(SmartLayout.Form.WIDE, SmartLayout.formOf(220))
-        assertEquals(110, SmartWidgetUpdater.optionDp(110))
-        assertEquals(110, SmartWidgetUpdater.optionDp(28160))
-        assertEquals(0, SmartWidgetUpdater.optionDp(0))
-        assertEquals(SmartLayout.Form.WIDE, SmartLayout.formOf(SmartWidgetUpdater.optionDp(250 * 256)))
+        assertEquals(110, WidgetScale.optionDp(110))
+        assertEquals(110, WidgetScale.optionDp(28160))
+        assertEquals(0, WidgetScale.optionDp(0))
+        assertEquals(SmartLayout.Form.WIDE, SmartLayout.formOf(WidgetScale.optionDp(250 * 256)))
     }
 }

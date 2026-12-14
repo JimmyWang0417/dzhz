@@ -120,6 +120,11 @@ class CredentialStore(context: Context) {
         get() = settings.reducedEffects
         set(value) { settings.reducedEffects = value }
 
+    /** 一镜到底开关，见 [SettingsStore.seamlessTransition]。 */
+    var seamlessTransition: Boolean
+        get() = settings.seamlessTransition
+        set(value) { settings.seamlessTransition = value }
+
     /**
      * 课表格子上叠考勤角标。**默认开**。
      *
@@ -177,12 +182,43 @@ class CredentialStore(context: Context) {
         set(value) { appPrefs.edit().putString(KEY_UPDATE_CHANNEL, AppUpdater.normalizeChannel(value)).apply() }
 
     /**
-     * 是否接收预览版更新。预览包自身默认开（否则装了预览包的人收不到下一个预览）。
-     * 开启后全量接收预览版，不再按灰度分桶过滤。
+     * 更新版本轨道：正式版（stable）/ 测试版（beta）/ 开发版（dev）。
+     * 旧配置 `receive_preview_updates` 自动迁移：true → beta，false → stable；
+     * 从未配置过时按当前安装包版本自动推断（dev 包默认 dev，beta 包默认 beta，正式包默认 stable）。
      */
+    var updateTrack: com.xjtu.toolbox.update.UpdateTrack
+        get() {
+            val saved = appPrefs.getString(KEY_UPDATE_TRACK, null)
+            if (!saved.isNullOrBlank()) return com.xjtu.toolbox.update.UpdateTrack.fromKey(saved)
+            if (appPrefs.contains(KEY_RECEIVE_PREVIEW)) {
+                return if (appPrefs.getBoolean(KEY_RECEIVE_PREVIEW, false)) {
+                    com.xjtu.toolbox.update.UpdateTrack.BETA
+                } else {
+                    com.xjtu.toolbox.update.UpdateTrack.STABLE
+                }
+            }
+            return com.xjtu.toolbox.update.UpdateTrack.defaultForVersion(
+                BuildConfig.VERSION_NAME,
+                BuildConfig.IS_PREVIEW,
+            )
+        }
+        set(value) {
+            appPrefs.edit()
+                .putString(KEY_UPDATE_TRACK, value.key)
+                .putBoolean(KEY_RECEIVE_PREVIEW, value.includesBeta)
+                .apply()
+        }
+
+    /** 兼容旧调用：等价于 [updateTrack] 是否包含测试版/开发版。 */
     var receivePreviewUpdates: Boolean
-        get() = appPrefs.getBoolean(KEY_RECEIVE_PREVIEW, BuildConfig.IS_PREVIEW)
-        set(value) { appPrefs.edit().putBoolean(KEY_RECEIVE_PREVIEW, value).apply() }
+        get() = updateTrack.includesBeta
+        set(value) {
+            updateTrack = if (value) {
+                com.xjtu.toolbox.update.UpdateTrack.BETA
+            } else {
+                com.xjtu.toolbox.update.UpdateTrack.STABLE
+            }
+        }
 
     var accountType: AccountType
         get() = AccountType.fromKey(appPrefs.getString(KEY_ACCOUNT_TYPE, AccountType.UNDERGRADUATE.key))
@@ -214,6 +250,10 @@ class CredentialStore(context: Context) {
         get() = settings.showQuickActions
         set(value) { settings.showQuickActions = value }
 
+    var showChannelBanner: Boolean
+        get() = settings.showChannelBanner
+        set(value) { settings.showChannelBanner = value }
+
     companion object {
         internal const val FILE_NAME = "xjtu_credentials"
         /** 非敏感的应用设置（外观、协议、更新……），普通 SharedPreferences。 */
@@ -232,6 +272,7 @@ class CredentialStore(context: Context) {
         const val CURRENT_EULA_VERSION = 4
 
         private const val KEY_UPDATE_CHANNEL = "update_channel"
+        private const val KEY_UPDATE_TRACK = "update_track"
         private const val KEY_RECEIVE_PREVIEW = "receive_preview_updates"
         private const val KEY_LAST_RUN_VERSION = "last_run_version"
         private const val KEY_LAST_AUTO_UPDATE_CHECK_AT = "last_auto_update_check_at"

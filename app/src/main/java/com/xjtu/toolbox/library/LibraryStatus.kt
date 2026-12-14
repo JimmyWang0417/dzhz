@@ -7,6 +7,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
+import com.xjtu.toolbox.notification.LibraryArrivalWatch
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
 
 /**
@@ -41,28 +42,12 @@ object LibraryStatus {
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
     ) {
-        LibraryReminderScheduler.sync(context, booking)
+        LibraryReminderScheduler.sync(context, booking, account)
+        publishPresence(context, booking, account, bookedAtDesk)
+        // 人还没进馆：后台盯着，闸机一刷就开勿扰（不依赖签到提醒开没开）
+        LibraryArrivalWatch.sync(context, booking, account)
 
-        // 只认当前账号的预约：别的账号那一轮不能改这个账号的勿扰
         val isCurrent = account == AccountContext.activeAccountId
-        if (isCurrent) {
-            val p = prefs(context)
-            val seat = booking?.seatId?.takeIf { it.isNotBlank() }
-            val remembered = p.getString(KEY_DESK_SEAT, null)
-            // 这一轮新扫码约成的座位，或者（还是同一张预约时）沿用之前记下的
-            val current = when {
-                bookedAtDesk && seat != null -> seat
-                seat != null && seat == remembered -> remembered
-                else -> null
-            }
-            // 闸机签到之后状态自己就说明在馆，这条标记可以退休
-            val seatedAtDesk = current != null && booking?.statusText != "使用中"
-            val keep = if (seatedAtDesk) current else null
-            if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
-            else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
-            AutoDndScheduler.setLibraryInside(context, isSeatedInside(booking?.statusText, seatedAtDesk))
-        }
-
         val action = urgentAction(booking)
         if (isCurrent) HomeSignals.libraryUrgentAction = action
         InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { OwnInbox.library(it, booking) }), account)
@@ -74,5 +59,36 @@ object LibraryStatus {
             // 预约变了就重画一次桌面卡片：不重画的话，桌面上还挂着已经取消的座位
             runCatching { com.xjtu.toolbox.widget.SmartWidgetUpdater.requestUpdate(context) }
         }
+    }
+
+    /**
+     * 只更新「人在不在馆」（驱动自动勿扰），不碰提醒排程。[publish] 里也走它；
+     * 签到 / 返座提醒的 Worker 到点查预约时单独调它：闸机签到这件事 App 本来一无所知，
+     * 不借这次查询，App 不在前台时勿扰要等下一次前台刷新才开。Worker 不能调整个 [publish]——
+     * 里面的 [LibraryReminderScheduler.sync] 发现没有待签项时会取消同名任务，正在跑的就是它自己。
+     */
+    fun publishPresence(
+        context: Context,
+        booking: MyBookingInfo?,
+        account: String? = AccountContext.activeAccountId,
+        bookedAtDesk: Boolean = false,
+    ) {
+        // 只认当前账号的预约：别的账号那一轮不能改这个账号的勿扰
+        if (account != AccountContext.activeAccountId) return
+        val p = prefs(context)
+        val seat = booking?.seatId?.takeIf { it.isNotBlank() }
+        val remembered = p.getString(KEY_DESK_SEAT, null)
+        // 这一轮新扫码约成的座位，或者（还是同一张预约时）沿用之前记下的
+        val current = when {
+            bookedAtDesk && seat != null -> seat
+            seat != null && seat == remembered -> remembered
+            else -> null
+        }
+        // 闸机签到之后状态自己就说明在馆，这条标记可以退休
+        val seatedAtDesk = current != null && booking?.statusText != "使用中"
+        val keep = if (seatedAtDesk) current else null
+        if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
+        else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
+        AutoDndScheduler.setLibraryInside(context, isSeatedInside(booking?.statusText, seatedAtDesk))
     }
 }

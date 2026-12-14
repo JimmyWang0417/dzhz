@@ -31,8 +31,9 @@ suspend fun SessionManager.ensureSite(
     silent: Boolean = false,
 ): SiteSession {
     val site = getSite(siteKey)
-    val creds = credentials ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    site.ensureLogin(creds.first, creds.second, userInitiated = userInitiated, silent = silent)
+    // 凭据连同它所属的账号代数一起取：登录途中切了号，这份凭据就不会被放进新账号的会话
+    val (creds, epoch) = credentialsWithEpoch() ?: throw AuthExpiredException(site.siteName, "未配置凭据")
+    site.ensureLogin(creds.first, creds.second, userInitiated = userInitiated, silent = silent, accountEpoch = epoch)
     return site
 }
 
@@ -47,7 +48,17 @@ suspend fun SessionManager.ensureSite(
  * 见 [LmsSession.ensureWebSso]。
  */
 suspend fun SessionManager.ensureLmsWebSso() {
-    val site = getSite(LmsSession.SITE_KEY) as? LmsSession ?: return
+    val site = getSite(LmsSession.SITE_KEY)
     val creds = credentials ?: throw AuthExpiredException(site.siteName, "未配置凭据")
-    site.ensureWebSso(creds.first, creds.second)
+    (site as? LmsSession)?.ensureWebSso(creds.first, creds.second)
+}
+
+/**
+ * 打开「官方服务」页时把统一认证的登录态补新，见 [YwtbSession.ensureWebSso]。
+ * 前台登录（用户在场，可能弹短信验证）；凭据连同账号代数一起取，途中切号不会登错账号。
+ */
+suspend fun SessionManager.ensureYwtbWebSso() {
+    val site = getSite(YwtbSession.SITE_KEY) as? YwtbSession ?: return
+    val (creds, epoch) = credentialsWithEpoch() ?: throw AuthExpiredException(site.siteName, "未配置凭据")
+    site.ensureWebSso(creds.first, creds.second, epoch)
 }

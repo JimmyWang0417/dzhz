@@ -633,12 +633,13 @@ private fun plainHeroLine(facts: WelcomeFacts, now: LocalDateTime): String =
 /** 板块标题：次要色小字，只作分隔，不和卡片里的内容抢。 */
 @Composable
 private fun SectionTitle(text: String) {
+    val ink = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Text(
         text,
         fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         letterSpacing = 1.sp,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = ink,
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
     )
 }

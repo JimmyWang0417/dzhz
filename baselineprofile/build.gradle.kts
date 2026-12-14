@@ -7,7 +7,7 @@ android {
     namespace = "com.xjtu.toolbox.baselineprofile"
     // 与 :app 一致：miuix 的 AAR metadata 要求 compileSdk 不低于 37
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {

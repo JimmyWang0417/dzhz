@@ -81,7 +81,7 @@
   }
 
   function hexToRgb(hex) {
-    const n = parseInt(hex.slice(1), 16);
+    const n = Number.parseInt(hex.slice(1), 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
   function rgba(hex, a) {
@@ -381,7 +381,7 @@
     // localStorage 只作浏览器里单独调试时的后备，两边取大。
     loadHighscore() {
       let local = 0, host = 0;
-      try { local = parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0; } catch (e) { /* 忽略 */ }
+      try { local = Number.parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0; } catch (e) { /* 忽略 */ }
       try {
         if (window.AndroidGameBridge && typeof window.AndroidGameBridge.bestScore === 'function') {
           host = window.AndroidGameBridge.bestScore() || 0;
@@ -764,8 +764,8 @@
     const wrap = document.getElementById('game-wrap');
     const parent = wrap.parentElement;
     const cs = getComputedStyle(parent);
-    const availW = parent.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const availH = parent.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const availW = parent.clientWidth - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
+    const availH = parent.clientHeight - Number.parseFloat(cs.paddingTop) - Number.parseFloat(cs.paddingBottom);
     const scale = Math.min(availW / WIDTH, availH / HEIGHT);
     const ratio = Math.min(3, scale * (window.devicePixelRatio || 1));
 
@@ -802,5 +802,5 @@
     resize();
     startRender();
     Game.start();
-  });
+  }).catch((e) => console.error('合成西交大启动失败', e));
 })();

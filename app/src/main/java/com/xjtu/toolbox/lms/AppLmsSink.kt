@@ -85,10 +85,11 @@ class AppLmsSink(context: Context) : LmsDownloadSink {
                 courseName = courseName,
                 activityTitle = activityTitle,
                 activityId = activityId,
-                videos = videos.map {
+                videos = videos.mapNotNull {
+                    val url = it.fileDownloadUrl ?: return@mapNotNull null
                     com.xjtu.toolbox.media.DownloadItem(
                         cameraType = if (it.label.contains("instructor", true)) "instructor" else "encoder",
-                        url = it.downloadUrl,
+                        url = url,
                     )
                 },
             )

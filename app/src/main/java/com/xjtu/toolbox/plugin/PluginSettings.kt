@@ -3,7 +3,7 @@ package com.xjtu.toolbox.plugin
 import android.content.Context
 
 /**
- * 插件页自己的偏好：在线市场的「索引地址」和「只在 Wi-Fi 下加载」。
+ * 插件页自己的偏好：在线市场的「索引地址」。
  *
  * 用独立的 SharedPreferences 而不是 App 的设置存储：插件是可选功能，删掉插件目录
  * 和这份偏好不该牵连到主设置。
@@ -11,7 +11,6 @@ import android.content.Context
 internal object PluginSettings {
     private const val FILE = "plugin_settings"
     private const val KEY_INDEX_URL = "index_url"
-    private const val KEY_WIFI_ONLY = "wifi_only"
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
@@ -24,12 +23,5 @@ internal object PluginSettings {
 
     fun setIndexUrl(context: Context, url: String) {
         prefs(context).edit().putString(KEY_INDEX_URL, url.trim()).apply()
-    }
-
-    /** 只在 Wi-Fi 下拉索引和图标，默认开。 */
-    fun wifiOnly(context: Context): Boolean = prefs(context).getBoolean(KEY_WIFI_ONLY, true)
-
-    fun setWifiOnly(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_WIFI_ONLY, on).apply()
     }
 }

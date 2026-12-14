@@ -248,12 +248,8 @@ class QmsJudgeApi(private val site: SiteSession) {
         return JsonPrimitive((value * scale).roundToLong() / scale)
     }
 
-    /** 主观题至少要写够 input_min_length 个字。 */
-    private fun subjectiveText(options: JsonObject?, comment: String): String {
-        val min = options?.get("input_min_length").safeInt()
-        val text = comment.trim().ifEmpty { DEFAULT_COMMENT }
-        return if (text.length >= min) text else text.trimEnd('，', '。', '；', ';', ',', '.', ' ') + "，" + DEFAULT_COMMENT
-    }
+    private fun subjectiveText(options: JsonObject?, comment: String): String =
+        padComment(comment, options?.get("input_min_length").safeInt())
 
     private fun localized(value: JsonElement?): String {
         if (value is JsonPrimitive) return value.safeString()
@@ -267,5 +263,29 @@ class QmsJudgeApi(private val site: SiteSession) {
         private const val BUSINESS = "student-evaluation"
         private val JSON = "application/json".toMediaType()
         const val DEFAULT_COMMENT = "该课程整体教学情况良好，暂无进一步建议。"
+
+        /** 不够字数时依次接上的补充句：每句意思不同，要求五十字、一百字也能补够而不是一句话重复。 */
+        private val FILLERS = listOf(
+            "老师讲解清楚，重点突出，课堂节奏合适。",
+            "课程内容充实，对专业学习有帮助。",
+            "作业与考核安排合理，能检验学习效果。",
+            "老师认真负责，答疑及时耐心。",
+            "希望今后能继续保持现有的教学方式。",
+        )
+
+        /** 主观题至少要写够 [min] 个字：先用自己写的，不够就接补充句，直到够数为止。 */
+        internal fun padComment(comment: String, min: Int): String {
+            val text = StringBuilder(comment.trim().ifEmpty { DEFAULT_COMMENT })
+            var next = 0
+            while (text.length < min) {
+                if (text.last() !in "。！？.!?") {
+                    while (text.isNotEmpty() && text.last() in "，；;,、 ") text.setLength(text.length - 1)
+                    text.append('。')
+                }
+                text.append(FILLERS[next % FILLERS.size])
+                next++
+            }
+            return text.toString()
+        }
     }
 }

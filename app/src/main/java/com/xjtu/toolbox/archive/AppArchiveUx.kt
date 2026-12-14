@@ -130,15 +130,19 @@ object AppArchiveUx {
         return dir
     }
 
-    /** SAF 导入通道：把选中的文档复制进 `filesDir/archive_staging/`（不合并、不写端内数据）。 */
-    fun copyImportToStaging(context: Context, uri: Uri): File? {
-        val staging = AppArchiveHost.stagingRoot(context)
-        staging.mkdirs()
+    /**
+     * SAF 导入通道：把选中的文档复制进预览目录（[AppArchiveHost.previewRoot]），只用来算差异、弹窗。
+     * 先清掉上一份预览；启动时绝不会导入这个目录里的东西。
+     */
+    fun copyImportToPreview(context: Context, uri: Uri): File? {
+        val preview = AppArchiveHost.previewRoot(context)
+        runCatching { preview.deleteRecursively() }
+        preview.mkdirs()
         val rawName = documentName(context, uri)
         val name = if (rawName != null && ArchivePaths.isSafeSegment(rawName)) rawName else "archive.zip"
-        val stagingCanonical = staging.canonicalFile
-        val target = File(stagingCanonical, name).canonicalFile
-        if (!target.toPath().startsWith(stagingCanonical.toPath()) || target.toPath() == stagingCanonical.toPath()) {
+        val previewCanonical = preview.canonicalFile
+        val target = File(previewCanonical, name).canonicalFile
+        if (!target.toPath().startsWith(previewCanonical.toPath()) || target.toPath() == previewCanonical.toPath()) {
             return null
         }
         context.contentResolver.openInputStream(uri)?.use { input ->
@@ -147,63 +151,74 @@ object AppArchiveUx {
         return target
     }
 
-    /** 一次性导入的触发点（`XjtuApp.attachBaseContext` 里调用，顺序在 `DataCache.clearIfPackageChanged` 之后）：扫两个落地目录，把找到的那份档案交给 [AppArchiveImport]（自校验 → 行数组预检 → 合并 → 落「已导入」标记）。 */
-    fun maybeImportPendingArchive(context: Context): ArchiveImportOutcome? {
-        val archive = pendingArchiveCandidates(pendingArchiveRoots(context)).firstOrNull() ?: return null
-        val entries = readArchive(archive) ?: return log(
-            ArchiveImportOutcome.Failed("读不出来：${archive.absolutePath}"),
-        )
-        val outcome = AppArchiveImport.run(archive, entries) { manifest ->
-            AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
-        }
-        return log(outcome)
+    /** 预览用完（导入了、取消了）：删掉那份副本。 */
+    fun discardPreview(context: Context) {
+        runCatching { AppArchiveHost.previewRoot(context).deleteRecursively() }
     }
 
     /**
-     * 设置页那份导入的两步流第一步：把选中的 zip 读出来算差异，**端内一个字节不动**。
+     * 启动时的导入（`XjtuApp.attachBaseContext` 里调用，顺序在 `DataCache.clearIfPackageChanged` 之后）。
      *
-     * 拿到 [AppArchivePlanOutcome.Planned] 后弹窗就用共享层那份话术：
-     * [ArchiveImportPrompt.TITLE] / [ArchiveImportPrompt.label] / [ArchiveImportPrompt.detail]，
-     * 差异那一行用 `planned.plan.summary`（或按当前选中的档位重新算：`ArchiveImportPrompt.diffSummary(mode, planned.plan.diff)`），
-     * 额外提醒用 [ArchiveImportPrompt.warning]。
+     * 只认迁移队列 `filesDir/archive/`：逐份按默认档导入，处理完的挪进 `processed/`、失败的挪进 `failed/`——
+     * 下次启动不再重读、重解压，坏的那份也不会挡住后面的。预览目录和旧版本的暂存目录只清理、不导入：
+     * 那里是用户还没点确认的档案。平时队列是空的，这里只是列一下目录。
      */
+    fun maybeImportPendingArchive(context: Context): List<ArchiveImportOutcome> {
+        runCatching { AppArchiveHost.previewRoot(context).deleteRecursively() }
+        runCatching { AppArchiveHost.legacyStagingRoot(context).deleteRecursively() }
+        val queue = AppArchiveHost.archiveRoot(context)
+        val ledger = AppArchiveHost.importedLedger(context)
+        return pendingArchiveCandidates(listOf(queue)).map { archive ->
+            val outcome = readArchive(archive)?.let { entries ->
+                AppArchiveImport.run(archive, entries, ledger) { manifest ->
+                    AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
+                }
+            } ?: ArchiveImportOutcome.Failed("读不出来：${archive.name}")
+            retire(queue, archive, if (outcome is ArchiveImportOutcome.Failed) AppArchiveHost.FAILED_DIR else AppArchiveHost.PROCESSED_DIR)
+            log(outcome)
+        }
+    }
+
+    /** 把处理过的一份档案挪出队列（队列根本身就是一份目录档案时，把它的内容挪走）。 */
+    internal fun retire(queue: File, archive: File, into: String) {
+        val dest = File(queue, into).apply { mkdirs() }
+        runCatching {
+            if (archive.canonicalFile == queue.canonicalFile) {
+                val box = File(dest, "archive-${System.currentTimeMillis()}").apply { mkdirs() }
+                queue.listFiles()?.filter { it.name != AppArchiveHost.PROCESSED_DIR && it.name != AppArchiveHost.FAILED_DIR }
+                    ?.forEach { it.renameTo(File(box, it.name)) }
+            } else {
+                var target = File(dest, archive.name)
+                if (target.exists()) target = File(dest, "${System.currentTimeMillis()}-${archive.name}")
+                archive.renameTo(target)
+                AppArchiveImport.markerFileFor(archive).takeIf { it.exists() }?.delete()
+            }
+        }.onFailure { Log.w(TAG, "没能把 ${archive.name} 挪出导入队列：${it.message}") }
+    }
+
+    /** 设置页那份导入的第一步：读出预览副本算差异，**端内一个字节不动**。 */
     fun planImport(context: Context, archive: File, mode: ArchiveImportMode): AppArchivePlanOutcome {
         val entries = readArchive(archive)
-            ?: return AppArchivePlanOutcome.Failed("读不出来：${archive.absolutePath}")
-        return AppArchiveImport.plan(archive, entries, mode) { manifest ->
+            ?: return AppArchivePlanOutcome.Failed("读不出来：${archive.name}")
+        return AppArchiveImport.plan(archive, entries, mode, AppArchiveHost.importedLedger(context)) { manifest ->
             AppArchiveImportTarget.of(context, archiveAccountIds = manifest.accounts.map { it.accountId })
         }
     }
 
-    /** 第二步：用户点了 [ArchiveImportPrompt.CONFIRM] 之后才落地（镜像档失败已由共享层整体回滚）。 */
+    /** 第二步：用户确认之后才落地。 */
     fun finishImport(planned: AppArchivePlanOutcome.Planned): ArchiveImportOutcome =
         log(AppArchiveImport.apply(planned))
 
     private fun log(outcome: ArchiveImportOutcome): ArchiveImportOutcome {
         when (outcome) {
-            is ArchiveImportOutcome.Imported -> Log.i(
-                TAG,
-                "导入 ${outcome.archive.name}：写入 ${outcome.result.keysWritten} 个键 /" +
-                    " 保持 ${outcome.result.keysKept} 个 / ${outcome.result.filesWritten} 个文件" +
-                    (if (outcome.result.filesSkipped > 0) " / 跳过 ${outcome.result.filesSkipped} 条" else ""),
-            )
-            is ArchiveImportOutcome.AlreadyImported ->
-                Log.i(TAG, "${outcome.archive.name} 已经导过（标记与这份档案一致）—— 什么都不做")
-            is ArchiveImportOutcome.Failed -> Log.w(TAG, "导入失败：${outcome.reason}（端内零变化）")
+            is ArchiveImportOutcome.Imported -> Log.i(TAG, "导入 ${outcome.archive.name}：${ArchiveImportPrompt.resultMessage(outcome.result)}")
+            is ArchiveImportOutcome.AlreadyImported -> Log.i(TAG, "${outcome.archive.name} 已经导过，跳过")
+            is ArchiveImportOutcome.Failed -> Log.w(TAG, "导入失败：${outcome.reason}")
         }
         return outcome
     }
 
-    /** 导入的检查点：档案落地目录（`files/archive/`）与 SAF 导入通道的暂存区（`files/archive_staging/`） */
-    fun pendingArchiveRoots(context: Context): List<File> =
-        listOf(AppArchiveHost.archiveRoot(context), AppArchiveHost.stagingRoot(context))
-
-    /** 同 [maybeImportPendingArchive]（带 Context 的那一个），把根目录列表参数化以便单测驱动（无真 Context）。 */
-    fun maybeImportPendingArchive(roots: List<File>) {
-        pendingArchiveCandidates(roots)
-    }
-
-    /** 根目录列表里真正待导入的那一份（有档案才跑）：每个根下按三种形态找 —— */
+    /** 根目录列表里待导入的档案：根本身是目录档案、或根下的 zip、或根下带 manifest 的子目录（处理过的不算）。 */
     fun pendingArchiveCandidates(roots: List<File>): List<File> = roots.flatMap { root ->
         when {
             !root.isDirectory -> emptyList()
@@ -212,12 +227,11 @@ object AppArchiveUx {
                 val zips = root.listFiles { f -> f.isFile && f.name.endsWith(".zip") }
                     ?.sortedBy { it.name }
                     ?: emptyList()
-                if (zips.isNotEmpty()) {
-                    zips
-                } else {
-                    root.listFiles { f -> f.isDirectory && File(f, "manifest.json").isFile }
-                        ?.sortedBy { it.name }
-                        ?: emptyList()
+                zips.ifEmpty {
+                    root.listFiles { f ->
+                        f.isDirectory && f.name != AppArchiveHost.PROCESSED_DIR && f.name != AppArchiveHost.FAILED_DIR &&
+                            File(f, "manifest.json").isFile
+                    }?.sortedBy { it.name } ?: emptyList()
                 }
             }
         }

@@ -66,8 +66,8 @@ class DesktopShellJvmTest {
         val custom = desktopTabs("library,schedule,zyxf")
         assertEquals(listOf("HOME", "library", "PIDAI", "COURSES", "TOOLS", "PROFILE"), custom.ids)
         assertEquals(ShellTarget.App(AppRoute.Library), custom.byId("library")?.target)
-        // 扫一扫、移动交大这一端不做 ⇒ 存盘里有也被滤掉，一格不剩回默认
-        assertEquals(desktopTabs().ids, desktopTabs("${AppRoute.QrScan.id},${AppRoute.SuperApp.id}").ids)
+        // 扫一扫这一端不做 ⇒ 存盘里有也被滤掉，一格不剩回默认
+        assertEquals(desktopTabs().ids, desktopTabs(AppRoute.QrScan.id).ids)
     }
 
     @Test
@@ -77,6 +77,13 @@ class DesktopShellJvmTest {
         assertEquals(DesktopTarget.Profile, desktopStartTarget(SettingsStore.TAB_KEY_PROFILE, tabs))
         assertEquals(DesktopTarget.App(AppRoute.Schedule), desktopStartTarget("junk", tabs), "认不出的值回日程")
         assertEquals(DesktopTarget.App(AppRoute.Main), desktopStartTarget("TOOLS", tabs), "学辅不在这条底栏上 ⇒ 回首页")
+    }
+
+    @Test
+    fun `并存期存下的新思源默认启动页落到思源学堂`() {
+        val tabs = desktopTabs("lms_new,schedule")
+        assertEquals(DesktopTarget.App(AppRoute.Lms()), desktopStartTarget("lms_new", tabs))
+        assertEquals(DesktopTarget.App(AppRoute.Lms()), desktopStartTarget("lms", tabs))
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Web 端导入写侧接到 [StoreArchive.import] 后该成立的几条。 */
@@ -48,11 +49,10 @@ class WebArchiveImportTest {
         try {
             val result = WebArchiveHost.importArchive(archiveFromFixture())
 
-            // `files/` 那一层里只有三族行数组中有落点的那一族落地（自建日程）⇒ filesWritten = 1；
-            // 其余条目（`agent_sessions/index.json`）本端没有落点，导入前如实滤掉
-            assertEquals(ImportResult.Ok(keysWritten = 7, keysKept = 0, filesWritten = 1), result)
-            // 夹具里那一族是空数组 `[]` ⇒ 合并后就写成 `[]`（不声称这一族有行，也不把它弄丢）
-            assertEquals("[]", keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE).getString("custom_courses"))
+            // 自建日程那一族逐行合并：夹具里是空数组 ⇒ 一行都不写，也不算一份文件；
+            // `agent_sessions/index.json` 本端没有落点，导入前如实滤掉
+            assertEquals(ImportResult.Ok(keysWritten = 7, keysKept = 0, filesWritten = 0), result)
+            assertNull(keyValueStore(WebScheduleHost.CUSTOM_COURSE_STORE).getString("custom_courses"), "空数组不落地")
 
             val settings = SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE))
             assertEquals("dark", settings.darkMode)
@@ -175,11 +175,10 @@ class WebArchiveImportTest {
                 PickedArchive.Entries("fixture.zip", archiveFromFixture()),
             )
 
-            assertTrue(text.contains("已导入"), text)
+            assertTrue(text.contains("导入完成"), text)
             assertTrue(text.contains("写入 7 项"), text)
-            // 夹具里有 2 条 `files/`：自建日程那一族（空数组）落地了，`agent_sessions/index.json` 没有落点
-            assertTrue(text.contains("自建日程 1 条"), text)
-            assertTrue(text.contains("1 项网页版不支持"), text)
+            // 夹具里有 2 条 `files/`：自建日程那一族是空数组（没有可合并的行），`agent_sessions/index.json` 没有落点
+            assertTrue(text.contains("1 项网页版用不上"), text)
         } finally {
             cleanup()
         }

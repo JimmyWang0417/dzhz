@@ -74,7 +74,8 @@ class DeepSeekWebToolsJvmTest {
         assertTrue(postedBody.get()!!.contains("\"count\":20"), "limit 要收进 1..20：${postedBody.get()}")
         assertTrue(out.contains("[1] 创新港班车｜https://gs.xjtu.edu.cn/1.htm｜研究生院｜2026-09-01｜班车 时刻 调整"), out)
         assertTrue(out.contains("[2] 无摘要｜https://example.com/｜只有短摘要"), out)
-        assertTrue(out.endsWith(ToolReply.EXTERNAL_DATA))
+        // 外部定界由循环统一加（isExternalSource），工具自己不再写尾注
+        assertTrue(!out.contains(ToolReply.EXTERNAL_DATA), out)
     }
 
     @Test

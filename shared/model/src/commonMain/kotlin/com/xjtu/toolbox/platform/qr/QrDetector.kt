@@ -121,81 +121,74 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
     private var hasSkipped = false
     private val crossCheckStateCount = IntArray(5)
 
+    // 扫描进度：当前行、行步长、是否已收工
+    private var row = 0
+    private var iSkip = 0
+    private var done = false
+
     fun find(tryHarder: Boolean): QrFinderPatternInfo {
         val maxI = image.height
-        val maxJ = image.width
-        var iSkip = (3 * maxI) / (4 * MAX_MODULES)
+        iSkip = 3 * maxI / (4 * MAX_MODULES)
         if (iSkip < MIN_SKIP || tryHarder) iSkip = MIN_SKIP
 
-        var done = false
         val stateCount = IntArray(5)
-        var i = iSkip - 1
-        while (i < maxI && !done) {
-            // 读一行的黑/白值
-            doClearCounts(stateCount)
-            var currentState = 0
-            var j = 0
-            while (j < maxJ) {
-                if (image.get(j, i)) {
-                    // 黑像素
-                    if ((currentState and 1) == 1) currentState++ // 刚才在数白
-                    stateCount[currentState]++
-                } else {
-                    // 白像素
-                    if ((currentState and 1) == 0) {
-                        // 刚才在数黑
-                        if (currentState == 4) {
-                            // 中了？
-                            if (foundPatternCross(stateCount)) {
-                                val confirmed = handlePossibleCenter(stateCount, i, j)
-                                if (confirmed) {
-                                    // 改成隔行看：每行都看太贵，识别率也没好到哪去
-                                    iSkip = 2
-                                    if (hasSkipped) {
-                                        done = haveMultiplyConfirmedCenters()
-                                    } else {
-                                        val rowSkip = findRowSkip()
-                                        if (rowSkip > stateCount[2]) {
-                                            i += rowSkip - stateCount[2] - iSkip
-                                            j = maxJ - 1
-                                        }
-                                    }
-                                } else {
-                                    doShiftCounts2(stateCount)
-                                    currentState = 3
-                                    j++
-                                    continue
-                                }
-                                // 清干净重新找
-                                currentState = 0
-                                doClearCounts(stateCount)
-                            } else {
-                                // 不是，游程往回挪两格
-                                doShiftCounts2(stateCount)
-                                currentState = 3
-                            }
-                        } else {
-                            stateCount[++currentState]++
-                        }
-                    } else {
-                        // 刚才在数白
-                        stateCount[currentState]++
-                    }
-                }
-                j++
-            }
-            if (foundPatternCross(stateCount)) {
-                val confirmed = handlePossibleCenter(stateCount, i, maxJ)
-                if (confirmed) {
-                    iSkip = stateCount[0]
-                    if (hasSkipped) done = haveMultiplyConfirmedCenters()
-                }
-            }
-            i += iSkip
+        row = iSkip - 1
+        while (row < maxI && !done) {
+            scanRow(stateCount)
+            row += iSkip
         }
         val patternInfo = selectBestPatterns()
         QrResultPoint.orderBestPatterns(patternInfo)
         return QrFinderPatternInfo(patternInfo)
+    }
+
+    /** 读第 [row] 行的黑/白游程，凑出 1:1:3:1:1 就去验它是不是中心。 */
+    private fun scanRow(stateCount: IntArray) {
+        val maxJ = image.width
+        doClearCounts(stateCount)
+        var currentState = 0
+        var j = 0
+        while (j < maxJ) {
+            if (image.get(j, row)) {
+                // 黑像素
+                if (currentState and 1 == 1) currentState++ // 刚才在数白
+                stateCount[currentState]++
+            } else if (currentState and 1 == 1) {
+                // 白像素，刚才也在数白
+                stateCount[currentState]++
+            } else if (currentState != 4) {
+                stateCount[++currentState]++
+            } else if (foundPatternCross(stateCount) && handlePossibleCenter(stateCount, row, j)) {
+                // 中了
+                j = skipAfterConfirmed(stateCount, j, maxJ)
+                // 清干净重新找
+                currentState = 0
+                doClearCounts(stateCount)
+            } else {
+                // 不是，游程往回挪两格
+                doShiftCounts2(stateCount)
+                currentState = 3
+            }
+            j++
+        }
+        if (foundPatternCross(stateCount) && handlePossibleCenter(stateCount, row, maxJ)) {
+            iSkip = stateCount[0]
+            if (hasSkipped) done = haveMultiplyConfirmedCenters()
+        }
+    }
+
+    /** 刚确认了一个中心：改成隔行看，够条件就收工或往下跳行；返回这一行接着看的列。 */
+    private fun skipAfterConfirmed(stateCount: IntArray, j: Int, maxJ: Int): Int {
+        // 每行都看太贵，识别率也没好到哪去
+        iSkip = 2
+        if (hasSkipped) {
+            done = haveMultiplyConfirmedCenters()
+            return j
+        }
+        val rowSkip = findRowSkip()
+        if (rowSkip <= stateCount[2]) return j
+        row += rowSkip - stateCount[2] - iSkip
+        return maxJ - 1
     }
 
     private fun doClearCounts(counts: IntArray) {
@@ -211,7 +204,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
     }
 
     private fun centerFromEnd(stateCount: IntArray, end: Int): Float =
-        (end - stateCount[4] - stateCount[3]) - stateCount[2] / 2.0f
+        end - stateCount[4] - stateCount[3] - stateCount[2] / 2.0f
 
     /** 这一段游程像不像 1:1:3:1:1（容 50% 的偏差）。 */
     private fun foundPatternCross(stateCount: IntArray): Boolean {
@@ -224,13 +217,11 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
         if (totalModuleSize < 7) return false
         val moduleSize = totalModuleSize / 7.0f
         val maxVariance = moduleSize / 2.0f
-        return (
-            kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
+        return kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[1]) < maxVariance &&
                 kotlin.math.abs(3.0f * moduleSize - stateCount[2]) < 3 * maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[3]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[4]) < maxVariance
-            )
     }
 
     /** 对角方向的那一版（容 75% 的偏差 —— 透视之下对角线本来就更容易歪）。 */
@@ -244,13 +235,11 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
         if (totalModuleSize < 7) return false
         val moduleSize = totalModuleSize / 7.0f
         val maxVariance = moduleSize / 1.333f
-        return (
-            kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
+        return kotlin.math.abs(moduleSize - stateCount[0]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[1]) < maxVariance &&
                 kotlin.math.abs(3.0f * moduleSize - stateCount[2]) < 3 * maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[3]) < maxVariance &&
                 kotlin.math.abs(moduleSize - stateCount[4]) < maxVariance
-            )
     }
 
     private fun getCrossCheckStateCount(): IntArray {
@@ -261,133 +250,65 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
     /** 从候选中心往左上/右下各走一趟，看那三段是不是也成 1:1:3:1:1。 */
     private fun crossCheckDiagonal(centerI: Int, centerJ: Int): Boolean {
         val stateCount = getCrossCheckStateCount()
-        // 从中心往左上数中间那块黑
-        var i = 0
-        while (centerI >= i && centerJ >= i && image.get(centerJ - i, centerI - i)) {
-            stateCount[2]++
-            i++
-        }
+        // 从中心往左上数：中间那块黑、白的那一圈、外圈的黑
+        var o = countRun(0, -1, stateCount, 2) { diagonalIs(true, centerI, centerJ, it) }
         if (stateCount[2] == 0) return false
-        // 继续往左上数白的那一圈
-        while (centerI >= i && centerJ >= i && !image.get(centerJ - i, centerI - i)) {
-            stateCount[1]++
-            i++
-        }
+        o = countRun(o, -1, stateCount, 1) { diagonalIs(false, centerI, centerJ, it) }
         if (stateCount[1] == 0) return false
-        // 再数外圈的黑
-        while (centerI >= i && centerJ >= i && image.get(centerJ - i, centerI - i)) {
-            stateCount[0]++
-            i++
-        }
+        countRun(o, -1, stateCount, 0) { diagonalIs(true, centerI, centerJ, it) }
         if (stateCount[0] == 0) return false
-        val maxI = image.height
-        val maxJ = image.width
         // 再从中心往右下数
-        i = 1
-        while (centerI + i < maxI && centerJ + i < maxJ && image.get(centerJ + i, centerI + i)) {
-            stateCount[2]++
-            i++
-        }
-        while (centerI + i < maxI && centerJ + i < maxJ && !image.get(centerJ + i, centerI + i)) {
-            stateCount[3]++
-            i++
-        }
+        o = countRun(1, 1, stateCount, 2) { diagonalIs(true, centerI, centerJ, it) }
+        o = countRun(o, 1, stateCount, 3) { diagonalIs(false, centerI, centerJ, it) }
         if (stateCount[3] == 0) return false
-        while (centerI + i < maxI && centerJ + i < maxJ && image.get(centerJ + i, centerI + i)) {
-            stateCount[4]++
-            i++
-        }
+        countRun(o, 1, stateCount, 4) { diagonalIs(true, centerI, centerJ, it) }
         if (stateCount[4] == 0) return false
         return foundPatternDiagonal(stateCount)
     }
 
-    /** 竖直方向交叉验证；`maxCount` 是「每一段最多数多少个像素」。 */
-    private fun crossCheckVertical(startI: Int, centerJ: Int, maxCount: Int, originalStateCountTotal: Int): Float {
-        val maxI = image.height
-        val stateCount = getCrossCheckStateCount()
-        // 从中心往上数
-        var i = startI
-        while (i >= 0 && image.get(centerJ, i)) {
-            stateCount[2]++
-            i--
-        }
-        if (i < 0) return Float.NaN
-        while (i >= 0 && !image.get(centerJ, i) && stateCount[1] <= maxCount) {
-            stateCount[1]++
-            i--
-        }
-        // 这一段已经太多模块、或者跑出画面了
-        if (i < 0 || stateCount[1] > maxCount) return Float.NaN
-        while (i >= 0 && image.get(centerJ, i) && stateCount[0] <= maxCount) {
-            stateCount[0]++
-            i--
-        }
-        if (stateCount[0] > maxCount) return Float.NaN
-        // 再从中心往下数
-        i = startI + 1
-        while (i < maxI && image.get(centerJ, i)) {
-            stateCount[2]++
-            i++
-        }
-        if (i == maxI) return Float.NaN
-        while (i < maxI && !image.get(centerJ, i) && stateCount[3] < maxCount) {
-            stateCount[3]++
-            i++
-        }
-        if (i == maxI || stateCount[3] >= maxCount) return Float.NaN
-        while (i < maxI && image.get(centerJ, i) && stateCount[4] < maxCount) {
-            stateCount[4]++
-            i++
-        }
-        if (stateCount[4] >= maxCount) return Float.NaN
-        val stateCountTotal = stateCount[0] + stateCount[1] + stateCount[2] + stateCount[3] + stateCount[4]
-        if (5 * kotlin.math.abs(stateCountTotal - originalStateCountTotal) >= 2 * originalStateCountTotal) {
-            return Float.NaN
-        }
-        return if (foundPatternCross(stateCount)) centerFromEnd(stateCount, i) else Float.NaN
+    /** 对角线上离中心 [offset] 的那个像素在画面里、且黑白与 [black] 一致。 */
+    private fun diagonalIs(black: Boolean, centerI: Int, centerJ: Int, offset: Int): Boolean {
+        val i = centerI + offset
+        val j = centerJ + offset
+        return i >= 0 && j >= 0 && i < image.height && j < image.width && image.get(j, i) == black
     }
 
+    /** 竖直方向交叉验证；`maxCount` 是「每一段最多数多少个像素」。 */
+    private fun crossCheckVertical(startI: Int, centerJ: Int, maxCount: Int, originalStateCountTotal: Int): Float =
+        crossCheckLine(startI, image.height, maxCount, originalStateCountTotal, 2) { image.get(centerJ, it) }
+
     /** 水平方向交叉验证。 */
-    private fun crossCheckHorizontal(startJ: Int, centerI: Int, maxCount: Int, originalStateCountTotal: Int): Float {
-        val maxJ = image.width
+    private fun crossCheckHorizontal(startJ: Int, centerI: Int, maxCount: Int, originalStateCountTotal: Int): Float =
+        crossCheckLine(startJ, image.width, maxCount, originalStateCountTotal, 1) { image.get(it, centerI) }
+
+    /**
+     * 沿一条线从 [start] 往两头数出五段游程，像 1:1:3:1:1 就返回中心位置，否则 NaN。
+     * [black] 给出线上某个位置黑不黑，线长 [length]；五段总长与原来那一行的差超过它的 [slack]/5 也不算。
+     */
+    private inline fun crossCheckLine(
+        start: Int, length: Int, maxCount: Int, originalStateCountTotal: Int, slack: Int, black: (Int) -> Boolean,
+    ): Float {
         val stateCount = getCrossCheckStateCount()
-        var j = startJ
-        while (j >= 0 && image.get(j, centerI)) {
-            stateCount[2]++
-            j--
-        }
-        if (j < 0) return Float.NaN
-        while (j >= 0 && !image.get(j, centerI) && stateCount[1] <= maxCount) {
-            stateCount[1]++
-            j--
-        }
-        if (j < 0 || stateCount[1] > maxCount) return Float.NaN
-        while (j >= 0 && image.get(j, centerI) && stateCount[0] <= maxCount) {
-            stateCount[0]++
-            j--
-        }
+        // 从中心往回数
+        var p = countRun(start, -1, stateCount, 2) { it >= 0 && black(it) }
+        if (p < 0) return Float.NaN
+        p = countRun(p, -1, stateCount, 1, maxCount + 1) { it >= 0 && !black(it) }
+        // 这一段已经太多模块、或者跑出画面了
+        if (p < 0 || stateCount[1] > maxCount) return Float.NaN
+        countRun(p, -1, stateCount, 0, maxCount + 1) { it >= 0 && black(it) }
         if (stateCount[0] > maxCount) return Float.NaN
-        j = startJ + 1
-        while (j < maxJ && image.get(j, centerI)) {
-            stateCount[2]++
-            j++
-        }
-        if (j == maxJ) return Float.NaN
-        while (j < maxJ && !image.get(j, centerI) && stateCount[3] < maxCount) {
-            stateCount[3]++
-            j++
-        }
-        if (j == maxJ || stateCount[3] >= maxCount) return Float.NaN
-        while (j < maxJ && image.get(j, centerI) && stateCount[4] < maxCount) {
-            stateCount[4]++
-            j++
-        }
+        // 再从中心往前数
+        p = countRun(start + 1, 1, stateCount, 2) { it < length && black(it) }
+        if (p == length) return Float.NaN
+        p = countRun(p, 1, stateCount, 3, maxCount) { it < length && !black(it) }
+        if (p == length || stateCount[3] >= maxCount) return Float.NaN
+        p = countRun(p, 1, stateCount, 4, maxCount) { it < length && black(it) }
         if (stateCount[4] >= maxCount) return Float.NaN
         val stateCountTotal = stateCount[0] + stateCount[1] + stateCount[2] + stateCount[3] + stateCount[4]
-        if (5 * kotlin.math.abs(stateCountTotal - originalStateCountTotal) >= originalStateCountTotal) {
+        if (5 * kotlin.math.abs(stateCountTotal - originalStateCountTotal) >= slack * originalStateCountTotal) {
             return Float.NaN
         }
-        return if (foundPatternCross(stateCount)) centerFromEnd(stateCount, j) else Float.NaN
+        return if (foundPatternCross(stateCount)) centerFromEnd(stateCount, p) else Float.NaN
     }
 
     /** 一行里看到一段 1:1:3:1:1 ⇒ 上下左右各验一次；三个方向都过就把它记下来（同一个位置再看到就把 `count` 加一）。 */
@@ -486,43 +407,7 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
                     val fpk = possibleCenters[k]
                     val maxModuleSize = fpk.estimatedModuleSize
                     if (maxModuleSize > minModuleSize * 1.4f) continue // 模块大小差太多
-                    var a = squares0
-                    var b = squaredDistance(fpj, fpk)
-                    var c = squaredDistance(fpi, fpk)
-                    // 排成升序（zxing 就在这儿内联了）
-                    if (a < b) {
-                        if (b > c) {
-                            if (a < c) {
-                                val temp = b
-                                b = c
-                                c = temp
-                            } else {
-                                val temp = a
-                                a = c
-                                c = b
-                                b = temp
-                            }
-                        }
-                    } else {
-                        if (b < c) {
-                            if (a < c) {
-                                val temp = a
-                                a = b
-                                b = temp
-                            } else {
-                                val temp = a
-                                a = b
-                                b = c
-                                c = temp
-                            }
-                        } else {
-                            val temp = a
-                            a = c
-                            c = temp
-                        }
-                    }
-                    // |c² - 2b²| + |c² - 2a²| 越大越不像等腰直角三角形（zxing 的经验式）。
-                    val d = kotlin.math.abs(c - 2 * b) + kotlin.math.abs(c - 2 * a)
+                    val d = rightIsoscelesDistortion(squares0, squaredDistance(fpj, fpk), squaredDistance(fpi, fpk))
                     if (d < distortion) {
                         distortion = d
                         bestPatterns[0] = fpi
@@ -535,6 +420,14 @@ internal class QrFinderPatternFinder(private val image: QrBitMatrix) {
         if (distortion == Double.MAX_VALUE) throw QrNotFoundException()
         @Suppress("UNCHECKED_CAST")
         return bestPatterns as Array<QrResultPoint>
+    }
+
+    /** 三条边长的平方排成 a ≤ b ≤ c，|c − 2b| + |c − 2a| 越大越不像等腰直角三角形（zxing 的经验式）。 */
+    private fun rightIsoscelesDistortion(x: Double, y: Double, z: Double): Double {
+        val a = minOf(x, y, z)
+        val b = maxOf(minOf(x, y), minOf(maxOf(x, y), z))
+        val c = maxOf(x, y, z)
+        return kotlin.math.abs(c - 2 * b) + kotlin.math.abs(c - 2 * a)
     }
 
     companion object {
@@ -563,64 +456,53 @@ internal class QrAlignmentPatternFinder(
     private val crossCheckStateCount = IntArray(3)
 
     fun find(): QrAlignmentPattern {
-        val startX = startX
-        val height = height
         val maxJ = startX + width
         val middleI = startY + (height / 2)
         // 我们在找黑/白/黑 的 1:1:1；这里数的是已经看到几段
         val stateCount = IntArray(3)
         for (iGen in 0 until height) {
             // 从中间往外搜
-            val i = middleI + if ((iGen and 0x01) == 0) (iGen + 1) / 2 else -((iGen + 1) / 2)
-            stateCount[0] = 0
-            stateCount[1] = 0
-            stateCount[2] = 0
-            var j = startX
-            // 先把开头那些白像素烧掉：要是从一段白中间开始，那个长度没有意义 ——
-            // 我们不知道它是不是往左还接着
-            while (j < maxJ && !image.get(j, i)) j++
-            var currentState = 0
-            while (j < maxJ) {
-                if (image.get(j, i)) {
-                    // 黑像素
-                    if (currentState == 1) {
-                        // 刚才在数黑
-                        stateCount[1]++
-                    } else {
-                        // 刚才在数白
-                        if (currentState == 2) {
-                            // 中了？
-                            if (foundPatternCross(stateCount)) {
-                                val confirmed = handlePossibleCenter(stateCount, i, j)
-                                if (confirmed != null) return confirmed
-                            }
-                            stateCount[0] = stateCount[2]
-                            stateCount[1] = 1
-                            stateCount[2] = 0
-                            currentState = 1
-                        } else {
-                            stateCount[++currentState]++
-                        }
-                    }
-                } else {
-                    // 白像素
-                    if (currentState == 1) currentState++
-                    stateCount[currentState]++
-                }
-                j++
-            }
-            if (foundPatternCross(stateCount)) {
-                val confirmed = handlePossibleCenter(stateCount, i, maxJ)
-                if (confirmed != null) return confirmed
-            }
+            val i = middleI + if (iGen and 0x01 == 0) (iGen + 1) / 2 else -((iGen + 1) / 2)
+            scanRow(i, maxJ, stateCount)?.let { return it }
         }
         // 嗯，没看到有哪个被确认过两次。真要是猜过，就把第一个交出去。
         if (possibleCenters.isNotEmpty()) return possibleCenters[0]
         throw QrNotFoundException()
     }
 
+    /** 扫第 [i] 行，碰到被确认过两次的中心就交出来。 */
+    private fun scanRow(i: Int, maxJ: Int, stateCount: IntArray): QrAlignmentPattern? {
+        stateCount.fill(0)
+        var j = startX
+        // 先把开头那些白像素烧掉：要是从一段白中间开始，那个长度没有意义 ——
+        // 我们不知道它是不是往左还接着
+        while (j < maxJ && !image.get(j, i)) j++
+        var currentState = 0
+        while (j < maxJ) {
+            if (!image.get(j, i)) {
+                // 白像素
+                if (currentState == 1) currentState++
+                stateCount[currentState]++
+            } else if (currentState == 1) {
+                // 刚才在数黑
+                stateCount[1]++
+            } else if (currentState == 2) {
+                // 刚才在数白，中了？
+                if (foundPatternCross(stateCount)) handlePossibleCenter(stateCount, i, j)?.let { return it }
+                stateCount[0] = stateCount[2]
+                stateCount[1] = 1
+                stateCount[2] = 0
+                currentState = 1
+            } else {
+                stateCount[++currentState]++
+            }
+            j++
+        }
+        return if (foundPatternCross(stateCount)) handlePossibleCenter(stateCount, i, maxJ) else null
+    }
+
     private fun centerFromEnd(stateCount: IntArray, end: Int): Float =
-        (end - stateCount[2]) - stateCount[1] / 2.0f
+        end - stateCount[2] - stateCount[1] / 2.0f
 
     private fun foundPatternCross(stateCount: IntArray): Boolean {
         val maxVariance = moduleSize / 2.0f
@@ -633,33 +515,18 @@ internal class QrAlignmentPatternFinder(
     private fun crossCheckVertical(startI: Int, centerJ: Int, maxCount: Int, originalStateCountTotal: Int): Float {
         val maxI = image.height
         val stateCount = crossCheckStateCount
-        stateCount[0] = 0
-        stateCount[1] = 0
-        stateCount[2] = 0
+        stateCount.fill(0)
+        val cap = maxCount + 1
         // 从中心往上数
-        var i = startI
-        while (i >= 0 && image.get(centerJ, i) && stateCount[1] <= maxCount) {
-            stateCount[1]++
-            i--
-        }
+        var i = countRun(startI, -1, stateCount, 1, cap) { it >= 0 && image.get(centerJ, it) }
         // 这一段已经太多模块、或者跑出画面了
         if (i < 0 || stateCount[1] > maxCount) return Float.NaN
-        while (i >= 0 && !image.get(centerJ, i) && stateCount[0] <= maxCount) {
-            stateCount[0]++
-            i--
-        }
+        countRun(i, -1, stateCount, 0, cap) { it >= 0 && !image.get(centerJ, it) }
         if (stateCount[0] > maxCount) return Float.NaN
         // 再从中心往下数
-        i = startI + 1
-        while (i < maxI && image.get(centerJ, i) && stateCount[1] <= maxCount) {
-            stateCount[1]++
-            i++
-        }
+        i = countRun(startI + 1, 1, stateCount, 1, cap) { it < maxI && image.get(centerJ, it) }
         if (i == maxI || stateCount[1] > maxCount) return Float.NaN
-        while (i < maxI && !image.get(centerJ, i) && stateCount[2] <= maxCount) {
-            stateCount[2]++
-            i++
-        }
+        i = countRun(i, 1, stateCount, 2, cap) { it < maxI && !image.get(centerJ, it) }
         if (stateCount[2] > maxCount) return Float.NaN
         val stateCountTotal = stateCount[0] + stateCount[1] + stateCount[2]
         if (5 * kotlin.math.abs(stateCountTotal - originalStateCountTotal) >= 2 * originalStateCountTotal) {
@@ -753,8 +620,8 @@ internal class QrDetector(private val image: QrBitMatrix) {
             sourceBottomRightY = sourceBottomRightX
         } else {
             // 没有校正图案，就把右下那个点编出来
-            bottomRightX = (topRight.x - topLeft.x) + bottomLeft.x
-            bottomRightY = (topRight.y - topLeft.y) + bottomLeft.y
+            bottomRightX = topRight.x - topLeft.x + bottomLeft.x
+            bottomRightY = topRight.y - topLeft.y + bottomLeft.y
             sourceBottomRightX = dimMinusThree
             sourceBottomRightY = dimMinusThree
         }
@@ -871,7 +738,7 @@ internal class QrDetector(private val image: QrBitMatrix) {
             val realY = if (steep) x else y
             // 当前像素是不是意味着我们从白走到黑（或反过来）？
             // state 0、2 时找黑，state 1 时找白；颜色不对就进下一个状态，已经在 state 2 就结束
-            if ((state == 1) == image.get(realX, realY)) {
+            if (state == 1 == image.get(realX, realY)) {
                 if (state == 2) return QrMath.distance(x, y, fromX, fromY)
                 state++
             }
@@ -918,3 +785,15 @@ internal class QrDetector(private val image: QrBitMatrix) {
 
 /** 一次定位的结果（zxing 的 `DetectorResult` 只留 `bits`，见 [QrDetector] 的对照表）。 */
 internal class QrDetectorResult(val bits: QrBitMatrix)
+
+/**
+ * 从 [from] 起按 [step] 一格格走，[more] 还成立且这一段没数到 [cap] 就记进 [counts]\[[slot]]；返回停下的位置。
+ */
+private inline fun countRun(from: Int, step: Int, counts: IntArray, slot: Int, cap: Int = Int.MAX_VALUE, more: (Int) -> Boolean): Int {
+    var p = from
+    while (more(p) && counts[slot] < cap) {
+        counts[slot]++
+        p += step
+    }
+    return p
+}

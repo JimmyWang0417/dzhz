@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.util.formatByteSize
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -39,19 +43,24 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,14 +70,19 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.components.SwipeActionRow
+import com.xjtu.toolbox.ui.components.SwipeSpec
+import com.xjtu.toolbox.ui.components.appDangerTextButtonColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.receiveAsFlow
 import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,7 +94,6 @@ import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -107,20 +120,46 @@ fun DownloadManagerScreen(
     dirInfo: DownloadDirInfo,
     files: DownloadedFilesHost? = null,
     onPlayTask: ((DownloadTask) -> Unit)? = null,
+    focusFileUri: String? = null,
 ) {
     val scope = rememberCoroutineScope()
 
-    var allTasks by remember { mutableStateOf<List<DownloadTask>>(emptyList()) }
-    var stats by remember { mutableStateOf<DownloadStats?>(null) }
-    var fileDownloads by remember { mutableStateOf<List<DownloadedFile>>(emptyList()) }
+    val accountId = files?.accountId
+    var allTasks by remember(host, accountId) { mutableStateOf<List<DownloadTask>>(emptyList()) }
+    var stats by remember(host, accountId) { mutableStateOf<DownloadStats?>(null) }
+    var fileDownloads by remember(host, accountId) { mutableStateOf<List<DownloadedFile>>(emptyList()) }
 
-    // 多选批量管理。两份选中集合，因为本页有两套彼此独立的数据源：
-    // 回放视频任务在存储里（按 id），文件类下载在宿主的登记表里（按 uri）。
-    var isCleanupMode by remember { mutableStateOf(false) }
-    // 清理选择态下返回只退出选择，和顶栏的取消按钮一样，不离开页面
-    BackHandler(enabled = isCleanupMode) { isCleanupMode = false }
-    val selectedTaskIds = remember { mutableStateListOf<Long>() }
-    val selectedFileUris = remember { mutableStateListOf<String>() }
+    var isCleanupMode by remember(host, accountId) { mutableStateOf(false) }
+    val selectedTaskIds = remember(host, accountId) { mutableStateListOf<Long>() }
+    val selectedFileUris = remember(host, accountId) { mutableStateListOf<String>() }
+    // 打开文件、去别的页再回来时保持手动折起的分组
+    var collapsedGroups by rememberSaveable(host, accountId, stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) {
+        mutableStateOf(emptySet<String>())
+    }
+    var pendingFocus by rememberSaveable(focusFileUri) { mutableStateOf(focusFileUri) }
+    var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
+    var isDeleting by remember(host, accountId) { mutableStateOf(false) }
+    var deletePromptGeneration by remember(host, accountId) { mutableIntStateOf(0) }
+    // 忽略在上一轮确认打开前就已经排队的左滑回调。
+    val currentPromptGeneration = deletePromptGeneration
+
+    fun requestDeletion(name: String, delete: suspend () -> Unit) {
+        if (pendingDelete != null || isDeleting || isCleanupMode || currentPromptGeneration != deletePromptGeneration) return
+        deletePromptGeneration++
+        pendingDelete = DownloadDeletion(name, delete)
+    }
+
+    fun leaveCleanupMode() {
+        isCleanupMode = false
+        selectedTaskIds.clear()
+        selectedFileUris.clear()
+    }
+
+    fun toggleGroup(group: String) {
+        collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
+    }
+
+    BackHandler(enabled = isCleanupMode) { leaveCleanupMode() }
 
     // 显示下载目录信息弹窗
     val showDirInfo = remember { mutableStateOf(false) }
@@ -130,106 +169,113 @@ fun DownloadManagerScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt。
     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
-    val glass = rememberPageGlass()
 
-    // 加载任务列表（一次拿一个快照：任务与计数来自同一发，不会一前一后对不上）。
+    // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
+    val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
+    val fileRefreshes = remember(host, files, accountId) { Channel<Unit>(Channel.CONFLATED) }
     fun loadTasks() {
-        scope.launch {
-            val snap = host.snapshot()
-            allTasks = snap.tasks
-            stats = snap.stats
-            fileDownloads = files?.list() ?: emptyList()
+        taskRefreshes.trySend(Unit)
+        fileRefreshes.trySend(Unit)
+    }
+
+    LaunchedEffect(taskRefreshes) {
+        taskRefreshes.trySend(Unit)
+        taskRefreshes.receiveAsFlow().collect {
+            val snapshot = host.snapshot()
+            ensureActive()
+            if (snapshot.isFresh) {
+                allTasks = snapshot.tasks
+                stats = snapshot.stats
+                selectedTaskIds.retainAll(snapshot.tasks.mapTo(hashSetOf()) { it.id })
+            }
         }
     }
 
-    // 首次进屏读一次；**换账号也要重读**：
-    // 桌面的 `DesktopDownloads.manager` 是按账号一份（换账号 = 换一份实例），`LaunchedEffect(Unit)`
-    // 的 key 不变就永远不会再跑 ⇒ 这一页会抱着上一个账号的任务列表不放。`files?.accountId` 兜另一头：
-    // 管理器由各账号共用的端，换账号时靠它也重读一次（默认 null ⇒ 行为与以前一样）。
-    LaunchedEffect(host, files?.accountId) {
-        loadTasks()
-    }
-
-    // 监听下载进度
-    LaunchedEffect(host) {
-        host.changes.collect { _ ->
-            loadTasks()
+    LaunchedEffect(fileRefreshes) {
+        fileRefreshes.trySend(Unit)
+        fileRefreshes.receiveAsFlow().collect {
+            val records = files?.list().orEmpty()
+            ensureActive()
+            fileDownloads = records
+            selectedFileUris.retainAll(records.mapTo(hashSetOf()) { it.uri })
         }
     }
 
-    // 宿主报上来的话（见 [DownloadsHost.notices]）：本机那一份永远不发，serve 那一份会（409 / 网络）
+    LaunchedEffect(host, taskRefreshes, fileRefreshes) {
+        host.changes.collect { loadTasks() }
+    }
+
     LaunchedEffect(host) {
         host.notices.collect { notice = it }
     }
 
-    // 退出批量模式时清空两类选择
-    DisposableEffect(isCleanupMode) {
-        onDispose {
-            if (!isCleanupMode) {
-                selectedTaskIds.clear()
-                selectedFileUris.clear()
+    fun deleteDownloads(delete: suspend () -> Unit) {
+        if (isDeleting) return
+        isDeleting = true
+        scope.launch {
+            try {
+                delete()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                notice = "有下载项目未能删除，请重试"
+            } finally {
+                isDeleting = false
+                loadTasks()
             }
         }
     }
 
-    Scaffold(
-        topBar = {
-            if (isCleanupMode) {
-                // 批量模式和普通模式同一种 COUI 大标题折叠顶栏，共用一份滚动行为
-                CouiPageTopAppBar(
-                    title = "批量管理",
-                    color = glassBarColor(glass),
-                    pageBackdrop = couiPageBackdropFor(glass),
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        CouiToolbarActionButton(onClick = { isCleanupMode = false }) {
-                            Icon(Icons.Default.Close, contentDescription = "取消清理")
+    PageScaffold(
+        // 批量模式换标题，并给一个「取消清理」——原来这在 topBar 的 isCleanupMode 分支里，
+        // 迁移时整块丢了，进来之后连标题都还写着「下载管理」、也没有退出的按钮。
+        title = if (isCleanupMode) "批量管理" else "下载管理",
+        onBack = onBack,
+        navigationIcon = if (isCleanupMode) {
+            {
+                CouiToolbarActionButton(onClick = ::leaveCleanupMode) {
+                    Icon(Icons.Default.Close, contentDescription = "取消清理")
+                }
+            }
+        } else null,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isCleanupMode) {
+                    // 全选覆盖两类数据源：回放任务（存储）+ 文件类下载（宿主登记表）
+                    CouiToolbarActionButton(onClick = {
+                        val allSelected = selectedTaskIds.size == allTasks.size &&
+                            selectedFileUris.size == fileDownloads.size &&
+                            (allTasks.isNotEmpty() || fileDownloads.isNotEmpty())
+                        selectedTaskIds.clear()
+                        selectedFileUris.clear()
+                        if (!allSelected) {
+                            selectedTaskIds.addAll(allTasks.map { it.id })
+                            selectedFileUris.addAll(fileDownloads.map { it.uri })
                         }
-                    },
-                    actions = {
-                        // 全选覆盖两类数据源：回放任务（存储）+ 文件类下载（宿主登记表）
-                        CouiToolbarActionButton(onClick = {
-                            val allSelected = selectedTaskIds.size == allTasks.size &&
-                                selectedFileUris.size == fileDownloads.size &&
-                                (allTasks.isNotEmpty() || fileDownloads.isNotEmpty())
-                            selectedTaskIds.clear()
-                            selectedFileUris.clear()
-                            if (!allSelected) {
-                                selectedTaskIds.addAll(allTasks.map { it.id })
-                                selectedFileUris.addAll(fileDownloads.map { it.uri })
-                            }
-                        }) {
-                            Icon(Icons.Default.SelectAll, contentDescription = "全选/取消")
+                    }) {
+                        Icon(Icons.Default.SelectAll, contentDescription = "全选/取消")
+                    }
+                } else {
+                    // 信息按钮 - 显示下载目录
+                    CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
+                        Icon(Icons.Default.Info, contentDescription = "下载目录信息")
+                    }
+                    // 有任何可管理的条目就显示入口。条件不能只看回放任务，
+                    // 否则只下载过文件的用户进不去批量模式。
+                    if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
+                        CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
                         }
                     }
-                )
-            } else {
-                GlassTopAppBar(
-                    title = "下载管理",
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                    actions = {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            // 信息按钮 - 显示下载目录
-                            CouiToolbarActionButton(onClick = { showDirInfo.value = true }) {
-                                Icon(Icons.Default.Info, contentDescription = "下载目录信息")
-                            }
-                            // 有任何可管理的条目就显示入口。条件不能只看回放任务，
-                            // 否则只下载过文件的用户进不去批量模式。
-                            if (allTasks.isNotEmpty() || fileDownloads.isNotEmpty()) {
-                                CouiToolbarActionButton(onClick = { isCleanupMode = true }) {
-                                    Icon(Icons.Default.DeleteSweep, contentDescription = "批量管理")
-                                }
-                            }
-                        }
-                    },
-                )
+                }
             }
         },
+        scrollBehavior = scrollBehavior,
+        // 选中之后才有执行条。迁移时整块 bottomBar 丢了：能选中、能全选，唯独没有「删除选中」，
+        // 于是批量管理变成只能看不能删。
         bottomBar = {
             val selectedTotal = selectedTaskIds.size + selectedFileUris.size
             if (isCleanupMode && selectedTotal > 0) {
@@ -275,52 +321,78 @@ fun DownloadManagerScreen(
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = {
-                                scope.launch {
-                                    selectedTaskIds.toList().forEach { id ->
-                                        host.deleteTask(id, deleteFile = deleteFiles)
-                                    }
-                                    // 文件类下载的删除是宿主的事（Android = 删 MediaStore 那条 + 撤销登记）
-                                    selectedFileUris.toList().forEach { uri ->
-                                        fileDownloads.firstOrNull { it.uri == uri }?.let { files?.delete(it) }
-                                    }
-                                    selectedTaskIds.clear()
-                                    selectedFileUris.clear()
-                                    loadTasks()
+                                val tasks = selectedTaskIds.toList()
+                                val records = fileDownloads.filter { it.uri in selectedFileUris }
+                                val removeFiles = deleteFiles
+                                deleteDownloads {
+                                    tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
+                                    records.forEach { files?.delete(it) }
                                 }
                             },
                             colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
                             modifier = Modifier.fillMaxWidth(),
+                            enabled = !isDeleting,
                         ) {
                             Text("删除选中")
                         }
                     }
                 }
             }
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.padding(padding.withoutTop(glass)).readableWidth().fillMaxSize().glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        },
+    ) { page ->
+        Box(Modifier.readableWidth().fillMaxSize()) {
             if (allTasks.isEmpty() && fileDownloads.isEmpty()) {
                 EmptyState(
-                    title = "还没下载过东西",
+                    title = "暂无下载记录",
                     icon = Icons.Outlined.CloudOff,
                     modifier = Modifier.align(Alignment.Center),
                 )
             } else {
-                val groupedDownloads = fileDownloads.groupBy { it.category }
                 val fileGroups = listOf(
                     DownloadedFile.CATEGORY_TRANSCRIPT to "电子成绩单",
                     DownloadedFile.CATEGORY_LMS to "思源文件",
                     DownloadedFile.CATEGORY_ZYXF to "仲英学辅资料",
                     DownloadedFile.CATEGORY_OTHER to "其他文件",
                 )
+                val knownCategories = fileGroups.mapTo(hashSetOf()) { it.first }
+                val groupedDownloads = fileDownloads.groupBy {
+                    it.category.takeIf(knownCategories::contains) ?: DownloadedFile.CATEGORY_OTHER
+                }
+                val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
+                val showGlobalControls = (stats?.activeCount ?: 0) > 0 && !isCleanupMode
+                val targetCategory = pendingFocus?.let { uri ->
+                    groupedDownloads.entries.firstOrNull { group -> group.value.any { it.uri == uri } }?.key
+                }
+                LaunchedEffect(listState, pendingFocus, targetCategory, groupedDownloads, collapsedGroups, showGlobalControls, allTasks.size) {
+                    val uri = pendingFocus ?: return@LaunchedEffect
+                    val category = targetCategory ?: return@LaunchedEffect
+                    if (category in collapsedGroups) {
+                        collapsedGroups = collapsedGroups - category
+                        return@LaunchedEffect
+                    }
+                    var index = if (showGlobalControls) 1 else 0
+                    if (allTasks.isNotEmpty()) {
+                        index += 1 + if (REPLAY_GROUP in collapsedGroups) 0 else allTasks.size
+                    }
+                    for ((group, _) in fileGroups) {
+                        val records = groupedDownloads[group].orEmpty()
+                        if (records.isEmpty()) continue
+                        index++
+                        if (group == category) {
+                            listState.scrollToItem(index + records.indexOfFirst { it.uri == uri })
+                            pendingFocus = null
+                            break
+                        }
+                        if (group !in collapsedGroups) index += records.size
+                    }
+                }
                 LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
-                    state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior),
-                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = glassTop, bottom = 24.dp)),
+                    state = listState,
+                    contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (stats != null && stats!!.activeCount > 0 && !isCleanupMode) {
+                    if (showGlobalControls) {
                         item(key = "global_controls") {
                             GlobalControls(
                                 stats = stats!!,
@@ -332,40 +404,52 @@ fun DownloadManagerScreen(
 
                     if (allTasks.isNotEmpty()) {
                         item(key = "replay_title") {
-                            DownloadSectionHeader("课堂回放", allTasks.size)
-                        }
-                        items(allTasks, key = { it.id }) { task ->
-                            DownloadTaskCard(
-                                task = task,
-                                isCleanupMode = isCleanupMode,
-                                isSelected = selectedTaskIds.contains(task.id),
-                                onToggleSelection = {
-                                    if (selectedTaskIds.contains(task.id)) {
-                                        selectedTaskIds.remove(task.id)
-                                    } else {
-                                        selectedTaskIds.add(task.id)
-                                    }
-                                },
-                                onPause = {
-                                    scope.launch {
-                                        host.pauseDownload(task.id)
-                                        loadTasks()
-                                    }
-                                },
-                                onResume = {
-                                    scope.launch {
-                                        host.resumeDownload(task.id)
-                                        loadTasks()
-                                    }
-                                },
-                                onCancel = {
-                                    scope.launch {
-                                        host.cancelDownload(task.id)
-                                        loadTasks()
-                                    }
-                                },
-                                onPlay = onPlayTask?.let { play -> { play(task) } },
+                            val ids = allTasks.map { it.id }
+                            DownloadSectionHeader(
+                                "课堂回放", ids.size, REPLAY_GROUP !in collapsedGroups,
+                                onToggle = { toggleGroup(REPLAY_GROUP) },
+                                selection = if (isCleanupMode) downloadSelectionState(ids, selectedTaskIds) else null,
+                                onSelectGroup = { selectedTaskIds.toggleDownloadGroup(ids) },
                             )
+                        }
+                        if (REPLAY_GROUP !in collapsedGroups) items(allTasks, key = { it.id }) { task ->
+                            val askDelete = {
+                                requestDeletion(task.activityTitle.ifBlank { task.courseName }) {
+                                    if (allTasks.firstOrNull { it.id == task.id }?.isActive == true) {
+                                        host.cancelDownload(task.id)
+                                    } else {
+                                        host.deleteTask(task.id)
+                                    }
+                                }
+                            }
+                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+                                DownloadTaskCard(
+                                    task = task,
+                                    isCleanupMode = isCleanupMode,
+                                    isSelected = selectedTaskIds.contains(task.id),
+                                    onToggleSelection = {
+                                        if (selectedTaskIds.contains(task.id)) {
+                                            selectedTaskIds.remove(task.id)
+                                        } else {
+                                            selectedTaskIds.add(task.id)
+                                        }
+                                    },
+                                    onPause = {
+                                        scope.launch {
+                                            host.pauseDownload(task.id)
+                                            loadTasks()
+                                        }
+                                    },
+                                    onResume = {
+                                        scope.launch {
+                                            host.resumeDownload(task.id)
+                                            loadTasks()
+                                        }
+                                    },
+                                    onLongPress = { if (!isDeleting) askDelete() },
+                                    onPlay = onPlayTask?.let { play -> { play(task) } },
+                                )
+                            }
                         }
                     }
 
@@ -373,28 +457,34 @@ fun DownloadManagerScreen(
                         val records = groupedDownloads[category].orEmpty()
                         if (records.isEmpty()) return@forEach
                         item(key = "${category}_title") {
-                            DownloadSectionHeader(title, records.size)
-                        }
-                        items(records, key = { "${category}_${it.uri}" }) { record ->
-                            DownloadedFileCard(
-                                record = record,
-                                isCleanupMode = isCleanupMode,
-                                isSelected = record.uri in selectedFileUris,
-                                onToggleSelect = {
-                                    if (record.uri in selectedFileUris) {
-                                        selectedFileUris.remove(record.uri)
-                                    } else {
-                                        selectedFileUris.add(record.uri)
-                                    }
-                                },
-                                onOpen = { files?.open(record) },
-                                onDelete = {
-                                    scope.launch {
-                                        files?.delete(record)
-                                        loadTasks()
-                                    }
-                                },
+                            val uris = records.map { it.uri }
+                            DownloadSectionHeader(
+                                title, uris.size, category !in collapsedGroups,
+                                onToggle = { toggleGroup(category) },
+                                selection = if (isCleanupMode) downloadSelectionState(uris, selectedFileUris) else null,
+                                onSelectGroup = { selectedFileUris.toggleDownloadGroup(uris) },
                             )
+                        }
+                        if (category !in collapsedGroups) items(records, key = { "${category}_${it.uri}" }) { record ->
+                            val askDelete = {
+                                requestDeletion(record.name) { files?.delete(record) }
+                            }
+                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+                                DownloadedFileCard(
+                                    record = record,
+                                    isCleanupMode = isCleanupMode,
+                                    isSelected = record.uri in selectedFileUris,
+                                    onToggleSelect = {
+                                        if (record.uri in selectedFileUris) {
+                                            selectedFileUris.remove(record.uri)
+                                        } else {
+                                            selectedFileUris.add(record.uri)
+                                        }
+                                    },
+                                    onOpen = { files?.open(record) },
+                                    onLongPress = { if (!isDeleting) askDelete() },
+                                )
+                            }
                         }
                     }
                 }
@@ -407,28 +497,107 @@ fun DownloadManagerScreen(
 
             // 「没做成」那一句（见 [DownloadsHost.notices]）
             DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
+
+            pendingDelete?.let { request ->
+                OverlayDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
+                    Text("确定删除「${request.name}」及其文件？", style = MiuixTheme.textStyles.body2)
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
+                        TextButton(
+                            "删除",
+                            onClick = {
+                                pendingDelete = null
+                                deleteDownloads(request.delete)
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = appDangerTextButtonColors(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val REPLAY_GROUP = "replay"
+
+private class DownloadDeletion(val name: String, val delete: suspend () -> Unit)
+
+private fun <T> downloadSelectionState(items: Collection<T>, selected: Collection<T>): ToggleableState {
+    val selectedCount = items.count { it in selected }
+    return when {
+        selectedCount == 0 -> ToggleableState.Off
+        selectedCount == items.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+}
+
+private fun <T> MutableList<T>.toggleDownloadGroup(items: Collection<T>) {
+    if (containsAll(items)) {
+        removeAll(items.toSet())
+    } else {
+        addAll(items.toSet() - toSet())
+    }
+}
+
+@Composable
+private fun DownloadSectionHeader(
+    title: String,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    selection: ToggleableState?,
+    onSelectGroup: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selection != null) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                val label = if (selection == ToggleableState.On) "取消全选$title" else "全选$title"
+                Checkbox(
+                    state = selection,
+                    modifier = Modifier.semantics { contentDescription = label },
+                    onClick = onSelectGroup,
+                )
+            }
+        }
+        Row(
+            Modifier.weight(1f).height(44.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "折叠$title" else "展开$title", onClick = onToggle)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Text(title, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("$count", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
     }
 }
 
 @Composable
-private fun DownloadSectionHeader(title: String, count: Int) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            style = MiuixTheme.textStyles.subtitle,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            "$count",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+private fun DownloadSwipeRow(
+    enabled: Boolean,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    SwipeActionRow(
+        swipeLeft = if (enabled) SwipeSpec("删除", Icons.Default.DeleteOutline, MiuixTheme.colorScheme.error,
+            removesRow = false, run = onDelete) else null,
+        swipeRight = null,
+        modifier = modifier.clip(RoundedCornerShape(16.dp)),
+        content = content,
+    )
 }
 
 @Composable
@@ -486,16 +655,18 @@ private fun MetaChip(text: String) {
 private fun DownloadedFileCard(
     record: DownloadedFile,
     onOpen: () -> Unit,
-    onDelete: () -> Unit,
+    /** 长按：删除（先确认）。和左滑删除是同一件事，卡片上不再放删除按钮。 */
+    onLongPress: () -> Unit,
     isCleanupMode: Boolean = false,
     isSelected: Boolean = false,
     onToggleSelect: () -> Unit = {},
 ) {
     Card(
-        onClick = if (isCleanupMode) onToggleSelect else onOpen,
-        pressFeedbackType = PressFeedbackType.Sink,
         cornerRadius = 16.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.downloadCardClicks(
+            onClick = if (isCleanupMode) onToggleSelect else onOpen,
+            onLongPress = onLongPress.takeIf { !isCleanupMode },
+        ),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
         Row(
@@ -529,17 +700,29 @@ private fun DownloadedFileCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            if (!isCleanupMode) {
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        Icons.Default.DeleteOutline,
-                        contentDescription = "删除文件",
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
         }
     }
+}
+
+/**
+ * 下载卡片的点按：单击做卡片的主操作，长按删除（调用方先弹确认）。
+ * 删除只走长按和左滑，卡片上不放 ✕ / 垃圾桶——那一下太容易误点，点了还不问。
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() -> Unit)?): Modifier {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    return fillMaxWidth()
+        .clip(RoundedCornerShape(16.dp))
+        .combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongPress?.let {
+                {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                    it()
+                }
+            },
+        )
 }
 
 @Composable
@@ -629,7 +812,8 @@ private fun DownloadTaskCard(
     onToggleSelection: () -> Unit = {},
     onPause: () -> Unit = {},
     onResume: () -> Unit = {},
-    onCancel: () -> Unit = {},
+    /** 长按：删除 / 取消（先确认），见 [downloadCardClicks]。 */
+    onLongPress: () -> Unit = {},
     onPlay: (() -> Unit)? = null,
 ) {
     val statusTint = when (task.status) {
@@ -639,17 +823,18 @@ private fun DownloadTaskCard(
         else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
     Card(
-        onClick = if (isCleanupMode) onToggleSelection else {
-            when (task.status) {
-                DownloadStatus.COMPLETED -> onPlay ?: ({})
-                DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED -> onResume
-                DownloadStatus.DOWNLOADING -> onPause
-                else -> ({})
-            }
-        },
-        pressFeedbackType = PressFeedbackType.Sink,
         cornerRadius = 16.dp,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.downloadCardClicks(
+            onClick = if (isCleanupMode) onToggleSelection else {
+                when (task.status) {
+                    DownloadStatus.COMPLETED -> onPlay ?: ({})
+                    DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED -> onResume
+                    DownloadStatus.DOWNLOADING -> onPause
+                    else -> ({})
+                }
+            },
+            onLongPress = onLongPress.takeIf { !isCleanupMode },
+        ),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(12.dp)) {
@@ -691,41 +876,14 @@ private fun DownloadTaskCard(
                 }
                 if (!isCleanupMode) {
                     when (task.status) {
-                        DownloadStatus.DOWNLOADING -> {
-                            IconButton(onClick = onPause) {
-                                Icon(Icons.Default.Pause, contentDescription = "暂停")
-                            }
-                            IconButton(onClick = onCancel) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "取消",
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
+                        DownloadStatus.DOWNLOADING -> IconButton(onClick = onPause) {
+                            Icon(Icons.Default.Pause, contentDescription = "暂停")
                         }
-                        DownloadStatus.PAUSED, DownloadStatus.PENDING -> {
-                            IconButton(onClick = onResume) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "继续")
-                            }
-                            IconButton(onClick = onCancel) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "取消",
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
+                        DownloadStatus.PAUSED, DownloadStatus.PENDING -> IconButton(onClick = onResume) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "继续")
                         }
-                        DownloadStatus.FAILED -> {
-                            IconButton(onClick = onResume) {
-                                Icon(Icons.Default.Refresh, contentDescription = "重试")
-                            }
-                            IconButton(onClick = onCancel) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "取消",
-                                    tint = MiuixTheme.colorScheme.error,
-                                )
-                            }
+                        DownloadStatus.FAILED -> IconButton(onClick = onResume) {
+                            Icon(Icons.Default.Refresh, contentDescription = "重试")
                         }
                         // 这一端播不了本机文件时不画这个按钮（`onPlay` 为 null，见那一个参数的说明）
                         DownloadStatus.COMPLETED -> if (onPlay != null) {
@@ -753,15 +911,15 @@ private fun DownloadTaskCard(
                         append("${(task.progress * 100).toInt()}%")
                         if (task.downloadedSize > 0) {
                             append(" · ")
-                            append(formatDownloadSize(task.downloadedSize))
+                            append(formatByteSize(task.downloadedSize))
                             if (task.fileSize > 0) {
                                 append(" / ")
-                                append(formatDownloadSize(task.fileSize))
+                                append(formatByteSize(task.fileSize))
                             }
                         }
                         if (task.status == DownloadStatus.DOWNLOADING && task.downloadSpeed > 0) {
                             append(" · ")
-                            append("${formatDownloadSize(task.downloadSpeed)}/s")
+                            append("${formatByteSize(task.downloadSpeed)}/s")
                         }
                         if (task.status == DownloadStatus.PAUSED) append(" · 已暂停")
                     },
@@ -771,7 +929,7 @@ private fun DownloadTaskCard(
             } else if (task.status == DownloadStatus.COMPLETED) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    formatDownloadSize(task.downloadedSize),
+                    formatByteSize(task.downloadedSize),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

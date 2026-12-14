@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.ui.glass
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -16,7 +18,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // Web 端没有 COUI 的 AGSL 渐变模糊：不提供页面采样源，顶栏走原来的 MIUIX 实现。
 @Composable
-actual fun rememberCouiPageBackdrop(): CouiPageBackdrop? = null
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? = null
 
 /**
  * 非 Android 的 [CouiTopBarScrollBehavior]：没有 COUI 折叠状态，包一层 MIUIX `ScrollBehavior`；
@@ -49,12 +51,27 @@ actual fun CouiPageTopAppBar(
     subtitle: String?,
     titleColor: Color,
     pinned: Boolean,
+    /**
+     * 非 Android 的 MIUIX 顶栏没有「只给标题挂手势」的槽位：桌面 / Web 上也没有「标题左右滑切模块」
+     * 这一档（那边是侧栏 / 标签栏导航），所以这里不消费它，行为与从前一致。
+     */
+    @Suppress("UNUSED_PARAMETER") titleModifier: Modifier,
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleTabs: (@Composable () -> Unit)?,
     @Suppress("UNUSED_PARAMETER") titleSize: androidx.compose.ui.unit.TextUnit?,
 ) {
     val resolvedColor = color.takeOrElse { MiuixTheme.colorScheme.surface }
+    // MIUIX 顶栏没有「标签顶替标题」的版式：标签排在标题行下面
+    val bottomContent: @Composable () -> Unit = if (titleTabs == null) bottomContent else {
+        {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 16.dp)) { titleTabs() }
+                bottomContent()
+            }
+        }
+    }
     val miuixBehavior = (scrollBehavior as? MiuixCouiTopBarScrollBehavior)?.scrollBehavior
     if (pinned) {
         SmallTopAppBar(

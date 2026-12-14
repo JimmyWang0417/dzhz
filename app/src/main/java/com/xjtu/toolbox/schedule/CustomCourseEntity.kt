@@ -95,6 +95,20 @@ interface CustomCourseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(course: CustomCourseEntity): Long
 
+    @Transaction
+    suspend fun saveTogether(
+        courses: List<CustomCourseEntity>,
+        replacing: List<CustomCourseEntity>,
+        conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>?,
+    ): List<CustomCourse>? {
+        val first = courses.first()
+        val current = getByTerm(first.accountId, first.termCode).map { it.toCustomCourse() }
+        conflictsToReview(current)?.let { return it }
+        replacing.forEach { delete(it) }
+        courses.forEach { if (it.id == 0L) insert(it) else update(it) }
+        return null
+    }
+
     @Update
     suspend fun update(course: CustomCourseEntity)
 
@@ -117,4 +131,7 @@ interface CustomCourseDao {
     /** 删除某账号的全部自定义课程（删除账号时调用）。 */
     @Query("DELETE FROM custom_courses WHERE accountId = :accountId")
     suspend fun deleteByAccount(accountId: String)
+
+    @Query("DELETE FROM custom_courses WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

@@ -143,11 +143,13 @@ fun main(args: Array<String>) {
 
     /** 在离屏场景里「点一下」写着 [label] 的那个控件。 */
     fun clickByLabel(scene: ImageComposeScene, label: String): Boolean {
-        val root = scene.semanticsOwners.firstOrNull()?.rootSemanticsNode ?: return false
-        val target = findNode(root) { node ->
-            val click = node.config.getOrNull(SemanticsActions.OnClick)
-            val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty()
-            click != null && texts.any { it.text == label }
+        // 下拉菜单、弹窗是各自的一层：每层都找
+        val target = scene.semanticsOwners.firstNotNullOfOrNull { owner ->
+            findNode(owner.rootSemanticsNode) { node ->
+                val click = node.config.getOrNull(SemanticsActions.OnClick)
+                val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty()
+                click != null && texts.any { it.text == label }
+            }
         } ?: return false
         return target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() ?: false
     }
@@ -161,10 +163,11 @@ fun main(args: Array<String>) {
 
     /** 语义树里有没有写着（含）[text] 的节点 —— 用作「这一枪真打到屏上了」的判据。 */
     fun hasText(scene: ImageComposeScene, text: String): Boolean {
-        val root = scene.semanticsOwners.firstOrNull()?.rootSemanticsNode ?: return false
-        return findNode(root) { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains(text) }
-        } != null
+        return scene.semanticsOwners.any { owner ->
+            findNode(owner.rootSemanticsNode) { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains(text) }
+            } != null
+        }
     }
 
 
@@ -269,15 +272,15 @@ fun main(args: Array<String>) {
         }
         println("付款码模块阵列：${codeMatrix.width}x${codeMatrix.height}（解回来见 DesktopAuthPaymentCodeJvmTest）")
 
-        // 空闲教室：会话由源自己 ensure；默认只筛「空闲」，点「全部 N」把四间都摆出来。
+        // 空闲教室：会话由源自己 ensure；默认只筛「现在空闲」，点「全部」把夹具里的教室都摆出来。
         var pickedAll = false
         shot(
             "emptyroom.png",
             frames = 22,
-            // 计数来自夹具那四间（`EmptyRoomFakeUpstream.liveJson`）；夹具改了这里就会响亮地失败
-            onFrame = { frame, scene -> if (!pickedAll && frame >= 6) pickedAll = clickByLabel(scene, "全部 4") },
+            // 筛选胶囊不带计数（总数在列表头「共 N」里）
+            onFrame = { frame, scene -> if (!pickedAll && frame >= 6) pickedAll = clickByLabel(scene, "全部") },
         ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.EmptyRoom)) }
-        check(pickedAll) { "emptyroom.png：没点到「全部 4」这个筛选（semantics 里没找到）" }
+        check(pickedAll) { "emptyroom.png：没点到「全部」这个筛选（semantics 里没找到）" }
         shot("venue.png", frames = 20) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.Venue)) }
 
         // 消息收纳：屏没有 VM，进屏那一发由外壳打；图上必须有夹具那条待办。
@@ -514,7 +517,7 @@ fun main(args: Array<String>) {
             onFrame = { frame, scene ->
                 if (!downloadShown && frame >= 4) downloadShown = hasText(scene, DownloadFakeUpstream.ACTIVITY_TITLE)
             },
-        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.DownloadManager)) }
+        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.DownloadManager())) }
         check(downloadShown) {
             "download_manager.png：屏上没有夹具那场活动（${DownloadFakeUpstream.ACTIVITY_TITLE}）—— 多半没取到队列"
         }
@@ -632,30 +635,41 @@ fun main(args: Array<String>) {
 
 
         secureKeyValueStore(SettingsStore.APP_SETTINGS_FILE).putString("dark_mode", SettingsStore.DARK_MODE_DARK)
-        var settingsShown = false
-        var settingsToggled = false
-        var settingsDegraded = false
+        // 设置首页只列分组，取色在「外观」二级页里的「主题取色」下拉，版本号在「关于」里
+        var settingsStep = 0
         shot(
             "settings.png",
-            frames = 20,
+            frames = 24,
+            onFrame = { frame, scene ->
+                if (frame >= 4) when (settingsStep) {
+                    0 -> if (clickByLabel(scene, "外观")) settingsStep = 1
+                    1 -> if (clickByLabel(scene, "主题取色")) settingsStep = 2
+                    2 -> if (clickByLabel(scene, "跟随系统")) settingsStep = 3
+                }
+            },
+        ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.Settings)) }
+        check(settingsStep == 3) {
+            "settings.png：没走完「外观 → 主题取色 → 跟随系统」（停在第 $settingsStep 步，semantics 里没找到下一项）"
+        }
+        var aboutOpened = false
+        var versionShown = false
+        var updateHidden = false
+        shot(
+            "settings-about.png",
+            frames = 16,
             onFrame = { frame, scene ->
                 if (frame >= 4) {
-                    if (!settingsShown) settingsShown = hasText(scene, "版本号")
-                    if (!settingsToggled) settingsToggled = clickByLabel(scene, "跟随系统取色")
-                    if (settingsShown && settingsToggled && !settingsDegraded) {
-                        // 桌面没有的那两组 + 那几行：屏上**一个字都不该出现**
-                        // （「默认启动 Tab」「场馆验证码」B-2 起接上、「课表显示考勤」W-B2 接上，均已从名单里拿掉）
-                        settingsDegraded = listOf("新通知提醒", "立即检查更新")
-                            .none { hasText(scene, it) }
+                    if (!aboutOpened) aboutOpened = clickByLabel(scene, "关于")
+                    else if (!versionShown) {
+                        versionShown = hasText(scene, "版本号")
+                        // 桌面没有应用内更新：「关于」里不该出现这一行
+                        updateHidden = versionShown && !hasText(scene, "立即检查更新")
                     }
                 }
             },
         ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.Settings)) }
-        check(settingsShown) { "settings.png：屏上没有「版本号」那一行 —— 多半没渲染出设置页" }
-        check(settingsToggled) { "settings.png：没点到「跟随系统取色」那个开关（semantics 里没找到）" }
-        check(settingsDegraded) {
-            "settings.png：屏上出现了桌面没有的那几项（通知提醒 / 检查更新）"
-        }
+        check(versionShown) { "settings-about.png：「关于」里没有「版本号」那一行" }
+        check(updateHidden) { "settings-about.png：桌面出现了「立即检查更新」" }
         check(desktopSettings.dynamicColor) { "settings.png：点了开关，但偏好没落盘" }
         val settingsFile = File(shotsRoot, "${SettingsStore.APP_SETTINGS_FILE}.properties")
         check(settingsFile.exists()) { "settings.png：落盘文件不存在：${settingsFile.absolutePath}" }
@@ -686,13 +700,13 @@ fun main(args: Array<String>) {
             frames = 6,
             onFrame = { frame, scene ->
                 if (frame >= 3) {
-                    if (!browserShown) browserShown = hasText(scene, "桌面端没有内嵌浏览器")
+                    if (!browserShown) browserShown = hasText(scene, "在浏览器中打开")
                     if (!browserUrlShown) browserUrlShown = hasText(scene, browserUrl)
                     if (!notPortedShown) notPortedShown = hasText(scene, "这一屏还没搬到桌面")
                 }
             },
         ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.Browser(browserUrl))) }
-        check(browserShown) { "browser.png：屏上没有那句「桌面端没有内嵌浏览器」—— 多半没走到中转页" }
+        check(browserShown) { "browser.png：屏上没有「在浏览器中打开」—— 多半没走到中转页" }
         check(browserUrlShown) { "browser.png：屏上没有路由带的那个网址（$browserUrl）—— 参数没传到屏上" }
         check(!notPortedShown) { "browser.png：落到了 `NotPortedScreen` 那张占位页 —— 这一条路由本该有真分支" }
 
@@ -775,10 +789,10 @@ fun main(args: Array<String>) {
             "game_merge.png",
             frames = 4,
             onFrame = { _, scene ->
-                if (!mergeShown) mergeShown = hasText(scene, "合成西交大在桌面上跑不了")
+                if (!mergeShown) mergeShown = hasText(scene, "游戏已在独立窗口打开")
             },
         ) { ToolboxDesktopApp(auth, DesktopTarget.App(AppRoute.GameMerge)) }
-        check(mergeShown) { "game_merge.png：没画到那张说明页" }
+        check(mergeShown) { "game_merge.png：没画到「游戏已在独立窗口打开」那张页" }
 
         val matchTerm = "2026-2027-1"
         val matchCourseName = "大学物理（夹具）"

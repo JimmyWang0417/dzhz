@@ -580,8 +580,9 @@ private fun MdText(
     )
 }
 
+/** 块级公式：能排版就居中画（横向滚动），不能就显示源码。社区的 GithubMarkdown 也用（#739）。 */
 @Composable
-private fun MathBlock(block: MdBlock.Math, color: Color, codeBg: Color, live: Boolean) {
+internal fun MathBlock(block: MdBlock.Math, color: Color, codeBg: Color, live: Boolean) {
     val fontSize = MiuixTheme.textStyles.body1.fontSize
     val config = remember(color, fontSize) { mathConfig(color, fontSize * 1.1f) }
     val measurer = rememberLatexMeasurer(config)
@@ -682,7 +683,7 @@ private fun MdImage(alt: String, url: String, images: MarkdownImageLoader, linkC
 
 /** 横向可滑内容下方的细条：只在内容超宽时出现，滑块长度与位置跟随可见区域，提示「这里能左右滑」。 */
 @Composable
-private fun HorizontalScrollHint(state: androidx.compose.foundation.ScrollState, color: Color) {
+internal fun HorizontalScrollHint(state: androidx.compose.foundation.ScrollState, color: Color) {
     if (state.maxValue <= 0 || state.maxValue == Int.MAX_VALUE) return
     val viewport = state.viewportSize.toFloat().coerceAtLeast(1f)
     val fraction = viewport / (viewport + state.maxValue)

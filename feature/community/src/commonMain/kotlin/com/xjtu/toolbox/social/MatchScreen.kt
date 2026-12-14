@@ -2,6 +2,8 @@
 
 package com.xjtu.toolbox.social
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -78,10 +80,8 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import androidx.compose.material.icons.Icons
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -89,6 +89,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 匹配交友。
@@ -199,25 +200,17 @@ fun MatchScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     // 扫码取景（ScannerOverlay）是相机预览，采不到像素，不做玻璃。
-    val glass = rememberPageGlass()
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                CouiPageTopAppBar(
-                    title = "匹配交友",
-                    largeTitle = "匹配交友",
-                    color = glassBarColor(glass),
-                    pageBackdrop = couiPageBackdropFor(glass),
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = { com.xjtu.toolbox.ui.components.BackButton(onBack) },
-                )
-            },
-        ) { padding ->
-            val glassTop = padding.glassTop(glass)
+        PageScaffold(
+            title = "匹配交友",
+            largeTitle = "匹配交友",
+            onBack = onBack,
+            scrollBehavior = scrollBehavior,
+        ) { page ->
             Box(Modifier.fillMaxSize()) {
                 if (loading) {
                     Box(
-                        Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+                        Modifier.fillMaxSize(),
                         Alignment.Center,
                     ) {
                         LinearProgressIndicator(Modifier.width(120.dp))
@@ -225,8 +218,8 @@ fun MatchScreen(
                 } else {
                     val listPadding = PaddingValues(
                         start = 16.dp, end = 16.dp,
-                        top = glassTop + 8.dp,
-                        bottom = padding.calculateBottomPadding() + 24.dp,
+                        top = page.top + 8.dp,
+                        bottom = page.remaining.calculateBottomPadding() + 24.dp,
                     )
                     val resultItem: @Composable () -> Unit = {
                         result?.let { r ->
@@ -256,9 +249,8 @@ fun MatchScreen(
                     Row(
                         Modifier
                             .fillMaxSize()
-                            .padding(padding.withoutTop(glass))
-                            .glassSource(glass)
-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
+
+
                     ) {
                     LazyColumn(
                         Modifier
@@ -670,7 +662,7 @@ private fun ShareSettingsDialog(
                 ) { onDims(dims.copy(sameCourses = it)) }
                 DimRow(
                     "教学楼",
-                    if (hasBuildings) "只到楼，不到教室，用来看你俩每周在哪撞得上" else "课表里没写教室",
+                    if (hasBuildings) "仅精确到教学楼（不含教室），包含每周各时段所在楼栋" else "课表里没写教室",
                     dims.buildings, hasBuildings,
                 ) { onDims(dims.copy(buildings = it)) }
                 DimRow(

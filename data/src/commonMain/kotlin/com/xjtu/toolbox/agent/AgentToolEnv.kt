@@ -51,8 +51,17 @@ interface AgentToolEnv {
     /** 学籍档案（学院、书院、专业、班级、校区、辅导员……）写成画像里的行；这一端没有档案时空表。[collegeKnown] 为 true 就不再补学院。 */
     fun profileLines(collegeKnown: Boolean): List<String>
 
+    /** 辅导员、班主任的电话和办公室（学籍档案里的）。不进系统提示，模型要用时经 `advisor_contact` 现取。 */
+    fun advisorContacts(): List<String> = emptyList()
+
     /** 通知按身份挑来源用的学籍档案里的学院、书院；没有档案时 null。 */
     fun profileOrgs(): Pair<String?, String?>
+
+    /** 学籍档案里的校区；没有档案时 null。 */
+    fun profileCampus(): String? = null
+
+    /** 此刻位置（WGS-84 纬度、经度）；这一端不能定位、没授权或没定到时 null。 */
+    suspend fun locate(): Pair<Double, Double>? = null
 
     /** 文档里 PDF 与图片的读法（其余格式共用）。 */
     val docBackend: AgentDocBackend
@@ -69,8 +78,8 @@ interface AgentToolEnv {
     /** 这一端打不打得开这个页面（打不开的 open_page 当作没有）。 */
     fun canOpen(route: AppRoute): Boolean = true
 
-    /** 移动交大里的服务 → (名称, 要打开的页面)；这一端没有移动交大时 null。 */
-    suspend fun superAppRoute(service: String): Pair<String, AppRoute>? = null
+    /** 系统日历里 [from]..[to] 的日程；用户没允许小岱读、或这一端没有系统日历时空表。 */
+    suspend fun systemCalendar(from: kotlin.time.Instant, to: kotlin.time.Instant): List<com.xjtu.toolbox.schedule.SystemCalendarEvent> = emptyList()
 
     /** 写入自建日程后：刷新这一端依赖它的东西（小组件、系统提醒排程）。 */
     fun onScheduleEventAdded() {}

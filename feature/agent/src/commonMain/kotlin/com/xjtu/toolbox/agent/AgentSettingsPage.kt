@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,13 +19,11 @@ import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
 import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val SETTINGS_TITLE = "小岱设置"
@@ -68,39 +68,32 @@ internal fun AgentSettingsPage(
     memorySection: (@Composable () -> Unit)? = null,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    Scaffold(
-        // 吃掉点击，免得穿到下面的聊天
+    PageScaffold(
+        title = SETTINGS_TITLE,
+        largeTitle = SETTINGS_TITLE,
+        // 吃掉整页的点击，免得穿到下面的聊天。这一层原来挂在 AppPageScaffold 的 modifier 上，
+        // 迁到 PageScaffold 时丢了：骨架自己不加拦截，只靠 ConfigPanel 的滚动区不够，
+        // 顶栏空白处和状态栏那一带的触摸会漏下去点到聊天。
         modifier = Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {},
-        topBar = {
-            CouiPageTopAppBar(
-                title = SETTINGS_TITLE,
-                largeTitle = SETTINGS_TITLE,
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(MiuixIcons.Back, contentDescription = "返回")
-                    }
-                },
-            )
+        navigationIcon = {
+            CouiToolbarActionButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
         },
-    ) { padding ->
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         ConfigPanel(
             config = config,
             host = host,
             appearanceSection = appearanceSection,
             apiKeySection = apiKeySection,
             memorySection = memorySection,
-            scrollBehavior = scrollBehavior,
             onSave = onSave,
             modifier = Modifier
                 .fillMaxSize()
-                .glassSource(glass)
-                .background(MiuixTheme.colorScheme.surface)
-                .padding(padding.withoutTop(glass)),
-            listTopPadding = padding.glassTop(glass),
+                // 和其他设置页一样：有壁纸时透出壁纸，不自己铺实底（盖在聊天上的那条路径由外面去掉壁纸）
+                .background(com.xjtu.toolbox.ui.components.pageBackgroundColor),
+            listTopPadding = page.top,
         )
     }
 }

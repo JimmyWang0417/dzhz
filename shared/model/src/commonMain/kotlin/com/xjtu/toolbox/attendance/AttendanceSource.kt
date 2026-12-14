@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.attendance
 
-import kotlinx.serialization.json.JsonObject
-
 /** 考勤的取数端口：屏与 ViewModel 都在 `:core`，两端各自填同一批字段。 */
 /** 本端这一份取数真拿得到哪几栏：屏按它决定那一栏画什么。 */
 data class AttendanceCapabilities(
@@ -9,13 +7,11 @@ data class AttendanceCapabilities(
     val stats: Boolean = true,
     /** 打卡原始流水那一栏（`getStreams`）。 */
     val streams: Boolean = true,
-    /** 请假那一栏（`getLeavePage` 等，含请假 / 销假写路径）。 */
-    val leave: Boolean = true,
 )
 
 interface AttendanceSource {
 
-    /** 见 [AttendanceCapabilities]：本端这一份取数真拿得到哪几栏（默认三栏都在）。 */
+    /** 见 [AttendanceCapabilities]：本端这一份取数真拿得到哪几栏（默认两栏都在）。 */
     val capabilities: AttendanceCapabilities get() = AttendanceCapabilities()
 
     // ── 考勤流水（AttendanceApi 那半）────────────────────────────────
@@ -46,35 +42,4 @@ interface AttendanceSource {
      *（服务端按**同一个学期**跑同一条算路，数字与拿这份流水算出来的逐格相同）。
      */
     suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat>
-
-    // ── 请假（LeaveApi 那半）─────────────────────────────────────────
-
-    suspend fun getSemesterWindow(): LeaveSemesterWindow
-
-    suspend fun getFlowPreview(type: LeaveType): LeaveFlowPreview
-
-    suspend fun getLeavePage(
-        pageNum: Int = 1,
-        pageSize: Int = 20,
-        status: String = "",
-        leaveType: String = "",
-    ): LeavePage
-
-    /** 附件上传，返回服务端的附件信息（`createLeave` 的 `evidenceFiles` 就填它）。 */
-    suspend fun uploadEvidence(fileName: String, contentType: String, bytes: ByteArray): JsonObject
-
-    suspend fun createLeave(
-        type: LeaveType,
-        startTime: String,
-        endTime: String,
-        reason: String,
-        nextApproverUserId: String,
-        evidenceFiles: List<JsonObject>,
-        /** 幂等键；空串由实现方补一枚（`:core` 没有 `java.util.UUID`）。 */
-        requestId: String = "",
-    ): String
-
-    suspend fun withdrawLeave(leaveId: String, reason: String, requestId: String = "")
-
-    suspend fun cancelLeave(leaveId: String, requestId: String = "")
 }

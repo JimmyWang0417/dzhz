@@ -6,9 +6,9 @@
   半栏宽的格子挤得更窄，而色条只占 3dp，剩下的宽度全留给课名和地点。
   样式对齐 issue #41 里给的参考（校园集市）。
 
-  色条由代码按课程色画成小位图塞进来（RemoteViews 只接受固定的一组控件类型，View 不在其中，
-  也改不了 shape 的颜色；对这张共用的白图 setColorFilter 在 HyperOS 上会串色，见 #448）。
-  src 只是预览占位。课程色和课表页一致，用户改过的也认。
+  色条由代码设成课程色的纯色背景、轮廓裁出圆角（见 WidgetColorBlock.kt 的 setColorBlock）。
+  这里故意不写 src / background：对共用的形状图着色会在桌面里串色（#448），画位图塞进来荣耀上也串（#966）。
+  用 ImageView 是因为 RemoteViews 只接受固定的一组控件类型，View 不在其中。课程色和课表页一致，用户改过的也认。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_course_item_root"
@@ -23,11 +23,10 @@
         android:layout_height="match_parent"
         android:layout_marginTop="1dp"
         android:layout_marginBottom="1dp"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY"
-        android:src="@drawable/bg_widget_accent" />
+        android:importantForAccessibility="no" />
 
     <LinearLayout
+        android:id="@+id/widget_course_body"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="7dp"

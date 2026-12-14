@@ -20,5 +20,21 @@ fun formatFixed(value: Double, digits: Int): String {
 /** [formatFixed] 的 `Float` 重载（屏上的回调收的就是 `Float`）。 */
 fun formatFixed(value: Float, digits: Int): String = formatFixed(value.toDouble(), digits)
 
+/**
+ * 文件大小的唯一写法：`512 B`、`900 KB`、`12.3 MB`、`1.49 GB`。下载管理、思源附件与回放、资料站、插件、缓存都用它，
+ * 别再各写一份（以前有的 GB 档出一长串小数，有的 MB 档没单位）。
+ */
+fun formatByteSize(bytes: Long): String {
+    val kb = 1024L
+    val mb = kb * 1024
+    val gb = mb * 1024
+    return when {
+        bytes < kb -> "${bytes.coerceAtLeast(0)} B"
+        bytes < mb -> "${bytes / kb} KB"
+        bytes < gb -> "${formatFixed(bytes.toDouble() / mb, 1)} MB"
+        else -> "${formatFixed(bytes.toDouble() / gb, 2)} GB"
+    }
+}
+
 /** `%02d` 的跨端等价实现。 */
 fun formatTwoDigits(value: Int): String = value.toString().padStart(2, '0')

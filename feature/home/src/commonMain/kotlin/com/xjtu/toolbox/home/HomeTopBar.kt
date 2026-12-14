@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
+import com.xjtu.toolbox.ui.glass.LocalGlassSurfaceScale
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,6 +40,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -52,9 +57,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 编辑态左边是「编辑主页」，右边齿轮 + 对勾。
  *
  * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变；背景从改造前的
- * `progressiveBlurBar` 换成了 COUI 的渐变模糊（[CouiHomeTopBarSurface]），三颗宿主按钮
+ * 背景是 COUI 顶栏表面（[CouiHomeTopBarSurface]，底色渐隐），三颗宿主按钮
  * 走 COUI `TopAppBarButton`（采样同一层表面）。首页这条自定义版式（头像 + 上滑出现的小图标）
- * 暂时不换成 COUI AppBar 组件，只换模糊。
+ * 暂时不换成 COUI AppBar 组件，只换背景。
  */
 @Composable
 internal fun HomeTopBar(
@@ -62,7 +67,7 @@ internal fun HomeTopBar(
     progress: () -> Float,
     /** 状态栏高度：顶栏内容从它下面开始。 */
     topInset: Dp,
-    /** 本页正文采样源（背景 + 滚动内容），交给 COUI 渐变模糊；null = 没有可糊的东西，实色底。 */
+    /** 本页正文采样源（背景 + 滚动内容），交给顶栏按钮采样；null = 经典风格，实色底。 */
     pageBackdrop: CouiPageBackdrop?,
     onTapCollapsed: () -> Unit,
     /** 右上角那一排宿主按钮（`:app` 是搜索、通知）。null = 这一端没有这排按钮。 */
@@ -81,11 +86,14 @@ internal fun HomeTopBar(
     // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
     val latestProgress by rememberUpdatedState(progress)
     val collapsed by remember { derivedStateOf { latestProgress() > 0.5f } }
+    val fog: () -> Float = remember { { (latestProgress() / 0.3f).coerceIn(0f, 1f) } }
     // 首页圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；首页叠在壁纸上，有底更好认
     CouiHomeTopBarSurface(
         pageBackdrop = pageBackdrop,
         gradientColor = MiuixTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
+        // 停在顶部不画背景，随折叠淡入；搜索页是一张实底的新页面，顶上不留首页的雾
+        backgroundAlpha = if (searching) NoFog else fog,
     ) {
         Box(Modifier.fillMaxWidth().height(topInset + BAR_HEIGHT)) {
             // 折叠后点顶栏空白回到顶部；展开时不拦截（内容本来就在上面）
@@ -162,10 +170,17 @@ internal fun HomeTopBar(
                 Box(lift) {
                     AnimatedContent(
                         editing,
-                        transitionSpec = { BarSwap },
+                        transitionSpec = { GlassBarSwap },
                         contentAlignment = Alignment.CenterEnd,
                         label = "barActions",
                     ) { edit ->
+                        val scale = transition.animateFloat(
+                            transitionSpec = {
+                                if (targetState == EnterExitState.Visible) tween(220, delayMillis = 60) else tween(120)
+                            },
+                            label = "barActionsScale",
+                        ) { if (it == EnterExitState.Visible) 1f else SWAP_SCALE }
+                        CompositionLocalProvider(LocalGlassSurfaceScale provides { scale.value }) {
                         if (edit) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -191,6 +206,7 @@ internal fun HomeTopBar(
                         } else {
                             actions?.invoke()
                         }
+                        }
                     }
                 }
             }
@@ -213,10 +229,22 @@ private fun HomeBarAvatar(progress: () -> Float) {
 
 /** 顶栏在常规 / 编辑两套按钮之间切换：旧的缩小淡出，新的放大淡入。 */
 private val BarSwap = ContentTransform(
-    targetContentEnter = fadeIn(tween(200, delayMillis = 60)) + scaleIn(tween(220, delayMillis = 60), initialScale = 0.8f),
-    initialContentExit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f),
+    targetContentEnter = fadeIn(tween(200, delayMillis = 60)) + scaleIn(tween(220, delayMillis = 60), initialScale = SWAP_SCALE),
+    initialContentExit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = SWAP_SCALE),
     sizeTransform = SizeTransform(clip = false),
 )
+
+/**
+ * 同一套切换给玻璃按钮用：容器只淡入淡出，缩放由按钮自己画（见 [LocalGlassSurfaceScale]）。
+ * 玻璃按钮套在缩放的图层里，采样位置晚一帧，按钮外会露出一块矩形。
+ */
+private val GlassBarSwap = ContentTransform(
+    targetContentEnter = fadeIn(tween(200, delayMillis = 60)),
+    initialContentExit = fadeOut(tween(120)),
+    sizeTransform = SizeTransform(clip = false),
+)
+
+private const val SWAP_SCALE = 0.8f
 
 /**
  * 首页搜索结果层。放在录进顶栏采样层的那一层里（顶栏糊的就是它），结果从顶栏下面开始排、能滚到顶栏下面；
@@ -225,7 +253,15 @@ private val BarSwap = ContentTransform(
 @Composable
 internal fun HomeSearchLayer(visible: Boolean, topPadding: Dp, content: (@Composable (topPadding: Dp) -> Unit)?) {
     if (content == null) return
+    // 搜索页盖住整个首页：底栏一起收掉
+    val chrome = com.xjtu.toolbox.ui.LocalShellChromeHidden.current
+    androidx.compose.runtime.DisposableEffect(visible, chrome) {
+        if (visible) chrome?.value = true
+        onDispose { if (visible) chrome?.value = false }
+    }
     androidx.compose.animation.AnimatedVisibility(visible, enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
+      // 实底页面：里面按没有壁纸画，状态栏图标也不用白的
+      com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper {
         Box(
             Modifier.fillMaxSize()
                 .background(MiuixTheme.colorScheme.surface)
@@ -234,8 +270,11 @@ internal fun HomeSearchLayer(visible: Boolean, topPadding: Dp, content: (@Compos
                     awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
                 },
         ) { content(topPadding) }
+      }
     }
 }
+
+private val NoFog: () -> Float = { 0f }
 
 /** 首页折叠顶栏（状态栏以下）的高度，几颗圆钮在里面居中。 */
 internal val BAR_HEIGHT = 52.dp

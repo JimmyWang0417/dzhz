@@ -25,6 +25,20 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.datetime.LocalDateTime
 
+/** 这场考试离现在多久：「今天 08:30」「明天」「还有 3 天」「12 天后」「已结束」「日期待定」。卡片角标和详情色块共用。 */
+internal fun examCountdownLabel(exam: ExamItem, now: LocalDateTime): String {
+    val daysLeft = ExamCountdown.parseDate(exam.examDate)
+        ?.let { (it.toEpochDays() - now.date.toEpochDays()).toInt() }
+    return when (ExamCountdown.phaseOf(exam, now)) {
+        ExamPhase.TODAY -> ExamCountdown.startTimeOf(exam)
+            ?.let { "今天 ${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" } ?: "今天"
+        ExamPhase.SOON -> if (daysLeft == 1) "明天" else "还有 ${daysLeft ?: 0} 天"
+        ExamPhase.LATER -> "${daysLeft ?: 0} 天后"
+        ExamPhase.ENDED -> "已结束"
+        ExamPhase.UNDATED -> "日期待定"
+    }
+}
+
 /**
  * 一张考试卡片，按 [ExamCountdown.ExamPhase] 决定底色、强调色、状态标签和座位号角标。
  *
@@ -58,16 +72,7 @@ internal fun ExamCard(
         ExamPhase.ENDED -> scheme.onSurfaceVariantSummary
         ExamPhase.UNDATED -> scheme.onSurfaceVariantSummary
     }
-    val daysLeft = ExamCountdown.parseDate(exam.examDate)
-        ?.let { (it.toEpochDays() - now.date.toEpochDays()).toInt() }
-    val label = when (phase) {
-        ExamPhase.TODAY -> ExamCountdown.startTimeOf(exam)
-            ?.let { "今天 ${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" } ?: "今天"
-        ExamPhase.SOON -> if (daysLeft == 1) "明天" else "还有 ${daysLeft ?: 0} 天"
-        ExamPhase.LATER -> "${daysLeft ?: 0} 天后"
-        ExamPhase.ENDED -> "已结束"
-        ExamPhase.UNDATED -> "日期待定"
-    }
+    val label = examCountdownLabel(exam, now)
 
     Card(
         modifier = modifier

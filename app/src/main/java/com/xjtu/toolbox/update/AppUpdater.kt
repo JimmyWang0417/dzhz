@@ -22,10 +22,51 @@ import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.bulletin.BulletinRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+
+/** 更新版本轨道：正式版 / 测试版 / 开发版。 */
+enum class UpdateTrack(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    STABLE("stable", "正式版 (Stable)", "经过完整测试的稳定版本，推荐日常使用"),
+    BETA("beta", "测试版 (Beta)", "每 2 天定时同步的测试版本，尝鲜新功能，相对稳定"),
+    DEV("dev", "开发版 (Dev)", "每次提交自动构建的调试包，仅托管在 GitHub（体积较大、可能卡顿或不稳定）"),
+    ;
+
+    val includesBeta: Boolean get() = this == BETA || this == DEV
+    val includesDev: Boolean get() = this == DEV
+
+    /**
+     * 是否读 Cloudflare 上的 `preview.json`。
+     * 那份清单装的是 beta：dev 只挂 GitHub Releases、不传 R2，所以 DEV 轨道不能把它并进候选，
+     * 否则同核心的 beta 会按语义号（dev < beta）把更靠前的 dev 顶掉。
+     */
+    val readsPreviewManifest: Boolean get() = this == BETA
+
+    companion object {
+        fun fromKey(raw: String?): UpdateTrack = when (raw?.trim()?.lowercase()) {
+            "beta", "preview" -> BETA
+            "dev", "alpha" -> DEV
+            else -> STABLE
+        }
+
+        fun defaultForVersion(versionName: String, isPreviewBuild: Boolean): UpdateTrack {
+            val lower = versionName.trim().lowercase()
+            return when {
+                "-dev." in lower || lower.endsWith("-dev") -> DEV
+                "-beta." in lower || isPreviewBuild -> BETA
+                else -> STABLE
+            }
+        }
+    }
+}
 
 data class AppUpdateInfo(
     val version: String,
@@ -110,16 +151,37 @@ object AppUpdater {
      */
     suspend fun fetchLatest(
         channel: String,
-        includePreview: Boolean = false,
+        track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo = withContext(Dispatchers.IO) {
-        if (normalizeChannel(channel) == CHANNEL_GITHUB) fetchGithubLatest(includePreview)
-        else fetchCloudflareLatest(includePreview)
-            ?: fetchFallbackLatest(includePreview)
-            ?: error("检查更新失败")
+        if (normalizeChannel(channel) == CHANNEL_GITHUB) {
+            fetchGithubLatest(track)
+        } else {
+            val r2 = fetchCloudflareLatest(track.readsPreviewManifest)
+            if (track.includesDev) {
+                // dev 仅托管在 GitHub Releases（不传 Cloudflare R2），因此需额外查 GitHub 并与 R2 结果取新者。
+                // R2 这边只贡献 stable.json：dev 轨道不读 preview.json，那份是 beta 的清单。
+                val gh = fetchFallbackLatest(UpdateTrack.DEV)
+                pickNewerUpdateInfo(r2, gh) ?: error("检查更新失败")
+            } else {
+                r2 ?: fetchFallbackLatest(track) ?: error("检查更新失败")
+            }
+        }
     }
 
-    private suspend fun fetchFallbackLatest(includePreview: Boolean): AppUpdateInfo? =
-        runCatching { fetchGithubLatest(includePreview) }.getOrNull()
+    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
+    suspend fun fetchLatest(
+        channel: String,
+        includePreview: Boolean,
+    ): AppUpdateInfo = fetchLatest(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
+
+    private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =
+        runCatching { fetchGithubLatest(track) }.getOrNull()
+
+    internal fun pickNewerUpdateInfo(a: AppUpdateInfo?, b: AppUpdateInfo?): AppUpdateInfo? =
+        listOfNotNull(a, b).maxWithOrNull { x, y ->
+            val cmp = BulletinRules.compareVersions(x.version, y.version)
+            if (cmp != 0) cmp else x.publishedAtMillis.compareTo(y.publishedAtMillis)
+        }
 
     /** 清单不可用或字段非法时返回 null，交给 GitHub 兜底。 */
     private fun fetchCloudflareLatest(includePreview: Boolean): AppUpdateInfo? {
@@ -130,13 +192,10 @@ object AppUpdater {
 
     internal fun pickNewestManifest(a: UpdateManifest?, b: UpdateManifest?): UpdateManifest? =
         listOfNotNull(a, b).maxWithOrNull { x, y ->
-            val xTime = x.publishedAtMillis()
-            val yTime = y.publishedAtMillis()
-            if (xTime > 0 && yTime > 0 && xTime != yTime) {
-                xTime.compareTo(yTime)
-            } else {
-                BulletinRules.compareVersions(x.versionName, y.versionName)
-            }
+            // 按语义版本号优先（同基号下正式版 6.3.0 > 预览版 6.3.0-beta.4），
+            // 避免预览版晚于正式版发布时盖掉正式版；同版本再按发布时刻比较。
+            val cmp = BulletinRules.compareVersions(x.versionName, y.versionName)
+            if (cmp != 0) cmp else x.publishedAtMillis().compareTo(y.publishedAtMillis())
         }
 
     private fun UpdateManifest.publishedAtMillis(): Long =
@@ -185,12 +244,12 @@ object AppUpdater {
     }.getOrNull()
 
     private suspend fun fetchGithubLatest(
-        includePreview: Boolean,
+        track: UpdateTrack,
     ): AppUpdateInfo {
-        if (includePreview) {
+        if (track != UpdateTrack.STABLE) {
             val url = "https://api.github.com/repos/xjtu-dzhz/dzhz/releases?per_page=30"
             val array = AppJson.parseToJsonElement(fetchText(url)).jsonArray
-            pickRelease(array, BuildConfig.VERSION_NAME, includePreview = true)
+            pickRelease(array, BuildConfig.VERSION_NAME, track)
                 ?.let { return it }
         }
         return fetchGithubRelease()
@@ -211,26 +270,119 @@ object AppUpdater {
     /** 仅当远端版本比本机新时返回，给设置里「检查更新」用。 */
     suspend fun check(
         channel: String,
-        includePreview: Boolean = false,
+        track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo? {
-        val latest = fetchLatest(channel, includePreview)
+        val latest = fetchLatest(channel, track)
         return latest.takeIf {
-            isNewerUpdate(BuildConfig.VERSION_NAME, it)
+            isNewerUpdate(BuildConfig.VERSION_NAME, it, track)
         }
     }
 
-    internal fun isNewerUpdate(current: String, candidate: AppUpdateInfo): Boolean {
-        val comparison = BulletinRules.compareVersions(current, candidate.version)
-        if (comparison < 0) return true
-        // dev 构建沿用当前正式版基号。用户主动开启预览后，同基号的 dev 也应可升级。
-        return comparison > 0 && candidate.isPreview && '-' !in current &&
-            current.removePrefix("v") == candidate.version.removePrefix("v").substringBefore('-')
+    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
+    suspend fun check(
+        channel: String,
+        includePreview: Boolean,
+    ): AppUpdateInfo? = check(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
+
+    /**
+     * 远端是否比本机新。
+     *
+     * [UpdateTrack.DEV] 下，同一核心版本的 dev 一律比 beta 新：beta 是从 dev 某次提交切出来的
+     * 快照，同核心内 dev 只会更靠前。这条只影响「本机装的是 beta、切到 dev 轨道」的场景，
+     * 跨核心仍按核心号比。语义号比较器把 dev 排在 beta 前面（dev < beta），公告也在用它，
+     * 所以在这里单独处理，不去改 [BulletinRules.compareVersions]。
+     */
+    internal fun isNewerUpdate(
+        current: String,
+        candidate: AppUpdateInfo,
+        track: UpdateTrack = UpdateTrack.STABLE,
+        localCommitMillis: Long = BuildConfig.SOURCE_COMMIT_MILLIS,
+    ): Boolean {
+        if (track == UpdateTrack.DEV) {
+            newerThanLocalBuild(current, candidate, localCommitMillis)?.let { return it }
+            compareDevAheadOfBeta(current, candidate.version)?.let { return it < 0 }
+        }
+        return BulletinRules.compareVersions(current, candidate.version) < 0
     }
 
+    /**
+     * 本机是本地构建（`-dev.local`）、候选是同核心的预发布时：`local` 没有序号，按语义号比会排在
+     * 所有数字序号之后，远端 dev 永远检测不到。改按时间比：候选发布晚于本机所在提交才算新；
+     * 两边有一个时间不明就当候选更新（宁可多提示一次）。跨核心或候选是正式版时返回 null，照常比。
+     */
+    private fun newerThanLocalBuild(current: String, candidate: AppUpdateInfo, localCommitMillis: Long): Boolean? {
+        val dash = current.indexOf('-')
+        if (dash < 0 || !current.substring(dash + 1).equals("dev.local", ignoreCase = true)) return null
+        val candidateDash = candidate.version.indexOf('-')
+        if (candidateDash < 0 || candidate.version.substring(0, candidateDash) != current.substring(0, dash)) return null
+        if (localCommitMillis <= 0 || candidate.publishedAtMillis <= 0) return true
+        return candidate.publishedAtMillis > localCommitMillis
+    }
+
+    /**
+     * 同核心、两边都带预发布后缀时按「dev 比 beta 新」给序；跨核心或有一边是正式版时返回 null，
+     * 交给语义号比较（正式版同核心仍高于任何预发布版）。
+     */
+    private fun compareDevAheadOfBeta(current: String, candidate: String): Int? {
+        val a = current.trim()
+        val b = candidate.trim()
+        val dashA = a.indexOf('-')
+        val dashB = b.indexOf('-')
+        if (dashA < 0 || dashB < 0) return null
+        if (a.substring(0, dashA) != b.substring(0, dashB)) return null
+        val stageA = a.substring(dashA + 1).substringBefore('.').lowercase()
+        val stageB = b.substring(dashB + 1).substringBefore('.').lowercase()
+        return when {
+            stageA == "dev" && stageB == "beta" -> 1   // 本机是 dev、候选是 beta：候选更旧
+            stageA == "beta" && stageB == "dev" -> -1  // 本机是 beta、候选是 dev：候选更新
+            else -> null
+        }
+    }
+
+    internal fun isDevPrerelease(version: String, tagName: String = ""): Boolean {
+        val v = version.trim().lowercase()
+        val t = tagName.trim().lowercase()
+        return "-dev." in v || v.endsWith("-dev") || t.startsWith("dev-")
+    }
+
+    /**
+     * 预发布版在当前轨道里该不该进候选；该进就返回版本号（CI 约定 name 是完整版本号，
+     * 如 6.3.1-beta.1 / 6.3.1-dev.1），不该进返回 null。
+     *
+     * DEV 轨道只收 dev：beta 是 dev 某次提交切出来的快照，同核心内比最新的 dev 旧，
+     * 放进候选会被语义号（dev < beta）顶掉，表现为「dev 新版本检测不到」和 beta/dev 之间横跳。
+     */
+    private fun prereleaseVersionFor(
+        track: UpdateTrack,
+        name: String,
+        tagName: String,
+        hasApk: Boolean,
+    ): String? {
+        if (track == UpdateTrack.STABLE) return null
+        // 预览版必须有 apk asset
+        if (!hasApk) return null
+        if (name.isBlank()) return null
+        val isDev = isDevPrerelease(name, tagName)
+        if (isDev && !track.includesDev) return null
+        if (!isDev && track == UpdateTrack.DEV) return null
+        return name
+    }
+
+    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
     fun pickRelease(
         releases: JsonArray,
         currentVersion: String,
         includePreview: Boolean = false,
+    ): AppUpdateInfo? = pickRelease(
+        releases = releases,
+        currentVersion = currentVersion,
+        track = if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE,
+    )
+
+    fun pickRelease(
+        releases: JsonArray,
+        currentVersion: String,
+        track: UpdateTrack,
     ): AppUpdateInfo? {
         val candidates = mutableListOf<AppUpdateInfo>()
         for (el in releases) {
@@ -262,12 +414,12 @@ object AppUpdater {
 
             val version: String
             if (isPrerelease) {
-                if (!includePreview) continue
-                // 预览版必须有 apk asset
-                if (apkAsset == null || downloadUrl.isNullOrBlank()) continue
-                // 预览版版本号从 name 取（CI 约定 name 为完整版本号，如 4.9.8-dev.12）
-                if (name.isBlank()) continue
-                version = name
+                version = prereleaseVersionFor(
+                    track = track,
+                    name = name,
+                    tagName = tagName,
+                    hasApk = apkAsset != null && !downloadUrl.isNullOrBlank(),
+                ) ?: continue
             } else {
                 // 正式版
                 val ver = tagName.removePrefix("v").trim()
@@ -293,11 +445,11 @@ object AppUpdater {
             )
         }
 
-        // GitHub 的稳定版排序与语义版本号都可能把同基号预览压在后面；按发布时刻选，缺时间才按版本号。
+        // 按语义版本号选最新：同基号下正式版（6.3.0）始终高于预览版（6.3.0-beta.4），
+        // 避免预览版晚于正式版发布时盖掉正式版；版本号相同时再按发布时间决胜。
         return candidates.maxWithOrNull { a, b ->
-            if (includePreview && a.publishedAtMillis > 0 && b.publishedAtMillis > 0 && a.publishedAtMillis != b.publishedAtMillis)
-                a.publishedAtMillis.compareTo(b.publishedAtMillis)
-            else BulletinRules.compareVersions(a.version, b.version)
+            val cmp = BulletinRules.compareVersions(a.version, b.version)
+            if (cmp != 0) cmp else a.publishedAtMillis.compareTo(b.publishedAtMillis)
         }
     }
 
@@ -318,87 +470,97 @@ object AppUpdater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /** 同一时间只下一个安装包：连点两次不会两路同时写，第二次等第一次下完直接用它的结果。 */
+    private val downloadLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * 下载安装包并核对 SHA-256。拿不到校验值（某个线路没给哈希）就不交给安装：
+     * 装一个没核对过的安装包，等于把升级的安全交给了下载线路。取消（离开页面、点停止）会立刻断开连接。
+     */
     suspend fun download(
         context: Context,
         info: AppUpdateInfo,
         onProgress: (Float) -> Unit,
-    ): File = withContext(Dispatchers.IO) {
-        android.util.Log.d("AppUpdater", "准备下载，版本: ${info.version}, 期望哈希: ${info.sha256}")
-        val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val target = File(updateDir, "xjtu-toolbox-$safeVersion.apk")
-        val partial = File(updateDir, "${target.name}.part")
+    ): File = downloadLock.withLock {
+        withContext(Dispatchers.IO) {
+            val expected = info.sha256?.trim()?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+                ?: error("这个版本没有安装包校验值，为安全起见不安装；可以换个下载线路再试")
+            val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val safeVersion = info.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val target = File(updateDir, "xjtu-toolbox-$safeVersion.apk")
+            // 上一次已经下好、核对过的同一个包：不再下一遍
+            if (target.isFile && sha256Hex(target) == expected) return@withContext target
+            val partial = File(updateDir, "${target.name}.${System.nanoTime()}.part")
 
-        val urls = (listOf(info.downloadUrl) + info.mirrors)
-            .filter { it.isNotBlank() }
-            .distinct()
-        var lastError: Exception? = null
-        for (url in urls) {
+            val urls = (listOf(info.downloadUrl) + info.mirrors)
+                .filter { it.isNotBlank() }
+                .distinct()
+            var lastError: Exception? = null
             try {
-                downloadTo(url, partial, onProgress)
-                if (partial.length() < 100_000L || partial.inputStream().use {
-                        it.read() != 0x50 || it.read() != 0x4B
-                    }) {
-                    error("下载内容不是有效安装包")
+                for (url in urls) {
+                    try {
+                        downloadTo(url, partial, onProgress)
+                        if (partial.length() < 100_000L || partial.inputStream().use {
+                                it.read() != 0x50 || it.read() != 0x4B
+                            }) {
+                            error("下载内容不是有效安装包")
+                        }
+                        if (sha256Hex(partial) != expected) error("安装包 SHA-256 校验失败")
+                        lastError = null
+                        break
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("AppUpdater", "下载失败，尝试下一个源: $url", e)
+                        lastError = e
+                        partial.delete()
+                    }
                 }
-                lastError = null
-                break
-            } catch (e: Exception) {
-                android.util.Log.w("AppUpdater", "下载失败，尝试下一个源: $url", e)
-                lastError = e
+                if (lastError != null || !partial.exists()) throw lastError ?: IllegalStateException("下载失败")
+                if (target.exists()) target.delete()
+                if (!partial.renameTo(target)) error("无法保存安装包")
+            } finally {
                 partial.delete()
             }
+            withContext(Dispatchers.Main) { com.xjtu.toolbox.platform.showBriefMessage("安装包 SHA-256 校验通过") }
+            target
         }
-        if (lastError != null || !partial.exists()) {
-            throw lastError ?: error("下载失败")
-        }
-
-        val expected = info.sha256
-        var toastMsg: String?
-        if (!expected.isNullOrBlank()) {
-            val actual = sha256Hex(partial)
-            if (!actual.equals(expected, ignoreCase = true)) {
-                partial.delete()
-                error("安装包 SHA-256 校验失败")
-            }
-            toastMsg = "安装包 SHA-256 校验通过"
-        } else {
-            toastMsg = "未获取到哈希，已跳过校验"
-        }
-
-        if (target.exists()) target.delete()
-        if (!partial.renameTo(target)) error("无法保存安装包")
-
-        toastMsg.let { msg ->
-            withContext(Dispatchers.Main) {
-                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
-        target
     }
 
-    private fun downloadTo(
+    /** 边下边看协程还在不在：取消时断开连接，不在后台把整个安装包下完。 */
+    private suspend fun downloadTo(
         url: String,
         partial: File,
         onProgress: (Float) -> Unit,
     ) {
-        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            if (!response.isSuccessful) error("下载失败（${response.code}）")
-            val body = response.body ?: error("下载内容为空")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                partial.outputStream().use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var downloaded = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        downloaded += count
-                        if (total > 0) onProgress(downloaded.toFloat() / total)
+        val call = client.newCall(Request.Builder().url(url).build())
+        val job = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        val cancelHook = job?.invokeOnCompletion { if (job.isCancelled) call.cancel() }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) error("下载失败（${response.code}）")
+                val body = response.body ?: error("下载内容为空")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    partial.outputStream().use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        var downloaded = 0L
+                        while (true) {
+                            job?.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            downloaded += count
+                            if (total > 0) onProgress(downloaded.toFloat() / total)
+                        }
                     }
                 }
             }
+        } catch (e: java.io.IOException) {
+            job?.ensureActive()
+            throw e
+        } finally {
+            cancelHook?.dispose()
         }
     }
 

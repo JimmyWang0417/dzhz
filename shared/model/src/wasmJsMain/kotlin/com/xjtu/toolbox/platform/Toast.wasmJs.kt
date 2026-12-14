@@ -1,10 +1,6 @@
 package com.xjtu.toolbox.platform
 
-/** Web 端：交给页面根部的 Snackbar，`ToolboxWebApp` 负责挂上 [sink]。 */
-object WebBriefMessages {
-    var sink: ((String) -> Unit)? = null
-}
-
+/** Web 端：交给 `ToolboxWebApp` 挂在 [BriefMessages.sink] 上的页面根部 Snackbar。 */
 actual fun showBriefMessage(message: String) {
-    WebBriefMessages.sink?.invoke(message)
+    BriefMessages.sink?.invoke(message)
 }

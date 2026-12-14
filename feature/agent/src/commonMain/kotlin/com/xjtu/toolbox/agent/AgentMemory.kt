@@ -10,13 +10,13 @@ class AgentMemory(
     /** 当前账号命名空间的偏好存储，**每次调用重新解析**（切账号即切文件）。 */
     private val storeOf: () -> KeyValueStore = { keyValueStore(STORE + AccountContext.safeSuffix()) },
     /** 不分账号的旧版存储，只用于一次性迁移。 */
-    private val legacyStoreOf: () -> KeyValueStore = { keyValueStore(STORE) },
+    private val legacyStoreOf: (() -> KeyValueStore)? = { keyValueStore(STORE) },
 ) {
 
     /** 按账号分开存，和屁岱的配置、会话一致：偏好会写进系统提示，发给该账号配置的服务商。 */
     private fun prefs(): KeyValueStore {
         val p = storeOf()
-        if (AccountContext.activeAccountId != null) {
+        if (AccountContext.activeAccountId != null && legacyStoreOf != null) {
             val legacy = legacyStoreOf()
             val legacyKeys = order(legacy)
             if (legacyKeys.isNotEmpty()) {
@@ -41,9 +41,10 @@ class AgentMemory(
     }
 
     fun remember(key: String, value: String): String {
-        val k = key.trim().take(40)
-        val v = value.trim().take(120)
+        val k = oneLine(key).take(40)
+        val v = oneLine(value).take(120)
         if (k.isEmpty() || v.isEmpty()) return "键和内容都不能为空。"
+        if (k.startsWith(RESERVED_PREFIX)) return "键名不能以「$RESERVED_PREFIX」开头。"
         val p = prefs()
         // 重写同一个键时把它挪到队尾，让"最近提过的"最后被淘汰。
         val next = (order(p) - k) + k
@@ -60,7 +61,8 @@ class AgentMemory(
     }
 
     fun forget(key: String): String {
-        val k = key.trim()
+        val k = oneLine(key)
+        if (k.startsWith(RESERVED_PREFIX)) return "没有记过「$k」。"
         val p = prefs()
         if (p.getString(k) == null) return "没有记过「$k」。"
         p.remove(k)
@@ -116,7 +118,8 @@ class AgentMemory(
         if (items.isEmpty()) return ""
         return buildString {
             append("\n# 用户让你记住的\n")
-            items.forEach { (k, v) -> append("- $k：$v\n") }
+            // 老数据里可能有换行：逐条压成一行，值里写不出新的标题段
+            items.forEach { (k, v) -> append("- ${oneLine(k)}：${oneLine(v)}\n") }
             append("和上面的用户画像冲突时（校区、学院、专业、年级、书院等）以这里为准：学校系统常常没更新（校区搬迁、转专业）。")
             append("选通知来源、找教室食堂、排日程都按这里的说法来。\n")
         }.trimEnd()
@@ -127,7 +130,14 @@ class AgentMemory(
         const val STORE = "agent_memory"
         const val MAX_ITEMS = 20
 
-        private const val KEY_ORDER = "__order"
+        /** 内部用的键都以它开头（键序表），用户的偏好键不许以它开头，免得写坏键序。 */
+        private const val RESERVED_PREFIX = "__"
+        private const val KEY_ORDER = RESERVED_PREFIX + "order"
+
+        /** 偏好进系统提示：换行、制表、控制字符（含键序分隔符）一律压成空格，一条只占一行。 */
+        internal fun oneLine(text: String): String =
+            text.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }
+                .joinToString("").replace(Regex(" {2,}"), " ").trim()
 
         /** 键序的分隔符 `\u0001`，不能改（老数据在用）。 */
         private const val SEP = "\u0001"

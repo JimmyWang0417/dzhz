@@ -4,13 +4,22 @@ import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SessionBackend
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.SecurePrefs
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.util.redactUrl
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,6 +44,11 @@ import java.io.File
 class AccountManager(
     private val context: Context,
     private val accountStore: AccountStore,
+    private val webStorageCleanup: (Context) -> Unit = {
+        com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
+    },
+    private val refreshNotifications: (Context) -> Unit =
+        com.xjtu.toolbox.notification.DynamicScheduleScheduler::requestRefresh,
 ) : AccountsController {
 
     lateinit var sessionManager: SessionManager
@@ -45,30 +59,78 @@ class AccountManager(
     /** 序列化所有账号切换/新增/删除/登出操作，避免并发导致命名空间与 AccountContext 错位。 */
     private val switchLock = Mutex()
 
+    private val transactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal var identityChanging by mutableStateOf(false)
+        private set
+
+    // 账号页随会话重建，事务及清理必须由进程级账号管理器持有。
+    private suspend fun <T> changeIdentity(
+        changesActiveIdentity: () -> Boolean = { true },
+        block: suspend () -> T,
+    ): T = transactionScope.async {
+        switchLock.withLock {
+            val changing = changesActiveIdentity()
+            identityChanging = changing
+            try {
+                block()
+            } finally {
+                identityChanging = false
+                // 切号、登出、删号后桌面小组件立刻换成新账号的（或清空），不等下一次定时刷新
+                if (changing) runCatching {
+                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                }
+            }
+        }
+    }.await()
+
+    /** 短暂锁定已提交的账号快照，遇到切号或新增账号验证则跳过本次读取。 */
+    internal fun <T> withCommittedAccount(block: (Account, AccountActivation) -> T): T? {
+        if (!switchLock.tryLock()) return null
+        try {
+            return committedAccountLocked(block)
+        } finally {
+            switchLock.unlock()
+        }
+    }
+
+    private fun <T> committedAccountLocked(block: (Account, AccountActivation) -> T): T? {
+        val account = accountStore.activeAccount() ?: return null
+        if (account.accountId != AccountContext.activeAccountId || account.accountId != holder.accountId ||
+            account.accountId != sessionManager.credentials?.first
+        ) return null
+        return block(account, AccountActivation(account.accountId, AccountContext.switchEpoch))
+    }
+
+    internal suspend fun captureActivation(): AccountActivation? = switchLock.withLock {
+        committedAccountLocked { _, activation -> activation }
+    }
+
+    internal suspend fun <T> withActivation(expected: AccountActivation, block: () -> T): T? = switchLock.withLock {
+        committedAccountLocked { _, actual -> if (expected.matches(actual)) block() else null }
+    }
+
+    internal suspend fun isCurrentActivation(expected: AccountActivation): Boolean =
+        withActivation(expected) { true } == true
+
     override fun accountList(): List<Account> = accountStore.list()
     fun activeAccount(): Account? = accountStore.activeAccount()
     fun accountCount(): Int = accountStore.list().size
 
     /**
      * 清空 WebView 的 cookie 和 localStorage / IndexedDB，并作废一网通办令牌。内置浏览器会把 CAS 的 TGC
-     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。WebView 只能在主线程动；失败不影响切换。
+     * 同步进 WebView，不清的话换了账号打开内置浏览器还是上一个人。
+     * 清理标记失败由 WebView 屏障保留，不能中断原生身份切换或回滚。
      */
     private fun clearWebViewStorage() {
         com.xjtu.toolbox.auth.CampusProbe.ywtbToken = null
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            runCatching {
-                android.webkit.CookieManager.getInstance().removeAllCookies(null)
-                android.webkit.CookieManager.getInstance().flush()
-                android.webkit.WebStorage.getInstance().deleteAllData()
-            }.onFailure { Log.w(TAG, "clear WebView storage failed: ${it.message}") }
-        }
+        webStorageCleanup(context)
     }
 
     /**
      * 切换到目标账号。幂等：若已是当前账号则仅更新 lastUsedAt。
      * @return 切换后的 [Account]；目标不存在则返回 null。
      */
-    override suspend fun switchTo(accountId: String): Account? = switchLock.withLock {
+    override suspend fun switchTo(accountId: String): Account? = changeIdentity {
         switchToLocked(accountId)
     }
 
@@ -86,7 +148,7 @@ class AccountManager(
         Log.i(TAG, "Switching account: ${AccountContext.activeAccountId.redactUrl()} -> ${accountId.redactUrl()}")
         // 1) 清旧账号内存态
         holder.clearInMemorySessionState()
-        // 1.5) 清 WebView 本地存储：移动交大等页面把令牌存在 localStorage（cookie 清不掉），
+        // 1.5) 清 WebView 本地存储：不少校内页面把令牌存在 localStorage（cookie 清不掉），
         // WebVPN 下各站点还共用同一个 origin，不清会让新账号捡到上一个账号仍有效的令牌。
         clearWebViewStorage()
         // 2) 重建 SessionManager backends（旧 cookieJar 磁盘保留以便切回）
@@ -98,7 +160,7 @@ class AccountManager(
         // 4) 持久化激活指针 + lastUsedAt
         accountStore.setActive(accountId)
         accountStore.update(accountId) { it.copy(lastUsedAt = System.currentTimeMillis()) }
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        refreshNotifications(context)
         // 5) 通知 UI：避免在「我的」页面改信息时误以为是当前账号。
         // 显式切到 Main 线程：mutableStateOf 的写入对其他线程不可见，必须在主线程上 set。
         withContext(Dispatchers.Main) {
@@ -117,9 +179,20 @@ class AccountManager(
         username: String,
         password: String,
         accountType: AccountType,
-    ): Result<Account> = withContext(Dispatchers.IO) {
-        switchLock.withLock {
-            addAccountLocked(username, password, accountType)
+    ): Result<Account> {
+        if (username.isBlank() || password.isBlank()) {
+            return Result.failure(IllegalArgumentException("学号和密码不能为空"))
+        }
+        if (withContext(Dispatchers.IO) { accountStore.get(username) } != null) {
+            return Result.failure(IllegalArgumentException("该账号已存在"))
+        }
+        return changeIdentity {
+            val result = withContext(Dispatchers.IO) { addAccountLocked(username, password, accountType) }
+            // 原发起页已卸载，失败结果由宿主显示。
+            result.exceptionOrNull()?.let {
+                com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "添加账号"))
+            }
+            result
         }
     }
 
@@ -146,6 +219,8 @@ class AccountManager(
 
         // 切到新账号命名空间
         holder.clearInMemorySessionState()
+        // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
+        clearWebViewStorage()
         sessionManager.reconfigureForAccount(AccountContext.suffixFor(username))
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
@@ -161,8 +236,11 @@ class AccountManager(
             // 回滚到原账号
             val cause = loginResult.exceptionOrNull() ?: IllegalStateException("登录失败")
             Log.w(TAG, "addAccount login failed: ${cause.message}")
-            rollbackTo(previousActiveId)
-            wipeAccountFiles(username, cookiesOnly = false) // 这个账号没落库，登录过程留下的文件一并清掉
+            withContext(NonCancellable) {
+                rollbackTo(previousActiveId)
+                wipeAccountFiles(username, cookiesOnly = false)
+            }
+            if (cause is CancellationException) throw cause
             return Result.failure(cause)
         }
 
@@ -174,9 +252,18 @@ class AccountManager(
             rsaPublicKey = sessionManager.cachedRsaKey ?: tempAccount.rsaPublicKey,
             rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
         )
-        accountStore.upsert(persisted, setActive = true)
-        accountStore.update(username) { it.copy(lastUsedAt = System.currentTimeMillis()) }
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        try {
+            accountStore.upsert(persisted, setActive = true)
+        } catch (e: Exception) {
+            withContext(NonCancellable) {
+                runCatching { accountStore.remove(username) }.exceptionOrNull()?.let(e::addSuppressed)
+                rollbackTo(previousActiveId)
+                wipeAccountFiles(username, cookiesOnly = false)
+            }
+            if (e is CancellationException) throw e
+            return Result.failure(e)
+        }
+        refreshNotifications(context)
         Log.i(TAG, "addAccount ok: $username")
         withContext(Dispatchers.Main) {
             holder.switchNotice = "已添加并切换到「${nickname ?: username}」"
@@ -188,10 +275,14 @@ class AccountManager(
      * 更新账号密码（用户在设置页改密后调用）。同步清除密码失效熔断。
      */
     override suspend fun updatePassword(accountId: String, newPassword: String) {
-        accountStore.update(accountId) { it.copy(password = newPassword) }
-        if (AccountContext.activeAccountId == accountId) {
-            holder.savedPassword = newPassword
-            sessionManager.setCredentials(accountId, newPassword)
+        // 写存储、「确认当前账号」与「写入凭据」必须在账号切换锁内原子完成（CodeRabbit 六轮）：
+        // 切换若插在中间，会写出「旧账号密码 + 新账号代数」的错配快照；等锁时被取消则两边都保持旧密码。
+        switchLock.withLock {
+            accountStore.update(accountId) { it.copy(password = newPassword) }
+            if (AccountContext.activeAccountId == accountId) {
+                holder.savedPassword = newPassword
+                sessionManager.setCredentials(accountId, newPassword)
+            }
         }
     }
 
@@ -203,46 +294,77 @@ class AccountManager(
         accountStore.update(accountId) { it.copy(nickname = nickname) }
     }
 
-    /**
-     * 「我的」页首次登录成功后落库当前账号。与 [addAccount] 不同：假定 JWXT 已登录，不再探活。
-     * 登录发生在匿名命名空间，这里把会话 cookie 搬进账号命名空间，匿名罐清空。
-     */
-    suspend fun persistCurrentLogin(username: String, password: String, accountType: AccountType) =
-        withContext(Dispatchers.IO) {
-            switchLock.withLock {
-                // 登录链可能还没把 fp 写回 SessionManager，用旧记录兜底，免得下次切回又触发 MFA
+    /** 首登验证、账号落库和会话换绑共用账号切换锁。 */
+    internal suspend fun loginFromProfile(
+        state: AppLoginState,
+        username: String,
+        password: String,
+    ) = withContext(Dispatchers.IO) {
+        switchLock.withLock {
+            val previous = AccountContext.activeAccountId
+            check(previous == null || previous == username) { "当前账号已切换，请重试" }
+            try {
+                state.prepareCredentialsForLogin(username, password)
+                state.ensureCampusDetected()
+                sessionManager.purgeAnonymousSession()
+                sessionManager.ensureSite(com.xjtu.toolbox.auth.LoginType.JWXT, userInitiated = true)
                 val existing = accountStore.get(username)
                 val account = Account(
                     accountId = username,
                     password = password,
-                    accountType = accountType,
-                    nickname = holder.ywtbUserInfo?.userName,
+                    accountType = state.accountType,
+                    nickname = existing?.nickname,
                     fpVisitorId = sessionManager.fpVisitorId ?: existing?.fpVisitorId,
                     rsaPublicKey = sessionManager.cachedRsaKey ?: existing?.rsaPublicKey,
                     rsaKeyTime = if (sessionManager.cachedRsaKey != null) System.currentTimeMillis() else 0L,
                     lastUsedAt = System.currentTimeMillis(),
                 )
+                // First-login persistence also changes the active identity; publish the same barrier as other transitions.
+                clearWebViewStorage()
                 accountStore.upsert(account, setActive = true)
-                val previous = AccountContext.activeAccountId
-                if (previous != username) {
-                    val suffix = AccountContext.suffixFor(username)
-                    if (previous == null) sessionManager.adoptAnonymousSession(suffix)
-                    else sessionManager.reconfigureForAccount(suffix)
+                if (previous == null) {
+                    try {
+                        sessionManager.adoptAnonymousSession(AccountContext.suffixFor(username))
+                    } catch (e: Exception) {
+                        runCatching { sessionManager.reconfigureForAnonymous() }.exceptionOrNull()?.let(e::addSuppressed)
+                        runCatching { accountStore.clearActive() }.exceptionOrNull()?.let(e::addSuppressed)
+                        throw e
+                    }
                 }
-                holder.loadIdentityFromAccount(account)
+                state.loadIdentityFromAccount(account)
+                state.finishPreparedLogin()
+                committedAccountLocked { _, activation -> activation }
+            } catch (e: Exception) {
+                state.discardPreparedCredentials()
+                throw e
             }
         }
+    }
 
     /**
-     * 删除账号：清除其全部命名空间存储（cookies / DataCache / Agent 会话 / 校园卡缓存 / Room 行）。
+     * 删除账号：清除凭据及缓存；未核对的体育办理保护单独保留，重新添加同一账号仍生效。
      * @param deleteCache true=同时删除本地缓存（课表/成绩/对话）；false=仅删凭据与 cookies。
      */
-    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = withContext(Dispatchers.IO) {
-        switchLock.withLock { removeAccountLocked(accountId, deleteCache) }
+    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = changeIdentity(
+        changesActiveIdentity = { AccountContext.activeAccountId == accountId },
+    ) {
+        withContext(Dispatchers.IO) { removeAccountLocked(accountId, deleteCache) }
     }
 
     private suspend fun removeAccountLocked(accountId: String, deleteCache: Boolean): Boolean {
         val account = accountStore.get(accountId) ?: return false
+        return if (deleteCache) {
+            com.xjtu.toolbox.notification.withExamReminderCacheCleared(accountId) { removeKnownAccount(account, true) }
+        } else {
+            removeKnownAccount(account, false)
+        }
+    }
+
+    private suspend fun removeKnownAccount(account: Account, deleteCache: Boolean): Boolean {
+        val accountId = account.accountId
+        if (deleteCache) com.xjtu.toolbox.inbox.InboxStore.clearAccount(accountId)
+        val retainedSportsWrite = deleteCache &&
+            com.xjtu.toolbox.sports.SportsWriteStore.forAccount(context, accountId).read() != null
 
         // 当前账号要清正在用的 jar，否则 debounce 写盘会把 TGC 写回
         if (AccountContext.activeAccountId == accountId) {
@@ -269,6 +391,9 @@ class AccountManager(
         withContext(Dispatchers.Main) {
             holder.switchNotice = if (deleteCache) "已彻底删除账号「${account.nickname ?: account.accountId}」及本地缓存"
                 else "已删除账号「${account.nickname ?: account.accountId}」（保留缓存）"
+            if (retainedSportsWrite) {
+                holder.switchNotice = "已删除账号及缓存；未核对的体育办理保护仍保留，重新添加该账号后可核对或恢复。"
+            }
         }
         return true
     }
@@ -277,8 +402,8 @@ class AccountManager(
      * 登出当前账号：清当前 session cookies + 内存态，保留账号记录与缓存。
      * 下次切换该账号时需重新走 CAS（可能 MFA）。
      */
-    suspend fun logoutCurrent() = switchLock.withLock {
-        val id = AccountContext.activeAccountId ?: return@withLock
+    suspend fun logoutCurrent() = changeIdentity {
+        val id = AccountContext.activeAccountId ?: return@changeIdentity
         // 清正在用的 jar（取消 debounce 写盘），不要另 new 一份同名 jar：活着的那份仍会把 TGC 写回
         runCatching {
             AccessMode.entries.forEach { sessionManager.backend(it).clearAuth() }
@@ -288,13 +413,15 @@ class AccountManager(
         holder.clearInMemorySessionState()
         sessionManager.reconfigureForAnonymous()
         accountStore.clearActive()
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+        refreshNotifications(context)
         Log.i(TAG, "logoutCurrent(${id.redactUrl()}) done")
     }
 
     /** 新增账号失败后退回原账号（没有原账号就回到未登录）。 */
     private suspend fun rollbackTo(previousActiveId: String?) {
         holder.clearInMemorySessionState()
+        // 失败的新增流程也可能接触学校网页；回滚前再次发布清理屏障。
+        clearWebViewStorage()
         val prev = previousActiveId?.let { accountStore.get(it) }
         if (prev != null) {
             sessionManager.reconfigureForAccount(AccountContext.suffixFor(prev.accountId))
@@ -322,6 +449,7 @@ class AccountManager(
         runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
         runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
         runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
+        // Removing login/cache data does not establish the outcome of a school request.
         for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
             "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
             runCatching { File(app.filesDir, name).deleteRecursively() }
@@ -345,7 +473,7 @@ class AccountManager(
             "campus_card", "score_cursor", "attendance_watch", "course_colors", "schedule_diff",
             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
-            "payment_code", "self_todos",
+            "payment_code", "self_todos", "schedule_unscheduled",
         )
     }
 }

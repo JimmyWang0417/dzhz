@@ -8,16 +8,16 @@ object LibraryFavorites {
     private const val PREF_NAME = "library_favorites"
     private const val KEY_FAVORITES = "favorite_seats"
 
-    private val store by lazy { keyValueStore(PREF_NAME) }
+    private fun store(demo: Boolean) = keyValueStore(if (demo) "${PREF_NAME}_demo" else PREF_NAME)
 
     /** 已收藏的座位号。屏进场读一次。[toggle] 返回的是同一份的更新值。 */
-    fun all(): Set<String> = store.getStringSet(KEY_FAVORITES) ?: emptySet()
+    fun all(demo: Boolean = false): Set<String> = store(demo).getStringSet(KEY_FAVORITES) ?: emptySet()
 
     /** 翻转一个座位的收藏状态，返回写回后的集合。 */
-    fun toggle(seatId: String): Set<String> {
-        val current = all()
+    fun toggle(seatId: String, demo: Boolean = false): Set<String> {
+        val current = all(demo)
         val next = if (seatId in current) current - seatId else current + seatId
-        store.putStringSet(KEY_FAVORITES, next)
+        store(demo).putStringSet(KEY_FAVORITES, next)
         return next
     }
 }

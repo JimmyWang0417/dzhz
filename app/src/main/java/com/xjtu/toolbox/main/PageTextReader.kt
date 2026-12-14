@@ -22,13 +22,17 @@ internal object PageTextReader {
         val decor = window?.decorView ?: return null
         val root = findRoot(decor) ?: return null
         val height = decor.height
+        val width = decor.width
         val items = mutableListOf<Triple<Float, Float, String>>()
         var password = false
         fun walk(node: SemanticsNode) {
             val c = node.config
+            // 还在组合里、但用户看不见的整块（藏起的底栏页、被子页盖住的主界面）：整棵跳过
+            if (c.getOrNull(com.xjtu.toolbox.ui.components.PageTextExcluded) == true) return
             if (c.contains(SemanticsProperties.Password)) password = true
             val b = node.boundsInWindow
-            val onScreen = b.height > 0f && b.bottom > 0f && b.top < height
+            // 横向也要在屏内：左右滑出去的页签、横滑列表里屏外的卡片不算看得见
+            val onScreen = b.height > 0f && b.bottom > 0f && b.top < height && b.width > 0f && b.right > 0f && b.left < width
             if (onScreen && !c.contains(SemanticsProperties.EditableText)) {
                 val text = c.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.trim().orEmpty()
                     .ifEmpty { c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")?.trim().orEmpty() }

@@ -2,7 +2,6 @@ package com.xjtu.toolbox.web
 
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
-import com.xjtu.toolbox.archive.MergeOutcome
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStore
 
@@ -35,17 +34,16 @@ internal object WebArchiveRows {
         ArchiveFile(suffix = "", relPath = family.relPath, content = content)
     }
 
-    /** 导入：合并后整段写回。没有落点（或带账号后缀）返回 null。 */
-    fun land(
+    /** 导入：把算好的整段行写回（逐行比对在共享层做完了）。没有落点（或带账号后缀）返回 false。 */
+    fun write(
         suffix: String,
         relPath: String,
         content: String,
         storeOf: (String) -> KeyValueStore = { keyValueStore(it) },
-    ): MergeOutcome? {
-        if (suffix.isNotEmpty()) return null
-        val family = of(relPath) ?: return null
-        val outcome = ArchiveRowFamilies.merge(family, rowsOf(family, storeOf), content)
-        storeOf(LANDED_STORES.getValue(family)).putString(family.key, outcome.content)
-        return outcome
+    ): Boolean {
+        if (suffix.isNotEmpty()) return false
+        val family = of(relPath) ?: return false
+        storeOf(LANDED_STORES.getValue(family)).putString(family.key, content)
+        return true
     }
 }

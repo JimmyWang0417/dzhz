@@ -32,9 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
-import com.xjtu.toolbox.nav.expandOriginSource
+import com.xjtu.toolbox.ui.overlay.anchorCompanion
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,12 +52,11 @@ import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
-import com.xjtu.toolbox.ui.glass.followTopBar
-import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.math.abs
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
@@ -74,7 +72,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -100,7 +97,7 @@ private fun slashDate(date: LocalDate): String = "${date.year}/${date.month.numb
 
 private fun slashMonthDay(date: LocalDate): String = "${date.month.number}/${date.day}"
 
-private fun formatRangeChip(start: LocalDate, end: LocalDate): String {
+internal fun formatRangeChip(start: LocalDate, end: LocalDate): String {
     return if (start.year == end.year) {
         "${slashMonthDay(start)}–${slashMonthDay(end)}"
     } else {
@@ -179,97 +176,85 @@ fun CampusCardScreen(
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     var showRangeMenu by remember { mutableStateOf(false) }
-    // 当前时间范围的一句话说法：顶栏菜单按钮的无障碍描述、流水和分析栏的小字共用
-    val rangeLabel = if (vm.timeRange == TimeRange.CUSTOM) {
+    // 菜单里选中的范围（请求的）：只给菜单用
+    val menuRangeLabel = if (vm.timeRange == TimeRange.CUSTOM) {
         vm.range.let { (start, end) -> formatRangeChip(start, end) }
     } else {
         "近${vm.timeRange.label}"
     }
-    // 这一页自己的采样源：顶栏的 COUI 渐变模糊采它，不用全局的 LocalAppBackdrop
-    // （这是二级页，有自己的 Scaffold / 顶栏）。其它平台没有 COUI，返回 null。
-    val pageBackdrop = rememberCouiPageBackdrop()
-    // 采样本页正文：玻璃风格时才录，经典风格顶栏是实色。
-    val pageSource = if (glass) {
-        // 垫页面底色：录下来透明的地方顶栏模糊会直接放行（见 glassSource）
-        (pageBackdrop?.recordInto(Modifier) ?: Modifier).background(MiuixTheme.colorScheme.surface)
-    } else Modifier
+    // 页面上这份数据实际的范围：副标题、流水和分析栏的小字都说它，换范围没成功之前不变
+    val shown = vm.shown
+    val rangeLabel = shown?.label.orEmpty()
     // 宽屏「流水 / 分析」两栏的选中项。标签行在顶栏里，所以提到 Scaffold 外面
     val isWideTop = com.xjtu.toolbox.ui.isWideLayout()
     var wideTab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            CouiPageTopAppBar(
-                title = "校园卡",
-                color = if (glass) Color.Transparent else MiuixTheme.colorScheme.surface,
-                largeTitle = "校园卡",
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = if (glass) pageBackdrop else null,
-                navigationIcon = {
-                    BackButton(onBack)
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 加餐券：右上角一颗按钮，点开从按钮长成页面（同首页右上角圆钮），气泡是待领 + 待用张数。
-                        // 宿主没给状态（Web）⇒ 不画
-                        if (couponStat != null) {
-                            val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
-                            CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
-                        }
-                        // 时间范围收进顶栏菜单：它同时作用于概览、流水、分析三栏，是整页的设置，
-                        // 不该在标签行下面单独占一排胶囊。当前范围由各栏里的小字标出（rangeLabel）。
-                        Box {
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                            expanded = showRangeMenu,
-                            onExpandedChange = { showRangeMenu = it },
-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$rangeLabel") },
-                        ) {
-                            TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
-                                option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
-                            }
-                            divider()
-                            val custom = vm.timeRange == TimeRange.CUSTOM
-                            submenu("自定义", summary = rangeLabel.takeIf { custom }) {
-                                quickRanges(todayOnCampus()).forEach { (label, dates) ->
-                                    option(label, selected = custom && vm.range == dates) {
-                                        vm.selectCustomRange(dates.first, dates.second)
-                                    }
-                                }
-                                divider()
-                                option("选择日期…") { showCustomRange = true }
-                            }
-                        }
-                    }
-                    }
-                },
-                // 换时间范围时的进度条留在顶栏下沿；页面放在 App 底栏上时分栏标签也回到这里
-                bottomContent = {
-                    val showTabs = !(cardInfo == null && transactions.isEmpty() &&
-                        (vm.isLoading || vm.errorMessage != null))
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
-                        selectedTabIndex = if (isWideTop) wideTab else selectedTab,
-                        onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
-                        visible = showTabs,
-                    )
-                    if (vm.isReloadingRange) {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            height = 2.dp,
-                        )
-                    }
-                },
-            )
+    PageScaffold(
+        title = "校园卡",
+        largeTitle = "校园卡",
+        subtitle = shown?.label,
+        navigationIcon = {
+            BackButton(onBack)
         },
-    ) { padding ->
-        val rangeDates = vm.range
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (couponStat != null) {
+                    val stat by produceState<CouponEntryStat?>(null) { value = couponStat.invoke() }
+                    CouponTopAction(badge = stat?.badge ?: 0, onOpen = onOpenCoupon)
+                }
+                Box {
+                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    expanded = showRangeMenu,
+                    onExpandedChange = { showRangeMenu = it },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "时间范围：$menuRangeLabel") },
+                ) {
+                    TimeRange.entries.filter { it != TimeRange.CUSTOM }.forEach { range ->
+                        option("近${range.label}", selected = range == vm.timeRange) { vm.selectRange(range) }
+                    }
+                    divider()
+                    val custom = vm.timeRange == TimeRange.CUSTOM
+                    submenu("自定义", summary = menuRangeLabel.takeIf { custom }) {
+                        quickRanges(todayOnCampus()).forEach { (label, dates) ->
+                            option(label, selected = custom && vm.range == dates) {
+                                vm.selectCustomRange(dates.first, dates.second)
+                            }
+                        }
+                        divider()
+                        option("选择日期…") { showCustomRange = true }
+                    }
+                }
+            }
+            }
+        },
+        bottomContent = {
+            val showTabs = !(cardInfo == null && transactions.isEmpty() &&
+                (vm.isLoading || vm.errorMessage != null))
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = if (isWideTop) listOf("流水", "分析") else listOf("概览", "流水", "分析"),
+                selectedTabIndex = if (isWideTop) wideTab else selectedTab,
+                onTabSelected = { if (isWideTop) wideTab = it else selectedTab = it },
+                visible = showTabs,
+            )
+            if (vm.isReloadingRange) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    height = 2.dp,
+                )
+            }
+            vm.transactionsError?.takeIf { showTabs && !vm.isReloadingRange }?.let { error ->
+                StaleTransactionsBar(shown = shown, error = error, onRetry = { vm.load(silent = true) })
+            }
+        },
+        scrollBehavior = scrollBehavior,
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+    ) { page ->
+        val rangeDates = shown?.let { it.start to it.end } ?: vm.range
         CustomRangeDialog(
             show = showCustomRange,
-            initialStart = rangeDates.first,
-            initialEnd = rangeDates.second,
+            initialStart = vm.range.first,
+            initialEnd = vm.range.second,
             onDismiss = { showCustomRange = false },
             onConfirm = { start, end ->
                 showCustomRange = false
@@ -277,10 +262,11 @@ fun CampusCardScreen(
             }
         )
         when {
+            // 骨架外层已经扣过「横向 + 底部」，这里只要顶栏那一截，别再 padding(page.scaffold)
             vm.isLoading && cardInfo == null && transactions.isEmpty() ->
-                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(padding))
+                LoadingState("正在加载校园卡数据…", Modifier.fillMaxSize().padding(top = page.top))
             vm.errorMessage != null && transactions.isEmpty() && cardInfo == null ->
-                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(padding))
+                ErrorState(vm.errorMessage.orEmpty(), { vm.load() }, Modifier.fillMaxSize().padding(top = page.top))
             else -> {
                 // 内容改成从顶栏下面穿过：不再用 Scaffold 的 padding 把整页
                 // 往下推，而是让横滑翻页器铺满整个 Box（从 y=0 开始），列表用
@@ -288,9 +274,10 @@ fun CampusCardScreen(
                 // 初始状态和以前看着一样，往上滚动时余额卡才能真的滚到顶栏下面、透出玻璃。
                 // 标签行挂在顶栏里（bottomContent），和顶栏一起是一整块玻璃，
                 // 所以 Scaffold 的 padding 顶部已经连标签行一起算进去了。
-                // 稳定值：顶栏折叠时不跟着每帧变，否则整页每帧重组；差额由下面的 followTopBar 补位移
-                val stableTop = com.xjtu.toolbox.ui.glass.rememberStableTopPadding(padding)
-                val topInset = stableTop.value
+                // page.top 就是 glassTop 的结果 —— 骨架里那次 glassTop 返回的是「见过的最高顶栏」
+                // （follow.stable），本身已经是稳定值，折叠时不会每帧变，直接用就行。
+                // 千万别再拿 page.scaffold 去算：那是原始测量值，列表首项会平白多空一段。
+                val topInset = page.top
                 val topContentPadding = topInset
 
                 var isPullRefreshing by remember { mutableStateOf(false) }
@@ -313,7 +300,6 @@ fun CampusCardScreen(
                     Modifier
                         .fillMaxSize()
                         .then(if (isWide) Modifier else Modifier.readableWidth())
-                        .nestedScroll(scrollBehavior.nestedScrollConnection)
                 ) {
                     AppPullToRefresh(
                         isRefreshing = isPullRefreshing,
@@ -327,7 +313,10 @@ fun CampusCardScreen(
                         topPadding = topContentPadding,
                         // 采样层和页面底色挂在刷新层外面：挂在内容上的话，内容排在刷新头后面、
                         // 底色会把刷新头盖住，只从顶栏下沿露出一截。
-                        modifier = Modifier.fillMaxSize().then(pageSource).followTopBar({ stableTop.value }, padding),
+                        // **不要在这里再挂 followTopBar**：正文按 stableTop 排版，
+                        // 「顶栏矮多少往上挪多少」已经由骨架的 glassSource 在布局阶段补过了，
+                        // 这里再补一次就是两倍位移，折叠后内容会顶到顶栏底下。
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的
                         // AppSegmentedTabs 负责点击切换，两者共用同一个 selectedTab。
@@ -354,6 +343,8 @@ fun CampusCardScreen(
                                                 transactions, transactions.size, vm.isLoadingMore, searchQuery,
                                                 onSearchChange = { searchQuery = it }, onLoadMore = vm::loadMore,
                                                 topContentPadding = topContentPadding, rangeLabel = rangeLabel,
+                                                error = vm.transactionsError.takeIf { shown == null },
+                                                onRetry = { vm.load(silent = true) },
                                             )
                                             else -> AnalyticsTab(
                                                 stats.monthly, stats.categories, stats.mealTimes, stats.weekdayWeekend,
@@ -385,6 +376,8 @@ fun CampusCardScreen(
                                     transactions, transactions.size, vm.isLoadingMore, searchQuery,
                                     onSearchChange = { searchQuery = it }, onLoadMore = vm::loadMore,
                                     topContentPadding = topContentPadding, rangeLabel = rangeLabel,
+                                    error = vm.transactionsError.takeIf { shown == null },
+                                    onRetry = { vm.load(silent = true) },
                                 )
                                 2 -> AnalyticsTab(
                                     stats.monthly, stats.categories, stats.mealTimes, stats.weekdayWeekend,
@@ -410,35 +403,19 @@ fun CampusCardScreen(
  */
 @Composable
 private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
-    val source = com.xjtu.toolbox.nav.rememberExpandOriginSource()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // 宿主提供了「从这一块打开某页」时先问它：ROM 支持金标联盟一镜到底就走系统级转场，
-    // 否则照旧用下面登记的 Compose 起点放大。一镜到底的独立宿主里这里没有它，直接走 onOpen。
-    val seamlessOpener = com.xjtu.toolbox.nav.LocalSeamlessOpener.current
+    // 不给替身：转场里叠加层画的就是这颗按钮此刻的真实画面（含圆底），面板底色贴近按钮时透明，落地前后是同一份像素
+    val zoom = com.xjtu.toolbox.nav.rememberZoomOrigin(
+        20.dp, round = true, restFill = androidx.compose.ui.graphics.Color.Transparent, restShadow = false,
+    )
     val tint = MiuixTheme.colorScheme.onSurface
     // 不再额外留 4dp：多钮间距统一由外层 Row(2dp) + 每颗钮 4dp 内边距给出 10dp（对齐小布记忆）
     Box {
         com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
-            onClick = {
-                // KIT 的 Bitmap 源要点击这一刻的窗口矩形；先读，再登记 Compose 回落起点。
-                val bounds = source.boundsInWindow()
-                // 不给替身：转场里叠加层画的就是这颗按钮此刻的真实画面（含圆底），
-                // 面板底色贴近按钮时透明，落地前后是同一份像素
-                source.arm(
-                    AppRoute.Coupon.id, cornerRadius = 20.dp, density = density,
-                    restFill = androidx.compose.ui.graphics.Color.Transparent, restShadow = false,
-                )
-                if (bounds != null && seamlessOpener != null) {
-                    seamlessOpener(
-                        AppRoute.Coupon,
-                        com.xjtu.toolbox.nav.SeamlessCardSource(bounds, 20.dp),
-                    )
-                } else {
-                    onOpen()
-                }
-            },
+            // 宿主提供了「从这一块打开某页」时先问它：ROM 支持金标联盟一镜到底就走系统级转场，
+            // 否则用登记的 Compose 起点放大。一镜到底的独立宿主里没有它，直接走 onOpen。
+            onClick = { zoom.openSeamless(AppRoute.Coupon, fallback = onOpen) },
             modifier = Modifier
-                .expandOriginSource(source)
+                .then(zoom.modifier)
                 .semantics(mergeDescendants = true) {
                     contentDescription = if (badge > 0) "加餐券，$badge 张待领或待用" else "加餐券"
                 },
@@ -457,13 +434,41 @@ private fun CouponTopAction(badge: Int, onOpen: () -> Unit) {
                     .align(Alignment.TopEnd)
                     // 圆钮视觉直径还是 40dp，但交互区 48dp，角标按内圈往外让 4dp
                     .offset(x = 2.dp, y = 8.dp)
-                    .graphicsLayer { alpha = if (com.xjtu.toolbox.nav.ExpandOrigins.isHidden(source)) 0f else 1f }
+                    .anchorCompanion(zoom.anchor)
                     .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
                     .clip(RoundedCornerShape(50))
                     .background(MiuixTheme.colorScheme.error)
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
+    }
+}
+
+/**
+ * 流水没更新成功时挂在标签行下面的常驻提示：页面上仍是哪段、什么时候的数据，旁边重试。
+ * 一笔流水都没有时（余额成功、流水失败）只说失败。
+ */
+@Composable
+private fun StaleTransactionsBar(shown: ShownRange?, error: String, onRetry: () -> Unit) {
+    val text = if (shown == null) {
+        "流水加载失败：$error"
+    } else {
+        val at = Instant.fromEpochMilliseconds(shown.updatedAt).toLocalDateTime(CampusTimeZone)
+        val time = "${at.month.number}/${at.day} ${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
+        "流水没更新成功，显示的是${shown.label}（$time）的数据"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.error,
+            maxLines = 2,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(text = "重试", onClick = onRetry)
     }
 }
 
@@ -487,7 +492,6 @@ private fun OverviewTab(
     onOpenTransactions: () -> Unit = {},
 ) {
     // 近三周没吃过饭时「今天吃啥」自己什么都不画，先在这里判掉：留个空项，列表间距照算，会多出一截空白
-    val hasMeals = remember(allTransactions) { mealPicksInput(allTransactions, null, null) != null }
     LazyColumn(
         state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
         // 左右留白放在 contentPadding 里：放在列表外面会切掉余额卡投影
@@ -495,12 +499,9 @@ private fun OverviewTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = topContentPadding + 12.dp, bottom = 12.dp))
     ) {
-        // 现在（余额 + 今天）→ 今天吃啥 → 这段时间 → 最近交易；后两块是流水、分析两栏的入口
+        // 现在（余额 + 今天）→ 这段时间 → 最近交易；后两块是流水、分析两栏的入口
         cardInfo?.let { info ->
             item { Box(Modifier.enterOnce(0)) { BalanceCard(info, runwayDays(info.balance, dailyRate), dailyRate, today) } }
-        }
-        if (hasMeals && com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-            item { Box(Modifier.enterOnce(1)) { MealPicksCard(allTransactions, cardInfo?.balance, dailyRate) } }
         }
         item {
             Box(Modifier.enterOnce(2)) {
@@ -794,9 +795,16 @@ private fun TransactionTab(
     onSearchChange: (String) -> Unit,
     onLoadMore: () -> Unit,
     topContentPadding: Dp = 0.dp,
-    /** 当前时间范围（如「近1个月」）。时间范围在顶栏菜单里，这里用小字交代一句。 */
+    /** 这份流水实际的时间范围（如「近1个月」）。时间范围在顶栏菜单里，这里用小字交代一句。 */
     rangeLabel: String = "",
+    /** 一笔流水都还没拿到、而且拉失败了（余额可能已经有了）：显示失败和重试，不说成「共 0 笔」。 */
+    error: String? = null,
+    onRetry: () -> Unit = {},
 ) {
+    if (error != null && transactions.isEmpty()) {
+        ErrorState(error, onRetry, Modifier.fillMaxSize().padding(top = topContentPadding))
+        return
+    }
     val filtered = remember(transactions, searchQuery) {
         if (searchQuery.isBlank()) transactions
         else transactions.filter { tx ->

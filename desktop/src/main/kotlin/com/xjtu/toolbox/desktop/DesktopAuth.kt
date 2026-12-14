@@ -184,7 +184,8 @@ class DesktopAuth(
         writeActiveAccountId(user)
         AccountContext.activeAccountType = accountType.toCoreAccountType()
         sessionManager.reconfigureForAccount(suffix)
-        sessionManager.setCredentials(user, pass)
+        // 用户亲手输入的：即使和原来一样也解除熔断，去统一认证实际验一次
+        sessionManager.setCredentials(user, pass, userConfirmed = true)
         sessionManager.accountType = accountType
         sessionManager.fpVisitorId = credentials.fpVisitorId
         sessionManager.cachedRsaKey = credentials.rsaPublicKey
@@ -319,6 +320,10 @@ class DesktopAuth(
     /** 账号表。 */
     internal val accountStore = AccountStore()
 
+    internal val accountTransactionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val accountSwitchLock = kotlinx.coroutines.sync.Mutex()
+    internal var addingAccount by mutableStateOf(false)
+
     /** 「当前账号」的可观察镜像。 */
     var activeAccountId by mutableStateOf<String?>(null)
         private set
@@ -330,7 +335,7 @@ class DesktopAuth(
     }
 
     /** 把一条已保存账号认成「当前身份」：命名空间、凭据、指纹、RSA 公钥、界面状态一起换。 */
-    internal fun adoptAccount(account: Account) {
+    internal fun adoptAccount(account: Account, publishLogin: Boolean = true) {
         cancelPrewarm()
         writeActiveAccountId(account.accountId)
         AccountContext.activeAccountType = account.accountType
@@ -340,11 +345,15 @@ class DesktopAuth(
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
         sessionManager.cachedRsaKey = account.rsaPublicKey
+        detectAccessMode()
+        if (publishLogin) publishAccountLogin()
+    }
+
+    internal fun publishAccountLogin() {
         username = ""
         password = ""
         loginState = LoginUiState.Idle
         loggedIn = true
-        detectAccessMode()
     }
 
     /** 回到未登录（匿名命名空间）。删掉最后一条账号、或者新增失败要回滚时用。 */

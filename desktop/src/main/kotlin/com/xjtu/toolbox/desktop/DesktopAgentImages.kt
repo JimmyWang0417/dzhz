@@ -37,10 +37,10 @@ internal object DesktopAgentImages {
     val EXTENSIONS = listOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
 
     /** 附件图的落地目录（按账号分：换账号就换目录，和 `:app` 的 `<filesDir>/agent_images<suffix>` 同义）。 */
-    fun dir(): File {
+    fun dir(suffix: String = AccountContext.safeSuffix()): File {
         val base = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }?.let(::File)
             ?: File(System.getProperty("user.home") ?: "/tmp", ".cache")
-        return File(File(base, "xjtu-dzhz"), "agent_images" + AccountContext.safeSuffix())
+        return File(File(base, "xjtu-dzhz"), "agent_images" + suffix)
     }
 
     /**
@@ -48,11 +48,11 @@ internal object DesktopAgentImages {
      *
      * @param room 这一条消息还能再带几张（`:core` 按 [AgentVision.MAX_IMAGES_PER_MESSAGE] 减出来的）
      */
-    fun attach(room: Int): List<String> {
+    fun attach(room: Int, suffix: String = AccountContext.safeSuffix()): List<String> {
         if (room <= 0) return emptyList()
         val picked = DesktopFileDialogs.pickFiles("挑几张图", multi = true, extensions = EXTENSIONS)
         if (picked.isEmpty()) return emptyList()
-        val target = dir().apply { mkdirs() }
+        val target = dir(suffix).apply { mkdirs() }
         var tooBig = 0
         val saved = picked.take(room).mapNotNull { f ->
             runCatching {
@@ -94,12 +94,12 @@ internal object DesktopAgentImages {
  * 那侧一样先挂住这次回调，等 IO 线程上挑完再回填。
  */
 @Composable
-internal fun rememberDesktopAgentImagePicker(): AgentImagePicker {
+internal fun rememberDesktopAgentImagePicker(accountId: String? = null): AgentImagePicker {
     val scope = rememberCoroutineScope()
-    return remember(scope) {
+    return remember(scope, accountId) {
         AgentImagePicker { room, onPicked ->
             scope.launch {
-                val added = withContext(Dispatchers.IO) { DesktopAgentImages.attach(room) }
+                val added = withContext(Dispatchers.IO) { DesktopAgentImages.attach(room, AccountContext.suffixFor(accountId ?: AccountContext.activeAccountId)) }
                 // 用户按了取消 = 空表：不回调（回调是"多出了这几张"，不是"没有了"）
                 if (added.isNotEmpty()) onPicked(added)
             }

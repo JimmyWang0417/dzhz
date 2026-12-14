@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.degree
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -41,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,7 +76,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -97,7 +100,8 @@ private fun DegreeProgress.reconcileCount(): Int =
  * - 我的方案：方案树 + 按课程重算的学分，教务报告原值放进「对账」；
  * - 看别的方案（规划转专业）：用成绩对照估算能算多少、还差什么，没有教务报告。
  *
- * 版式：首屏总进度（已修 / 在修 / 还差三段）+ 各大类环形概览；下面没达标的组在前，达标的收成一行。
+ * 版式：首屏总进度（已修 / 在修 / 还差三段）+ 各大类环形概览；下面每个模块一张卡，
+ * 没达标的在前且默认展开，课程组是卡里的底色块，更深的层靠缩进和竖线挂在组下面。
  */
 @Composable
 fun DegreeScreen(
@@ -108,10 +112,10 @@ fun DegreeScreen(
 ) {
     val vm: DegreeViewModel = viewModel { DegreeViewModel(source) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     val gridState = rememberLazyStaggeredGridState()
     val scope = rememberCoroutineScope()
-    var opened by remember { mutableStateOf(setOf<String>()) }
+    var chosen by remember { mutableStateOf(mapOf<String, Boolean>()) }
+    val fold = Fold(chosen) { id, open -> chosen = chosen + (id to open) }
     var picking by remember { mutableStateOf<PickTarget?>(null) }
     val confirmedActions = ConfirmedActions(
         onChange = { course, nodeId -> picking = PickTarget(course.code, course.name, null, nodeId) },
@@ -119,10 +123,8 @@ fun DegreeScreen(
     )
     var choosingPlan by remember { mutableStateOf(false) }
     var showUnplaced by remember { mutableStateOf(false) }
-    var showDone by remember { mutableStateOf(false) }
     var reconciling by remember { mutableStateOf(false) }
     val progress = vm.progress
-    val toggle = { id: String -> opened = if (id in opened) opened - id else opened + id }
     com.xjtu.toolbox.ui.components.ReportToPidai("学业进度", hint = "要我帮你看看还差哪些学分吗？") {
         val p = vm.progress ?: return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
@@ -142,70 +144,51 @@ fun DegreeScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "学业进度",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
-                        summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
-                    ) {
-                        onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
-                    }
-                },
-            )
+    PageScaffold(
+        title = "学业进度",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            if (onAskAgent != null && progress != null) com.xjtu.toolbox.ui.components.AskAgentAction(
+                summary = if (vm.browsing) "让小岱分析这个培养方案" else "让小岱分析你的学业进度",
+            ) {
+                onAskAgent(if (vm.browsing) askAboutPlan(progress.planName) else ASK_PROGRESS)
+            }
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+    ) { page ->
+        Box(Modifier.fillMaxSize()) {
             when {
-                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = glassTop), rows = 7, rowHeight = 84.dp)
+                progress == null && vm.isLoading -> SkeletonList(Modifier.fillMaxSize().padding(top = page.top), rows = 7, rowHeight = 84.dp)
                 progress == null -> ErrorState(
                     message = FriendlyError.of(vm.error ?: RuntimeException("没有数据"), "加载培养方案"),
                     onRetry = vm::load,
-                    modifier = Modifier.fillMaxSize().padding(top = glassTop),
+                    modifier = Modifier.fillMaxSize().padding(top = page.top),
                 )
                 else -> AppPullToRefresh(
                     isRefreshing = vm.isLoading,
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
-                    topPadding = glassTop,
+                    topPadding = page.top,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    val unmet = progress.nodes.filter { !it.satisfied }
-                    val done = progress.nodes.filter { it.satisfied }
+                    // 没达标的模块排前面，达标的默认收成一行头部
+                    val roots = progress.nodes.sortedBy { it.satisfied }
                     val manual = progress.nodes.flatMap { it.flattened }
                         .flatMap { n -> n.courses.filter { it.userConfirmed }.map { n to it } }
                         .takeIf { !vm.browsing }.orEmpty()
-                    // 与下面 items 的顺序一致：环形概览点一组时据此滚过去
-                    val order = buildList {
-                        add("hero")
-                        if (manual.isNotEmpty()) add("manual")
-                        if (unmet.isNotEmpty()) add("unmetHeader")
-                        unmet.forEach { add(it.id) }
-                        if (done.isNotEmpty()) add("doneHeader")
-                        if (showDone) done.forEach { add(it.id) }
-                    }
+                    // 环形概览点一组：展开它，再滚过去（前面是首屏卡和可能有的手动抵扣卡）
                     fun jumpTo(node: DegreeNode) {
-                        if (node.satisfied) showDone = true
+                        fold.set(node.id, true)
                         scope.launch {
                             delay(16)
-                            val index = buildList {
-                                addAll(order.takeWhile { it != "doneHeader" })
-                                if (done.isNotEmpty()) add("doneHeader")
-                                done.forEach { add(it.id) }
-                            }.indexOf(node.id)
-                            if (index >= 0) gridState.animateScrollToItem(index)
+                            gridState.animateScrollToItem(roots.indexOf(node) + if (manual.isNotEmpty()) 2 else 1)
                         }
                     }
                     AdaptiveCardGrid(
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         state = gridState,
                         contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
-                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + glassTop, bottom = 24.dp)
+                            PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 24.dp)
                         ),
                         spacing = 12.dp,
                     ) {
@@ -220,21 +203,8 @@ fun DegreeScreen(
                                 Box(Modifier.enterOnce(1)) { ManualCard(manual, confirmedActions) }
                             }
                         }
-                        if (unmet.isNotEmpty()) {
-                            fullLineItem(key = "unmetHeader") { SectionHeader("还差的 ${unmet.size} 组") }
-                            items(unmet.size, key = { "${progress.planCode}_${unmet[it].id}" }) { i ->
-                                Box(Modifier.enterOnce(i + 2)) { RootCard(unmet[i], opened, toggle, confirmedActions) }
-                            }
-                        }
-                        if (done.isNotEmpty()) {
-                            fullLineItem(key = "doneHeader") {
-                                SectionHeader("已完成 ${done.size} 组", open = showDone, onToggle = { showDone = !showDone })
-                            }
-                            if (showDone) {
-                                items(done.size, key = { "${progress.planCode}_${done[it].id}" }) { i ->
-                                    RootCard(done[i], opened, toggle, confirmedActions)
-                                }
-                            }
+                        items(roots.size, key = { "${progress.planCode}_${roots[it].id}" }) { i ->
+                            Box(Modifier.enterOnce(i + 2)) { RootCard(roots[i], fold, confirmedActions) }
                         }
                         if (progress.unplaced.isNotEmpty()) {
                             fullLineItem(key = "unplaced_${progress.planCode}") {
@@ -415,6 +385,26 @@ private fun Legend(color: Color, text: String) {
 /** 大类概览：环形进度 + 名字，点一下滚到那一组。 */
 @Composable
 private fun RingTile(node: DegreeNode, onClick: () -> Unit) {
+    Column(
+        Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ProgressRing(node, size = 48.dp, stroke = 5.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            node.name,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 环形进度：已修实色、在修浅色；达标打勾，否则写百分比。 */
+@Composable
+private fun ProgressRing(node: DegreeNode, size: Dp, stroke: Dp) {
     val cs = MiuixTheme.colorScheme
     val f = fraction(node.counted, node.required)
     val pending = fraction(node.counted + node.pendingCredits, node.required)
@@ -422,35 +412,21 @@ private fun RingTile(node: DegreeNode, onClick: () -> Unit) {
     val track = cs.onSurface.copy(alpha = 0.08f)
     val main = cs.primary
     val soft = cs.primary.copy(alpha = 0.35f)
-    Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val stroke = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
-                val inset = stroke.width / 2
-                val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke.width, size.height - stroke.width)
-                val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
-                drawArc(track, -90f, 360f, false, topLeft, arcSize, style = stroke)
-                if (pending > f) drawArc(soft, -90f, 360f * pending * reveal.value, false, topLeft, arcSize, style = stroke)
-                if (f > 0f) drawArc(main, -90f, 360f * f * reveal.value, false, topLeft, arcSize, style = stroke)
-            }
-            if (node.satisfied) {
-                Icon(Icons.Default.Check, null, tint = cs.primary, modifier = Modifier.size(18.dp))
-            } else {
-                Text("${(f * 100).toInt()}%", style = MiuixTheme.textStyles.footnote2, fontWeight = FontWeight.Bold, color = cs.onSurface)
-            }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val style = Stroke(width = stroke.toPx(), cap = StrokeCap.Round)
+            val inset = style.width / 2
+            val arcSize = androidx.compose.ui.geometry.Size(this.size.width - style.width, this.size.height - style.width)
+            val topLeft = Offset(inset, inset)
+            drawArc(track, -90f, 360f, false, topLeft, arcSize, style = style)
+            if (pending > f) drawArc(soft, -90f, 360f * pending * reveal.value, false, topLeft, arcSize, style = style)
+            if (f > 0f) drawArc(main, -90f, 360f * f * reveal.value, false, topLeft, arcSize, style = style)
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            node.name,
-            style = MiuixTheme.textStyles.footnote2,
-            color = cs.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (node.satisfied) {
+            Icon(Icons.Default.Check, null, tint = cs.primary, modifier = Modifier.size(size * 0.38f))
+        } else {
+            Text("${(f * 100).toInt()}%", style = MiuixTheme.textStyles.footnote2, fontWeight = FontWeight.Bold, color = cs.onSurface)
+        }
     }
 }
 
@@ -474,20 +450,6 @@ private fun SegmentBar(done: Double, pending: Double, total: Double, height: Dp 
                 )
             }
         }
-    }
-}
-
-/** 分区小标题；传了 [onToggle] 的可以点开收起。 */
-@Composable
-private fun SectionHeader(text: String, open: Boolean? = null, onToggle: (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier)
-            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.weight(1f))
-        if (open != null) Chevron(open)
     }
 }
 
@@ -540,72 +502,118 @@ private class ConfirmedActions(val onChange: (DegreeCourse, String) -> Unit, val
 /** 选组弹窗的对象：没归位的课（[loose]）首次抵扣，或已抵扣的课改组（[current] 是现在那组）。 */
 private data class PickTarget(val code: String, val name: String, val loose: DegreeLooseCourse?, val current: String?)
 
-/** 顶层一组一张卡：标题 + 进度条；下一级是卡里的行，再往下收进一块内嵌底色里。 */
+/** 折叠状态：用户点过的组记下明确的开合，达标与否变了也不翻转；没点过的按默认，没达标的模块展开、其余收起。 */
+private class Fold(private val chosen: Map<String, Boolean>, val set: (String, Boolean) -> Unit) {
+    fun isOpen(node: DegreeNode, byDefault: Boolean = false) = chosen[node.id] ?: byDefault
+}
+
+private val DegreeNode.hasBody: Boolean get() = children.isNotEmpty() || courses.isNotEmpty() || requirementText != null
+
+/** 模块一张卡：头部环形进度 + 已修/要求，点头部整张折叠；课程组是卡里一块块底色。 */
 @Composable
-private fun RootCard(node: DegreeNode, opened: Set<String>, onToggle: (String) -> Unit, actions: ConfirmedActions) {
+private fun RootCard(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
+    val cs = MiuixTheme.colorScheme
+    val open = node.hasBody && fold.isOpen(node, byDefault = !node.satisfied)
     Surface(color = AppCardColor, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().animateContentSize().padding(vertical = 14.dp)) {
-            val leaf = node.children.isEmpty()
-            Column(
-                Modifier.fillMaxWidth().clickable(enabled = leaf) { onToggle(node.id) }.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        Column(Modifier.fillMaxWidth().animateContentSize()) {
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = node.hasBody) { fold.set(node.id, !open) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(node.name, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    Amount(node, emphasize = true)
-                    if (leaf) Chevron(node.id in opened)
+                ProgressRing(node, size = 42.dp, stroke = 4.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(node.name, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                    Text(
+                        (if (node.required > 0) "已修 ${credits(node.counted)} / 要求 ${credits(node.required)} 学分" else "已修 ${credits(node.earned)} 学分") +
+                            node.pendingCredits.takeIf { it > 0 }?.let { " · 在修 ${credits(it)}" }.orEmpty(),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = cs.onSurfaceVariantSummary,
+                    )
                 }
-                if (node.required > 0) SegmentBar(node.counted, node.pendingCredits, node.required, height = 6.dp)
+                Spacer(Modifier.width(8.dp))
+                when {
+                    node.satisfied -> Text("已完成", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = cs.primary)
+                    node.required > 0 -> Text("差 ${credits(node.required - node.counted)}", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Bold, color = cs.onSurface)
+                }
+                if (node.hasBody) Chevron(open)
             }
-            if (leaf) {
-                if (node.id in opened) Inset { NodeBody(node, actions) }
-            } else {
-                Spacer(Modifier.height(6.dp))
-                // 没达标的子组排前面
-                node.children.sortedBy { it.satisfied }.forEach { ChildNode(it, opened, onToggle, actions) }
+            if (open) {
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (node.courses.isNotEmpty() || node.requirementText != null) Tile { NodeBody(node, actions) }
+                    node.children.sortedBy { it.satisfied }.forEach { GroupTile(it, fold, actions) }
+                }
             }
         }
     }
 }
 
-/** 展开后的内容垫一层内嵌底色：一眼看出它属于上面那一行。 */
+/**
+ * 卡片里的一块内嵌底色：一个课程组和它下面的一切都在这一块里。
+ * 用半透明墨色叠在卡片上而不是 AppInsetColor：后者深色模式下和卡片几乎同色，块就看不出来了。
+ */
 @Composable
-private fun Inset(content: @Composable () -> Unit) {
+private fun Tile(content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp)
-            .clip(RoundedCornerShape(14.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
-            .padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f)).padding(vertical = 4.dp),
     ) { content() }
 }
 
 @Composable
-private fun ChildNode(node: DegreeNode, opened: Set<String>, onToggle: (String) -> Unit, actions: ConfirmedActions) {
-    val isOpen = node.id in opened
-    val expandable = node.children.isNotEmpty() || node.courses.isNotEmpty() || node.requirementText != null
-    Column(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth().clickable(enabled = expandable) { onToggle(node.id) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+private fun GroupTile(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
+    val open = node.hasBody && fold.isOpen(node)
+    Tile {
+        GroupHeader(node, open, nested = false) { fold.set(node.id, !open) }
+        if (open) GroupBody(node, fold, actions)
+    }
+}
+
+/** 课程组头部：名字 + 已修/要求；第二层带细进度条，再往下的层用状态圆点、字小一号。 */
+@Composable
+private fun GroupHeader(node: DegreeNode, open: Boolean, nested: Boolean, onToggle: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clickable(enabled = node.hasBody, onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = if (nested) 7.dp else 9.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (nested) {
                 StatusDot(node.satisfied)
-                Spacer(Modifier.width(10.dp))
-                Text(node.name, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                Amount(node, emphasize = false)
-                if (expandable) Chevron(isOpen)
             }
-            if (node.required > 0 && !node.satisfied) {
-                Box(Modifier.padding(start = 26.dp)) { SegmentBar(node.counted, node.pendingCredits, node.required, height = 3.dp) }
-            }
+            Text(
+                node.name,
+                style = if (nested) MiuixTheme.textStyles.footnote1 else MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Amount(node)
+            if (node.hasBody) Chevron(open)
         }
-        if (isOpen) {
-            Inset {
-                NodeBody(node, actions)
-                node.children.sortedBy { it.satisfied }.forEach { ChildNode(it, opened, onToggle, actions) }
-            }
+        if (!nested && node.required > 0) SegmentBar(node.counted, node.pendingCredits, node.required, height = 4.dp)
+    }
+}
+
+/** 展开的内容缩进一级，左边一条竖线连着上面的头部：一眼看出课属于哪个组。 */
+@Composable
+private fun GroupBody(node: DegreeNode, fold: Fold, actions: ConfirmedActions) {
+    val line = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+    Column(
+        Modifier.fillMaxWidth().padding(start = 18.dp, bottom = 6.dp).drawBehind {
+            drawLine(line, Offset(0f, 2.dp.toPx()), Offset(0f, size.height - 2.dp.toPx()), strokeWidth = 1.5.dp.toPx(), cap = StrokeCap.Round)
+        },
+    ) {
+        NodeBody(node, actions)
+        node.children.sortedBy { it.satisfied }.forEach { child ->
+            val open = child.hasBody && fold.isOpen(child)
+            GroupHeader(child, open, nested = true) { fold.set(child.id, !open) }
+            if (open) GroupBody(child, fold, actions)
         }
     }
 }
@@ -761,21 +769,24 @@ private fun ReconcileSheet(p: DegreeProgress, onDismiss: () -> Unit) {
     }
 }
 
-/** 这一组的学分：没达标说差多少，达标显示「已修/要求」，要求是 0 的（选修模块）只说修了多少。 */
+/** 课程组的学分：「已修/要求」，没达标再跟一个「差 X」；要求是 0 的（选修模块）只说修了多少。 */
 @Composable
-private fun Amount(node: DegreeNode, emphasize: Boolean) {
+private fun Amount(node: DegreeNode) {
     val cs = MiuixTheme.colorScheme
-    val style = if (emphasize) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.footnote1
-    when {
-        node.required <= 0 -> Text("已修 ${credits(node.earned)}", style = style, color = cs.onSurfaceVariantSummary)
-        node.satisfied -> Text("${credits(node.counted)}/${credits(node.required)}", style = style, fontWeight = FontWeight.Medium, color = cs.primary)
-        else -> Row(verticalAlignment = Alignment.CenterVertically) {
-            if (emphasize) {
-                Text("${credits(node.counted)}/${credits(node.required)}", style = MiuixTheme.textStyles.footnote1, color = cs.onSurfaceVariantSummary)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.Bold, color = cs.onSurface)
-        }
+    val style = MiuixTheme.textStyles.footnote1
+    if (node.required <= 0) {
+        Text("已修 ${credits(node.earned)}", style = style, color = cs.onSurfaceVariantSummary)
+        return
+    }
+    Text(
+        "${credits(node.counted)}/${credits(node.required)}",
+        style = style,
+        fontWeight = if (node.satisfied) FontWeight.Medium else FontWeight.Normal,
+        color = if (node.satisfied) cs.primary else cs.onSurfaceVariantSummary,
+    )
+    if (!node.satisfied) {
+        Spacer(Modifier.width(6.dp))
+        Text("差 ${credits(node.required - node.counted)}", style = style, fontWeight = FontWeight.Bold, color = cs.onSurface)
     }
 }
 

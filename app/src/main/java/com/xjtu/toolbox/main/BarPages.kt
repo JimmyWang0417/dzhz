@@ -38,6 +38,7 @@ import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
+import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.ui.components.MorphingLoader
@@ -72,11 +73,10 @@ import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
-import com.xjtu.toolbox.zyxf.AndroidZyxfPreview
 import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.androidZyxfHost
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppPageScaffold
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 
 /*
@@ -90,14 +90,14 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
  * 顶部：壳不画主顶栏、
  * 也不给这一格做跟随位移（`ShellTab.drawsOwnTopBar`），两种风格下页面都从屏幕顶边画起、自己让状态栏。
  *
- * 要登录站点的页先过 [TabLoginGate]：压栈时这一步由 AppRouter 在跳转前做，放在底栏上没有跳转这一步，
- * 拿不到会话时页面会自己退回（WithSite / AwaitSite），所以先在这里登好再画。
+ * 要登录站点的页先过 [LoginGate]（和压栈的页面同一份门禁）。
  */
 @Composable
 internal fun RouteTabPage(
     route: AppRoute,
     insets: ShellPageInsets,
     loginState: AppLoginState,
+    demo: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // 壳的内容区垫了横向 inset；顶部不垫（页面铺到状态栏下，由自己的顶栏让开）；
@@ -115,74 +115,14 @@ internal fun RouteTabPage(
             LocalTabBottomPadding provides if (insets.bottomBarReserve > 0.dp) insets.bottomBarReserve + 12.dp else 0.dp,
         ) {
             val type = route.loginType
-            if (type == null) content() else TabLoginGate(type, BottomBarTabs.label(route), loginState, content)
+            val context = androidx.compose.ui.platform.LocalContext.current
+            if (demo || type == null) content() else LoginGate(type, BottomBarTabs.label(route),
+                cached = route.showsBeforeLogin(loginState.hasCredentials, context.isOnline()),
+                loginState = loginState, content = content)
         }
     }
 }
 
-/** 底栏上的子页要用的站点会话：进来时自动登一次，失败就停在这一页说明原因、可重试，不把自己弹掉。 */
-@Composable
-private fun TabLoginGate(type: LoginType, title: String, loginState: AppLoginState, content: @Composable () -> Unit) {
-    val manager = loginState.sessionManager
-    // 按账号隔离：切账号复用同一个 SessionManager，只按 manager 记的话会沿用上一个账号的「已登录」或报错
-    val account = loginState.accountId
-    var ready by remember(manager, account) { mutableStateOf(manager?.getSiteOrNull(type.siteKey())?.hasLogin == true) }
-    if (ready) {
-        content()
-        return
-    }
-    var failure by remember(account) { mutableStateOf<String?>(null) }
-    var attempt by remember(account) { mutableIntStateOf(0) }
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    LaunchedEffect(manager, account, attempt) {
-        failure = null
-        if (manager == null || !loginState.hasCredentials) {
-            failure = "请先在「我的」里登录校园账号"
-            return@LaunchedEffect
-        }
-        // 这一格可能在后台提前落地：前台式登录（豁免失败冷却、可能弹短信验证）等用户真切过来再做
-        androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-        failure = try {
-            // 用户点开了这一格，算前台等待：豁免站点失败冷却
-            val site = withTimeoutOrNull(TAB_LOGIN_TIMEOUT_MS) { manager.ensureSite(type, userInitiated = true) }
-            if (site != null) {
-                ready = true
-                null
-            } else {
-                "${type.label}连接超时"
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            FriendlyError.of(e, "连接${type.label}")
-        }
-    }
-    Column(
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
-        val message = failure
-        if (message == null) {
-            MorphingLoader(size = 40.dp)
-            Text("正在连接${type.label}…", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        } else {
-            Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
-            if (loginState.hasCredentials) {
-                Button(onClick = { attempt++ }, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                }
-            }
-        }
-    }
-}
-
-/** 与 AppRouter 自动登录同一档：多跳 OAuth 的站点也够用。 */
-private const val TAB_LOGIN_TIMEOUT_MS = 120_000L
 
 /** 小岱页（两种宿主共用）：Android 这一端的端装配与形象那几块。 */
 @Composable
@@ -197,20 +137,22 @@ internal fun AndroidAgentScreen(
     onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit,
     onNavIconChange: ((@Composable () -> Unit)?) -> Unit,
     overlays: AgentOverlays,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+    localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val context = LocalContext.current
     AgentScreen(
         // 端装配与端上资源：`:core` 的小岱只认这条缝（见 AgentHost）
-        host = remember { AndroidAgentHost(context, loginState) },
+        host = remember(demo) { AndroidAgentHost(context, loginState, demo) },
         // 系统相册挑图（`:app` 的适配器）：`:core` 拿不到 ActivityResultLauncher
-        imagePicker = rememberAndroidAgentImagePicker(),
+        imagePicker = rememberAndroidAgentImagePicker(demo),
         voiceInput = com.xjtu.toolbox.agent.rememberAndroidAgentVoiceInput(),
-        contentModifier = com.xjtu.toolbox.agent.rememberAgentDropTarget(),
+        contentModifier = if (demo == null) com.xjtu.toolbox.agent.rememberAgentDropTarget() else Modifier,
         // 小岱形象那三块（首屏问候头、戳一下的回应气泡、形象选择）认 `ProactiveBubbleHost` / 形象设置 / `PidaiPokes`
         hero = { title, facts, now -> AndroidPidaiHero(title, facts, now) },
         pokeWhisper = { AndroidPokeWhisper(it) },
-        appearanceSection = { PidaiAppearancePanel() },
-        pushPreferences = { com.xjtu.toolbox.agent.PidaiPushPreferences() },
+        appearanceSection = if (demo == null) ({ PidaiAppearancePanel() }) else null,
+        pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,
         scrollBehavior = scrollBehavior,
         onTitleChange = onTitleChange,
@@ -219,6 +161,7 @@ internal fun AndroidAgentScreen(
         overlays = overlays,
         onNavigate = onNavigate,
         contentTopPadding = contentTopPadding,
+        localPromptInbox = localPromptInbox,
     )
 }
 
@@ -229,9 +172,11 @@ internal fun AgentRoutePage(
     onNavigate: (AppRoute) -> Unit,
     onBack: () -> Unit,
     inHoverPanel: Boolean = false,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+    localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    var title by remember { mutableStateOf("小岱") }
+    var title by remember { mutableStateOf("") }
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     val overlays = remember { AgentOverlays() }
@@ -241,6 +186,7 @@ internal fun AgentRoutePage(
         topBar = { glass ->
             CouiPageTopAppBar(
                 title = title,
+                pinned = title.isBlank(),
                 color = glassBarColor(glass),
                 scrollBehavior = scrollBehavior,
                 pageBackdrop = couiPageBackdropFor(glass),
@@ -270,6 +216,8 @@ internal fun AgentRoutePage(
             onActionsChange = { actions = it },
             onNavIconChange = { navIcon = it },
             overlays = overlays,
+            demo = demo,
+            localPromptInbox = localPromptInbox,
         )
     }
     overlays.Content()
@@ -278,7 +226,9 @@ internal fun AgentRoutePage(
 
 /** 移出底栏的日程：按钮、标签行照样由日程页送上来，挂到自己的顶栏上。 */
 @Composable
-internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute) -> Unit, onBack: () -> Unit) {
+internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute) -> Unit, onBack: () -> Unit,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+) {
     val tabBottomPadding = LocalTabBottomPadding.current
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var bottomContent by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -294,14 +244,17 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
                 navigationIcon = { BackButton(onBack) },
                 actions = { actions?.invoke(this) },
                 bottomContent = {
-                    // 标签行、周标题栏和顶栏是一整块玻璃
-                    CompositionLocalProvider(LocalOnGlassBar provides (glass != null)) { bottomContent?.invoke() }
+                    // 分段条和顶栏是一整块玻璃
+                    CompositionLocalProvider(com.xjtu.toolbox.ui.glass.LocalOnGlassBar provides (glass != null)) {
+                        bottomContent?.invoke()
+                    }
                 },
             )
         },
     ) { topPadding, _ ->
         CoursesTab(
             loginState = loginState,
+            demo = demo,
             onNavigate = onNavigate,
             scrollBehavior = scrollBehavior,
             extraBottomPadding = tabBottomPadding,
@@ -314,13 +267,13 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
 
 /** 移出底栏的学辅资料站。 */
 @Composable
-internal fun ZyxfRoutePage(onBack: () -> Unit) {
+internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit, demo: Boolean = false) {
     val tabBottomPadding = LocalTabBottomPadding.current
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val context = LocalContext.current
     // 搜索框画在页面顶部的列表里（压栈页没有学辅 tab 那条带搜索的顶栏），
     // ViewModel 提到这里只是为了和 tab 共用同一份数据与包名。
-    val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context)) }
+    val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context, demo)) }
     StandalonePage(
         topBar = { glass ->
             CouiPageTopAppBar(
@@ -335,12 +288,11 @@ internal fun ZyxfRoutePage(onBack: () -> Unit) {
     ) { topPadding, _ ->
         ZyxfBrowseScreen(
             vm = vm,
-            preview = AndroidZyxfPreview,
             searchField = { q, change, search -> CouiZyxfSearchHeader(q, change, search) },
-            cache = remember { com.xjtu.toolbox.data.DataCache(context) },
             contentPadding = PaddingValues(bottom = tabBottomPadding),
             scrollBehavior = scrollBehavior,
             contentTopPadding = topPadding,
+            onLocateDownload = onLocateDownload,
         )
     }
 }
@@ -357,7 +309,7 @@ private fun StandalonePage(
     content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
 ) {
     val glass = rememberPageGlass()
-    Scaffold(topBar = { topBar(glass) }) { padding ->
+    AppPageScaffold(topBar = { topBar(glass) }) { padding ->
         val glassTop = padding.glassTop(glass)
         Box(
             Modifier

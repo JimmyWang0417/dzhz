@@ -16,7 +16,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-class JudgeViewModel<Q>(private val source: JudgeSource<Q>) : ViewModel() {
+class JudgeViewModel<Q>(
+    private val source: JudgeSource<Q>,
+    /**
+     * 每次成功拉到列表（进页、下拉刷新、评完、一键评教、撤回之后）报一次还剩几门 / 评完几门：
+     * 宿主据此当场更新收纳里的「评教未完成」和首页摘要，不必等首页一周一次的刷新。
+     */
+    private val onLoaded: (unfinished: Int, finished: Int) -> Unit = { _, _ -> },
+) : ViewModel() {
     var isLoading by mutableStateOf(true); private set
     var isRefreshing by mutableStateOf(false); private set
     var errorMessage by mutableStateOf<String?>(null); private set
@@ -50,6 +57,7 @@ class JudgeViewModel<Q>(private val source: JudgeSource<Q>) : ViewModel() {
                 val (u, f) = source.load()
                 unfinished = u
                 finished = f
+                runCatching { onLoaded(u.size, f.size) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

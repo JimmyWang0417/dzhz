@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
@@ -62,7 +63,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
@@ -102,8 +102,6 @@ fun AttendanceScreen(
     onOpenIclassface: (() -> Unit)? = null,
     /** 宿主的 saved state（「上次选的学期」在进程被回收后要还在）。 */
     savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
-    /** 请假表单「添加附件」的取文件槽位：Android = 系统多选文件（SAF），桌面 = AWT 文件对话框（`DesktopFileDialogs.pickEvidenceFiles`）。不传 = 这一端没有选择器（web）：默认返回空（不发附件，表单其余功能照旧）。 */
-    pickEvidenceFiles: suspend () -> List<Pair<String, ByteArray>> = { emptyList() },
 ) {
     val authExpiry = LocalAuthExpiry.current
     val vm: AttendanceViewModel = viewModel(key = "attendance") {
@@ -113,15 +111,6 @@ fun AttendanceScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showForm by remember { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<LeaveRecord?>(null) }
-    // 只报请假详情这一层：考勤流水有 get_attendance
-    com.xjtu.toolbox.ui.components.ReportToPidai("考勤") {
-        detail?.let { d ->
-            "正在看一条请假：${d.leaveType}｜${d.startTime} ~ ${d.endTime}｜${d.displayStatus}｜审批 ${d.approvalStatus}\n事由：${d.reason}"
-        }
-    }
-    var pendingAction by remember { mutableStateOf<Pair<LeaveAction, LeaveRecord>?>(null) }
 
     fun expired() = authExpiry.onAuthExpired(AppRoute.Attendance, onBack)
     LaunchedEffect(vm) {
@@ -134,79 +123,69 @@ fun AttendanceScreen(
     }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        snackbarHost = { AppSnackbarHost(snackbarHostState, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            GlassTopAppBar(
-                title = "考勤",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                // 页面放在 App 底栏上时分栏回到顶栏下沿（不在底部叠两排胶囊）
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = listOf("流水", "打卡流水", "统计", "请假"),
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                        visible = state.hasData || !(state.loading || state.error != null),
-                    )
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+    PageScaffold(
+        title = "考勤",
+        // 副标题是页面上这份数据的学期（只读）；切换在右上角，没切成功之前这里不变
+        subtitle = state.termName,
+        onBack = onBack,
+        // 大标题下面挂一排分段胶囊（#888）；页面放在 App 底栏上时也在顶栏下沿，不在底部叠两排
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = AttendanceTabs,
+                selectedTabIndex = selectedTab,
+                onTabSelected = { selectedTab = it },
+                visible = state.loaded,
+            )
+        },
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
+                // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
+                // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的
+                // 按钮不摆出来（见那个参数的 KDoc）。
+                onOpenIclassface?.let { open ->
+                    CouiToolbarActionButton(onClick = open) {
+                        Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
+                    }
+                }
+                // 学期在右上角切一次，三个分栏共用
+                if (state.terms.size > 1) {
+                    var termMenuOpen by remember { mutableStateOf(false) }
+                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                        expanded = termMenuOpen,
+                        onExpandedChange = { termMenuOpen = it },
+                        icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
                     ) {
-                        // 快速考勤流水（电子班牌刷卡、人脸签到）：另一个系统的打卡记录，
-                        // 首页不再单独放入口，改从这里进去，做法照搬成绩页右上角的「成绩报表」。
-                        // 少了这一档（`onOpenIclassface == null`）就不画这个图标：点了会落到降级页的
-                        // 按钮不摆出来（见那个参数的 KDoc）。
-                        onOpenIclassface?.let { open ->
-                            CouiToolbarActionButton(onClick = open) {
-                                Icon(Icons.Default.Face, contentDescription = "快速考勤流水（电子班牌刷卡、人脸签到）")
-                            }
-                        }
-                        if (selectedTab == 3 && source.capabilities.leave) {
-                            CouiToolbarActionButton(onClick = { showForm = true }) {
-                                Icon(Icons.Default.Add, contentDescription = "新建请假")
-                            }
-                        }
-                        // 学期在右上角切一次，四个分栏共用；请假不分学期，那一栏不摆
-                        if (state.terms.size > 1 && selectedTab != 3) {
-                            var termMenuOpen by remember { mutableStateOf(false) }
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                                expanded = termMenuOpen,
-                                onExpandedChange = { termMenuOpen = it },
-                                icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学期") },
-                            ) {
-                                state.terms.forEach { term ->
-                                    option(term.name, selected = term.bh == state.termBh) { vm.selectTerm(term.bh) }
-                                }
-                            }
+                        state.terms.forEach { term ->
+                            option(term.name, selected = term.bh == state.menuTermBh) { vm.selectTerm(term.bh) }
                         }
                     }
-                },
-            )
-        }
-    ) { padding ->
-        // 内容铺到顶栏下面；各列表自己把 glassTop 放进 contentPadding
-        val glassTop = padding.glassTop(glass)
+                }
+            }
+        },
+        scrollBehavior = scrollBehavior,
+        // 底部让位骨架统一加过了，这里再加一次会让提示条在底栏之上再多抬一段
+        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+    ) { page ->
+        // 内容铺到顶栏下面；各列表自己把 page.top 放进 contentPadding
         when {
-            state.loading && !state.hasData && state.error == null -> {
+            !state.loaded && state.error == null -> {
                 FullPageState(
-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-                    contentPadding = PaddingValues(top = glassTop)
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = page.top)
                 ) { com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 6, rowHeight = 88.dp) }
             }
-            state.error != null && !state.hasData -> {
+            !state.loaded -> {
                 FullPageState(
-                    Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-                    contentPadding = PaddingValues(top = glassTop)
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = page.top)
                 ) { ErrorState(message = state.error.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
             }
             else -> com.xjtu.toolbox.ui.components.PageBottomTabsHost(
-                tabs = listOf("流水", "打卡流水", "统计", "请假"),
+                tabs = AttendanceTabs,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),
@@ -215,141 +194,36 @@ fun AttendanceScreen(
                     isRefreshing = state.refreshing,
                     onRefresh = { vm.load(fromPull = true) },
                     scrollBehavior = scrollBehavior,
-                    topPadding = glassTop,
-                    modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+                    topPadding = page.top,
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     // 宽屏记录分两三列铺开（见 AdaptiveCardGrid）
                     AppTabPager(
-                        pageCount = 4,
+                        pageCount = 3,
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
                         modifier = Modifier.fillMaxSize(),
                     ) { tab ->
                         when (tab) {
-                            0 -> RecordList(state.records, glassTop)
-                            1 -> StreamList(state.streams, source.capabilities.streams, glassTop)
-                            2 -> StatList(state.stats, source.capabilities.stats, glassTop)
-                            else -> LeaveList(
-                                leaves = state.leaves,
-                                error = state.leaveError,
-                                supported = source.capabilities.leave,
-                                onOpen = { detail = it },
-                                onWithdraw = { pendingAction = LeaveAction.WITHDRAW to it },
-                                onCancel = { pendingAction = LeaveAction.CANCEL to it },
-                                topPadding = glassTop,
+                            0 -> RecordList(state.records, page.top)
+                            1 -> StreamList(
+                                streams = state.streams,
+                                supported = source.capabilities.streams,
+                                error = state.streamsError,
+                                retrying = state.streamsLoading,
+                                onRetry = vm::retryStreams,
+                                topPadding = page.top,
                             )
+                            else -> StatList(state.stats, source.capabilities.stats, page.top)
                         }
                     }
-                }
-            }
-        }
-
-        pendingAction?.let { (action, rec) ->
-            OverlayDialog(
-                show = true,
-                title = if (action == LeaveAction.WITHDRAW) "撤回请假" else "申请销假",
-                onDismissRequest = { pendingAction = null },
-            ) {
-                Text(
-                    if (action == LeaveAction.WITHDRAW) {
-                        "撤回后需要重新提交请假申请。"
-                    } else {
-                        "销假将提交给审批人确认。"
-                    },
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { pendingAction = null },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(20.dp))
-                    TextButton(
-                        text = "确定",
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            pendingAction = null
-                            vm.act(action, rec)
-                        },
-                    )
-                }
-            }
-        }
-
-        if (showForm) {
-            LeaveFormDialog(
-                source = source,
-                window = state.window,
-                pickEvidenceFiles = pickEvidenceFiles,
-                onDismiss = { showForm = false },
-                onExpired = { expired() },
-                onSubmitted = {
-                    showForm = false
-                    vm.submitted()
-                }
-            )
-        }
-        detail?.let { rec ->
-            BackHandler { detail = null }
-            OverlayDialog(
-                show = true,
-                title = "请假详情",
-                onDismissRequest = { detail = null },
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).tabContentBottomPadding()) {
-                    Text(
-                        "${LeaveType.fromCode(rec.leaveType).displayName} · ${leaveStatusLabel(rec.effectiveStatus)}",
-                        style = MiuixTheme.textStyles.body1,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text("${rec.startTime} 至 ${rec.endTime}", style = MiuixTheme.textStyles.body2)
-                    if (rec.durationText.isNotBlank()) {
-                        Text(rec.durationText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                    if (rec.reason.isNotBlank()) {
-                        Text("事由：${rec.reason}", style = MiuixTheme.textStyles.body2)
-                    }
-                    rec.approvalNodes.forEach { node ->
-                        Spacer(Modifier.height(8.dp))
-                        HorizontalDivider()
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "${node.nodeName} · ${leaveStatusLabel(node.status)}",
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (node.approverName.isNotBlank()) {
-                            Text("审批人 ${node.approverName}", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
-                        if (node.processedTime.isNotBlank()) {
-                            Text(node.processedTime, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
-                        if (node.remark.isNotBlank()) {
-                            Text(node.remark, style = MiuixTheme.textStyles.body2)
-                        }
-                    }
-                    rec.evidenceFiles.forEach { file ->
-                        Text("附件 ${file.fileName}", style = MiuixTheme.textStyles.body2, modifier = Modifier.padding(top = 4.dp))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(
-                        text = "关闭",
-                        onClick = { detail = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
                 }
             }
         }
     }
 }
 
-/** 四个分栏共用的列表外壳：[topPadding]（玻璃顶栏连同标签行的高度）放进列表顶部留白。 */
+/** 各分栏共用的列表外壳：[topPadding]（玻璃顶栏连同标签行的高度）放进列表顶部留白。 */
 @Composable
 private fun AttendanceListShell(
     isEmpty: Boolean,
@@ -418,16 +292,24 @@ private fun StreamList(
     streams: List<AttendanceStream>,
     /** 本端这一份取数真拿得到打卡流水吗（见 [AttendanceCapabilities.streams]）。 */
     supported: Boolean,
+    /** 这一栏单独没拉到（其余两栏正常）：显示失败和重试，不能说成「暂无」。 */
+    error: String?,
+    retrying: Boolean,
+    onRetry: () -> Unit,
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
     AttendanceListShell(
         isEmpty = streams.isEmpty(),
         empty = {
-            EmptyState(
-                title = if (supported) "暂无打卡流水" else "暂不支持查看打卡流水",
-                subtitle = if (supported) "" else "请使用 App 或桌面版查看。",
-                modifier = it,
-            )
+            when {
+                retrying -> com.xjtu.toolbox.ui.components.SkeletonList(it, rows = 4, rowHeight = 64.dp)
+                error != null -> ErrorState(message = error, onRetry = onRetry, modifier = it)
+                else -> EmptyState(
+                    title = if (supported) "暂无打卡流水" else "暂不支持查看打卡流水",
+                    subtitle = if (supported) "" else "请使用 App 或桌面版查看。",
+                    modifier = it,
+                )
+            }
         },
         topPadding = topPadding,
     ) {
@@ -478,7 +360,7 @@ private fun StatList(
         isEmpty = stats.isEmpty(),
         empty = {
             EmptyState(
-                title = if (supported) "暂无课程考勤统计数据" else "本端拿不到课程考勤统计",
+                title = if (supported) "暂无课程考勤统计数据" else "当前平台暂不支持考勤统计",
                 subtitle = if (supported) "" else "请使用 App 或桌面版查看出勤统计。",
                 modifier = it,
             )
@@ -514,312 +396,4 @@ private fun StatList(
     }
 }
 
-@Composable
-private fun LeaveList(
-    leaves: List<LeaveRecord>,
-    error: String?,
-    /** 本端这一份取数真拿得到请假记录吗（见 [AttendanceCapabilities.leave]）。 */
-    supported: Boolean,
-    onOpen: (LeaveRecord) -> Unit,
-    onWithdraw: (LeaveRecord) -> Unit,
-    onCancel: (LeaveRecord) -> Unit,
-    topPadding: androidx.compose.ui.unit.Dp,
-) {
-    AttendanceListShell(
-        isEmpty = leaves.isEmpty(),
-        empty = {
-            EmptyState(
-                title = when {
-                    error != null -> "请假记录暂时拿不到"
-                    supported -> "还没请过假"
-                    else -> "本端拿不到请假记录"
-                },
-                subtitle = when {
-                    error != null -> error
-                    supported -> "病假、私事假都能在这里申请"
-                    else -> "当前版本暂不支持请假和销假，请使用 App 或桌面版。"
-                },
-                modifier = it,
-            )
-        },
-        topPadding = topPadding,
-        bottomPadding = 88.dp,
-    ) {
-        itemsIndexed(leaves, key = { _, it -> it.leaveId }) { i, rec ->
-            Card(modifier = Modifier.enterOnce(i + 1), colors = CardDefaults.defaultColors(color = AppCardColor)) {
-                Column(
-                    Modifier
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = SinkFeedback(),
-                            onClick = { onOpen(rec) },
-                        )
-                        .padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            LeaveType.fromCode(rec.leaveType).displayName,
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            leaveStatusLabel(rec.effectiveStatus),
-                            style = MiuixTheme.textStyles.body2,
-                            color = leaveStatusColor(rec.effectiveStatus),
-                        )
-                    }
-                    Text(
-                        "${rec.startTime} 至 ${rec.endTime}",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    if (rec.reason.isNotBlank()) {
-                        Text(rec.reason, style = MiuixTheme.textStyles.body2, maxLines = 2)
-                    }
-                    if (rec.withdrawable || rec.cancellable) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.padding(top = 8.dp)
-                        ) {
-                            if (rec.withdrawable) {
-                                com.xjtu.toolbox.ui.components.TextLink(text = "撤回", onClick = { onWithdraw(rec) })
-                            }
-                            if (rec.cancellable) {
-                                com.xjtu.toolbox.ui.components.TextLink(text = "销假", onClick = { onCancel(rec) })
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun leaveStatusColor(code: String) = when (code.uppercase()) {
-    "APPROVED" -> SemanticColors.current.success.foreground
-    "REJECTED" -> SemanticColors.current.danger.foreground
-    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-}
-
-@Composable
-private fun LeaveFormDialog(
-    /** 考勤取数端口（流程预览 / 附件上传 / 提交那三个方法在这里用；屏传入同一个 [AttendanceSource]）。 */
-    source: AttendanceSource,
-    window: LeaveSemesterWindow?,
-    /** 取文件槽位（见 `AttendanceScreen.pickEvidenceFiles` 的 KDoc）。 */
-    pickEvidenceFiles: suspend () -> List<Pair<String, ByteArray>>,
-    onDismiss: () -> Unit,
-    onExpired: () -> Unit,
-    onSubmitted: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var type by remember { mutableStateOf(LeaveType.PERSONAL) }
-    val nextHour = remember {
-        // `LocalDateTime.now()`（java.time）是 JVM 专属 ⇒ kotlinx-datetime：学校时区此刻（请假按北京时间算）
-        // 加一小时再截到整点 —— 与 `plusHours(1).withMinute(0).withSecond(0).withNano(0)` 等价。
-        // `LocalDateTime.plus` 只认日期型单位，所以先在 `Instant` 上加小时再转回本地时间。
-        val shifted = Clock.System.now().plus(1, DateTimeUnit.HOUR).toLocalDateTime(CampusTimeZone)
-        LocalDateTime(shifted.date, LocalTime(shifted.hour, 0))
-    }
-    var startDate by remember { mutableStateOf(nextHour.date) }
-    var startHour by remember { mutableIntStateOf(nextHour.hour) }
-
-    var endDate by remember { mutableStateOf(nextHour.date) }
-    var endHour by remember { mutableIntStateOf((nextHour.hour + 2).coerceAtMost(23)) }
-    var reason by remember { mutableStateOf("") }
-    var approvers by remember { mutableStateOf<List<LeaveApprover>>(emptyList()) }
-    var approverIndex by remember { mutableIntStateOf(0) }
-    var evidence by remember { mutableStateOf<List<Pair<String, ByteArray>>>(emptyList()) }
-    var submitting by remember { mutableStateOf(false) }
-    var formError by remember { mutableStateOf<String?>(null) }
-    var pickingStartDate by remember { mutableStateOf(false) }
-    var pickingEndDate by remember { mutableStateOf(false) }
-
-    val today = todayOnCampus()
-    val maxDate = remember(window) {
-        window?.endDate?.takeIf { it.isNotBlank() }?.let {
-            runCatching { LocalDate.parse(it.take(10)) }.getOrNull()
-        } ?: today.plus(90, DateTimeUnit.DAY)
-    }
-
-    LaunchedEffect(type) {
-        try {
-            val preview = source.getFlowPreview(type)
-            approvers = preview.nextApprovers
-            approverIndex = 0
-        } catch (e: Exception) {
-            // `catch` 抓不了标记接口 ⇒ 先抓 Exception 再判（与 VM 同一条缝）。
-            if (e is SessionExpiredFailure) onExpired()
-            else formError = com.xjtu.toolbox.error.FriendlyError.of(e, "加载审批流程")
-        }
-    }
-
-
-    BackHandler { onDismiss() }
-    OverlayDialog(
-        show = true,
-        title = "新建请假申请",
-        onDismissRequest = onDismiss,
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).tabContentBottomPadding()) {
-            Text(
-                "考勤系统不支持补假。请假开始时间须为当前之后的整点。",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(8.dp))
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
-                title = "请假类型",
-                items = LeaveType.entries.map { it.displayName },
-                selectedIndex = LeaveType.entries.indexOf(type),
-                onSelectedIndexChange = { type = LeaveType.entries[it] }
-            )
-            ArrowPreference(
-                title = "开始日期",
-                summary = startDate.toString(),
-                onClick = { pickingStartDate = true },
-            )
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
-                title = "开始整点",
-                items = (0..23).map { "${it}:00" },
-                selectedIndex = startHour,
-                onSelectedIndexChange = { startHour = it }
-            )
-            ArrowPreference(
-                title = "结束日期",
-                summary = endDate.toString(),
-                onClick = { pickingEndDate = true },
-            )
-            com.xjtu.toolbox.ui.components.AppDropdownPreference(
-                title = "结束整点",
-                items = (0..23).map { "${it}:00" },
-                selectedIndex = endHour,
-                onSelectedIndexChange = { endHour = it }
-            )
-            if (approvers.isNotEmpty()) {
-                com.xjtu.toolbox.ui.components.AppDropdownPreference(
-                    title = "下一审批人",
-                    items = approvers.map { it.name.ifBlank { it.userId } },
-                    selectedIndex = approverIndex.coerceAtMost(approvers.lastIndex),
-                    onSelectedIndexChange = { approverIndex = it }
-                )
-            }
-            TextField(
-                value = reason,
-                onValueChange = { reason = it },
-                label = "请假事由",
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-            )
-            ArrowPreference(
-                title = "添加附件",
-                summary = if (evidence.isEmpty()) {
-                    "病假超过一天需上传书面报告"
-                } else {
-                    evidence.joinToString { it.first }
-                },
-                onClick = {
-                    scope.launch { evidence = evidence + pickEvidenceFiles() }
-                },
-            )
-            formError?.let {
-                Text(it, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = onDismiss, modifier = Modifier.weight(1f))
-                TextButton(
-                    text = if (submitting) "提交中…" else "提交",
-                    enabled = !submitting,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        // java.time → kotlinx-datetime（commonMain 没有 java.time）：同一时刻、同一语义
-                        //（学校时区的 epoch 毫秒差 ÷ 60000 ＝ `ChronoUnit.MINUTES.between`）。
-                        val start = LocalDateTime(startDate, LocalTime(startHour, 0))
-                        val end = LocalDateTime(endDate, LocalTime(endHour, 0))
-                        val now = nowOnCampus()
-                        val minutes = ((end.toInstant(CampusTimeZone).toEpochMilliseconds() -
-                            start.toInstant(CampusTimeZone).toEpochMilliseconds()) / 60_000)
-                        formError = when {
-                            start <= now -> "请假时间必须晚于当前时间"
-                            start.minute != 0 || end.minute != 0 -> "请假开始和结束时间必须选择整点"
-                            end <= start -> "结束时间必须晚于开始时间"
-                            reason.isBlank() -> "请填写请假事由"
-                            approvers.isEmpty() -> "没有可用审批人"
-                            window != null && window.maxStudentLeaveMinutes > 0 && minutes > window.maxStudentLeaveMinutes ->
-                                "本次请假超过单次上限"
-                            type == LeaveType.SICK && evidence.isEmpty() && minutes >= 24 * 60 ->
-                                "病假超过一天必须上传书面请假报告"
-                            else -> null
-                        }
-                        if (formError != null) return@TextButton
-                        submitting = true
-                        scope.launch {
-                            try {
-                                    val files = evidence.map { (name, bytes) ->
-                                        source.uploadEvidence(name, guessMime(name), bytes)
-                                    }
-                                    source.createLeave(
-                                        type = type,
-                                        startTime = formatLeaveTime(start),
-                                        endTime = formatLeaveTime(end),
-                                        reason = reason.trim(),
-                                        nextApproverUserId = approvers[approverIndex].userId,
-                                        evidenceFiles = files,
-                                    )
-                                onSubmitted()
-                            } catch (e: Exception) {
-                                // `catch` 抓不了标记接口 ⇒ 先抓 Exception 再判（与 VM 同一条缝）。
-                                if (e is SessionExpiredFailure) onExpired()
-                                else formError = com.xjtu.toolbox.error.FriendlyError.of(e, "提交请假申请")
-                            } finally {
-                                submitting = false
-                            }
-                        }
-                    }
-                )
-            }
-        }
-        AppDatePickerDialog(
-            show = pickingStartDate,
-            title = "开始日期",
-            date = startDate,
-            minDate = today,
-            maxDate = maxOf(maxDate, today),
-            onDismiss = { pickingStartDate = false },
-            onConfirm = {
-                startDate = it
-                pickingStartDate = false
-            }
-        )
-        AppDatePickerDialog(
-            show = pickingEndDate,
-            title = "结束日期",
-            date = endDate,
-            minDate = today,
-            maxDate = maxOf(maxDate, today),
-            onDismiss = { pickingEndDate = false },
-            onConfirm = {
-                endDate = it
-                pickingEndDate = false
-            }
-        )
-    }
-}
-
-/** `DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")` 在 commonMain 没有 ⇒ 手写补零（:core 的既有做法）。 */
-private fun formatLeaveTime(t: LocalDateTime): String {
-    fun p2(v: Int) = v.toString().padStart(2, '0')
-    return "${t.year}-${p2(t.monthNumber)}-${p2(t.dayOfMonth)} ${p2(t.hour)}:${p2(t.minute)}:${p2(t.second)}"
-}
-
-
-private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
-    "pdf" -> "application/pdf"
-    "png" -> "image/png"
-    "jpg", "jpeg" -> "image/jpeg"
-    "webp" -> "image/webp"
-    else -> "application/octet-stream"
-}
+private val AttendanceTabs = listOf("流水", "打卡流水", "统计")

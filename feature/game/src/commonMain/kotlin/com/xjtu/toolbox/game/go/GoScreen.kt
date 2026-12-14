@@ -73,10 +73,11 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
+import com.xjtu.toolbox.ui.glass.toPaddingValues
 
 /**
  * 围棋（同屏双人）。
@@ -109,17 +110,11 @@ fun GoScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     }
     val leave = rememberLeaveGuard(inProgress) { match.leave(); onBack() }
 
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = "围棋",
-                navigationIcon = { LeaveButton(inProgress, leave::request) },
-                color = MiuixTheme.colorScheme.background,
-                pinned = true,
-            )
-        },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+    PageScaffold(
+        title = "围棋",
+        navigationIcon = { LeaveButton(inProgress, leave::request) },
+    ) { page ->
+        Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
             // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，
             // 单一模式不必占一条切换栏）。
             if (onlineLobby != null) {

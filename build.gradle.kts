@@ -30,6 +30,11 @@ allprojects {
         }
     }
 }
+// wasm 的 Node 依赖：ktor 带进来的 ws 8.20.1 有 GHSA-96hv-2xvq-fx4p / GHSA-37g9-w4hg-h9qr，抬到修复版（#735）。
+plugins.withType<org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnPlugin> {
+    org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnRootExtension.get(project).resolution("ws", "8.23.0")
+}
+
 // ── 测试分叉 ────────────────────────────────────────────────────────────────
 // Gradle 默认每个 Test 任务只有一个 fork：CI runner 有 4 核，而 `:server:test`
 // 单个 JVM 串行要 ~215s，其余的核都在空转，PR 门禁一半时间耗在这一条上。

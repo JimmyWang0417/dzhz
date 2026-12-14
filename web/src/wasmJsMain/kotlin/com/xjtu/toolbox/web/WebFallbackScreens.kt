@@ -1,4 +1,5 @@
 package com.xjtu.toolbox.web
+import com.xjtu.toolbox.home.AppServices
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,12 +36,13 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Web 这一端做不到的那几格的落点，以及「学辅」那一格自己的页。 */
 
 @Composable
-internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit) {
+internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit, onOpenSettings: () -> Unit, onOpenAccounts: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Box(
         modifier = Modifier.fillMaxSize().background(colors.surface).padding(24.dp),
@@ -59,6 +61,8 @@ internal fun WebConnectionScreen(failed: Boolean, onRetry: () -> Unit) {
                 style = MiuixTheme.textStyles.title3,
                 textAlign = TextAlign.Center,
             )
+            TextButton(text = "设置", onClick = onOpenSettings)
+            TextButton(text = "账号管理", onClick = onOpenAccounts)
             if (failed) {
                 Text(
                     "请检查网络，或确认服务器已经启动。",
@@ -114,7 +118,11 @@ internal fun WebSupportMismatchScreen(route: AppRoute, onNavigate: (WebTarget) -
 
 /** 「学辅」那一格：web 这一端的可点目录。 */
 @Composable
-internal fun WebServicesScreen(serveMode: Boolean, onNavigate: (WebTarget) -> Unit) {
+internal fun WebServicesScreen(
+    serveMode: Boolean,
+    onNavigate: (WebTarget) -> Unit,
+    visibleRouteIds: Set<String> = WebSupport.usableRouteIds(serveMode),
+) {
     val cs = MiuixTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -125,14 +133,14 @@ internal fun WebServicesScreen(serveMode: Boolean, onNavigate: (WebTarget) -> Un
         Spacer(Modifier.height(6.dp))
 
         ServiceCategory.entries.forEach { category ->
-            val rows = WebSupport.usableCatalog(serveMode).filter { it.category == category }
+            val rows = WebSupport.openableCatalog.filter { it.route.id in visibleRouteIds && it.category == category }
             if (rows.isEmpty()) return@forEach
             Text(category.title, color = cs.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             rows.forEach { service -> ServiceEntryRow(service, onNavigate) }
             Spacer(Modifier.height(6.dp))
         }
 
-        val unusable = WebSupport.unusableCatalog(serveMode)
+        val unusable = AppServices.all.filterNot { it.route.id in visibleRouteIds }
         if (unusable.isNotEmpty()) {
             Text(
                 if (serveMode) "网页版暂不支持" else "当前服务器暂不支持",

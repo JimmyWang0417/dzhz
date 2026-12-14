@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通知、待办小组件的一行，代码按它算一屏放几行 -->
+    <dimen name="widget_list_row_height">26dp</dimen>
+</resources>

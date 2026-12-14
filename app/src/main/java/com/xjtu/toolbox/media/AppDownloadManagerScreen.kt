@@ -6,7 +6,7 @@ import androidx.compose.ui.platform.LocalContext
 
 /** 下载管理那一屏在 Android 侧的装配 —— `:core` 的 [DownloadManagerScreen] 由这里填上宿主能力。 */
 @Composable
-fun AppDownloadManagerScreen(onBack: () -> Unit) {
+fun AppDownloadManagerScreen(onBack: () -> Unit, focusFileUri: String? = null) {
     val context = LocalContext.current
     val manager = remember(context) { AppDownloadManager.getInstance(context) }
     val files = remember(context) { AppDownloadedFilesHost(context) }
@@ -18,5 +18,6 @@ fun AppDownloadManagerScreen(onBack: () -> Unit) {
         dirInfo = dirInfo,
         files = files,
         onPlayTask = { openReplayFile(context, it) },
+        focusFileUri = focusFileUri,
     )
 }

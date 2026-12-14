@@ -16,17 +16,20 @@ class GroupRestHeightTest {
         val group = HomeGroup(id = "g", tiles = listOf(tile(0f, 1f), tile(1f, 2f)))
         val gap = 8f * 3f
         val rowUnit = (board + gap) / 4
-        assertEquals((3 * rowUnit - gap).roundToInt(), density.groupRestHeightPx(group, editing = false, boardWidthPx = board))
+        assertEquals((3 * rowUnit - gap).roundToInt(), density.groupRestHeightPx(group, editProgress = 0f, boardWidthPx = board))
     }
 
     @Test
     fun 有组名或编辑态才算组头() {
         val bare = HomeGroup(id = "g", tiles = listOf(tile(0f, 1f)))
         val titled = bare.copy(title = "常用")
-        val plain = density.groupRestHeightPx(bare, editing = false, boardWidthPx = board)
+        val plain = density.groupRestHeightPx(bare, editProgress = 0f, boardWidthPx = board)
         val header = 34 * 3 + 8 * 3
-        assertEquals(plain + header, density.groupRestHeightPx(titled, editing = false, boardWidthPx = board))
-        assertEquals(plain + header, density.groupRestHeightPx(bare, editing = true, boardWidthPx = board))
+        assertEquals(plain + header, density.groupRestHeightPx(titled, editProgress = 0f, boardWidthPx = board))
+        assertEquals(plain + header, density.groupRestHeightPx(bare, editProgress = 1f, boardWidthPx = board))
+        // 无名组的组头随编辑态进度展开；有名的不受进度影响
+        assertEquals(plain + header / 2, density.groupRestHeightPx(bare, editProgress = 0.5f, boardWidthPx = board))
+        assertEquals(plain + header, density.groupRestHeightPx(titled, editProgress = 0.5f, boardWidthPx = board))
     }
 
     @Test
@@ -34,8 +37,8 @@ class GroupRestHeightTest {
         val empty = HomeGroup(id = "g")
         val one = HomeGroup(id = "g", tiles = listOf(tile(0f, 1f)))
         assertEquals(
-            density.groupRestHeightPx(one, editing = false, boardWidthPx = board),
-            density.groupRestHeightPx(empty, editing = false, boardWidthPx = board),
+            density.groupRestHeightPx(one, editProgress = 0f, boardWidthPx = board),
+            density.groupRestHeightPx(empty, editProgress = 0f, boardWidthPx = board),
         )
     }
 }

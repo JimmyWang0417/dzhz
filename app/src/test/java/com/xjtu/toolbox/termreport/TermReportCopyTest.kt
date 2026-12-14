@@ -41,25 +41,22 @@ class TermReportCopyTest {
     }
 
     private fun texts(report: TermReport): String {
-        val copy = report.storyCopy()
-        val next = report.nextTerm(copy)
+        val next = report.nextTerm()
         return buildString {
             append(report.toHtml())
             report.titleCandidates().forEach { append(it.name).append(it.reason) }
-            report.eggs(copy).forEach { append(it.second) }
-            report.advice(copy).forEach(::append)
+            report.eggs().forEach { append(it.second) }
+            report.advice().forEach(::append)
             (next.keep + next.tries).forEach(::append)
             next.goals.forEach { append(it.second) }
-            report.persona()?.let { append(it.name).append(it.desc) }
+            report.persona()?.let { append(it.desc) }
         }
     }
 
     private fun hits(words: List<String>): List<String> =
         variants().flatMap { base ->
-            (0 until 300).flatMap { i ->
-                val text = texts(base.copy(seed = "seed-$i"))
-                words.filter { it in text }
-            }
+            // 文案不再按种子随机挑：每种数据形态只有一种读法，逐个变体查一遍就够
+            words.filter { it in texts(base) }
         }.distinct()
 
     @Test
@@ -93,23 +90,35 @@ class TermReportCopyTest {
     }
 
     @Test
-    fun `新模块已接入称号与小岱摘要且总结海报在致谢页之前`() {
+    fun `新模块已接入称号且总结海报在致谢页之前`() {
         val report = demoTermReport()
         val titles = report.titleCandidates().map { it.name + it.reason }.joinToString("\n")
         assertTrue("缺少图书馆称号", "图书馆" in titles || "专属座位" in titles || "坐了" in titles)
         assertTrue("缺少作业考试称号", "截止前 3 小时" in titles || "学辅资料" in titles || "考了" in titles)
         assertTrue("缺少转专业称号", "转入" in titles)
 
-        val snap = report.agentSnapshot()
-        assertTrue("小岱摘要缺少转专业", "转专业" in snap)
-        assertTrue("小岱摘要缺少图书馆", "图书馆" in snap)
-        assertTrue("小岱摘要缺少交叉发现", "跨维度发现" in snap)
-
         val html = report.toHtml()
         val posterIdx = html.indexOf("id=\"poster-slide\"")
         val projectIdx = html.indexOf("data-toc=\"关于岱宗盒子\"")
         assertTrue("总结海报应排在关于岱宗盒子之前", posterIdx in 0 until projectIdx)
-        assertTrue("应包含进度条与章节目录", "id=\"pnav\"" in html && "id=\"drawer\"" in html)
+        assertTrue("应包含进度条与章节目录", "id=\"pfill\"" in html && "id=\"drawer\"" in html)
+        assertTrue("不应再有左下角页码胶囊", "id=\"pnav\"" !in html)
+    }
+
+    @Test
+    fun `分享打码盖住 GPA 目标、均分和年度曲线上的金额`() {
+        val term = demoTermReport().toHtml()
+        assertTrue("写给下学期的 GPA 目标要能打码", ">GPA</div><div class=\"v sens\">" in term)
+        assertTrue("均分要能打码", ">均分</div><div class=\"v sens\">" in term)
+        val year = demoYearReport().toHtml()
+        assertTrue("年度曲线最高点的金额要能打码", "class=\"pk sens\"" in year)
+        assertTrue("SVG 里的数字靠 fill 藏", "body.private svg .sens{fill:transparent" in year)
+    }
+
+    @Test
+    fun `年度页也能跳过开场`() {
+        val year = withBodyClasses(demoYearReport().toHtml(), listOf("nointro"))
+        assertTrue("<body class=\"paper nointro\">" in year)
     }
 
     @Test

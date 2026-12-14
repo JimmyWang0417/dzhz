@@ -1,5 +1,16 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.sharedText
+import androidx.compose.ui.graphics.Shape
+
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+
+import androidx.compose.foundation.combinedClickable
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.BackHandler
@@ -36,7 +47,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 private const val TAG = "LmsScreen"
@@ -48,8 +58,12 @@ private const val TAG = "LmsScreen"
 private sealed class CourseContentFilter {
     data object All : CourseContentFilter()
     data object Bulletin : CourseContentFilter()
-    data class Activity(val type: LmsActivityType) : CourseContentFilter()
+    /** 新站的一栏（[LmsCategoryKeys]），成员以学校分栏接口为准。 */
+    data class Category(val key: String) : CourseContentFilter()
 }
+
+/** 记在 [LmsPageCache.selectedCategories] 里代表「公告」的键。 */
+private const val BULLETIN_KEY = "bulletin"
 
 @Composable
 internal fun ActivityListPage(
@@ -62,13 +76,18 @@ internal fun ActivityListPage(
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     val activities = cache.activities[course.id].orEmpty()
     val bulletins = cache.bulletins[course.id].orEmpty()
     var isLoading by remember { mutableStateOf(cache.activities[course.id] == null && cache.bulletins[course.id] == null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var filter by remember {
         mutableStateOf<CourseContentFilter>(
-            cache.selectedTypes[course.id]?.let { CourseContentFilter.Activity(it) } ?: CourseContentFilter.All
+            when (val key = cache.selectedCategories[course.id]) {
+                null -> CourseContentFilter.All
+                BULLETIN_KEY -> CourseContentFilter.Bulletin
+                else -> CourseContentFilter.Category(key)
+            }
         )
     }
     val scope = rememberCoroutineScope()
@@ -81,13 +100,16 @@ internal fun ActivityListPage(
     BackHandler(enabled = selecting) { selecting = false; picked.clear() }
 
     LaunchedEffect(filter) {
-        cache.selectedTypes[course.id] = (filter as? CourseContentFilter.Activity)?.type
+        cache.selectedCategories[course.id] = when (val f = filter) {
+            CourseContentFilter.All -> null
+            CourseContentFilter.Bulletin -> BULLETIN_KEY
+            is CourseContentFilter.Category -> f.key
+        }
     }
 
     val listState = rememberRetainedLazyStaggeredGridState("lms_activities_${course.id}")
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
 
     fun loadActivities() {
         scope.launch {
@@ -103,7 +125,7 @@ internal fun ActivityListPage(
                 }
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadActivities error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程内容")
@@ -118,17 +140,16 @@ internal fun ActivityListPage(
         if (!cache.activitiesSynced(course.id) || !cache.bulletinsSynced(course.id)) loadActivities()
     }
 
-    val types = remember(activities) {
-        activities.map { it.type }.distinct().sortedBy { it.ordinal }
-    }
+    val categories = cache.outlines[course.id]?.categories ?: remember(activities) { lmsCategoriesByType(activities) }
 
     val sortedBulletins = remember(bulletins) {
-        bulletins.sortedByDescending { it.createdAt }
+        // 列表键是 `b_<id>`，接口偶尔回同一条两遍时重复键会让 LazyColumn 直接崩
+        bulletins.distinctBy { it.id }.sortedByDescending { it.createdAt }
     }
 
     // 只看作业时（筛了「作业」，或这门课只有作业且当前全览）补查提交态，交过的沉底
-    val selectedActivityType = (filter as? CourseContentFilter.Activity)?.type
-    val homeworkOnly = (selectedActivityType ?: types.singleOrNull()) == LmsActivityType.HOMEWORK
+    val selectedCategory = (filter as? CourseContentFilter.Category)?.key
+    val homeworkOnly = (selectedCategory ?: categories.singleOrNull()?.key) == LmsCategoryKeys.HOMEWORK
     // 提交态先按上次落盘的结论画上：联网那串逐条查询要几秒，中间不该是一片「没交过」。
     // 只读盘，不发请求 —— 现查仍走下面那条 homeworkOnly 的分支。
     LaunchedEffect(Unit) { cache.restoreSubmitted() }
@@ -136,8 +157,27 @@ internal fun ActivityListPage(
         if (homeworkOnly) cache.syncSubmitted(source, activities.filter { it.type == LmsActivityType.HOMEWORK })
     }
 
-    val filteredActivities = (if (selectedActivityType == null) activities else activities.filter { it.type == selectedActivityType })
+    // 从新到旧：有开始时间按开始时间，没有按创建时间（都是同一种 UTC 格式，按字符串比即可）
+    val inCategory = categories.firstOrNull { it.key == selectedCategory }?.activityIds?.toHashSet()
+    val categoryActivities = if (inCategory == null) activities else activities.filter { it.id in inCategory }
+    // 栏内再按类型筛（同新站课件栏的「全部 ▾」）：选项取这一栏实际有的类型，学校新增的类型也会出现
+    val typesInCategory = if (inCategory == null) emptyList() else categoryActivities.map(::typeKey).distinct()
+    val typeFilterKey = "${course.id}/$selectedCategory"
+    // 刷新后这一栏没有这种类型了就当「全部」，免得列表空着、筛选行又藏起来清不掉
+    val typeFilter = cache.selectedTypes[typeFilterKey]?.takeIf { it in typesInCategory }
+    // 列表键就是活动 id：同一条重复出现会让列表直接崩，先去重
+    val filteredActivities = categoryActivities.filter { typeFilter == null || typeKey(it) == typeFilter }
+        .distinctBy { it.id }
+        .sortedByDescending { a -> a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt }
         .let { list -> if (homeworkOnly) list.sortedBy { cache.submitted(it) == true } else list }
+
+    // 作业栏按待交 / 已交分组，其余按月份（列表已是新到旧）
+    val groups = if (homeworkOnly) {
+        filteredActivities.partition { cache.submitted(it) != true }
+            .let { (todo, done) -> listOf("待交" to todo, "已交" to done) }.filter { it.second.isNotEmpty() }
+    } else {
+        filteredActivities.groupBy(::monthLabel).toList()
+    }
 
     var pickColor by remember { mutableStateOf(false) }
     if (pickColor) CourseColorDialog(course.name, lmsAccent(course)) { pickColor = false }
@@ -146,64 +186,69 @@ internal fun ActivityListPage(
     val filters = buildList {
         add(CourseContentFilter.All)
         if (bulletins.isNotEmpty()) add(CourseContentFilter.Bulletin)
-        types.forEach { add(CourseContentFilter.Activity(it)) }
+        categories.forEach { add(CourseContentFilter.Category(it.key)) }
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = course.name,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = filters.map {
-                            when (it) {
-                                CourseContentFilter.All -> "全部"
-                                CourseContentFilter.Bulletin -> "公告"
-                                is CourseContentFilter.Activity -> it.type.displayName()
-                            }
+    PageScaffold(
+        title = course.name,
+        // 课程卡上的课名飞到这里（一镜到底）
+        titleModifier = Modifier.sharedText(courseTitleKey(course.id)),
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CouiToolbarActionButton(onClick = { pickColor = true }) {
+                    Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
+                }
+                // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
+                // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
+                // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
+                // 位置固定留着：这一页能不能批量下载随分类变（切到「公告」就不能），按钮出没会把左边的调色盘挤来挤去。
+                // 不能用时走按钮原生的禁用态（图标变灰、不响应），不设透明度：玻璃按钮半透明时投影画不出来；
+                // 「下载 / 关闭」两个图标原地交叉淡化
+                if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload) {
+                    val batchAvailable = filter !is CourseContentFilter.Bulletin
+                    CouiToolbarActionButton(
+                        enabled = batchAvailable,
+                        onClick = {
+                            selecting = !selecting
+                            if (!selecting) picked.clear()
                         },
-                        selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
-                        onTabSelected = { i ->
-                            filter = filters[i]
-                            if (filter is CourseContentFilter.Bulletin) {
-                                selecting = false
-                                picked.clear()
-                            }
-                        },
-                        visible = filters.size > 2,
-                    )
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CouiToolbarActionButton(onClick = { pickColor = true }) {
-                            Icon(Icons.Default.Palette, contentDescription = "课程颜色", tint = lmsAccent(course))
-                        }
-                        // 批量下载要能把文件落下来（`source.saveDownload` = 取字节 + 写下载位置）：
-                        // serve 形态两样都没有 ⇒ 这一档整个不出现 —— 与「课堂回放」那一行
-                        // 按 `supportsVideoQueue` 收口同一条规矩（点了会失败的东西不摆出来）。
-                        if (activities.any { it.type in BATCH_TYPES } && source.supportsDownload && filter !is CourseContentFilter.Bulletin) {
-                            CouiToolbarActionButton(onClick = {
-                                selecting = !selecting
-                                if (!selecting) picked.clear()
-                            }) {
-                                Icon(
-                                    if (selecting) Icons.Default.Close else Icons.Default.Download,
-                                    contentDescription = if (selecting) "退出批量下载" else "批量下载",
-                                )
-                            }
+                        androidx.compose.animation.Crossfade(selecting, label = "batchIcon") { on ->
+                            Icon(
+                                if (on) Icons.Default.Close else Icons.Default.Download,
+                                contentDescription = if (on) "退出批量下载" else "批量下载",
+                            )
                         }
                     }
+                }
+            }
+        },
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = filters.map {
+                    when (it) {
+                        CourseContentFilter.All -> "全部"
+                        CourseContentFilter.Bulletin -> "公告"
+                        is CourseContentFilter.Category -> lmsCategoryTitle(it.key)
+                    }
                 },
+                selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
+                onTabSelected = { i ->
+                    filter = filters[i]
+                    if (filter is CourseContentFilter.Bulletin) {
+                        selecting = false
+                        picked.clear()
+                    }
+                },
+                visible = filters.size > 2,
             )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+        },
+    ) { page ->
         if (showBatchDialog) {
             BatchDownloadDialog(
                 count = picked.size,
@@ -226,7 +271,7 @@ internal fun ActivityListPage(
                 when (it) {
                     CourseContentFilter.All -> "全部"
                     CourseContentFilter.Bulletin -> "公告"
-                    is CourseContentFilter.Activity -> it.type.displayName()
+                    is CourseContentFilter.Category -> lmsCategoryTitle(it.key)
                 }
             },
             selectedTabIndex = filters.indexOf(filter).coerceAtLeast(0),
@@ -240,23 +285,25 @@ internal fun ActivityListPage(
             visible = filters.size > 2 && !selecting,
             modifier = Modifier.fillMaxSize(),
         ) {
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        Box(Modifier.fillMaxSize()) {
             val hasContent = activities.isNotEmpty() || bulletins.isNotEmpty()
             when {
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
                     LoadingIndicator("加载课程内容…")
                 errorMsg != null && activities.isEmpty() -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无内容", "该课程还没有发布任何活动或公告")
+                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 16.dp)),
+                        contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 16.dp)),
                         spacing = 0.dp,
                         horizontalSpacing = 0.dp,
                     ) {
+                        // 课程色带：从课程卡飞过来的那一块（一镜到底）
+                        fullLineItem(key = "hero") { CourseHero(course) }
                         val batch = batchState
                         if (batch !is LmsBatchDownload.State.Idle) fullLineItem(key = "batch") {
                             BatchProgressCard(batch, source.publicPathLabel())
@@ -268,7 +315,7 @@ internal fun ActivityListPage(
                                     val count = when (filter) {
                                         CourseContentFilter.All -> activities.size + bulletins.size
                                         CourseContentFilter.Bulletin -> sortedBulletins.size
-                                        is CourseContentFilter.Activity -> filteredActivities.size
+                                        is CourseContentFilter.Category -> filteredActivities.size
                                     }
                                     "共 $count 个项目"
                                 }
@@ -280,21 +327,34 @@ internal fun ActivityListPage(
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                             )
                         }
+                        if (typesInCategory.size > 1 && !selecting) {
+                            fullLineItem(key = "type_filter") {
+                                com.xjtu.toolbox.ui.components.AppChipTabRow(
+                                    options = listOf("") + typesInCategory,
+                                    selected = typeFilter.orEmpty(),
+                                    onSelect = { cache.selectedTypes[typeFilterKey] = it.ifEmpty { null } },
+                                    label = { if (it.isEmpty()) "全部" else typeLabel(it) },
+                                )
+                            }
+                        }
 
                         when (filter) {
                             is CourseContentFilter.Bulletin -> {
                                 items(sortedBulletins, key = { "b_${it.id}" }) { bulletin ->
-                                    LmsBulletinCard(
+                                    Box(Modifier.animateItem()) { LmsBulletinCard(
                                         bulletin = bulletin,
                                         onClick = { onBulletinSelected(bulletin) }
-                                    )
+                                    ) }
                                 }
                             }
-                            is CourseContentFilter.Activity -> {
-                                items(filteredActivities, key = { it.id }) { activity ->
+                            is CourseContentFilter.Category -> {
+                                activityGroups(groups) { activity, shape, divider ->
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(
                                         activity,
+                                        courseName = course.name,
+                                        shape = shape,
+                                        divider = divider,
                                         submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
@@ -320,10 +380,13 @@ internal fun ActivityListPage(
                                         )
                                     }
                                 }
-                                items(filteredActivities, key = { it.id }) { activity ->
+                                activityGroups(groups) { activity, shape, divider ->
                                     val canPick = activity.type in BATCH_TYPES
                                     LmsActivityCard(
                                         activity,
+                                        courseName = course.name,
+                                        shape = shape,
+                                        divider = divider,
                                         submitted = cache.submitted(activity) == true,
                                         selected = if (selecting) activity.id in picked else null,
                                         enabled = !selecting || canPick,
@@ -503,9 +566,83 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
         }
     }
 }
+/** 活动类型的筛选键：学校的原始类型串，老缓存没有它时用认得的类型值。 */
+private fun typeKey(a: LmsActivity): String = a.typeValue.ifEmpty { a.type.value }
+
+/** 筛选标签上的说法：认得的类型用中文名，学校新增的类型原样显示。 */
+private fun typeLabel(key: String): String =
+    LmsActivityType.fromString(key).let { if (it == LmsActivityType.UNKNOWN) key else it.displayName() }
+
+/** 「2026 年 6 月」：按开始时间，没有就按创建时间。 */
+private fun monthLabel(a: LmsActivity): String {
+    val raw = a.startTime?.takeIf { it.isNotBlank() } ?: a.createdAt
+    if (raw.isBlank()) return "未注明时间"
+    val day = formatLmsTime(raw)
+    val year = day.take(4)
+    val month = day.drop(5).take(2).trimStart('0')
+    return if (year.length == 4 && month.isNotEmpty()) "$year 年 $month 月" else "未注明时间"
+}
+
+/** 一组活动连成一整块：组头写「几月 · 几项」，组内用细线隔开，首尾两行圆角。 */
+private fun LazyStaggeredGridScope.activityGroups(
+    groups: List<Pair<String, List<LmsActivity>>>,
+    row: @Composable (LmsActivity, Shape, Boolean) -> Unit,
+) {
+    groups.forEach { (label, list) ->
+        fullLineItem(key = "group_$label") {
+            Text(
+                "$label · ${list.size} 项",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 6.dp),
+            )
+        }
+        list.forEachIndexed { i, a ->
+            val top = if (i == 0) 20.dp else 4.dp
+            val bottom = if (i == list.lastIndex) 20.dp else 4.dp
+            // 换类型筛选：留下的挪位，新出现的淡入
+            fullLineItem(key = a.id) { Box(Modifier.animateItem()) { row(a, RoundedCornerShape(top, top, bottom, bottom), i > 0) } }
+        }
+    }
+}
+
+/** 课程页顶上的大色带：课程卡上那条色带长成的，写着老师、学分、学期。 */
+@Composable
+private fun CourseHero(course: LmsCourseSummary) {
+    val facts = listOfNotNull(
+        course.instructorNames.takeIf { it.isNotBlank() },
+        course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
+        course.semesterLabel.takeIf { it.isNotBlank() },
+    ).joinToString(" · ")
+    CourseBand(
+        course,
+        height = 128.dp,
+        shape = RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Card),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(128.dp),
+    ) {
+        if (facts.isNotEmpty()) {
+            Text(
+                facts,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 96.dp, bottom = 14.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun LmsActivityCard(
     activity: LmsActivity,
+    /** 用来从标题里去掉重复的课名（见 lmsShortTitle）。 */
+    courseName: String,
+    shape: Shape = RoundedCornerShape(20.dp),
+    /** 组内非首行：顶上画一道细分隔线。 */
+    divider: Boolean = false,
     /** 作业已交过，标「已提交」。 */
     submitted: Boolean = false,
     /** 批量选择时的勾选状态；null 表示不在选择模式。 */
@@ -519,6 +656,9 @@ private fun LmsActivityCard(
     Box {
         LmsActivityCardBody(
             activity = activity,
+            courseName = courseName,
+            shape = shape,
+            divider = divider,
             submitted = submitted,
             selected = selected,
             enabled = enabled,
@@ -548,9 +688,13 @@ private fun LmsActivityCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LmsActivityCardBody(
     activity: LmsActivity,
+    courseName: String,
+    shape: Shape,
+    divider: Boolean,
     submitted: Boolean,
     selected: Boolean?,
     enabled: Boolean,
@@ -558,65 +702,45 @@ private fun LmsActivityCardBody(
     onClick: () -> Unit,
 ) {
     val (icon, color) = activityTypeVisual(activity.type)
-    Card(
-        onClick = onClick,
-        onLongPress = onLongPress,
-        pressFeedbackType = PressFeedbackType.Sink,
-        modifier = Modifier
+    val cs = MiuixTheme.colorScheme
+    Box(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 3.dp)
-            .graphicsLayerAlpha(if (enabled) 1f else 0.45f),
-        // 和课程卡、其他页面的卡片同一个不透明底色。原来是半透明的 secondaryContainer，
-        // 贴在页面灰底上几乎看不出卡片边界，内容从玻璃顶栏下面穿过时还会透出后面的东西
-        colors = CardDefaults.defaultColors(
-            color = com.xjtu.toolbox.ui.components.AppCardColor
-        )
+            .padding(horizontal = 16.dp, vertical = 1.dp)
+            .graphicsLayerAlpha(if (enabled) 1f else 0.45f)
+            // 点开时这张卡长成活动详情顶上的信息卡（一镜到底）
+            .lmsShared(activityCardKey(activity.id), shape)
+            .clip(shape)
+            // 和课程卡、其他页面的卡片同一个不透明底色：贴在页面底色上看得出边界
+            .background(com.xjtu.toolbox.ui.components.AppCardColor)
+            .combinedClickable(onClick = onClick, onLongClick = onLongPress),
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = color.copy(alpha = 0.12f),
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = color, modifier = Modifier.size(25.dp))
-                }
+        if (divider) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    activity.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        activity.type.displayName(),
-                        fontSize = 12.sp,
-                        color = color
-                    )
-                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) {
-                        Text("${activity.topicCount} 帖", fontSize = 12.sp, color = color)
-                    }
-                    if (submitted) {
-                        Text("已提交", fontSize = 12.sp, color = Color(0xFF22C55E))
-                    }
-                    if (activity.isClosed) {
-                        Text("已结束", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                    // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
-                    // 免得把作业的开放时间当成截止（#266）
-                    val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
-                    val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
-                    else activity.startTime?.takeIf { it.isNotBlank() }?.let { "开始 " + formatLmsTime(it) }
-                    time?.let {
-                        Text(it, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(lmsShortTitle(activity.title, courseName, activity.type.displayName()), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = cs.onSurface,
+                    modifier = Modifier.sharedText(activityTitleKey(activity.id)),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // 作业给截止（列表接口带 deadline，缺了退回 end_time）；其余活动给开始时间。都带上标签，
+                // 免得把作业的开放时间当成截止（#266）
+                val due = activity.deadline?.takeIf { it.isNotBlank() } ?: activity.endTime?.takeIf { it.isNotBlank() }
+                // 标题里已经有时间段（课堂录播）的，这一行只写日期，不再重复开始时间
+                val titleHasRange = lmsTitleParts(activity.title, courseName).range != null
+                val time = if (activity.type == LmsActivityType.HOMEWORK) due?.let { "截止 " + formatLmsTime(it) }
+                else activity.startTime?.takeIf { it.isNotBlank() }?.let { formatLmsTime(it) }
+                    ?.let { if (titleHasRange) it.substringBefore(' ') else it }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(activity.type.displayName(), fontSize = 12.sp, color = color)
+                    time?.let { Text(it, fontSize = 12.sp, color = cs.onSurfaceVariantSummary) }
+                    if (activity.type == LmsActivityType.FORUM && activity.topicCount > 0) Pill("${activity.topicCount} 帖", color)
+                    when {
+                        submitted -> Pill("已提交", Color(0xFF16A34A))
+                        activity.isClosed -> Pill("已结束", cs.onSurfaceVariantSummary)
                     }
                 }
             }
@@ -626,7 +750,7 @@ private fun LmsActivityCardBody(
                     onClick = null,
                 )
             } else {
-                Icon(Icons.Default.ChevronRight, null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Icon(Icons.Default.ChevronRight, null, tint = cs.onSurfaceVariantSummary)
             }
         }
     }

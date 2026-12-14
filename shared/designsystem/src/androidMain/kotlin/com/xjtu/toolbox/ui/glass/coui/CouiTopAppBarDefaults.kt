@@ -62,9 +62,13 @@ object CouiTopAppBarDefaults {
         return remember(state) { CouiTopAppBarScrollBehavior(state) }
     }
 
-    val fadeHeight = 96.dp
+    /**
+     * 顶栏（连同下面挂的分段条 / 搜索胶囊）整个坐在满强度的模糊上；
+     * 背景再往下延 [bottomExtension]，收尾段 [fadeHeight] 从控件下沿起、在延伸段里收到零。
+     */
+    val fadeHeight = 76.dp
     val referenceBlurRadius = 10.8.dp
-    val bottomExtension = 12.dp
+    val bottomExtension = 60.dp
     internal val searchActionGap = 12.dp
     internal val searchActionMinWidth = 40.dp
     internal val searchActionMaxWidth = 152.dp

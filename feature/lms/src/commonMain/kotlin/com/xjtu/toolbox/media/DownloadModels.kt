@@ -109,6 +109,7 @@ data class DownloadedFile(
      * 只比大小又认不出改过名的同一份。两个一起比才是「文件相同」。
      */
     val size: Long = 0,
+    val zyxfFileId: Int? = null,
 ) {
     /** 屏上分组用的一行小字。 */
     val categoryLabel: String
@@ -135,12 +136,4 @@ internal fun formatDownloadTime(timestamp: Long): String {
     val at = campusDateTimeOf(timestamp)
     fun pad(value: Int) = value.toString().padStart(2, '0')
     return "${pad(at.monthNumber)}/${pad(at.dayOfMonth)} ${pad(at.hour)}:${pad(at.minute)}"
-}
-
-/** 文件大小的人类可读写法。 */
-internal fun formatDownloadSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    bytes < 1024L * 1024 * 1024 -> "${bytes / (1024 * 1024)} MB"
-    else -> "${bytes / (1024.0 * 1024 * 1024)} GB"
 }

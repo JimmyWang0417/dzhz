@@ -58,6 +58,6 @@ object ToolReply {
     /** 实时失败、没有缓存。 */
     fun noCache(liveError: String) = "$liveError; cache: none"
 
-    /** 实时失败、退回缓存。[age] 是人话的「约 3 小时前」。 */
-    fun stale(age: String, cached: String) = "warning: live_fetch_failed; cache_age: $age\n$cached"
+    /** 实时失败、退回缓存。[asOf] 是缓存的采集时刻（北京时间）。 */
+    fun stale(asOf: String, cached: String) = "warning: live_fetch_failed; as_of: $asOf\n$cached"
 }

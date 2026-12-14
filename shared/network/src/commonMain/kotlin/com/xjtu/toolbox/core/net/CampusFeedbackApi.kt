@@ -26,21 +26,25 @@ class CampusFeedbackApi(
 
     override suspend fun replies(tickets: List<String>): Map<String, FeedbackReply> {
         requireServe()
-        val asked = tickets.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_TICKETS)
+        val asked = tickets.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (asked.isEmpty()) return emptyMap()
-        val data = client.serveData(
-            "加载反馈回复",
-            baseUrl,
-            REPLIES_PATH,
-            listOf(TICKETS_PARAM to asked.joinToString(",")),
-        )
+        // 端点一批最多 [MAX_TICKETS] 个：分批查完再合起来。任一批失败就整个抛出，调用方保留旧缓存——
+        // 只查最近一批的话，更早的工单有了回复也看不到，还会被这份不全的结果盖掉
         return buildMap {
-            data.arr("replies").orEmpty().forEach { element ->
-                val row = element as? JsonObject ?: return@forEach
-                val ticket = row["ticket"].safeString().trim()
-                if (ticket.isEmpty()) return@forEach
-                // `text` 是服务端把富文本片段数组合成的那一串；`time` 是上游原文（不是 ISO-8601 的时刻）
-                put(ticket, FeedbackReply(text = row["text"].safeString(), time = row["time"].safeString()))
+            asked.chunked(MAX_TICKETS).forEach { batch ->
+                val data = client.serveData(
+                    "加载反馈回复",
+                    baseUrl,
+                    REPLIES_PATH,
+                    listOf(TICKETS_PARAM to batch.joinToString(",")),
+                )
+                data.arr("replies").orEmpty().forEach { element ->
+                    val row = element as? JsonObject ?: return@forEach
+                    val ticket = row["ticket"].safeString().trim()
+                    if (ticket.isEmpty()) return@forEach
+                    // `text` 是服务端把富文本片段数组合成的那一串；`time` 是上游原文（不是 ISO-8601 的时刻）
+                    put(ticket, FeedbackReply(text = row["text"].safeString(), time = row["time"].safeString()))
+                }
             }
         }
     }

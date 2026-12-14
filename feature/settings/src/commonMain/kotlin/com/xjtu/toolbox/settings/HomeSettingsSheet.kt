@@ -3,6 +3,7 @@ package com.xjtu.toolbox.settings
 import androidx.compose.foundation.background
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Orange as cOrange
+import com.xjtu.toolbox.settings.SettingsColors.Pink as cPink
 import com.xjtu.toolbox.settings.SettingsColors.Purple as cPurple
 import com.xjtu.toolbox.settings.SettingsColors.Teal as cTeal
 import androidx.compose.foundation.clickable
@@ -25,7 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Layers
@@ -146,14 +148,14 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     var opacity by remember { mutableIntStateOf(store.backgroundOpacity) }
     var refraction by remember { mutableStateOf(store.liquidRefraction) }
     var confirmReset by remember { mutableStateOf(false) }
-    var showBackup by remember { mutableStateOf(false) }
     // 从文件读回来、等用户确认的那份布局；非 null = 导入确认弹窗开着
     var pendingImport by remember { mutableStateOf<HomeLayout?>(null) }
     val cards = layout == SettingsStore.HOME_LAYOUT_CARDS
-    // 只有在卡片组 + 自定义图片这一档，不透明度才有可调的对象
-    val wallpaper = remember(revision) {
-        settings.homeBackground == HomeLayoutStore.BACKGROUND_IMAGE && settings.homeWallpaperImage.isNotEmpty()
+    // 背景是自定义图片时，不透明度才有可调的对象
+    val wallpaperImage = remember(revision) {
+        settings.homeWallpaperImage.takeIf { settings.homeBackground == HomeLayoutStore.BACKGROUND_IMAGE }.orEmpty()
     }
+    val wallpaper = wallpaperImage.isNotEmpty()
     // 导出的是用户**自己摆过**的那份快照：没有快照 = 首页还在用默认布局，没什么可导
     val savedLayout = remember(revision) { store.saved }
     // 导出 / 导入走平台的文件通道（Android SAF、桌面 JFileChooser、Web 下载 + 选文件）
@@ -175,11 +177,14 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
     }
 
     Column(modifier.fillMaxWidth()) {
-        // ── 布局：功能区样式 ──
-        SmallTitle("首页布局")
+        // 分组按「改的是哪样东西」来：卡片、背景、内容与数据。条件不满足的行尽量留着并说明原因，
+        // 不让它忽隐忽现（滑条例外：没有可调的对象时拖它没有任何反应，只能收起）
+
+        // ── 卡片：首页长什么样、卡片的形状与质感 ──
+        SmallTitle("卡片")
         HomeSettingsCard {
             AppDropdownPreference(
-                title = "功能区",
+                title = "首页样式",
                 items = HOME_LAYOUT_LABELS,
                 selectedIndex = HOME_LAYOUT_VALUES.indexOf(layout).coerceAtLeast(0),
                 startAction = { SettingsIcon(Icons.Default.Dashboard, cBlue) },
@@ -189,50 +194,6 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     HomeLayoutRevision.bump()
                 },
             )
-            if (showTips) {
-                SwitchPreference(
-                    title = "首页小贴士",
-                    summary = "每天一条，有公告时让位",
-                    checked = remember(TipsStore.revision) { TipsStore.enabled },
-                    startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
-                    onCheckedChange = { TipsStore.enabled = it },
-                )
-            }
-        }
-
-        // ── 外观：背景与卡片（背景、材质三套布局共用） ──
-        SmallTitle("首页背景与卡片")
-        HomeSettingsCard {
-            HomeBackgroundPreference(settings, startAction = { SettingsIcon(Icons.Default.Wallpaper, cPurple) })
-            // 卡片组 + 自定义图片独有：不透明度、液态折射
-            if (cards && wallpaper) {
-                SettingsSliderRow(
-                    title = "背景不透明度",
-                    valueText = "$opacity%",
-                    value = opacity.toFloat(),
-                    range = HomeLayoutStore.BACKGROUND_OPACITY_MIN.toFloat()..
-                        HomeLayoutStore.BACKGROUND_OPACITY_MAX.toFloat(),
-                    icon = Icons.Default.Layers,
-                    color = cPurple,
-                    onChange = {
-                        opacity = it.roundToInt()
-                        store.backgroundOpacity = opacity
-                    },
-                    // 拖的时候首页跟着变，抽屉只留这根滑条
-                    livePreview = { store.notifyChanged() },
-                )
-                SwitchPreference(
-                    title = "液态折射",
-                    summary = "卡片边缘折射背景，关闭可省电",
-                    checked = refraction,
-                    startAction = { SettingsIcon(Icons.Default.WaterDrop, cBlue) },
-                    onCheckedChange = {
-                        refraction = it
-                        store.liquidRefraction = it
-                        store.notifyChanged()
-                    },
-                )
-            }
             // 圆角只有卡片组有；编辑态悬浮条恒为全圆，不吃这个值。存的仍是 dp，老存档按最近一档显示
             if (cards) {
                 AppDropdownPreference(
@@ -246,67 +207,106 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                         store.notifyChanged()
                     },
                 )
+                // 折射要有壁纸可折：没设图片时留着这一行但点不动，并说清楚为什么
+                SwitchPreference(
+                    title = "卡片玻璃折射",
+                    summary = if (wallpaper) "卡片边缘折射背景，关闭可省电" else "把背景设为自定义图片后可用",
+                    checked = refraction && wallpaper,
+                    enabled = wallpaper,
+                    startAction = { SettingsIcon(Icons.Default.WaterDrop, cBlue) },
+                    onCheckedChange = {
+                        refraction = it
+                        store.liquidRefraction = it
+                        store.notifyChanged()
+                    },
+                )
             }
         }
 
-        // ── 备份与恢复：三个动作收进一个入口，不常用 ──
-        if (cards) {
-            SmallTitle("备份")
-            HomeSettingsCard {
-                SimpleRow(
-                    title = "备份与恢复",
-                    summary = savedLayout?.let { "当前 ${it.groups.size} 组 · ${it.groups.sumOf { g -> g.tiles.size }} 个组件" }
-                        ?: "当前是默认布局",
-                    icon = Icons.Default.Description,
+        // ── 背景：三套布局共用 ──
+        SmallTitle("背景")
+        HomeSettingsCard {
+            HomeBackgroundPreference(settings, startAction = { SettingsIcon(Icons.Default.Wallpaper, cPurple) })
+            if (wallpaper) {
+                // 上限按这张壁纸量：再高正文就看不清了（见 WallpaperCover）。存的值不动，只是显示和生效时顶到上限
+                val limit = com.xjtu.toolbox.ui.components.rememberWallpaperOpacityLimit(wallpaperImage)
+                val shown = opacity.coerceAtMost(limit)
+                SettingsSliderRow(
+                    title = "壁纸不透明度",
+                    valueText = "$shown%",
+                    value = shown.toFloat(),
+                    range = HomeLayoutStore.BACKGROUND_OPACITY_MIN.toFloat()..limit.toFloat(),
+                    icon = Icons.Default.Layers,
                     color = cPurple,
-                    onClick = { showBackup = true },
+                    onChange = {
+                        opacity = it.roundToInt()
+                        store.backgroundOpacity = opacity
+                    },
+                    // 拖的时候首页跟着变，抽屉只留这根滑条
+                    livePreview = { store.notifyChanged() },
                 )
+            }
+            SwitchPreference(
+                title = "其他页面也用这张背景",
+                summary = "复用首页背景图和模糊程度",
+                checked = remember(revision) { settings.shareHomeWallpaper },
+                startAction = { SettingsIcon(Icons.Default.Collections, cPurple) },
+                onCheckedChange = {
+                    settings.shareHomeWallpaper = it
+                    HomeLayoutRevision.bump()
+                },
+            )
+        }
+
+        // ── 内容与数据：小贴士、布局的导出导入，破坏性的「恢复默认」压在最底 ──
+        if (showTips || cards) {
+            SmallTitle("内容与数据")
+            HomeSettingsCard {
+                if (showTips) {
+                    SwitchPreference(
+                        title = "首页小贴士",
+                        summary = "每天一条，有公告时让位",
+                        checked = remember(TipsStore.revision) { TipsStore.enabled },
+                        startAction = { SettingsIcon(Icons.Default.Lightbulb, cOrange) },
+                        onCheckedChange = { TipsStore.enabled = it },
+                    )
+                }
+                if (cards) {
+                    SimpleRow(
+                        title = "导出布局",
+                        summary = savedLayout
+                            ?.let { "当前 ${it.groups.size} 组 · ${it.groups.sumOf { g -> g.tiles.size }} 个组件，存成文件" }
+                            ?: "当前是默认布局，没有可导出的",
+                        icon = Icons.Default.FileUpload,
+                        color = cTeal,
+                        onClick = {
+                            val saved = store.saved
+                            if (saved == null) {
+                                showBriefMessage("还没有自定义过布局，首页现在是默认布局")
+                            } else {
+                                saveLayoutFile(HOME_LAYOUT_FILE_NAME, HomeLayoutCodec.encode(saved))
+                            }
+                        },
+                    )
+                    SimpleRow(
+                        title = "导入布局",
+                        summary = "从文件读回，覆盖当前的分组与摆放",
+                        icon = Icons.Default.FolderOpen,
+                        color = cBlue,
+                        onClick = { pickLayoutFile() },
+                    )
+                    SimpleRow(
+                        title = "恢复默认布局",
+                        summary = "分组、顺序、大小回到刚安装时",
+                        icon = Icons.Default.RestartAlt,
+                        color = cPink,
+                        onClick = { confirmReset = true },
+                    )
+                }
             }
         }
 
         Spacer(Modifier.height(8.dp))
-    }
-
-    if (showBackup) {
-        WindowDialog(show = true, title = "备份与恢复", onDismissRequest = { showBackup = false }) {
-            Column(Modifier.fillMaxWidth()) {
-                SimpleRow(
-                    title = "导出到文件",
-                    summary = "存成 $HOME_LAYOUT_FILE_NAME",
-                    icon = Icons.Default.Description,
-                    color = cPurple,
-                    onClick = {
-                        val saved = store.saved
-                        if (saved == null) {
-                            showBriefMessage("还没有自定义过布局，首页现在是默认布局")
-                        } else {
-                            showBackup = false
-                            saveLayoutFile(HOME_LAYOUT_FILE_NAME, HomeLayoutCodec.encode(saved))
-                        }
-                    },
-                )
-                SimpleRow(
-                    title = "从文件导入",
-                    summary = "覆盖当前的分组与摆放",
-                    icon = Icons.Default.FolderOpen,
-                    color = cBlue,
-                    onClick = {
-                        showBackup = false
-                        pickLayoutFile()
-                    },
-                )
-                SimpleRow(
-                    title = "恢复默认",
-                    summary = "分组、顺序、大小回到刚安装时",
-                    icon = Icons.Default.RestartAlt,
-                    color = cOrange,
-                    onClick = {
-                        showBackup = false
-                        confirmReset = true
-                    },
-                )
-            }
-        }
     }
 
     if (confirmReset) {
@@ -317,7 +317,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Text(
-                    "自定义的分组、标题、颜色、组件大小与位置都会清掉，换回默认分组和布局。这一步没法撤销。",
+                    "将恢复默认分组与排版，当前自定义布局会被清除且无法恢复。",
                     style = MiuixTheme.textStyles.body2,
                 )
                 Spacer(Modifier.height(16.dp))
@@ -353,7 +353,7 @@ internal fun HomeSettingsBody(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 Text(
                     "文件里有 ${imported.groups.size} 组 · " +
                         "${imported.groups.sumOf { group -> group.tiles.size }} 个组件。" +
-                        "导入会覆盖当前的分组与摆放，这一步没法撤销。",
+                        "导入将覆盖当前首页排版，操作无法恢复。",
                     style = MiuixTheme.textStyles.body2,
                 )
                 Spacer(Modifier.height(16.dp))

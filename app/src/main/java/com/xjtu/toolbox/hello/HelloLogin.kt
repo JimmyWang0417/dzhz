@@ -2,7 +2,7 @@ package com.xjtu.toolbox.hello
 
 import android.util.Log
 import com.xjtu.toolbox.auth.XJTULogin
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.xjtu.toolbox.util.redactUrl
 import okhttp3.OkHttpClient
 import okhttp3.Response
 
@@ -29,11 +29,15 @@ class HelloLogin(
     cachedRsaKey: String? = null,
 ) : XJTULogin(LOGIN_URL, session, visitorId, cachedRsaKey) {
 
-    /** 落地 URL（[finalUrl]）上的 JWT，后续所有接口调用的凭据。 */
-    val accessToken: String
-        get() = runCatching {
-            finalUrl.toHttpUrlOrNull()?.queryParameter("token").orEmpty()
-        }.getOrDefault("")
+    /**
+     * 落地 URL 上的 JWT，后续所有接口调用的凭据。在 [postLogin] 里从**实际落地的那一跳**上取。
+     *
+     * 不能读 [finalUrl]：那是入口页打开时停下的地址，只有统一认证还记着登录（免密直达）时才是落地页；
+     * 要输密码 / 验证码的那次，它停在统一认证的登录表单上，取出来是空的——站点被记成已登录、
+     * 却没有令牌，之后拉档案一直「缺少访问令牌」，直到别处触发重登。
+     */
+    var accessToken: String = ""
+        private set
 
     /** JWT payload 里的 systemType，接口要求原样回传到 `systemtype` 头。 */
     val systemType: String
@@ -41,15 +45,18 @@ class HelloLogin(
 
     override fun postLogin(response: Response) {
         val landed = response.request.url
-        Log.d(TAG, "postLogin: finalUrl=$landed")
+        // 落地 URL 上带着 JWT，日志里只能写脱敏后的
+        Log.d(TAG, "postLogin: finalUrl=${landed.redactUrl()}")
         // 走 WebVPN 时域名段是 AES 密文，明文 host 不出现——统一用 isAtTargetSite 判断，
         // 别再用 contains("hello.xjtu.edu.cn")（iclassface 就栽在这个写法上）。
         if (!com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(landed.toString(), BASE_HOST)) {
             throw RuntimeException("个人信息系统登录回调异常")
         }
-        if (landed.queryParameter("token").isNullOrBlank()) {
+        val token = landed.queryParameter("token")
+        if (token.isNullOrBlank()) {
             throw RuntimeException("个人信息系统未返回访问令牌")
         }
+        accessToken = token
         Log.d(TAG, "postLogin: token present on landing url")
     }
 
@@ -62,10 +69,11 @@ class HelloLogin(
         /** 学生端；教师端是 yingxin_teacher_pc，本 App 只服务学生。 */
         private const val DEFAULT_SYSTEM_TYPE = "yingxin_student_pc"
 
+        /** 回调地址必须是 https：统一认证给 966 登记的只有 https 那个，带 http 去会被拒成「Application Not Authorized」。 */
         const val LOGIN_URL =
             "https://org.xjtu.edu.cn/openplatform/oauth/authorize" +
                 "?appId=966" +
-                "&redirectUri=http://hello.xjtu.edu.cn/yingxin/login/xjtu/oauth/pc" +
+                "&redirectUri=https://hello.xjtu.edu.cn/yingxin/login/xjtu/oauth/pc" +
                 "&responseType=code&scope=user_info&state=pc"
 
         /**

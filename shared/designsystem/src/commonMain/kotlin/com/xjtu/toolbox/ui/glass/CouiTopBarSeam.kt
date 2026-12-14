@@ -18,11 +18,14 @@ import androidx.compose.ui.unit.TextUnit
 interface CouiPageBackdrop {
     /** 把采样层挂到页面正文节点上。同一子树只能挂一次。 */
     fun recordInto(modifier: Modifier): Modifier
+
+    /** 静态内容源（如全局壁纸）开启 0.5x 离屏共享快照，避免每个子页重复重放。 */
+    fun setStaticSnapshot(enabled: Boolean) {}
 }
 
 /** 每页自己建一份（[rememberPageGlass] 里顺带创建）；非 Android 平台为 null。 */
 @Composable
-expect fun rememberCouiPageBackdrop(): CouiPageBackdrop?
+expect fun rememberCouiPageBackdrop(parent: CouiPageBackdrop? = null): CouiPageBackdrop?
 
 /** 页面顶栏读取本页采样源用；由页面内容层（[glassSource] / 首页背景层）提供。 */
 val LocalCouiPageBackdrop = staticCompositionLocalOf<CouiPageBackdrop?> { null }
@@ -45,17 +48,41 @@ interface CouiTopBarScrollBehavior {
      * 不经过嵌套滚动的程序化滚动（聊天自动滚到底等）由页面用这里补报。
      */
     fun reportScrolled(scrolled: Boolean) {}
+
+    /**
+     * 同 [reportScrolled]，报的是正文滚过的像素：顶栏背景按它跟手淡入，钻进去多少雾就多浓。
+     * 报负数 = 这块正文根本到不了顶栏下面（上面隔着钉住的横幅、自己又裁在视口里），怎么滚、怎么回弹都不起雾。
+     */
+    fun reportScrollOffset(px: Float) {}
+
+    /**
+     * [pulled] 为真时不折叠：下拉刷新已经拉出来了，这时上滑该先把下拉收回去，轮不到顶栏收起。
+     * 传 null 撤掉；[owner] 区分同一顶栏下的几块下拉刷新。
+     */
+    fun holdCollapse(owner: Any, pulled: (() -> Boolean)?) {}
+
+    /** 有页面开始 / 停止往这里报真实位置；挂着上报时连接不再自己估滚动量，撤掉时位置归零。 */
+    fun reporterAttached(attached: Boolean) {}
 }
+
+/**
+ * 外层容器交给里面玻璃控件的缩放比例，绘制阶段读；null = 不缩放。
+ *
+ * 玻璃控件画的是「采样到的背景」和屏幕上真实背景的差：套在外层做缩放的图层里，采样位置要等
+ * 位置回调才更新，比屏幕晚一帧，差值会在光晕的矩形范围里露出来。缩放由控件自己画就没有这个问题
+ * （采样位置和形变同一帧算）。外层只做淡入淡出是安全的。
+ */
+val LocalGlassSurfaceScale = androidx.compose.runtime.compositionLocalOf<(() -> Float)?> { null }
 
 /** 每页（或每个 tab）一份 COUI 折叠状态；与 COUI `CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior` 等价。 */
 @Composable
 expect fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior
 
 /**
- * COUI 渐变模糊顶栏表面：背景铺「模糊 + 渐隐色」，把录好的表面通过 `LocalCouiToolbarBackdrop`
+ * COUI 顶栏表面：背景铺渐进模糊 + 深灰叠色，把录好的表面通过 `LocalCouiToolbarBackdrop`
  * 交给顶栏按钮采样。
  *
- * 首页那条自定义顶栏（头像 + 三颗按钮）暂时不换成 COUI 的 AppBar 组件，只把模糊换成这一层，
+ * 首页那条自定义顶栏（头像 + 三颗按钮）暂时不换成 COUI 的 AppBar 组件，只把背景换成这一层，
  * 所以单独开一个入口；[pageBackdrop] 为 null 时只是实色底，内容原样画。
  */
 @Composable
@@ -63,6 +90,8 @@ expect fun CouiHomeTopBarSurface(
     pageBackdrop: CouiPageBackdrop?,
     gradientColor: Color,
     modifier: Modifier = Modifier,
+    /** 背景不透明度，绘制阶段读；停在顶部时为 0。 */
+    backgroundAlpha: () -> Float = { 1f },
     content: @Composable () -> Unit,
 )
 
@@ -128,9 +157,20 @@ expect fun CouiPageTopAppBar(
     titleColor: Color = Color.Unspecified,
     /** 直接按收起态画（钉死的小标题），不再跟随滚动进度。二级页统一用它。 */
     pinned: Boolean = false,
+    /**
+     * 只为标题那一小块挂东西（主界面底栏的「标题上左右滑切模块」，见
+     * `Modifier.titleSwipeToSwitch`）。挂在标题槽上而不是 [modifier]（整条顶栏）上：
+     * 顶栏右半边是圆钮、下面是搜索框/分段控件，它们的手势不该被这一档抢走。
+     */
+    titleModifier: Modifier = Modifier,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    /**
+     * 标题式的页面标签（`TitleTabs`）：给了它就没有大标题，顶栏钉成一行，标签居中当标题。
+     * 顶栏因此始终只有一行，渐变模糊下面不压控件。
+     */
+    titleTabs: (@Composable () -> Unit)? = null,
     /**
      * 覆盖标题字号；null = 各版式自己的默认值。
      * 钉死小标题想让字号和「大标题收起后」一致时传 `CouiTopAppBarDefaults.titleOnlyCollapsedSize`。

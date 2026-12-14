@@ -53,6 +53,9 @@ import com.xjtu.toolbox.platform.rememberShareLink
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.AppCardColor
+import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedText
+import androidx.compose.ui.graphics.RectangleShape
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import kotlinx.coroutines.launch
@@ -230,7 +233,12 @@ fun DiscussionDetailScreen(
                 onClearTarget = { editor = null },
                 mentionCandidates = participants,
                 onLike = { vm.reactDiscussion(LIKE) },
-                onSubmit = { target, body -> vm.submit(target, null, body) },
+                sending = vm.sendingReply != null,
+                sent = vm.sentReply,
+                error = vm.replyError,
+                onSend = vm::sendReply,
+                onSentShown = vm::consumeSentReply,
+                onEdit = vm::clearReplyError,
             )
         },
     ) { top ->
@@ -288,7 +296,7 @@ fun DiscussionDetailScreen(
                         replies = vm.replies(comment),
                         canReply = canReply,
                         onReact = vm::reactComment,
-                        onReactFloor = { content -> vm.reactComment(comment, content) { loader.edited(it) } },
+                        onReactFloor = { content -> vm.reactComment(comment, content) },
                         onReply = { prefill -> editor = EditorTarget.ReplyTo(comment, prefill) },
                         menu = ::commentMenu,
                         onToggleAnswer = { vm.moderate("采纳") { markAnswer(comment.id, !comment.isAnswer) } },
@@ -330,19 +338,34 @@ private fun OriginalPost(
 ) {
     val colors = MiuixTheme.colorScheme
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        // 列表里那张帖子卡长成的（一镜到底，键见 PostShared）；主帖是 LazyColumn 第一项，进页第一帧就在
+        modifier = Modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp)),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(16.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        Text(discussion.title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                discussion.title,
+                style = MiuixTheme.textStyles.title3,
+                fontWeight = FontWeight.Bold,
+                // 编号贴在标题右侧；标题过长时给编号留位
+                modifier = Modifier.weight(1f, fill = false).sharedText(PostShared.title(discussion.id)),
+            )
+            DiscussionNumber(discussion.number)
+        }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp)
+            CommunityAvatar(discussion.authorAvatar, discussion.author, 36.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(discussion.author ?: "已注销用户", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        discussion.author ?: "已注销用户",
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.sharedContainer(PostShared.author(discussion.id), RectangleShape),
+                    )
                     Spacer(Modifier.width(6.dp))
                     CommunityTag("楼主")
                     if (discussion.authorIsAdmin) {
@@ -415,7 +438,7 @@ private fun Floor(
     answerable: Boolean,
     replies: FloorReplies,
     canReply: Boolean,
-    onReact: (GithubDiscussionComment, String, (GithubDiscussionComment) -> Unit) -> Unit,
+    onReact: (GithubDiscussionComment, String) -> Unit,
     onReactFloor: (String) -> Unit,
     onReply: (prefill: String?) -> Unit,
     menu: (GithubDiscussionComment) -> List<MenuAction>,
@@ -499,14 +522,18 @@ private fun ReplyComposer(
     onClearTarget: () -> Unit,
     mentionCandidates: List<CommunityUser>,
     onLike: () -> Unit,
-    onSubmit: suspend (EditorTarget, String) -> Result<Unit>,
+    /** 发送状态都在 ViewModel 里：页面重建（转屏、换主题）后仍知道还在发、发完了没有，不会让同一条再发一次。 */
+    sending: Boolean,
+    /** 刚发成功的正文；输入框里还是它就清空。 */
+    sent: String?,
+    error: String?,
+    onSend: (EditorTarget, String) -> Unit,
+    onSentShown: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val scope = rememberCoroutineScope()
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     var focused by remember { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -527,22 +554,16 @@ private fun ReplyComposer(
 
     val text = field.text
     val canSend = canReply && !sending && text.isNotBlank()
-    val send = {
-        sending = true
-        error = null
-        scope.launch {
-            onSubmit(target ?: EditorTarget.NewComment, text).fold(
-                onSuccess = {
-                    field = TextFieldValue()
-                    preview = false
-                    onClearTarget()
-                    focusManager.clearFocus()
-                },
-                onFailure = { e -> error = (e as? GithubDiscussionException)?.message?.let { "没成功：$it" } ?: "没成功，检查网络后重试" },
-            )
-            sending = false
+    val send = { onSend(target ?: EditorTarget.NewComment, text) }
+    LaunchedEffect(sent) {
+        val body = sent ?: return@LaunchedEffect
+        if (field.text == body) {
+            field = TextFieldValue()
+            preview = false
+            onClearTarget()
+            focusManager.clearFocus()
         }
-        Unit
+        onSentShown()
     }
     val query = if (focused && field.selection.collapsed) mentionQuery(text, field.selection.start) else null
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -623,7 +644,7 @@ private fun ReplyComposer(
                 ) {
                     BasicTextField(
                         value = field,
-                        onValueChange = { if (it.text.length <= 65536) { field = it; error = null } },
+                        onValueChange = { if (it.text.length <= 65536) { field = it; onEdit() } },
                         enabled = canReply && !sending,
                         textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary),

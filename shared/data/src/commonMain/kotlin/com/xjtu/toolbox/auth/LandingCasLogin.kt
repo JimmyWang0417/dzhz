@@ -12,7 +12,8 @@ internal class LandingCasLogin(
     existingClient: OkHttpClient,
     visitorId: String?,
     cachedRsaKey: String?,
-) : XJTULogin(entryUrl, existingClient, visitorId, cachedRsaKey) {
+    requireHttpsCredentials: Boolean = false,
+) : XJTULogin(entryUrl, existingClient, visitorId, cachedRsaKey, requireHttpsCredentials = requireHttpsCredentials) {
     override fun postLogin(response: Response) {
         if (com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(response.request.url.toString(), targetHost)) return
         client.newCall(Request.Builder().url(entryUrl).get().build()).execute().use { retry ->

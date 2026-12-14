@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -177,5 +176,5 @@ private class AndroidAgentVoice(private val context: Context, private val scope:
         out.toByteArray()
     }
 
-    private fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    private fun toast(message: String) = com.xjtu.toolbox.platform.showBriefMessage(message)
 }

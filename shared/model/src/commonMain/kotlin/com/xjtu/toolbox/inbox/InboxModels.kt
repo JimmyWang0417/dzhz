@@ -160,6 +160,8 @@ object InboxCategories {
     const val NOTICE = "msg.notice"
     const val BULLETIN = "msg.bulletin"
     const val COMMUNITY = "msg.community"
+    /** 校园卡余额低于阈值。 */
+    const val CAMPUS_CARD = "msg.campus_card"
     /** 小岱的主动简报与定时任务结果。 */
     const val PIDAI = "msg.pidai"
     private const val SCHOOL_PREFIX = "school:"
@@ -180,6 +182,7 @@ object InboxCategories {
         InboxCategory(NOTICE, "教务新通知"),
         InboxCategory(BULLETIN, "工具箱公告"),
         InboxCategory(COMMUNITY, "社区回复 / @我"),
+        InboxCategory(CAMPUS_CARD, "校园卡余额不足"),
         InboxCategory(PIDAI, "小岱简报"),
     )
 
@@ -206,6 +209,7 @@ object InboxCategories {
         NOTICE -> 0xFF10B981
         BULLETIN -> 0xFF0EA5E9
         COMMUNITY -> 0xFFF59E0B
+        CAMPUS_CARD -> 0xFFEA580C
         PIDAI -> 0xFFA855F7
         else -> 0xFF64748B
     }.toInt()
@@ -425,7 +429,9 @@ object InboxStore {
         private set
 
     /** 持久化：`keyValueStore("inbox<账号后缀>")`。 */
-    private fun prefs(account: String?) = keyValueStore("inbox${AccountContext.suffixFor(account)}")
+    fun accountStoreName(account: String?) = "inbox${AccountContext.suffixFor(account)}"
+
+    private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
 
     // `@Synchronized` 是 JVM 专属（默认导入，import 判据抓不到）⇒ 换成 :core 的平台缝：
     // Android/JVM 仍是 `synchronized`（逐字同义），Web 直跑（单线程）。
@@ -445,13 +451,24 @@ object InboxStore {
         return data
     }
 
-    private fun update(account: String?, block: (InboxData) -> InboxData) = synchronizedBlock(lock) {
-        val next = block(load(account))
-        prefs(account).putString("data", AppJson.encodeToString(next))
-        cached = AccountContext.suffixFor(account) to next
-        version++
+    private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) {
+        synchronizedBlock(lock) {
+            val next = block(loadLocked(account))
+            val data = AppJson.encodeToString(next)
+            val store = prefs(account)
+            if (durable) store.putStringDurably("data", data) else store.putString("data", data)
+            cached = AccountContext.suffixFor(account) to next
+            version++
+        }
         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
         if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+    }
+
+    /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。 */
+    fun clearAccount(account: String) = synchronizedBlock(lock) {
+        prefs(account).putStringDurably("data", null)
+        if (cached?.first == AccountContext.suffixFor(account)) cached = null
+        version++
     }
 
     /** 当前账号的快照；在 Composable 里调用会随写入重组。 */
@@ -466,6 +483,10 @@ object InboxStore {
     }
 
     fun post(item: InboxItem, account: String? = AccountContext.activeAccountId) = post(listOf(item), account)
+
+    /** 后台提醒等到收纳真正写入后才推进自己的待投递记录。 */
+    fun postDurably(item: InboxItem, account: String?) =
+        update(account, durable = true) { InboxRules.merge(it, listOf(item), Clock.System.now().toEpochMilliseconds()) }
 
     /** 整类替换：[items] 里没有的该类旧消息删掉，其余照常合并。给公告这种「当前有效的全集」用。 */
     fun replace(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) {

@@ -39,7 +39,7 @@ class DegreeAgentTools(private val source: DegreeSource) : AgentTools {
     }
 
     private suspend fun ownPlan(group: String?): String {
-        val progress = DegreeBuilder.build(source.fetch(), DegreeConfirmations.load())
+        val progress = DegreeBuilder.build(source.fetch(), DegreeConfirmations.load(source is com.xjtu.toolbox.demo.DemoDegreeSource))
         if (group == null) return DegreeAgentJson.overview(progress)
         return DegreeAgentJson.detail(progress, group)
             ?: ToolReply.notFound("group", group, progress.nodes.flatMap { it.flattened }.map { it.name })

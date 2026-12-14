@@ -2,6 +2,7 @@ package com.xjtu.toolbox.fitness
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,12 +28,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -44,13 +44,11 @@ import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.LoadingState
-import com.xjtu.toolbox.ui.components.MeshBackground
 import com.xjtu.toolbox.ui.components.RollingNumberText
 import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -61,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -72,13 +69,15 @@ fun FitnessScreen(
     source: FitnessSource,
     onBack: () -> Unit,
     onScoreLoaded: (FitnessYear, FitnessScore) -> Unit = { _, _ -> },
+    onItemClick: ((FitnessYear, Int) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     var years by remember { mutableStateOf<List<FitnessYear>>(emptyList()) }
-    var selectedYear by remember { mutableStateOf<FitnessYear?>(null) }
+    var selectedYearId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedYear = years.firstOrNull { it.yearNum == selectedYearId }
     var score by remember { mutableStateOf<FitnessScore?>(null) }
-    var latestYear by remember { mutableStateOf<String?>(null) }
+    var latestYear by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -88,13 +87,21 @@ fun FitnessScreen(
         error = null
         try {
             years = source.years()
+            val restored = years.firstOrNull { it.yearNum == selectedYearId }
+            if (restored != null) {
+                score = source.score(restored.yearNum)
+                if (restored.yearNum == latestYear) score?.let { onScoreLoaded(restored, it) }
+                return
+            }
             // 不要信服务端 checked，也不要 years.first()：列表常把还没开测的下一学年排在最前。
             val candidates = orderedFitnessYears(years)
             var picked: Pair<FitnessYear, FitnessScore>? = null
             var fallback: Pair<FitnessYear, FitnessScore>? = null
             var lastError: String? = null
             for (year in candidates.take(3)) {
-                val result = runCatching { source.score(year.yearNum) }
+                val result = try { Result.success(source.score(year.yearNum)) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { if (e.isAuthExpiry()) throw e else Result.failure(e) }
                 val s = result.getOrNull()
                 if (s == null) {
                     lastError = result.exceptionOrNull()?.let { FriendlyError.of(it, "查询体测") }
@@ -109,16 +116,17 @@ fun FitnessScreen(
             }
             val chosen = picked ?: fallback
             if (chosen != null) {
-                selectedYear = chosen.first
+                selectedYearId = chosen.first.yearNum
                 score = chosen.second
                 latestYear = chosen.first.yearNum
                 onScoreLoaded(chosen.first, chosen.second)
                 error = null
             } else {
-                selectedYear = candidates.firstOrNull()
+                selectedYearId = candidates.firstOrNull()?.yearNum
                 score = null
                 error = lastError ?: "该学年暂无体测数据"
             }
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -131,12 +139,13 @@ fun FitnessScreen(
     }
 
     suspend fun selectYear(year: FitnessYear) {
-        selectedYear = year
+        selectedYearId = year.yearNum
         loading = true
         error = null
         try {
             score = source.score(year.yearNum)
             if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             if (e.isAuthExpiry()) {
                 authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -157,6 +166,7 @@ fun FitnessScreen(
                 try {
                     score = source.score(year.yearNum)
                     if (year.yearNum == latestYear) score?.let { onScoreLoaded(year, it) }
+                } catch (e: CancellationException) { throw e
                 } catch (e: Exception) {
                     if (e.isAuthExpiry()) {
                         authExpiry.onAuthExpired(AppRoute.Fitness, onBack)
@@ -184,52 +194,46 @@ fun FitnessScreen(
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "体测查询",
-                // 学年切换收在右上角，当前是哪个学年写在这里
-                subtitle = selectedYear?.name,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    if (years.size > 1) {
-                        var yearMenuOpen by remember { mutableStateOf(false) }
-                        com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                            expanded = yearMenuOpen,
-                            onExpandedChange = { yearMenuOpen = it },
-                            icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
-                        ) {
-                            years.forEach { year ->
-                                option(year.name, selected = year == selectedYear) {
-                                    scope.launch { selectYear(year) }
-                                }
-                            }
+    PageScaffold(
+        title = "体测查询",
+        subtitle = selectedYear?.name,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        // 多个学年时要有切换入口：refreshCurrent() 只刷当前那一个，
+        // 没这个菜单就只能看默认选中的学年，别的查不到。
+        actions = {
+            if (years.size > 1) {
+                var yearMenuOpen by remember { mutableStateOf(false) }
+                com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                    expanded = yearMenuOpen,
+                    onExpandedChange = { yearMenuOpen = it },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = "切换学年") },
+                ) {
+                    years.forEach { year ->
+                        option(year.name, selected = year == selectedYear) {
+                            if (!loading && !isRefreshing && year != selectedYear) scope.launch { selectYear(year) }
                         }
                     }
-                },
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+                }
+            }
+        },
+    ) { page ->
         AppPullToRefresh(
             isRefreshing = isRefreshing,
             onRefresh = { scope.launch { refreshCurrent() } },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             when {
-                loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                loading && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     LoadingState("正在读取体测成绩…", Modifier.fillMaxSize())
                 }
-                years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                years.isEmpty() && error != null && score == null -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     ErrorState("查询失败：$error", onRetry = { scope.launch { loadYears() } }, modifier = Modifier.fillMaxSize())
                 }
-                years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+                years.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                     EmptyState("暂无可查询的体测学年", modifier = Modifier.fillMaxSize())
                 }
                 else -> {
@@ -239,22 +243,35 @@ fun FitnessScreen(
                             if (result.items.isNotEmpty()) {
                                 item {
                                     Card(
-                                        modifier = Modifier.enterOnce(2).fillMaxWidth().padding(horizontal = 16.dp),
+                                        modifier = Modifier.enterOnce(2).fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
+                                        cornerRadius = 24.dp,
                                         colors = CardDefaults.defaultColors(
-                                            color = MiuixTheme.colorScheme.surfaceVariant
+                                            color = com.xjtu.toolbox.ui.components.AppCardColor
                                         )
                                     ) {
                                         Column {
                                             Text(
                                                 "项目成绩",
-                                                style = MiuixTheme.textStyles.title2,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                                                style = MiuixTheme.textStyles.body1,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                             )
+                                            if (result.items.any { it.value == "未测" }) {
+                                                Text(
+                                                    "灰色的项目学校还没有成绩：可能是这一年还没测，也可能是你这个年级不用测，以体育部的通知为准。",
+                                                    style = MiuixTheme.textStyles.footnote1,
+                                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).offset(y = (-6).dp),
+                                                )
+                                            }
                                             // 卡片落位后，各项目再一行行跟上
                                             result.items.forEachIndexed { i, item ->
                                                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                                Box(Modifier.enterOnce(i + 3)) { FitnessItemRow(item) }
+                                                Box(Modifier.enterOnce(i + 3).then(
+                                                    if (onItemClick != null && selectedYear != null)
+                                                        Modifier.clickable(enabled = !loading && !isRefreshing) { selectedYear?.let { onItemClick(it, i + 1) } }
+                                                    else Modifier,
+                                                )) { FitnessItemRow(item) }
                                             }
                                         }
                                     }
@@ -269,7 +286,7 @@ fun FitnessScreen(
                                 .then(if (wide) Modifier.width(460.dp) else Modifier.weight(1f))
                                 .fillMaxHeight()
                                 .overScrollVertical(),
-                            contentPadding = tabContentPadding(PaddingValues(top = glassTop + 16.dp, bottom = 28.dp)),
+                            contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             score?.let { result ->
@@ -289,7 +306,7 @@ fun FitnessScreen(
                         if (wide) {
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
-                                contentPadding = tabContentPadding(PaddingValues(top = glassTop + 16.dp, bottom = 28.dp)),
+                                contentPadding = tabContentPadding(PaddingValues(top = page.top + 16.dp, bottom = 28.dp)),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 itemsCard()
@@ -308,113 +325,43 @@ private fun Throwable.isAuthExpiry(): Boolean =
 
 @Composable
 private fun ScoreHero(score: FitnessScore) {
+    val primary = MiuixTheme.colorScheme.primary
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Card(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        colors = CardDefaults.defaultColors(color = Color.Transparent)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)),
+        cornerRadius = 24.dp,
+        colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor),
     ) {
         Box(Modifier.fillMaxWidth()) {
-            MeshBackground(
-                modifier = Modifier.matchParentSize(),
-                lightVertexColors = FitnessHeroMesh,
-                darkVertexColors = FitnessHeroMesh,
-                runForMillis = 6_000L,
+            com.xjtu.toolbox.ui.components.HeroMesh(
+                base = com.xjtu.toolbox.ui.components.AppCardColor, accent = primary, modifier = Modifier.matchParentSize(),
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(
-                    Modifier.size(50.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.DirectionsRun,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        score.studentName.ifBlank { "体测成绩" },
-                        color = Color.White,
-                        style = MiuixTheme.textStyles.title2,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        listOf(score.sex, score.grade)
-                            .filter { it.isNotBlank() }.joinToString(" · "),
-                        color = Color.White.copy(alpha = 0.78f),
-                        style = MiuixTheme.textStyles.footnote1,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        score.reportStatus.ifBlank { score.reportType },
-                        color = Color.White.copy(alpha = 0.88f),
-                        style = MiuixTheme.textStyles.body2,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Column(
-                    modifier = Modifier.width(86.dp),
-                    horizontalAlignment = Alignment.End
-                ) {
-                    // 总分是数字就从 0 滚上来；「未测」这类文字照原样
-                    val total = score.totalScore.trim().toDoubleOrNull()
-                    if (total != null) {
-                        RollingNumberText(
-                            value = total,
-                            format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
-                            color = Color.White,
-                            style = MiuixTheme.textStyles.title1,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    } else {
-                        Text(
-                            score.totalScore,
-                            color = Color.White,
-                            style = MiuixTheme.textStyles.title1,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
-                    }
-                    Text(
-                        score.totalGrade,
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MiuixTheme.textStyles.footnote1,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("体测总分", color = summary, style = MiuixTheme.textStyles.footnote1)
+                val total = score.totalScore.trim().toDoubleOrNull()
+                if (total != null) {
+                    RollingNumberText(value = total,
+                        format = { if (score.totalScore.contains('.')) oneDecimal(it) else int0(it) },
+                        color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
+                } else Text(score.totalScore, color = primary, style = MiuixTheme.textStyles.title1, fontWeight = FontWeight.Bold)
+                if (score.totalGrade.isNotBlank()) Text(score.totalGrade, style = MiuixTheme.textStyles.body2)
             }
         }
     }
 }
-
-private val FitnessHeroMesh = listOf(
-    listOf(Color(0xFF1565C0), Color(0xFF1B6FC4), Color(0xFF1E88A8)),
-    listOf(Color(0xFF1662B8), Color(0xFF0F7D9E), Color(0xFF00897B)),
-    listOf(Color(0xFF136AAE), Color(0xFF0B8C8A), Color(0xFF00796B)),
-)
-
 @Composable
 private fun FitnessItemRow(item: FitnessItem) {
-    val accent = when (item.tone.lowercase()) {
-        "green" -> Color(0xFF2E7D32)
-        "red" -> MiuixTheme.colorScheme.error
+    // 学校没给成绩的项目（还没测、这一级不测）：整行灰掉、写「暂未测试」，不当成缺考的红字（#941）
+    val untested = item.value == "未测"
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val accent = when {
+        untested -> muted.copy(alpha = 0.5f)
+        item.tone.lowercase() == "green" -> Color(0xFF2E7D32)
+        item.tone.lowercase() == "red" -> MiuixTheme.colorScheme.error
         else -> MiuixTheme.colorScheme.primary
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -424,20 +371,25 @@ private fun FitnessItemRow(item: FitnessItem) {
         Text(
             item.name,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body1,
-            fontWeight = FontWeight.Medium
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            color = if (untested) muted else MiuixTheme.colorScheme.onSurface,
         )
         Column(horizontalAlignment = Alignment.End) {
-            Text(
-                item.value,
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                item.grade,
-                color = accent,
-                style = MiuixTheme.textStyles.footnote2
-            )
+            if (untested) {
+                Text("暂未测试", style = MiuixTheme.textStyles.body2, color = muted)
+            } else {
+                Text(
+                    item.value,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    item.grade,
+                    color = accent,
+                    style = MiuixTheme.textStyles.footnote1
+                )
+            }
         }
     }
 }

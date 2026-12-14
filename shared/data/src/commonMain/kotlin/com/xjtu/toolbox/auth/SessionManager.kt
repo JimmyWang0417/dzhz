@@ -54,7 +54,13 @@ class SessionManager {
     private var backends: Map<AccessMode, SessionBackend> = buildBackends(null)
 
     /** 当前 backends 所属账号命名空间；null 为启动时的默认（匿名）。 */
-    private var backendSuffix: String? = null
+    @Volatile private var backendSuffix: String? = null
+
+    /**
+     * 站点会话眼下属于哪个账号命名空间（`AccountContext.suffixFor(账号)`；null = 匿名）。
+     * 切号时它先于 `AccountContext.activeAccountId` 换掉，调用方据此认出「切号进行到一半」。
+     */
+    val accountSuffix: String? get() = backendSuffix
 
     private fun buildBackends(accountSuffix: String?): Map<AccessMode, SessionBackend> =
         AccessMode.entries.associateWith { SessionBackend.create(it, accountSuffix ?: ANONYMOUS_SUFFIX) }
@@ -103,17 +109,28 @@ class SessionManager {
             Log.i(TAG, "AccessMode changed: ${old.key} -> ${newMode.key}")
             recordDiagnostic("INFO", "network", "访问模式切换：${old.key} -> ${newMode.key}")
             _currentAccessMode.value = newMode
-            sites.values.forEach { it.bind(backendFor(it)) }
+            // 与 register 同锁：换绑遍历不能漏掉正在注册的站点，也不与「bind + 入表」交错
+            synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
         }
         settleAccessMode()
     }
 
     private val sites: MutableMap<String, SiteSession> = ConcurrentHashMap()
 
-    fun register(site: SiteSession): SiteSession {
+    /**
+     * 站点表结构变更与重绑遍历的互斥（CodeRabbit 八轮）：[register] 的「bind + 入表」必须在
+     * 同一临界区完成，[reconfigureForAccount] 的重绑遍历也持这把锁。否则「bind 到账号 A 的
+     * backend」与「入表」之间插进一次切号，重绑遍历看不到这个站点，它就一直绑着旧账号的
+     * backend——之后请求会拿新账号凭据配上旧账号的 Cookie 仓库。
+     */
+    private val sitesLock = Any()
+
+    fun <T : SiteSession> register(site: T): T {
         site.manager = this
-        site.bind(backendFor(site))
-        sites[site.siteKey] = site
+        synchronized(sitesLock) {
+            site.bind(backendFor(site))
+            sites[site.siteKey] = site
+        }
         return site
     }
 
@@ -131,6 +148,22 @@ class SessionManager {
         sites[siteKey] ?: error("SiteSession[$siteKey] not registered")
 
     fun getSiteOrNull(siteKey: String): SiteSession? = sites[siteKey]
+
+    /** 当前注册的站点 key 快照；插件站点回收时对照用。 */
+    fun registeredSiteKeys(): Set<String> = sites.keys.toSet()
+
+    /**
+     * 注销站点并清掉它在当前账号两个 backend 上的会话快照（插件站点停用/卸载时用，#631；
+     * 内置站点常驻不注销）。其它账号命名空间里的快照由调用方经 [SessionBackend.removeSnapshots] 清。
+     */
+    fun unregister(siteKey: String) {
+        val site = sites.remove(siteKey) ?: return
+        // 先置位再清：在途的登录结束时不能再把快照写回（CodeRabbit #9）
+        site.markUnregistered()
+        site.forget()
+        backends.values.forEach { runCatching { it.snapshots.remove(siteKey) } }
+        recordDiagnostic("INFO", siteKey, "站点已注销，会话快照已清除")
+    }
 
     /** 清掉所有站点的内存会话状态，落盘的 cookie 和快照不动（切账号前用，切回来还能复用）。 */
     fun forgetAllSites() {
@@ -158,23 +191,46 @@ class SessionManager {
     }
 
     // ── 凭据 ────────────────────────────────────────────
+    /**
+     * 账号状态锁（CodeRabbit 五轮）：[credentials] 的每次写入与 [AccountContext.switchEpoch]
+     * 的推进都在这把锁内成对完成，[credentialsWithEpoch] 才能在同一把锁里读到必然同源的
+     * (凭据, 代数) 快照——不会出现「旧凭据 + 新代数」的错配组合。
+     */
+    private val accountStateLock = Any()
+
     @Volatile var credentials: Pair<String, String>? = null
         private set
     @Volatile var accountType: XJTULogin.AccountType = XJTULogin.AccountType.UNDERGRADUATE
 
-    fun setCredentials(username: String, password: String) {
-        val old = credentials
-        credentials = username to password
-        // 凭据变更视为用户已知晓并响应，清除密码失效状态
-        if (old != null && old != credentials && _passwordInvalidated.value) {
-            _passwordInvalidated.value = false
-            _passwordInvalidatedSite.value = ""
-            Log.i(TAG, "Credentials updated, password invalidation cleared")
+    /**
+     * [userConfirmed]：用户在登录界面亲手确认过这组密码（哪怕和原来一样）。这时也解除熔断，让它去统一认证实际验一次——
+     * 被拒了会再熔断；不解除的话，熔断后用户只能杀进程或切号。后台恢复会话时传 false，只有凭据真变了才解除。
+     */
+    fun setCredentials(username: String, password: String, userConfirmed: Boolean = false) {
+        synchronized(accountStateLock) {
+            val old = credentials
+            credentials = username to password
+            // 换了密码或用户亲手确认：统一认证那边的「拒过」名单也放行这个账号
+            if (userConfirmed || (old != null && old != credentials)) CasGate.forgetRejected(username)
+            if ((userConfirmed || (old != null && old != credentials)) && _passwordInvalidated.value) {
+                _passwordInvalidated.value = false
+                _passwordInvalidatedSite.value = ""
+                Log.i(TAG, "Credentials updated, password invalidation cleared")
+            }
         }
     }
 
+    /**
+     * 凭据与其所属账号代数的原子快照：读到的代数一定是这份凭据所属账号的代数。
+     * 拿它传给 [SiteSession.ensureLogin] / [SiteSession.executeWithReAuth] 的
+     * `accountEpoch`，就能保证凭据只可能登进它所属账号的会话。无凭据时返回 null。
+     */
+    fun credentialsWithEpoch(): Pair<Pair<String, String>, Long>? = synchronized(accountStateLock) {
+        credentials?.let { it to AccountContext.switchEpoch }
+    }
+
     fun clearCredentials() {
-        credentials = null
+        synchronized(accountStateLock) { credentials = null }
         _passwordInvalidated.value = false
         _passwordInvalidatedSite.value = ""
         backends.values.forEach { it.clearAuth() }
@@ -185,6 +241,12 @@ class SessionManager {
     private val _passwordInvalidated = MutableStateFlow(false)
 
     private val _passwordInvalidatedSite = MutableStateFlow("")
+
+    /** 密码已失效熔断：界面（弹窗、登录页报错）只读这一份。 */
+    val passwordInvalidated: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _passwordInvalidated
+
+    /** 触发熔断的站点名。 */
+    val passwordInvalidatedSite: kotlinx.coroutines.flow.StateFlow<String> get() = _passwordInvalidatedSite
 
     /**
      * 任一站点确认凭据无效时调用。所有后续 ensureLogin 将立即抛 [PasswordInvalidatedException]，
@@ -249,11 +311,18 @@ class SessionManager {
     suspend fun ensureWebVpnLogin(foreground: Boolean = true) = withContext(Dispatchers.IO) { ensureWebVpnLoginOnIo(foreground) }
 
     private suspend fun ensureWebVpnLoginOnIo(foreground: Boolean) {
+        checkSessionGuard()
+        // 先记账号代数、再取 backend：等网关门闩、续网关期间切了号，就不能拿新账号的密码去登旧账号的
+        // 网关 cookie（或反过来）。提交密码前对一遍代数和 backend 都还是进门时那一份
+        val entryEpoch = AccountContext.switchEpoch
         val backend = backend(AccessMode.WEBVPN)
         if (isWebVpnGatewayFresh(backend)) return
         backend.loginGate.withLock(foreground) {
+            checkSessionGuard()
             if (isWebVpnGatewayFresh(backend)) return@withLock
-            if (resumeWebVpnGateway(backend)) {
+            val resumed = resumeWebVpnGateway(backend)
+            checkSessionGuard()
+            if (resumed) {
                 backend.markWebVpnReady()
                 return@withLock
             }
@@ -263,7 +332,8 @@ class SessionManager {
             }
             checkPasswordValid()
             checkLoginCooldown("webvpn", "WebVPN")
-            val creds = credentials ?: throw IOException("还没登录校园账号")
+            val (creds, credEpoch) = credentialsWithEpoch() ?: throw IOException("还没登录校园账号")
+            if (credEpoch != entryEpoch || backend(AccessMode.WEBVPN) !== backend) throw AccountSwitchedException("WebVPN")
             val login = XJTULogin(
                 WebVpnUtil.WEBVPN_LOGIN_URL,
                 existingClient = backend.client,
@@ -273,6 +343,7 @@ class SessionManager {
             )
             var result = login.login(creds.first, creds.second)
             while (true) {
+                checkSessionGuard()
                 when (result.state) {
                     LoginState.SUCCESS -> {
                         adoptFromLogin(login)
@@ -284,10 +355,11 @@ class SessionManager {
                     }
                     LoginState.FAIL -> {
                         val msg = result.message.ifBlank { "未知错误" }
-                        if (msg.contains("用户名或密码") ||
-                            msg.contains("密码错误") ||
-                            msg.contains("账号或密码")) {
+                        // 统一认证明确拒了密码（它自己的 401 或密码错提示，不会是业务站的 401）：熔断，
+                        // 和站点登录同一套上报。放在票据兜底之前：上次留下的旧票据不能把真的密码错盖过去
+                        if (result.credentialRejected) {
                             recordDiagnostic("ERROR", "webvpn", "WebVPN 凭据无效：$msg")
+                            reportPasswordInvalidated("webvpn", "WebVPN")
                             throw PasswordInvalidatedException("WebVPN", msg)
                         }
                         // 网关已登录时 /login?cas_login=true 会 302 回它记住的上次访问地址（可能是某个
@@ -315,6 +387,7 @@ class SessionManager {
                         if (!foreground) throw MfaRequiredException("WebVPN")
                         if (ctx.flow == MFAFlow.MFA_DETECT) ctx.sendVerifyCode()
                         if (!verifyMfaWithUser("webvpn", "WebVPN（非校园网接入）", ctx)) throw MfaCancelledException("WebVPN")
+                        checkSessionGuard()
                         result = login.login()
                     }
                     LoginState.REQUIRE_CAPTCHA -> throw IOException("WebVPN 需要图形验证码")
@@ -445,7 +518,12 @@ class SessionManager {
      * @param accountSuffix 命名空间后缀（形如 "_学号"），由 [com.xjtu.toolbox.account.AccountContext.suffixFor] 派生
      */
     fun reconfigureForAccount(accountSuffix: String) {
-        AccountContext.switchEpoch++
+        // 代数推进与旧凭据清除必须在账号状态锁内成对出现（CodeRabbit 五轮）：
+        // credentialsWithEpoch() 的读者拿到的 (凭据, 代数) 才不会跨账号错配
+        synchronized(accountStateLock) {
+            advanceSwitchEpoch()
+            credentials = null
+        }
         // 真换了账号才让宿主丢掉它自己那份与账号绑定的缓存（`:app` = 一网通办令牌
         // CampusProbe.ywtbToken）；冷启动从匿名恢复到当前账号不算。
         if (backendSuffix != null && backendSuffix != accountSuffix) onAccountSwitched?.invoke()
@@ -458,10 +536,10 @@ class SessionManager {
             backends.values.forEach { runCatching { it.client.connectionPool.evictAll() } }
             backends = buildBackends(accountSuffix)
         }
-        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL
-        sites.values.forEach { it.bind(backendFor(it)) }
-        // 清空账号相关共享状态
-        credentials = null
+        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL。
+        // 与 register 同锁（sitesLock）：这里不能漏绑正在注册的站点，也不能与「bind + 入表」交错
+        synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
+        // 清空账号相关共享状态（凭据已在上方与代数推进一起清掉）
         fpVisitorId = null
         cachedRsaKey = null
         _passwordInvalidated.value = false
@@ -521,6 +599,9 @@ class SessionManager {
     }
 
     companion object {
+        /** 切号代数加一。锁 [AccountContext]：通知发布方在同一把锁里核对代数再发，核对通过到发完之间切号插不进来。 */
+        fun advanceSwitchEpoch() = synchronized(AccountContext) { AccountContext.advanceSwitchEpoch() }
+
         /**
          * 本进程当前在用的会话管家。
          *
@@ -535,7 +616,7 @@ class SessionManager {
         private const val TAG = "SessionManager"
 
         /** 未登录时 backends 所在命名空间。 */
-        private const val ANONYMOUS_SUFFIX = "_default"
+        const val ANONYMOUS_SUFFIX = "_default"
         private const val WEBVPN_TICKET_COOKIE = "wengine_vpn_ticketwebvpn_xjtu_edu_cn"
         private const val WEBVPN_VALIDATE_TTL_MS = 120_000L
 

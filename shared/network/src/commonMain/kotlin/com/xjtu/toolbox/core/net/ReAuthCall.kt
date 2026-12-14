@@ -15,8 +15,10 @@ class ReAuthCall(
         isAuthFailure: (KtorReply) -> Boolean,
         onAuthFailureDetected: (KtorReply) -> Unit = {},
         onAuthFailure: suspend (KtorReply) -> Unit,
+        beforeSend: suspend () -> Unit = {},
         onRepeatFailure: (KtorReply) -> Nothing,
     ): KtorReply {
+        beforeSend()
         val first = send(block)
         if (!isAuthFailure(first)) return first
         onAuthFailureDetected(first)
@@ -25,6 +27,7 @@ class ReAuthCall(
         first.discard()
         onAuthFailure(first)
 
+        beforeSend()
         val second = send(block)
         if (!isAuthFailure(second)) return second
         onAuthFailureDetected(second)

@@ -56,9 +56,9 @@ internal fun pluginServices(
                     pluginPage = true,
                 ),
             )
-        } else {
+        } else if (manifest.type == "dex") {
             manifest.pages.filter { it.shortcut }.map { page -> pluginPageService(record, page) }
-        }
+        } else emptyList()
     }
 
 /** 一页插件页在目录里的样子（首页、搜索、添加面板、「加到主页」按钮共用一份）。 */

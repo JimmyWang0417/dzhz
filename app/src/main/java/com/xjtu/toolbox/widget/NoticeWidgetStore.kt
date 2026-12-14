@@ -13,7 +13,7 @@ import android.content.Context
  */
 internal object NoticeWidgetStore {
     private const val PREFS = "notice_widget_cache"
-    const val MAX_ENTRIES = 4
+    const val MAX_ENTRIES = WidgetScale.MAX_ROWS
     private const val KEY_TIME = "updated_at"
 
     data class Entry(val title: String, /** 发布日期（epochDay），不知道为 null。 */ val day: Long?, val link: String? = null)

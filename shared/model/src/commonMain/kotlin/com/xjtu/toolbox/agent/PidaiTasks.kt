@@ -118,6 +118,22 @@ object PidaiTaskAgentTools : AgentTools {
 
     override fun rateLimitKeyOf(toolName: String): String? = null
 
+    /** 新建、取消后台任务都要用户点头：任务每天自己跑、能联网、会花 API 额度。 */
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        fun arg(k: String) = args[k].safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val action = if (toolName == "task") arg("action") else toolName
+        return when (action) {
+            "add", "schedule_task" -> ToolApproval(
+                "允许小岱新建后台任务？",
+                "每天 ${arg("time").orEmpty()}${arg("days")?.let { "（$it）" }.orEmpty()}：${arg("prompt").orEmpty()}\n到点会自动运行，可能联网，会用你的 API 额度。",
+                ToolApproval.Kind.PERSISTENT,
+            )
+            "cancel" -> ToolApproval("允许小岱取消后台任务？", "包含「${arg("keyword").orEmpty()}」的任务", ToolApproval.Kind.PERSISTENT)
+            else -> null
+        }
+    }
+
     override suspend fun execute(name: String, argsJson: String): String {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrDefault(JsonObject(emptyMap()))
         fun arg(k: String) = args[k].safeStringOrNull()?.trim()?.takeIf { it.isNotEmpty() }

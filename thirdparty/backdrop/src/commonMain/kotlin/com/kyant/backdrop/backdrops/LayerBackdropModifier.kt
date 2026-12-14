@@ -87,6 +87,7 @@ private class LayerBackdropNode(
             drawContent()
             recordLayer(backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
         }
+        backdrop.onRecorded?.invoke()
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {

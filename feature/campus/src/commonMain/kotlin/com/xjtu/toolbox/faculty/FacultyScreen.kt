@@ -3,6 +3,18 @@
 package com.xjtu.toolbox.faculty
 
 
+import com.xjtu.toolbox.ui.components.sharedText
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.ui.graphics.Shape
+import com.xjtu.toolbox.ui.components.LocalSharedVisibilityScope
+import com.xjtu.toolbox.ui.components.SharedAnimatedContent
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedElementOf
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
@@ -24,16 +36,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +84,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -89,8 +106,8 @@ fun FacultyScreen(
     source: FacultySource,
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
-    /** 头像槽位。 */
-    avatar: @Composable (FacultyMember, Int) -> Unit = { member, size -> InitialsFacultyAvatar(member, size) },
+    /** 照片槽位：尺寸、形状由调用处的 [Modifier] 给（列表是方角大图，详情是圆头像）。 */
+    photo: @Composable (FacultyMember, Modifier) -> Unit = { member, modifier -> InitialsFacultyPhoto(member, modifier) },
 ) {
     val vm: FacultyViewModel = viewModel { FacultyViewModel(source) }
     com.xjtu.toolbox.ui.components.ReportToPidai("教师主页", hint = "要我帮你看看哪位老师的方向合适吗？") {
@@ -106,9 +123,12 @@ fun FacultyScreen(
         }
     }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val listState = rememberRetainedLazyListState("faculty_results")
+    val listState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     var picker by remember { mutableStateOf<PickerTarget?>(null) }
     val members = vm.members
+    // 名片墙 / 列表两种排法（#944），记在本机
+    val layoutPrefs = remember { com.xjtu.toolbox.platform.keyValueStore("faculty_prefs") }
+    var asList by remember { mutableStateOf(layoutPrefs.getBoolean(KEY_AS_LIST, false)) }
 
     // 回到顶部单独一个 effect：放在查询成功的回调里时列表还没渲染（仍在转圈），scrollToItem 会一直挂起
     LaunchedEffect(vm.searchGeneration) {
@@ -117,33 +137,38 @@ fun FacultyScreen(
     // 触底加载下一页
     LaunchedEffect(listState, members.size) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-            .collect { last -> if (last != null && last >= members.size - 3) vm.loadMore() }
+            .collect { last -> if (last != null && last >= members.size - 4) vm.loadMore() }
     }
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Box(Modifier.fillMaxSize()) {
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "教师主页",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
+    val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
+    val listPage: @Composable () -> Unit = {
+    PageScaffold(
+        title = "教师主页",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = {
+                asList = !asList
+                layoutPrefs.putBoolean(KEY_AS_LIST, asList)
+            }) {
+                Icon(
+                    if (asList) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
+                    contentDescription = if (asList) "名片排列" else "列表排列",
+                )
+            }
+        },
+    ) { page ->
         // 宽屏：左栏检索 + 列表，右栏常驻详情（点左边的老师直接换右边的内容，不再弹底部弹窗）。
         // 以前宽屏只是把整页限宽 720dp 居中，列表窄窄一条，两边空着。
         val isWide = com.xjtu.toolbox.ui.isWideLayout()
         Row(
             Modifier
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
+                
+                
                 .fillMaxSize()
                 // 少了这一句 largeTitle 不会随滚动折叠——scrollBehavior 只是被创建、
                 // 没有任何滚动源喂给它。项目里其他页面都是挂在内容顶层 Column 上。
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
         Column(
             Modifier
@@ -162,68 +187,48 @@ fun FacultyScreen(
             )
             }
 
-            // 筛选条件写成一整行：「学院 全部 ▾ | 学科 全部 ▾ | 职称 全部 ▾」，每一段点开底部选择器。
-            // 以前是三颗浅色小胶囊加一颗「清除」，和下面卡片里的一堆小胶囊叠在一起，显得廉价。
-            // 选过的那一段用主题色写出选中的值；有任何条件时最右边出现「清除」。
+            // 筛选写成搜索框下一排可横滑的胶囊：学院▾ 学科▾ 职称▾，选过的用主题色写出值；有条件时末尾一颗「清除」。
             val filterBar: @Composable () -> Unit = {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterSegment(
-                    label = "学院",
-                    value = vm.college?.name,
-                    onClick = { picker = PickerTarget.COLLEGE },
-                    modifier = Modifier.weight(1f),
-                )
-                FilterSegmentDivider()
-                FilterSegment(
-                    label = "学科",
-                    value = vm.discipline?.name,
-                    onClick = { picker = PickerTarget.DISCIPLINE },
-                    modifier = Modifier.weight(1f),
-                )
-                FilterSegmentDivider()
-                FilterSegment(
-                    label = "职称",
-                    value = vm.proRank.ifBlank { null },
-                    onClick = { picker = PickerTarget.PRO_RANK },
-                    modifier = Modifier.weight(1f),
-                )
-                if (vm.college != null || vm.discipline != null || vm.proRank.isNotBlank()) {
-                    IconButton(onClick = vm::clearFilters) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = "清除筛选",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.width(18.dp),
-                        )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip("学院", vm.college?.name) { picker = PickerTarget.COLLEGE }
+                    FilterChip("学科", vm.discipline?.name) { picker = PickerTarget.DISCIPLINE }
+                    FilterChip("职称", vm.proRank.ifBlank { null }) { picker = PickerTarget.PRO_RANK }
+                    if (vm.college != null || vm.discipline != null || vm.proRank.isNotBlank()) {
+                        FilterChip("清除", null, trailing = false, onClick = vm::clearFilters)
                     }
                 }
             }
-            }
 
             com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
-            LazyColumn(
+            // 两列名片墙：照片在上、名字与职称在下，宽一点的屏自动多排几列
+            val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope) -> androidx.compose.foundation.lazy.grid.GridItemSpan =
+                { androidx.compose.foundation.lazy.grid.GridItemSpan(it.maxLineSpan) }
+            // 列表排法也用这一个网格（单列）：滚动位置、触底加载、上报顶栏都是同一份，切换时不重来
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = if (asList) androidx.compose.foundation.lazy.grid.GridCells.Fixed(1)
+                    else androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 150.dp),
                 state = listState,
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = padding.glassTop(glass), bottom = 24.dp)),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "search") { searchBar() }
-                item(key = "filter") { filterBar() }
+                item(key = "search", span = full) { searchBar() }
+                item(key = "filter", span = full) { filterBar() }
                 val stateBox: @Composable (@Composable () -> Unit) -> Unit = { body ->
                     Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { body() }
                 }
                 when {
-                    vm.loading -> item(key = "state") { stateBox { LoadingState("正在检索教师…") } }
-                    vm.error != null -> item(key = "state") { stateBox { ErrorState(vm.error.orEmpty(), onRetry = vm::retry) } }
-                    members.isEmpty() -> item(key = "state") {
+                    vm.loading -> item(key = "state", span = full) { stateBox { LoadingState("正在检索教师…") } }
+                    vm.error != null -> item(key = "state", span = full) { stateBox { ErrorState(vm.error.orEmpty(), onRetry = vm::retry) } }
+                    members.isEmpty() -> item(key = "state", span = full) {
                         stateBox {
                             EmptyState(
                                 title = "没有找到匹配的教师",
@@ -233,7 +238,7 @@ fun FacultyScreen(
                         }
                     }
                     else -> {
-                    item(key = "count") {
+                    item(key = "count", span = full) {
                         // 服务端 totalnum 对姓名检索是模糊计数，标注清楚免得用户以为漏了人
                         Text(
                             if (vm.nameQuery.isBlank()) "共 ${vm.total} 位教师"
@@ -244,10 +249,11 @@ fun FacultyScreen(
                         )
                     }
                     items(members, key = { it.teacherId }) { member ->
-                        FacultyCard(member, avatar) { vm.detail = member }
+                        if (asList) FacultyRow(member, photo) { vm.detail = member }
+                        else FacultyTile(member, photo) { vm.detail = member }
                     }
                     if (vm.loadingMore) {
-                        item { LoadingState("正在加载更多…") }
+                        item(span = full) { LoadingState("正在加载更多…") }
                     }
                     }
                 }
@@ -266,8 +272,8 @@ fun FacultyScreen(
                             member = picked,
                             vm = vm,
                             onOpenUrl = onOpenUrl,
-                            avatar = avatar,
-                            topPadding = padding.glassTop(glass),
+                            photo = photo,
+                            topPadding = page.top,
                         )
                     }
                 } else {
@@ -276,7 +282,7 @@ fun FacultyScreen(
                         title = "选一位老师",
                         subtitle = "点左边任一位老师查看详情",
                         icon = Icons.Outlined.PersonSearch,
-                        modifier = Modifier.padding(top = padding.glassTop(glass)),
+                        modifier = Modifier.padding(top = page.top),
                     )
                 }
             }
@@ -288,7 +294,7 @@ fun FacultyScreen(
         val pickerOptions = when (pickerTarget) {
             PickerTarget.COLLEGE -> vm.filters.colleges
             PickerTarget.DISCIPLINE -> vm.filters.disciplines
-            PickerTarget.PRO_RANK -> FacultyFilters.proRanksFrom(members)
+            PickerTarget.PRO_RANK -> vm.proRanks
                 .mapIndexed { i, name -> FacultyOption(id = i + 1, name = name, depth = 0) }
             null -> emptyList()
         }
@@ -301,6 +307,12 @@ fun FacultyScreen(
                 null -> ""
             },
             options = pickerOptions,
+            selected = when (pickerTarget) {
+                PickerTarget.COLLEGE -> vm.college?.name
+                PickerTarget.DISCIPLINE -> vm.discipline?.name
+                PickerTarget.PRO_RANK -> vm.proRank.ifBlank { null }
+                null -> null
+            },
             // 职称候选来自已加载结果，翻页越多越全——说明一句，免得用户以为列表缺项
             hint = if (pickerTarget == PickerTarget.PRO_RANK)
                 "职称取自当前已加载的教师，向下翻页可发现更多" else "",
@@ -317,49 +329,143 @@ fun FacultyScreen(
         )
         }
     }
+    }
 
-    // 窄屏的详情是一层子页面：从右侧滑入，返回回到列表原位——列表一直留在下面，滚动位置不动（#550）。
-    // 宽屏详情在右栏，不走这里。
-    val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
-    var lastDetail by remember { mutableStateOf<FacultyMember?>(null) }
-    if (narrowDetail != null) lastDetail = narrowDetail
+    // 窄屏的详情是一层子页面：点名片，名片长成教师主页、证件照飞成页头的圆头像（一镜到底），返回时缩回原来那张名片。
+    // 列表与详情是同一个 SharedAnimatedContent 的两页（见 ui/components/SharedTransitions.kt），只淡入淡出，飞的是名片。
+    // 详情期间列表离开组合：滚动位置记在上面的 listState、筛选与结果在 vm 里，筛选条横滑这类可保存的状态
+    // 由 listStates 留着，返回仍停在原位（#550）。宽屏详情在右栏，始终是列表这一页。
+    val listStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     com.xjtu.toolbox.platform.BackHandler(enabled = narrowDetail != null) { vm.detail = null }
-    androidx.compose.animation.AnimatedVisibility(
-        visible = narrowDetail != null,
-        enter = androidx.compose.animation.slideInHorizontally { it } + androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.slideOutHorizontally { it } + androidx.compose.animation.fadeOut(),
-    ) {
-        // 收起动画期间 vm.detail 已经是 null，留着最后一位老师，内容才不会塌成空白
-        lastDetail?.let { member ->
-            // 吃掉空白处的点击：不然会穿透到下面的列表上
+    SharedAnimatedContent(
+        targetState = narrowDetail,
+        // 两页同时淡入淡出，中途都是半透明：垫一层页面底色，免得透出导航栈底下那页
+        modifier = Modifier.fillMaxSize().background(pageBackgroundColor),
+        contentKey = { it?.teacherId },
+        label = "FacultyDetail",
+    ) { member ->
+        if (member == null) {
+            listStates.SaveableStateProvider("list") { listPage() }
+        } else {
+            // 吃掉空白处的点击：淡出途中的列表还在下面，不然会点到别的名片上
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
                 androidx.compose.runtime.key(member.teacherId) {
-                    FacultyDetailPage(member = member, vm = vm, onOpenUrl = onOpenUrl, avatar = avatar, onBack = { vm.detail = null })
+                    FacultyDetailPage(member = member, vm = vm, onOpenUrl = onOpenUrl, photo = photo, onBack = { vm.detail = null })
                 }
             }
         }
     }
-    }
+}
+
+/*
+ * 名片 → 教师主页的一镜到底用的两对键：整张名片 ↔ 详情整页（容器变形），证件照 ↔ 页头圆头像（原样飞过去）。
+ * 只在窄屏的列表 ↔ 详情之间成对出现；宽屏右栏的详情不挂，免得和左边名片同键。
+ */
+private fun facultyCardKey(teacherId: Long) = "faculty-card-$teacherId"
+private fun facultyPhotoKey(teacherId: Long) = "faculty-photo-$teacherId"
+/** 名片上的名字飞成主页顶栏的大标题。 */
+private fun facultyNameKey(teacherId: Long) = "faculty-name-$teacherId"
+
+/** 名片的圆角，也是一镜到底途中整页的裁切形状。 */
+private val FacultyCardShape = RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Card)
+
+/**
+ * 证件照在一镜到底途中的裁切：名片上是方角大图（0%），主页上是圆头像（50%），飞行时跟着所在这一页的进出渐变，
+ * 起飞和落地都和原样一致，不会一出发就被裁成圆、或者方块突然出现在头像的位置上。
+ * 飞行中只画目标那一端（sharedElement 的规则），所以两端各自从对方的形状长回自己的：[rest] 是停稳时的圆角，
+ * [away] 是对方那一端的。不在共享过渡里（宽屏、桌面、预览）就是 [rest]。
+ */
+@Composable
+private fun photoMorphShape(rest: Float, away: Float): Shape {
+    val visibility = LocalSharedVisibilityScope.current ?: return RoundedCornerShape(CornerSize(rest))
+    val percent by visibility.transition.animateFloat(
+        // 与共享元素默认的位置动画同一档弹簧，形状和位置一起到
+        transitionSpec = { spring(stiffness = Spring.StiffnessMediumLow) },
+        label = "facultyPhotoCorner",
+    ) { state -> if (state == EnterExitState.Visible) rest else away }
+    return RoundedCornerShape(CornerSize(percent.coerceIn(0f, 50f)))
 }
 
 private enum class PickerTarget { COLLEGE, DISCIPLINE, PRO_RANK }
 
 // ==================== 列表条目 ====================
 
+/** 名片墙里的一张：方角证件照占上半，名字、身份一行、研究方向一行。 */
 @Composable
-private fun FacultyCard(member: FacultyMember, avatar: @Composable (FacultyMember, Int) -> Unit, onClick: () -> Unit) {
+private fun FacultyTile(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        // 点开时这张名片长成教师主页（一镜到底）；挂在 Card 外面，底色和圆角都算在飞的那一块里
+        modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
         onClick = onClick,
         pressFeedbackType = PressFeedbackType.Sink,
-        cornerRadius = 16.dp,
+        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            avatar(member, 52)
+        // 证件照飞成详情页头的圆头像；平时圆角为 0，上沿的圆角仍由名片裁出
+        photo(
+            member,
+            Modifier
+                .sharedElementOf(facultyPhotoKey(member.teacherId))
+                .clip(photoMorphShape(rest = 0f, away = 50f))
+                .fillMaxWidth()
+                .aspectRatio(4f / 5f),
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                member.name,
+                style = MiuixTheme.textStyles.subtitle,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.sharedText(facultyNameKey(member.teacherId)),
+            )
+            val meta = buildList {
+                if (member.proRank.isNotBlank()) add(member.proRank)
+                if (member.isDoctoralTutor) add("博导") else if (member.isMasterTutor) add("硕导")
+            }
+            // 三行信息位置固定（缺的留空），同一排的卡片才一样高
+            Text(
+                meta.joinToString(" · "),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                member.researchDirections.take(2).joinToString("、").ifBlank { member.collegeName },
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 列表里的一行（#944）：左边圆头像，右边名字、身份、研究方向。
+ * 一镜到底的三个键和名片一样（整块、照片、名字）：头像飞成主页的圆头像、名字飞成大标题，两种排法都接得上。
+ */
+@Composable
+private fun FacultyRow(member: FacultyMember, photo: @Composable (FacultyMember, Modifier) -> Unit, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
+        onClick = onClick,
+        pressFeedbackType = PressFeedbackType.Sink,
+        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
+        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // 两端都是圆的：停稳和对方那一端都取 50%
+            photo(
+                member,
+                Modifier
+                    .sharedElementOf(facultyPhotoKey(member.teacherId))
+                    .clip(photoMorphShape(rest = 50f, away = 50f))
+                    .size(52.dp),
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -368,38 +474,64 @@ private fun FacultyCard(member: FacultyMember, avatar: @Composable (FacultyMembe
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.sharedText(facultyNameKey(member.teacherId)),
                 )
-                // 身份一行小字（职称 · 博导 · 硕导 · 学院），研究方向一行。
-                // 以前职称、导师、研究方向各是一颗浅色小胶囊，一张卡里堆四五颗，列表一长就显得廉价；
-                // 这些都是说明文字，不能点，就该写成文字。
                 val meta = buildList {
                     if (member.proRank.isNotBlank()) add(member.proRank)
-                    if (member.isDoctoralTutor) add("博导")
-                    if (member.isMasterTutor) add("硕导")
+                    if (member.isDoctoralTutor) add("博导") else if (member.isMasterTutor) add("硕导")
                     if (member.collegeName.isNotBlank()) add(member.collegeName)
                 }
-                if (meta.isNotEmpty()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        meta.joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val focus = member.researchDirections.take(3).joinToString("、").ifBlank { member.discipline }
-                if (focus.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        focus,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                if (meta.isNotEmpty()) Text(
+                    meta.joinToString(" · "),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val directions = member.researchDirections.take(3).joinToString("、")
+                if (directions.isNotBlank()) Text(
+                    directions,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
+    }
+}
+
+private const val KEY_AS_LIST = "as_list"
+
+/** 筛选胶囊：没选时写类别名，选了写出选中的值（主题色），末尾 ▾ 表示能点开选。 */
+@Composable
+private fun FilterChip(label: String, value: String?, trailing: Boolean = true, onClick: () -> Unit) {
+    val active = value != null
+    val cs = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (active) cs.primary.copy(alpha = 0.14f) else cs.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(start = 14.dp, end = if (trailing) 8.dp else 14.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            value ?: label,
+            style = MiuixTheme.textStyles.body2,
+            color = if (active) cs.primary else cs.onSurface,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 180.dp),
+        )
+        if (trailing) {
+            Icon(
+                Icons.Outlined.ExpandMore,
+                contentDescription = null,
+                tint = if (active) cs.primary else cs.onSurfaceVariantSummary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -412,31 +544,37 @@ private fun FacultyDetailPage(
     member: FacultyMember,
     vm: FacultyViewModel,
     onOpenUrl: (String) -> Unit,
-    avatar: @Composable (FacultyMember, Int) -> Unit,
+    photo: @Composable (FacultyMember, Modifier) -> Unit,
     onBack: () -> Unit,
 ) {
     var homepage by remember(member.teacherId) { mutableStateOf(vm.cachedHomepage(member)) }
     LaunchedEffect(member.teacherId) { homepage = vm.homepage(member) }
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val scroll = rememberScrollState()
-    Scaffold(
-        topBar = { GlassTopAppBar(title = member.name, glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
+    // 位置要报给顶栏：只靠嵌套滚动估，往下滑时估计值先归零，内容还压在顶栏下面模糊就没了
+    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
+    PageScaffold(
+        // 整页就是名片长成的那一块（一镜到底的落点）；顶栏、页底色都在里面，第一帧就在，不等主页加载
+        modifier = Modifier.sharedContainer(facultyCardKey(member.teacherId), FacultyCardShape),
+        title = member.name,
+        titleModifier = Modifier.sharedText(facultyNameKey(member.teacherId)),
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         FacultyDetailBody(
             shown = member,
             homepage = homepage,
             onOpenUrl = onOpenUrl,
-            avatar = avatar,
+            photo = photo,
+            sharedPhoto = true,
             modifier = Modifier
                 .fillMaxSize()
                 .reportScrollToTopBar(scroll, scrollBehavior)
                 .verticalScroll(scroll)
                 .overScrollVertical()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
+                
+                
                 .padding(horizontal = 16.dp)
-                .padding(top = padding.glassTop(glass) + 8.dp, bottom = 24.dp)
+                .padding(top = page.top + 8.dp, bottom = 24.dp)
                 .navigationBarsPadding(),
         )
     }
@@ -451,7 +589,7 @@ private fun FacultyDetailPane(
     member: FacultyMember,
     vm: FacultyViewModel,
     onOpenUrl: (String) -> Unit,
-    avatar: @Composable (FacultyMember, Int) -> Unit,
+    photo: @Composable (FacultyMember, Modifier) -> Unit,
     topPadding: androidx.compose.ui.unit.Dp,
 ) {
     var homepage by remember(member.teacherId) { mutableStateOf(vm.cachedHomepage(member)) }
@@ -472,7 +610,7 @@ private fun FacultyDetailPane(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = 12.dp),
         )
-        FacultyDetailBody(shown = member, homepage = homepage, onOpenUrl = onOpenUrl, avatar = avatar)
+        FacultyDetailBody(shown = member, homepage = homepage, onOpenUrl = onOpenUrl, photo = photo)
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -483,7 +621,9 @@ private fun FacultyDetailBody(
     shown: FacultyMember,
     homepage: HomepageResult?,
     onOpenUrl: (String) -> Unit,
-    avatar: @Composable (FacultyMember, Int) -> Unit,
+    photo: @Composable (FacultyMember, Modifier) -> Unit,
+    /** 头像接名片证件照的一镜到底：只有窄屏详情页传 true，宽屏右栏和左边名片同屏，挂了会同键。 */
+    sharedPhoto: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
         Column(modifier) {
@@ -496,7 +636,15 @@ private fun FacultyDetailBody(
                     Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    avatar(shown, 64)
+                    val avatar = if (sharedPhoto) {
+                        Modifier
+                            .sharedElementOf(facultyPhotoKey(shown.teacherId))
+                            .size(64.dp)
+                            .clip(photoMorphShape(rest = 50f, away = 0f))
+                    } else {
+                        Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    }
+                    photo(shown, avatar)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         val meta = buildList {
@@ -646,6 +794,8 @@ private fun OptionPickerSheet(
     title: String,
     options: List<FacultyOption>,
     hint: String = "",
+    /** 当前选中的那一项（名字）；null = 不限。弹窗里打勾，换一项直接点，不用先清除。 */
+    selected: String? = null,
     onPick: (FacultyOption?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -683,37 +833,33 @@ private fun OptionPickerSheet(
                 modifier = Modifier.heightIn(max = 420.dp).overScrollVertical(),
             ) {
                 item {
-                    Text(
-                        "不限",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(null) }
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                    )
+                    PickerRow("不限", chosen = selected == null, indent = 0.dp) { onPick(null) }
                     HorizontalDivider()
                 }
                 items(filtered, key = { it.id }) { option ->
-                    Text(
-                        option.name,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onPick(option) }
-                            // depth 是服务端 `|--` 前缀的字符数，除以 2 换算成层级
-                            .padding(
-                                start = (option.depth / 2 * 14).dp,
-                                top = 12.dp, bottom = 12.dp, end = 8.dp,
-                            ),
-                    )
+                    // depth 是服务端 `|--` 前缀的字符数，除以 2 换算成层级
+                    PickerRow(option.name, chosen = option.name == selected, indent = (option.depth / 2 * 14).dp) { onPick(option) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PickerRow(text: String, chosen: Boolean, indent: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+            .padding(start = indent + 8.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = if (chosen) FontWeight.Medium else FontWeight.Normal,
+            color = if (chosen) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (chosen) Icon(Icons.Default.Check, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -820,6 +966,7 @@ private fun InfoCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun SectionTitle(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    val ink = MiuixTheme.colorScheme.onSurface
     Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -828,7 +975,7 @@ private fun SectionTitle(text: String, action: String? = null, onAction: (() -> 
             text,
             style = MiuixTheme.textStyles.subtitle,
             fontWeight = FontWeight.Bold,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -841,7 +988,7 @@ private fun SectionTitle(text: String, action: String? = null, onAction: (() -> 
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(action, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text(action, style = MiuixTheme.textStyles.footnote1, color = ink.copy(alpha = 0.78f))
                 Spacer(Modifier.width(2.dp))
                 Icon(
                     Icons.AutoMirrored.Outlined.OpenInNew,

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditCalendar
@@ -70,6 +71,7 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.rememberCourseColors
 import com.xjtu.toolbox.ui.adaptive.readableWidth
+import com.xjtu.toolbox.ui.components.SwipeActionRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
@@ -81,18 +83,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.EmptyState
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.ui.components.showReplacing
@@ -103,7 +103,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import com.xjtu.toolbox.ui.overlay.ElementAnchor
+import com.xjtu.toolbox.ui.overlay.MorphDialog
+import com.xjtu.toolbox.ui.overlay.morphSource
+import com.xjtu.toolbox.ui.overlay.rememberMorphSharedText
+import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 import kotlin.time.Clock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -130,7 +135,6 @@ fun InboxScreen(
 ) {
     val scope = rememberCoroutineScope()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
 
     val data = InboxStore.snapshot()
     val now = com.xjtu.toolbox.util.campusEpochMsOf(com.xjtu.toolbox.ui.rememberCampusNow())
@@ -172,6 +176,19 @@ fun InboxScreen(
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<InboxItem?>(null) }
     var actions by remember { mutableStateOf<RowActions?>(null) }
+    // 弹窗关掉后还要留着画完「缩回那一行」的收起动画：关的是 detail / actions，画的是这两份，演完才清
+    var shownDetail by remember { mutableStateOf<InboxItem?>(null) }
+    var shownActions by remember { mutableStateOf<RowActions?>(null) }
+    // 点出弹窗的那一行：弹窗从它长出来、收起时缩回它
+    var detailAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
+    var actionsAnchor by remember { mutableStateOf<ElementAnchor?>(null) }
+    val rowTap = InboxRowTap
+
+    fun showActions(a: RowActions) {
+        actionsAnchor = rowTap.take()
+        actions = a
+        shownActions = a
+    }
     /** 正在改截止的那条自建待办（`SelfTodoStore` 里的 id）；null = 没在改 */
     var editingDue by remember { mutableStateOf<String?>(null) }
 
@@ -235,9 +252,13 @@ fun InboxScreen(
         refreshing = true
         error = null
         try {
-            source.refresh(account)
+            var fetchFailure: Exception? = null
+            try { source.refresh(account) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { fetchFailure = e }
             // 本端专属的补拉（:app 现查图书馆座位；Web 空实现）
             source.afterRefresh(data)
+            fetchFailure?.let { throw it }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -253,8 +274,11 @@ fun InboxScreen(
         // 小岱的简报正文就是全部内容，小岱页里没有它：先弹窗看全文，想接着聊再进小岱
         val route = item.resolvedRouteId()
         if (route == null || item.category == InboxCategories.PIDAI) {
+            detailAnchor = rowTap.take()
             detail = item
+            shownDetail = item
         } else {
+            rowTap.take()
             // 事务中心是在网页里办的，App 不知道结果：回来时重拉这一类，办完的那条才会消失
             if (item.category == InboxCategories.SCHOOL_TODO) schoolTodoOpened = true
             onOpen(route)
@@ -285,48 +309,44 @@ fun InboxScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Scaffold(
-        snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.tabContentBottomPadding()) },
-        topBar = {
-            GlassTopAppBar(
-                title = "消息",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = listOf(
-                            if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
-                            if (unread == 0) "消息" else "消息 $unread",
-                        ),
-                        selectedTabIndex = tab,
-                        onTabSelected = { tab = it },
-                    )
-                },
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (tab == 0) {
-                            CouiToolbarActionButton(onClick = { showAdd = true }) {
-                                Icon(Icons.Default.Add, contentDescription = "新建待办")
-                            }
-                        }
-                        if (tab == 1 && unread > 0) {
-                            CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
-                                Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
-                            }
-                        }
-                        CouiToolbarActionButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Default.Tune, contentDescription = "收纳设置")
-                        }
+    PageScaffold(
+        title = "消息",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        // 删除 / 忽略 / 清除之后都会给一个「撤销」，没有宿主这个提示就弹不出来，
+        // 用户也就点不到撤销。底部让位骨架会加，这里只管把宿主交上去。
+        snackbarHost = { AppSnackbarHost(snackbar) },
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (tab == 0) {
+                    CouiToolbarActionButton(onClick = { showAdd = true }) {
+                        Icon(Icons.Default.Add, contentDescription = "新建待办")
                     }
-                },
+                }
+                if (tab == 1 && unread > 0) {
+                    CouiToolbarActionButton(onClick = { InboxStore.markAllRead() }) {
+                        Icon(Icons.Default.DoneAll, contentDescription = "全部已读")
+                    }
+                }
+                CouiToolbarActionButton(onClick = { showSettings = true }) {
+                    Icon(Icons.Default.Tune, contentDescription = "收纳设置")
+                }
+            }
+        },
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = listOf(
+                    if (todos.isEmpty()) "待办" else "待办 ${todos.size}",
+                    if (unread == 0) "消息" else "消息 $unread",
+                ),
+                selectedTabIndex = tab,
+                onTabSelected = { tab = it },
             )
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 待办 / 消息
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = listOf(
@@ -341,20 +361,20 @@ fun InboxScreen(
             isRefreshing = refreshing,
             onRefresh = { refresh() },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.padding(padding.withoutTop(glass)).glassSource(glass).fillMaxSize(),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             // 左右滑留给条目上的操作，两栏只靠标签切换，免得一滑既切栏又触发操作
-            AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { page ->
+            AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize(), swipeEnabled = false) { tabIndex ->
                 // 顶栏按钮轮廓按列表实际位置来（滚动事件里混着回弹的距离，不能当位置用）
                 val listState = androidx.compose.foundation.lazy.rememberLazyListState()
                 com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
                 // 报错条、「置顶」组都插在最前面
-                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (page == 1 && pinnedGroups.isNotEmpty()))
+                com.xjtu.toolbox.ui.components.KeepTopOnInsert(listState, (error != null) to (tabIndex == 1 && pinnedGroups.isNotEmpty()))
                 LazyColumn(
                     Modifier.fillMaxSize().overScrollVertical(),
                     state = listState,
-                    contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp)),
+                    contentPadding = tabContentPadding(PaddingValues(top = page.top, bottom = 24.dp)),
                 ) {
                     error?.let { msg ->
                         item(key = "error") {
@@ -366,11 +386,11 @@ fun InboxScreen(
                             )
                         }
                     }
-                    if (page == 0) {
+                    if (tabIndex == 0) {
                         if (todos.isEmpty()) {
                             item(key = "empty") {
                                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    EmptyState(title = "诸事已毕", icon = Icons.Outlined.TaskAlt)
+                                    EmptyState(title = "暂无待办", icon = Icons.Outlined.TaskAlt)
                                     com.xjtu.toolbox.ui.components.TextLink(text = "记一笔", onClick = { showAdd = true })
                                 }
                             }
@@ -386,7 +406,7 @@ fun InboxScreen(
                                     onSwipe = { action -> swipeTodo(it, action) },
                                     onLongClick = {
                                         val selfId = SelfTodoRules.todoIdOf(it.id)
-                                        actions = if (selfId != null) {
+                                        showActions(if (selfId != null) {
                                             RowActions(
                                                 it,
                                                 listOf(
@@ -406,7 +426,7 @@ fun InboxScreen(
                                             )
                                         } else {
                                             RowActions(it, listOf(RowAction("忽略这条待办") { InboxStore.ignoreTodo(it.id) }))
-                                        }
+                                        })
                                     },
                                 ) { open(it) }
                             })
@@ -447,7 +467,7 @@ fun InboxScreen(
                                 swipeLeft = swipe.actionOf(InboxSwipeKind.MESSAGE, left = true).takeUnless { it == InboxSwipeAction.READ && !g.unread } ?: InboxSwipeAction.NONE,
                                 swipeRight = swipe.actionOf(InboxSwipeKind.MESSAGE, left = false).takeUnless { it == InboxSwipeAction.READ && !g.unread } ?: InboxSwipeAction.NONE,
                                 onSwipe = { action -> swipeMessage(g.ids, action) },
-                                onLongClick = { actions = RowActions(g.latest, rowActions, category = category) },
+                                onLongClick = { showActions(RowActions(g.latest, rowActions, category = category)) },
                             ) { open(g.latest, g.ids) }
                         }
                         if (pinnedGroups.isNotEmpty()) section("置顶", pinnedGroups.map(::messageEntry))
@@ -463,13 +483,31 @@ fun InboxScreen(
         InboxSettingsSheet(showSettings, data) { showSettings = false }
     }
 
-    detail?.let { d ->
-        val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI) null else {
-            { onAskPidai?.invoke(d) ?: d.resolvedRouteId()?.let(onOpen) }
+    // 关掉时不立刻移出组合：留着演完缩回那一行，演完（onDismissFinished）才清。换一条就换一个弹窗
+    shownDetail?.let { d ->
+        key(d.id) {
+            val ask: (() -> Unit)? = if (d.category != InboxCategories.PIDAI) null else {
+                { onAskPidai?.invoke(d) ?: d.resolvedRouteId()?.let(onOpen) }
+            }
+            InboxDetailDialog(
+                d,
+                show = detail == d,
+                anchor = detailAnchor,
+                onAskPidai = ask,
+                onDismissFinished = { if (detail == null) shownDetail = null },
+            ) { detail = null }
         }
-        InboxDetailDialog(d, onAskPidai = ask) { detail = null }
     }
-    actions?.let { a -> RowActionsDialog(a) { actions = null } }
+    shownActions?.let { a ->
+        key(a) {
+            RowActionsDialog(
+                a,
+                show = actions === a,
+                anchor = actionsAnchor,
+                onDismissFinished = { if (actions == null) shownActions = null },
+            ) { actions = null }
+        }
+    }
     editingDue?.let { id ->
         // 抽屉刚关掉时才读：改完截止这个 id 就置空了，不必订阅存储
         val todo = remember(id, data) { SelfTodoStore.all().firstOrNull { it.id == id } }
@@ -512,6 +550,16 @@ private class Entry(
     val onClick: () -> Unit,
 )
 
+/**
+ * 刚点 / 长按的是哪一行：行在点击回调里先记下自己，紧接着同步调用的 `open` / `showActions` 取走，
+ * 弹窗就从这一行长出来。取走即清，不留着已经离开的行。
+ */
+private object InboxRowTap {
+    var anchor: ElementAnchor? = null
+
+    fun take(): ElementAnchor? = anchor.also { anchor = null }
+}
+
 /** 长按抽屉里的一个按钮；[danger] 是删除这类回不去的操作，画成红底。 */
 private class RowAction(val label: String, val danger: Boolean = false, val run: () -> Unit)
 
@@ -532,9 +580,23 @@ private class RowActions(
  * `InboxData.importance`，学校推来的那几条也算）—— 两者都**不影响排序**。
  */
 @Composable
-private fun RowActionsDialog(a: RowActions, onDismiss: () -> Unit) {
+private fun RowActionsDialog(
+    a: RowActions,
+    show: Boolean,
+    anchor: ElementAnchor?,
+    onDismissFinished: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val summary = a.category?.let { "此类：${InboxCategories.label(it)}" } ?: a.item.source
-    WindowDialog(show = true, title = a.item.title, summary = summary, onDismissRequest = onDismiss) {
+    // 从长按的那一行长出来，关掉时缩回去（那一行被删 / 挪走了就原地淡出）
+    MorphDialog(
+        show = show,
+        title = a.item.title,
+        summary = summary,
+        anchor = anchor,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+    ) {
         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
             val todoId = a.todoId
             // 自建作业的颜色跟课，不单独挑
@@ -576,7 +638,7 @@ private fun LazyListScope.section(title: String, entries: List<Entry>) {
                     SwipeActionRow(
                         swipeLeft = swipeSpecOf(e.swipeLeft) { e.onSwipe(e.swipeLeft) },
                         swipeRight = swipeSpecOf(e.swipeRight) { e.onSwipe(e.swipeRight) },
-                    ) { InboxRow(e) }
+                    ) { InboxRow(e, first = i == 0, last = i == entries.lastIndex) }
                     if (i != entries.lastIndex) {
                         com.xjtu.toolbox.ui.components.RowDivider(startInset = 64.dp)
                     }
@@ -623,6 +685,7 @@ private fun categoryIcon(category: String): ImageVector = when (category) {
     InboxCategories.ATTENDANCE -> Icons.Default.Warning
     InboxCategories.NOTICE -> Icons.Outlined.Newspaper
     InboxCategories.BULLETIN -> Icons.Default.Campaign
+    InboxCategories.CAMPUS_CARD -> Icons.Default.CreditCard
     InboxCategories.PIDAI -> Icons.Default.AutoAwesome
     else -> Icons.Default.School
 }
@@ -731,17 +794,29 @@ private fun timeLabel(epoch: Long): String {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun InboxRow(e: Entry) {
+private fun InboxRow(e: Entry, first: Boolean, last: Boolean) {
     val item = e.item
     val unread = e.unread
     val count = e.count
     val icon = categoryIcon(item.category)
     val tint = e.accent ?: Color(InboxCategories.argb(item.category))
     val urgent = !e.dimmed && item.expiresAt > 0 && item.expiresAt - Clock.System.now().toEpochMilliseconds() < DAY_MS
+    // 这一行交出自己的样子：点开的详情 / 长按的操作弹窗从这一行长出来、收起时缩回来。
+    // 行本身没有底色和圆角，底是所在卡片的；贴着卡片上 / 下沿的那一行被卡片裁出了圆角，轮廓照卡片的给
+    val anchor = rememberElementAnchor()
     Row(
         Modifier
+            .morphSource(
+                anchor,
+                containerColor = CardDefaults.defaultColors().color,
+                topCornerRadius = if (first) CardDefaults.CornerRadius else 0.dp,
+                bottomCornerRadius = if (last) CardDefaults.CornerRadius else 0.dp,
+            )
             .fillMaxWidth()
-            .combinedClickable(onClick = e.onClick, onLongClick = e.onLongClick)
+            .combinedClickable(
+                onClick = { InboxRowTap.anchor = anchor; e.onClick() },
+                onLongClick = e.onLongClick?.let { longClick -> { InboxRowTap.anchor = anchor; longClick() } },
+            )
             .alpha(if (e.dimmed) 0.5f else 1f)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
@@ -804,6 +879,9 @@ private fun InboxRow(e: Entry) {
             }
             // 学校不少消息的标题就是系统名，和上面的来源重复，这时直接拿正文当标题
             val titleIsSource = item.title == item.source && body.isNotBlank()
+            // 标题是和弹窗标题共享的那一行：点开 / 长按时一路飞成弹窗标题（整行变淡时照变淡的样子起步）。
+            // 拿正文顶替标题的那种两边不是同一句话，不飞
+            val sharedTitle = rememberMorphSharedText(anchor, alpha = if (e.dimmed) 0.5f else 1f)
             Row(verticalAlignment = Alignment.Top) {
                 // 重要程度只画角标：顺序仍按截止时间，标签不插队
                 if (e.importance != InboxRules.IMPORTANCE_NONE) {
@@ -816,7 +894,8 @@ private fun InboxRow(e: Entry) {
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(top = 2.dp),
+                    modifier = Modifier.weight(1f).padding(top = 2.dp).then(if (titleIsSource) Modifier else sharedTitle.modifier),
+                    onTextLayout = if (titleIsSource) ({}) else sharedTitle.onTextLayout,
                 )
             }
             if (body.isNotBlank() && !titleIsSource) {
@@ -911,11 +990,26 @@ private fun SettingsGroup(title: String, categories: List<InboxCategory>, data: 
 }
 
 @Composable
-private fun InboxDetailDialog(item: InboxItem, onAskPidai: (() -> Unit)? = null, onDismiss: () -> Unit) {
-    WindowDialog(show = true, title = item.title, summary = "${item.source} · ${timeLabel(item.time)}", onDismissRequest = onDismiss) {
+private fun InboxDetailDialog(
+    item: InboxItem,
+    show: Boolean,
+    anchor: ElementAnchor?,
+    onAskPidai: (() -> Unit)? = null,
+    onDismissFinished: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // 从点的那一行长出来：标题、来源落在那一行原来的位置上，关掉时缩回那一行
+    MorphDialog(
+        show = show,
+        title = item.title,
+        summary = "${item.source} · ${timeLabel(item.time)}",
+        anchor = anchor,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+    ) {
         Column {
             // 正文可以长按选中、复制：自建待办的备注常常就是要抄走的一段（日期、地点、一串编号），
-            // 以前只能干看着。标题由 `WindowDialog` 自己画，包不进选择层，所以只有正文这一格。
+            // 以前只能干看着。标题由弹窗自己画，包不进选择层，所以只有正文这一格。
             //
             // 限定高度与滚动都留在**外层**：`weight` 是 `ColumnScope` 的扩展，而 `SelectionContainer`
             // 的内容是 `BoxScope`，写进去连编都编不过；滚动也不该落在选择层里面。

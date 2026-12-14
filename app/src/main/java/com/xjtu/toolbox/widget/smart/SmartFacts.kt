@@ -52,6 +52,10 @@ internal data class SmartFacts(
     val exam: ExamCountdown.Next? = null,
     /** 今天放假的话是哪个节日 / 假期。 */
     val holiday: String? = null,
+    /** 明天起最近一节课：（「明天 08:00」, 课名）；两周内没有为 null。 */
+    val nextClass: Pair<String, String>? = null,
+    /** 本学期课表落过盘；false 时「今天没课」说不准。 */
+    val scheduleSynced: Boolean = true,
     /** 调课待报的一句摘要（`ScheduleDiff.pending`）。 */
     val scheduleDiff: String? = null,
     /** 教务通知有新的话的一句钩子（`教务处 · 新通知`）。 */

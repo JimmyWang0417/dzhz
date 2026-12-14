@@ -14,9 +14,10 @@ import java.io.File
  * **明文文件**，注释却写着「仅内存」：Keystore 出问题的机器上，账号密码、CAS TGC、
  * API Key 就明文躺在 shared_prefs 里。现在统一成：
  *
- * 1. 正常创建加密 prefs；
- * 2. 失败则删掉同名文件（keyset 损坏最常见）重建一次；
- * 3. 仍失败只用进程内内存，不落盘，重启后要重新登录——宁可麻烦也不明文存凭据。
+ * 1. 正常创建加密 prefs；失败先等一下再试一次（keystore 服务刚起、正忙时会临时失败）；
+ * 2. 还失败、且确认是密钥集损坏（解不开、密钥已作废）才删掉同名文件重建；
+ * 3. 其余失败（keystore 临时出错）不删文件，这一次只用进程内内存，下次启动再试——
+ *    不能因为一次临时故障就清空账号表；也宁可麻烦也不明文存凭据。
  *
  * 历史遗留的 `legacyFallbackName` 明文文件：能加密时把内容迁进来，然后无论如何都删掉。
  *
@@ -55,12 +56,7 @@ object SecurePrefs {
         // attachBaseContext 阶段 applicationContext 还是 null（LoadedApk 尚未登记 Application），
         // 此时 base ContextImpl 本身就能读写 shared_prefs
         val app = context.applicationContext ?: context
-        val secure = runCatching { create(app, name) }.recoverCatching { e ->
-            Log.e(TAG, "$name: init failed, recreating", e)
-            File(app.applicationInfo.dataDir, "shared_prefs")
-                .listFiles()?.filter { it.name == "$name.xml" }?.forEach { it.delete() }
-            create(app, name)
-        }.getOrNull()
+        val secure = openWithRecovery(app, name)
 
         val legacyFile = File(File(app.applicationInfo.dataDir, "shared_prefs"), "$legacyFallbackName.xml")
         val legacy = if (legacyFile.exists()) {
@@ -93,6 +89,36 @@ object SecurePrefs {
         }
         return target
     }
+
+    private fun openWithRecovery(app: Context, name: String): SharedPreferences? {
+        runCatching { create(app, name) }.onSuccess { return it }
+            .onFailure { Log.w(TAG, "$name: init failed, retrying once", it) }
+        Thread.sleep(RETRY_DELAY_MS)
+        val second = runCatching { create(app, name) }
+        second.getOrNull()?.let { return it }
+        val e = second.exceptionOrNull()
+        if (e == null || !isCorruptKeyset(e)) {
+            Log.e(TAG, "$name: keystore unavailable, keeping the file and using memory this time", e)
+            return null
+        }
+        Log.e(TAG, "$name: keyset corrupt, recreating", e)
+        File(app.applicationInfo.dataDir, "shared_prefs")
+            .listFiles()?.filter { it.name == "$name.xml" }?.forEach { it.delete() }
+        return runCatching { create(app, name) }.getOrNull()
+    }
+
+    /**
+     * 文件里的密钥集已经解不开（被篡改、主密钥换了、密钥被系统作废）：这种数据救不回来，删了重建才能继续用。
+     * keystore 自己出错（[java.security.KeyStoreException]、ProviderException）多半是临时的，不算。
+     */
+    private fun isCorruptKeyset(e: Throwable): Boolean = generateSequence(e) { it.cause }.any {
+        it is javax.crypto.AEADBadTagException ||
+            it is android.security.keystore.KeyPermanentlyInvalidatedException ||
+            it.javaClass.name.endsWith("InvalidProtocolBufferException") ||
+            (it is java.security.GeneralSecurityException && it !is java.security.KeyStoreException)
+    }
+
+    private const val RETRY_DELAY_MS = 200L
 
     private fun create(app: Context, name: String): SharedPreferences = EncryptedSharedPreferences.create(
         name,

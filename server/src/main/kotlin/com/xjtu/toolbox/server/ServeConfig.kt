@@ -9,6 +9,7 @@ data class ServeConfig(
     val port: Int = DEFAULT_PORT,
     val distDir: File = File(DEFAULT_DIST),
     val tls: TlsSettings? = null,
+    val developerOptions: Boolean = false,
 ) {
     /** 这个进程正在对外服务（`--host` 不是回环地址）⇒ 启动日志要明确警告「自己加反代 + 鉴权」。 */
     val exposed: Boolean get() = host !in LOOPBACK_HOSTS
@@ -32,12 +33,13 @@ data class ServeConfig(
         /** 默认证书库：`<数据根>/tls/serve.p12`。 */
         fun defaultTlsKeyStore(): File = File(File(dataRootDir(), DEFAULT_TLS_DIR), DEFAULT_TLS_KEYSTORE)
         val USAGE = """
-            用法：server [--host <地址>] [--port <端口>] [--dist <目录>] [--https [--cert <证书库>] [--cert-alias <别名>]]
+            用法：server [--host <地址>] [--port <端口>] [--dist <目录>] [--developer-options] [--https [--cert <证书库>] [--cert-alias <别名>]]
 
               --host   监听地址，默认 $DEFAULT_HOST（只监听本机）。要对外暴露必须显式写
                        --host 0.0.0.0，并且自己在前面加反代 + 鉴权 —— 风险自负。
               --port   监听端口，默认 $DEFAULT_PORT。写 0 表示让系统挑一个空闲端口（测试用）。
               --dist   要托管的静态产物目录，默认 $DEFAULT_DIST（相对仓库根）。
+              --developer-options  在 Web 界面开放开发者选项。
               --https  用 HTTPS 监听（--host / --port 就是 HTTPS 的地址与端口，不再是明文）。
                        自签证书浏览器会警告一次，接受之后 navigator.clipboard / crypto.subtle /
                        Service Worker 这些**安全上下文**才可用。
@@ -57,6 +59,7 @@ data class ServeConfig(
             var host = DEFAULT_HOST
             var port = DEFAULT_PORT
             var dist = DEFAULT_DIST
+            var developerOptions = false
             var https = false
             var cert: String? = null
             var certAlias = DEFAULT_TLS_ALIAS
@@ -83,6 +86,10 @@ data class ServeConfig(
                     }
                     "--dist" -> dist = value().also { require(it.isNotBlank()) { "--dist 不能是空字符串" } }
                     // --https 是一个**开关**（不带值）：写成 `--https=1` 多半是把它当成了带值的参数
+                    "--developer-options" -> {
+                        require(inline == null) { "--developer-options 不带值" }
+                        developerOptions = true
+                    }
                     "--https" -> {
                         require(inline == null) { "--https 不带值（它是个开关）：只写 --https" }
                         https = true
@@ -115,7 +122,7 @@ data class ServeConfig(
                     generateIfMissing = true,
                 )
             }
-            return ServeConfig(host = host, port = port, distDir = File(dist), tls = tls)
+            return ServeConfig(host = host, port = port, distDir = File(dist), tls = tls, developerOptions = developerOptions)
         }
     }
 }

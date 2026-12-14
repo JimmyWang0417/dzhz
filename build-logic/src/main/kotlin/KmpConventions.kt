@@ -20,7 +20,7 @@ internal val Project.flatName: String
 
 /**
  * android（AGP 9 KMP 库插件）+ jvm（+ 可选 wasmJs）三端的公共配置，与原 `:core` / `:data` 的写法逐项一致：
- * JVM 21、compileSdk 37、minSdk 31、namespace = com.xjtu.toolbox.<模块路径>。
+ * JVM 21、compileSdk 37.2、minSdk 31、namespace = com.xjtu.toolbox.<模块路径>。
  */
 internal fun Project.configureKmpLibrary(wasm: Boolean) {
     with(pluginManager) {
@@ -40,7 +40,8 @@ internal fun Project.configureKmpLibrary(wasm: Boolean) {
     val android = (kotlinExtensions.findByName("android") ?: kotlinExtensions.getByName("androidLibrary"))
         as KotlinMultiplatformAndroidLibraryTarget
     android.namespace = "com.xjtu.toolbox." + path.removePrefix(":").replace(':', '.')
-    android.compileSdk = 37
+    // miuix 0.9.5 的 AAR metadata 要求 compileSdk 不低于 37.2
+    android.compileSdk { version = release(37) { minorApiLevel = 2 } }
     android.minSdk = 31
 
     kmp.jvm()

@@ -59,8 +59,8 @@ namespace DaizongBox.Installer
                 var w = Falloff(x - 1240, y - 980, 800);
                 var noise = random.NextDouble() - 0.5;
                 byte Mix(byte s, byte a, byte b) =>
-                    (byte)Math.Max(0, Math.Min(255, Math.Round(s + (a - s) * c + (b - s) * w + noise)));
-                var i = (y * width + x) * 4;
+                    (byte)Math.Max(0, Math.Min(255, Math.Round(s + ((a - s) * c) + ((b - s) * w) + noise)));
+                var i = ((y * width) + x) * 4;
                 pixels[i] = Mix(surface.B, cool.B, warm.B);
                 pixels[i + 1] = Mix(surface.G, cool.G, warm.G);
                 pixels[i + 2] = Mix(surface.R, cool.R, warm.R);
@@ -73,8 +73,8 @@ namespace DaizongBox.Installer
 
         private static double Falloff(double dx, double dy, double radius)
         {
-            var t = 1 - Math.Min(1, Math.Sqrt(dx * dx + dy * dy) / radius);
-            return t * t * (3 - 2 * t);
+            var t = 1 - Math.Min(1, Math.Sqrt((dx * dx) + (dy * dy)) / radius);
+            return t * t * (3 - (2 * t));
         }
 
         private static Brush Frozen(Color color)

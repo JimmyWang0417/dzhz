@@ -180,7 +180,7 @@ fun main(args: Array<String>) {
             DiscussionReplies(
                 parent, null, state,
                 canReply = false,
-                onReact = { _, _, _ -> }, onReply = {}, menu = { emptyList() },
+                onReact = { _, _ -> }, onReply = {}, menu = { emptyList() },
             )
         }
     }

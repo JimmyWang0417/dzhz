@@ -5,7 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.auth.SessionManager
+import com.xjtu.toolbox.account.AccountActivation
+import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.data.DataCache
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,8 @@ import java.io.File
 object HelloProfileStore {
 
     private const val TAG = "HelloProfile"
-    private const val CACHE_KEY = "hello_profile"
+    // 旧键可能含有切号期间归属不明的档案。新键只由通过激活校验的请求写入。
+    private const val CACHE_KEY = "hello_profile_v2"
 
     /** 超过 12 小时才值得后台再拉一次。 */
     private const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
@@ -49,13 +51,16 @@ object HelloProfileStore {
     @Volatile
     private var held: Held? = null
 
-    fun cached(context: Context): HelloProfile? {
-        val account = AccountContext.activeAccountId
+    /** 按明确账号读取缓存；调用方不依赖读取期间可能变化的全局活动账号。 */
+    fun cached(context: Context, account: String?): HelloProfile? {
         held?.takeIf { it.accountId == account }?.let { return it.profile }
         val profile = DataCache(context, account).readProfile()
         held = Held(account, profile)
         return profile
     }
+
+    fun cached(context: Context): HelloProfile? =
+        cached(context, AccountContext.activeAccountId)
 
     /** 冷启动时在后台线程先读进内存。 */
     fun preload(context: Context) {
@@ -68,51 +73,39 @@ object HelloProfileStore {
      * @param force 忽略新鲜度，强制走网络（用户手动下拉刷新时用）。
      * @return 最新可用档案；网络失败且无缓存时返回 null。
      */
-    suspend fun ensure(
+    internal suspend fun ensure(
         context: Context,
-        manager: SessionManager?,
+        accounts: AccountManager,
         force: Boolean = false,
-        /** 后台调用：不弹短信验证，撞上就当失败。 */
         silent: Boolean = false,
-        /** 档案一拿到就回调（头像还在下载）：姓名、专业可以先显示，不用等头像下完。 */
-        onProfile: (HelloProfile) -> Unit = {},
-    ): HelloProfile? {
-        val account = AccountContext.activeAccountId
-        val cache = DataCache(context, account)
-        val local = cached(context)
-        if (!force && local != null &&
-            System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS
-        ) {
-            return local
-        }
-        if (manager == null) return local
-
-        return fetchLock.withLock {
-            // 等锁期间别人可能刚拉完
-            val fresh = cache.readProfile()
-            if (!force && fresh != null &&
-                System.currentTimeMillis() - fresh.fetchedAt < REFRESH_AFTER_MS
-            ) {
-                return@withLock fresh
+        expected: AccountActivation? = null,
+    ): HelloProfile? = withContext(Dispatchers.IO) {
+        val activation = expected ?: accounts.captureActivation() ?: return@withContext null
+        val manager = accounts.sessionManager
+        val account = activation.accountId
+        fetchLock.withLock {
+            val cache = DataCache(context, account)
+            val local = accounts.withActivation(activation) { cached(context, account) }
+            if (!accounts.isCurrentActivation(activation)) return@withLock null
+            if (!force && local != null && System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS) {
+                return@withLock local
             }
             try {
-                val profile = withContext(Dispatchers.IO) {
-                    val site = manager.ensureSite("hello", silent = silent)
-                    HelloApi(site).getProfile()
-                }
-                cache.writeProfile(profile)
-                held = Held(account, profile)
-                runCatching { MajorHistory.observe(AccountContext.activeAccountId, fresh ?: local, profile) }
-                onProfile(profile)
-                withContext(Dispatchers.IO) { downloadAvatar(context, manager, profile) }
-                profile
+                val site = manager.ensureSite("hello", silent = silent)
+                val profile = HelloApi(site).getProfile()
+                accounts.withActivation(activation) {
+                    cache.writeProfile(profile)
+                    held = Held(account, profile)
+                    runCatching { MajorHistory.observe(account, local, profile) }
+                    true
+                } ?: return@withLock null
+                downloadAvatar(context, accounts, activation, profile)
+                accounts.withActivation(activation) { profile }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // 静默失败：这是锦上添花的信息源，拿不到就继续用缓存/退回原有 YWTB 信息，
-                // 不该让"我的"页因此报错。
                 Log.w(TAG, "fetch profile failed: ${e.message}")
-                local
+                accounts.withActivation(activation) { local }
             }
         }
     }
@@ -167,16 +160,23 @@ object HelloProfileStore {
      * 下载头像并落盘。已存在且档案未更新过就跳过——头像 URL 里带内容哈希，
      * URL 没变就说明照片没换。
      */
-    private fun downloadAvatar(context: Context, manager: SessionManager, profile: HelloProfile) {
+    private suspend fun downloadAvatar(
+        context: Context,
+        accounts: AccountManager,
+        activation: AccountActivation,
+        profile: HelloProfile,
+    ) {
         val url = profile.pictureUrl
         if (url.isBlank()) return
-        val marker = avatarMarker(context)
+        if (!accounts.isCurrentActivation(activation)) return
+        val suffix = AccountContext.suffixFor(activation.accountId)
+        val marker = File(context.filesDir, "avatar$suffix.url")
         val previous = runCatching { marker.readText() }.getOrNull()
-        val target = avatarFile(context)
+        val target = File(context.filesDir, "avatar$suffix.jpg")
         if (previous == url && target.exists() && target.length() > 0) return
 
         try {
-            val site = manager.getSiteOrNull("hello") ?: return
+            val site = accounts.sessionManager.getSiteOrNull("hello") ?: return
             val resp = site.client.newCall(Request.Builder().url(url).get().build()).execute()
             resp.use {
                 if (!it.isSuccessful) {
@@ -185,14 +185,15 @@ object HelloProfileStore {
                 }
                 val bytes = it.body.bytes()
                 if (bytes.isEmpty()) return
-                // 先写临时文件再改名，避免下载中途被读到半张图
-                val tmp = File(target.absolutePath + ".tmp")
-                tmp.writeBytes(bytes)
-                if (target.exists()) target.delete()
-                tmp.renameTo(target)
-                marker.writeText(url)
-                Log.d(TAG, "avatar cached: ${bytes.size} bytes")
+                accounts.withActivation(activation) {
+                    // 先写临时文件再改名，避免下载中途被读到半张图
+                    val tmp = File(target.absolutePath + ".tmp")
+                    tmp.writeBytes(bytes)
+                    if (tmp.renameTo(target)) marker.writeText(url)
+                }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "avatar download failed: ${e.message}")
         }

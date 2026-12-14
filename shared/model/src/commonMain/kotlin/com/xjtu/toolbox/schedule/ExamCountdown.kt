@@ -131,37 +131,133 @@ object ExamCountdown {
         if (today == todayOnCampus()) next(exams, nowOnCampus())
         else next(exams, LocalDateTime(today, LocalTime(0, 0)))
 
-    /**
-     * 新拉到的考试表和上次缓存的比，还没考完的场次里谁改了什么，一场一句。
-     * 老师改时间、换考场是常事，只按日期比会漏掉「日期没变、考场换了」。
-     * 上次没有缓存（第一次拉）不算变化；新表是空的也不报「取消」，教务偶尔会抽风返回空表。
-     */
-    fun changes(old: List<ExamItem>?, new: List<ExamItem>, now: LocalDateTime = nowOnCampus()): List<String> {
-        if (old.isNullOrEmpty()) return emptyList()
-        fun key(e: ExamItem) = e.courseCode.ifBlank { e.courseName }
-        fun name(e: ExamItem) = e.courseName.ifBlank { "考试" }
-        val before = old.associateBy(::key)
-        val out = mutableListOf<String>()
-        for (e in new) {
-            if (phaseOf(e, now) == ExamPhase.ENDED) continue
-            val o = before[key(e)]
-            if (o == null) {
-                out += "新增 ${name(e)}：" + listOf(e.examDate, e.examTime, e.location).filter { it.isNotBlank() }.joinToString(" ")
-                continue
+    /** 比较考试场次，并返回下一轮应使用的快照。空表和无法识别的行不推进快照。 */
+    data class Comparison(val exams: List<ExamItem>, val changes: List<String>)
+
+    fun changes(old: List<ExamItem>?, new: List<ExamItem>, now: LocalDateTime = nowOnCampus()): List<String> =
+        compare(old, new, now)?.changes.orEmpty()
+
+    fun compare(old: List<ExamItem>?, new: List<ExamItem>, now: LocalDateTime = nowOnCampus()): Comparison? {
+        val incoming = new.map(::normalized).distinct()
+        if (incoming.isEmpty() || incoming.any { it.courseCode.isEmpty() && it.courseName.isEmpty() }) return null
+        val before = old.orEmpty().map(::normalized).distinct().toMutableList()
+        if (before.isEmpty()) return Comparison(withoutPartialCopies(incoming, incoming), emptyList())
+
+        val remaining = incoming.toMutableList()
+        val matched = mutableListOf<Pair<ExamItem, ExamItem>>()
+        val exact = remaining.iterator()
+        while (exact.hasNext()) {
+            val exam = exact.next()
+            val index = before.indices.singleOrNull {
+                sameCourse(before[it], exam) && fields(before[it]) == fields(exam)
             }
-            val diffs = listOfNotNull(
-                "日期 ${o.examDate} → ${e.examDate}".takeIf { o.examDate != e.examDate },
-                "时间 ${o.examTime.ifBlank { "未定" }} → ${e.examTime.ifBlank { "未定" }}".takeIf { o.examTime != e.examTime },
-                "考场 ${o.location.ifBlank { "未定" }} → ${e.location.ifBlank { "未定" }}".takeIf { o.location != e.location },
-                "座位 ${o.seatNumber.ifBlank { "未定" }} → ${e.seatNumber.ifBlank { "未定" }}".takeIf { o.seatNumber != e.seatNumber },
+            if (index != null) {
+                matched += before.removeAt(index) to exam
+                exact.remove()
+            }
+        }
+
+        // 完全相同的场次先消掉。余下的按日期、时间、考场、座位配对，双方都只有一个最佳候选才采用。
+        while (true) {
+            val pair = remaining.firstNotNullOfOrNull { exam ->
+                val previous = bestMatch(exam, before) ?: return@firstNotNullOfOrNull null
+                (previous to exam).takeIf { bestMatch(previous, remaining) == exam }
+            } ?: break
+            before.remove(pair.first)
+            remaining.remove(pair.second)
+            matched += pair
+        }
+
+        // 缺字段且无法确认是哪一场时，等待一份完整响应，以免误报删除或换场。
+        if (remaining.any { exam ->
+                before.any { sameCourse(it, exam) && isIncompleteComparedWith(exam, it) }
+            } || matched.any { (previous, exam) ->
+                isIncompleteComparedWith(exam, previous) && before.any { sameCourse(it, exam) }
+            }
+        ) return null
+
+        // 已经和旧表匹配的残缺行可能是另一场考试，只有剩余的残缺副本能安全去掉。
+        val additions = withoutPartialCopies(remaining, incoming)
+        val resolved = matched.map { (previous, exam) ->
+            previous to exam.copy(
+                courseCode = exam.courseCode.ifEmpty { previous.courseCode },
+                courseName = exam.courseName.takeUnless { it == exam.courseCode }.orEmpty().ifEmpty { previous.courseName },
+                examDate = exam.examDate.ifEmpty { previous.examDate },
+                examTime = if (startTimeOf(exam) == startTimeOf(previous) &&
+                    endTimeOf(exam) == null && endTimeOf(previous) != null
+                ) previous.examTime else exam.examTime.ifEmpty { previous.examTime },
+                location = exam.location.ifEmpty { previous.location },
+                seatNumber = exam.seatNumber.ifEmpty { previous.seatNumber },
             )
-            if (diffs.isNotEmpty()) out += "${name(e)}：" + diffs.joinToString("，")
         }
-        if (new.isNotEmpty()) {
-            val now0 = new.map(::key).toSet()
-            old.filter { key(it) !in now0 && phaseOf(it, now) != ExamPhase.ENDED }
-                .forEach { out += "${name(it)}：考试表里没有这场了，去日程页确认一下" }
+        val changes = resolved.mapNotNull { (previous, exam) ->
+            if (phaseOf(exam, now) == ExamPhase.ENDED) return@mapNotNull null
+            val differences = FIELD_NAMES.zip(fields(previous).zip(fields(exam))).mapNotNull { (label, values) ->
+                val (a, b) = values
+                if (a == b) null else "$label ${a.ifEmpty { "未定" }} → ${b.ifEmpty { "未定" }}"
+            }
+            differences.takeIf { it.isNotEmpty() }?.let { "${name(exam)}：${it.joinToString("，")}" }
+        } + additions.filter { it.examDate.isNotEmpty() && phaseOf(it, now) != ExamPhase.ENDED }.map {
+            "新增 ${name(it)}：" + listOf(it.examDate, it.examTime, it.location).filter(String::isNotEmpty).joinToString(" ")
+        } + before.filter { phaseOf(it, now) != ExamPhase.ENDED }.map {
+            "${name(it)}：考试表里没有这场了，去日程页确认一下"
         }
-        return out
+        return Comparison((resolved.map { it.second } + additions).distinct(), changes)
+    }
+
+    private val FIELD_NAMES = listOf("日期", "时间", "考场", "座位")
+    private val SPACE = Regex("""[\s\p{Z}]+""")
+    private val UNSET = setOf("", "-", "--", "未定", "待定", "暂无", "无", "null")
+
+    private fun clean(raw: String): String = SPACE.replace(raw.map { ch ->
+        if (ch in '\uFF01'..'\uFF5E') ch - 0xFEE0 else ch
+    }.joinToString(""), " ").trim()
+
+    private fun value(raw: String): String = clean(raw).takeUnless { it.lowercase() in UNSET }.orEmpty()
+
+    private fun normalized(exam: ExamItem): ExamItem {
+        val cleaned = exam.copy(examTime = value(exam.examTime))
+        val start = startTimeOf(cleaned)
+        val end = endTimeOf(cleaned)
+        return exam.copy(
+            courseName = clean(exam.courseName),
+            courseCode = clean(exam.courseCode),
+            examDate = parseDate(clean(exam.examDate).replace(" ", ""))?.toString().orEmpty(),
+            examTime = if (start == null) "" else if (end == null) start.toString() else "$start-$end",
+            location = value(exam.location).replace(" ", ""),
+            seatNumber = value(exam.seatNumber).let { it.toIntOrNull()?.toString() ?: it },
+        )
+    }
+
+    private fun sameCourse(a: ExamItem, b: ExamItem): Boolean =
+        if (a.courseCode.isNotEmpty() && b.courseCode.isNotEmpty()) a.courseCode == b.courseCode
+        else a.courseName.isNotEmpty() && a.courseName == b.courseName
+
+    private fun fields(exam: ExamItem): List<String> =
+        listOf(exam.examDate, exam.examTime, exam.location, exam.seatNumber)
+
+    private fun withoutPartialCopies(rows: List<ExamItem>, incoming: List<ExamItem>): List<ExamItem> =
+        rows.filterNot { exam ->
+            incoming.any { other ->
+                fields(exam) != fields(other) && sameCourse(exam, other) &&
+                    fields(exam).zip(fields(other)).all { (a, b) -> a.isEmpty() || a == b }
+            }
+        }
+
+    private fun isIncompleteComparedWith(exam: ExamItem, previous: ExamItem): Boolean =
+        (exam.courseCode.isEmpty() && previous.courseCode.isNotEmpty()) ||
+            fields(exam).zip(fields(previous)).any { (current, old) -> current.isEmpty() && old.isNotEmpty() }
+
+    private fun name(exam: ExamItem): String = exam.courseName.ifEmpty { exam.courseCode }
+
+    private fun bestMatch(exam: ExamItem, candidates: List<ExamItem>): ExamItem? {
+        val scores = candidates.filter { sameCourse(exam, it) }.map { candidate ->
+            val score = listOf(8, 4, 2, 1).zip(fields(exam).zip(fields(candidate))).sumOf { (weight, values) ->
+                if (values.first.isNotEmpty() && values.first == values.second) weight else 0
+            }
+            candidate to score
+        }
+        val best = scores.maxOfOrNull { it.second } ?: return null
+        return scores.singleOrNull { it.second == best }?.first
     }
 }

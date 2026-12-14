@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
@@ -282,7 +284,7 @@ internal fun LmsForumReplyCard(
                 HtmlContent(
                     html = reply.content,
                     imageLoader = rememberLmsImageLoader(source),
-                    baseUrl = LMS_BASE_URL,
+                    baseUrl = source.siteUrl,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -361,29 +363,22 @@ internal fun LmsForumTopicDetailPage(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "帖子详情",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "帖子详情",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+
+
         ) {
             com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().readableWidth(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 24.dp))
+                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 24.dp))
             ) {
                 // 主帖卡片
                 item(key = "topic_main") {
@@ -437,7 +432,7 @@ internal fun LmsForumTopicDetailPage(
                                 HtmlContent(
                                     html = topic.content,
                                     imageLoader = rememberLmsImageLoader(source),
-                                    baseUrl = LMS_BASE_URL,
+                                    baseUrl = source.siteUrl,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }

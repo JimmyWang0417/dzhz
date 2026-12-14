@@ -8,7 +8,13 @@ import com.xjtu.toolbox.data.AppDatabase
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import androidx.room.withTransaction
+import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfEntity
+import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
+import com.xjtu.toolbox.media.DownloadTaskEntity
+import com.xjtu.toolbox.schedule.CustomCourseEntity
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 
 /** `:app` 侧的导入写入缝：`:core` 的 [ArchiveImportTarget] 在 Android 上的落点。 */
 class AppArchiveImportTarget(
@@ -16,8 +22,10 @@ class AppArchiveImportTarget(
     private val prefsOf: (String) -> SharedPreferences,
     /** 读侧现状（`archiveStoreBackend()`）。 */
     private val storeBackend: ArchiveStoreBackend,
-    /** `files/` 那一层的写侧（Room 行数组 + 两族真文件）。 */
+    /** `files/` 那一层的写侧（两族真文件；Room 三族只读现状）。 */
     private val files: AppArchiveFileWriter?,
+    /** Room 三族的事务写侧。 */
+    private val rows: RoomRowWriter? = null,
     /**
      * `accounts/<suffix>` → 学号（= 账号 id，`AppLoginState` 的 `activeUsername`）：
      * 键名归一要用它把端内原名拼回来（[ArchiveScoreReport]）。
@@ -27,7 +35,7 @@ class AppArchiveImportTarget(
 
     override fun readStore(rawName: String): StoreSnapshot? = storeBackend.readStore(rawName)
 
-    /** 把一个键写进端内 store：类型照 [StoreValue] 的标签。 */
+    /** 把一个键写进端内 store：类型照 [StoreValue] 的标签。落盘失败（`commit` 返回 false）就抛，算这一笔没写成。 */
     override fun putKey(rawName: String, key: String, value: StoreValue, at: Long?) {
         val editor = prefsOf(rawName).edit()
         when (value) {
@@ -38,11 +46,18 @@ class AppArchiveImportTarget(
             is StoreValue.F -> editor.putFloat(key, value.v)
             is StoreValue.SetValue -> editor.putStringSet(key, LinkedHashSet(value.v))
         }
-        editor.commit()
+        check(editor.commit()) { "$rawName 的 $key 没写进磁盘" }
         // `at` 不落地（见类 KDoc）：Android 的 prefs 没有旁挂时间戳这一档。
     }
 
     override fun readFile(suffix: String, relPath: String): String? = files?.read(suffix, relPath)
+
+    /** 行族走 Room 事务（见 [AppRoomRows.writeRows]），不经文件那一层。 */
+    override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo =
+        checkNotNull(rows) { "这一端没有数据库" }.writeRows(relPath, add, replace)
+
+    override fun undoRows(relPath: String, undo: RowsUndo): Boolean =
+        rows?.undoRows(relPath, undo) ?: false
 
     override fun putFile(suffix: String, relPath: String, content: String) {
         files?.write(suffix, relPath, content)
@@ -83,19 +98,18 @@ class AppArchiveImportTarget(
 
     companion object {
         /** 默认装配：`Context` 的 prefs + `:core` 的 store 投影 + [AndroidArchiveFileWriter] （Room 三表现状按 [AccountStore] 的账号列表 + 档案里的账号列表枚举）。 */
-        fun of(context: Context, archiveAccountIds: List<String> = emptyList()): AppArchiveImportTarget =
-            AppArchiveImportTarget(
+        fun of(context: Context, archiveAccountIds: List<String> = emptyList()): AppArchiveImportTarget {
+            val room = AppRoomRows(
+                db = AppDatabase.getInstance(context),
+                accountIdsOf = { localAccountIds() + archiveAccountIds },
+            )
+            return AppArchiveImportTarget(
                 prefsOf = { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE) },
                 storeBackend = archiveStoreBackend(),
-                files = AndroidArchiveFileWriter(
-                    filesRoot = context.filesDir,
-                    cacheRoot = context.cacheDir,
-                    room = AppRoomRows(
-                        db = AppDatabase.getInstance(context),
-                        accountIdsOf = { localAccountIds() + archiveAccountIds },
-                    ),
-                ),
+                files = AndroidArchiveFileWriter(filesRoot = context.filesDir, cacheRoot = context.cacheDir, room = room),
+                rows = room,
             )
+        }
 
         /** 档案里的账号 → 学号；档案里没有那一档时用本机当前账号（本机也没登录 ⇒ null）。 */
         private fun defaultStudentIdOf(suffix: String, accountId: String?): String? =
@@ -126,14 +140,17 @@ interface AppArchiveFileWriter {
     fun write(suffix: String, relPath: String, content: String)
 }
 
-/** Room 三张表那一半的写侧（`files/courses` / `files/media` / `files/jiaocai` 三条相对路径）。 */
+/** Room 三张表（`files/courses` / `files/media` / `files/jiaocai` 三条相对路径）的读与事务写。 */
 interface RoomRowWriter {
 
     /** 这一个相对路径现在的行数组；空表 ⇒ null（本端没有这一族）。 */
     fun read(relPath: String): String?
 
-    /** 把档案里的行数组写回三张表之一（只走既有 DAO 的既有 insert/upsert）。 */
-    fun write(relPath: String, content: String)
+    /** 一族行一次写完（一个事务），见 [ArchiveImportTarget.writeRows]。 */
+    fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RowsUndo
+
+    /** 撤销一次 [writeRows]。 */
+    fun undoRows(relPath: String, undo: RowsUndo): Boolean
 }
 
 /** Android 的 `files/` 写侧：三条 Room 行数组相对路径走 [room]，两族真文件走文件系统。 */
@@ -160,7 +177,8 @@ class AndroidArchiveFileWriter(
 
     override fun write(suffix: String, relPath: String, content: String) {
         when {
-            relPath in ROOM_ROW_FAMILIES -> room.write(relPath, content)
+            // Room 三族逐行写（ArchiveImportTarget.writeRows），不整段写
+            relPath in ROOM_ROW_FAMILIES -> error("Room 行族不按整段写：$relPath")
             relPath.startsWith(AGENT_SESSIONS_PREFIX) -> {
                 val dir = agentSessionsDir(suffix)
                     ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
@@ -268,7 +286,10 @@ class AndroidArchiveFileWriter(
     }
 }
 
-/** Room 三张表的写侧实现：读走行适配器，写走既有 DAO 的 insert/upsert。 */
+/**
+ * Room 三张表：读走行适配器；写是一族一个事务（[writeRows]），新行用本机自增主键插入，
+ * 替换的行保留本机主键；撤销记录里存新插入行的主键和被替换行的原样，[undoRows] 照着删、照着写回。
+ */
 class AppRoomRows(
     private val db: AppDatabase,
     private val accountIdsOf: () -> List<String>,
@@ -292,14 +313,83 @@ class AppRoomRows(
         }
     }
 
-    override fun write(relPath: String, content: String) = runBlocking {
-        when (relPath) {
-            RoomArchiveFamilies.CUSTOM_COURSES_REL ->
-                RoomArchiveFamilies.customCoursesFrom(content).forEach { db.customCourseDao().insert(it) }
-            RoomArchiveFamilies.DOWNLOAD_TASKS_REL ->
-                RoomArchiveFamilies.downloadTasksFrom(content).forEach { db.downloadTaskDao().insert(it) }
-            RoomArchiveFamilies.JIAOCAI_SHELF_REL ->
-                RoomArchiveFamilies.jiaocaiShelfFrom(content).forEach { db.jiaocai1ShelfDao().upsert(it) }
+    /** 一族行一次写完（一个事务）：任何一行失败整族回到写之前。 */
+    override fun writeRows(relPath: String, add: List<JsonObject>, replace: List<JsonObject>): RoomRowsUndo = runBlocking {
+        val family = requireNotNull(ArchiveRowFamilies.of(relPath)) { "不是行族：$relPath" }
+        db.withTransaction {
+            when (family) {
+                ArchiveRowFamilies.Family.CUSTOM_COURSES -> {
+                    val dao = db.customCourseDao()
+                    val local = RoomArchiveFamilies.readCustomCourses(dao, accountIdsOf().distinct())
+                        .associateBy { ArchiveRowFamilies.businessKey(family, it.toArchiveJson()) }
+                    val old = replace.mapNotNull { row ->
+                        val mine = local[ArchiveRowFamilies.businessKey(family, row)] ?: return@mapNotNull null
+                        dao.insert(RoomArchiveFamilies.customCourseOf(row).copy(id = mine.id))
+                        mine
+                    }
+                    val ids = add.map { dao.insert(RoomArchiveFamilies.customCourseOf(it).copy(id = 0)) }
+                    RoomRowsUndo(insertedIds = ids, replacedCourses = old)
+                }
+                ArchiveRowFamilies.Family.DOWNLOAD_TASKS -> {
+                    val dao = db.downloadTaskDao()
+                    val local = dao.getAll().associateBy { ArchiveRowFamilies.businessKey(family, it.toArchiveJson()) }
+                    val old = replace.mapNotNull { row ->
+                        val mine = local[ArchiveRowFamilies.businessKey(family, row)] ?: return@mapNotNull null
+                        dao.insert(RoomArchiveFamilies.downloadTaskOf(row).copy(id = mine.id))
+                        mine
+                    }
+                    val ids = add.map { dao.insert(RoomArchiveFamilies.downloadTaskOf(it).copy(id = 0)) }
+                    RoomRowsUndo(insertedIds = ids, replacedTasks = old)
+                }
+                ArchiveRowFamilies.Family.JIAOCAI_SHELF -> {
+                    val dao = db.jiaocai1ShelfDao()
+                    val local = RoomArchiveFamilies.readJiaocaiShelf(dao).associateBy { it.ssno }
+                    val old = replace.mapNotNull { row ->
+                        val shelf = RoomArchiveFamilies.jiaocaiShelfOf(row)
+                        val mine = local[shelf.ssno] ?: return@mapNotNull null
+                        dao.upsert(shelf)
+                        mine
+                    }
+                    val added = add.map(RoomArchiveFamilies::jiaocaiShelfOf).filterNot { isLocalPdfSsno(it.ssno) }
+                    added.forEach { dao.upsert(it) }
+                    RoomRowsUndo(insertedSsnos = added.map { it.ssno }, replacedShelf = old)
+                }
+            }
         }
     }
+
+    /** 撤销一次 [writeRows]：删掉新插入的行，被替换的行写回原样（也是一个事务）。 */
+    override fun undoRows(relPath: String, undo: RowsUndo): Boolean {
+        val u = undo as? RoomRowsUndo ?: return false
+        return runCatching {
+            runBlocking {
+                db.withTransaction {
+                    when (relPath) {
+                        RoomArchiveFamilies.CUSTOM_COURSES_REL -> {
+                            u.insertedIds.forEach { db.customCourseDao().deleteById(it) }
+                            u.replacedCourses.forEach { db.customCourseDao().insert(it) }
+                        }
+                        RoomArchiveFamilies.DOWNLOAD_TASKS_REL -> {
+                            u.insertedIds.forEach { db.downloadTaskDao().deleteById(it) }
+                            u.replacedTasks.forEach { db.downloadTaskDao().insert(it) }
+                        }
+                        RoomArchiveFamilies.JIAOCAI_SHELF_REL -> {
+                            u.insertedSsnos.forEach { db.jiaocai1ShelfDao().delete(it) }
+                            u.replacedShelf.forEach { db.jiaocai1ShelfDao().upsert(it) }
+                        }
+                    }
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
 }
+
+/** Room 行族写入的撤销记录：新插入行的主键（书架是 ssno）和被替换行的原样。 */
+class RoomRowsUndo(
+    val insertedIds: List<Long> = emptyList(),
+    val insertedSsnos: List<String> = emptyList(),
+    val replacedCourses: List<CustomCourseEntity> = emptyList(),
+    val replacedTasks: List<DownloadTaskEntity> = emptyList(),
+    val replacedShelf: List<Jiaocai1ShelfEntity> = emptyList(),
+) : RowsUndo

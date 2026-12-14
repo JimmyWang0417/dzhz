@@ -15,6 +15,7 @@ fun InboxCategories.ofRoute(route: AppRoute): String? = when (route) {
     AppRoute.Library -> LIBRARY
     AppRoute.Coupon -> COUPON
     AppRoute.Judge -> JUDGE
+    AppRoute.CampusCard -> CAMPUS_CARD
     is AppRoute.Lms -> LMS
     is AppRoute.Community, is AppRoute.CommunityPost -> COMMUNITY
     else -> null

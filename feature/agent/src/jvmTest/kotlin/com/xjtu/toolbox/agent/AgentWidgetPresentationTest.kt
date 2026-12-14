@@ -15,9 +15,16 @@ class AgentWidgetPresentationTest {
         val displayed = display(card, """{"view":"transactions","caption":"一周消费摘要","sort":"date_desc"}""") as CardWidget
         assertEquals("transactions", displayed.display.view)
         assertEquals(card.info, displayed.info)
-        val definition = AgentWidgetPresentation.toolDefinition(mapOf("result" to "get_card_info"))
-        val displayProps = definition["function"]!!.jsonObject["parameters"]!!.jsonObject["properties"]!!.jsonObject["display"]!!.jsonObject["properties"]!!.jsonObject
-        assertFalse("caption" in displayProps)
+        // 别的类型才有的字段不算错；本类型字段取值不对才报
+        assertTrue(AgentWidgetPresentation.displayErrors("get_card_info", AppJson.parseToJsonElement("""{"caption":"x","view":"transactions"}""").jsonObject).isEmpty())
+        assertTrue(AgentWidgetPresentation.displayErrors("get_card_info", AppJson.parseToJsonElement("""{"view":"nope"}""").jsonObject).isNotEmpty())
+    }
+
+    @Test fun toolDefinitionIsConstant() {
+        // #748：工具定义不随查询结果变化，前缀缓存不被打断
+        assertEquals(AgentWidgetPresentation.toolDefinition(), AgentWidgetPresentation.toolDefinition())
+        val resultId = AgentWidgetPresentation.toolDefinition()["function"]!!.jsonObject["parameters"]!!.jsonObject["properties"]!!.jsonObject["result_id"]!!.jsonObject
+        assertNull(resultId["enum"])
     }
     @Test fun presentationSchemaIncludesAllSupportedViews() {
         val views = AgentWidgetPresentation.schema()["properties"]!!.jsonObject["view"]!!.jsonObject["enum"].toString()

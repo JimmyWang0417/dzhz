@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.coveredPage
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import com.xjtu.toolbox.settings.SettingsColors.Blue as cBlue
 import com.xjtu.toolbox.settings.SettingsColors.Green as cGreen
 import com.xjtu.toolbox.settings.SettingsColors.Indigo as cIndigo
@@ -12,9 +14,12 @@ import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Wifi
@@ -74,6 +79,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -95,7 +101,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.ui.components.SmallTitle
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
@@ -113,11 +118,15 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 fun SettingsScreen(
     store: SettingsStore,
     host: SettingsHost,
+    openDeveloperPage: Boolean = false,
+    onDeveloperPageOpened: () -> Unit = {},
+    onOpenAccounts: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val showDarkMode = SettingsRow.DARK_MODE in host.honoredRows
     val showDynamicColor = SettingsRow.DYNAMIC_COLOR in host.honoredRows
     val showQuickActions = SettingsRow.QUICK_ACTIONS in host.honoredRows
+    val showChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
     val showNavStyle = SettingsRow.NAV_STYLE in host.honoredRows
     val showHomeHero = SettingsRow.HOME_HERO in host.honoredRows
     val showDefaultTab = SettingsRow.DEFAULT_TAB in host.honoredRows
@@ -128,11 +137,13 @@ fun SettingsScreen(
     val showScheduleSource = scheduleOptions.isNotEmpty()
     val showScheduleAttendance = SettingsRow.SCHEDULE_ATTENDANCE in host.honoredRows
     val launcherShortcuts = host.launcherShortcutPreference
+    val transitionPreference = host.transitionPreference
 
     var navBarStyle by remember { mutableStateOf(store.navBarStyle) }
     var reducedEffects by remember { mutableStateOf(store.reducedEffects) }
     var darkMode by remember { mutableStateOf(store.darkMode) }
     var browserFollowDark by remember { mutableStateOf(store.browserFollowDark) }
+    var colorFromHomeWallpaper by remember { mutableStateOf(store.colorFromHomeWallpaper) }
     var dynamicColor by remember { mutableStateOf(store.dynamicColor) }
     var customColorEnabled by remember { mutableStateOf(store.customColorEnabled) }
     // 浅色 / 深色各存一份自选色，弹窗里分别设置
@@ -140,18 +151,25 @@ fun SettingsScreen(
     var customDarkHex by remember { mutableStateOf(store.customColorHex(dark = true)) }
     var showThemeColor by remember { mutableStateOf(false) }
     var showHomeHeroDialog by remember { mutableStateOf(false) }
-    val accountType = com.xjtu.toolbox.account.AccountContext.activeAccountType
+    val accountType = host.accountType
     val barRules = host.bottomBarRules
     var bottomTabs by remember { mutableStateOf(BottomBarTabs.barIds(store.bottomBar, accountType, barRules)) }
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
+    var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
     var openWeekView by remember { mutableStateOf(store.scheduleOpenWeekView) }
     var scheduleSource by remember { mutableStateOf(store.scheduleSource) }
     // 二级页：NO_PAGE、CREDITS_PAGE 或 groups 下标
     var page by rememberSaveable { mutableIntStateOf(NO_PAGE) }
+    LaunchedEffect(openDeveloperPage, host.developerOptionsEnabled) {
+        if (openDeveloperPage && host.developerOptionsEnabled && host.developerPage != null) {
+            page = DEVELOPER_PAGE
+            onDeveloperPageOpened()
+        }
+    }
     if (showThemeColor) {
         ThemeColorDialog(
             initialLightHex = customLightHex,
@@ -167,6 +185,9 @@ fun SettingsScreen(
                 store.setCustomColorHex(dark = false, value = light)
                 store.setCustomColorHex(dark = true, value = dark)
                 store.customColorEnabled = true
+                colorFromHomeWallpaper = false
+                store.colorFromHomeWallpaper = false
+                HomeLayoutRevision.bump()
                 store.dynamicColor = false
                 host.onAppearanceChanged()
                 showThemeColor = false
@@ -219,8 +240,9 @@ fun SettingsScreen(
 
     // 外观一页分三段：主题（全局配色与质感）→ 首页 → 底栏
     val appearanceGroup: @Composable () -> Unit = {
-        if (showDarkMode || showDynamicColor || showNavStyle) SmallTitle("主题")
-        if (showDarkMode || showDynamicColor || showNavStyle) SettingsCard {
+        val themeRows = showDarkMode || showDynamicColor || showNavStyle || showChannelBanner || transitionPreference != null
+        if (themeRows) SmallTitle("主题")
+        if (themeRows) SettingsCard {
             if (showDarkMode) {
                 AppDropdownPreference(
                     title = "深色模式",
@@ -237,7 +259,7 @@ fun SettingsScreen(
                 if (SettingsRow.BROWSER_DARK in host.honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
                     SwitchPreference(
                         title = "网页跟随深色模式",
-                        summary = "内置浏览器里的网页一起变暗；显示错乱的网站可在浏览器菜单里单独关掉",
+                        summary = "内置网页跟随深色模式（可在网页菜单中单站关闭）",
                         checked = browserFollowDark,
                         startAction = { SettingsIcon(Icons.Default.Language, cPurple) },
                         onCheckedChange = { v ->
@@ -250,15 +272,18 @@ fun SettingsScreen(
             if (showDynamicColor) {
                 AppDropdownPreference(
                     title = "主题取色",
-                    items = listOf("默认配色", "跟随系统", "自定义颜色"),
-                    selectedIndex = if (customColorEnabled) 2 else if (dynamicColor) 1 else 0,
+                    items = listOf("默认配色", "跟随系统", "自定义颜色", "从首页背景取色"),
+                    selectedIndex = if (customColorEnabled) 2 else if (colorFromHomeWallpaper) 3 else if (dynamicColor) 1 else 0,
                     startAction = { SettingsIcon(Icons.Default.Palette, cPink) },
                     onSelectedIndexChange = { idx ->
                         if (idx == 2 && customLightHex.isEmpty() && customDarkHex.isEmpty()) {
                             showThemeColor = true
                         } else {
                             customColorEnabled = idx == 2
-                            dynamicColor = idx == 1
+                            colorFromHomeWallpaper = idx == 3
+                            store.colorFromHomeWallpaper = colorFromHomeWallpaper
+                            HomeLayoutRevision.bump()
+                            dynamicColor = idx == 1 || idx == 3
                             store.customColorEnabled = customColorEnabled
                             store.dynamicColor = dynamicColor
                             host.onAppearanceChanged()
@@ -321,6 +346,20 @@ fun SettingsScreen(
                         }
                     )
                 }
+            }
+            transitionPreference?.invoke()
+            if (showChannelBanner) {
+                    SwitchPreference(
+                        title = "频道 Badge",
+                        summary = "预览版在首页显示版本角标",
+                        checked = channelBannerOn,
+                    startAction = { SettingsIcon(Icons.Default.Flag, cPink) },
+                    onCheckedChange = { v ->
+                        channelBannerOn = v
+                        store.showChannelBanner = v
+                        host.onAppearanceChanged()
+                    }
+                )
             }
         }
         if (showHomeHero) HomeSettingsBody(onDismiss = {}, showTips = SettingsRow.HOME_TIPS in host.honoredRows)
@@ -453,16 +492,34 @@ fun SettingsScreen(
         val copy = rememberCopyText()
         SmallTitle("关于")
         SettingsCard {
+            // 五击版本号解锁开发者选项（#843），与系统进入开发者选项的节奏一致：
+            // 2 秒内点满 5 次触发；没有开发者选项的端（host.onDevOptionsUnlocked == null）不计数
+            var devTaps by remember { mutableIntStateOf(0) }
+            var devFirstMark by remember { mutableStateOf<kotlin.time.TimeMark?>(null) }
+            val unlock = host.onDevOptionsUnlocked
+            val onVersionTap = unlock?.let { onUnlock ->
+                {
+                    val mark = kotlin.time.TimeSource.Monotonic.markNow()
+                    val fresh = devFirstMark?.elapsedNow()?.inWholeMilliseconds?.let { it >= 2000 } ?: true
+                    devTaps = if (fresh) 1 else devTaps + 1
+                    if (fresh) devFirstMark = mark
+                    if (devTaps >= 5) {
+                        devTaps = 0
+                        devFirstMark = null
+                        onUnlock()
+                    }
+                }
+            }
             BasicComponent(
-                modifier = Modifier.copyOnLongPress(versionText, copy),
+                modifier = Modifier.copyOnLongPress(versionText, copy, onTap = onVersionTap),
                 title = "版本号",
                 summary = versionText,
-                startAction = { SettingsIcon(Icons.Default.Info, cGreen) }
+                startAction = { SettingsIcon(Icons.Default.Info, cGreen) },
             )
             if (host.changelog.isNotEmpty()) {
                 ArrowPreference(
                     title = "更新日志",
-                    summary = "查看历史版本变化",
+                    summary = null,
                     startAction = { SettingsIcon(Icons.Default.History, cTeal) },
                     onClick = { page = CHANGELOG_PAGE }
                 )
@@ -476,7 +533,7 @@ fun SettingsScreen(
             if (host.projectStoryPage != null) {
                 ArrowPreference(
                     title = STORY_TITLE,
-                    summary = "它的来历、星星和一起做它的人",
+                    summary = "缘起、星标与同行的人",
                     startAction = { SettingsIcon(Icons.Default.AutoStories, cOrange) },
                     onClick = { page = STORY_PAGE }
                 )
@@ -499,7 +556,7 @@ fun SettingsScreen(
 
     // 组的顺序与标题（窄屏首页、宽屏左栏都是这一列）。宿主没有那一组时整条不出现。
     val groups = buildList {
-        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab) {
+        if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
             add(SettingsGroup("外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
         if (generalRows || scheduleRows) {
@@ -512,15 +569,23 @@ fun SettingsScreen(
             add(SettingsGroup("小岱", Icons.Default.SmartToy, cPurple, fullPage = true))
         }
         add(SettingsGroup("关于", Icons.Default.Info, cBlue, aboutGroup))
+        // 开发者选项（#843）放列表**末尾**：解锁时插入到末尾不会挪动已有分类的下标，
+        // page/shownGroup/selectedGroup 按下标保存的选中态不会错位（放中间则全都会指错）。
+        // 主开关关着（或异常退出保持旧值）时整条不出现
+        if (host.developerPage != null && host.developerOptionsEnabled) {
+            add(SettingsGroup("开发者选项", Icons.Default.Code, cTeal, fullPage = true, fullPageTarget = DEVELOPER_PAGE))
+        }
     }
 
-    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下，
+    // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
+    // 返回目标按「关于」分类自己的位置定：开发者选项追加到末尾后，groups.lastIndex 可能指向它（#843 CodeRabbit）
     val backToAbout = !com.xjtu.toolbox.ui.isWideLayout()
+    val aboutGroupIndex = groups.indexOfFirst { it.title == "关于" }.coerceAtLeast(0)
     val aboutChild = page in ABOUT_CHILD_PAGES
     val groupPage = when {
         page >= 0 -> page
-        aboutChild && backToAbout -> groups.lastIndex
+        aboutChild && backToAbout -> aboutGroupIndex
         else -> NO_PAGE
     }
     // 退场滑出时 page 已经换掉，画的仍是刚才那页
@@ -545,11 +610,12 @@ fun SettingsScreen(
     Box(Modifier.fillMaxSize()) {
         SettingsHome(
             groups, onBack,
+            onOpenAccounts = onOpenAccounts,
             onOpenGroup = { page = it },
             onOpenFullPage = { page = groups[it].fullPageTarget },
-            modifier = Modifier.graphicsLayer {
+            modifier = Modifier.coveredPage(page != NO_PAGE).graphicsLayer {
                 translationX = (if (rtl) 1f else -1f) * cover * size.width * 0.25f
-                alpha = 1f - 0.1f * cover
+                alpha = 1f - cover
             },
         )
         AnimatedVisibility(
@@ -563,9 +629,9 @@ fun SettingsScreen(
         ) {
             BackHandler(enabled = page >= 0) { page = NO_PAGE }
             Box(
-                Modifier.fillMaxSize().graphicsLayer {
+                Modifier.fillMaxSize().coveredPage(aboutChild).graphicsLayer {
                     translationX = (if (rtl) 1f else -1f) * creditsCover * size.width * 0.25f
-                    alpha = 1f - 0.1f * creditsCover
+                    alpha = 1f - creditsCover
                 },
             ) {
                 groups.getOrNull(shownGroup)?.let { group ->
@@ -583,7 +649,7 @@ fun SettingsScreen(
             ) { if (rtl) -it else it },
         ) {
             // 窄屏是从「关于」二级页进来的，返回时退回「关于」
-            val close = { page = if (backToAbout) groups.lastIndex else NO_PAGE }
+            val close = { page = if (backToAbout) aboutGroupIndex else NO_PAGE }
             BackHandler(enabled = aboutChild) { close() }
             when (shownAboutChild) {
                 CHANGELOG_PAGE -> SettingsSubPage(title = "更新日志", onBack = close) { ChangelogBody(host.changelog) }
@@ -620,6 +686,19 @@ fun SettingsScreen(
             BackHandler(enabled = page == PLUGINS_PAGE) { page = NO_PAGE }
             host.pluginsPage?.invoke({ page = NO_PAGE })
         }
+        // 开发者选项整页（#843）：Android 才有；页内退出语义（关主开关重置子开关）由页自己提交
+        AnimatedVisibility(
+            visible = page == DEVELOPER_PAGE,
+            enter = slideInHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+            exit = slideOutHorizontally(
+                tween(AppPageMotion.DurationMillis, easing = AppPageMotion.Easing),
+            ) { if (rtl) -it else it },
+        ) {
+            BackHandler(enabled = page == DEVELOPER_PAGE) { page = NO_PAGE }
+            host.developerPage?.invoke({ page = NO_PAGE })
+        }
     }
 }
 
@@ -629,29 +708,23 @@ private fun SettingsHome(
     onBack: () -> Unit,
     onOpenGroup: (Int) -> Unit,
     onOpenFullPage: (Int) -> Unit,
+    onOpenAccounts: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
+    PageScaffold(
         modifier = modifier,
-        topBar = {
-            CouiPageTopAppBar(
-                title = "设置",
-                largeTitle = "设置",
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
+        title = "设置",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        actions = {
+            onOpenAccounts?.let { open ->
+                CouiToolbarActionButton(onClick = open) {
+                    Icon(Icons.Default.ManageAccounts, contentDescription = "账号管理")
                 }
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+            }
+        },
+    ) { page ->
 
         // 宽屏：左栏组名列表 + 右栏选中组。选中项 rememberSaveable，跨旋转不丢。
         var selectedGroup by rememberSaveable { mutableIntStateOf(0) }
@@ -659,9 +732,9 @@ private fun SettingsHome(
             com.xjtu.toolbox.ui.adaptive.TwoPane(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MiuixTheme.colorScheme.surface)
-                    .padding(padding.withoutTop(glass))
-                    .glassSource(glass),
+                    .background(pageBackgroundColor)
+                    
+                    ,
                 listWidth = 240.dp,
                 list = {
                     Column(
@@ -670,7 +743,7 @@ private fun SettingsHome(
                             .overScrollVertical()
                             .verticalScroll(rememberScrollState()).tabContentBottomPadding()
                     ) {
-                        Spacer(Modifier.height(glassTop + 8.dp))
+                        Spacer(Modifier.height(page.top + 8.dp))
                         SettingsCard {
                             groups.forEachIndexed { i, group ->
                                 BasicComponent(
@@ -688,11 +761,10 @@ private fun SettingsHome(
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection)
                             .overScrollVertical()
                             .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                     ) {
-                        Spacer(Modifier.height(glassTop))
+                        Spacer(Modifier.height(page.top))
                         groups[selectedGroup.coerceIn(groups.indices)].body()
                         Spacer(Modifier.height(16.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -705,14 +777,13 @@ private fun SettingsHome(
                     .fillMaxSize()
                     // 采样源必须挂在滚动之前：挂在 verticalScroll 后面录下的是整条跟着滚的长内容，
                     // 不是屏幕上这块视口，顶栏按屏幕位置采样就对不上，只剩透明没有模糊
-                    .glassSource(glass)
-                    .background(MiuixTheme.colorScheme.surface)
-                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    
+                    .background(pageBackgroundColor)
                     .overScrollVertical()
                     .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
-                    .padding(padding.withoutTop(glass))
+                    
             ) {
-                Spacer(Modifier.height(glassTop + 8.dp))
+                Spacer(Modifier.height(page.top + 8.dp))
                 SettingsCard {
                     groups.forEachIndexed { i, group ->
                         ArrowPreference(
@@ -731,36 +802,21 @@ private fun SettingsHome(
 
 /** 二级页外壳：组页与致谢页共用的顶栏、玻璃与滚动。 */
 @Composable
-private fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsSubPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            CouiPageTopAppBar(
-                title = title,
-                largeTitle = title,
-                color = glassBarColor(glass),
-                pageBackdrop = couiPageBackdropFor(glass),
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    CouiToolbarActionButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .glassSource(glass)
-                .background(MiuixTheme.colorScheme.surface)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .background(pageBackgroundColor)
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))
-                .padding(padding.withoutTop(glass))
         ) {
-            Spacer(Modifier.height(padding.glassTop(glass)))
+            Spacer(Modifier.height(page.top))
             content()
             Spacer(Modifier.height(16.dp))
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -775,6 +831,8 @@ private const val EULA_PAGE = -4
 private const val AGENT_PAGE = -5
 private const val STORY_PAGE = -6
 private const val PLUGINS_PAGE = -7
+/** 开发者选项整页（#843）：host.developerPage 接了才有。 */
+private const val DEVELOPER_PAGE = -8
 
 private const val STORY_TITLE = "岱宗盒子的故事"
 
@@ -853,7 +911,7 @@ private fun CreditsScreen(host: SettingsHost, onBack: () -> Unit) {
         SettingsCard {
             ArrowPreference(
                 title = "项目贡献者",
-                summary = "GitHub 上的贡献者列表",
+                summary = null,
                 startAction = { SettingsIcon(Icons.Default.OpenInNew, cBlue) },
                 onClick = { host.onOpenUrl("https://github.com/xjtu-dzhz/dzhz/graphs/contributors") }
             )

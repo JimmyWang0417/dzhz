@@ -59,6 +59,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
         com.xjtu.toolbox.data.DataCache.clearIfPackageChanged(base)
@@ -89,6 +90,17 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 共用的模块）⇒ 宿主在这里注入一次。必须在下面那发 CrashReporter 上传之前。
         com.xjtu.toolbox.feedback.AppFeedback.install(this)
         CrashReporter.install(this)
+        // 自动勿扰在亮屏时会推迟（免得把眼前的通知藏掉）：进程活着时一熄屏就补切，不用等复查闹钟
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                    com.xjtu.toolbox.notification.AutoDndScheduler.onScreenOff(context)
+                }
+            },
+            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         // 桌面小组件那条缝：InboxStore 在 :core，写一次收纳就该重画一次小组件，
         // 而重画要 Context 与 AppWidgetManager（都在 :app）⇒ 用回调挂上去（见 InboxWidgetHook）。
         com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = {
@@ -111,9 +123,21 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
         // 小游戏全服榜的服务端地址（构建期可覆盖，见 app/build.gradle.kts；空串 = 不出现排行榜）
         com.xjtu.toolbox.game.board.LeaderboardApi.install(BuildConfig.LEADERBOARD_BASE_URL)
         CampusProbe.init(this)
+        // 前后台只认整个进程：主界面和一镜到底的独立页之间切换不算进出 App（见 AppForeground）
+        AppForeground.install(this, applicationScope)
         applicationScope.launch { CrashReporter.uploadPending(this@XjtuApp) }
         applicationScope.launch { removeRetiredFeatureData() }
         AppNotificationChannels.ensureChannels(this)
+        // 同步清：进程被杀后剧本通知的延迟收尾已丢失（签到进度会卡住），要赶在接收器处理按钮之前
+        com.xjtu.toolbox.notification.ReminderNotifier.clearDemoScript(this)
+        applicationScope.launch {
+            val app = this@XjtuApp
+            val options = com.xjtu.toolbox.dev.DemoOptions
+            options.publishIfCurrent(options.generation) {
+                if (options.isActive()) com.xjtu.toolbox.notification.ReminderNotifier.clearForDemo(app)
+            }
+            options.refreshWidgets(app, redrawOnly = true)
+        }
         // 后台调度要读账号（AccountStore → 加密存储首次打开要走 keystore），不占主线程。
         // 顺带预热了 SecurePrefs 的缓存，首帧里界面再取账号时直接命中。
         applicationScope.launch {
@@ -122,6 +146,8 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.GradeWatchScheduler.apply(this@XjtuApp)
+            com.xjtu.toolbox.notification.YearReportReminderScheduler.apply(this@XjtuApp)
+            com.xjtu.toolbox.notification.CampusCardWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.notification.CommunityWatchScheduler.apply(this@XjtuApp)
             com.xjtu.toolbox.agent.PidaiJobScheduler.apply(this@XjtuApp)
         }

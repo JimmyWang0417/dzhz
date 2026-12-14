@@ -47,34 +47,38 @@ class LmsDueCollectorJvmTest {
         assertEquals(2, siteCalls)
     }
 
-    private fun due(deadline: String) = LmsDue(
-        courseId = 1, courseName = "通用学术英语", activityId = 3, title = "Assignment 3",
-        deadline = deadline, fetchedAt = 0L,
-    )
-
-    @Test
-    fun `刚截止的作业仍查提交态（#503）`() {
-        val now = java.time.Instant.parse("2026-11-23T15:00:00Z")
-        // 11-22 23:59 截止，过去不到一天：交了要能认出来
-        assertTrue(LmsDueCollector.checksSubmission(due("2026-11-22T15:59:00Z"), now))
-        assertTrue(LmsDueCollector.checksSubmission(due("2026-11-30T15:59:00Z"), now))
-    }
-
-    @Test
-    fun `截止超过一周的不再逐条查`() {
-        val now = java.time.Instant.parse("2026-11-23T15:00:00Z")
-        assertFalse(LmsDueCollector.checksSubmission(due("2026-11-15T15:59:00Z"), now))
-    }
-
-    @Test
-    fun `截止时间解析不了时照样查`() {
-        assertTrue(LmsDueCollector.checksSubmission(due("不是时间"), java.time.Instant.parse("2026-11-23T15:00:00Z")))
-    }
-
     @Test
     fun `过了 TTL 再采一轮`() = runBlocking {
         assertTrue(LmsDueCollector.refreshIfStale("2200000001", offlineSite, ttl = Duration.ZERO))
         assertTrue(LmsDueCollector.refreshIfStale("2200000001", offlineSite, ttl = Duration.ZERO))
         assertEquals(2, siteCalls)
+    }
+
+    private val now = java.time.Instant.parse("2026-12-07T08:00:00Z")
+    private fun todo(id: Int, end: String?, type: String = "homework") = LmsTodo(type, id, 1, "课", "作业$id", end)
+    private fun due(id: Int, deadline: String, submitted: Boolean = false, exam: Boolean = false) =
+        LmsDue(courseId = 1, activityId = id, title = "作业$id", deadline = deadline, submitted = submitted, exam = exam)
+
+    @Test
+    fun `还在待办里的一律没交，哪怕旧记录写着已交`() {
+        val merged = LmsDueCollector.merge(listOf(todo(7, "2026-12-10T00:00:00Z")), listOf(due(7, "2026-12-10T00:00:00Z", submitted = true)), now)
+        assertEquals(listOf(false), merged.map { it.submitted })
+    }
+
+    @Test
+    fun `截止解析不了也留在待办里，有旧截止就沿用`() {
+        val merged = LmsDueCollector.merge(listOf(todo(7, "坏的"), todo(8, null)), listOf(due(7, "2026-12-10T00:00:00Z")), now)
+        assertEquals(mapOf(7 to "2026-12-10T00:00:00Z", 8 to ""), merged.associate { it.activityId to it.deadline })
+        assertTrue(merged.none { it.submitted })
+    }
+
+    @Test
+    fun `作业与测试同号互不顶替，不在待办里且没到截止的算交了`() {
+        val merged = LmsDueCollector.merge(
+            listOf(todo(7, "2026-12-10T00:00:00Z", type = "exam")),
+            listOf(due(7, "2026-12-09T00:00:00Z")),
+            now,
+        )
+        assertEquals(setOf(true to false, false to true), merged.mapTo(HashSet()) { it.exam to it.submitted })
     }
 }

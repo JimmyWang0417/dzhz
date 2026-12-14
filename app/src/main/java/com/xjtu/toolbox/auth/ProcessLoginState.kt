@@ -18,4 +18,7 @@ object ProcessLoginState {
     fun get(context: Context): AppLoginStateViewModel = instance ?: synchronized(this) {
         instance ?: AppLoginStateViewModel(context.applicationContext as Application).also { instance = it }
     }
+
+    /** 已初始化则返回实例，否则不创建——供后台任务在 UI 出现前安全探测（创建会连带初始化数据平台）。 */
+    fun getOrNull(): AppLoginStateViewModel? = instance
 }

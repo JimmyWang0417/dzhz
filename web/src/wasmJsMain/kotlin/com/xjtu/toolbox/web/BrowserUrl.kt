@@ -8,7 +8,7 @@ package com.xjtu.toolbox.web
     () => {
       const u = new URL(window.location.href);
       u.searchParams.delete('token');
-      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+      window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
     }
     """
 )
@@ -23,7 +23,8 @@ external fun browserStripTokenParam()
       u.searchParams.set('route', route);
       const next = u.pathname + u.search + u.hash;
       if (next !== window.location.pathname + window.location.search + window.location.hash) {
-        window.history.pushState(null, '', next);
+        const index = window.history.state?.dzhzRouteIndex ?? 0;
+        window.history.pushState({ dzhzRouteIndex: index + 1 }, '', next);
       }
     }
     """
@@ -37,7 +38,8 @@ external fun browserPushRoute(route: String)
       const u = new URL(window.location.href);
       u.searchParams.delete('token');
       u.searchParams.set('route', route);
-      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+      const index = window.history.state?.dzhzRouteIndex ?? 0;
+      window.history.replaceState({ ...window.history.state, dzhzRouteIndex: index }, '', u.pathname + u.search + u.hash);
     }
     """
 )
@@ -46,23 +48,29 @@ external fun browserReplaceRoute(route: String)
 @JsFun(
     """
     (cb) => {
-      window.addEventListener('popstate', () => {
+      window.addEventListener('popstate', (event) => {
         const route = new URL(window.location.href).searchParams.get('route') || '';
-        cb(route);
+        cb(route, Number.isInteger(event.state?.dzhzRouteIndex) ? event.state.dzhzRouteIndex : -1);
       });
     }
     """
 )
-private external fun browserAddPopStateListener(cb: (String) -> Unit)
+private external fun browserAddPopStateListener(cb: (String, Int) -> Unit)
 
-private var popStateHandler: ((String) -> Unit)? = null
+@JsFun("() => window.history.state?.dzhzRouteIndex ?? -1")
+external fun browserRouteIndex(): Int
+
+@JsFun("(delta) => window.history.go(delta)")
+external fun browserGo(delta: Int)
+
+private var popStateHandler: ((String, Int) -> Unit)? = null
 private var popStateRegistered = false
 
 /** 浏览器返回 / 前进键回调（传 null 解除）；监听只挂一次。 */
-fun browserListenPopState(handler: ((String) -> Unit)?) {
+fun browserListenPopState(handler: ((String, Int) -> Unit)?) {
     popStateHandler = handler
     if (!popStateRegistered && handler != null) {
         popStateRegistered = true
-        browserAddPopStateListener { route -> popStateHandler?.invoke(route) }
+        browserAddPopStateListener { route, index -> popStateHandler?.invoke(route, index) }
     }
 }

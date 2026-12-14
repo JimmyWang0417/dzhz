@@ -13,7 +13,12 @@ data class Jiaocai1Category(
     val children: List<Jiaocai1Category> = emptyList(),
 )
 
-/** [ssno] 是全文库主键，jiaocai.lib 的「本地全文」链接里带的就是它。 */
+/** 本地导入的 PDF 的书号前缀。 */
+const val LOCAL_PDF_PREFIX = "local:"
+
+fun isLocalPdfSsno(ssno: String): Boolean = ssno.startsWith(LOCAL_PDF_PREFIX)
+
+/** [ssno] 是全文库主键，jiaocai.lib 的「本地全文」链接里带的就是它；本地导入的 PDF 以 [LOCAL_PDF_PREFIX] 开头。 */
 data class Jiaocai1Book(
     val ssno: String,
     val title: String,

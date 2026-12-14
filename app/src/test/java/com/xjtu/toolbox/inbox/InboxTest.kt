@@ -65,6 +65,17 @@ class InboxTest {
     }
 
     @Test
+    fun `思源待办截止解析不了也进待办，不带截止`() {
+        // 没有截止的待办按拉取时间保鲜：每轮采集都会刷新 fetchedAt
+        val now = kotlin.time.Instant.parse("2026-11-02T00:00:00Z").toEpochMilliseconds()
+        val due = com.xjtu.toolbox.lms.LmsDue(courseId = 1, activityId = 3, title = "截止未知", deadline = "", fetchedAt = now)
+        val data = InboxData(todos = mapOf(InboxCategories.LMS to OwnInbox.lmsTodos(listOf(due))))
+        val todos = InboxRules.todos(data, now)
+        assertEquals(listOf("lms:1:3"), todos.map { it.id })
+        assertEquals(0L, todos.single().expiresAt)
+    }
+
+    @Test
     fun `思源作业：未截止未提交的进待办，过期和已交的不进`() {
         // #121 样本账号的当前学期作业，英语排在课程列表第 9
         val at = java.time.Instant.parse("2026-10-08T04:00:00Z")
@@ -78,8 +89,14 @@ class InboxTest {
             course(9, "国际学术交流英语") to listOf(hw(5, "2026-10-25T15:59:00Z"), hw(6, "2026-12-20T15:59:00Z")),
             course(10, "已交的课") to listOf(hw(7, "2026-10-30T15:59:00Z")),
         )
-        val items = com.xjtu.toolbox.lms.LmsDueCollector.dueItems(perCourse, fetchedAt = at.toEpochMilli())
-            .map { if (it.activityId == 7) it.copy(submitted = true) else it }
+        val items = perCourse.flatMap { (c, acts) ->
+            acts.map { a ->
+                com.xjtu.toolbox.lms.LmsDue(
+                    courseId = c.id, courseName = c.name, activityId = a.id, title = a.title,
+                    deadline = a.deadline.orEmpty(), fetchedAt = at.toEpochMilli(), submitted = a.id == 7,
+                )
+            }
+        }
         val stored = com.xjtu.toolbox.lms.LmsDueStore.mergeDue(emptyList(), items, at)
         val data = InboxData(todos = mapOf(InboxCategories.LMS to OwnInbox.lmsTodos(stored)))
         assertEquals(

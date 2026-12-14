@@ -30,7 +30,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.xjtu.toolbox.platform.decodeImageFull
+import com.xjtu.toolbox.platform.BitmapLruCache
+import com.xjtu.toolbox.platform.decodeImageForWidth
+import com.xjtu.toolbox.platform.imageMemoryCacheBudgetBytes
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.xjtu.toolbox.ui.components.ZoomableBox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -57,10 +62,13 @@ private sealed interface ImageState {
     data class Ready(val bitmap: ImageBitmap) : ImageState
 }
 
+/** 正文里解好的图：按「地址 @ 宽度」缓存，滑出去再滑回来不重新联网、不重新解码。只在主线程读写。 */
+private val inlineImages = BitmapLruCache(imageMemoryCacheBudgetBytes() / 2L)
+
 /**
  * 嵌入式图片渲染器。
  * 字节由 [imageLoader] 取（思源学堂的图要带站点登录态，见 `LmsSource.imageBytes`），
- * 解码走各端的 [decodeImageFull]；加载中给一块占位，失败给一行说明文字。
+ * 在后台按容器宽度降采样解码（[decodeImageForWidth]）并缓存；加载中给一块占位，失败给一行说明文字。
  *
  * **不反色**：学堂富文本里作业截图、板书照片、转成图片的公式混在一起，按 `invert(100%)
  * hue-rotate(180deg)` 整层翻一遍会把照片变成负片，所以图片一律原样显示（见 `HtmlStyle` 类注释）。
@@ -80,50 +88,51 @@ fun HtmlImage(
     val resolved = resolveHtmlUrl(url, baseUrl)
     var viewing by remember(resolved) { mutableStateOf(false) }
 
-    val state by produceState<ImageState>(ImageState.Loading, resolved, imageLoader) {
-        value = if (imageLoader == null) {
-            ImageState.Failed
-        } else {
-            runCatching { imageLoader(resolved) }.getOrNull()
-                ?.let { decodeImageFull(it) }
-                ?.let { ImageState.Ready(it) }
-                ?: ImageState.Failed
-        }
-    }
-
-    if (viewing) {
-        // 委托属性拿不到 smart cast，先落成本地 val 再判
-        val ready = state as? ImageState.Ready
-        if (ready != null) HtmlImageViewer(ready.bitmap, alt, onDismiss = { viewing = false })
-    }
-
     // 占位底色始终跟随主题（图还没到时别闪一块纯白）
     val placeholderColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.04f)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(placeholderColor)
-            // 只有真拿到位图才让点：加载中和失败状态点开是个空的全屏，等于许一个点了不会动的响应
-            .then(if (state is ImageState.Ready) Modifier.clickable { viewing = true } else Modifier)
-    ) {
-        when (val s = state) {
-            is ImageState.Ready -> Image(
-                bitmap = s.bitmap,
-                contentDescription = alt ?: "图片",
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            ImageState.Loading -> Box(Modifier.fillMaxWidth().height(120.dp))
-            ImageState.Failed -> Text(
-                text = "🖼 " + (alt ?: "图片加载失败"),
-                fontSize = 12.sp,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = 8.dp),
-            )
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        // 按容器宽度解，最宽 1600px：正文里的图不需要比屏幕更细
+        val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceIn(1, 1600)
+        val key = "$resolved@$widthPx"
+        val state by produceState(inlineImages[key]?.let { ImageState.Ready(it) } ?: ImageState.Loading, key, imageLoader) {
+            if (value is ImageState.Ready) return@produceState
+            val bytes = imageLoader?.let { load -> runCatching { load(resolved) }.getOrNull() }
+            value = bytes?.let { decodeImageForWidth(it, widthPx) }
+                ?.also { inlineImages[key] = it }
+                ?.let { ImageState.Ready(it) }
+                ?: ImageState.Failed
+        }
+
+        if (viewing && state is ImageState.Ready) {
+            HtmlImageViewer(resolved, (state as ImageState.Ready).bitmap, alt, imageLoader, onDismiss = { viewing = false })
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(placeholderColor)
+                // 只有真拿到位图才让点：加载中和失败状态点开是个空的全屏，等于许一个点了不会动的响应
+                .then(if (state is ImageState.Ready) Modifier.clickable { viewing = true } else Modifier)
+        ) {
+            when (val s = state) {
+                is ImageState.Ready -> Image(
+                    bitmap = s.bitmap,
+                    contentDescription = alt ?: "图片",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                ImageState.Loading -> Box(Modifier.fillMaxWidth().height(120.dp))
+                ImageState.Failed -> Text(
+                    text = "🖼 " + (alt ?: "图片加载失败"),
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 }
@@ -132,17 +141,23 @@ fun HtmlImage(
  * 富文本图片的全屏查看：黑底、双指缩放 / 拖动、双击在 1 倍和 2.5 倍之间切换，
  * 没放大时单击关闭，左上角有关闭按钮。缩放层用 [ZoomableBox]（校历原图、社区帖子图共用同一套）。
  *
- * 直接用已经解好的 [bitmap]，不再按 URL 重取一次：正文里的图已经在内存里，重取既慢又多一次
- * 带登录态的请求；[decodeImageFull] 给的就是全尺寸位图，放大看细节已经够。
+ * 先用正文里那张（按容器宽解的）[preview] 顶上，同时在后台按两倍屏宽重解一张更清楚的换上去；
+ * 字节通常还在加载器的缓存里，不会真的再联网。
  */
 @Composable
-private fun HtmlImageViewer(bitmap: ImageBitmap, alt: String?, onDismiss: () -> Unit) {
+private fun HtmlImageViewer(url: String, preview: ImageBitmap, alt: String?, imageLoader: HtmlImageLoader?, onDismiss: () -> Unit) {
+    val detailWidth = (LocalWindowInfo.current.containerSize.width * 2).coerceIn(1, 3200)
+    val bitmap by produceState(preview, url) {
+        val bytes = imageLoader?.let { load -> runCatching { load(url) }.getOrNull() } ?: return@produceState
+        decodeImageForWidth(bytes, detailWidth)?.let { value = it }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableBox(Modifier.fillMaxSize(), key = bitmap, onTap = onDismiss) { zoom ->
+            // 换上清楚的那张时不重置缩放：按地址认
+            ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
                 Image(
                     bitmap = bitmap,
                     contentDescription = alt ?: "图片",

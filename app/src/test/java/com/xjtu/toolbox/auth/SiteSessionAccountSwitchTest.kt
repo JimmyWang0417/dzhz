@@ -12,7 +12,7 @@ class SiteSessionAccountSwitchTest {
 
     /** 登录进行到一半时切了账号：[runLogin] 里拿到的是旧账号的 token。 */
     private class SwitchMidLogin(private val failWith: IOException? = null) : SiteSession("t", "测试站") {
-        override suspend fun runLogin(username: String, password: String) {
+        override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
             localToken["token"] = "旧账号的 token"
             AccountContext.switchEpoch++
             failWith?.let { throw it }

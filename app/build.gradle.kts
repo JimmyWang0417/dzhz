@@ -18,13 +18,13 @@ plugins {
 }
 
 android {
+    testOptions { unitTests.isIncludeAndroidResources = true }
     namespace = "com.xjtu.toolbox"
-    // compileSdk 跟随 miuix（其 AAR metadata 声明 minCompileSdk = 37）：
+    // compileSdk 跟随 miuix（其 AAR metadata 声明 minCompileSdk = 37.2）：
     // 消费方的 compileSdk 低于它时 CheckAarMetadata 直接失败。这只是「用哪套 SDK 编译」，
     // 不影响设备兼容范围。
     compileSdk {
-        version = release(37) {
-        }
+        version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
@@ -32,8 +32,17 @@ android {
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31
         targetSdk = 36
-        versionCode = 102
-        versionName = "6.3.0"
+        versionCode = 108
+        versionName = "6.5.0"
+        // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
+        // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
+        val commitSeconds = runCatching {
+            providers.exec {
+                commandLine("git", "log", "-1", "--format=%ct")
+                isIgnoreExitValue = true
+            }.standardOutput.asText.get().trim().toLongOrNull()
+        }.getOrNull() ?: 0L
+        buildConfigField("long", "SOURCE_COMMIT_MILLIS", "${commitSeconds * 1000}L")
 
         // 插件系统的设备测试：样例 APK 作为 androidTest asset，见文件末尾的 preparePluginTestAssets
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -110,7 +119,14 @@ android {
     val previewSuffix = providers.gradleProperty("previewSuffix").orNull?.takeIf { it.isNotBlank() }
     buildTypes {
         debug {
-            buildConfigField("boolean", "IS_PREVIEW", "false")
+            // CI 在 dev 分支构建开发版时传 -PpreviewSuffix=dev.N：补上版本号后缀并标记为预览包；
+            // 本地普通 debug 构建不传该属性，行为保持不变。
+            if (previewSuffix != null) {
+                buildConfigField("boolean", "IS_PREVIEW", "true")
+                versionNameSuffix = "-$previewSuffix"
+            } else {
+                buildConfigField("boolean", "IS_PREVIEW", "false")
+            }
             // 用 release 的签名给 debug 包签名。
             // 目的：签名一致才能直接覆盖安装设备上已有的 release 版，不必先卸载——
             // 卸载会连登录态和缓存一起清掉，排查问题时每次都要重登，很折腾。
@@ -244,6 +260,7 @@ dependencies {
     // 不支持时由 :app 的 KitOneTake 回落成 App 内现有的 Compose 转场（见 KitOneTake.kt）。
     implementation(libs.sharedview.kit)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
@@ -273,6 +290,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.process)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     // 思源直播是 HLS(m3u8)：ExoPlayer 靠反射加载 HlsMediaSource.Factory，缺这个模块会 ClassNotFound 崩溃
@@ -290,7 +308,6 @@ dependencies {
     // MIUIX：版本钉在 libs.versions.toml（0.9.4，正式版），升级是显式改版本号
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
     // 超椭圆圆角（MIUI/iOS 那种平滑拐角）
     implementation(libs.miuix.squircle)
     // 导航运行时（连续栈、跟手侧滑返回、预测式返回）
@@ -307,6 +324,7 @@ dependencies {
     implementation(libs.ktor.serialization.kotlinx.json)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.espresso.core)

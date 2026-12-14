@@ -16,6 +16,7 @@ actual fun CouiGlassBottomBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier,
+    accessory: (@Composable () -> Unit)?,
 ) {
     // 永不到达：rememberCouiGlassBarBackdrop() 在这一平台返回 null，`GlassBottomTabs` 不会调到这里
 }

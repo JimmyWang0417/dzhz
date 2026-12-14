@@ -40,6 +40,7 @@ import kotlinx.serialization.json.JsonObject
 internal class WebAgentSession(
     private val client: HttpClient,
     private val scope: CoroutineScope,
+    private val demo: Boolean = false,
 ) : AgentChatSession {
 
     /** 事件 → 状态那一半（屏读的就是它那几格）。 */
@@ -94,6 +95,8 @@ internal class WebAgentSession(
         scope.launch {
             refreshSessions()
                 .onSuccess { list ->
+                    // 拉表期间用户已发了第一条（ensureSession 建好了会话）就不再切走
+                    if (currentSessionId != null) return@onSuccess
                     val first = list.firstOrNull()
                     if (first != null) switchSession(first.id) else newSession()
                 }
@@ -197,9 +200,15 @@ internal class WebAgentSession(
         errorMessage = null
         val sessionId = currentSessionId
         if (sessionId == null) {
+            // 建会话期间再发的并进同一轮，只建一条会话
+            queuedFirst?.let { it += userText; return }
+            val queued = mutableListOf(userText).also { queuedFirst = it }
             scope.launch {
-                ensureSession()
-                    .onSuccess { startTurn(it, userText) }
+                val created = ensureSession()
+                queuedFirst = null
+                // 切模式后（dispose）旧会话不再发起
+                if (disposed) return@launch
+                created.onSuccess { startTurn(it, queued.joinToString("\n\n")) }
                     .onFailure { state.fail(it.message ?: "新建会话失败") }
             }
         } else {
@@ -268,7 +277,7 @@ internal class WebAgentSession(
 
         AgentSseBridge.start(
             key = key,
-            url = AGENT_CHAT_PATH,
+            url = agentPath(AGENT_CHAT_PATH),
             token = serveToken.token,
             body = AppJson.encodeToString(
                 AgentChatBody.serializer(),
@@ -289,6 +298,14 @@ internal class WebAgentSession(
     }
 
     /** 取消当前那一轮：abort 掉流，并让它的消费者一个字都不再写（见 [turnGeneration]）。 */
+    fun dispose() {
+        disposed = true
+        cancelTurn()
+    }
+
+    private var disposed = false
+    private var queuedFirst: MutableList<String>? = null
+
     private fun cancelTurn(clearInterjections: Boolean = true) {
         if (clearInterjections) {
             pendingInterjections.clear()
@@ -342,6 +359,11 @@ internal class WebAgentSession(
                 thinkingEnabled = config.thinkingEnabled,
                 reasoningEffort = config.reasoningEffort,
                 showReasoning = config.showReasoning,
+                // 占位 = 没动那一格（不发）；清空 = 发空串让 serve 删掉
+                apiKey = config.apiKey.takeIf { demo && it != SAVED_KEY_MASK },
+                searchApiKey = config.searchApiKey.takeIf { demo && it != SAVED_KEY_MASK },
+                persona = config.persona.takeIf { demo },
+                apiFormat = config.apiFormat.takeIf { demo },
             ),
         ),
     ).map { }
@@ -378,10 +400,12 @@ internal class WebAgentSession(
     // ── HTTP 那一层 ─────────────────────────────────────────────────────────
 
     /** 一次 `/api/agent` 那一族的调用：读契约的信封（规矩与 `WebServeSession.call` 一字不差）。 */
+    private fun agentPath(path: String) = if (demo) path.replaceFirst("/api/agent/", "/api/demo-agent/") else path
+
     private suspend fun agentCall(path: String, body: String?): Result<JsonObject> = try {
         val response = client.request {
             method = if (body == null) HttpMethod.Get else HttpMethod.Post
-            url("$API_BASE$path")
+            url("$API_BASE${agentPath(path)}")
             if (body != null) {
                 contentType(ContentType.Application.Json)
                 setBody(body)
@@ -435,6 +459,8 @@ internal fun configViewOf(data: JsonObject): AgentConfigView = AgentConfigView(
         provider = data["provider"].safeString().ifBlank { AgentConfig.PROVIDER_DEEPSEEK },
         // ⚠️ 响应里没有 key；`apiKey` 恒为空串，「配好了没」看 `keyConfigured`。
         model = data["model"].safeString(),
+        persona = data["persona"].safeString(),
+        apiFormat = data["apiFormat"].safeString(),
         baseUrl = data["baseUrl"].safeString(),
         assistantName = data["assistantName"].safeString().ifBlank { AgentConfig.DEFAULT_ASSISTANT_NAME },
         searchEngine = normalizeSearchEngine(data["searchEngine"].safeString()),
@@ -514,6 +540,10 @@ private data class AgentConfigBody(
     val thinkingEnabled: Boolean,
     val reasoningEffort: String,
     val showReasoning: Boolean,
+    val apiKey: String? = null,
+    val searchApiKey: String? = null,
+    val persona: String? = null,
+    val apiFormat: String? = null,
 )
 
 /** `POST /api/agent/models` 的请求体。 */

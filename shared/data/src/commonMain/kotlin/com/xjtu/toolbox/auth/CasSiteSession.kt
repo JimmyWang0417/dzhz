@@ -35,12 +35,16 @@ abstract class CasSiteSession(
     protected open fun onLoginSuccess(login: XJTULogin) {}
 
     /** 同一 backend 的 CAS 登录串行、前台优先，见 [LoginGate]。 */
-    override suspend fun runLogin(username: String, password: String) {
-        val backend = checkNotNull(backend) { "[$siteKey] backend not bound" }
+    override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) {
+        // backendHint 是 ensureLogin 校验账号代数时捕获的那份绑定（CodeRabbit 七轮核）：
+        // 切号重绑发生在校验之后时，仍用捕获的旧账号 backend，凭据与 backend 必然同源；
+        // 只有调用方没带 hint（无代数校验的路径）才读当前属性。
+        val backend = checkNotNull(backendHint ?: backend) { "[$siteKey] backend not bound" }
         backend.loginGate.withLock(foreground = !silentLogin) { runCasLogin(backend, username, password) }
     }
 
     private suspend fun runCasLogin(backend: SessionBackend, username: String, password: String) {
+        checkSessionGuard()
         val xl = createLogin(
             client = backend.client,
             visitorId = manager?.fpVisitorId,
@@ -49,6 +53,7 @@ abstract class CasSiteSession(
 
         var result = xl.login(username, password)
         loop@ while (true) {
+            checkSessionGuard()
             when (result.state) {
                 LoginState.SUCCESS -> {
                     manager?.adoptFromLogin(xl)
@@ -57,7 +62,8 @@ abstract class CasSiteSession(
                 }
                 LoginState.FAIL -> {
                     val msg = result.message
-                    if (isCredentialFailure(msg)) {
+                    // 只有统一认证明确拒了账号密码才熔断（见 LoginResult.credentialRejected）
+                    if (result.credentialRejected) {
                         throw PasswordInvalidatedException(siteName, msg)
                     }
                     throw IOException("$siteName 登录失败：${msg.ifBlank { "未知错误" }}")
@@ -80,6 +86,7 @@ abstract class CasSiteSession(
                     }
                     val mgr = manager ?: throw IOException("$siteName SessionManager unavailable")
                     if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
+                    checkSessionGuard()
                     result = xl.login()
                 }
                 LoginState.REQUIRE_CAPTCHA -> {
@@ -91,10 +98,4 @@ abstract class CasSiteSession(
             }
         }
     }
-
-    private fun isCredentialFailure(msg: String): Boolean =
-        msg.contains("用户名或密码", ignoreCase = true) ||
-            msg.contains("密码错误", ignoreCase = true) ||
-            msg.contains("账号或密码", ignoreCase = true) ||
-            msg.contains("401")
 }

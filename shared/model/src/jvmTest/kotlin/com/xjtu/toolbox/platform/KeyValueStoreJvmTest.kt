@@ -85,6 +85,18 @@ class KeyValueStoreJvmTest {
     }
 
     @Test
+    fun disposableCacheDiscardsUnreadableDataWithoutLeavingACopy() = withTempRoot { root ->
+        val file = File(root, "broken_exam_cache.properties")
+        file.writeText("k=\\uZZZZ\n")
+
+        val store = keyValueStore("broken_exam_cache", retainCorruptCopy = false)
+        assertTrue(store.keys().isEmpty())
+        assertTrue(root.listFiles().orEmpty().isEmpty())
+        store.putStringDurably("k", "fresh")
+        assertEquals("fresh", newJvmFileKeyValueStore("broken_exam_cache").getString("k"))
+    }
+
+    @Test
     fun unreadableFileIsKeptAsideInsteadOfCrashing() = withTempRoot { root ->
         val file = File(root, "broken.properties")
         file.writeText("k=\\uZZZZ\n")

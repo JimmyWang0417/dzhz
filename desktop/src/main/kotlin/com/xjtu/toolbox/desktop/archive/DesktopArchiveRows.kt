@@ -3,7 +3,6 @@ package com.xjtu.toolbox.desktop.archive
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchiveRowFamilies
-import com.xjtu.toolbox.archive.MergeOutcome
 import com.xjtu.toolbox.desktop.DesktopScheduleHost
 import com.xjtu.toolbox.desktop.accountScopedStoreName
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
@@ -44,19 +43,20 @@ internal object DesktopArchiveRows {
         ArchiveFile(suffix = "", relPath = family.relPath, content = content)
     }
 
-    /** 导入：合并后整段写回。不是这三族（或带账号后缀，这三族只在 `global/`）返回 null，交给调用方。 */
-    fun land(
+    /**
+     * 导入：把算好的整段行写回（逐行比对在共享层 [ArchiveRowFamilies.planRows] 做完了）。
+     * 不是这三族（或带账号后缀，这三族只在 `global/`）返回 false，交给调用方。
+     */
+    fun write(
         suffix: String,
         relPath: String,
         content: String,
         storeOf: (String) -> KeyValueStore = { secureKeyValueStore(it) },
         accountId: String? = AccountContext.activeAccountId,
-    ): MergeOutcome? {
-        if (suffix.isNotEmpty()) return null
-        val family = ArchiveRowFamilies.of(relPath) ?: return null
-        val store = storeOf(storeName(family, accountId))
-        val outcome = ArchiveRowFamilies.merge(family, rowsOf(family, storeOf, accountId), content)
-        store.putString(family.key, outcome.content)
-        return outcome
+    ): Boolean {
+        if (suffix.isNotEmpty()) return false
+        val family = ArchiveRowFamilies.of(relPath) ?: return false
+        storeOf(storeName(family, accountId)).putString(family.key, content)
+        return true
     }
 }

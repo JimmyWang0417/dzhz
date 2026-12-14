@@ -53,11 +53,10 @@ object ScheduleExport {
                 // 节假日过滤：停的只是教务的课，自建日程照常导出
                 if (!course.isUserCreated && holidayDates.contains(courseDate)) continue
 
-                // 自建日程带分钟级时间，按节次换算会把 14:00 的事导成整节的钟点
-                val startTime = course.startMinuteOfDay.takeIf { it >= 0 }?.let { it / 60 to it % 60 }
-                    ?: sectionToTime(course.startSection, isStart = true, courseDate)
-                val endTime = course.endMinuteOfDay.takeIf { it >= 0 }?.let { it / 60 to it % 60 }
-                    ?: sectionToTime(course.endSection, isStart = false, courseDate)
+                // 起止钟点和日程页画的是同一份（clockMinutes）：分钟级时间、老自建日程的整点、教务课的作息表
+                val (startMinute, endMinute) = course.clockMinutes(XjtuTime.isSummerTime(courseDate.monthNumber))
+                val startTime = startMinute / 60 to startMinute % 60
+                val endTime = endMinute / 60 to endMinute % 60
 
                 sb.appendLine("BEGIN:VEVENT")
                 // UID 由课程和日期决定：重复导出、重复导入时日历软件能识别为同一个事件而不是叠加
@@ -91,17 +90,6 @@ object ScheduleExport {
      * 节次 → 时间映射（复用 XjtuTime，自动区分冬/夏时间）
      * @param courseDate 上课日期（用于判断冬夏时间）
      */
-    private fun sectionToTime(section: Int, isStart: Boolean, courseDate: LocalDate): Pair<Int, Int> {
-        val isSummer = XjtuTime.isSummerTime(courseDate.monthNumber)
-        val ct = XjtuTime.getClassTime(section, isSummer)
-        return if (ct != null) {
-            val t = if (isStart) ct.start else ct.end
-            t.hour to t.minute
-        } else {
-            if (isStart) 8 to 0 else 8 to 50  // fallback
-        }
-    }
-
     /** `yyyyMMdd'T'HHmmss`（秒按 0 补）。 */
     /** 24:00 这类越界钟点进位到次日：RFC 5545 不认 `T240000`。 */
     private fun icsStamp(date: LocalDate, hour: Int, minute: Int): String {

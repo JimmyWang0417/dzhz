@@ -90,6 +90,13 @@ internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
             }
         }
     }
+    if (open.isEmpty()) {
+        com.xjtu.toolbox.ui.components.EmptyState(
+            title = "现在没有进行中的投票",
+            subtitle = "新的投票会同时出现在首页公告里",
+            modifier = Modifier.fillMaxWidth().height(220.dp),
+        )
+    }
     if (closed.isNotEmpty()) {
         SmallTitle("往期投票")
         PastPolls(closed, votes)

@@ -507,6 +507,8 @@ fun ProactiveBubbleView(
      */
     pageBackdrop: CouiPageBackdrop? = null,
     modifier: Modifier = Modifier,
+    /** 从哪一点弹出来、收回哪一点；默认自己底边中点，底栏上传小岱球所在的那一点。 */
+    pivot: TransformOrigin = TransformOrigin(0.5f, 1f),
 ) {
     // visible 只管"气泡在不在"，**不跟着文案走**。
     //
@@ -524,8 +526,6 @@ fun ProactiveBubbleView(
         delay(200)
         onTimeout()
     }
-    // 没有尖角了：气泡一律从底边中点「长出来」。
-    val pivot = TransformOrigin(0.5f, 1f)
     AnimatedVisibility(
         visible = visible,
         // 从尖角那一点**弹出来**，而不是淡入。初始缩放压到 0.35 再用欠阻尼 spring 回弹，

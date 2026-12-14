@@ -18,6 +18,7 @@ import com.xjtu.toolbox.data.CredentialStore
 internal fun applyDetectedAccountType(
     context: Context,
     loginState: AppLoginState,
+    accountId: String,
     identityTypeName: String?,
 ) {
     val detected = AccountType.fromIdentityName(identityTypeName) ?: return
@@ -32,9 +33,5 @@ internal fun applyDetectedAccountType(
             XJTULogin.AccountType.UNDERGRADUATE
         }
     CredentialStore(context).accountType = detected
-    val id = loginState.accountId
-    if (id.isNotEmpty()) {
-        val store = AccountStore()
-        store.get(id)?.let { store.upsert(it.copy(accountType = detected)) }
-    }
+    AccountStore().update(accountId) { it.copy(accountType = detected) }
 }

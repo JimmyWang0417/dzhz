@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.animation.*
@@ -10,6 +11,17 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
+
+/** 一次站点登录的结果：[error] 为 null 即成功；[retryAfterSeconds] > 0 时这段时间内再登也是立刻失败（网关冷却）。 */
+class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
+    val ok: Boolean get() = error == null
+}
+
+/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
+private const val LOGIN_RUN_LIMIT_MS = 60_000L
+
+/** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
+private const val REBIND_RETRY_MS = 500L
 
 // ── 登录状态 ──────────────────────────────
 
@@ -34,35 +46,100 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
     /** 设置项（连接模式、账号类型旧值）的来源，由 [AppLoginStateViewModel] 注入。 */
     var credentialStoreRef: CredentialStore? = null
 
-    init {
-        // 密码失效熔断接入 CAS 闸门：熔断中 XJTULogin/casAuthenticate 一律拒绝提交凭据
-        val weakSelf = java.lang.ref.WeakReference(this)
-        com.xjtu.toolbox.auth.CasGate.passwordLatch = {
-            weakSelf.get()?.passwordInvalidatedLatch == true
+    // 页面先进、登录在页内等：登录任务归进程，不归哪个页面或哪个窗口。
+    // 用户等不及先返回、甚至关掉一镜到底的独立窗口，它照样跑完；再点开时接上的还是同一份。
+    private val loginScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
+    )
+
+    /** 正在跑的站点登录，按「账号 + 站点」一份。切账号可能在后台线程清它，读写都锁住。 */
+    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<LoginOutcome>>()
+
+    /**
+     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑 [LOGIN_RUN_LIMIT_MS]；
+     * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
+     */
+    fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> {
+        // 账号与切号代数在锁里读：切号清任务表也在这把锁里，登记和清理不会交错
+        return synchronized(siteLogins) {
+            val account = accountId
+            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            val key = account to type
+            siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
+                // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
+                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) {
+                    com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
+                }
+                    ?: LoginOutcome("${type.label}连接超时")
+            }.also { siteLogins[key] = it }
+        }
+    }
+
+    /**
+     * 登到 [type] 的站点真有登录态为止。切网换绑会让 `ensureSite` 正常返回、却把这轮登录作废，
+     * 这时按换绑后的那一边再登。登录途中切了账号则整次作废：会话守卫按发起时的切号代数 [epoch]
+     * 拦住后续每一步，旧凭据不会落到新账号的后端上。重试与首次共用 [siteLogin] 的一个截止时间。
+     */
+    private suspend fun runSiteLogin(type: LoginType, account: String, epoch: Long): LoginOutcome {
+        val manager = sessionManager ?: return LoginOutcome("账号信息还没恢复，请稍后重试")
+        var expiredRetried = false
+        while (true) {
+            if (accountId != account) return LoginOutcome("账号已切换")
+            try {
+                // 用户点开了这一页，算前台等待：豁免站点失败冷却
+                val site = withSessionGuard({ com.xjtu.toolbox.account.AccountContext.switchEpoch == epoch && accountId == account }) {
+                    manager.ensureSite(type, userInitiated = true)
+                }
+                if (accountId != account) return LoginOutcome("账号已切换")
+                if (site.hasLogin) return LoginOutcome(null)
+                kotlinx.coroutines.delay(REBIND_RETRY_MS)
+            } catch (e: StaleSessionOperation) {
+                return LoginOutcome("账号已切换")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: AuthExpiredException) {
+                if (expiredRetried) return LoginOutcome("${type.label}暂未就绪")
+                expiredRetried = true
+                // 登录态失效：清站点会话再完整登一次
+                android.util.Log.w("AppLoginState", "AuthExpired for $type, retrying full SiteSession login")
+                manager.getSiteOrNull(type.siteKey())?.invalidateLogin()
+            } catch (e: Exception) {
+                android.util.Log.e("AppLoginState", "ensureSite($type) failed", e)
+                return LoginOutcome(
+                    com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
+                    (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
+                )
+            }
         }
     }
 
     // ── 密码全局失效熔断 ──────────────────────────────────────────
-    // 任一子系统确认凭据无效时设置，后续 autoLogin 立即短路返回，
-    // 避免对同一错密并行重试触发服务端风控。用户更新凭据后自动清除。
-    var passwordInvalidatedLatch by mutableStateOf(false)
-        private set
-    var passwordInvalidatedSiteName by mutableStateOf("")
-        private set
+    // 真相只有会话层那一份（SessionManager.passwordInvalidated：统一认证明确拒了密码时置上，
+    // 换密码或用户亲手确认时解除）；这里只是读它，外加「要不要弹窗」这一个界面状态。
+
+    /** 熔断中：统一认证明确拒了当前账号的密码，自动登录已暂停。 */
+    val passwordInvalidatedLatch: Boolean get() = sessionManager?.passwordInvalidated?.value == true
+
+    /** 触发熔断的站点名。 */
+    val passwordInvalidatedSiteName: String get() = sessionManager?.passwordInvalidatedSite?.value.orEmpty()
+
+    /** 「登录密码可能已变更」弹窗：已登录状态下熔断时弹一次（见 MainScreen）；登录页输错由登录页自己报。 */
     var passwordInvalidatedDialogVisible by mutableStateOf(false)
 
+    /** 上一次看到的熔断值，按会话（[SessionManager]）记：见 [notePasswordLatch]。 */
+    private var lastPasswordLatch: Pair<Int, Boolean>? = null
+
     /**
-     * 子系统检测到明确凭据无效时调用。重复调用幂等。
-     *
-     * 还没登录时（登录页输错密码）只上熔断、不弹"密码可能已变更"：登录页自己会显示错误，
-     * 那个弹窗叫人"去设置里更新密码"，对刚输错一次的人没有意义。
+     * 记下这个会话熔断的最新值，返回它是不是刚刚亮起（之前没亮或没记过）。
+     * 主界面和一镜到底的窗口各自收集熔断：同一次熔断只算一回，弹窗点掉后不会因为又开了个窗口再弹。
      */
-    fun reportPasswordInvalidated(siteName: String) {
-        if (passwordInvalidatedLatch) return
-        passwordInvalidatedLatch = true
-        passwordInvalidatedSiteName = siteName
-        passwordInvalidatedDialogVisible = isLoggedIn
-        android.util.Log.w("AppLoginState", "password invalidated by site=$siteName")
+    @Synchronized
+    fun notePasswordLatch(manager: SessionManager, latched: Boolean): Boolean {
+        // 只记身份不持有对象：切号后旧会话不该被这里留住
+        val id = System.identityHashCode(manager)
+        val before = lastPasswordLatch?.takeIf { it.first == id }?.second ?: false
+        lastPasswordLatch = id to latched
+        return latched && !before
     }
 
     // ── WebVPN：唯一真相是 SessionManager 的 WEBVPN backend，业务站点与浏览器路径共用同一份网关会话 ──
@@ -88,14 +165,34 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
      * Screen 内部捕获 [AuthExpiredException] 时调用：清掉 cached login + 让 nav 自动重新进入。
      * 用户表现为：返回首页 → 简短 loading → 自动回到原页面。
      */
-    fun markStaleAndRetry(route: com.xjtu.toolbox.nav.AppRoute) {
-        android.util.Log.w("AppLoginState", "markStaleAndRetry(${route.id})")
+    fun markStaleAndRetry(route: com.xjtu.toolbox.nav.AppRoute, window: String = PendingRetry.MAIN_WINDOW) {
+        android.util.Log.w("AppLoginState", "markStaleAndRetry(${route.id}, $window)")
         route.loginType?.let(::clearLogin)
-        pendingRetry = route
+        pendingRetry = PendingRetry(route, retrySession(), window)
     }
 
-    /** 等着重新打开的页面，由 [com.xjtu.toolbox.main.AppRoot] 消费。 */
-    var pendingRetry by mutableStateOf<com.xjtu.toolbox.nav.AppRoute?>(null)
+    /**
+     * 等着重新打开的页面，由 [PendingRetry.window] 那个窗口消费（主界面在 [com.xjtu.toolbox.main.AppRoot]，
+     * 一镜到底的独立页在它自己的宿主里）；[session] 不是当前会话（切号、进出演示）就丢弃。
+     */
+    var pendingRetry by mutableStateOf<PendingRetry?>(null)
+
+    /**
+     * @param window 在哪个窗口里重开（`AppWindow.id`）。主界面被独立页盖住时也还活着：不分窗口的话，
+     * 独立页里过期的页面会被主界面在底下悄悄重开，等用户关掉独立页才莫名弹出来。
+     */
+    data class PendingRetry(
+        val route: com.xjtu.toolbox.nav.AppRoute,
+        val session: String,
+        val window: String = MAIN_WINDOW,
+    ) {
+        companion object {
+            /** 与 `AppWindow.MAIN` 同值（auth 不依赖 main 包）。 */
+            const val MAIN_WINDOW = "main"
+        }
+    }
+
+    fun retrySession(): String = "${com.xjtu.toolbox.account.AccountContext.activeAccountId}|${com.xjtu.toolbox.account.AccountContext.switchEpoch}|${com.xjtu.toolbox.dev.DemoOptions.generation}"
 
     /**
      * 网络变了：重新判定校内外并通知 SessionManager 切换 active backend（两边的会话都保留以便快速切回）。
@@ -184,9 +281,13 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         offlineAt = 0L
         ywtbUserInfo = null
         cachedNickname = null
-        accountId = ""
-        passwordInvalidatedLatch = false
-        passwordInvalidatedSiteName = ""
+        // 清账号和作废旧账号的站点登录在同一把锁里：门禁按账号重建，不会再等它们；
+        // siteLogin 也在这把锁里读账号：旧账号的任务要么已登记（这里取消），要么之后读到的是空账号
+        synchronized(siteLogins) {
+            accountId = ""
+            siteLogins.values.forEach { it.cancel() }
+            siteLogins.clear()
+        }
         passwordInvalidatedDialogVisible = false
         rejectedCredentials = null
         com.xjtu.toolbox.home.HomeSignals.clearAccountSignals()
@@ -247,24 +348,18 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     /**
      * 把一次登录尝试的凭据交给会话层，但不把 UI 提前切成“已登录”。
-     * 认证成功后由 [saveCredentials] 提交身份；失败必须调 [discardPreparedCredentials]。
+     * 认证成功后载入已提交的账号并调用 [finishPreparedLogin]；失败调用 [discardPreparedCredentials]。
      */
     fun prepareCredentialsForLogin(username: String, password: String) {
         sessionManager?.let { credentialsBeforeAttempt = it.credentials to it.accountType }
         attemptedCredentials = username to password
-        // 凭据变更视为用户已知晓并响应，清除密码失效熔断。刚被 CAS 拒掉的那一组不算"变更"：
-        // 凭据只在登录成功后才写进 saved*，不单独比对的话，原样再点一次登录就会解开熔断，
-        // 同一个错密码可以无限次提交给 CAS。
-        val credentialsChanged = (username != savedUsername || password != savedPassword) &&
-            (username to password) != rejectedCredentials
-        if (credentialsChanged && passwordInvalidatedLatch) {
-            passwordInvalidatedLatch = false
-            passwordInvalidatedSiteName = ""
-            passwordInvalidatedDialogVisible = false
-            android.util.Log.i("AppLoginState", "credentials updated, password latch cleared")
-        }
+        // 用户亲手提交一组密码，就解除密码失效熔断，去统一认证实际验一次（哪怕和原来的一样：
+        // 熔断可能是别的原因误触发的，不给验就只能杀进程）。唯独刚被统一认证明确拒掉的那一组原样重交不放行，
+        // 免得同一个错密码被反复提交、招来限流锁号。
+        val confirmable = (username to password) != rejectedCredentials
+        if (confirmable) passwordInvalidatedDialogVisible = false
         sessionManager?.let {
-            it.setCredentials(username, password)
+            it.setCredentials(username, password, userConfirmed = confirmable)
             it.accountType = selectedCasAccountType()
         }
     }
@@ -286,14 +381,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         sm.accountType = previousType
     }
 
-    fun saveCredentials(username: String, password: String) {
-        prepareCredentialsForLogin(username, password)
+    internal fun finishPreparedLogin() {
         credentialsBeforeAttempt = null
         attemptedCredentials = null
         rejectedCredentials = null
-        savedUsername = username
-        savedPassword = password
-        activeUsername = username
     }
 
     /** 清除指定子系统的会话（用于 reAuth 失败后强制 full login）。 */
@@ -413,7 +504,13 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
 
         // 保活：定期预热常用站点，让服务端会话别因闲置被回收
         com.xjtu.toolbox.auth.SessionKeepAlive.sessionRefresher = {
-            sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+            try {
+                com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                    sessionManager.warmUp(credentialStore.topSites(com.xjtu.toolbox.auth.SessionManager.WARM_SITES))
+                }
+            } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                // 下一轮保活仍继续。
+            }
         }
 
         // 一次性迁移旧单账号数据 → 首个 Account 命名空间

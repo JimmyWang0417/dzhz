@@ -61,8 +61,8 @@ class AttendanceApi(private val site: SiteSession) {
             TermInfo(
                 bh = bh,
                 name = name,
-                startDate = normalizeDate(KqHttp.str(row, "startDate", "beginDate", "startTime")),
-                endDate = normalizeDate(KqHttp.str(row, "endDate", "finishDate", "endTime")),
+                startDate = KqDates.normalizeDate(KqHttp.str(row, "startDate", "beginDate", "startTime")),
+                endDate = KqDates.normalizeDate(KqHttp.str(row, "endDate", "finishDate", "endTime")),
                 code = termCodeOf(year, semesterName),
             )
         }.distinctBy { it.bh }.sortedByDescending { it.startDate }
@@ -95,8 +95,8 @@ class AttendanceApi(private val site: SiteSession) {
         val terms = cachedTerms.ifEmpty { runCatching { getTermList() }.getOrDefault(emptyList()) }
         val bh = termBh ?: getTermBh()
         val term = terms.firstOrNull { it.bh == bh }
-        val start = normalizeDate(startDate).ifBlank { term?.startDate.orEmpty() }
-        val end = normalizeDate(endDate).ifBlank { LocalDate.now(CampusZoneId).toString() }
+        val start = KqDates.normalizeDate(startDate).ifBlank { term?.startDate.orEmpty() }
+        val end = KqDates.normalizeDate(endDate).ifBlank { LocalDate.now(CampusZoneId).toString() }
         val rows = fetchAttendanceRecords(bh, start, end)
         return rows.mapNotNull { row ->
             val courseName = KqHttp.str(row, "courseName", "course")
@@ -104,9 +104,9 @@ class AttendanceApi(private val site: SiteSession) {
             if (courseName.isBlank() && courseCode.isBlank()) return@mapNotNull null
             val date = recordDate(row)
             val startSection = KqHttp.int(row, "startSection", "startJc").takeIf { it > 0 }
-                ?: sectionFromTime(KqHttp.str(row, "startTime", "beginTime"))
+                ?: KqDates.sectionAt(KqHttp.str(row, "startTime", "beginTime"), date, KqDates.SectionEdge.START)
             val endSection = KqHttp.int(row, "endSection", "endJc").takeIf { it > 0 }
-                ?: sectionFromTime(KqHttp.str(row, "endTime", "finishTime"))
+                ?: KqDates.sectionAt(KqHttp.str(row, "endTime", "finishTime"), date, KqDates.SectionEdge.END)
             val id = KqHttp.str(row, "resultId", "id", "recordId").ifBlank {
                 listOf(bh, date, courseCode, courseName, startSection).joinToString("|")
             }
@@ -115,7 +115,7 @@ class AttendanceApi(private val site: SiteSession) {
                 termString = term?.code?.ifBlank { term.name }.orEmpty(),
                 startTime = startSection,
                 endTime = endSection,
-                week = weekOf(term?.startDate.orEmpty(), date),
+                week = KqDates.weekOf(term?.startDate.orEmpty(), date),
                 location = KqHttp.str(row, "classroomName", "classroom", "location"),
                 courseName = courseName.ifBlank { courseCode },
                 courseCode = courseCode,
@@ -145,7 +145,7 @@ class AttendanceApi(private val site: SiteSession) {
     suspend fun getKqtjByTime(startDate: String, endDate: String): List<CourseAttendanceStat> {
         val bh = getTermBh()
         val rows = try {
-            fetchAttendanceRecords(bh, normalizeDate(startDate), normalizeDate(endDate))
+            fetchAttendanceRecords(bh, KqDates.normalizeDate(startDate), KqDates.normalizeDate(endDate))
         } catch (e: AuthExpiredException) {
             throw e
         } catch (_: Exception) {
@@ -290,36 +290,50 @@ class AttendanceApi(private val site: SiteSession) {
 
     private fun recordDate(row: JsonObject): String {
         val raw = KqHttp.str(row, "courseDate", "date", "attendanceDate", "checkDate")
-        return normalizeDate(raw).ifBlank {
-            normalizeDate(KqHttp.str(row, "collectTime", "attendanceTime"))
+        return KqDates.normalizeDate(raw).ifBlank {
+            KqDates.normalizeDate(KqHttp.str(row, "collectTime", "attendanceTime"))
         }
     }
+}
 
-    private fun normalizeDate(value: String): String {
+/** 考勤记录里的日期、周次、节次换算（纯函数，单测直接调）。 */
+internal object KqDates {
+    fun normalizeDate(value: String): String {
         if (value.isBlank()) return ""
         val head = value.trim().take(10)
         return runCatching { LocalDate.parse(head).toString() }.getOrDefault(head)
     }
 
-    private fun weekOf(termStart: String, dateText: String): Int {
+    /** 教学周：从开学那天所在那周的周一起算，开学日不是周一时也不会整体错位。 */
+    fun weekOf(termStart: String, dateText: String): Int {
         val start = runCatching { LocalDate.parse(normalizeDate(termStart)) }.getOrNull() ?: return 0
         val date = runCatching { LocalDate.parse(normalizeDate(dateText)) }.getOrNull() ?: return 0
         if (date.isBefore(start)) return 0
-        return (ChronoUnit.DAYS.between(start, date) / 7).toInt() + 1
+        val firstMonday = start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        return (ChronoUnit.DAYS.between(firstMonday, date) / 7).toInt() + 1
     }
 
-    private fun sectionFromTime(value: String): Int {
+    enum class SectionEdge { START, END }
+
+    /**
+     * 接口没给节次时按钟点反推：上课时刻对各节的上课时间、下课时刻对各节的下课时间，取最近的一节。
+     * 作息表（夏令时 / 冬令时）按这条记录的日期选，不按今天。
+     */
+    fun sectionAt(value: String, dateText: String, edge: SectionEdge): Int {
         val text = value.trim()
         if (text.isBlank()) return 0
         val time = runCatching {
             val hm = text.substringAfter(' ').ifBlank { text }.take(5)
             LocalTime.parse(hm)
         }.getOrNull() ?: return 0
+        val month = runCatching { LocalDate.parse(normalizeDate(dateText)).monthValue }
+            .getOrElse { LocalDate.now(CampusZoneId).monthValue }
+        val summer = XjtuTime.isSummerTime(month)
+        val minute = time.hour * 60 + time.minute
         return (1..11).minByOrNull { section ->
-            val start = XjtuTime.getClassTime(section)?.start ?: return@minByOrNull Int.MAX_VALUE
-            // XjtuTime 用的是 kotlinx-datetime 的 LocalTime，`ChronoUnit.between`（java.time）用不了；
-            // 同一天内两者等价：分钟数相减取绝对值
-            kotlin.math.abs((start.hour * 60 + start.minute) - (time.hour * 60 + time.minute))
+            val slot = XjtuTime.getClassTime(section, summer) ?: return@minByOrNull Int.MAX_VALUE
+            val edgeTime = if (edge == SectionEdge.START) slot.start else slot.end
+            kotlin.math.abs(edgeTime.hour * 60 + edgeTime.minute - minute)
         } ?: 0
     }
 }

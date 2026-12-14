@@ -23,7 +23,6 @@ class KmpComposeConventionPlugin : Plugin<Project> {
             api(compose.animation)
             // MIUIX 的 KMP 根模块（无 -android 后缀）。
             api(catalog.lib("miuix-ui-kmp"))
-            api(catalog.lib("miuix-icons-kmp"))
             api(catalog.lib("miuix-nav-kmp"))
             api(catalog.lib("miuix-preference-kmp"))
             api(catalog.lib("miuix-squircle-kmp"))

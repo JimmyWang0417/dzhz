@@ -1,7 +1,7 @@
 name: Desktop Linux Packaging
 
 # 出 .deb 与免安装 tar.gz。PR 上只在打包配置、图标或版本目录变动时验证出包（编译与测试在 pr-gate.yml）；
-# 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release（不走 OSS）。
+# 正式发版时由 build.yml 在安卓 Release 发完后调用，把产物挂到同一个 Release。
 
 on:
   pull_request:
@@ -23,10 +23,18 @@ concurrency:
   group: desktop-linux-${{ github.ref }}-${{ inputs.release_tag }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# 显式声明权限消掉 missing-workflow-permissions 告警（#734）。
+# 打包校验只读；只有发布 job 需要写 Release 的 write——PR 校验与发版上传拆成两个
+# job，权限互不沾染（CodeRabbit）。
+permissions:
+  contents: read
+
 jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -80,11 +88,26 @@ jobs:
           # Compose 对宿主不支持的格式会静默 SKIPPED，没产物就当失败
           if-no-files-found: error
 
+  # 只有真正发版才提权：从 package 的 artifact 取产物挂 Release（CodeRabbit：
+  # 别让打包校验的 job 带着写权限跑）
+  publish:
+    needs: package
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xjtu-dzhz-linux
+          path: artifacts
+
       - name: 挂到 Release
-        if: inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+        # 多路径 upload-artifact 会保留 deb / tar 子目录，按子目录分别匹配（CodeRabbit）
         run: >-
           gh release upload "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --clobber
-          desktop/build/compose/binaries/main/deb/*.deb
-          desktop/build/compose/binaries/main/tar/*.tar.gz
+          artifacts/deb/*.deb
+          artifacts/tar/*.tar.gz

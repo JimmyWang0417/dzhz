@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!--
-        允许明文 HTTP。
-        校内大量子系统没有 HTTPS；web_fetch 也要读校外仍只有 HTTP 的部门站、新闻站。
-        Android 9+ 默认禁明文，不在这里放开的话请求会被系统直接拒绝。
+        默认只走 HTTPS。明文 HTTP 只对学校的域名和两个内网地址放开：
+        校内不少子系统没有 HTTPS，会话 cookie 也会注到这些站上；其它站点一律不许明文，
+        公共 Wi-Fi 下不会把请求和登录态以明文发出去。
+        联网搜索、抓网页走服务商的 HTTPS 接口，不受这里影响。
     -->
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
@@ -14,5 +15,9 @@
         <domain includeSubdomains="true">xjtu.edu.cn</domain>
         <domain includeSubdomains="false">202.117.17.144</domain>
         <domain includeSubdomains="false">10.6.18.2</domain>
+        <!-- 校园指南里收录、只有 HTTP 的校外平台：社会实践立项、腾飞杯报名、云打印 -->
+        <domain includeSubdomains="true">tiaozhan.com</domain>
+        <domain includeSubdomains="true">fanyu.com</domain>
+        <domain includeSubdomains="true">woquyun.com</domain>
     </domain-config>
 </network-security-config>

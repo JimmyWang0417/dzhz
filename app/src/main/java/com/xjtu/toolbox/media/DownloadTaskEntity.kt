@@ -71,4 +71,7 @@ interface DownloadTaskDao {
 
     @Query("UPDATE download_tasks SET downloadSpeed = :speed WHERE id = :id")
     suspend fun updateSpeed(id: Long, speed: Long)
+
+    @Query("UPDATE download_tasks SET videoUrl = :videoUrl, status = 'pending', errorMessage = NULL, downloadSpeed = 0, completeTime = NULL WHERE id = :id")
+    suspend fun requeue(id: Long, videoUrl: String)
 }

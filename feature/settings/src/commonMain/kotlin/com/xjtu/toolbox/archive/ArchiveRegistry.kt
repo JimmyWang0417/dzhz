@@ -46,6 +46,8 @@ object ArchiveRegistry {
         "notice_watch" to setOf("sources", "baselined_sources"),
         // 课表快照键带学期/来源（`snap3_<term>_<source>`，旧格式是 `snap_*`）⇒ 前缀匹配。
         "schedule_diff" to setOf("snap*"),
+        // 未排课的忽略记录，键带学期（`dismissed_<term>`）
+        "schedule_unscheduled" to setOf("dismissed_*"),
     )
 
     private val table: Map<String, Entry> = buildMap {
@@ -113,6 +115,7 @@ object ArchiveRegistry {
         put("schedule_source", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("schedule_changes", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("schedule_diff", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
+        put("schedule_unscheduled", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("course_colors", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("attendance_records_ug", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))
         put("attendance_records_pg", Entry(Scope.ACCOUNT, Carrier.PLAIN_KV))

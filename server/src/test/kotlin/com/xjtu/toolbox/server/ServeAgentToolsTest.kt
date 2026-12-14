@@ -174,7 +174,10 @@ class ServeAgentToolsTest {
 
         val reply = runBlocking { tools.execute("get_exam_schedule", "{}") }
 
-        assertTrue(reply.startsWith("考试安排（1场）："), "少了表头：$reply")
+        assertTrue(reply.startsWith("考试安排（1场"), "少了表头：$reply")
+        // 考试条目落在某一组表头之下（未考 / 已考按此刻和考试结束时刻分）
+        val header = Regex("(未考|已考|日期不明)（1）：").find(reply)
+        assertTrue(header != null && reply.indexOf(JwxtFakeUpstream.EXAM_ROOM) > header.range.last, "考试不在分组之下：$reply")
         assertTrue(reply.contains(JwxtFakeUpstream.EXAM_DATE), "少了考试日期：$reply")
         assertTrue(reply.contains(JwxtFakeUpstream.EXAM_TIME), "少了考试时间：$reply")
         assertTrue(reply.contains(JwxtFakeUpstream.EXAM_ROOM), "少了考场：$reply")

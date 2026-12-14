@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.jiaocai1.Jiaocai1SearchField
 import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.ui.components.AppSuggestionChip
 import com.xjtu.toolbox.ui.components.rememberRetainedLazyStaggeredGridState
@@ -35,7 +34,6 @@ import com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid
 import com.xjtu.toolbox.ui.adaptive.fullLineItem
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -43,18 +41,17 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /**
  * 「查教材」栏内容，不带 Scaffold / TopAppBar：检索框 + 教材中心检索结果，
- * 搜索框为空时额外插一段「本学期我的教材」，带一键「读全文」（本端有全文库那条链时）。
+ * 搜索框为空时额外插一段「本学期我的教材」（只列出来，不再一键对应到全文库）。
  * 供 [TextbookScreen] 调用。
  */
 @Composable
 internal fun JiaocaiSearchContent(
     source: JiaocaiSource,
     termTextbooks: JiaocaiTermTextbooks,
-    /** 全文库那一半的取数（「读全文 / 阅读全文」要它）。 */
+    /** 全文库那一半的取数：教材详情里「阅读全文」要它（为 null 时那个按钮不画）。 */
     jiaocai1: Jiaocai1Source?,
     vm: JiaocaiViewModel,
     onOpenFullText: (ssno: String, title: String) -> Unit,
-    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai_search")
@@ -83,7 +80,8 @@ internal fun JiaocaiSearchContent(
     Column(
         modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface)
+            // 有壁纸时透明（同 #852 的「局部底色挡壁纸」）
+            .background(com.xjtu.toolbox.ui.components.pageBackgroundColor)
     ) {
         AppSearchBar(
             query = keyword,
@@ -156,12 +154,7 @@ internal fun JiaocaiSearchContent(
                         // 放进可滚动网格，避免教材多时末卡被压扁（#205）
                         if (!hasSearched) {
                             fullLineItem {
-                                MyTextbooksSection(
-                                    textbooks = myTextbooks,
-                                    jiaocai1 = jiaocai1,
-                                    onOpenFullText = onOpenFullText,
-                                    snackbarHostState = snackbarHostState,
-                                )
+                                MyTextbooksSection(textbooks = myTextbooks)
                             }
                         } else {
                             fullLineItem {
@@ -356,23 +349,13 @@ private val HIDDEN_FIELDS = setOf("获取方式一", "获取方式二", "获取�
 // - 「查教材」栏主体（上面 AnimatedContent 那部分）答的是「某门课配什么书（全校范围）」，
 //   来自 JiaocaiApi.search（现在屏只认 JiaocaiSource 端口）；
 // - 「全文库」栏答的是「读书」，来自 Jiaocai1Api（现在屏只认 Jiaocai1Source 端口），全文库只认 IP、不走 CAS，校外大概率用不了。
-// 这里把「我这学期的教材」和「读全文」串起来：先读缓存拿到 isbn/书名，
-// 点了「读全文」才去全文库解析 ssno，不进页面就逐行请求。
-
-/** 一键「读全文」的结果：拿到 ssno；确认没有；或者请求本身失败（大概率在校外）。 */
-private sealed class FullTextOutcome {
-    data class Found(val ssno: String) : FullTextOutcome()
-    data object NotFound : FullTextOutcome()
-    data object Failed : FullTextOutcome()
-}
+// 这里只列出「我这学期的教材」：原先那个一键「读全文」（按 ISBN / 书名去全文库对应）对不准，已删掉，
+// 要读全文请到「全文库」栏自己检索。
 
 @Composable
 private fun MyTextbooksSection(
     /** null = 还没读完缓存，先不画，免得闪一下空态。 */
     textbooks: List<JiaocaiTermTextbook>?,
-    jiaocai1: Jiaocai1Source?,
-    onOpenFullText: (ssno: String, title: String) -> Unit,
-    snackbarHostState: SnackbarHostState,
 ) {
     val list = textbooks ?: return
     if (list.isEmpty()) {
@@ -390,106 +373,37 @@ private fun MyTextbooksSection(
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             list.forEach { item ->
-                MyTextbookRow(
-                    jiaocai1 = jiaocai1,
-                    item = item,
-                    onOpenFullText = onOpenFullText,
-                    snackbarHostState = snackbarHostState,
-                )
+                MyTextbookRow(item = item)
             }
         }
     }
 }
 
 @Composable
-private fun MyTextbookRow(
-    jiaocai1: Jiaocai1Source?,
-    item: JiaocaiTermTextbook,
-    onOpenFullText: (ssno: String, title: String) -> Unit,
-    snackbarHostState: SnackbarHostState,
-) {
-    var resolving by remember(item) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
+private fun MyTextbookRow(item: JiaocaiTermTextbook) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    item.courseName,
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    listOf(item.textbookName, item.author, item.publisher)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            // 「读全文」要打全文库：本端没有那条链（serve 形态）时这一格的按钮不画
-            val lib = jiaocai1
-            if (lib != null) {
-                com.xjtu.toolbox.ui.components.TextLink(
-                    text = if (resolving) "查找中…" else "读全文",
-                    enabled = !resolving,
-                    chevron = true,
-                    onClick = {
-                        resolving = true
-                        scope.launch {
-                            val outcome = resolveFullText(lib, item)
-                            resolving = false
-                            when (outcome) {
-                                is FullTextOutcome.Found -> onOpenFullText(outcome.ssno, item.textbookName)
-                                FullTextOutcome.NotFound -> {
-                                    snackbarHostState.showSnackbar("没对上这本书，试试在「全文库」按书名搜。")
-                                }
-                                FullTextOutcome.Failed -> snackbarHostState.showSnackbar("全文库暂时打不开，请稍后重试。")
-                            }
-                        }
-                    }
-                )
-            }
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                item.courseName,
+                style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                listOf(item.textbookName, item.author, item.publisher)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · "),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
-}
-
-
-/** 先按 ISBN 查询；没有结果时按书名查，唯一匹配才直接打开。 */
-private suspend fun resolveFullText(jiaocai1: Jiaocai1Source, item: JiaocaiTermTextbook): FullTextOutcome = try {
-    val isbn = item.isbn.trim()
-    val byIsbn = if (isbn.isNotBlank()) {
-        jiaocai1.search(
-            keyword = normalizeIsbn(isbn),
-            field = Jiaocai1SearchField.ISBN,
-            cls = "",
-            page = 1,
-        )
-    } else null
-    val result = if (byIsbn != null && byIsbn.books.isNotEmpty()) byIsbn else {
-        val byName = jiaocai1.search(
-            keyword = item.textbookName.trim(),
-            field = Jiaocai1SearchField.BOOK_NAME,
-            cls = "",
-            page = 1,
-        )
-        fun normalized(title: String) = title.filterNot { it.isWhitespace() || it in "·・，,：:（）()" }.lowercase()
-        byName.copy(books = byName.books.filter { normalized(it.title) == normalized(item.textbookName) })
-    }
-    val ssno = result.books.singleOrNull()?.ssno
-    if (ssno != null) FullTextOutcome.Found(ssno) else FullTextOutcome.NotFound
-} catch (e: kotlinx.coroutines.CancellationException) {
-    throw e
-} catch (e: Exception) {
-    FullTextOutcome.Failed
 }

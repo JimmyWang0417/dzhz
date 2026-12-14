@@ -3,8 +3,11 @@ package com.xjtu.toolbox.lms
 // `lmsHomeworkSubmissionUrl` 的 KDoc 里按名字引用了 `:feature:lms` 那个函数：跨模块不能用 KDoc
 // 链接语法（`[lmsHomeworkSubmissionUrl]` 在这里解析不到，dokka 会报 unresolved），只写名字。
 
-/** 思源学堂（`lms.xjtu.edu.cn`）的取数端口 —— 屏与批量下载的编排都在 `:core`，「谁来取数、谁把文件落到哪儿」由各端自己实现。 */
+/** 思源学堂（`lms-new.xjtu.edu.cn`）的取数端口 —— 屏与批量下载的编排都在 `:core`，「谁来取数、谁把文件落到哪儿」由各端自己实现。 */
 interface LmsSource {
+
+    /** 站点根，富文本相对地址和视频同源头按它补。 */
+    val siteUrl: String get() = LMS_SITE_URL
 
     /** 我的课程列表（`POST /api/my-courses`）。 */
     suspend fun myCourses(): List<LmsCourseSummary>
@@ -12,11 +15,44 @@ interface LmsSource {
     /** 某门课的活动列表（`GET /api/courses/{id}/activities`）。 */
     suspend fun courseActivities(courseId: Int): List<LmsActivity>
 
+    /**
+     * 一门课的全部活动加分栏（对齐新站课程侧栏）。本端接了学校分栏接口就以接口为准；
+     * 默认退到活动列表加按类型归栏（[lmsCategoriesByType]）。
+     */
+    suspend fun courseOutline(courseId: Int): LmsCourseOutline {
+        val activities = courseActivities(courseId)
+        return LmsCourseOutline(activities, lmsCategoriesByType(activities))
+    }
+
     /** 活动详情（`GET /api/activities/{id}`）。 */
     suspend fun activityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity
 
     /** 课程公告（`GET /api/courses/{id}/bulletins`）；本端没接这个接口时恒空（列表里就只有活动）。 */
     suspend fun courseBulletins(courseId: Int): List<LmsBulletin> = emptyList()
+
+    /** 本端能不能看学校公告与学堂消息（下面这组方法）；不能时屏上那一块不出现。 */
+    val supportsMessages: Boolean get() = false
+
+    /** 全校公告第 [page] 页（新到旧）。 */
+    suspend fun orgBulletins(page: Int = 1): List<LmsBulletin> = emptyList()
+
+    /** 所有课程公告的汇总第 [page] 页（新到旧）。 */
+    suspend fun allCourseBulletins(page: Int = 1): List<LmsBulletin> = emptyList()
+
+    /** 未读公告的 id：[org] = 全校公告，否则课程公告。 */
+    suspend fun unreadBulletinIds(org: Boolean): Set<Int> = emptySet()
+
+    /** 用户打开公告时标成已读（后台拉取不标）。 */
+    suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean = false
+
+    /** 学堂消息，从第 [offset] 条起（新到旧）。 */
+    suspend fun notifications(offset: Int = 0): List<LmsNotification> = emptyList()
+
+    /** 学堂消息未读数。 */
+    suspend fun unreadNotificationCount(): Int = 0
+
+    /** 学堂消息全部标成已读。 */
+    suspend fun markNotificationsRead(): Boolean = false
 
     /** 讨论区某分区下的帖子（`GET /api/forum/categories/{id}`）；本端没接时恒空。 */
     suspend fun forumCategoryTopics(categoryId: Int, page: Int = 1): LmsForumCategoryResult = LmsForumCategoryResult()
@@ -26,6 +62,9 @@ interface LmsSource {
 
     /** 正文里内嵌图片的字节（学堂自己的图走登录态）；取不到或本端不支持返回 null，屏上退化成链接。 */
     suspend fun imageBytes(url: String): ByteArray? = null
+
+    /** 学堂首页待办（`/api/todos`，只列没交的）；本端没接时为 null。 */
+    suspend fun todos(): List<LmsTodo>? = null
 
     /** 作业已提交次数（只有详情接口给 `user_submit_count`）。 */
     suspend fun userSubmitCount(activityId: Int): Int
@@ -38,6 +77,9 @@ interface LmsSource {
      * 拿不到就返回 null，调用方退到作业详情页，不拿猜出来的号去拼地址。
      */
     suspend fun currentUserId(): Int? = null
+
+    val supportsLocalSubmission: Boolean get() = false
+    suspend fun submitLocally(activityId: Int): LmsActivity = error("本端不支持本地提交")
 
     /** 活动正文（HTML）转纯文本。 */
     suspend fun htmlToPlainText(html: String): String
@@ -53,6 +95,7 @@ interface LmsSource {
 
     /** 本端能不能把附件落下来（[uploadBytes] 的图片预览与 [saveDownload] 的下载那一整档）。 */
     val supportsDownload: Boolean get() = true
+    val supportsImagePreview: Boolean get() = supportsDownload
 
     /** 本端能不能拿到作业的提交记录（详情里的 `submissionList`）。 */
     val supportsSubmissionList: Boolean get() = true
@@ -90,10 +133,16 @@ data class LmsDownloadJob(
 
 /** 课程列表 / 活动列表的落盘缓存缝。 */
 interface LmsCacheStore {
+    /** 上次成功拉到的学校待办，供课程列表在联网前先显示。 */
+    suspend fun readTodos(): List<LmsTodo>? = null
+    suspend fun writeTodos(todos: List<LmsTodo>) {}
+
     suspend fun readCourses(): List<LmsCourseSummary>?
     suspend fun writeCourses(courses: List<LmsCourseSummary>)
     suspend fun readActivities(courseId: Int): List<LmsActivity>?
     suspend fun writeActivities(courseId: Int, activities: List<LmsActivity>)
+    suspend fun readOutline(courseId: Int): LmsCourseOutline? = null
+    suspend fun writeOutline(courseId: Int, outline: LmsCourseOutline) {}
     suspend fun readBulletins(courseId: Int): List<LmsBulletin>? = null
     suspend fun writeBulletins(courseId: Int, bulletins: List<LmsBulletin>) {}
 

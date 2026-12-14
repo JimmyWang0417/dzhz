@@ -1,44 +1,28 @@
 package com.xjtu.toolbox.library
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Path
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EventSeat
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,30 +31,23 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,16 +60,18 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -107,7 +86,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.time.Clock
 
 /**
@@ -123,12 +101,10 @@ class PlanImages(
     val origHeight: Int,
     /** 状态码 → 该状态的整图；缺了的状态退回纯色半透明覆盖。 */
     val tiles: Map<Int, ImageBitmap>,
-    /** 底图原始字节：屁岱荐座要按原分辨率裁图给视觉模型看（[base] 是降采样过的）。 */
-    val baseBytes: ByteArray? = null,
 ) {
     /** 补上状态图（底图不重新解码）。 */
     fun withTiles(bytes: Map<Int, ByteArray>): PlanImages =
-        PlanImages(base, origWidth, origHeight, tiles + decodeTiles(bytes, origWidth, origHeight), baseBytes)
+        PlanImages(base, origWidth, origHeight, tiles + decodeTiles(bytes, origWidth, origHeight))
 }
 
 private const val BASE_MAX_DIM = 2048
@@ -146,7 +122,7 @@ private const val TILE_MAX_DIM = 1024
 fun decodePlanImages(base: ByteArray, tiles: Map<Int, ByteArray>): PlanImages? {
     val size = decodeImageSize(base) ?: return null
     val baseBmp = decodeImage(base, size, BASE_MAX_DIM) ?: return null
-    return PlanImages(baseBmp, size.width, size.height, decodeTiles(tiles, size.width, size.height), base)
+    return PlanImages(baseBmp, size.width, size.height, decodeTiles(tiles, size.width, size.height))
 }
 
 private fun decodeTiles(tiles: Map<Int, ByteArray>, origW: Int, origH: Int): Map<Int, ImageBitmap> =
@@ -170,26 +146,32 @@ private fun Modifier.planGestures(
     key: Any?,
     allowSingleFingerPanAlways: Boolean = false,
     onLongPress: ((Offset) -> Unit)? = null,
+    /** 非空时双指可以转：松手吸到 90° 的整数倍，回调吸到的朝向。 */
+    onRotated: ((Int) -> Unit)? = null,
     onTap: (Offset) -> Unit,
 ): Modifier {
     // 手势协程只在 key 变时重启，回调要读最新的
     val latestLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val latestTap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val latestAllowPan by androidx.compose.runtime.rememberUpdatedState(allowSingleFingerPanAlways)
-    return planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestTap })
+    val latestRotated by androidx.compose.runtime.rememberUpdatedState(onRotated)
+    return planGesturesInput(t, key, { latestAllowPan }, { latestLongPress }, { latestRotated }, { latestTap })
 }
+
+/** 双指转过这么多度才算要转，免得普通的捏合也带着地图晃。 */
+private const val ROTATE_START_DEG = 12f
 
 private fun Modifier.planGesturesInput(
     t: PlanTransform,
     key: Any?,
     allowPanOf: () -> Boolean,
     longPressOf: () -> ((Offset) -> Unit)?,
+    rotatedOf: () -> ((Int) -> Unit)?,
     tapOf: () -> (Offset) -> Unit,
 ): Modifier = pointerInput(key) {
     val slop = 8.dp.toPx()
     val longPressMs = viewConfiguration.longPressTimeoutMillis
-    var lastTapAt = 0L
-    var lastTapPos = Offset.Zero
+    val taps = TapTracker(t, slop)
     coroutineScope {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -197,6 +179,7 @@ private fun Modifier.planGesturesInput(
             var multi = false
             var longPressed = false
             var travel = Offset.Zero
+            var twist = 0f
             val longPress = longPressOf()?.let { cb ->
                 launch {
                     kotlinx.coroutines.delay(longPressMs)
@@ -207,12 +190,15 @@ private fun Modifier.planGesturesInput(
                 val event = awaitPointerEvent()
                 if (event.changes.count { it.pressed } >= 2) multi = true
                 if (multi) {
-                    val c = event.calculateCentroid(useCurrent = true)
-                    if (c != Offset.Unspecified) t.zoomAround(t.scale * event.calculateZoom(), c)
-                    val pan = event.calculatePan()
-                    t.offsetX += pan.x
-                    t.offsetY += pan.y
-                    t.clamp()
+                    val canRotate = rotatedOf() != null
+                    if (canRotate && !t.rotating) {
+                        twist += event.calculateRotation()
+                        if (kotlin.math.abs(twist) > ROTATE_START_DEG) t.beginFreeRotation()
+                    }
+                    if (t.rotating) {
+                        val c = event.calculateCentroid(useCurrent = true)
+                        if (c != Offset.Unspecified) t.freeGesture(c, event.calculateZoom(), event.calculateRotation(), event.calculatePan())
+                    } else t.pinchPan(event)
                     moved = true
                     event.changes.forEach { it.consume() }
                 } else {
@@ -220,6 +206,7 @@ private fun Modifier.planGesturesInput(
                     travel += change.positionChange()
                     if (hypot(travel.x, travel.y) > slop) moved = true
                     if ((t.zoomedIn || allowPanOf()) && moved) {
+                        t.settleSpin()
                         val d = change.positionChange()
                         t.offsetX += d.x
                         t.offsetY += d.y
@@ -229,19 +216,44 @@ private fun Modifier.planGesturesInput(
                 }
             } while (event.changes.any { it.pressed })
             longPress?.cancel()
+            // 松手：吸到最近的 90° 整数倍，连贯转过去
+            if (t.rotating) rotatedOf()?.invoke(t.endFreeRotation())
             if (moved || multi || longPressed) return@awaitEachGesture
-            // 双击的判据是「两次点按间隔 < 300ms」：用 kotlin.time.Clock 而不是 System.currentTimeMillis
-            //（:core 的公共代码里没有 java.lang.System；两者都是墙钟毫秒）
-            val now = Clock.System.now().toEpochMilliseconds()
-            val p = down.position
-            if (now - lastTapAt < 300 && hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) < slop * 4) {
-                lastTapAt = 0L
-                launch { t.toggleZoom(p) }
-            } else {
-                lastTapAt = now
-                lastTapPos = p
-                tapOf()(p)
-            }
+            taps.onTap(down.position, this@coroutineScope, tapOf())
+        }
+    }
+}
+
+/** 双指：绕质心缩放并跟着平移。 */
+private fun PlanTransform.pinchPan(event: PointerEvent) {
+    settleSpin()
+    val c = event.calculateCentroid(useCurrent = true)
+    if (c != Offset.Unspecified) zoomAround(scale * event.calculateZoom(), c)
+    val pan = event.calculatePan()
+    offsetX += pan.x
+    offsetY += pan.y
+    clamp()
+}
+
+/** 记住上一次点按，区分单击与双击（放大 / 复位）。 */
+private class TapTracker(private val t: PlanTransform, private val slop: Float) {
+    private var lastTapAt = 0L
+    private var lastTapPos = Offset.Zero
+    private var lastTapScale = 1f
+
+    fun onTap(p: Offset, scope: kotlinx.coroutines.CoroutineScope, single: (Offset) -> Unit) {
+        // 双击的判据是「两次点按间隔 < 300ms」：用 kotlin.time.Clock 而不是 System.currentTimeMillis
+        //（:core 的公共代码里没有 java.lang.System；两者都是墙钟毫秒）
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (now - lastTapAt < 300 && hypot(p.x - lastTapPos.x, p.y - lastTapPos.y) < slop * 4) {
+            lastTapAt = 0L
+            // 第一下可能已启动聚焦动画：放大还是复位按第一下之前的缩放判断
+            scope.launch { t.toggleZoom(p, lastTapScale) }
+        } else {
+            lastTapAt = now
+            lastTapPos = p
+            lastTapScale = t.scale
+            single(p)
         }
     }
 }
@@ -261,7 +273,8 @@ private fun rememberPlanDim(): ColorFilter? {
 @Composable
 private fun SeatPlanView(
     layout: SeatLayout,
-    images: PlanImages,
+    /** 学校底图；有重绘标注时可以还没到（null），只在退回原图时要它。 */
+    images: PlanImages?,
     /** 绑定键：同一区域补图后不重置视野，换区域才重置。 */
     planKey: Any,
     transform: PlanTransform,
@@ -272,6 +285,16 @@ private fun SeatPlanView(
     /** 非空时画热力：有人的座位周围一圈红晕，空座按好坐程度从琥珀到绿，推荐的几个描边。 */
     heat: SeatHeat? = null,
     allowSingleFingerPanAlways: Boolean = false,
+    /** 非空时按标注重绘（见 [PlanScene]），否则贴学校底图。 */
+    scene: PlanScene? = null,
+    /** 双指转过的朝向；null = 重绘图按视口方向自动摆，原图不转。 */
+    manualTurns: Int? = null,
+    /** 双指转完吸到的朝向。 */
+    onRotated: ((Int) -> Unit)? = null,
+    /** 座位状态的显出程度（0 = 无状态，1 = 实时状态）。 */
+    statusFade: Float = 1f,
+    /** 刷新后状态变了的座位，逐个过渡（见 [SeatStatusChanges]）。 */
+    changes: SeatStatusChanges? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -282,28 +305,40 @@ private fun SeatPlanView(
     val favColor = MiuixTheme.colorScheme.primaryVariant
     val density = LocalDensity.current
     val dim = rememberPlanDim()
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    // 重绘细看时一屏上百个座位号，缓存要够大
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 256)
+    val palette = rememberPlanPalette()
+    val icons = rememberPlanIcons()
+    val scope = rememberCoroutineScope()
+    val turns = manualTurns ?: if (scene != null) scene.quarterTurnsFor(transform.viewport) else 0
     // 换区域才重置视野；同一区域补图（新的 PlanImages 实例）不该把用户拖好的视野拉回全览。
     // 视口尺寸变化由 onSizeChanged -> updateViewport 保持视野中心与比例。
-    LaunchedEffect(planKey, transform) {
-        transform.bind(
+    LaunchedEffect(planKey, transform, scene, turns) {
+        if (scene != null) {
+            transform.bind(planKey, scene.map.w, scene.map.h, scene.bounds, turns, clipToHome = true)
+        } else if (images != null) transform.bind(
             planKey,
             images.origWidth,
             images.origHeight,
             Rect(0f, 0f, images.origWidth.toFloat(), images.origHeight.toFloat()),
+            turns,
         )
     }
 
-    fun seatAt(p: Offset): PlanSeat? {
-        val (ix, iy) = transform.toImage(p)
-        layout.seats.firstOrNull { ix >= it.left && ix <= it.right && iy >= it.top && iy <= it.bottom }?.let { return it }
-        // 没正中也找最近的：手指比座位粗，差一点就落空太挫败。容差按屏幕 18dp 折算。
-        val tol = with(density) { 18.dp.toPx() } / transform.scale
-        return layout.seats
-            .map { it to hypot(ix - (it.left + it.width / 2), iy - (it.top + it.height / 2)) }
-            .filter { (seat, d) -> d <= tol + max(seat.width, seat.height) / 2 }
-            .minByOrNull { it.second }?.first
+    // 转 90° 的连贯过渡：每帧写进度，地图按那一刻的角度真画（见 PlanTransform.spin）
+    val spin = transform.spin
+    LaunchedEffect(spin) {
+        val sp = spin ?: return@LaunchedEffect
+        androidx.compose.animation.core.animate(
+            0f, 1f,
+            animationSpec = androidx.compose.animation.core.tween(380, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        ) { v, _ -> transform.spinProgress = v }
+        transform.endSpin(sp)
     }
+
+    val touchRadiusPx = with(density) { 18.dp.toPx() }
+    // 重绘时座位按规整后的位置画，点选也按它算
+    fun seatAt(p: Offset) = findSeatAt(scene?.seats ?: layout.seats, transform.toImage(p), touchRadiusPx / transform.scaleNow)
 
     Canvas(
         modifier
@@ -311,6 +346,7 @@ private fun SeatPlanView(
             .planGestures(
                 transform, images to layout,
                 allowSingleFingerPanAlways = allowSingleFingerPanAlways,
+                onRotated = onRotated,
                 onLongPress = { p ->
                     seatAt(p)?.let { seat ->
                         if (seat.seatId == currentSelected) {
@@ -319,87 +355,28 @@ private fun SeatPlanView(
                         } else onSelect(seat)
                     }
                 },
-            ) { onSelect(seatAt(it)) },
+            ) { p ->
+                val seat = seatAt(p)
+                // 重绘全景下座位只有几 px，点一下先放大到那张桌子，进了细看再选座；已放到最大就直接选
+                val zoom = scene?.overviewTapZoom(transform, density.density)
+                if (seat != null && zoom != null) {
+                    scope.launch { transform.focusOn(seat.center, zoom) }
+                } else onSelect(seat)
+            },
     ) {
-        if (!transform.ready) return@Canvas
-        val s = transform.scale
-        withTransform({
-            translate(transform.offsetX, transform.offsetY)
-            scale(s, s, pivot = Offset.Zero)
-        }) {
-            drawImage(
-                images.base,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(images.base.width, images.base.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(images.origWidth, images.origHeight),
-                colorFilter = dim,
-                filterQuality = FilterQuality.Medium,
+        if (scene != null) {
+            drawRedrawnPlan(
+                scene, transform, palette, icons, measurer, selectedSeatId, favorites, heat?.picks.orEmpty(), statusFade,
+                changes = changes?.changed.orEmpty(), changeT = changes?.progress?.value ?: 1f,
             )
-            for (seat in layout.seats) {
-                val topLeft = Offset(seat.left, seat.top)
-                val size = Size(seat.width, seat.height)
-                if (seat.available) {
-                    // 底图上空座本来就是绿色，不再叠色；收藏的空座描一圈，好在一片绿里找到它
-                    if (seat.seatId in favorites) drawRect(favColor, topLeft, size, style = Stroke(2.dp.toPx() / s))
-                    continue
-                }
-                val tile = images.tiles[seat.status]
-                if (tile != null) {
-                    val k = tile.width.toFloat() / images.origWidth
-                    val sx = (seat.left * k).toInt().coerceIn(0, tile.width - 1)
-                    val sy = (seat.top * k).toInt().coerceIn(0, tile.height - 1)
-                    val sw = (seat.width * k).toInt().coerceIn(1, tile.width - sx)
-                    val sh = (seat.height * k).toInt().coerceIn(1, tile.height - sy)
-                    drawImage(
-                        tile,
-                        srcOffset = IntOffset(sx, sy), srcSize = IntSize(sw, sh),
-                        dstOffset = IntOffset(seat.left.toInt(), seat.top.toInt()),
-                        dstSize = IntSize(seat.width.toInt().coerceAtLeast(1), seat.height.toInt().coerceAtLeast(1)),
-                        colorFilter = dim,
-                        filterQuality = FilterQuality.Medium,
-                    )
-                } else {
-                    drawRect(fallbackColor(seat.status).copy(alpha = 0.4f), topLeft, size)
-                }
-            }
-            if (heat != null) {
-                // 底层：按片铺上座率（越满越红），座位再密也看得出哪片空
-                val radius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() / s)
-                heat.zones.forEach { z ->
-                    val color = androidx.compose.ui.graphics.lerp(HEAT_GOOD, HEAT_WARM, z.ratio)
-                    drawRoundRect(
-                        color.copy(alpha = 0.10f + 0.16f * z.ratio),
-                        Offset(z.left, z.top), Size(z.right - z.left, z.bottom - z.top), radius,
-                    )
-                }
-                // 上层只标空座：描边颜色是好坐程度，不填底，座位号不被盖住
-                val edge = 1.6.dp.toPx() / s
-                for (seat in layout.seats) {
-                    if (!seat.available) continue
-                    val score = heat.comfort[seat.seatId]?.score ?: continue
-                    val color = androidx.compose.ui.graphics.lerp(HEAT_POOR, HEAT_GOOD, score)
-                    drawRect(color, Offset(seat.left, seat.top), Size(seat.width, seat.height), style = Stroke(edge))
-                }
-                // 推荐座位：主色粗框 + 序号角标
-                val pad = 3.dp.toPx() / s
-                val badge = 8.dp.toPx() / s
-                heat.picks.forEachIndexed { i, seat ->
-                    drawRect(
-                        primary,
-                        Offset(seat.left - pad, seat.top - pad),
-                        Size(seat.width + pad * 2, seat.height + pad * 2),
-                        style = Stroke(3.dp.toPx() / s),
-                    )
-                    val c = Offset(seat.right + pad, seat.top - pad)
-                    drawCircle(Color.White, badge + 1.5.dp.toPx() / s, c)
-                    drawCircle(primary, badge, c)
-                    val label = measurer.measure("${i + 1}", androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                    withTransform({ scale(1f / s, 1f / s, pivot = c) }) {
-                        drawText(label, topLeft = Offset(c.x - label.size.width / 2f, c.y - label.size.height / 2f))
-                    }
-                }
-            }
+            return@Canvas
+        }
+        if (!transform.ready || images == null) return@Canvas
+        val s = transform.scaleNow
+        withTransform({ transform.applyTo(this) }) {
+            drawPlanBitmap(images, dim)
+            drawBitmapSeatStates(layout, images, dim, favorites, favColor, s)
+            if (heat != null) drawBitmapHeat(layout, heat, primary, measurer, s)
             layout.seats.firstOrNull { it.seatId == selectedSeatId }?.let { seat ->
                 val pad = 2.dp.toPx() / s
                 drawRect(
@@ -413,12 +390,120 @@ private fun SeatPlanView(
     }
 }
 
+private fun findSeatAt(seats: List<PlanSeat>, imagePoint: Offset, tolerance: Float): PlanSeat? {
+    val (ix, iy) = imagePoint
+    seats.firstOrNull { ix >= it.left && ix <= it.right && iy >= it.top && iy <= it.bottom }?.let { return it }
+    // 手指比座位粗，没点正也在容差内找最近的座位。
+    return seats
+        .map { it to hypot(ix - (it.left + it.width / 2), iy - (it.top + it.height / 2)) }
+        .filter { (seat, d) -> d <= tolerance + max(seat.width, seat.height) / 2 }
+        .minByOrNull { it.second }?.first
+}
+
+private fun PlanScene.overviewTapZoom(transform: PlanTransform, density: Float): Float? {
+    if (transform.atMaxZoom || lodAt(transform.scale, density) != PlanLod.Overview) return null
+    return detailScale(density) / transform.homeScale
+}
+
+private fun DrawScope.drawPlanBitmap(images: PlanImages, dim: ColorFilter?) {
+    drawImage(
+        images.base,
+        srcOffset = IntOffset.Zero,
+        srcSize = IntSize(images.base.width, images.base.height),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(images.origWidth, images.origHeight),
+        colorFilter = dim,
+        filterQuality = FilterQuality.Medium,
+    )
+}
+
+private fun DrawScope.drawBitmapSeatStates(
+    layout: SeatLayout, images: PlanImages, dim: ColorFilter?, favorites: Set<String>, favColor: Color, s: Float,
+) {
+    for (seat in layout.seats) {
+        val topLeft = Offset(seat.left, seat.top)
+        val size = Size(seat.width, seat.height)
+        if (seat.available) {
+            // 底图上空座本来就是绿色，不再叠色；收藏的空座描一圈，好在一片绿里找到它
+            if (seat.seatId in favorites) drawRect(favColor, topLeft, size, style = Stroke(2.dp.toPx() / s))
+            continue
+        }
+        val tile = images.tiles[seat.status]
+        if (tile != null) {
+            val k = tile.width.toFloat() / images.origWidth
+            val sx = (seat.left * k).toInt().coerceIn(0, tile.width - 1)
+            val sy = (seat.top * k).toInt().coerceIn(0, tile.height - 1)
+            val sw = (seat.width * k).toInt().coerceIn(1, tile.width - sx)
+            val sh = (seat.height * k).toInt().coerceIn(1, tile.height - sy)
+            drawImage(
+                tile,
+                srcOffset = IntOffset(sx, sy), srcSize = IntSize(sw, sh),
+                dstOffset = IntOffset(seat.left.toInt(), seat.top.toInt()),
+                dstSize = IntSize(seat.width.toInt().coerceAtLeast(1), seat.height.toInt().coerceAtLeast(1)),
+                colorFilter = dim,
+                filterQuality = FilterQuality.Medium,
+            )
+        } else {
+            drawRect(fallbackColor(seat.status).copy(alpha = 0.4f), topLeft, size)
+        }
+    }
+}
+
+private fun DrawScope.drawBitmapHeat(
+    layout: SeatLayout, heat: SeatHeat, primary: Color, measurer: TextMeasurer, s: Float,
+) {
+    // 底层：按片铺上座率（越满越红），座位再密也看得出哪片空
+    val radius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx() / s)
+    heat.zones.forEach { z ->
+        val color = androidx.compose.ui.graphics.lerp(HEAT_GOOD, HEAT_WARM, z.ratio)
+        drawRoundRect(
+            color.copy(alpha = 0.10f + 0.16f * z.ratio),
+            Offset(z.left, z.top), Size(z.right - z.left, z.bottom - z.top), radius,
+        )
+    }
+    // 上层只标空座：描边颜色是好坐程度，不填底，座位号不被盖住
+    val edge = 1.6.dp.toPx() / s
+    for (seat in layout.seats) {
+        if (!seat.available) continue
+        val score = heat.comfort[seat.seatId]?.score ?: continue
+        val color = androidx.compose.ui.graphics.lerp(HEAT_POOR, HEAT_GOOD, score)
+        drawRect(color, Offset(seat.left, seat.top), Size(seat.width, seat.height), style = Stroke(edge))
+    }
+    // 推荐座位：主色粗框 + 序号角标
+    val pad = 3.dp.toPx() / s
+    val badge = 8.dp.toPx() / s
+    heat.picks.forEachIndexed { i, seat ->
+        drawRect(
+            primary,
+            Offset(seat.left - pad, seat.top - pad),
+            Size(seat.width + pad * 2, seat.height + pad * 2),
+            style = Stroke(3.dp.toPx() / s),
+        )
+        val c = Offset(seat.right + pad, seat.top - pad)
+        drawCircle(Color.White, badge + 1.5.dp.toPx() / s, c)
+        drawCircle(primary, badge, c)
+        val label = measurer.measure("${i + 1}", androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+        withTransform({ scale(1f / s, 1f / s, pivot = c) }) {
+            drawText(label, topLeft = Offset(c.x - label.size.width / 2f, c.y - label.size.height / 2f))
+        }
+    }
+}
+
 /** 热力模式要的数据：每个座位好不好坐，和最值得坐的几个空座。 */
 class SeatHeat(
     val comfort: Map<String, SeatComfort.Comfort>,
     val picks: List<PlanSeat>,
     val zones: List<SeatComfort.Zone> = emptyList(),
 )
+
+/** 热力开着时按本地评分算：描边的是分数最高的几个空座。 */
+@Composable
+private fun rememberSeatHeat(seats: List<PlanSeat>?, heatOn: Boolean): SeatHeat? = remember(seats, heatOn) {
+    seats?.takeIf { heatOn && it.isNotEmpty() }?.let { seats ->
+        val comfort = SeatComfort.of(seats)
+        SeatHeat(comfort, SeatComfort.best(seats, comfort), SeatComfort.zones(seats))
+    }
+}
 
 private val HEAT_WARM = Color(0xFFE5534B)
 private val HEAT_POOR = Color(0xFFE3A33B)
@@ -431,7 +516,7 @@ private fun fallbackColor(status: Int): Color = when (status) {
     else -> Color(0xFF9AA0A6)
 }
 
-private fun planStatusLabel(status: Int): String = when (status) {
+internal fun planStatusLabel(status: Int): String = when (status) {
     PlanSeat.FREE -> "空闲"
     PlanSeat.BOOKED -> "已被预约"
     PlanSeat.INSIDE -> "使用中"
@@ -441,75 +526,62 @@ private fun planStatusLabel(status: Int): String = when (status) {
 }
 
 /**
- * 平面图对手机屏幕方向的期望；平板 / 桌面端无需锁方向，宿主忽略。
- */
-enum class PlanOrientation {
-    /** 恢复应用默认方向策略（例如切回列表视图或页面不可见时）。 */
-    Default,
-    /** 遵循系统自动旋转开关：手机横拿自动进入横屏工作台。 */
-    Auto,
-    /** 用户手动点「横屏」按钮：强制横屏。 */
-    ForceLandscape,
-    /** 用户在横屏下手动点「竖屏」按钮：切回竖屏。 */
-    ForcePortrait,
-}
-
-/**
  * 平面图的页面级 UI 状态：提升到 [LibraryScreen] 持有，
- * 保证横竖屏切换、折叠侧边栏、数据刷新时选中座位、热力开关与相机视野不丢失。
+ * 刷新数据、切列表再切回来时选中座位、热力开关与视野不丢。
  */
 @Stable
 class SeatPlanUiState {
     val selected = mutableStateOf<String?>(null)
     val heatOn = mutableStateOf(false)
-    /** 手机端手动点的方向覆盖；null 表示跟随系统自动旋转（[PlanOrientation.Auto]）。 */
-    val orientationOverride = mutableStateOf<PlanOrientation?>(null)
-    /** 横屏工作台右侧边栏是否收起。 */
-    val sidebarCollapsed = mutableStateOf(false)
-    /** 兼容旧预览调用，工作台本身不再使用独立 Dialog。 */
-    val fullscreen = mutableStateOf(false)
-    /** 与视口无关的相机变换：竖屏卡片与横屏工作台共用同一份实例。 */
+    /** 有标注的区域默认重绘；关掉看学校原图。 */
+    val redraw = mutableStateOf(true)
+    /** 要选中并聚焦的座位（推荐、扫码点过来的）：由平面图按画出来的位置聚焦，聚焦完清空。 */
+    val focusRequest = mutableStateOf<String?>(null)
+    /** 双指转过的朝向（0 / 1 / 2 / -1 个 90°）；null = 按屏幕方向自动摆。换区域回到自动。 */
+    val manualTurns = mutableStateOf<Int?>(null)
     internal val transform = PlanTransform()
 }
 
+/** 底部那张卡（见 `LibraryDock`）要的平面图信息：座位、选中的那个、设施与舒适度，以及「选中并聚焦」。 */
+class PlanDockContext(
+    /** 座位状态是不是实时的：不是就不推荐、不给预约（状态是缓存里的旧值）。 */
+    val fresh: Boolean,
+    val seats: List<PlanSeat>,
+    val selected: PlanSeat?,
+    val hasSocket: (PlanSeat) -> Boolean,
+    val comfort: Map<String, SeatComfort.Comfort>,
+    /** 选中这个座位并把它移进可见区。 */
+    val pick: (String) -> Unit,
+)
+
 /**
- * 竖屏平面图卡片：整层图（点区域切区域）、区域座位图、选中信息条三块同宽，合在一张卡里。
- * 三块高度合计不超过 [maxHeight]：手机上把头部卡片滚走后正好一屏。
+ * 平面图：地图铺满给它的整块区域。图例在左上，右上角一列圆钮（热力、刷新、原图 / 重绘、复位）；
+ * 那张卡由页面经 [dock] 给（我的预约、当前区域、推荐 / 已选座位）：
+ * 窄屏浮在地图底部，量出来的高度交给地图让位；宽屏（[dockAside]）放在地图右侧一栏。
  *
- * @param floor 这一层的整张图和全部矩形（含楼梯、出口）；默认视野按全部矩形框，免得裁掉东西
- * @param pickableAreas 其中能点的区域（开放的）
- * @param freeText 当前区域的空闲统计，如「空闲 23 / 120」，放在区域行里
- * @param canBook 本端能不能预约（见 [LibrarySource.canBook]）。false 时选中座位也不出「预约」按钮
- * @param hasExistingBooking 当前是否已有有效预约（用于区分「预约」与「换座」文案）
- * @param onRequestLandscape 非空时在地图右上角显示「横屏」按钮，点击切入横屏工作台
+ * @param barModifier 卡的外边距（垫出悬浮底栏、导航条）
  */
 @Composable
 fun SeatPlanPanel(
-    floor: Pair<SeatLayout, PlanImages>?,
-    pickableAreas: Set<String>,
-    /** 区域码 → 名字：没有整层图时，换区域的菜单用它。 */
-    areaNames: Map<String, String>,
-    selectedArea: String,
-    areaName: String,
-    freeText: String?,
-    onPickArea: (String) -> Unit,
     layout: SeatLayout?,
     images: PlanImages?,
+    selectedArea: String,
     loading: Boolean,
     error: String?,
     onRetry: () -> Unit,
     onShowList: () -> Unit,
-    maxHeight: Dp,
     favorites: Set<String>,
     onToggleFavorite: (String) -> Unit,
-    isBooking: Boolean,
-    onBook: (String) -> Unit,
-    canBook: Boolean = true,
-    hasExistingBooking: Boolean = false,
-    onRequestLandscape: (() -> Unit)? = null,
-    /** 屁岱挑的座位：非空时直接打开热力图，描边换成这几个。 */
-    agentPicks: List<String> = emptyList(),
+    onRefresh: (() -> Unit)? = null,
     state: SeatPlanUiState? = null,
+    barModifier: Modifier = Modifier,
+    /** 宽屏：卡放在地图右侧一栏，不再浮在地图上。 */
+    dockAside: Boolean = false,
+    /** [layout] 里的状态是不是实时的：不是就先画成无状态，回来再淡入（见 LibraryViewModel.planStatusFresh）。 */
+    statusFresh: Boolean = true,
+    /** 状态成功落地一次加一（见 LibraryViewModel.statusVersion）：数据一模一样也知道刷新回来了。 */
+    statusVersion: Int = 0,
+    dock: @Composable (PlanDockContext) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // 按区域记选中：刷新座位状态后选中不丢，状态按新数据重新取
@@ -517,857 +589,265 @@ fun SeatPlanPanel(
     val scope = rememberCoroutineScope()
     var selected by ui.selected
     if (state == null) LaunchedEffect(selectedArea) { selected = null }
-    val selectedSeat = layout?.seats?.firstOrNull { it.seatId == selected }
     var heatOn by ui.heatOn
-    if (state == null) LaunchedEffect(agentPicks) { heatOn = agentPicks.isNotEmpty() }
-    val heat = remember(layout, heatOn, agentPicks) {
-        layout?.takeIf { heatOn }?.seats?.let { seats ->
-            val comfort = SeatComfort.of(seats)
-            val agent = agentPicks.mapNotNull { id -> seats.firstOrNull { it.seatId == id && it.available } }
-            SeatHeat(comfort, agent.ifEmpty { SeatComfort.best(seats, comfort) }, SeatComfort.zones(seats))
-        }
+    val scene = rememberPlanScene(selectedArea, layout, images, ui)
+    // 热力按画出来的座位算（重绘图压过排布，位置和学校原始坐标不一样）
+    val heat = rememberSeatHeat(scene?.seats ?: layout?.seats, heatOn)
+    // 重绘时用规整后的座位（位置和图上一致），状态两份一样
+    val seats = scene?.seats ?: layout?.seats.orEmpty()
+    val selectedSeat = seats.firstOrNull { it.seatId == selected }
+    val palette = rememberPlanPalette()
+    // 状态淡入：换区域时立刻归零（不拿缓存里的旧状态冒充），实时状态到了再显出来
+    val statusFade by androidx.compose.animation.core.animateFloatAsState(
+        if (statusFresh) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(if (statusFresh) 420 else 0),
+        label = "seatStatusFade",
+    )
+    // 刷新回来：只有状态真变了的座位逐个过渡（旧色 → 新色、弹一下）；换区域重新记
+    val statusChanges = remember(selectedArea) { SeatStatusChanges() }
+    LaunchedEffect(layout, statusFresh, statusVersion) { if (statusFresh) layout?.let { statusChanges.update(it.seats) } }
+    // 每进一个区域，能画了就整张淡入一次
+    val canDraw = layout != null && (scene != null || images != null) && error == null
+    val appear = remember(selectedArea) { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(selectedArea, canDraw) { if (canDraw) appear.animateTo(1f, androidx.compose.animation.core.tween(260)) }
+    // 推荐要的舒适度不随热力开关：没开热力也能点「推荐」
+    val comfort = remember(layout) { layout?.seats?.let(SeatComfort::of).orEmpty() }
+    // 上面的图例、下面的卡各盖住一截：两头量出来一起交给地图，取景和拖动边界都让开
+    // 尺寸回调在布局阶段，直接交给地图（不经组合：组合里读不到这两次测量）
+    val insets = remember { IntArray(2) }
+    // 拖到底时最后一排和底部卡之间留出的空白
+    val gapPx = with(LocalDensity.current) { 24.dp.roundToPx() }
+    fun applyInsets(top: Int = insets[0], bottom: Int = insets[1]) {
+        insets[0] = top
+        insets[1] = bottom
+        ui.transform.updateInsets(top = top, bottom = bottom, gap = gapPx)
     }
-    val floorBounds = remember(floor) { floor?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
-
-    // 一张卡从上到下：区域行 →（展开时）整层图 → 座位图 → 信息条。区域只在这一行出现一次，
-    // 能换就带 ▾：有整层图就在下面展开点选，选完自动收回；没有整层图退回菜单。
-    var floorOpen by remember { mutableStateOf(false) }
-    var areaMenuOpen by remember { mutableStateOf(false) }
-    val hasFloor = floor != null && floorBounds != null
-    val switchable = pickableAreas.size > 1
-
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
-        val width = maxWidth
-        val barHeight = 58.dp
-        val floorFull = floorBounds?.let { (width * (it.height / it.width)).coerceIn(130.dp, 220.dp) } ?: 0.dp
-        val mapBudget = (maxHeight - AreaRowHeight - barHeight).coerceAtLeast(200.dp)
-
-        Column(Modifier.fillMaxWidth()) {
-            androidx.compose.foundation.layout.Box {
-                AreaSwitchRow(
-                    // 整层只有一个区域时它就叫楼层名，上面的楼层切换已经说过了，只留空闲数
-                    areaName = areaName.takeIf { switchable },
-                    freeText = freeText,
-                    switchable = switchable,
-                    open = floorOpen || areaMenuOpen,
-                    onClick = { if (hasFloor) floorOpen = !floorOpen else areaMenuOpen = true },
-                    trailing = { if (layout != null && images != null && error == null) HeatToggle(heatOn) { heatOn = !heatOn } },
-                )
-                if (!hasFloor) com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                    expanded = areaMenuOpen,
-                    onDismissRequest = { areaMenuOpen = false },
-                    morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-                ) {
-                    pickableAreas.forEach { code ->
-                        com.xjtu.toolbox.ui.components.AppDropdownOption(
-                            text = areaNames[code] ?: code,
-                            selected = code == selectedArea,
-                            onClick = { areaMenuOpen = false; onPickArea(code) },
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(
-                visible = floorOpen && hasFloor,
-                enter = androidx.compose.animation.expandVertically() + fadeIn(),
-                exit = androidx.compose.animation.shrinkVertically() + fadeOut(),
-            ) {
-                val f = floor
-                val b = floorBounds
-                if (f != null && b != null) FloorPlanView(
-                    layout = f.first,
-                    images = f.second,
-                    bounds = b,
-                    pickable = pickableAreas,
-                    selectedArea = selectedArea,
-                    onPick = {
-                        onPickArea(it)
-                        floorOpen = false
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .height(floorFull),
-                )
-            }
-            when {
-                error != null -> Column(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
-                        Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("看列表") }
-                    }
-                }
-                layout == null || images == null -> com.xjtu.toolbox.ui.components.LoadingState(
-                    message = "正在加载平面图…",
-                    modifier = Modifier.fillMaxWidth().height(240.dp),
-                )
-                else -> {
-                    // 框高按图的比例，太高的图封顶
-                    val mapHeight = (width * (images.origHeight.toFloat() / images.origWidth)).coerceAtMost(mapBudget)
-                    Column {
-                        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(mapHeight)) {
-                            SeatPlanView(
-                                layout = layout,
-                                images = images,
-                                planKey = selectedArea,
-                                transform = ui.transform,
-                                selectedSeatId = selected,
-                                favorites = favorites,
-                                onSelect = { selected = it?.seatId },
-                                onToggleFavorite = onToggleFavorite,
-                                heat = heat,
-                                modifier = Modifier.fillMaxSize().clipToBounds().background(Color(0xFF8A6A45)),
-                            )
-                            Row(
-                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                if (ui.transform.zoomedIn) {
-                                    PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
-                                        scope.launch { ui.transform.animateToHome() }
-                                    }
-                                }
-                                if (onRequestLandscape != null) {
-                                    // 已经强制横屏但窗口太窄、工作台没起来时，这个按钮要能切回竖屏
-                                    val forcedLandscape = ui.orientationOverride.value == PlanOrientation.ForceLandscape
-                                    PlanCornerButton(
-                                        if (forcedLandscape) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                        if (forcedLandscape) "退出横屏" else "横屏查看",
-                                    ) { onRequestLandscape() }
-                                }
-                            }
-                        }
-                        PlanInfoBar(
-                            seat = selectedSeat,
-                            favorite = selectedSeat?.seatId in favorites,
-                            canBook = canBook,
-                            hasExistingBooking = hasExistingBooking,
-                            enabled = !isBooking && !loading,
-                            isBooking = isBooking,
-                            onBook = onBook,
-                            onToggleFavorite = onToggleFavorite,
-                            heat = heat,
-                            onPick = { seatId ->
-                                selected = seatId
-                                layout.seats.firstOrNull { it.seatId == seatId }?.let { target ->
-                                    scope.launch {
-                                        ui.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
-                                    }
-                                }
-                            },
-                            modifier = Modifier.height(barHeight),
-                        )
-                    }
-                }
-            }
-        }
+    // 看学校原图时没有图例，顶上不用再让
+    val legendShown = scene != null && layout != null && images != null && error == null
+    LaunchedEffect(legendShown) { if (!legendShown) applyInsets(top = 0) }
+    // 推荐、扫码点过来的座位：按画出来的位置（重绘后）选中并聚焦
+    val focusId = ui.focusRequest.value
+    LaunchedEffect(focusId, seats) {
+        val id = focusId ?: return@LaunchedEffect
+        val target = seats.firstOrNull { it.seatId == id } ?: return@LaunchedEffect
+        selected = id
+        ui.transform.focusOn(target.center)
+        ui.focusRequest.value = null
     }
-}
+    // 选中的座位若被底部卡盖住，挪到可见区（缩放不变）
+    LaunchedEffect(selectedSeat?.seatId) {
+        val target = selectedSeat ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(60) // 等底部卡量出新高度
+        ui.transform.reveal(target.center)
+    }
 
-internal val AreaRowHeight = 56.dp
-
-/**
- * 区域行：区域名（能换就带 ▾，点它换区域）+ 空闲数，右边留给 [trailing]。
- * 平面图卡和列表模式共用，区域名在页面上只出现这一处。
- * @param areaName null = 这一层只有一个区域，不写名字，只留空闲数
- */
-@Composable
-internal fun AreaSwitchRow(
-    areaName: String?,
-    freeText: String?,
-    switchable: Boolean,
-    open: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    trailing: @Composable () -> Unit = {},
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    Row(
-        modifier.fillMaxWidth().height(AreaRowHeight).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = switchable, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        ) {
-            if (areaName != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    areaName,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (switchable) {
-                    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "areaChevron")
-                    Icon(
-                        Icons.Default.ExpandMore,
-                        contentDescription = if (open) "收起" else "换区域",
-                        tint = primary,
-                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
-                    )
-                }
-            }
-            if (freeText != null) Text(
-                freeText,
-                style = if (areaName != null) MiuixTheme.textStyles.footnote2 else MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
+    val dockContext = PlanDockContext(
+        fresh = statusFresh,
+        seats = seats,
+        selected = selectedSeat,
+        hasSocket = { seat -> scene?.hasSocket(seat) == true },
+        comfort = comfort,
+        pick = { seatId ->
+            selected = seatId
+            seats.firstOrNull { it.seatId == seatId }?.let { target -> scope.launch { ui.transform.focusOn(target.center) } }
+        },
+    )
+    // 宽屏：卡在右侧一栏，地图底下不用让
+    LaunchedEffect(dockAside) { if (dockAside) applyInsets(bottom = 0) }
+    Row(modifier) {
+    androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight().clipToBounds().background(palette.outside)) {
+        when {
+            error != null -> PlanErrorBlock(error, onRetry, onShowList, Modifier.align(Alignment.Center).padding(24.dp))
+            // 有标注的区域只等座位位置（缓存里有就不等）；没有标注的才要学校底图
+            layout == null || (scene == null && images == null) -> com.xjtu.toolbox.ui.components.LoadingState(
+                message = "正在加载平面图…",
+                modifier = Modifier.fillMaxSize(),
             )
+            else -> {
+                SeatPlanView(
+                    layout = layout,
+                    images = images,
+                    planKey = selectedArea,
+                    transform = ui.transform,
+                    selectedSeatId = selected,
+                    favorites = favorites,
+                    onSelect = { selected = it?.seatId },
+                    onToggleFavorite = onToggleFavorite,
+                    heat = heat,
+                    scene = scene,
+                    manualTurns = ui.manualTurns.value,
+                    onRotated = { ui.manualTurns.value = it },
+                    statusFade = statusFade,
+                    changes = statusChanges,
+                    // 原图和重绘图四周都用同一种底色，和页面接上；每进一个区域整张图淡入一次
+                    modifier = Modifier.fillMaxSize().background(palette.outside).graphicsLayer { alpha = appear.value },
+                )
+                Column(Modifier.align(Alignment.TopStart)) {
+                    if (scene != null) PlanLegend(
+                        palette,
+                        Modifier.onSizeChanged { applyInsets(top = it.height) }.padding(10.dp),
+                    )
+                    // 放大后左上角给一张缩略图：框出正在看的那块，转着看时框跟着转。
+                    // 只在地图动的时候出现，停手 2 秒淡掉（像地图 App 的指南针），碰一下地图就回来，点它复位
+                    val minimapAwake = rememberMinimapAwake(ui.transform)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = (ui.transform.zoomedIn || ui.transform.rotating) && minimapAwake,
+                        enter = fadeIn(androidx.compose.animation.core.tween(120)),
+                        exit = fadeOut(androidx.compose.animation.core.tween(300)),
+                    ) {
+                        if (scene != null || images != null) PlanMinimap(
+                            scene = scene,
+                            images = images,
+                            planKey = selectedArea,
+                            main = ui.transform,
+                            palette = palette,
+                            onClick = { scope.launch { ui.transform.animateToHome() } },
+                            modifier = Modifier.padding(start = 10.dp, top = if (scene != null) 0.dp else 10.dp),
+                        )
+                    }
+                }
+                Column(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalAlignment = Alignment.End) {
+                    PlanCornerButton(Icons.Default.Whatshot, if (heatOn) "关掉热力图" else "热力图：看哪片空、哪里好坐", active = heatOn) {
+                        heatOn = !heatOn
+                    }
+                    PanelCornerButtons(ui, selectedArea, onRefresh, refreshing = loading && layout != null, changes = statusChanges)
+                }
+            }
         }
-        trailing()
+        // 底部卡在出错、加载时也在：换区域、看预约不该被一张加载失败的图挡住
+        if (!dockAside) androidx.compose.foundation.layout.Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { applyInsets(bottom = it.height) }
+                .then(barModifier),
+        ) { dock(dockContext) }
+    }
+    if (dockAside) androidx.compose.foundation.layout.Box(Modifier.width(DOCK_ASIDE_WIDTH).fillMaxHeight().then(barModifier)) {
+        dock(dockContext)
+    }
     }
 }
 
 /**
- * 横屏工作台：座位图铺满主区域，筛选（楼层 / 区域 / 整层图 / 菜单）、当前预约与已选座位放在右侧边栏。
- * 直接渲染在 [LibraryScreen] 的 Scaffold 内（不再起独立 Dialog 窗口），换座确认弹窗和结果条都能正常浮在最上层。
- * 与竖屏 [SeatPlanPanel] 共用 [SeatPlanUiState.transform]，横竖屏切换与侧边栏折叠时视野保持不变。
+ * 放大时左上角的缩略图：整片区域按地图此刻的朝向缩小画出来，正在看的那块用主色框出。
+ * 框是把主视口四个角映回图像坐标再画到缩略图上，所以双指转着看时它跟着转。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SeatPlanLandscapeWorkspace(
-    state: SeatPlanUiState,
-    floors: List<Pair<String, String>>,
-    selectedFloorCode: String,
-    onSelectFloor: (String) -> Unit,
-    floor: Pair<SeatLayout, PlanImages>?,
-    pickableAreas: Set<String>,
-    areaNames: Map<String, String>,
-    selectedAreaCode: String,
-    areaName: String,
-    freeText: String?,
-    onPickArea: (String) -> Unit,
-    layout: SeatLayout?,
+private fun PlanMinimap(
+    scene: PlanScene?,
     images: PlanImages?,
-    loading: Boolean,
-    error: String?,
+    planKey: Any,
+    main: PlanTransform,
+    palette: PlanPalette,
+    /** 点缩略图：整张图复位。 */
+    onClick: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val mini = remember { PlanTransform() }
+    val turns = main.quarterTurns
+    val home = scene?.bounds ?: Rect(0f, 0f, images!!.origWidth.toFloat(), images.origHeight.toFloat())
+    val w = scene?.map?.w ?: images!!.origWidth
+    val h = scene?.map?.h ?: images!!.origHeight
+    // 朝向转了 90° 时宽高对调；缩略图宽 120dp，高按比例夹在 64..150dp
+    val ratio = if (turns % 2 != 0) home.width / home.height else home.height / home.width
+    val width = 120.dp
+    val height = (width * ratio).coerceIn(64.dp, 150.dp)
+    LaunchedEffect(planKey, scene, turns) { mini.bind(planKey to turns, w, h, home, turns, clipToHome = true) }
+    val primary = MiuixTheme.colorScheme.primary
+    val dim = rememberPlanDim()
+    val shape = RoundedCornerShape(10.dp)
+    Canvas(
+        modifier.size(width, height).shadow(3.dp, shape).clip(shape).background(palette.outside)
+            .clickable(onClickLabel = "复位视野", onClick = onClick)
+            .onSizeChanged { mini.updateViewport(it) },
+    ) {
+        if (scene != null) drawPlanOverview(scene, mini, palette)
+        else if (mini.ready && images != null) withTransform({ mini.applyTo(this) }) { drawPlanBitmap(images, dim) }
+        if (!mini.ready || !main.ready) return@Canvas
+        val vp = main.viewport
+        val corners = listOf(
+            Offset(0f, 0f), Offset(vp.width.toFloat(), 0f),
+            Offset(vp.width.toFloat(), vp.height.toFloat()), Offset(0f, vp.height.toFloat()),
+        ).map { mini.toScreen(main.toImage(it)) }
+        val path = Path().apply {
+            moveTo(corners[0].x, corners[0].y)
+            corners.drop(1).forEach { lineTo(it.x, it.y) }
+            close()
+        }
+        drawPath(path, primary.copy(alpha = 0.14f))
+        drawPath(path, primary, style = Stroke(1.5.dp.toPx()))
+    }
+}
+
+/** 宽屏右侧那一栏的宽度。 */
+internal val DOCK_ASIDE_WIDTH = 380.dp
+
+/** 加载失败：错误文案 + 「重试」「看列表」。 */
+@Composable
+private fun PlanErrorBlock(
+    error: String,
     onRetry: () -> Unit,
     onShowList: () -> Unit,
-    favorites: Set<String>,
-    onToggleFavorite: (String) -> Unit,
-    agentPicks: List<String>,
-    canBook: Boolean,
-    hasExistingBooking: Boolean,
-    isBooking: Boolean,
-    onBook: (String) -> Unit,
-    myBooking: MyBookingInfo? = null,
-    isExpiredBooking: Boolean = false,
-    onBookingAction: ((label: String, url: String) -> Unit)? = null,
-    onExitLandscape: (() -> Unit)? = null,
-    sidebarHeaderActions: (@Composable RowScope.() -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
 ) {
-    val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    var selected by state.selected
-    var heatOn by state.heatOn
-    var collapsed by state.sidebarCollapsed
-    val seat = layout?.seats?.firstOrNull { it.seatId == selected }
-    val heat = remember(layout, heatOn, agentPicks) {
-        layout?.takeIf { heatOn }?.seats?.let { seats ->
-            val comfort = SeatComfort.of(seats)
-            val picks = agentPicks.mapNotNull { id -> seats.firstOrNull { it.seatId == id && it.available } }
-            SeatHeat(comfort, picks.ifEmpty { SeatComfort.best(seats, comfort) }, SeatComfort.zones(seats))
-        }
-    }
-    val favoriteFreeSeats = remember(layout, favorites) {
-        layout?.seats?.filter { it.available && it.seatId in favorites }.orEmpty()
-    }
-    val floorBounds = remember(floor) { floor?.first?.seats?.takeIf { it.isNotEmpty() }?.let(::paddedBounds) }
-    val switchable = pickableAreas.size > 1
-    var areaOpen by remember { mutableStateOf(false) }
-
-    fun focusSeat(seatId: String) {
-        selected = seatId
-        layout?.seats?.firstOrNull { it.seatId == seatId }?.let { target ->
-            scope.launch {
-                state.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
-            }
-        }
-    }
-
-    BoxWithConstraints(modifier.fillMaxSize().background(com.xjtu.toolbox.ui.components.AppCardColor)) {
-        // 侧栏贴着右边缘：只让右侧（挖孔 / 三键导航）和上下的系统区，左侧挖孔与它无关
-        val endInsets = WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.End)
-        val endInset = endInsets.asPaddingValues().calculateEndPadding(LocalLayoutDirection.current)
-        val sidebarWidth = (maxWidth * 0.32f).coerceIn(240.dp, 320.dp) + endInset
-        Row(Modifier.fillMaxSize()) {
-            // ── 左侧主区域：座位图铺满 ──
-            androidx.compose.foundation.layout.Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(Color(0xFF8A6A45)),
-            ) {
-                when {
-                    error != null -> Column(
-                        Modifier
-                            .fillMaxSize()
-                            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-                                Text("重试", color = MiuixTheme.colorScheme.onPrimary)
-                            }
-                            Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) {
-                                Text("看列表")
-                            }
-                        }
-                    }
-                    layout == null || images == null -> com.xjtu.toolbox.ui.components.LoadingState(
-                        message = "正在加载平面图…",
-                        modifier = Modifier.fillMaxSize().background(com.xjtu.toolbox.ui.components.AppCardColor),
-                    )
-                    else -> {
-                        SeatPlanView(
-                            layout = layout,
-                            images = images,
-                            planKey = selectedAreaCode,
-                            transform = state.transform,
-                            selectedSeatId = selected,
-                            favorites = favorites,
-                            onSelect = { picked ->
-                                selected = picked?.seatId
-                                // 侧栏收起时点到座位自动展开，方便立刻看详情与预约
-                                if (picked != null && collapsed) collapsed = false
-                            },
-                            onToggleFavorite = onToggleFavorite,
-                            heat = heat,
-                            allowSingleFingerPanAlways = true,
-                            modifier = Modifier.fillMaxSize().clipToBounds(),
-                        )
-                        // 左上角：热力图开关（避开挖孔与状态栏）；侧栏收起时把区域名补在旁边
-                        Row(
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .statusBarsPadding()
-                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start))
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HeatToggle(on = heatOn, onImage = true) { heatOn = !heatOn }
-                            if (collapsed && areaName.isNotBlank()) Text(
-                                areaName,
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black.copy(alpha = 0.38f))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-
-                // 右上角浮层按钮组：复位、折叠/展开侧栏、切回竖屏（仅手机端）
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(end = if (collapsed) endInset else 0.dp)
-                        .padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (layout != null && images != null && state.transform.zoomedIn) {
-                        PlanCornerButton(Icons.Default.CenterFocusStrong, "复位视野") {
-                            scope.launch { state.transform.animateToHome() }
-                        }
-                    }
-                    PlanCornerButton(
-                        icon = if (collapsed) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
-                        description = if (collapsed) "展开侧边栏" else "收起侧边栏",
-                    ) {
-                        collapsed = !collapsed
-                    }
-                    if (onExitLandscape != null) {
-                        PlanCornerButton(Icons.Default.FullscreenExit, "切回竖屏") {
-                            onExitLandscape()
-                        }
-                    }
-                }
-            }
-
-            // ── 右侧边栏：筛选 + 当前预约 / 已选座位 + 预约主按钮 ──
-            AnimatedVisibility(
-                visible = !collapsed,
-                enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-                exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(),
-            ) {
-                Row(Modifier.width(sidebarWidth).fillMaxHeight()) {
-                    androidx.compose.foundation.layout.Box(
-                        Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                    )
-                    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    val primary = MiuixTheme.colorScheme.primary
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-                            .statusBarsPadding()
-                            .windowInsetsPadding(
-                                WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Vertical),
-                            )
-                            .padding(end = endInset),
-                    ) {
-                        // 1. 顶部筛选区：空闲数 + 工具图标、区域名（独占一行）、楼层胶囊
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            if (freeText != null || sidebarHeaderActions != null) Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                // 「空闲 128 / 260」拆两行：旁边三颗按钮占去大半宽度
-                                Text(
-                                    freeText.orEmpty().replaceFirst(' ', '\n'),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = muted,
-                                    maxLines = 2,
-                                    softWrap = false,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                sidebarHeaderActions?.invoke(this)
-                            }
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = switchable) { areaOpen = !areaOpen }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    areaName.ifBlank { "选择区域" },
-                                    style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (switchable) {
-                                    val turn by androidx.compose.animation.core.animateFloatAsState(
-                                        if (areaOpen) 180f else 0f,
-                                        label = "landscapeAreaChevron",
-                                    )
-                                    Icon(
-                                        Icons.Default.ExpandMore,
-                                        contentDescription = if (areaOpen) "收起" else "换区域",
-                                        tint = primary,
-                                        modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
-                                    )
-                                }
-                            }
-
-                            // 楼层横向胶囊切换
-                            if (floors.size > 1) {
-                                Spacer(Modifier.height(6.dp))
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    floors.forEach { (code, label) ->
-                                        val active = code == selectedFloorCode
-                                        Text(
-                                            label,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (active) primary else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                                                .clickable {
-                                                    if (!active) {
-                                                        areaOpen = false
-                                                        onSelectFloor(code)
-                                                    }
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                        }
-
-                        if (loading && layout != null) {
-                            LinearProgressIndicator(progress = null, modifier = Modifier.fillMaxWidth(), height = 2.dp)
-                        } else {
-                            androidx.compose.foundation.layout.Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(MiuixTheme.colorScheme.outline.copy(alpha = 0.15f)),
-                            )
-                        }
-
-                        // 2. 中部滚动区：已选座位详情，或当前预约 + 收藏空座 + 热力推荐
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            // 换区域：先列名字，再给整层小图；放在滚动区里，矮屏也能全看到
-                            if (areaOpen && switchable) {
-                                val pickArea: (String) -> Unit = { areaOpen = false; onPickArea(it) }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    pickableAreas.forEach { code ->
-                                        val active = code == selectedAreaCode
-                                        Text(
-                                            areaNames[code] ?: code,
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (active) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (active) primary else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                                                .clickable { pickArea(code) }
-                                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                                        )
-                                    }
-                                }
-                                if (floor != null && floorBounds != null) FloorPlanView(
-                                    layout = floor.first,
-                                    images = floor.second,
-                                    bounds = floorBounds,
-                                    pickable = pickableAreas,
-                                    selectedArea = selectedAreaCode,
-                                    onPick = pickArea,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .height(140.dp),
-                                )
-                            }
-                            if (seat != null) {
-                                val isFav = seat.seatId in favorites
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        seat.seatId,
-                                        style = MiuixTheme.textStyles.title2,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                                            onToggleFavorite(seat.seatId)
-                                        },
-                                        modifier = Modifier.size(34.dp),
-                                    ) {
-                                        Icon(
-                                            if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
-                                            contentDescription = if (isFav) "取消收藏" else "收藏座位",
-                                            tint = if (isFav) MiuixTheme.colorScheme.primaryVariant else muted,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { selected = null },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "取消选中",
-                                            tint = muted,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    planStatusLabel(seat.status),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = if (seat.available) primary else muted,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                heat?.comfort?.get(seat.seatId)?.takeIf { seat.available }?.let {
-                                    Text(it.label, style = MiuixTheme.textStyles.footnote1, color = HEAT_GOOD)
-                                }
-                                if (hasExistingBooking && seat.available && canBook) {
-                                    val bookedSeat = myBooking?.seatId
-                                    Text(
-                                        if (bookedSeat != null) "当前已约 $bookedSeat，点击下方按钮将换座" else "当前已有预约，点击下方按钮将换座",
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = muted,
-                                    )
-                                }
-                            } else {
-                                // 当前预约紧凑卡
-                                if (myBooking != null) {
-                                    CompactBookingCard(
-                                        booking = myBooking,
-                                        isExpired = isExpiredBooking,
-                                        canBook = canBook,
-                                        isBooking = isBooking,
-                                        onAction = onBookingAction,
-                                    )
-                                }
-                                // 本区收藏空座快捷定位
-                                if (favoriteFreeSeats.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            "本区收藏空座",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = muted,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            favoriteFreeSeats.take(6).forEach { fav ->
-                                                Text(
-                                                    "★ ${fav.seatId}",
-                                                    style = MiuixTheme.textStyles.footnote1,
-                                                    color = MiuixTheme.colorScheme.primaryVariant,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.14f))
-                                                        .clickable { focusSeat(fav.seatId) }
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                // 热力推荐座
-                                val picks = heat?.picks?.take(3).orEmpty()
-                                if (picks.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            "推荐空座",
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = muted,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        picks.forEach { pick ->
-                                            Column(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(HEAT_GOOD.copy(alpha = 0.10f))
-                                                    .clickable { focusSeat(pick.seatId) }
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                            ) {
-                                                Text("推荐 ${pick.seatId}", style = MiuixTheme.textStyles.body2, color = HEAT_GOOD, fontWeight = FontWeight.Bold)
-                                                heat?.comfort?.get(pick.seatId)?.let {
-                                                    Text(it.label, style = MiuixTheme.textStyles.footnote2, color = muted)
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else if (myBooking == null && favoriteFreeSeats.isEmpty()) {
-                                    Text("点选座位", style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                                    Text("双指缩放或拖动地图，点按空座即可预约", style = MiuixTheme.textStyles.footnote1, color = muted)
-                                }
-                            }
-                        }
-
-                        // 3. 底部固定操作区
-                        if (seat != null && seat.available && canBook) {
-                            androidx.compose.foundation.layout.Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            ) {
-                                Button(
-                                    onClick = { onBook(seat.seatId) },
-                                    enabled = !isBooking && !loading,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColorsPrimary(),
-                                ) {
-                                    val label = when {
-                                        isBooking -> "提交中…"
-                                        hasExistingBooking -> "换座"
-                                        else -> "预约"
-                                    }
-                                    Text(label, color = MiuixTheme.colorScheme.onPrimary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 侧边栏里的紧凑当前预约卡片。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CompactBookingCard(
-    booking: MyBookingInfo,
-    isExpired: Boolean,
-    canBook: Boolean,
-    isBooking: Boolean,
-    onAction: ((label: String, url: String) -> Unit)?,
-) {
-    val active = !isExpired
-    val accent = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(accent.copy(alpha = if (active) 0.10f else 0.06f))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = verticalArrangement,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.EventSeat, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    buildString { append("当前预约"); booking.seatId?.let { append(" $it") } },
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                val sub = buildString {
-                    booking.area?.let { append(it) }
-                    booking.statusText?.let { if (isNotEmpty()) append(" · "); append(it) }
-                }
-                if (sub.isNotBlank()) {
-                    Text(sub, style = MiuixTheme.textStyles.footnote2, color = muted, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
-        }
-        val actions = if (isExpired) null else booking.actionUrls
-        if (canBook && !actions.isNullOrEmpty() && onAction != null) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                actions.filter { (label, _) -> "换座" !in label }.forEach { (label, url) ->
-                    Button(
-                        onClick = { onAction(label, url) },
-                        enabled = !isBooking,
-                        colors = ButtonDefaults.buttonColors(
-                            color = if ("取消" in label) MiuixTheme.colorScheme.errorContainer
-                            else MiuixTheme.colorScheme.primary.copy(alpha = 0.15f),
-                        ),
-                        insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(28.dp),
-                    ) {
-                        Text(label, style = MiuixTheme.textStyles.footnote2)
-                    }
-                }
-            }
+        Text(error, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
+            Button(onClick = onShowList, colors = com.xjtu.toolbox.ui.components.appTonalButtonColors()) { Text("看列表") }
         }
     }
 }
 
-/** 兼容现有桌面截图预览（`RenderCampusExperience`）：直接委托给 [SeatPlanLandscapeWorkspace]。 */
+/** 当前区域的重绘场景：有标注且开着重绘才有，否则 null（退回原图）。 */
 @Composable
-fun SeatPlanFullscreenContent(
-    state: SeatPlanUiState,
-    layout: SeatLayout,
-    images: PlanImages,
-    areaName: String,
-    freeText: String?,
-    favorites: Set<String>,
-    agentPicks: List<String>,
-    canBook: Boolean,
-    isBooking: Boolean,
-    loading: Boolean,
-    onBook: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
-) {
-    SeatPlanLandscapeWorkspace(
-        state = state,
-        floors = emptyList(),
-        selectedFloorCode = "",
-        onSelectFloor = {},
-        floor = null,
-        pickableAreas = emptySet(),
-        areaNames = emptyMap(),
-        selectedAreaCode = "",
-        areaName = areaName,
-        freeText = freeText,
-        onPickArea = {},
-        layout = layout,
-        images = images,
-        loading = loading,
-        error = null,
-        onRetry = {},
-        onShowList = {},
-        favorites = favorites,
-        onToggleFavorite = onToggleFavorite,
-        agentPicks = agentPicks,
-        canBook = canBook,
-        hasExistingBooking = false,
-        isBooking = isBooking,
-        onBook = onBook,
-        onExitLandscape = { state.fullscreen.value = false },
-    )
+private fun rememberPlanScene(area: String, layout: SeatLayout?, images: PlanImages?, ui: SeatPlanUiState): PlanScene? {
+    val on = ui.redraw.value
+    return remember(area, layout, images, on) { if (on && layout != null) planSceneOf(area, layout, images) else null }
 }
 
 /**
- * 热力图开关：一枚带字的胶囊，放在座位卡顶上最显眼的位置。关着是描边，开着是实心绿；
- * 浮在图上时（横屏工作台）关着的底色换成半透明黑，压得住图。
+ * 刷新钮：拉状态时图标一直转，回来时转完当前这一圈再停；这次一个座位都没变，就闪一下勾（「已是最新」）。
  */
 @Composable
-private fun HeatToggle(
-    on: Boolean,
-    modifier: Modifier = Modifier,
-    onImage: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(50)
-    val offBg = if (onImage) Color.Black.copy(alpha = 0.4f) else Color.Transparent
-    val bg by androidx.compose.animation.animateColorAsState(if (on) HEAT_GOOD else offBg, label = "heatToggleBg")
-    val fg = if (on || onImage) Color.White else HEAT_GOOD
-    Row(
-        modifier
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, if (on || onImage) Color.Transparent else HEAT_GOOD.copy(alpha = 0.75f), shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Default.Whatshot, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.size(4.dp))
-        Text(
-            if (on) "热力图已开" else "热力图",
-            color = fg,
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Bold,
-        )
+private fun RefreshCornerButton(refreshing: Boolean, changes: SeatStatusChanges?, onRefresh: () -> Unit) {
+    val angle = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            while (true) {
+                angle.animateTo(angle.value + 360f, androidx.compose.animation.core.tween(800, easing = androidx.compose.animation.core.LinearEasing))
+            }
+        } else {
+            // 转完这一圈落在正位，不卡在半截
+            val target = kotlin.math.ceil(angle.value / 360f) * 360f
+            if (target != angle.value) angle.animateTo(target, androidx.compose.animation.core.tween(((target - angle.value) / 360f * 800).toInt()))
+            angle.snapTo(0f)
+        }
     }
+    var showCheck by remember { mutableStateOf(false) }
+    val settled = changes?.settled ?: 0
+    LaunchedEffect(settled) {
+        if (settled > 0 && changes?.lastCount == 0) {
+            showCheck = true
+            try {
+                kotlinx.coroutines.delay(900)
+            } finally {
+                // 900ms 内又刷新了一次（取消了这里）也要复位，勾不能一直挂着
+                showCheck = false
+            }
+        } else showCheck = false
+    }
+    PlanCornerButton(
+        if (showCheck && !refreshing) Icons.Default.Check else Icons.Default.Refresh,
+        if (refreshing) "正在刷新座位状态" else "刷新座位状态",
+        iconModifier = Modifier.graphicsLayer { rotationZ = angle.value },
+        onClick = onRefresh,
+    )
 }
 
 /** 叠在图角上的小圆按钮。 */
@@ -1377,120 +857,29 @@ private fun PlanCornerButton(
     description: String,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    iconModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    // 浅底圆钮：重绘图是浅色的，压一圈黑太重；学校原图上也看得清
     androidx.compose.foundation.layout.Box(
         modifier
             .padding(4.dp)
-            .size(36.dp)
+            .size(38.dp)
+            .shadow(3.dp, CircleShape)
             .clip(CircleShape)
-            .background(if (active) HEAT_GOOD else Color.Black.copy(alpha = 0.38f))
+            .background(if (active) HEAT_GOOD else com.xjtu.toolbox.ui.components.AppCardColor)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(20.dp))
-    }
-}
-
-/**
- * 没选座时给操作提示（热力图开着就给推荐座），选中后给座位状态、收藏按钮和预约按钮。区域名、空闲数在上面的区域行。
- *
- * @param canBook 本端能不能预约（见 [LibrarySource.canBook]）：false 时连按钮都不画
- * @param enabled 现在能不能按：不在提交中、平面图不在加载中
- */
-@Composable
-private fun PlanInfoBar(
-    seat: PlanSeat?,
-    favorite: Boolean,
-    canBook: Boolean,
-    hasExistingBooking: Boolean,
-    enabled: Boolean,
-    isBooking: Boolean,
-    onBook: (String) -> Unit,
-    onToggleFavorite: (String) -> Unit,
-    heat: SeatHeat? = null,
-    onPick: (String) -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            val top = heat?.picks?.firstOrNull()
-            if (seat == null && top != null) {
-                // 热力模式没选座：直接给最好的那个，点一下选中
-                Text(
-                    "推荐 ${top.seatId}",
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Bold,
-                    color = HEAT_GOOD,
-                    modifier = Modifier.clickable { onPick(top.seatId) },
-                )
-                Text(
-                    heat.comfort[top.seatId]?.label.orEmpty() + " · 绿框好坐，底色越红那片越满",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            } else if (seat == null) {
-                Text(
-                    "点一个座位看状态，捏合放大",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            } else {
-                Text(seat.seatId, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                val comfort = heat?.comfort?.get(seat.seatId)?.takeIf { seat.available }
-                Text(
-                    planStatusLabel(seat.status) + (comfort?.let { " · ${it.label}" } ?: ""),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = if (seat.available) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
-            }
-        }
-        if (seat != null) {
-            IconButton(
-                onClick = {
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    onToggleFavorite(seat.seatId)
-                },
-                modifier = Modifier.size(36.dp),
-            ) {
-                Icon(
-                    if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = if (favorite) "取消收藏" else "收藏座位",
-                    tint = if (favorite) MiuixTheme.colorScheme.primaryVariant else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        // 不可约的座位不给按钮：深色下禁用态和正常态差不多，看着像能点。
-        // 本端不能预约（canBook = false）时同样一个按钮都不画。
-        if (seat != null && seat.available && canBook) {
-            Spacer(Modifier.width(4.dp))
-            Button(
-                onClick = { onBook(seat.seatId) },
-                enabled = enabled,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                insideMargin = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-            ) {
-                val label = when {
-                    isBooking -> "提交中…"
-                    hasExistingBooking -> "换座"
-                    else -> "预约"
-                }
-                Text(label, color = MiuixTheme.colorScheme.onPrimary, style = MiuixTheme.textStyles.body2)
-            }
-        }
+        Icon(
+            icon, contentDescription = description, modifier = iconModifier.size(20.dp),
+            tint = if (active) Color.White else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
     }
 }
 
 /** 矩形合起来的外接框，四周留 6% 的边，看得出是在楼里哪个位置。 */
-private fun paddedBounds(areas: List<PlanSeat>): Rect {
+internal fun paddedBounds(areas: List<PlanSeat>): Rect {
     val l = areas.minOf { it.left }
     val t = areas.minOf { it.top }
     val r = areas.maxOf { it.right }
@@ -1505,7 +894,7 @@ private fun paddedBounds(areas: List<PlanSeat>): Rect {
  * 学校的楼层图四周大片留白，进来时框住全部矩形那一块，捏合 / 双击随意缩放。
  */
 @Composable
-private fun FloorPlanView(
+internal fun FloorPlanView(
     layout: SeatLayout,
     images: PlanImages,
     bounds: Rect,
@@ -1562,3 +951,83 @@ private fun FloorPlanView(
     }
 }
 
+
+/** 缩略图停手多久后淡掉。 */
+private const val MINIMAP_IDLE_MS = 2000L
+
+/**
+ * 缩略图醒着没有：地图一动（拖、缩放、转、程序聚焦）就醒，停手 [MINIMAP_IDLE_MS] 后睡。
+ * 只看视野本身的变化，不管是手势还是动画带来的。
+ */
+@Composable
+private fun rememberMinimapAwake(t: PlanTransform): Boolean {
+    var awake by remember { mutableStateOf(true) }
+    LaunchedEffect(t) {
+        snapshotFlow { listOf(t.scaleNow, t.offsetX, t.offsetY, t.angleNow, t.spinProgress) }
+            .collectLatest {
+                awake = true
+                kotlinx.coroutines.delay(MINIMAP_IDLE_MS)
+                awake = false
+            }
+    }
+    return awake
+}
+
+/**
+ * 一个区域的座位状态变化：每次实时状态回来和上一次比，变了的记下旧状态，[progress] 从 0 走到 1——
+ * 图上这些座位旧色过渡到新色、轻轻弹一下，一眼看出「哪里变了」；没变的不动。
+ * [settled] 每回来一次就加一，[lastCount] 是这次变了几个：一个都没变时刷新按钮闪一下勾。
+ */
+@androidx.compose.runtime.Stable
+class SeatStatusChanges {
+    private var last: Map<String, Int>? = null
+    var changed by mutableStateOf<Map<String, Int>>(emptyMap())
+        private set
+    val progress = androidx.compose.animation.core.Animatable(1f)
+    var settled by mutableStateOf(0)
+        private set
+    var lastCount = 0
+        private set
+
+    suspend fun update(seats: List<PlanSeat>) {
+        val now = seats.associate { it.seatId to it.status }
+        val before = last
+        last = now
+        // 第一次（刚进区域）没有可比的，整体淡入已经交代了
+        if (before == null) return
+        val diff = now.mapNotNullValues { (id, status) -> before[id]?.takeIf { it != status } }
+        lastCount = diff.size
+        settled++
+        if (diff.isEmpty()) {
+            // 上一段过渡被这次刷新打断时也要收尾，不留下半截的混色和放大
+            changed = emptyMap()
+            progress.snapTo(1f)
+            return
+        }
+        changed = diff
+        try {
+            progress.snapTo(0f)
+            progress.animateTo(1f, androidx.compose.animation.core.tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        } finally {
+            // 被下一次刷新取消也走到这里：清掉旧过渡（changed 为空就不画过渡；这里不能再调挂起函数）
+            changed = emptyMap()
+        }
+    }
+
+    private inline fun <K, V, R : Any> Map<K, V>.mapNotNullValues(f: (Map.Entry<K, V>) -> R?): Map<K, R> =
+        buildMap { for (e in this@mapNotNullValues) f(e)?.let { put(e.key, it) } }
+}
+
+/** 地图右上角热力下面那颗：刷新。 */
+@Composable
+private fun PanelCornerButtons(
+    ui: SeatPlanUiState,
+    selectedArea: String,
+    onRefresh: (() -> Unit)?,
+    /** 正在拉状态：刷新按钮自己转，这就是「在刷新」的唯一提示。 */
+    refreshing: Boolean = false,
+    changes: SeatStatusChanges? = null,
+) {
+    // 原图 / 重绘在顶栏 ⋯ 里，复位视野是点左上角缩略图：地图角上只留热力和刷新
+    if (onRefresh != null) RefreshCornerButton(refreshing, changes, onRefresh)
+}

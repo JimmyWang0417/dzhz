@@ -2,6 +2,7 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.util.decodeUrlComponentOrNull
 import com.xjtu.toolbox.util.encodeUrlComponent
 import kotlinx.serialization.Serializable
@@ -28,6 +29,9 @@ sealed interface AppRoute : NavKey {
 
     /** 有本地缓存，断网或登录失败时仍可打开。 */
     val offlineCapable: Boolean get() = false
+
+    /** 有不归任何账号的本地内容（导入的 PDF），没登录也能打开。 */
+    val usableWithoutAccount: Boolean get() = false
 
     @Serializable data object Main : AppRoute { override val id get() = "main" }
 
@@ -99,34 +103,46 @@ sealed interface AppRoute : NavKey {
         override val id get() = "transcript"
         override val loginType get() = LoginType.DZPZ
     }
+    /** 证明材料聚合页：成绩单、在读证明、学信网材料等；dzpz 那几项各自行内带登录。 */
+    @Serializable data object Certificates : AppRoute { override val id get() = "certificates" }
+    /** 个人档案：hello 的身份与老师 + 学工档案分级展示（#857 从「我的」页移出）。 */
+    @Serializable data object StudentInfo : AppRoute {
+        override val id get() = "student_info"
+        override val loginType get() = LoginType.SS
+        // 有账号就先出页面：hello 那半不依赖学工登录
+        override val offlineCapable get() = true
+    }
     @Serializable data object Venue : AppRoute {
         override val id get() = "venue"
         override val loginType get() = LoginType.VENUE
     }
-    @Serializable data object DownloadManager : AppRoute { override val id get() = "download_manager" }
+    @Serializable data class DownloadManager(val focusFileUri: String? = null) : AppRoute {
+        override val id get() = "download_manager"
+    }
 
-    /** 思源学堂；课程及活动 ID 可用于从待办直达作业详情。 */
+    /** 思源学堂（2.0，lms-new）；课程及活动 ID 可用于从待办直达作业详情。 */
     @Serializable data class Lms(val courseId: Int? = null, val activityId: Int? = null) : AppRoute {
-        override val id get() = buildString {
-            append("lms")
-            if (courseId != null) append("?courseId=$courseId")
-            if (activityId != null) append(if (courseId == null) "?" else "&").append("activityId=$activityId")
-        }
+        override val id get() = lmsRouteId("lms", courseId, activityId)
         override val loginType get() = LoginType.LMS
     }
     @Serializable data object Jiaocai : AppRoute {
         override val id get() = "jiaocai"
         override val loginType get() = LoginType.JIAOCAI
+        /** 书架里导入的 PDF 不靠教材中心会话。 */
+        override val offlineCapable get() = true
+        override val usableWithoutAccount get() = true
     }
 
     /** 教材全文库（jiaocai1.lib），借教材中心的会话。 */
     @Serializable data object Jiaocai1 : AppRoute {
         override val id get() = "jiaocai1"
         override val loginType get() = LoginType.JIAOCAI
+        override val offlineCapable get() = true
+        override val usableWithoutAccount get() = true
     }
     @Serializable data class Jiaocai1Reader(val ssno: String, val title: String = "") : AppRoute {
         override val id get() = "jiaocai1_reader/$ssno?title=${encode(title)}"
-        override val loginType get() = LoginType.JIAOCAI
+        override val loginType get() = if (isLocalPdfSsno(ssno)) null else LoginType.JIAOCAI
     }
     @Serializable data object SchoolCourse : AppRoute {
         override val id get() = "school_course"
@@ -154,19 +170,10 @@ sealed interface AppRoute : NavKey {
         override val id get() = "iclassface"
         override val loginType get() = LoginType.ICLASSFACE
     }
-    /**
-     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
-     * [bare]：不注入 App 的任何登录态，网页自己走统一认证与回调（移动交大的子服务）。
-     */
-    @Serializable data class Browser(val url: String = "", val then: String = "", val bare: Boolean = false) : AppRoute {
-        override val id get() = "browser?url=${encode(url)}" +
-            (if (then.isEmpty()) "" else "&then=${encode(then)}") + (if (bare) "&bare=1" else "")
-        override val loginType get() = LoginType.DZPZ.takeIf { !bare && url.startsWith("https://dzpz.xjtu.edu.cn/") }
-    }
-    /** 移动交大：学校服务大厅的分类与服务列表（一网通办 `portal-api`）。 */
-    @Serializable data object SuperApp : AppRoute {
-        override val id get() = "superapp"
-        override val loginType get() = LoginType.YWTB
+    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
+    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
+        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
+        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
     }
     /**
      * 插件自己的一级公开页（`page` 空串 = 清单里的第一页）。
@@ -252,6 +259,18 @@ sealed interface AppRoute : NavKey {
     @Serializable data object Accounts : AppRoute { override val id get() = "accounts" }
     @Serializable data object WebVpnConverter : AppRoute { override val id get() = "webvpn_converter" }
 
+    /**
+     * 官方服务：学校官方服务入口的宫格页（`:app` 安卓专属）。
+     *
+     * 点服务走 [Browser]：内置浏览器把共享的统一认证 TGC 注进 WebView，登录态有效时接入
+     * 统一认证的服务免密进入；进页时先把统一认证的登录态补新，补不上时需在网页里登录。
+     */
+    @Serializable data object OfficialServices : AppRoute {
+        override val id get() = "official_services"
+        // 同 6.3.0「移动交大」：清单走一网通办 portal-api，进门前由导航根部先登好一网通办
+        override val loginType get() = LoginType.YWTB
+    }
+
     // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
     @Serializable data object Games : AppRoute { override val id get() = "games" }
     @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
@@ -271,11 +290,11 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.Zyxf, AppRoute.PaymentCode,
     AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
     AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Venue, AppRoute.DownloadManager, AppRoute.SuperApp,
+    AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.DownloadManager(),
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
-    AppRoute.WebVpnConverter, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
+    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
     AppRoute.Tips,
 ).associateBy { it.id }
@@ -293,15 +312,13 @@ fun appRouteOf(id: String): AppRoute? {
         ?.substringAfter('=', missingDelimiterValue = "")
         ?.let { raw -> decodeUrlComponentOrNull(raw) ?: raw }
     return when {
-        path == "lms" -> AppRoute.Lms(
-            param("courseId")?.toIntOrNull()?.takeIf { it > 0 },
-            param("activityId")?.toIntOrNull()?.takeIf { it > 0 },
-        )
-        path == "browser" -> AppRoute.Browser(
-            param("url").orEmpty(),
-            param("then").orEmpty(),
-            bare = param("bare") == "1",
-        )
+        // `lms_new` 是并存期「新思源」的 id：旧快捷方式、通知、待办里存着的照样打开思源学堂
+        path == "lms" || path == "lms_new" -> {
+            val courseId = param("courseId")?.toIntOrNull()?.takeIf { it > 0 }
+            val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
+            AppRoute.Lms(courseId, activityId)
+        }
+        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }
@@ -344,3 +361,10 @@ fun appRouteOf(id: String): AppRoute? {
 val maintenanceRoutes: Map<AppRoute, String> = mapOf()
 
 private fun encode(value: String): String = encodeUrlComponent(value)
+
+/** 新旧思源同一种 id：`lms?courseId=&activityId=`，只换前缀。 */
+private fun lmsRouteId(prefix: String, courseId: Int?, activityId: Int?): String = buildString {
+    append(prefix)
+    if (courseId != null) append("?courseId=$courseId")
+    if (activityId != null) append(if (courseId == null) "?" else "&").append("activityId=$activityId")
+}

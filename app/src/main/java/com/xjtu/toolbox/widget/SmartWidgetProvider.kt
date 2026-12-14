@@ -7,11 +7,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.os.BundleCompat
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.account.restoreIfNeeded
@@ -41,9 +39,6 @@ import com.xjtu.toolbox.widget.smart.SmartFacts
 import com.xjtu.toolbox.widget.smart.SmartKey
 import com.xjtu.toolbox.widget.smart.SmartKeyKind
 import com.xjtu.toolbox.widget.smart.SmartLayout
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
@@ -78,21 +73,29 @@ object SmartWidgetUpdater {
         17 * 60 to 19 * 60 + 30,
     )
 
-    fun requestUpdate(context: Context) {
-        context.sendBroadcast(Intent(context, SmartWidgetProvider::class.java).setAction(ACTION_REFRESH))
+    internal const val EXTRA_REDRAW_ONLY = "redraw_only"
+
+    fun requestUpdate(context: Context, redrawOnly: Boolean = false) {
+        context.sendBroadcast(Intent(context, SmartWidgetProvider::class.java)
+            .setAction(ACTION_REFRESH)
+            .putExtra(EXTRA_REDRAW_ONLY, redrawOnly))
     }
 
-    internal fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
+    internal fun update(context: Context, manager: AppWidgetManager, ids: IntArray, redrawOnly: Boolean) {
         if (ids.isEmpty()) return
-        com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        if (!com.xjtu.toolbox.dev.DemoOptions.isActive()) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val now = LocalDateTime.now(CampusZoneId)
         val facts = factsOf(context, now)
         val card = SmartArbiter.card(facts)
-        for (id in ids) render(context, manager, id, card)
-        scheduleNext(context, facts, now)
-        // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
-        if (SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
-            AttendanceWidgetSync.requestAutoSync(context)
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+            for (id in ids) render(context, manager, id, card)
+            if (redrawOnly) return@publishIfCurrent
+            scheduleNext(context, facts, now)
+            // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
+            if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
+                AttendanceWidgetSync.requestAutoSync(context)
+            }
         }
     }
 
@@ -108,7 +111,12 @@ object SmartWidgetUpdater {
         val nowMs = System.currentTimeMillis()
         val nowMinute = now.hour * 60 + now.minute
         val today = now.toLocalDate().toString()
-        val courses = runCatching { ScheduleWidgetUpdater.todayCourses(context, includeExams = false) }.getOrDefault(emptyList())
+        val schedule = runCatching { ScheduleWidgetUpdater.smartSchedule(context) }.getOrNull()
+        val courses = schedule?.today.orEmpty()
+        com.xjtu.toolbox.dev.DemoOptions.schedule?.let { demo ->
+            return SmartFacts(nowMinute = nowMinute, nowMs = nowMs, date = today, courses = courses, nextClass = schedule?.next,
+                balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
+        }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
         val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
         val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
@@ -144,6 +152,8 @@ object SmartWidgetUpdater {
             library = runCatching { LibrarySeatStore.load(context)?.takeIf { it.active } }.getOrNull(),
             exam = exams?.let { runCatching { ExamCountdown.next(it) }.getOrNull() },
             holiday = holiday,
+            nextClass = schedule?.next,
+            scheduleSynced = schedule?.synced == true,
             scheduleDiff = runCatching { ScheduleDiff.pending(scheduleDiffStore()) }.getOrNull(),
             notice = runCatching {
                 // 通知没标题可说，只能当钩子（§4 的 M12）：有新的就写一句，没有就不写
@@ -183,30 +193,10 @@ object SmartWidgetUpdater {
 
     // ══════ 填 RemoteViews ══════
 
-    /**
-     * 按实例的实际尺寸排版。桌面在竖屏、横屏下给的尺寸不同（`OPTION_APPWIDGET_SIZES`），
-     * 每个尺寸各排一份，交给 `RemoteViews(Map<SizeF, RemoteViews>)` 由桌面按当下尺寸挑；
-     * 拿不到尺寸列表时退回最小宽高排一份。
-     */
+    /** 按实例的实际尺寸排版，横竖屏各排一份，见 [WidgetScale.responsive]。 */
     private fun render(context: Context, manager: AppWidgetManager, id: Int, card: SmartCard) {
-        val options = runCatching { manager.getAppWidgetOptions(id) }.getOrNull()
-        val sizes = options
-            ?.let { BundleCompat.getParcelableArrayList(it, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java) }
-            .orEmpty().distinct().take(MAX_SIZES)
-        val views = if (sizes.isEmpty()) {
-            build(
-                context, id, card,
-                widthDp = optionDp(options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0),
-                heightDp = optionDp(options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0),
-            )
-        } else {
-            RemoteViews(sizes.associateWith { build(context, id, card, it.width.toInt(), it.height.toInt()) })
-        }
-        manager.updateAppWidget(id, views)
+        manager.updateAppWidget(id, WidgetScale.responsive(manager, id) { w, h -> build(context, id, card, w.toInt(), h.toInt()) })
     }
-
-    /** `RemoteViews(Map)` 最多收 16 个尺寸。 */
-    private const val MAX_SIZES = 16
 
     /**
      * 排一个尺寸：形态跟宽度走，块数、主数字、细节行数由 [SmartLayout.plan] 按高度定。
@@ -297,20 +287,6 @@ object SmartWidgetUpdater {
         bindKey(context, views, widgetId, slot + 2, ids.keyB, block.keys.getOrNull(1))
     }
 
-    /**
-     * 把 `getAppWidgetOptions` 里的尺寸换成 dp。
-     *
-     * 坑在这儿：不同版本、不同桌面塞进 Bundle 的单位并不一致 —— 同一个 110dp 的 2×2，
-     * 有的给 `110`，有的给 `28160`（帧内部按 1/256 dp 存）。不归一的话，一个 2×2 会被
-     * 判成「宽 110 个 1/256 dp = 28160dp」，直接进宽卡形态。
-     * 判据：真机上的小组件宽度不可能超过几千 dp，超过就按 1/256 dp 换算。
-     */
-    internal fun optionDp(raw: Int): Int = when {
-        raw <= 0 -> 0
-        raw > 4000 -> raw / 256
-        else -> raw
-    }
-
     private fun bindKey(
         context: Context,
         views: RemoteViews,
@@ -360,9 +336,17 @@ object SmartWidgetUpdater {
     private fun keyIntent(context: Context, widgetId: Int, slot: Int, key: SmartKey): PendingIntent = when (key) {
         is SeatKey -> PendingIntent.getBroadcast(
             context, requestCode(widgetId, slot),
+            // 和通知栏上的签到按钮（ReminderNotifier.librarySignAction）带同样几样：接收端缺账号或模式就直接不办
             Intent(context, LibraryActionReceiver::class.java)
                 .setAction(LibraryActionReceiver.INTENT_ACTION)
-                .putExtra(LibraryReminderWorker.KEY_ACTION, key.action),
+                .putExtra(LibraryReminderWorker.KEY_ACTION, key.action)
+                .putExtra(
+                    LibraryActionReceiver.KEY_ACCOUNT,
+                    com.xjtu.toolbox.account.AccountContext.activeAccountId
+                        ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull(),
+                )
+                .putExtra(LibraryActionReceiver.KEY_MODE, com.xjtu.toolbox.dev.DemoOptions.modeToken)
+                .putExtra(LibraryActionReceiver.KEY_DEMO, com.xjtu.toolbox.dev.DemoOptions.isActive()),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         is NavKey -> contentIntent(context, widgetId, key.route, slot)
@@ -497,16 +481,9 @@ object SmartWidgetUpdater {
  * 小组件入口。渲染要读缓存、查 Room，所以 `goAsync` 后放到 IO 线程做，和课表小组件一样。
  */
 class SmartWidgetProvider : AppWidgetProvider() {
-    private fun updateAsync(context: Context, ids: () -> IntArray) {
-        val pending = goAsync()
+    private fun updateAsync(context: Context, redrawOnly: Boolean = false, ids: () -> IntArray) {
         val app = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), ids())
-            } finally {
-                pending?.finish()
-            }
-        }
+        updateWidgetsAsync { SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), ids(), redrawOnly) }
     }
 
     private fun ids(context: Context): IntArray =
@@ -523,7 +500,10 @@ class SmartWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: android.os.Bundle,
     ) {
-        updateAsync(context) { intArrayOf(appWidgetId) }
+        val app = context.applicationContext
+        updateWidgetLatest("smart:$appWidgetId") {
+            SmartWidgetUpdater.update(app, AppWidgetManager.getInstance(app), intArrayOf(appWidgetId), false)
+        }
     }
 
     override fun onDisabled(context: Context) = SmartWidgetUpdater.cancel(context)
@@ -531,7 +511,9 @@ class SmartWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent?) {
         super.onReceive(context, intent)
         when (intent?.action) {
-            SmartWidgetUpdater.ACTION_REFRESH -> updateAsync(context) { ids(context) }
+            SmartWidgetUpdater.ACTION_REFRESH -> updateAsync(
+                context, redrawOnly = intent.getBooleanExtra(SmartWidgetUpdater.EXTRA_REDRAW_ONLY, false),
+            ) { ids(context) }
             // 点了卡片上的「刷新」：先把「正在查询…」挂上让人看见反应，再绕过节流去问一次
             SmartWidgetUpdater.ACTION_REFRESH_NOW -> {
                 AttendanceWidgetSync.markQuerying(context)

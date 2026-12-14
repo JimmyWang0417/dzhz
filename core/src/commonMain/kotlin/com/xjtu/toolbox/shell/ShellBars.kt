@@ -1,15 +1,23 @@
 package com.xjtu.toolbox.shell
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -99,19 +108,21 @@ fun ClassicBottomBar(
     }
 }
 
-/** 手机竖屏的玻璃胶囊底栏，可以拖动切 tab。 */
+/**
+ * 手机竖屏的玻璃胶囊底栏，可以拖动切 tab。选中格展开出文字，其余只留图标；
+ * 附件（小岱球）是胶囊右边的另一块玻璃，由底栏一起画（见 [GlassBottomTabs]）。
+ */
 @Composable
 fun GlassBottomBar(
     nav: ShellNavState,
     selectedColor: Color,
     unselectedColor: Color,
-    iconBox: Dp,
     bottomPadding: Dp,
     bubble: @Composable () -> Unit,
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
 ) {
-    // COUI 路径：底栏本体是 COUI NavigationBar 的移植，自带 16dp 外边距与 tappableElement
+    // COUI 路径：底栏本体是 COUI NavigationBar 的移植，自带 20dp 外边距与 tappableElement
     // 导航条适配，外层不能再加本机的 20dp 侧距和 bottomPadding；只补 miuix floatingToolbar
     // 槽位私有的 4dp（FloatingToolbarSpacing），让胶囊下沿与 COUI 自己的 Scaffold 栏位同高。
     val couiBar = couiGlassBarMaterialEnabled && LocalCouiGlassBarBackdrop.current != null && couiGlassBarSupported
@@ -121,12 +132,9 @@ fun GlassBottomBar(
             .then(if (couiBar) Modifier else Modifier.padding(horizontal = 20.dp).padding(bottom = bottomPadding)),
     ) {
         Box(Modifier.then(if (couiBar) Modifier.padding(horizontal = 20.dp) else Modifier)) { bubble() }
-        // 附件（小岱球）贴在胶囊右边、和胶囊同一条中线；COUI 胶囊自带 16dp 外边距，右侧再补同样的边
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
         GlassBottomTabs(
             tabs = nav.tabs.tabs.map { tab ->
-                // 自绘那一格（屁岱）免染色：强调色是把整排再画一遍，机器人不能画出第二份
-                GlassTab(key = tab, tintExempt = tabArt.handles(tab), title = tab.label, icon = tab.icon) { selected ->
+                GlassTab(key = tab) { selected ->
                     if (tabArt.handles(tab)) {
                         tabArt.barTab(
                             current = nav.selected,
@@ -139,26 +147,34 @@ fun GlassBottomBar(
                             ),
                         )
                     } else {
-                        val tint = if (selected) selectedColor else unselectedColor
-                        Box(Modifier.height(iconBox), contentAlignment = Alignment.Center) {
-                            Box {
-                                Icon(tab.icon, contentDescription = tab.label, tint = tint, modifier = Modifier.size(tab.iconSize))
-                                nav.badge(tab)?.let { badge ->
-                                    Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) { badge() }
-                                }
+                        Box {
+                            Icon(
+                                tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) selectedColor else unselectedColor,
+                                modifier = Modifier.size(tab.iconSize),
+                            )
+                            nav.badge(tab)?.let { badge ->
+                                Box(Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp)) { badge() }
                             }
                         }
-                        // 文字对齐 COUI 底栏：10sp / 行高 12sp / Medium
-                        // 五格分下来一格只有几十 dp，字号调大后标签会被硬切，末尾改成省略号（#622）
-                        Text(
-                            tab.label,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = tint,
-                        )
+                        // 文字跟着格子一起展开；格子放不下时末尾省略（#622）
+                        AnimatedVisibility(
+                            visible = selected,
+                            enter = fadeIn(tween(180, delayMillis = 60)) + expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 460f)),
+                            exit = fadeOut(tween(90)) + shrinkHorizontally(spring(dampingRatio = 0.9f, stiffness = 460f)),
+                        ) {
+                            Text(
+                                tab.label,
+                                modifier = Modifier.padding(start = 6.dp),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                color = selectedColor,
+                            )
+                        }
                     }
                 }
             },
@@ -167,17 +183,13 @@ fun GlassBottomBar(
             onTabSelected = { index ->
                 nav.onSelect(nav.tabs[index])
             },
-            modifier = Modifier.weight(1f).then(if (couiBar) Modifier.offset(y = MIUIX_FLOATING_TOOLBAR_SPACING) else Modifier),
+            modifier = if (couiBar) Modifier.offset(y = MIUIX_FLOATING_TOOLBAR_SPACING) else Modifier,
+            accessory = accessory?.let { { it(ShellBarAccessoryForm.GLASS) } },
         )
-        if (accessory != null) {
-            Box(
-                Modifier
-                    .then(if (couiBar) Modifier.offset(y = MIUIX_FLOATING_TOOLBAR_SPACING).padding(end = 16.dp) else Modifier.padding(start = 12.dp)),
-            ) { accessory(ShellBarAccessoryForm.GLASS) }
-        }
-        }
     }
 }
+
+private val FloatingPillCenter = HorizontalAlignmentLine(::minOf)
 
 /** 平板竖屏的悬浮胶囊（miuix FloatingNavigationBar）。 */
 @Composable
@@ -189,40 +201,54 @@ fun FloatingBottomBar(
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
 ) {
-    Column(Modifier.offset(y = offsetY)) {
+    Column(Modifier.offset(y = offsetY), horizontalAlignment = Alignment.CenterHorizontally) {
         bubble()
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-        FloatingNavigationBar(
-            color = MiuixTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.clip(RoundedCornerShape(50)),
-        ) {
-            nav.tabs.tabs.forEach { tab ->
-                if (tabArt.handles(tab)) {
-                    tabArt.barTab(
-                        current = nav.selected,
-                        tab = tab,
-                        selected = nav.selected?.id == tab.id,
-                        variant = ShellTabVariant(
-                            diameter = 40.dp,
-                            paper = MiuixTheme.colorScheme.surfaceContainerHigh,
-                            onClick = { nav.onSelect(tab) },
-                        ),
-                    )
-                } else {
-                    FloatingNavigationBarItem(
-                        selected = nav.selected?.id == tab.id,
-                        onClick = { nav.onSelect(tab) },
-                        icon = tab.icon,
-                        label = tab.label,
-                        colors = colors,
-                        badge = nav.badge(tab),
-                    )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // miuix 的外层会占满可用宽度。先量右边的球，再按胶囊内容宽度量本体。
+            val pillSlot = if (accessory == null) Modifier else {
+                Modifier.weight(1f, fill = false).width(IntrinsicSize.Max).alignBy(FloatingPillCenter)
+            }
+            Box(pillSlot) {
+                FloatingNavigationBar(
+                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).layout { measurable, constraints ->
+                        val pill = measurable.measure(constraints)
+                        // 对齐胶囊表面，排除 miuix 自带的底部避让。
+                        layout(pill.width, pill.height, mapOf(FloatingPillCenter to pill.height / 2)) {
+                            pill.place(0, 0)
+                        }
+                    },
+                ) {
+                    nav.tabs.tabs.forEach { tab ->
+                        if (tabArt.handles(tab)) {
+                            tabArt.barTab(
+                                current = nav.selected,
+                                tab = tab,
+                                selected = nav.selected?.id == tab.id,
+                                variant = ShellTabVariant(
+                                    diameter = 40.dp,
+                                    paper = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                    onClick = { nav.onSelect(tab) },
+                                ),
+                            )
+                        } else {
+                            FloatingNavigationBarItem(
+                                selected = nav.selected?.id == tab.id,
+                                onClick = { nav.onSelect(tab) },
+                                icon = tab.icon,
+                                label = tab.label,
+                                colors = colors,
+                                badge = nav.badge(tab),
+                            )
+                        }
+                    }
                 }
             }
-        }
-        if (accessory != null) {
-            Box(Modifier.padding(start = 12.dp)) { accessory(ShellBarAccessoryForm.FLOATING) }
-        }
+            if (accessory != null) {
+                Box(Modifier.alignBy { it.measuredHeight / 2 }.padding(start = 12.dp)) {
+                    accessory(ShellBarAccessoryForm.FLOATING)
+                }
+            }
         }
     }
 }

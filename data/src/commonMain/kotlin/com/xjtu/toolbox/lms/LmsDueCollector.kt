@@ -12,60 +12,77 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 /**
- * 思源作业截止的采集：逐门课拉活动 → 挑出带截止的作业 → 补提交态 → 写进 [LmsDueStore]。
+ * 思源作业与测试的截止，以学校的待办（`/api/todos`）为准：一次请求拿到所有没交的作业、测试和截止，
+ * 不再逐门课拉活动、逐条查交没交。写进 [LmsDueStore]，待办、日程「接下来」、截止提醒都读它。
  *
- * Android 的首页刷新（最新学期）和截止提醒 Worker（全部课）直接调 [activities] + [collect]；
- * 桌面和 serve 没有后台排程，读缓存前调 [refreshIfStale]，按 [REFRESH_TTL] 节流。
+ * Android 的截止提醒 Worker 与首页刷新直接调 [collect]；桌面和 serve 没有后台排程，读缓存前调 [refreshIfStale]。
  */
 object LmsDueCollector {
     private const val TAG = "LmsDue"
 
-    /** 桌面、serve 两次采集的最短间隔：读缓存的入口每次进屏都会走到，不能每次都逐门课重拉。 */
-    val REFRESH_TTL: Duration = 30.minutes
+    /** 桌面、serve 两次采集的最短间隔：一轮只一个请求，可以勤一些。 */
+    val REFRESH_TTL: Duration = 15.minutes
+
+    /** 交过或已截止的旧记录留多久（周报要看最近一周截止的作业）。 */
+    private val HISTORY_KEEP: Duration = 30.days
 
     private val refreshLock = Mutex()
     private val lastRefresh = HashMap<String, Long>()
 
-    /** 逐门课拉活动，串行。单门课失败（课程归档偶发 403 等）只记日志，不毁整轮。 */
-    suspend fun activities(api: LmsApi, courses: List<LmsCourseSummary>): List<Pair<LmsCourseSummary, List<LmsActivity>>> =
-        courses.map { c ->
-            c to runCatching { api.getCourseActivities(c.id) }
-                .onFailure { Log.w(TAG, "课程 ${c.name} 活动拉取失败：${it.message}") }
-                .getOrDefault(emptyList())
-        }
-
     /**
-     * 整理出带截止的作业、补上提交态，[isCurrent] 仍为真才落盘（拉取途中切了账号就作废）。
+     * 拉一次学校待办并落盘，返回其中的作业（不含测试）。
      *
-     * 列表接口不给 `user_submit_count`，只能逐条查详情：只查 [checksSubmission] 圈定的、之前也没查到已交的；
-     * 查失败当没交——宁可多挂一条，也别把没交的当成交了。
+     * 待办只列没交的：之前记过、这次不在了、截止还没到的就是交了，标成已交；截止已过的不在待办里很正常，原样留着
+     * （[HISTORY_KEEP] 之后清掉）。[isCurrent] 仍为真才落盘（拉取途中切了账号就作废）。待办拉不到时抛出，旧记录不动。
      */
     suspend fun collect(
         api: LmsApi,
-        perCourse: List<Pair<LmsCourseSummary, List<LmsActivity>>>,
         account: String,
+        publish: (() -> Unit) -> Unit = { it() },
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
+        if (!isCurrent()) return emptyList()
+        val todos = api.getTodos()
         val now = Instant.now()
-        val stored = LmsDueStore.load(account)
-        val known = stored.filter { it.submitted && !it.exam }.mapTo(HashSet()) { it.courseId to it.activityId }
-        val items = dueItems(perCourse, System.currentTimeMillis()).map { d ->
-            when {
-                d.courseId to d.activityId in known -> d.copy(submitted = true)
-                !checksSubmission(d, now) -> d
-                else -> d.copy(submitted = runCatching { api.getUserSubmitCount(d.activityId) > 0 }
-                    .onFailure { Log.w(TAG, "作业 ${d.title} 提交态查询失败：${it.message}") }
-                    .getOrDefault(false))
-            }
-        }
-        Log.d(TAG, "作业 ${items.size} 条，未交未截止 ${items.count { !it.submitted && !isPast(it, now) }} 条")
-        val exams = examDues(api, perCourse, stored)
-        if (isCurrent()) LmsDueStore.save(items + exams, account)
-        return items
+        val items = merge(todos, LmsDueStore.load(account), now)
+        Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
+        if (!isCurrent()) return emptyList()
+        publish { if (isCurrent()) LmsDueStore.save(items, account) }
+        return items.filter { !it.exam }
     }
 
     /**
-     * 距上次采集超过 [ttl] 才跑一轮最新学期，返回这次是否真的跑了。
+     * 学校待办与盘上旧记录合并。身份与 [LmsDueStore] 一致：（课、编号、是否测试），同一门课里作业和测试可以同号。
+     *
+     * 在待办里的一律算没交；截止解析不了就沿用旧记录的截止，没有旧记录就留原文（解析不了的截止各处都当「没到」）。
+     * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
+     */
+    internal fun merge(todos: List<LmsTodo>, stored: List<LmsDue>, now: Instant): List<LmsDue> {
+        val fetchedAt = now.toEpochMilli()
+        val storedByKey = stored.associateBy { it.key }
+        val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
+            val exam = t.type == EXAM
+            val parsed = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant().toString() }.getOrNull() }
+            LmsDue(
+                courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
+                deadline = parsed ?: storedByKey[Triple(t.courseId, t.id, exam)]?.deadline ?: t.endTime.orEmpty(),
+                fetchedAt = fetchedAt, exam = exam,
+            )
+        }
+        val pendingKeys = pending.mapTo(HashSet()) { it.key }
+        val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
+        val history = stored.filter { it.key !in pendingKeys }.mapNotNull { d ->
+            when {
+                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
+                runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
+                else -> d
+            }
+        }
+        return pending + history
+    }
+
+    /**
+     * 距上次采集超过 [ttl] 才跑一轮，返回这次是否真的跑了。
      *
      * 失败也记时间：学堂登不上时，读缓存的入口不该每次都卡在重登上。
      * 同一时刻只跑一轮，后到的调用等前一轮写完再读缓存。
@@ -83,9 +100,7 @@ object LmsDueCollector {
             if (last != null && now - last < ttl.inWholeMilliseconds) return@withLock false
             lastRefresh[account] = now
             try {
-                val api = LmsApi(site())
-                val perCourse = activities(api, newestTermCourses(api.getMyCourses()))
-                collect(api, perCourse, account, isCurrent)
+                collect(LmsApi(site()), account, isCurrent = isCurrent)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -100,64 +115,13 @@ object LmsDueCollector {
         lastRefresh.clear()
     }
 
-    /**
-     * 学堂待办里的「测试」。活动列表里没有它的截止和提交态，网页的待办（`/api/todos`）才有，且只列没交的：
-     * 之前记过、这次不在了的就是交了，标成已交让它从待办里挪走。待办拉不到时返回空，旧记录原样留着。
-     * 没设截止时间的测试进不了待办（待办按截止排、到点自动清），先不收。
-     */
-    private suspend fun examDues(
-        api: LmsApi,
-        perCourse: List<Pair<LmsCourseSummary, List<LmsActivity>>>,
-        stored: List<LmsDue>,
-    ): List<LmsDue> {
-        val todos = runCatching { api.getTodos() }
-            .onFailure { Log.w(TAG, "学堂待办拉取失败：${it.message}") }
-            .getOrNull() ?: return emptyList()
-        val fetchedAt = System.currentTimeMillis()
-        val courseNames = perCourse.associate { (c, _) -> c.id to c.name }
-        val pending = todos.filter { it.type == "exam" }.mapNotNull { t ->
-            val deadline = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }
-                ?: return@mapNotNull null
-            LmsDue(
-                courseId = t.courseId, courseName = t.courseName.ifBlank { courseNames[t.courseId].orEmpty() },
-                activityId = t.id, title = t.title, deadline = deadline.toString(), fetchedAt = fetchedAt, exam = true,
-            )
-        }
-        val pendingKeys = pending.mapTo(HashSet()) { it.courseId to it.activityId }
-        val done = stored
-            .filter { it.exam && !it.submitted && it.courseId to it.activityId !in pendingKeys }
-            .map { it.copy(submitted = true, fetchedAt = fetchedAt) }
-        Log.d(TAG, "测试 未交 ${pending.size} 条，新交 ${done.size} 条")
-        return pending + done
-    }
-
-    /** 带截止的作业（资料、没截止的不收），提交态先当没交。 */
-    fun dueItems(perCourse: List<Pair<LmsCourseSummary, List<LmsActivity>>>, fetchedAt: Long): List<LmsDue> =
-        perCourse.flatMap { (c, acts) ->
-            acts.filter { it.type == LmsActivityType.HOMEWORK }.mapNotNull { a ->
-                val deadline = a.deadlineInstant() ?: return@mapNotNull null
-                LmsDue(
-                    courseId = c.id, courseName = c.name, activityId = a.id, title = a.title,
-                    deadline = deadline.toString(), fetchedAt = fetchedAt,
-                    startTime = a.startTime,
-                )
-            }
-        }
-
     /** 截止已过（解析不了不算过）。 */
     internal fun isPast(d: LmsDue, now: Instant) =
         runCatching { Instant.parse(d.deadline) }.getOrNull()?.isAfter(now) == false
 
-    /**
-     * 要不要逐条查提交态：没截止、或截止不到 [SUBMIT_CHECK_WINDOW]（周报统计最近 7 天截止的作业，
-     * 待办也会挂着刚过截止的）。更早截止的不再查，免得学期越往后请求越多；解析不了的照查。
-     */
-    internal fun checksSubmission(d: LmsDue, now: Instant): Boolean {
-        val deadline = runCatching { Instant.parse(d.deadline) }.getOrNull() ?: return true
-        return deadline.isAfter(now.minusMillis(SUBMIT_CHECK_WINDOW.inWholeMilliseconds))
-    }
-
-    private val SUBMIT_CHECK_WINDOW: Duration = 7.days
+    /** 学校待办里的类型串（新站 `LearningActivityEnum`）。 */
+    private const val HOMEWORK = "homework"
+    private const val EXAM = "exam"
 }
 
 /**
@@ -187,3 +151,5 @@ fun lmsTermOrder(semesterCode: String?, academicYearCode: String?): Int? {
     val term = semesterCode?.substringAfter('-', "")?.trim()?.toIntOrNull() ?: 0
     return year * 100 + term
 }
+
+private val LmsDue.key get() = Triple(courseId, activityId, exam)

@@ -1,33 +1,26 @@
 package com.xjtu.toolbox.library
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.pressScale
-import com.xjtu.toolbox.ui.components.enterOnce
-import androidx.compose.foundation.verticalScroll
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -35,31 +28,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.ui.graphics.lerp
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.appCardShadow
-import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Refresh
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import top.yukonga.miuix.kmp.basic.IconButton
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.auth.LocalAuthExpiry
@@ -67,16 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.platform.smallestScreenWidthDp
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.LoadingState
@@ -84,7 +62,6 @@ import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 /** 图书馆座位主页面：校区→ 楼层→ 区域→ 座位（列表 / 平面图），外加预约、换座与「我的预约」上的那几个动作。 */
@@ -100,20 +77,19 @@ fun LibraryScreen(
     onBookingChanged: ((MyBookingInfo?, bookedAtDesk: Boolean) -> Unit)? = null,
     /** 「重新认证」这一枪（`:app` = 读 App 的凭据 + `site.ensureLogin(force = true, userInitiated = true)`）。 */
     reAuthenticate: (suspend () -> Unit)? = null,
-    /** 手机端平面图方向策略控制（`:app` = 调整 Activity 方向并在离开时恢复；平板/桌面/Web 为 null）。 */
-    orientationControl: (@Composable (PlanOrientation) -> Unit)? = null,
     /** 「首次使用提示」还没读过吗。 */
     showFirstUseHint: Boolean = false,
     onFirstUseHintRead: () -> Unit = {},
     /** 顶栏「扫一扫」：宿主打开扫码层，扫到座位码时调传进去的回调。`null` = 这一端扫不了码。 */
     onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)? = null,
+    demo: Boolean = false,
 ) {
     val appAuthExpiry = LocalAuthExpiry.current
     val scope = rememberCoroutineScope()
     val seatPlanUi = remember { SeatPlanUiState() }
     // 换会话 = 换 source ⇒ 换 ViewModel。
     val vm: LibraryViewModel = viewModel(key = "library-${source.hashCode()}") {
-        LibraryViewModel(source)
+        LibraryViewModel(source, demo)
     }
     com.xjtu.toolbox.ui.components.ReportToPidai("图书馆", hint = "要我帮你找个空座多的区域吗？") {
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
@@ -129,12 +105,6 @@ fun LibraryScreen(
     LaunchedEffect(vm) {
         vm.events.collect { appAuthExpiry.onAuthExpired(AppRoute.Library, onBack) }
     }
-
-    // ── 首次使用提示 ──
-    //
-    // 本地再记一份「读过了」：传进来的 showFirstUseHint 是组合那一刻的快照（宿主那份存储不是 State，
-    // 用户点掉后它不会自己变），所以「切走了再切回来要不要再弹」以本地这份为准。
-    var showHint by remember { mutableStateOf(showFirstUseHint) }
 
     // 预约结果自动消失
     LaunchedEffect(vm.bookingResult) {
@@ -152,836 +122,866 @@ fun LibraryScreen(
     LaunchedEffect(Unit) { vm.takeFocus() }
     LaunchedEffect(vm.myBookingKnown, vm.myBooking, vm.campus) { vm.refreshLastSeat() }
 
-    var confirmDialog by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
-    val campus = vm.campus
-    val selectedArea = vm.floorAreas[vm.selectedAreaCode] ?: source.areaNameOf(vm.selectedAreaCode)
-    // 推荐里点过的座位在列表里描一圈，换区域就不描了
-    var highlightedSeat by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(vm.selectedAreaCode) { seatPlanUi.selected.value = null; highlightedSeat = null }
-    // 屁岱荐座：候选按本地热力挑，图在真调模型时才裁
-    var seatPrefs by remember { mutableStateOf(SeatPickPrefs.load()) }
-    val seatPicksData = remember(vm.planLayout, vm.planImages, selectedArea, seatPrefs) {
-        val layout = vm.planLayout
-        val images = vm.planImages
-        if (layout == null || images == null) null else {
-            val comfort = SeatComfort.of(layout.seats)
-            val candidates = seatCandidates(layout, comfort)
-            if (candidates.isEmpty()) null
-            else Triple(seatPicksInput(selectedArea, layout, candidates, comfort, seatPrefs), images, candidates)
-        }
+    val seatScope = rememberSaveable { mutableStateOf("可用") }
+    val s = remember(vm) { LibraryPageState(vm, source, seatPlanUi, seatScope, scope, showFirstUseHint) }
+    // 换区域：选中清空，朝向回到自动
+    LaunchedEffect(vm.selectedAreaCode) {
+        seatPlanUi.selected.value = null
+        seatPlanUi.manualTurns.value = null
     }
-    val seatPicksSpec = remember(seatPicksData) {
-        seatPicksSpec { seatPicksData?.let { seatPicksImages(it.second, it.third) }.orEmpty() }
+
+    // ══════ UI ══════
+    // 顶栏钉在收起态（不传折叠行为）：地图要的是高度，大标题只会把它往下挤
+    PageScaffold(
+        title = "${s.campus.displayName}图书馆",
+        onBack = onBack,
+        actions = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LibraryToolbarActions(s, onScan)
+            }
+        },
+    ) { page ->
+        LibraryPageContent(
+            s = s,
+            topPadding = page.top,
+            onFirstUseHintRead = onFirstUseHintRead,
+            reAuthenticate = reAuthenticate,
+        )
     }
-    val seatPicks = com.xjtu.toolbox.ui.components.rememberInsight(seatPicksSpec, seatPicksData?.first, auto = false)
-    val pickedSeatIds = seatPickIds(seatPicks)
-    val seatPicksShown = com.xjtu.toolbox.agent.AgentInsightHub.insights.available &&
-        com.xjtu.toolbox.agent.PidaiCard.LIBRARY !in com.xjtu.toolbox.agent.PidaiCards.off.collectAsState().value
-    LaunchedEffect(pickedSeatIds) { seatPlanUi.heatOn.value = pickedSeatIds.isNotEmpty() }
-    val floors = remember(campus) { campus.floorCodes.map { campus.floorLabel(it) } }
+}
+
+/** 页面各块 UI 共用的本地状态，以及由 ViewModel 派生出来的量。 */
+@Stable
+private class LibraryPageState(
+    val vm: LibraryViewModel,
+    val source: LibrarySource,
+    val seatPlanUi: SeatPlanUiState,
+    seatScopeState: MutableState<String>,
+    val scope: kotlinx.coroutines.CoroutineScope,
+    showFirstUseHint: Boolean,
+) {
+    // ── 首次使用提示 ──
+    //
+    // 本地再记一份「读过了」：传进来的 showFirstUseHint 是组合那一刻的快照（宿主那份存储不是 State，
+    // 用户点掉后它不会自己变），所以「切走了再切回来要不要再弹」以本地这份为准。
+    var showHint by mutableStateOf(showFirstUseHint)
+    // 下面的属性初始化要读它，必须先声明
+    private val prefs = com.xjtu.toolbox.platform.keyValueStore("library_favorites")
+    var seatScope by seatScopeState
+    var confirmDialog by mutableStateOf<ConfirmAction?>(null)
+    var menuOpen by mutableStateOf(false)
+    /** 下拉指示器只跟随真实的下拉手势，见 [LibraryPageContent]。 */
+    var pullRefreshing by mutableStateOf(false)
+    /** 「切换区域」弹窗。 */
+    var areaSheetOpen by mutableStateOf(false)
+    /** 弹窗里看整层图还是看列表：记住上次的选择。 */
+    var floorPlanInSheet by mutableStateOf(prefs.getBoolean(KEY_FLOOR_PLAN_IN_SHEET, false))
+        private set
+
+    fun toggleFloorPlanInSheet() {
+        floorPlanInSheet = !floorPlanInSheet
+        prefs.putBoolean(KEY_FLOOR_PLAN_IN_SHEET, floorPlanInSheet)
+    }
+
+    /** 当前选中的座位（平面图和列表共用一份，换区域清空）。 */
+    var selectedSeat: String?
+        get() = seatPlanUi.selected.value
+        set(value) { seatPlanUi.selected.value = value }
+
+    val campus get() = vm.campus
+    val selectedArea get() = vm.floorAreas[vm.selectedAreaCode] ?: source.areaNameOf(vm.selectedAreaCode)
+
     // 只滤掉明确关闭（有统计且 total=0）的区域；统计没到或学校没给的照常列出
-    val areaCodes = remember(vm.floorAreas, vm.areaStatsMap) {
+    val areaCodes by derivedStateOf {
         vm.floorAreas.keys.filter { code -> vm.areaStatsMap[code]?.isOpen != false }
     }
 
-    // 已有预约时先确认换座；跨校区不能直接换，只能先取消原预约
-    // areaOverride：扫码时二维码上的区域码，页面选中的区域可能还没加载到那个区
-    // atDesk：这条是扫座位码约的（人就在座位前），只影响自动勿扰那一档，见 LibraryViewModel.bookAtDesk
-    fun bookSeat(seatId: String, areaOverride: String? = null, atDesk: Boolean = false) {
-        val booking = vm.myBooking
-        val existing = booking?.seatId
-        val isExpired = booking?.statusText?.let { "超时" in it || "过期" in it || "失效" in it } == true
-        if (existing == null || isExpired) {
-            if (atDesk) vm.bookAtDesk(seatId, areaOverride) else vm.book(seatId, areaOverride)
-            return
-        }
-        val bookedArea = booking.area
-        if (source.isForeignArea(bookedArea)) {
-            confirmDialog = (
-                "你在「$bookedArea」有预约（$existing），不在${campus.displayName}。\n" +
-                    "跨校区不能直接换座，需要先取消原预约。\n是否现在取消？"
-            ) to {
-                val cancelUrl = vm.myBooking?.actionUrls?.get("取消预约")
-                if (cancelUrl != null) vm.executeAction("取消预约", cancelUrl)
-                else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
-            }
-            return
-        }
-        val area = bookedArea?.let { " ($it)" } ?: ""
-        confirmDialog = "你已预约座位 $existing$area\n是否换座到 $seatId？" to { vm.swap(seatId, areaOverride) }
-    }
-
-    var seatScope by rememberSaveable { mutableStateOf("可用") }
-    val seats = vm.seats
-    val favorites = vm.favorites
     // 平面图模式的座位状态来自平面图数据，不再另查一份座位列表。
     // hasSeatPlan=false 的端（Web）连这一档都不存在 —— ViewModel 也不会把 viewMode 切过去，
     // 这里再兜一层：拿不到布局/底图的端永远走列表。
-    val planMode = vm.viewMode == VIEW_PLAN && source.hasSeatPlan
-    val planSeats = vm.planLayout?.seats.orEmpty()
-    val availableCount = if (planMode) planSeats.count { it.available } else seats.count { it.available }
-    val totalCount = if (planMode) planSeats.size else seats.size
+    val planMode get() = vm.viewMode == VIEW_PLAN && source.hasSeatPlan
+    private val planSeats get() = vm.planLayout?.seats.orEmpty()
+    val availableCount get() = if (planMode) planSeats.count { it.available } else vm.seats.count { it.available }
+    val totalCount get() = if (planMode) planSeats.size else vm.seats.size
+    val freeText get() = if (totalCount > 0) "空闲 $availableCount / $totalCount" else null
+
     // 收藏的排在最前面
-    val visibleSeats = remember(seats, seatScope, favorites) {
+    val visibleSeats by derivedStateOf {
+        val favorites = vm.favorites
         when (seatScope) {
-            "收藏" -> seats.filter { it.seatId in favorites }
-            "全部" -> seats
-            else -> seats.filter { it.available }
+            "收藏" -> vm.seats.filter { it.seatId in favorites }
+            "全部" -> vm.seats
+            else -> vm.seats.filter { it.available }
         }.sortedByDescending { it.seatId in favorites }
     }
+
     // 整层图上能点区域时，就不再给一排区域标签；整层图拿不到才退回标签
-    val floorAreasOnPlan = remember(vm.floorPlan, areaCodes) {
+    val floorAreasOnPlan by derivedStateOf {
         vm.floorPlan?.let { (fl, fi) ->
             fl.copy(seats = fl.seats.filter { it.seatId in areaCodes }).takeIf { it.seats.isNotEmpty() }?.let { it to fi }
         }
     }
 
-    // ══════ 横屏工作台与方向策略 ══════
-    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    val isPhone = smallestScreenWidthDp() < 600
-    val windowInfo = LocalWindowInfo.current
-    val isLandscapeWindow = with(LocalDensity.current) {
-        val w = windowInfo.containerSize.width.toDp()
-        val h = windowInfo.containerSize.height.toDp()
-        w > h && w >= 560.dp
-    }
-    val planLandscape = planMode && isLandscapeWindow
-    val isExpiredBookingGlobal = vm.myBooking?.statusText in INACTIVE_BOOKING_STATUSES
-    val hasActiveBooking = vm.myBooking != null && !isExpiredBookingGlobal
+    val isExpiredBooking get() = vm.myBooking?.statusText in INACTIVE_BOOKING_STATUSES
+    val hasActiveBooking get() = vm.myBooking != null && !isExpiredBooking
 
-    // 切离平面图或切走底栏 Tab 时清除手动方向覆盖，恢复默认方向策略
-    LaunchedEffect(planMode, pageVisible.value) {
-        if (!planMode || !pageVisible.value) {
-            seatPlanUi.orientationOverride.value = null
-        }
-    }
-    if (isPhone && orientationControl != null) {
-        val desiredOrientation = when {
-            !pageVisible.value || !planMode -> PlanOrientation.Default
-            else -> seatPlanUi.orientationOverride.value ?: PlanOrientation.Auto
-        }
-        orientationControl(desiredOrientation)
+    /** 已有的有效预约在别的校区：不能直接换座，只能先取消。 */
+    val bookingIsForeign get() = hasActiveBooking && source.isForeignArea(vm.myBooking?.area)
+
+    /** 刷新座位状态和我的预约（下拉刷新、图上的刷新钮、横屏侧栏都走这里）。 */
+    fun refreshAll() {
+        vm.reload()
+        vm.refreshMyBooking()
+        vm.bookingResult = null
     }
 
-    // 手机横屏工作台激活时隐藏底部导航栏（图书馆挂在底栏 Tab 时避免底栏遮住座位图）
-    val shellChromeHidden = com.xjtu.toolbox.ui.LocalShellChromeHidden.current
-    val hideBottomBar = pageVisible.value && planLandscape && isPhone
-    DisposableEffect(shellChromeHidden, hideBottomBar) {
-        if (shellChromeHidden != null && hideBottomBar) {
-            shellChromeHidden.value = true
-        }
-        onDispose {
-            if (shellChromeHidden != null && hideBottomBar) {
-                shellChromeHidden.value = false
-            }
-        }
-    }
-    // 手机端手动点的横屏：按系统返回键先切回竖屏，而不是直接退出图书馆页。
-    // 不看 `planLandscape`：窗口太窄、工作台没起来时（强制横屏还在）返回键也要能解除它。
-    BackHandler(
-        enabled = pageVisible.value && isPhone &&
-            seatPlanUi.orientationOverride.value == PlanOrientation.ForceLandscape,
-    ) {
-        seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait
-    }
-
-    // 顶栏与横屏侧边栏共用的快捷工具区（扫一扫 + 校区/视图菜单）
-    val toolbarActions: @Composable RowScope.() -> Unit = {
-        if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
-        if (onScan != null && source.canBook) {
-            com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
-                Icon(com.xjtu.toolbox.ui.components.ScanIcon, contentDescription = "扫座位码")
-            }
-        }
-        Box {
-            com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                expanded = menuOpen,
-                onExpandedChange = { menuOpen = it },
-                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
+    /**
+     * 点了「预约 / 换座」：先弹确认摘要（校区 · 楼层 · 区域 · 座号，有预约时写明会退掉哪个），确认了才发请求。
+     * 跨校区的预约不能直接换，改问要不要先取消。
+     * [areaOverride]：扫码时二维码上的区域码，页面选中的区域可能还没加载到那个区。
+     */
+    fun requestBook(seatId: String, areaOverride: String? = null, atDesk: Boolean = false) {
+        if (bookingIsForeign) {
+            val booking = vm.myBooking
+            // 取消后 30 分钟内不能再约：取消了也约不上这边，得说在前面，免得白白丢掉原预约。
+            // 取消之后能不能约，以学校接口的回答为准（本端不算倒计时）。
+            val cancel = vm.myBooking?.actionUrls?.entries?.firstOrNull { "取消" in it.key }
+            confirmDialog = ConfirmAction(
+                text = "你在「${booking?.area}」有预约（${booking?.seatId}），跨校区不能直接换座。\n" +
+                    "取消原预约后 30 分钟内不能再预约，这边的座位现在也约不上。",
+                confirmLabel = "取消原预约",
+                destructive = true,
             ) {
-                if (source.canBook) {
-                    submenu(title = "校区", summary = "${campus.displayName}校区") {
-                        LibraryCampus.entries.forEach { c ->
-                            option("${c.displayName}校区", selected = campus == c, enabled = !vm.campusSwitching) {
-                                vm.switchCampus(c)
-                            }
+                if (cancel != null) vm.executeAction(cancel.key, cancel.value)
+                else vm.bookingResult = BookResult(false, "没找到取消入口，请到「我的预约」里手动取消")
+            }
+            return
+        }
+        vm.seatConfirm = SeatConfirm(seatId, areaOverride ?: vm.selectedAreaCode, atDesk)
+    }
+
+    /** 确认框点了「确认」：有有效预约就换座，否则新约；扫码约的记下人在座位前（见 [LibraryViewModel.bookAtDesk]）。 */
+    fun commitBook(c: SeatConfirm) {
+        vm.seatConfirm = null
+        val area = c.areaCode.ifEmpty { null }
+        when {
+            hasActiveBooking -> vm.swap(c.seatId, area, atDesk = c.atDesk)
+            c.atDesk -> vm.bookAtDesk(c.seatId, area)
+            else -> vm.book(c.seatId, area)
+        }
+    }
+
+    /** 有有效预约时确认框里的那句「将退掉 X，改约 Y」。 */
+    fun swapNote(seatId: String): String? {
+        val booking = vm.myBooking?.takeIf { hasActiveBooking } ?: return null
+        val old = booking.seatId ?: return null
+        val where = booking.area?.let { "（$it）" }.orEmpty()
+        return "将退掉 $old$where，改约 $seatId"
+    }
+
+    /** 预约操作（底部卡、横屏侧栏）：取消、离开、退座这类先弹二级确认。 */
+    fun runBookingAction(label: String, url: String) {
+        if (LibraryDockRules.isLeaving(label)) {
+            val tail = if ("取消" in label) "\n取消后 30 分钟内不能再预约。" else ""
+            confirmDialog = ConfirmAction("确定要「$label」吗？$tail", confirmLabel = label, destructive = true) { vm.executeAction(label, url) }
+        } else {
+            vm.executeAction(label, url)
+        }
+    }
+
+    /** 底部主按钮。 */
+    fun onDockAction(action: DockAction) {
+        when (action) {
+            is DockAction.Book -> requestBook(action.seatId)
+            is DockAction.Swap -> requestBook(action.seatId)
+            is DockAction.Foreign -> requestBook(action.seatId)
+            is DockAction.BookingStep -> runBookingAction(action.label, action.url)
+            is DockAction.Hint, DockAction.None -> Unit
+        }
+    }
+
+    /** 推荐里点的座位：同一区域直接选中（平面图聚焦、列表滚到），别的区域交给 ViewModel 切过去。 */
+    fun suggest(areaCode: String, seatId: String) {
+        if (areaCode == vm.selectedAreaCode) vm.pendingPick = LibraryFocus.Target(campus.id, areaCode, seatId, pick = true)
+        else vm.pickSeat(areaCode, seatId)
+    }
+
+    private companion object {
+        const val KEY_FLOOR_PLAN_IN_SHEET = "area_picker_floor_plan"
+    }
+}
+
+/** 二级确认：说明 + 确认键上写清楚要做什么，危险操作标红。 */
+private class ConfirmAction(
+    val text: String,
+    val confirmLabel: String = "确认",
+    val destructive: Boolean = false,
+    val action: () -> Unit,
+)
+
+/** 顶栏的快捷工具区（扫一扫 + 校区 / 视图菜单）。 */
+@Composable
+private fun LibraryToolbarActions(
+    s: LibraryPageState,
+    onScan: ((onSeat: (LibraryFocus.Target) -> Unit) -> Unit)?,
+) {
+    val vm = s.vm
+    val source = s.source
+    if (vm.campusSwitching) CircularProgressIndicator(size = 16.dp, strokeWidth = 2.dp)
+    if (onScan != null && source.canBook) {
+        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onClick = { onScan(vm::focusOn) }) {
+            Icon(com.xjtu.toolbox.ui.components.ScanIcon, contentDescription = "扫座位码")
+        }
+    }
+    Box {
+        com.xjtu.toolbox.ui.glass.CouiIconMenu(
+            expanded = s.menuOpen,
+            onExpandedChange = { s.menuOpen = it },
+            icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "校区与视图") },
+        ) {
+            if (source.canBook) {
+                submenu(title = "校区", summary = "${s.campus.displayName}校区") {
+                    LibraryCampus.entries.forEach { c ->
+                        option("${c.displayName}校区", selected = s.campus == c, enabled = !vm.campusSwitching) {
+                            vm.switchCampus(c)
                         }
                     }
                 }
-                submenu(title = "视图", summary = vm.viewMode) {
-                    listOf(VIEW_PLAN, VIEW_LIST)
-                        .filter { it != VIEW_PLAN || source.hasSeatPlan }
-                        .forEach { mode ->
-                            option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
-                        }
-                }
+            }
+            submenu(title = "视图", summary = vm.viewMode) {
+                listOf(VIEW_PLAN, VIEW_LIST)
+                    .filter { it != VIEW_PLAN || source.hasSeatPlan }
+                    .forEach { mode ->
+                        option(mode, selected = vm.viewMode == mode) { vm.changeViewMode(mode) }
+                    }
+            }
+            // 有重绘标注的区域可以退回学校原图：低频的开关，收在菜单里，不占地图
+            if (vm.viewMode == VIEW_PLAN && planMapOf(vm.selectedAreaCode) != null) {
+                var redraw by s.seatPlanUi.redraw
+                check("显示学校原图", checked = !redraw) { redraw = !redraw }
             }
         }
     }
+}
 
-    // 横屏工作台没有下拉刷新容器：侧栏头部单独放一颗刷新，走与下拉刷新同一条链
-    val sidebarActions: @Composable RowScope.() -> Unit = {
-        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(
-            onClick = {
-                vm.reload()
-                vm.refreshMyBooking()
-                vm.bookingResult = null
-            },
-        ) {
-            Icon(Icons.Default.Refresh, contentDescription = "刷新")
-        }
-        toolbarActions()
+/** 脚手架里的全部内容：扫码预约框、确认框、横屏工作台或竖屏主体，以及底部结果条。 */
+@Composable
+private fun LibraryPageContent(
+    s: LibraryPageState,
+    topPadding: androidx.compose.ui.unit.Dp,
+    onFirstUseHintRead: () -> Unit,
+    reAuthenticate: (suspend () -> Unit)?,
+) {
+    val vm = s.vm
+    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    // Overlay* 必须放在 Scaffold content 内：miuix 弹窗靠 Scaffold 提供的
+    // MiuixPopupHost(LocalPopupStates) 渲染；放在 Scaffold 外（且 App 根无 popup host）会永不显示，
+    // 正是"换座/取消点了没反应、请求从未发出"的真因。
+    // 本页 Scaffold 里的弹窗，在底栏上作子页时会被悬浮底栏盖住（#476）：一律垫出底栏那一截
+    val aboveTabBar = Modifier.tabContentBottomPadding()
+    ScanSeatDialog(s, pageVisible.value, aboveTabBar)
+    SeatConfirmDialog(s, pageVisible.value, aboveTabBar)
+    ConfirmActionDialog(s, pageVisible.value, aboveTabBar)
+    LibraryAreaSheet(s, pageVisible.value)
+
+    // 下拉指示器只跟随真实的下拉手势：进入页面 / 切换区域等程序触发的加载
+    // 由内容区的 LoadingState 呈现，避免页面自己"演"一次下拉刷新动画。
+    LaunchedEffect(vm.isLoading, vm.planLoading, vm.isLoadingBooking) {
+        if (!vm.isLoading && !vm.planLoading && !vm.isLoadingBooking) s.pullRefreshing = false
     }
+    // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
+    Box(Modifier.fillMaxSize()) {
+        LibraryBody(s, topPadding, onFirstUseHintRead, reAuthenticate)
+        // 预约 / 操作结果只在这里出一次，点一下收起。底部（或右侧）是那张卡，结果从顶栏下面出
+        ResultBanner(
+            result = vm.bookingResult,
+            onDismiss = { vm.bookingResult = null },
+            fromTop = true,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding),
+        )
+    }
+}
 
-    // ══════ UI ══════
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            if (!planLandscape) GlassTopAppBar(
-                title = "${campus.displayName}图书馆",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                actions = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        toolbarActions()
-                    }
+/**
+ * 扫桌面二维码进来的预约确认。校区定下来就弹，状态查到前「预约」也能点：
+ * 真被占了服务端会拒，失败原因照常显示在页面上。
+ * 只读端（canBook=false）不给这个框：它只有一个「预约」按钮，那按钮必失败。
+ */
+@Composable
+private fun ScanSeatDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+    val vm = s.vm
+    val ss = vm.scanSeat
+    BackHandler(enabled = pageVisible && ss != null) { vm.scanSeat = null }
+    val confirm = ss?.let { SeatConfirm(it.qr.seat, it.qr.areaCode, atDesk = true) }
+    OverlayDialog(
+        show = ss != null && s.source.canBook,
+        title = if (s.hasActiveBooking) "确认换座" else "确认预约",
+        summary = confirm?.let(vm::confirmSummary),
+        modifier = modifier,
+        renderInRootScaffold = false,
+        onDismissRequest = { vm.scanSeat = null },
+    ) {
+        val status = ss?.status
+        val blocked = status is LibrarySeatStatus.NotFound ||
+            (status is LibrarySeatStatus.Known && !status.isFree)
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                text = when {
+                    ss == null -> ""
+                    ss.checking -> "正在查看座位状态…"
+                    status is LibrarySeatStatus.Known && status.isFree -> status.statusText
+                    status is LibrarySeatStatus.Known -> "${status.statusText}，可以关掉后在平面图里另选"
+                    status is LibrarySeatStatus.NotFound -> "图书馆系统里查不到这个座位，二维码可能已失效"
+                    else -> "暂时查不到座位状态，可以直接预约"
                 },
+                style = MiuixTheme.textStyles.body2,
+                color = when {
+                    blocked -> MiuixTheme.colorScheme.error
+                    status is LibrarySeatStatus.Known -> MiuixTheme.colorScheme.primary
+                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
-        }
-    ) { padding ->
-
-        // 首次使用改为卡片头部非阻塞提示条，不再弹窗拦截首屏
-        val hintTips = buildList {
-            if (source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")
-            if (source.hasSeatPlan) add("状态说明：使用中 = 已签到；已预约 = 待签到；暂离 = 保留中。")
-        }
-        // Overlay* 必须放在 Scaffold content 内：miuix 弹窗靠 Scaffold 提供的
-        // MiuixPopupHost(LocalPopupStates) 渲染；放在 Scaffold 外（且 App 根无 popup host）会永不显示，
-        // 正是"换座/取消点了没反应、请求从未发出"的真因。
-        // 扫桌面二维码进来的预约确认。校区定下来就弹，状态查到前「预约」也能点：
-        // 真被占了服务端会拒，失败原因照常显示在页面上。
-        // 只读端（canBook=false）不给这个框：它只有一个「预约」按钮，那按钮必失败。
-        // 本页 Scaffold 里的弹窗和底部结果条，在底栏上作子页时会被悬浮底栏盖住（#476）：
-        // 一律垫出底栏那一截；独立页或横屏隐藏底栏时这截是 0
-        val aboveTabBar = if (hideBottomBar) Modifier else Modifier.tabContentBottomPadding()
-        val ss = vm.scanSeat
-        BackHandler(enabled = pageVisible.value && ss != null) { vm.scanSeat = null }
-        OverlayDialog(
-            show = ss != null && source.canBook,
-            title = "预约座位",
-            summary = ss?.let { "${it.qr.areaName} · ${it.qr.seat} 号" },
-            modifier = aboveTabBar,
-            renderInRootScaffold = false,
-            onDismissRequest = { vm.scanSeat = null },
-        ) {
-            val status = ss?.status
-            val blocked = status is LibrarySeatStatus.NotFound ||
-                (status is LibrarySeatStatus.Known && !status.isFree)
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    text = when {
-                        ss == null -> ""
-                        ss.checking -> "正在查看座位状态…"
-                        status is LibrarySeatStatus.Known && status.isFree -> status.statusText
-                        status is LibrarySeatStatus.Known -> "${status.statusText}，可以关掉后在平面图里另选"
-                        status is LibrarySeatStatus.NotFound -> "图书馆系统里查不到这个座位，二维码可能已失效"
-                        else -> "暂时查不到座位状态，可以直接预约"
-                    },
-                    style = MiuixTheme.textStyles.body2,
-                    color = when {
-                        blocked -> MiuixTheme.colorScheme.error
-                        status is LibrarySeatStatus.Known -> MiuixTheme.colorScheme.primary
-                        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { vm.scanSeat = null },
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(20.dp))
-                    TextButton(
-                        text = "预约",
-                        enabled = !blocked && !vm.isBooking,
-                        onClick = {
-                            val qr = ss?.qr
-                            vm.scanSeat = null
-                            // 扫码进来的这一条走 bookAtDesk：记下「人就在座位前」，自动勿扰据此开
-                            if (qr != null) bookSeat(qr.seat, areaOverride = qr.areaCode, atDesk = true)
-                        },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColorsPrimary()
-                    )
-                }
-            }
-        }
-
-        val cd = confirmDialog
-        BackHandler(enabled = pageVisible.value && cd != null) { confirmDialog = null }
-        OverlayDialog(
-            show = cd != null,
-            title = "确认操作",
-            summary = cd?.first,
-            modifier = aboveTabBar,
-            renderInRootScaffold = false,
-            onDismissRequest = { confirmDialog = null }
-        ) {
+            confirm?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 TextButton(
                     text = "取消",
-                    onClick = { confirmDialog = null },
+                    onClick = { vm.scanSeat = null },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
                 TextButton(
-                    text = "确认",
+                    text = if (s.hasActiveBooking) "换座" else "预约",
+                    // 座位状态查完再放开；查不到（status 为空）照样能约，服务端会拒
+                    enabled = !blocked && ss?.checking != true && !vm.isBooking && !vm.campusSwitching,
                     onClick = {
-                        val act = cd?.second
-                        confirmDialog = null
-                        act?.invoke()
+                        vm.scanSeat = null
+                        // 这个框本身就是确认摘要，不再弹第二个；跨校区的预约 requestBook 会改问要不要先取消
+                        if (confirm != null) {
+                            if (s.hasActiveBooking && s.source.isForeignArea(vm.myBooking?.area)) {
+                                s.requestBook(confirm.seatId, confirm.areaCode, atDesk = true)
+                            } else s.commitBook(confirm)
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary()
                 )
             }
         }
+    }
+}
 
-        // 下拉指示器只跟随真实的下拉手势：进入页面 / 切换区域等程序触发的加载
-        // 由内容区的 LoadingState 呈现，避免页面自己"演"一次下拉刷新动画。
-        var isPullRefreshing by remember { mutableStateOf(false) }
-        LaunchedEffect(vm.isLoading, vm.planLoading, vm.isLoadingBooking) {
-            if (!vm.isLoading && !vm.planLoading && !vm.isLoadingBooking) isPullRefreshing = false
-        }
-        // 内容铺到顶栏下面，顶部留白放进列表；下拉指示器也从顶栏下面出来
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize()) {
-        if (planLandscape) {
-            // 横屏工作台：座位图铺满主区域，筛选与已选座位放右侧边栏。
-            val floorPairs = remember(campus) { campus.floorCodes.map { it to campus.floorLabel(it) } }
-            // 推荐/扫码选座在横屏工作台下：直接选中并平滑聚焦到该座位
-            val pick = vm.pendingPick
-            LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
-                val seatId = pick?.seatId ?: return@LaunchedEffect
-                if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-                val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
-                seatPlanUi.selected.value = seatId
-                seatPlanUi.sidebarCollapsed.value = false
-                seatPlanUi.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
-                vm.pendingPick = null
-            }
-            SeatPlanLandscapeWorkspace(
-                state = seatPlanUi,
-                floors = floorPairs,
-                selectedFloorCode = vm.selectedFloorCode,
-                onSelectFloor = { vm.loadFloor(it) },
-                floor = if (floorAreasOnPlan != null) vm.floorPlan else null,
-                pickableAreas = areaCodes.toSet(),
-                areaNames = vm.floorAreas,
-                selectedAreaCode = vm.selectedAreaCode,
-                areaName = selectedArea,
-                freeText = if (totalCount > 0) "空闲 $availableCount / $totalCount" else null,
-                onPickArea = vm::selectArea,
-                layout = vm.planLayout,
-                images = vm.planImages,
-                loading = vm.planLoading || vm.isLoading,
-                error = vm.planError ?: vm.errorMessage,
-                onRetry = {
-                    // 楼层返回空区域时 selectedAreaCode 是空串，loadPlan 会直接返回、点了没反应；
-                    // 那种情况要和普通页面一样重新拉楼层
-                    if (vm.selectedAreaCode.isEmpty()) vm.reload()
-                    else vm.loadPlan(vm.selectedAreaCode, force = true)
+/** 「将退掉 X，改约 Y」：换座会退掉原来的座，写在确认框里最显眼的地方。 */
+@Composable
+private fun SwapNoteText(note: String) {
+    Text(
+        note,
+        style = MiuixTheme.textStyles.body2,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.error,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/**
+ * 约座确认：一行摘要（校区 · 楼层 · 区域 · 座号），换座时写明会退掉哪个。
+ * 座位在当前数据里核对上之前「确认」不能点；核对发现已被占就直说，免得白跑一趟请求。
+ */
+@Composable
+private fun SeatConfirmDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+    val vm = s.vm
+    val c = vm.seatConfirm
+    BackHandler(enabled = pageVisible && c != null) { vm.seatConfirm = null }
+    OverlayDialog(
+        show = c != null,
+        title = if (s.hasActiveBooking) "确认换座" else "确认预约",
+        summary = c?.let(vm::confirmSummary),
+        modifier = modifier,
+        renderInRootScaffold = false,
+        onDismissRequest = { vm.seatConfirm = null },
+    ) {
+        val state = c?.let(vm::confirmState) ?: ConfirmState.Checking
+        Column(Modifier.fillMaxWidth()) {
+            c?.let { s.swapNote(it.seatId) }?.let { SwapNoteText(it) }
+            Text(
+                when (state) {
+                    ConfirmState.Checking -> "正在核对座位状态…"
+                    ConfirmState.Taken -> "这个座位刚被占了，换一个吧"
+                    ConfirmState.Ready -> "约上后请在 30 分钟内入馆签到"
+                    ConfirmState.Unverified -> "没核对到最新状态，提交后以学校为准"
                 },
-                onShowList = { vm.changeViewMode(VIEW_LIST) },
-                favorites = favorites,
-                onToggleFavorite = vm::toggleFavorite,
-                agentPicks = seatPickIds(seatPicks),
-                canBook = source.canBook,
-                hasExistingBooking = hasActiveBooking,
-                isBooking = vm.isBooking,
-                onBook = { bookSeat(it) },
-                myBooking = vm.myBooking,
-                isExpiredBooking = isExpiredBookingGlobal,
-                onBookingAction = { label, url ->
-                    when {
-                        "取消" in label || "离开" in label -> {
-                            confirmDialog = "确定要「$label」吗？" to { vm.executeAction(label, url) }
-                        }
-                        else -> vm.executeAction(label, url)
-                    }
-                },
-                onExitLandscape = if (isPhone && orientationControl != null) {
-                    { seatPlanUi.orientationOverride.value = PlanOrientation.ForcePortrait }
-                } else null,
-                sidebarHeaderActions = sidebarActions,
-                modifier = Modifier.fillMaxSize(),
+                style = MiuixTheme.textStyles.footnote1,
+                color = if (state == ConfirmState.Taken) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 16.dp),
             )
-        } else {
-        AppPullToRefresh(
-            isRefreshing = isPullRefreshing,
-            onRefresh = {
-                isPullRefreshing = true
-                vm.reload()
-                vm.refreshMyBooking()
-                vm.bookingResult = null
-            },
-            scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
-        ) {
-        // 上面这一整叠卡片：预约状态 / 校区楼层区域 / 座位统计。
-        //
-        // 座位列表模式下它们是座位网格的第一项，和座位一起滚：以前固定在顶部，
-        // 占掉大半屏，往上划只有下面一小块座位在动，半个屏幕纹丝不动，很别扭。
-        // 加载中、出错、没有座位时没有可滚的列表，它们仍然钉在顶上。
-        // 楼层、区域和它们控制的内容同属一件事：平面图模式下直接放在图的卡片里，列表模式放头部
-        val floorSelector: @Composable () -> Unit = {
-            Column {
-                if (floors.isNotEmpty()) {
-                    AppSegmentedTabs(
-                        tabs = floors,
-                        selectedTabIndex = campus.floorCodes.indexOf(vm.selectedFloorCode).coerceAtLeast(0),
-                        onTabSelected = { index ->
-                            campus.floorCodes.getOrNull(index)?.let { vm.loadFloor(it) }
-                        },
-                        embedded = true,
-                    )
-                }
-                // 平面图模式下区域行长在座位图卡里（能在整层图上点选），这里只管列表模式
-                if (!planMode && areaCodes.size >= 2) {
-                    var areaMenuOpen by remember { mutableStateOf(false) }
-                    Box {
-                        AreaSwitchRow(
-                            areaName = selectedArea,
-                            freeText = null,
-                            switchable = true,
-                            open = areaMenuOpen,
-                            onClick = { areaMenuOpen = true },
-                        )
-                        com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                            expanded = areaMenuOpen,
-                            onDismissRequest = { areaMenuOpen = false },
-                            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-                        ) {
-                            areaCodes.forEach { code ->
-                                com.xjtu.toolbox.ui.components.AppDropdownOption(
-                                    text = vm.floorAreas[code] ?: code,
-                                    selected = vm.selectedAreaCode == code,
-                                    onClick = { areaMenuOpen = false; vm.selectArea(code) },
-                                )
-                            }
-                        }
-                    }
-                }
-                // 列表模式的筛选；空闲数就写在「可用」上，平面图模式写在图下的信息条里
-                if (!planMode && seats.isNotEmpty()) {
-                    val scopes = listOf(
-                        "可用" to availableCount,
-                        "收藏" to seats.count { it.seatId in favorites },
-                        "全部" to totalCount
-                    )
-                    com.xjtu.toolbox.ui.components.AppSegmentedTabs(
-                        tabs = scopes.map { (label, count) -> "$label $count" },
-                        selectedTabIndex = scopes.indexOfFirst { it.first == seatScope }.coerceAtLeast(0),
-                        onTabSelected = { seatScope = scopes[it].first },
-                        modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
-                    )
-                }
-            }
-        }
-        val headerContent: @Composable ColumnScope.() -> Unit = {
-            com.xjtu.toolbox.ui.components.DismissibleTipBanner(
-                visible = showHint && hintTips.isNotEmpty(),
-                title = "图书馆使用提示",
-                text = hintTips.joinToString("\n"),
-                onDismiss = {
-                    showHint = false
-                    onFirstUseHintRead()
-                },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-            )
-            // ── 当前预约 ──（头部两张卡依次登场）
-            val bookingUnknown = !vm.myBookingKnown && vm.myBookingFailed
-            val dark = LocalIsDarkTheme.current
-            val isExpiredBooking = vm.myBooking?.statusText in INACTIVE_BOOKING_STATUSES
-            val bookingActive = vm.myBooking != null && !isExpiredBooking
-            val bookingAccent = when {
-                bookingUnknown -> MiuixTheme.colorScheme.error
-                bookingActive -> MiuixTheme.colorScheme.primary
-                else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-            }
-            // 淡彩色贴近灰背景：只有生效中和查询失败才上色，其余就是一张普通白卡
-            val bookingTinted = bookingActive || bookingUnknown
-            val bookingBase = if (bookingTinted) lerp(AppCardColor, bookingAccent, if (dark) 0.22f else 0.16f) else AppCardColor
-            val bookingShape = RoundedCornerShape(24.dp)
-            Card(
-                Modifier.enterOnce(0).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .appCardShadow(bookingShape)
-                    .then(if (bookingTinted) Modifier.border(1.dp, bookingAccent.copy(alpha = if (dark) 0.30f else 0.18f), bookingShape) else Modifier),
-                cornerRadius = 24.dp,
-                colors = CardDefaults.defaultColors(color = bookingBase),
-            ) {
-                // 没预约时矮一些：只说明状态，没有要操作的
-                val hasBooking = vm.myBooking != null
-                Column(Modifier.padding(horizontal = 16.dp, vertical = if (hasBooking) 16.dp else 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(if (hasBooking) 42.dp else 32.dp).background(bookingAccent.copy(alpha = if (dark) 0.22f else 0.12f), RoundedCornerShape(if (hasBooking) 14.dp else 10.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Default.EventSeat, null, Modifier.size(if (hasBooking) 23.dp else 18.dp), tint = bookingAccent)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            if (vm.myBooking != null) {
-                                Text(
-                                    buildString { append("当前预约"); vm.myBooking?.seatId?.let { append("：$it") } },
-                                    style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                val subInfo = buildString {
-                                    vm.myBooking?.area?.let { append(it) }
-                                    vm.myBooking?.statusText?.let { if (isNotEmpty()) append(" · "); append(it) }
-                                }
-                                if (subInfo.isNotBlank()) Text(
-                                    subInfo, style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            } else {
-                                val unknown = !vm.myBookingKnown && vm.myBookingFailed
-                                Text(if (unknown) "预约状态没查到" else "还没有预约", style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.Medium)
-                                if (unknown) Text(
-                                    "下拉刷新重试",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                ) else vm.lastSeatHint?.let { hint ->
-                                    LastSeatHint(hint, onPick = { vm.pickSeat(hint.seat.areaCode, it) })
-                                }
-                            }
-                        }
-                    }
-                    val actions = if (isExpiredBooking) null else vm.myBooking?.actionUrls
-                    // 这些按钮全是写操作（签到 / 中途离开 / 中途返回 / 退座），本端做不到就一条都不画；
-                    // 只读端的 actionUrls 本来就是空的（上游只给按钮文案、不给地址，见 CampusLibraryApi 的 KDoc）
-                    if (source.canBook && !actions.isNullOrEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            actions.filter { (label, _) -> "换座" !in label }.forEach { (label, url) ->
-                                Button(
-                                    onClick = {
-                                        when {
-                                            "取消" in label || "离开" in label -> {
-                                                // 危险操作：弹二级确认
-                                                confirmDialog = "确定要「$label」吗？" to { vm.executeAction(label, url) }
-                                            }
-                                            else -> vm.executeAction(label, url)
-                                        }
-                                    },
-                                    enabled = !vm.isBooking,
-                                    colors = ButtonDefaults.buttonColors(
-                                        color = if ("取消" in label) MiuixTheme.colorScheme.errorContainer
-                                        else MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                                    ),
-                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(32.dp)
-                                ) { Text(label, style = MiuixTheme.textStyles.footnote1) }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── 楼层 / 区域选择（校区和视图在右上角菜单里）；手机平面图模式下它长在图的卡片里 ──
-            if (!planMode || com.xjtu.toolbox.ui.isWideLayout()) Card(
-                modifier = Modifier.enterOnce(1).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)
-            ) { floorSelector() }
-
-            Spacer(Modifier.height(4.dp))
-
-            // 已有数据时的静默刷新（切换区域/楼层）：用顶部细进度线提示，不清空内容
-            val silentLoading = if (planMode) (vm.isLoading || vm.planLoading) && vm.planLayout != null else vm.isLoading && seats.isNotEmpty()
-            AnimatedVisibility(visible = silentLoading && !isPullRefreshing) {
-                LinearProgressIndicator(
-                    progress = null,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    height = 2.dp
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(
+                    text = "取消",
+                    onClick = { vm.seatConfirm = null },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(20.dp))
+                TextButton(
+                    text = if (s.hasActiveBooking) "换座" else "预约",
+                    enabled = state == ConfirmState.Ready || state == ConfirmState.Unverified,
+                    onClick = { c?.let(s::commitBook) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
         }
+    }
+}
 
-        // 宽屏两栏：左边一直是头部那叠卡片（自己滚），右边是座位网格 / 平面图。
-        //
-        // 手机上头部卡片**始终**是网格的第一项，加载、出错、空状态也放在网格里。
-        // 以前加载时头部钉在顶上、有数据了再挪进网格：挪一次就换一个组合位置，
-        // 三张卡的入场动画重播一遍，整页先跳一下再淡入一次——看着就是「加载动画很怪」。
-        val wideLibrary = com.xjtu.toolbox.ui.isWideLayout()
-        val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-        com.xjtu.toolbox.ui.glass.ReportScrollPosition(gridState, scrollBehavior)
-        // 推荐里点的座位：区域加载出来后平面图里选中并聚焦、列表里滚到并描边，预约仍要用户自己点
-        val pick = vm.pendingPick
-        LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout, seats, planMode) {
-            val seatId = pick?.seatId ?: return@LaunchedEffect
-            if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
-            val header = if (wideLibrary) 0 else 1
-            if (planMode) {
-                val target = vm.planLayout?.seats?.firstOrNull { it.seatId == seatId } ?: return@LaunchedEffect
-                seatPlanUi.selected.value = seatId
-                gridState.animateScrollToItem(header + if (seatPicksData != null && seatPicksShown) 1 else 0)
-                seatPlanUi.transform.focusOn(Offset(target.left + target.width / 2f, target.top + target.height / 2f))
-            } else {
-                if (seats.none { it.seatId == seatId }) return@LaunchedEffect
-                val list = if (visibleSeats.any { it.seatId == seatId }) visibleSeats
-                else { seatScope = "全部"; seats.sortedByDescending { it.seatId in favorites } }
-                highlightedSeat = seatId
-                gridState.animateScrollToItem(header + list.indexOfFirst { it.seatId == seatId })
-            }
-            vm.pendingPick = null
+@Composable
+private fun ConfirmActionDialog(s: LibraryPageState, pageVisible: Boolean, modifier: Modifier) {
+    val cd = s.confirmDialog
+    BackHandler(enabled = pageVisible && cd != null) { s.confirmDialog = null }
+    OverlayDialog(
+        show = cd != null,
+        title = "确认操作",
+        summary = cd?.text,
+        modifier = modifier,
+        renderInRootScaffold = false,
+        onDismissRequest = { s.confirmDialog = null }
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(
+                text = "取消",
+                onClick = { s.confirmDialog = null },
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(20.dp))
+            // 退出动画期间 cd 已经是 null：键上的字沿用最后一次
+            var last by remember { mutableStateOf(cd) }
+            if (cd != null) last = cd
+            TextButton(
+                text = last?.confirmLabel ?: "确认",
+                onClick = {
+                    val act = cd?.action
+                    s.confirmDialog = null
+                    act?.invoke()
+                },
+                modifier = Modifier.weight(1f),
+                colors = if (last?.destructive == true) ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error)
+                else ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
-        Row(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-        if (wideLibrary) {
-            Column(
-                Modifier
-                    .width(420.dp)
-                    .fillMaxHeight()
-                    .overScrollVertical()
-                    .verticalScroll(rememberScrollState()).tabContentBottomPadding()
-            ) {
-                Spacer(Modifier.height(glassTop))
-                headerContent()
-                Spacer(Modifier.height(16.dp))
+    }
+}
+
+/**
+ * 页面主体：顶上只有首次使用提示（读过就没了），下面是内容。
+ * 平面图模式下内容就是地图，铺满剩下的地方；列表模式是可下拉刷新的座位网格。
+ * 两种模式都配同一张卡加一颗主按钮（[PageDock]），楼层、区域、我的预约都在那里：
+ * 窄屏浮在底部，宽屏（平板横放、桌面）放在右侧一栏，地图和座位不被盖住。
+ */
+@Composable
+private fun LibraryBody(
+    s: LibraryPageState,
+    topPadding: androidx.compose.ui.unit.Dp,
+    onFirstUseHintRead: () -> Unit,
+    reAuthenticate: (suspend () -> Unit)?,
+) {
+    val vm = s.vm
+    Column(Modifier.fillMaxSize().padding(top = topPadding)) {
+        LibraryFirstUseHint(s, onFirstUseHintRead)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // 右侧一栏放得下、且留给内容的宽度不比手机窄时才分栏
+            val aside = maxWidth >= DOCK_ASIDE_WIDTH + 480.dp
+            when {
+                vm.errorMessage != null -> DockedContent(s, aside) { LibraryErrorBlock(s, reAuthenticate) }
+                s.planMode -> LibraryPlanArea(s, aside)
+                else -> LibraryListArea(s, aside)
             }
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-            val viewportHeight = maxHeight
+    }
+}
+
+/** 列表、出错这些不归平面图管的内容：宽屏卡在右侧一栏，窄屏浮在底部（[content] 拿到要垫出的底部高度）。 */
+@Composable
+private fun DockedContent(s: LibraryPageState, aside: Boolean, content: @Composable (bottomInset: androidx.compose.ui.unit.Dp) -> Unit) {
+    if (aside) {
+        Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) { content(0.dp) }
+            Box(Modifier.width(DOCK_ASIDE_WIDTH).fillMaxHeight().then(dockInsets())) { PageDock(s, plan = null) }
+        }
+        return
+    }
+    val density = LocalDensity.current
+    var dockHeight by remember { mutableStateOf(0.dp) }
+    Box(Modifier.fillMaxSize()) {
+        content(dockHeight)
+        PageDock(
+            s,
+            plan = null,
+            modifier = Modifier.align(Alignment.BottomCenter).then(dockInsets())
+                .onSizeChanged { dockHeight = with(density) { it.height.toDp() } },
+        )
+    }
+}
+
+/** 底部卡让出悬浮底栏和导航条。 */
+@Composable
+private fun dockInsets(): Modifier = Modifier.tabContentBottomPadding().navigationBarsPadding()
+
+/** 平面图模式的内容区：地图铺满，推荐 / 扫码点过来的座位在这里选中并聚焦。 */
+@Composable
+private fun LibraryPlanArea(s: LibraryPageState, aside: Boolean) {
+    val vm = s.vm
+    val pick = vm.pendingPick
+    LaunchedEffect(pick, vm.selectedAreaCode, vm.planLayout) {
+        val seatId = pick?.seatId ?: return@LaunchedEffect
+        if (vm.selectedAreaCode != pick.areaCode) return@LaunchedEffect
+        if (vm.planLayout?.seats?.none { it.seatId == seatId } != false) return@LaunchedEffect
+        // 交给平面图按画出来的位置聚焦（重绘图压过排布，不能拿学校原始坐标）
+        s.seatPlanUi.focusRequest.value = seatId
+        vm.pendingPick = null
+    }
+    SeatPlanPanel(
+        layout = vm.planLayout,
+        images = vm.planImages,
+        selectedArea = vm.selectedAreaCode,
+        loading = vm.planLoading || vm.isLoading,
+        error = vm.planError,
+        onRetry = { vm.loadPlan(vm.selectedAreaCode, force = true) },
+        onShowList = { vm.changeViewMode(VIEW_LIST) },
+        favorites = vm.favorites,
+        onToggleFavorite = vm::toggleFavorite,
+        onRefresh = s::refreshAll,
+        state = s.seatPlanUi,
+        barModifier = dockInsets(),
+        dockAside = aside,
+        statusFresh = vm.planStatusFresh,
+        statusVersion = vm.statusVersion,
+        dock = { ctx -> PageDock(s, plan = ctx) },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+/** 列表模式的内容区：下拉刷新 + 座位网格（第一行「可用 / 收藏 / 全部」），点空座选中，底部同一张卡。 */
+@Composable
+private fun LibraryListArea(s: LibraryPageState, aside: Boolean) {
+    val vm = s.vm
+    DockedContent(s, aside) { dockHeight ->
+        AppPullToRefresh(
+            isRefreshing = s.pullRefreshing,
+            onRefresh = {
+                s.pullRefreshing = true
+                s.refreshAll()
+            },
+            topPadding = 0.dp,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            com.xjtu.toolbox.ui.glass.ReportScrollPosition(gridState)
+            val hasScopes = vm.seats.isNotEmpty()
+            LibraryListPickEffect(s, gridState, header = if (hasScopes) 1 else 0)
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = 56.dp),
-                contentPadding = tabContentPadding(PaddingValues(
-                    start = 12.dp, end = 12.dp,
-                    top = if (wideLibrary) glassTop + 6.dp else 0.dp,
-                    bottom = 16.dp,
-                )),
+                // 底部让出那张卡：最后一排座位能滚到卡上面
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = dockHeight + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize().overScrollVertical()
+                modifier = Modifier.fillMaxSize().overScrollVertical(),
             ) {
-                if (!wideLibrary) item(span = { GridItemSpan(maxLineSpan) }, key = "header", contentType = "header") {
-                    // 网格左右有 12dp 内边距，头部卡片自带 16dp 外边距；把网格的边距抵掉，
-                    // 卡片才和宽屏左栏里的位置一致。
-                    Column(
-                        Modifier.layout { measurable, constraints ->
-                            val extra = 12.dp.roundToPx()
-                            val placeable = measurable.measure(
-                                constraints.copy(
-                                    minWidth = constraints.minWidth + extra * 2,
-                                    maxWidth = constraints.maxWidth + extra * 2,
-                                )
-                            )
-                            layout(constraints.maxWidth, placeable.height) {
-                                placeable.place(-extra, 0)
-                            }
-                        }
-                    ) {
-                        Spacer(Modifier.height(glassTop))
-                        headerContent()
-                    }
+                if (hasScopes) fullSpan("scopes") {
+                    val scopes = listOf(
+                        "可用" to s.availableCount,
+                        "收藏" to vm.seats.count { it.seatId in vm.favorites },
+                        "全部" to s.totalCount,
+                    )
+                    AppSegmentedTabs(
+                        tabs = scopes.map { (label, count) -> "$label $count" },
+                        selectedTabIndex = scopes.indexOfFirst { it.first == s.seatScope }.coerceAtLeast(0),
+                        onTabSelected = { s.seatScope = scopes[it].first },
+                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                    )
                 }
-
-                fun fullSpan(key: String, content: @Composable () -> Unit) =
-                    item(span = { GridItemSpan(maxLineSpan) }, key = key, contentType = key) { content() }
-
                 when {
-                    !planMode && vm.isLoading && seats.isEmpty() -> fullSpan("loading") {
+                    vm.isLoading && vm.seats.isEmpty() -> fullSpan("loading") {
                         LoadingState(message = "正在查询座位…", modifier = Modifier.heightIn(min = 280.dp))
                     }
-
-                    vm.errorMessage != null -> fullSpan("error") {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(vm.errorMessage!!, color = MiuixTheme.colorScheme.error,
-                                textAlign = TextAlign.Center, style = MiuixTheme.textStyles.body2)
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                // 区域都没拉到时（这一层为空、楼层接口出错）重拉楼层；拉座位没用，那时还没有区域可拉
-                                Button(onClick = {
-                                    vm.reload()
-                                }, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
-                                // 认证相关错误 → 提供重新认证。本端没有可重登的会话时（Web）这条不画：
-                                // 它只会让人点了看见同一个错误。
-                                val reAuth = reAuthenticate
-                                if (reAuth != null &&
-                                    ("认证" in (vm.errorMessage ?: "") || "登录" in (vm.errorMessage ?: "") || "VPN" in (vm.errorMessage ?: ""))
-                                ) {
-                                    var isReAuth by remember { mutableStateOf(false) }
-                                    Button(
-                                        onClick = {
-                                            isReAuth = true
-                                            scope.launch {
-                                                try {
-                                                    reAuth.invoke()
-                                                    vm.reload()
-                                                } catch (e: CancellationException) { throw e }
-                                                catch (e: Exception) { vm.errorMessage = FriendlyError.of(e, "重新认证") }
-                                                isReAuth = false
-                                            }
-                                        },
-                                        enabled = !isReAuth,
-                                        colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
-                                    ) {
-                                        if (isReAuth) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                        else Text("重新认证")
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    planMode -> {
-                      if (seatPicksData != null && seatPicksShown) {
-                        fullSpan("seat_picks") {
-                            LibrarySeatPicksCard(
-                                state = seatPicks,
-                                areaName = selectedArea,
-                                prefs = seatPrefs,
-                                onPrefsChange = { seatPrefs = it; SeatPickPrefs.save(it) },
-                                onPick = { bookSeat(it) },
-                                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp),
-                            )
-                        }
-                      }
-                      fullSpan("plan") {
-                        // 手机上卡片高约一屏：把头部卡片往上滚走，图正好铺满；平板在右栏占满。
-                        val planHeight = (viewportHeight - (if (wideLibrary) glassTop + 22.dp else 16.dp))
-                            .coerceAtLeast(320.dp)
-                        // 网格左右 12dp，再缩 4dp，和头部卡片的 16dp 边距对齐
-                        Column(
-                            Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp).fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp)).background(AppCardColor),
-                        ) {
-                        if (!wideLibrary) floorSelector()
-                        SeatPlanPanel(
-                            // 整层图照全部矩形取景，只有开放的区域能点，楼梯、出口按钮不响应
-                            floor = if (floorAreasOnPlan != null) vm.floorPlan else null,
-                            pickableAreas = areaCodes.toSet(),
-                            areaNames = vm.floorAreas,
-                            selectedArea = vm.selectedAreaCode,
-                            areaName = selectedArea,
-                            freeText = if (totalCount > 0) "空闲 $availableCount / $totalCount" else null,
-                            onPickArea = vm::selectArea,
-                            layout = vm.planLayout,
-                            images = vm.planImages,
-                            loading = vm.planLoading,
-                            error = vm.planError,
-                            onRetry = { vm.loadPlan(vm.selectedAreaCode, force = true) },
-                            onShowList = { vm.changeViewMode(VIEW_LIST) },
-                            maxHeight = planHeight,
-                            favorites = favorites,
-                            onToggleFavorite = vm::toggleFavorite,
-                            isBooking = vm.isBooking,
-                            onBook = { bookSeat(it) },
-                            canBook = source.canBook,
-                            hasExistingBooking = hasActiveBooking,
-                            onRequestLandscape = if (isPhone && orientationControl != null) {
-                                {
-                                    // 再点一次退出横屏：窄横屏时工作台起不来，这里是唯一的返回入口
-                                    seatPlanUi.orientationOverride.value =
-                                        if (seatPlanUi.orientationOverride.value == PlanOrientation.ForceLandscape) {
-                                            PlanOrientation.ForcePortrait
-                                        } else {
-                                            PlanOrientation.ForceLandscape
-                                        }
-                                }
-                            } else null,
-                            agentPicks = seatPickIds(seatPicks),
-                            state = seatPlanUi,
-                        )
-                        }
-                      }
-                    }
-
-                    seats.isEmpty() -> fullSpan("empty") {
+                    vm.seats.isEmpty() -> fullSpan("empty") {
                         Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text("该区域暂无座位数据", style = MiuixTheme.textStyles.body1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                     }
-
-                    else -> {
-                        items(visibleSeats, key = { it.seatId }) { seat ->
-                            SeatChip(
-                                seat = seat,
-                                isBooking = vm.isBooking,
-                                isFavorite = seat.seatId in favorites,
-                                highlighted = seat.seatId == highlightedSeat,
-                                bookable = source.canBook,
-                                onClick = { if (seat.available) bookSeat(seat.seatId) },
-                                onLongClick = { vm.toggleFavorite(seat.seatId) }
-                            )
+                    // 切「可用 / 收藏 / 全部」：留下的座位挪到新位置，新出现的淡入、消失的淡出
+                    else -> items(s.visibleSeats, key = { it.seatId }) { seat ->
+                        Box(Modifier.animateItem()) {
+                        SeatChip(
+                            seat = seat,
+                            isBooking = vm.isBooking,
+                            isFavorite = seat.seatId in vm.favorites,
+                            selected = seat.seatId == s.selectedSeat,
+                            onClick = {
+                                if (seat.available) s.selectedSeat = if (s.selectedSeat == seat.seatId) null else seat.seatId
+                            },
+                            onLongClick = { vm.toggleFavorite(seat.seatId) },
+                        )
                         }
                     }
                 }
             }
         }
-        } // Row（宽屏：左头部、右座位）
-        } // AppPullToRefresh
-        } // if (planLandscape) else
-        // 预约 / 操作结果只在这里出一次：浮在底部，列表滚到哪都看得见，点一下收起
-        ResultBanner(
-            result = vm.bookingResult,
-            onDismiss = { vm.bookingResult = null },
-            modifier = Modifier.align(Alignment.BottomCenter).then(aboveTabBar),
-        )
+    }
+    // 下拉指示器只跟随真实的下拉手势；程序触发的加载由内容区自己呈现
+    LaunchedEffect(vm.isLoading, vm.isLoadingBooking) {
+        if (!vm.isLoading && !vm.isLoadingBooking) s.pullRefreshing = false
+    }
+}
+
+/** 推荐 / 扫码点过来的座位：区域加载出来后在列表里选中并滚到，预约仍要用户自己按。 */
+@Composable
+private fun LibraryListPickEffect(
+    s: LibraryPageState,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    header: Int,
+) {
+    val vm = s.vm
+    val seats = vm.seats
+    val pick = vm.pendingPick
+    LaunchedEffect(pick, vm.selectedAreaCode, seats) {
+        val seatId = pick?.seatId ?: return@LaunchedEffect
+        if (vm.selectedAreaCode != pick.areaCode || seats.none { it.seatId == seatId }) return@LaunchedEffect
+        val favorites = vm.favorites
+        val list = if (s.visibleSeats.any { it.seatId == seatId }) s.visibleSeats
+        else { s.seatScope = "全部"; seats.sortedByDescending { it.seatId in favorites } }
+        s.selectedSeat = seatId
+        gridState.animateScrollToItem(header + list.indexOfFirst { it.seatId == seatId })
+        vm.pendingPick = null
+    }
+}
+
+/**
+ * 页面底部那张卡（见 [LibraryDock]）的数据都在这里取：我的预约、当前位置、选中的座位或推荐、主按钮。
+ * [plan] 是平面图给的上下文（座位、设施、舒适度、选中并聚焦）；列表模式为 null。
+ */
+@Composable
+private fun PageDock(s: LibraryPageState, plan: PlanDockContext?, modifier: Modifier = Modifier) {
+    val vm = s.vm
+    val source = s.source
+    val booking = vm.myBooking
+    val (_, leaving) = LibraryDockRules.bookingSteps(booking, s.isExpiredBooking, source.canBook)
+    val favorites = vm.favorites
+    val selectedId = s.selectedSeat
+    val selected: DockSeat? = when {
+        selectedId == null -> null
+        plan != null && !plan.fresh -> plan.selected?.let { DockSeat(it.seatId, "正在更新状态…", available = false, favorite = it.seatId in favorites) }
+        plan != null -> plan.selected?.let { seat ->
+            val detail = listOfNotNull(
+                planStatusLabel(seat.status),
+                "有插座".takeIf { plan.hasSocket(seat) },
+                plan.comfort[seat.seatId]?.label?.takeIf { seat.available },
+            ).joinToString(" · ")
+            DockSeat(seat.seatId, detail, seat.available, seat.seatId in favorites)
+        }
+        else -> vm.seats.firstOrNull { it.seatId == selectedId }?.let { seat ->
+            DockSeat(seat.seatId, if (seat.available) "空闲" else "不可预约", seat.available, seat.seatId in favorites)
+        }
+    }
+    val suggestions = rememberDockSuggestions(s, plan)
+    val area = s.selectedArea.takeIf { it.isNotBlank() }
+    LibraryDock(
+        booking = booking,
+        bookingActive = s.hasActiveBooking,
+        bookingFailed = !vm.myBookingKnown && vm.myBookingFailed,
+        bookingLoading = vm.isLoadingBooking,
+        onRetryBooking = vm::refreshMyBooking,
+        leavingActions = leaving,
+        onBookingAction = s::runBookingAction,
+        location = listOfNotNull(s.campus.floorLabel(vm.selectedFloorCode), area ?: "选个区域").joinToString(" · "),
+        freeText = s.freeText,
+        onSwitchArea = { s.areaSheetOpen = true },
+        selected = selected,
+        onClearSelected = { s.selectedSeat = null },
+        onToggleFavorite = vm::toggleFavorite,
+        suggestions = suggestions,
+        action = LibraryDockRules.action(
+            selectedFree = selected?.takeIf { it.available }?.seatId,
+            booking = booking,
+            active = s.hasActiveBooking,
+            foreign = s.bookingIsForeign,
+            canBook = source.canBook,
+            planMode = plan != null,
+        ),
+        busy = vm.isBooking,
+        onAction = s::onDockAction,
+        modifier = modifier,
+    )
+}
+
+/**
+ * 「推荐」后面那几个胶囊，每个都落到一个具体的空座：最好坐的、有插座的（只有重绘图知道）、收藏的、上次坐的。
+ * 拿不到依据的就不给，不编。
+ */
+@Composable
+private fun rememberDockSuggestions(s: LibraryPageState, plan: PlanDockContext?): List<DockSuggestion> {
+    val vm = s.vm
+    val here = vm.selectedAreaCode
+    val favorites = vm.favorites
+    val pick: (String) -> Unit = { seatId -> plan?.pick?.invoke(seatId) ?: s.suggest(here, seatId) }
+    // 状态还没回来：缓存里的旧状态不拿来推荐
+    if (plan != null && !plan.fresh) return emptyList()
+    val mine = vm.myBooking?.seatId
+    return buildList {
+        if (plan != null) {
+            // 自己已约的那个座不再推荐
+            val free = plan.seats.filter { it.available && it.seatId != mine }
+            val best = SeatComfort.best(free, plan.comfort, 1).firstOrNull()
+            best?.let { seat -> add(DockSuggestion("好坐 ${seat.seatId}", seat.seatId) { pick(seat.seatId) }) }
+            free.filter { plan.hasSocket(it) && it.seatId != best?.seatId }
+                .maxByOrNull { plan.comfort[it.seatId]?.score ?: 0f }
+                ?.let { seat -> add(DockSuggestion("有插座 ${seat.seatId}", seat.seatId) { pick(seat.seatId) }) }
+        }
+        // 这个区域的收藏全列：空的在前；被占的也列（灰），点了照样定位过去看看
+        val here = plan?.seats ?: vm.seats.map { PlanSeat(it.seatId, status = if (it.available) PlanSeat.FREE else PlanSeat.INSIDE) }
+        here.filter { it.seatId in favorites && it.seatId != mine }
+            .sortedBy { if (it.available) 0 else 1 }
+            .forEach { seat -> add(DockSuggestion("收藏 ${seat.seatId}", seat.seatId, free = seat.available) { pick(seat.seatId) }) }
+        // 没有有效预约时才推「上次的座」：被占了也照样给（灰），旁边再给一个附近的空座
+        if (!s.hasActiveBooking) when (val hint = vm.lastSeatHint) {
+            is SeatSuggestion.Free -> {
+                // 在本区域时以当前数据为准：查的时候空着、后来被占了，胶囊要跟着变灰
+                val nowFree = hint.seat.areaCode != vm.selectedAreaCode ||
+                    here.firstOrNull { it.seatId == hint.seat.seatId }?.available != false
+                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+            }
+            is SeatSuggestion.Taken -> {
+                // 在本区域时以当前数据为准：刚被占后又空出来，胶囊要跟着变回空座
+                val nowFree = hint.seat.areaCode == vm.selectedAreaCode &&
+                    here.firstOrNull { it.seatId == hint.seat.seatId }?.available == true
+                add(DockSuggestion("上次 ${hint.seat.seatId}", hint.seat.seatId, free = nowFree) { s.suggest(hint.seat.areaCode, hint.seat.seatId) })
+                if (!nowFree) hint.nearby.firstOrNull()?.let { near -> add(DockSuggestion("附近 $near", near) { s.suggest(hint.seat.areaCode, near) }) }
+            }
+            else -> Unit
+        }
+    }.distinctBy { it.seatId }
+}
+
+/** 「切换区域」弹窗的数据：这一校区的楼层、各层开放的区域和空座、整层图（各层预取，弹窗里切楼层不动页面）。 */
+@Composable
+private fun LibraryAreaSheet(s: LibraryPageState, pageVisible: Boolean) {
+    val vm = s.vm
+    BackHandler(enabled = pageVisible && s.areaSheetOpen) { s.areaSheetOpen = false }
+    LaunchedEffect(s.areaSheetOpen) { if (s.areaSheetOpen) vm.prefetchFloors() }
+    val campus = s.campus
+    val floors = remember(campus) { campus.floorCodes.map { it to campus.floorLabel(it) } }
+    fun rowsOf(floor: String): List<AreaRow>? {
+        val names = if (floor == vm.selectedFloorCode && vm.floorAreas.isNotEmpty()) vm.floorAreas
+        else vm.floorPreviews[floor]?.areas ?: return null
+        // 只滤掉明确关闭的（有统计且 total=0）
+        return names.filterKeys { vm.areaStatsMap[it]?.isOpen != false }
+            .map { (code, name) -> AreaRow(code, name, vm.areaStatsMap[code]) }
+    }
+    fun planOf(floor: String): Pair<Pair<SeatLayout, PlanImages>?, Boolean> {
+        if (floor == vm.selectedFloorCode && vm.floorPlan != null) return vm.floorPlan to true
+        val p = vm.floorPreviews[floor] ?: return null to false
+        return p.plan to p.planDone
+    }
+    AreaPickerSheet(
+        show = s.areaSheetOpen,
+        onDismiss = { s.areaSheetOpen = false },
+        floors = floors,
+        currentFloor = vm.selectedFloorCode,
+        rowsOf = ::rowsOf,
+        floorPlanOf = ::planOf,
+        hasFloorPlans = s.source.hasSeatPlan,
+        selectedArea = vm.selectedAreaCode,
+        onPickArea = { floor, code ->
+            s.areaSheetOpen = false
+            if (floor == vm.selectedFloorCode) vm.selectArea(code) else vm.loadFloor(floor, preferArea = code)
+        },
+        showFloorPlan = s.floorPlanInSheet,
+        onToggleFloorPlan = s::toggleFloorPlanInSheet,
+    )
+}
+
+private fun LazyGridScope.fullSpan(key: String, content: @Composable () -> Unit) =
+    item(span = { GridItemSpan(maxLineSpan) }, key = key, contentType = key) { content() }
+
+/** 座位加载出错：错误文案 + 重试，认证类错误再给「重新认证」。 */
+@Composable
+private fun LibraryErrorBlock(s: LibraryPageState, reAuthenticate: (suspend () -> Unit)?) {
+    val vm = s.vm
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(vm.errorMessage!!, color = MiuixTheme.colorScheme.error,
+            textAlign = TextAlign.Center, style = MiuixTheme.textStyles.body2)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 区域都没拉到时（这一层为空、楼层接口出错）重拉楼层；拉座位没用，那时还没有区域可拉
+            Button(onClick = {
+                vm.reload()
+            }, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试", color = MiuixTheme.colorScheme.onPrimary) }
+            // 认证相关错误 → 提供重新认证。本端没有可重登的会话时（Web）这条不画：
+            // 它只会让人点了看见同一个错误。
+            val reAuth = reAuthenticate
+            if (reAuth != null &&
+                ("认证" in (vm.errorMessage ?: "") || "登录" in (vm.errorMessage ?: "") || "VPN" in (vm.errorMessage ?: ""))
+            ) {
+                var isReAuth by remember { mutableStateOf(false) }
+                Button(
+                    onClick = {
+                        isReAuth = true
+                        s.scope.launch {
+                            try {
+                                reAuth.invoke()
+                                vm.reload()
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { vm.errorMessage = FriendlyError.of(e, "重新认证") }
+                            isReAuth = false
+                        }
+                    },
+                    enabled = !isReAuth,
+                    colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
+                ) {
+                    if (isReAuth) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    else Text("重新认证")
+                }
+            }
         }
     }
 }
 
-/** 上次预约的座位推荐（#461）：可点的座位号点了在下方选中它。 */
+/** 首次使用提示：读过就不再出现。 */
 @Composable
-private fun LastSeatHint(hint: SeatSuggestion, onPick: (String) -> Unit) {
-    val text = hint.hintText()
-    val linkStyle = androidx.compose.ui.text.TextLinkStyles(
-        androidx.compose.ui.text.SpanStyle(color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Medium),
-    )
-    val annotated = androidx.compose.ui.text.buildAnnotatedString {
-        append(text.summary)
-        if (text.links.isNotEmpty() || text.tail.isNotEmpty()) append("，")
-        append(text.lead)
-        text.links.forEachIndexed { i, (label, seatId) ->
-            if (i > 0) append("、")
-            withLink(androidx.compose.ui.text.LinkAnnotation.Clickable(seatId, linkStyle) { onPick(seatId) }) { append(label) }
-        }
-        append(text.tail)
+private fun LibraryFirstUseHint(s: LibraryPageState, onFirstUseHintRead: () -> Unit) {
+    val hintTips = buildList {
+        if (s.source.canBook) add("预约成功后请在 30 分钟内入馆签到，否则当日将被禁止线上预约。")
+        if (s.source.hasSeatPlan) add("状态说明：使用中 = 已签到；已预约 = 待签到；暂离 = 保留中。")
     }
-    Text(
-        annotated,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.padding(top = 2.dp),
+    com.xjtu.toolbox.ui.components.DismissibleTipBanner(
+        visible = s.showHint && hintTips.isNotEmpty(),
+        title = "图书馆使用提示",
+        text = hintTips.joinToString("\n"),
+        onDismiss = {
+            s.showHint = false
+            onFirstUseHintRead()
+        },
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
     )
 }
 
 @Composable
-private fun ResultBanner(result: BookResult?, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+private fun ResultBanner(result: BookResult?, onDismiss: () -> Unit, modifier: Modifier = Modifier, fromTop: Boolean = false) {
     // 退场动画期间 result 已经是 null，文字和颜色沿用最后一次的
     var last by remember { mutableStateOf(result) }
     if (result != null) last = result
     AnimatedVisibility(
         visible = result != null,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = modifier.navigationBarsPadding().padding(16.dp).widthIn(max = 480.dp),
+        enter = slideInVertically { if (fromTop) -it else it } + fadeIn(),
+        exit = slideOutVertically { if (fromTop) -it else it } + fadeOut(),
+        modifier = modifier.then(if (fromTop) Modifier else Modifier.navigationBarsPadding()).padding(16.dp).widthIn(max = 480.dp),
     ) {
         val r = last ?: return@AnimatedVisibility
         Text(
@@ -1007,11 +1007,9 @@ private fun ResultBanner(result: BookResult?, onDismiss: () -> Unit, modifier: M
 @Composable
 private fun SeatChip(
     seat: SeatInfo, isBooking: Boolean, isFavorite: Boolean,
-    /** 本端点一下能不能预约（见 [LibrarySource.canBook]）。 */
-    bookable: Boolean,
+    /** 选中的座位：描一圈主色，预约看底部的按钮。 */
+    selected: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit,
-    /** 从「上次预约」推荐里点过来的那个座位。 */
-    highlighted: Boolean = false,
 ) {
     val bgColor = when {
         isFavorite && seat.available -> MiuixTheme.colorScheme.primaryVariant.copy(alpha = 0.15f)
@@ -1029,13 +1027,13 @@ private fun SeatChip(
         modifier = Modifier
             .pressScale(press, pressed = 0.9f)   // 按下缩一点再弹回，座位格摸起来是软的
             .squircleSurface(color = bgColor, cornerRadius = 10.dp)
-            .then(if (highlighted) Modifier.border(1.5.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
+            .then(if (selected) Modifier.border(2.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
             .then(
                 if (!isBooking)
                     Modifier.combinedClickable(
                         interactionSource = press,
                         indication = SinkFeedback(),
-                        onClick = { if (bookable) onClick() },
+                        onClick = onClick,
                         onLongClick = onLongClick
                     )
                 else Modifier

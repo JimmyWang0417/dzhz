@@ -38,13 +38,26 @@ class AgentConfigTest {
     fun `模型名留空时按服务商取默认，填了就用手填的`() {
         assertEquals("deepseek-flash", AgentConfig().effectiveModel)
         assertEquals("gpt-6.2-sol", AgentConfig(provider = AgentConfig.PROVIDER_OPENAI).effectiveModel)
-        // 接口格式：OpenAI 默认 Responses、可切回 Chat；DeepSeek 只有 Chat；自定义默认 Chat、可切 Responses
+        // 接口格式：OpenAI 默认 Responses、可切回 Chat；DeepSeek 默认 Anthropic 兼容、可切回 Chat（不认 Responses）；
+        // 自定义默认 Chat、可切 Responses
         assertEquals(AgentConfig.API_RESPONSES, AgentConfig(provider = AgentConfig.PROVIDER_OPENAI).effectiveApiFormat)
         assertEquals(AgentConfig.API_CHAT, AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiFormat = AgentConfig.API_CHAT).effectiveApiFormat)
-        assertEquals(AgentConfig.API_CHAT, AgentConfig(apiFormat = AgentConfig.API_RESPONSES).effectiveApiFormat)
+        assertEquals(AgentConfig.API_ANTHROPIC, AgentConfig().effectiveApiFormat)
+        assertEquals(AgentConfig.API_CHAT, AgentConfig(apiFormat = AgentConfig.API_CHAT).effectiveApiFormat)
+        assertEquals(AgentConfig.API_ANTHROPIC, AgentConfig(apiFormat = AgentConfig.API_RESPONSES).effectiveApiFormat)
         assertEquals(AgentConfig.API_CHAT, AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM).effectiveApiFormat)
         assertEquals(AgentConfig.API_RESPONSES, AgentConfig(provider = AgentConfig.PROVIDER_CUSTOM, apiFormat = AgentConfig.API_RESPONSES).effectiveApiFormat)
         assertEquals("my-model", AgentConfig(model = "my-model").effectiveModel)
+    }
+
+    @Test
+    fun `语音只看自己的开关，不跟联网搜索走`() {
+        val deepseek = AgentConfig(apiKey = "sk-chat", searchEngine = AgentConfig.SEARCH_OFF)
+        assertEquals("sk-chat", deepseek.voiceKey)
+        assertEquals("", deepseek.webSearchKey)
+        assertEquals("", deepseek.copy(voiceInputEnabled = false).voiceKey)
+        val other = AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, apiKey = "sk-openai", searchApiKey = " sk-ds ")
+        assertEquals("sk-ds", other.voiceKey)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.ui.glass.coui.menu
 
 import android.animation.ArgbEvaluator
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateDpAsState
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,43 +53,71 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.xjtu.toolbox.ui.components.IconMenuMorph
 import com.xjtu.toolbox.ui.glass.coui.Checkbox
+import com.xjtu.toolbox.ui.glass.coui.CouiCornerWeight
+import com.xjtu.toolbox.ui.glass.coui.CouiShape
 import com.xjtu.toolbox.ui.glass.coui.CouiStateProgress
 import com.xjtu.toolbox.ui.glass.coui.SpotlightDiagnostic
 import com.xjtu.toolbox.ui.glass.coui.isCouiTouchCancelled
 import com.xjtu.toolbox.ui.glass.coui.CouiTouchMotion
 import com.xjtu.toolbox.ui.glass.coui.couiTouchMotion
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiTouchMotion
+import com.xjtu.toolbox.ui.glass.overlay.GlassAnchorFace
+import com.xjtu.toolbox.ui.glass.overlay.GlassAnchorSurface
+import com.xjtu.toolbox.ui.glass.overlay.GlassFaceFrame
+import com.xjtu.toolbox.ui.overlay.CoverWhile
+import com.xjtu.toolbox.ui.overlay.ElementTransform
+import com.xjtu.toolbox.ui.overlay.OverlayHostState
+import com.xjtu.toolbox.ui.overlay.OverlayLayer
+import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 
 internal val CouiMenuItemHeight = 40.dp
 internal val CouiMenuMinWidth = 128.dp
@@ -137,7 +169,7 @@ data class CouiMenuItem<T>(
  * @param onItemClick 菜单项被点击或滑动松手提交时的回调。
  * @param modifier 菜单容器的修饰符。
  * @param offset 菜单相对锚点的偏移量。
- * @param properties 透传给底层 Popup 的弹窗属性。
+ * @param properties 透传给底层 Popup 的弹窗属性；按钮变形（画在根部覆盖层）时只用 dismissOnBackPress、dismissOnClickOutside。
  * @param anchor 设置行提供的触点锚点; 不提供时沿用父布局定位。
  * @param headerText 顶部提示文本, 不参与选择或提交; null 或空字符串时不显示。
  * @param headerTextAlign 顶部提示文本的对齐方式。
@@ -154,24 +186,34 @@ private fun <T> CouiMenuContent(
     properties: PopupProperties = PopupProperties(focusable = true),
     anchor: CouiMenuAnchor? = null,
     placement: CouiMenuPlacement = CouiMenuPlacement.Touch,
-    /** 贴元素展开时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
+    /** 按钮变形时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
     anchorInset: DpOffset = DpOffset.Zero,
     headerText: String? = null,
     headerTextAlign: TextAlign = TextAlign.Center,
     themeTintEnabled: Boolean = true,
+    trigger: (@Composable () -> Unit)? = null,
 ) {
     require(items.all { item -> item.children.all { it.children.isEmpty() } }) {
         "Menu 只支持两级菜单"
     }
+    // 菜单所在的页面被切走（换了底栏页、被别的页盖住）：菜单连同它的动画状态整个移出组合，不演收起。
+    // 菜单画在 App 根部的覆盖层（或 Popup 窗口）里，页面走了它不会跟着走；留着演完收起，
+    // 就是一块按钮大小的东西挂在别的页面上。移出组合后覆盖层那一层随之撤掉，
+    // 按钮也立刻放回来（CoverWhile 离开组合即交还），页面回来时是干净的
+    if (!com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) {
+        if (expanded) LaunchedEffect(Unit) { onDismissRequest() }
+        return
+    }
     if (items.any { it.children.isNotEmpty() }) {
         CouiMenuWithSubMenu(
             expanded, onDismissRequest, items, onItemClick, modifier, offset, properties,
-            anchor, placement, anchorInset, headerText, headerTextAlign, themeTintEnabled,
+            anchor, placement, anchorInset, headerText, headerTextAlign, themeTintEnabled, trigger,
         )
         return
     }
     val selection = remember { CouiMenuSelection() }
-    val motion = rememberCouiMenuMotion(expanded)
+    val effectivePlacement = resolveCouiMenuPlacement(placement, anchor)
+    val motion = rememberCouiMenuMotion(expanded, morph = effectivePlacement == CouiMenuPlacement.FromElement)
     val touchMotion = rememberCouiTouchMotion(expanded)
     val menuShape = LocalCouiMenuStyle.current.shape
     val menuBackdrop = LocalCouiMenuBackdrop.current
@@ -192,7 +234,7 @@ private fun <T> CouiMenuContent(
         motion = motion,
         touchMotion = touchMotion,
         anchor = anchor,
-        placement = placement,
+        placement = effectivePlacement,
         anchorInset = anchorInset,
         onDismissRequest = ::dismissMenu,
         offset = offset,
@@ -201,6 +243,7 @@ private fun <T> CouiMenuContent(
         modifier = modifier.then(material.drawing).then(material.input)
             .widthIn(min = CouiMenuMinWidth, max = CouiMenuMaxWidth),
         properties = properties,
+        trigger = trigger,
     ) { scrollState ->
         CouiMenuList(items = items, expanded = expanded, onItemClick = onItemClick,
             selection = selection, scrollState = scrollState, headerText = headerText, headerTextAlign = headerTextAlign)
@@ -448,7 +491,32 @@ private fun CouiMenuHeader(modifier: Modifier = Modifier, text: String, textAlig
     )
 }
 
-/** 与 COUI 一致, 窗口容纳整个可用区域, 菜单在窗口内独立定位和变换。 */
+/**
+ * 按钮变形（[CouiMenuPlacement.FromElement]）只在和按钮同一个窗口的根部覆盖层里做；
+ * 没有锚点、或这个窗口没有覆盖层宿主（对话框、底部弹窗里）时退回从触点弹出。
+ */
+@Composable
+internal fun resolveCouiMenuPlacement(placement: CouiMenuPlacement, anchor: CouiMenuAnchor?): CouiMenuPlacement {
+    if (placement != CouiMenuPlacement.FromElement) return placement
+    val host = rememberOverlayHost()
+    return if (anchor != null && host != null) CouiMenuPlacement.FromElement else CouiMenuPlacement.Touch
+}
+
+/**
+ * 菜单的容器。菜单本身（面板、材质、投影、子菜单）在各条路径上完全相同：
+ *
+ * - 从触点弹出（[CouiMenuPlacement.Touch]）：与 COUI 一致, 菜单在一块「可用区域」里独立定位和变换。
+ *   有同窗口的覆盖层宿主时这块区域是根部覆盖层里摆在窗口可见区域上的一个盒子（[couiMenuVisibleFrame]），
+ *   和页面同一个窗口、同一帧上屏；定位照 Popup 的入参自己算（[CouiMenuMotionPositionProvider.placeInLayer]），
+ *   触点、父布局、可见区域、弹出路径与弹簧和 Popup 路径逐项一致。没有宿主（对话框、底部弹窗里）时这块区域是
+ *   一个容纳整个可用区域的 Popup 窗口。
+ * - 按钮变成菜单（[CouiMenuPlacement.FromElement]）：画在和按钮**同一个窗口**的根部覆盖层里（OverlayLayer）。
+ *   Popup 是另一个窗口，和主窗口不在同一帧上屏，按钮和面板交接时总有一两帧两份叠着（投影加重）或一份都没有；
+ *   同一个窗口里，「按钮藏」和「覆盖层画」读同一份状态（[CouiMenuMotion.coversElement]），同一帧切换。
+ *   按钮那一端由覆盖层照按钮交出来的外观画（GlassAnchorSurface：同采样源、同材质、同投影、同图标、
+ *   同按压形变），和按钮逐像素一样，所以整段变形只有打开、收起落定两次硬切，不需要任何交叉淡化。
+ *   覆盖层宿主在窗口采样源之外，菜单采样时采不到自己。
+ */
 @Composable
 internal fun CouiMenuPopup(
     expanded: Boolean,
@@ -473,12 +541,29 @@ internal fun CouiMenuPopup(
     scrollState: ScrollState = rememberScrollState(),
     scrollBar: CouiMenuScrollBar = remember(scrollState) { CouiMenuScrollBar(scrollState) },
     scrollEnabled: Boolean = true,
+    /** 按钮变形时按钮里的图标：由面板带着走，在小面板上和内容交接。 */
+    trigger: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.(ScrollState) -> Unit,
 ) {
     LaunchedEffect(expanded, scrollState) {
         if (expanded) {
             scrollState.stopScroll(MutatePriority.PreventUserInput)
             scrollState.scrollTo(0)
+        }
+    }
+    // 同窗口的覆盖层宿主：有就画在覆盖层里（从触点弹出也一样），没有（对话框、底部弹窗里）才用 Popup 窗口
+    val host = rememberOverlayHost()
+    val inWindow = host != null
+    // 按钮变形只走覆盖层（resolveCouiMenuPlacement 已确认有宿主和锚点）
+    val morphInWindow = inWindow && placement == CouiMenuPlacement.FromElement && motion.morph && anchor != null
+    val element = anchor?.element
+    val anchorSurface = if (morphInWindow) element?.appearance as? GlassAnchorSurface else null
+    if (morphInWindow && element != null) {
+        // 覆盖层替按钮画着的这段时间按钮藏起来；离开组合（收起演完、页面被切走）立即交还
+        element.CoverWhile { motion.coversElement }
+        SideEffect {
+            motion.anchorTransform = anchorSurface?.transform ?: IdentityAnchorTransform
+            motion.hasAnchorSurface = anchorSurface != null
         }
     }
     if (!expanded && !motion.visible) return
@@ -488,12 +573,10 @@ internal fun CouiMenuPopup(
     val materialPositionProvider = remember(offset, density) { CouiMenuPositionProvider(offset, density) }
     val touchOffsetY = with(LocalDensity.current) { offset.y.roundToPx() }
     val marginPx = with(density) { 8.dp.roundToPx() }
-    // 贴元素下沿时留一点缝，别让面板直接压住按钮的投影
-    val gapPx = touchOffsetY + with(density) { 4.dp.roundToPx() }
     val insetX = with(density) { anchorInset.x.roundToPx() }
     val insetY = with(density) { anchorInset.y.roundToPx() }
     val positionProvider = remember(
-        materialPositionProvider, motion, anchor, touchOffsetY, placement, marginPx, gapPx, insetX, insetY,
+        materialPositionProvider, motion, anchor, touchOffsetY, placement, marginPx, insetX, insetY,
     ) {
         CouiMenuMotionPositionProvider(
             materialPositionProvider, motion,
@@ -501,15 +584,125 @@ internal fun CouiMenuPopup(
             visibleWindowBounds = { anchor?.visibleWindowBounds },
             touchOffsetY = touchOffsetY,
             elementBounds = { anchor?.boundsInWindow },
-            belowElement = placement == CouiMenuPlacement.BelowElement,
+            placement = placement,
             horizontalMarginPx = marginPx,
-            gapPx = gapPx,
             elementInsetX = insetX,
             elementInsetY = insetY,
+            elementSurfaceBounds = { element?.takeIf { it.appearance is GlassAnchorSurface }?.surfaceBoundsInWindow },
         )
     }
     val currentOnOutsideRequest by rememberUpdatedState(onOutsideRequest)
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
     val hostView = LocalView.current
+    val layoutDirection = LocalLayoutDirection.current
+    val menuStyle = LocalCouiMenuStyle.current
+    val morphWeight = (menuStyle.shape as? CouiShape)?.cornerWeight ?: CouiCornerWeight
+    val outsideEnabled = expanded && properties.dismissOnClickOutside
+    if (inWindow && !morphInWindow) {
+        // Popup 的定位入参里有它在调用处的父布局矩形（键盘、无障碍点击没有触点时菜单按它摆）。
+        // 覆盖层没有这个回调：和 Popup 自己一样，在调用处放一个零尺寸探针读父布局
+        Spacer(Modifier.onGloballyPositioned { positionProvider.parentCoordinates = it.parentLayoutCoordinates })
+    }
+    val body: @Composable BoxScope.() -> Unit = {
+        // 背景是菜单的兄弟节点, 仅菜单外的按下命中它, 不截获菜单拖动。
+        // 覆盖层和页面在同一个窗口：这一下按住要吃掉，不能再落到下面的页面上（Popup 窗口原本就会吃掉）。
+        Spacer(
+            Modifier.matchParentSize().then(if (!outsideEnabled) Modifier else Modifier.pointerInput(inWindow) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.firstOrNull { it.pressed && !it.previousPressed }
+                            ?.let { currentOnOutsideRequest(it.position) }
+                        if (inWindow) event.changes.forEach { it.consume() }
+                    }
+                }
+            }),
+        )
+        Box(
+            Modifier
+                .absoluteOffset {
+                    // 覆盖层没有 Popup 的定位回调：摆放时自己算（元素 / 触点所在的行滚动、顶栏折叠时跟着重摆）
+                    when {
+                        morphInWindow -> positionProvider.placeFromElement() ?: positionProvider.menuPosition
+                        inWindow -> positionProvider.placeInLayer(layoutDirection) ?: positionProvider.menuPosition
+                        else -> positionProvider.menuPosition
+                    }
+                }
+                .onSizeChanged { positionProvider.menuSize = it }
+                .then(shadow.drawing),
+        ) {
+            Column(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val frame = motion.frame
+                        scaleX = frame.scale * touchMotion.scaleX.value
+                        scaleY = frame.scaleY * touchMotion.scaleY.value
+                        translationX = frame.translation.x + touchMotion.translationX.value
+                        translationY = frame.translation.y + touchMotion.translationY.value
+                        alpha = frame.alpha
+                        transformOrigin = TransformOrigin.Center
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        // 按钮变形：外框裁到此刻的轮廓
+                        val morph = motion.morphFrame
+                        clip = morph != null
+                        this.shape = if (morph != null) {
+                            CouiMenuMorphShape(morph, menuStyle.resolvedRadius.toPx(), morphWeight)
+                        } else RectangleShape
+                    }
+                    .then(mainTransition)
+                    .then(shadow.surface)
+                    .then(if (!touchInputOnRoot) Modifier.couiTouchMotion(touchMotion, expanded) else Modifier)
+                    .then(if (properties.excludeFromSystemGesture) Modifier.systemGestureExclusion() else Modifier)
+                    .background(containerColor, shape)
+                    .clip(shape)
+                    .then(modifier)
+                    .then(if (motion.morph) Modifier.couiMenuMorphContent(motion) else Modifier)
+                    .width(IntrinsicSize.Max)
+                    .then(couiMenuScrollBar(scrollBar, expanded, scrollEnabled,
+                        dark = LocalCouiMenuStyle.current.isDark,
+                        contentPadding = CouiMenuContentVerticalPadding))
+                    .verticalScroll(scrollState, enabled = scrollEnabled)
+                    .semantics { isTraversalGroup = true },
+                content = { content(scrollState) },
+            )
+        }
+        // 按钮那一端：照按钮交出来的外观画一份按钮（投影、材质、跟手光），面板长开时淡去
+        if (anchorSurface != null) CouiMenuMorphFace(motion, anchorSurface)
+        if (motion.morph) CouiMenuMorphIcon(motion, anchorSurface, trigger)
+        overlay(positionProvider)
+    }
+    if (host != null) {
+        // 从触点弹出时菜单根只占窗口可见区域：可见区域外（状态栏、导航栏、输入法那一块）的按下落到覆盖层的
+        // 外部点击上，换成菜单根的坐标再交给同一个处理（子菜单据此判断按的是不是面板）
+        val outsideOfRoot = remember(positionProvider, host) {
+            { point: Offset ->
+                val origin = positionProvider.popupOriginInHostWindow
+                val rootOffset = if (origin == null) Offset.Zero else Offset(origin.x.toFloat(), origin.y.toFloat()) - host.originInWindow
+                currentOnOutsideRequest(point - rootOffset)
+            }
+        }
+        val safeDrawing = WindowInsets.safeDrawing
+        OverlayLayer(
+            interactive = expanded,
+            onOutsideTap = if (outsideEnabled) outsideOfRoot else null,
+            onBack = if (properties.dismissOnBackPress) ({ currentOnDismissRequest() }) else null,
+        ) {
+            Box(
+                modifier = (if (morphInWindow) Modifier.fillMaxSize() else Modifier.couiMenuVisibleFrame(hostView, host, safeDrawing))
+                    // 按钮变形只在「激活」期画：打开前（还在定位）不画，收起落定的同一帧停画——和按钮藏 / 显读同一份状态。
+                    // 从触点弹出没有要交接的元素，一直画（打开前透明度弹簧还在 0）
+                    .graphicsLayer { alpha = if (!morphInWindow || motion.coversElement) 1f else 0f }
+                    .onGloballyPositioned { coordinates ->
+                        positionProvider.popupOriginInHostWindow = coordinates.positionInWindow().round()
+                        positionProvider.hostSize = coordinates.size
+                        onPositioned(positionProvider)
+                    }.then(rootModifier),
+                contentAlignment = AbsoluteAlignment.TopLeft,
+                content = body,
+            )
+        }
+        return
+    }
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
@@ -529,56 +722,112 @@ internal fun CouiMenuPopup(
                 onPositioned(positionProvider)
             }.then(rootModifier),
             contentAlignment = AbsoluteAlignment.TopLeft,
-        ) {
-            // 背景是菜单的兄弟节点, 仅菜单外的按下命中它, 不截获菜单拖动。
-            Spacer(
-                Modifier.matchParentSize().pointerInput(expanded, properties.dismissOnClickOutside) {
-                    if (!expanded || !properties.dismissOnClickOutside) return@pointerInput
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            event.changes.firstOrNull { it.pressed && !it.previousPressed }
-                                ?.let { currentOnOutsideRequest(it.position) }
-                        }
-                    }
-                },
-            )
-            Box(
-                Modifier
-                    .absoluteOffset { positionProvider.menuPosition }
-                    .onSizeChanged { positionProvider.menuSize = it }
-                    .then(shadow.drawing),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            val frame = motion.frame
-                            scaleX = frame.scale * touchMotion.scaleX.value
-                            scaleY = frame.scale * touchMotion.scaleY.value
-                            translationX = frame.translation.x + touchMotion.translationX.value
-                            translationY = frame.translation.y + touchMotion.translationY.value
-                            alpha = frame.alpha
-                            transformOrigin = TransformOrigin.Center
-                            compositingStrategy = CompositingStrategy.ModulateAlpha
-                        }
-                        .then(mainTransition)
-                        .then(shadow.surface)
-                        .then(if (!touchInputOnRoot) Modifier.couiTouchMotion(touchMotion, expanded) else Modifier)
-                        .then(if (properties.excludeFromSystemGesture) Modifier.systemGestureExclusion() else Modifier)
-                        .background(containerColor, shape)
-                        .clip(shape)
-                        .then(modifier)
-                        .width(IntrinsicSize.Max)
-                        .then(couiMenuScrollBar(scrollBar, expanded, scrollEnabled,
-                            dark = LocalCouiMenuStyle.current.isDark,
-                            contentPadding = CouiMenuContentVerticalPadding))
-                        .verticalScroll(scrollState, enabled = scrollEnabled)
-                        .semantics { isTraversalGroup = true },
-                    content = { content(scrollState) },
-                )
-            }
-            overlay(positionProvider)
+            content = body,
+        )
+    }
+}
+
+private val IdentityAnchorTransform: () -> ElementTransform = { ElementTransform.Identity }
+
+/**
+ * 从触点弹出时覆盖层里的菜单根：摆在窗口的可见区域上（扣掉系统栏、输入法），占的正是 Popup 窗口占的那块。
+ * 菜单的最大尺寸、Popup 的 windowSize、子菜单的上下边界都按这块区域算，和 Popup 路径一致。
+ * 拿不到可见区域时铺满覆盖层。
+ *
+ * 可见区域是向视图查询的、不是状态：顺带读一下 [insets]（状态），输入法弹出 / 收起、系统栏变化时跟着重新量。
+ */
+private fun Modifier.couiMenuVisibleFrame(view: View, host: OverlayHostState, insets: WindowInsets): Modifier =
+    layout { measurable, constraints ->
+        insets.getTop(this)
+        insets.getBottom(this)
+        insets.getLeft(this, layoutDirection)
+        insets.getRight(this, layoutDirection)
+        if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
+            val placeable = measurable.measure(constraints)
+            return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
+        val frame = view.visibleWindowFrame()
+        if (frame == null) {
+            val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
+            return@layout layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+        }
+        val width = frame.width.coerceIn(0, constraints.maxWidth)
+        val height = frame.height.coerceIn(0, constraints.maxHeight)
+        val placeable = measurable.measure(Constraints.fixed(width, height))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // 宿主左上角的窗口坐标在摆放时读：宿主挪了跟着重摆
+            val origin = host.originInWindow.round()
+            placeable.place(
+                (frame.left - origin.x).coerceIn(0, constraints.maxWidth - width),
+                (frame.top - origin.y).coerceIn(0, constraints.maxHeight - height),
+            )
+        }
+    }
+
+/** 按钮那一端的按钮外观：尺寸进度 0 时就是按钮本身，长到 [MorphAnchorFaceFade] 时淡完、只剩菜单。 */
+@Composable
+private fun CouiMenuMorphFace(motion: CouiMenuMotion, surface: GlassAnchorSurface) {
+    val bounds = motion.morphBounds ?: return
+    GlassAnchorFace(surface, bounds.start.size) {
+        motion.morphFrame?.let { GlassFaceFrame(it.rect, morphAnchorFaceAlpha(it.sizeProgress)) }
+    }
+}
+
+/** 按钮变形时的菜单内容：先是一块干净的面板，撑开后才由模糊变清晰地显出来。 */
+private fun Modifier.couiMenuMorphContent(motion: CouiMenuMotion): Modifier = graphicsLayer {
+    val morph = motion.morphFrame
+    alpha = morph?.contentAlpha ?: 1f
+    val blur = IconMenuMorph.CONTENT_BLUR.toPx() * (morph?.contentBlur ?: 0f)
+    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+}
+
+/**
+ * 按钮的图标：跟着面板走，在小面板上和内容交接。
+ * 按钮交出了外观时用它的内容拷贝，按按钮表面的尺寸排版、跟着按钮的按压缩放，落在按钮上时和按钮里的图标重合；
+ * 没交时退回调用方给的 [icon]。
+ */
+@Composable
+private fun CouiMenuMorphIcon(motion: CouiMenuMotion, surface: GlassAnchorSurface?, icon: (@Composable () -> Unit)?) {
+    val content = surface?.content ?: icon ?: return
+    val start = motion.morphBounds?.start
+    val density = LocalDensity.current
+    val sizing = if (surface != null && start != null) {
+        with(density) { Modifier.size(start.width.toDp(), start.height.toDp()) }
+    } else Modifier
+    Box(
+        Modifier
+            .clearAndSetSemantics {}
+            .then(sizing)
+            .graphicsLayer {
+                val morph = motion.morphFrame
+                alpha = morph?.iconAlpha ?: 0f
+                if (morph != null) {
+                    translationX = morph.rect.center.x - size.width / 2f
+                    translationY = morph.rect.center.y - size.height / 2f
+                    scaleX = morph.iconScaleX
+                    scaleY = morph.iconScaleY
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * 按钮变形中的面板轮廓：屏幕上是此刻的圆角矩形，圆角和圆角形状从按钮的正圆过渡到菜单的，
+ * 再换回面板自身（缩放前）的坐标。
+ */
+private class CouiMenuMorphShape(
+    private val frame: CouiMenuMorphFrame,
+    private val endRadius: Float,
+    private val endWeight: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val radius = frame.radius(endRadius) / density.density
+        val weight = lerp(2f, endWeight, frame.sizeProgress).coerceAtLeast(2f)
+        val path = Path()
+        path.addOutline(CouiShape(radius.dp, weight).createOutline(frame.rect.size, layoutDirection, density))
+        path.transform(Matrix().apply { scale(1f / frame.scaleX, 1f / frame.scaleY) })
+        return Outline.Generic(path)
     }
 }
 
@@ -790,13 +1039,15 @@ fun <T> Menu(
     offset: DpOffset = DpOffset.Zero,
     properties: PopupProperties = PopupProperties(focusable = true),
     anchor: CouiMenuAnchor? = null,
-    /** 贴元素下沿展开（[CouiMenuPlacement.BelowElement]）还是从触点长出来。 */
+    /** 从触点长出来，还是按钮本身变成菜单（[CouiMenuPlacement.FromElement]）。 */
     placement: CouiMenuPlacement = CouiMenuPlacement.Touch,
-    /** 贴元素展开时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
+    /** 按钮变形时，可见边缘相对布局边缘的内缩（触控区比可见圆钮大一圈时用）。 */
     anchorInset: DpOffset = DpOffset.Zero,
     headerText: String? = null,
     headerTextAlign: TextAlign = TextAlign.Center,
     onSpotlightDiagnostic: ((SpotlightDiagnostic) -> Unit)? = null,
+    /** [CouiMenuPlacement.FromElement] 时按钮里的图标：变形时由面板带着走。 */
+    trigger: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(
         LocalCouiMenuStyle provides style,
@@ -805,7 +1056,7 @@ fun <T> Menu(
         CouiMenuContent(
             expanded, onDismissRequest, items, onItemClick, modifier,
             offset, properties, anchor, placement, anchorInset, headerText, headerTextAlign,
-            style.themeTint.alpha > 0f,
+            style.themeTint.alpha > 0f, trigger,
         )
     }
 }

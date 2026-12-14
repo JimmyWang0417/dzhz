@@ -3,10 +3,12 @@ package com.xjtu.toolbox.media
 /** 一次传输请求 —— [DownloadEngine.download] 的参数。 */
 data class DownloadRequest(
     val url: String,
-    /** 本地目标文件（含目录）。目录由 [DownloadFileSystem.ensureDirectory] 在排队时就建好。 */
+    /**
+     * 下完后的正式文件（含目录）。目录由 [DownloadFileSystem.ensureDirectory] 在排队时就建好。
+     * 没下完的部分由执行器自己放在旁边的临时文件里续传，下完核对过大小才换成这个名字——
+     * 正式路径上有文件就说明是完整的。
+     */
     val filePath: String,
-    /** 本地已有的字节数；> 0 时实现方应当带 `Range` 续传（服务器不认就从头写）。 */
-    val resumeFromBytes: Long,
 )
 
 /** 一次传输的结果。 */
@@ -15,7 +17,12 @@ data class DownloadOutcome(
     val totalBytes: Long,
 )
 
-/** 执行器端口：[DownloadManager] 管排队 / 状态 / 进度，本端负责把字节写到本地文件。 */
+/**
+ * 执行器端口：[DownloadManager] 管排队 / 状态 / 进度，本端负责把字节写到本地文件。
+ *
+ * 约定：断点续传的起点由执行器从自己的临时文件认，不由调用方传；协程被取消时要尽快停下并关掉网络请求，
+ * 抛 `CancellationException` 而不是 IO 异常（调用方据此区分「暂停」和「失败」）。
+ */
 interface DownloadEngine {
 
     suspend fun download(
@@ -23,6 +30,9 @@ interface DownloadEngine {
         /** (已下载字节, 总字节)，总字节 -1 = 未知。 */
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): DownloadOutcome
+
+    /** 丢掉 [filePath] 对应的没下完的临时文件（取消、删除任务时调；正式文件由 [DownloadFileSystem] 删）。 */
+    suspend fun discardPartial(filePath: String) {}
 }
 
 /** 落盘端口：下载目录的根部、建目录、读文件大小、删文件。 */

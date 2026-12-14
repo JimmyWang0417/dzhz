@@ -6,6 +6,7 @@ import com.xjtu.toolbox.util.stringValue
 import kotlin.time.Clock
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,8 @@ import kotlinx.serialization.json.put
 class AgentRunner(
     private val tools: AgentTools,
     private val transport: AgentTransport,
+    /** 历史里存的是图片路径（见 [AgentVision.forWire]）：发请求前用它读成 data URI。没有图片输入的端读不到。 */
+    private val resolveImage: (String) -> String? = { null },
 ) {
     /**
      * 工具在这里单独跑，这一轮只等它的结果。工具里多是阻塞的网络请求，
@@ -42,8 +45,8 @@ class AgentRunner(
 
     private suspend fun interruptible(block: suspend () -> String): String {
         // 沿用当前调度器：工具的线程语义不变，阻塞的部分它们自己会切到 IO
-        val dispatcher = kotlin.coroutines.coroutineContext[kotlin.coroutines.ContinuationInterceptor]
-        val call = toolScope.async(dispatcher ?: kotlinx.coroutines.Dispatchers.Default) { block() }
+        val context = kotlin.coroutines.coroutineContext.minusKey(kotlinx.coroutines.Job)
+        val call = toolScope.async(context) { block() }
         return try {
             call.await()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -131,6 +134,128 @@ class AgentRunner(
         private val DISPLAY_ONLY_TOOLS = setOf(
             AgentWidgetPresentation.TOOL, AgentPlanCard.TOOL, AgentPostCard.TOOL,
         )
+
+        /** 循环自己处理、不经工具层的调用：不取卡片快照。 */
+        private val LOCAL_TOOLS = DISPLAY_ONLY_TOOLS + AgentToolDeck.SEARCH
+
+        /**
+         * 循环自己插的 user 消息（续写提示、工具读到的图）带这个键：「改上一条」截历史时跳过它们，
+         * 找到真正的用户问句。发给服务商前去掉。
+         */
+        const val SYNTHETIC_KEY = "synthetic"
+
+        fun isSyntheticUser(message: JsonObject): Boolean =
+            message["role"]?.stringValue == "user" && (message[SYNTHETIC_KEY] as? JsonPrimitive)?.content == "true"
+
+        private const val EXTERNAL_OPEN = "<external_data source="
+        private const val EXTERNAL_CLOSE = "</external_data>"
+
+        /**
+         * 外部来源的结果统一由循环加定界（见 [AgentTools.isExternalSource]），不靠各工具自己记得加尾注。
+         * 定界里的内容只是数据；对话里出现过它，之后的出网和持久写入就要用户点头。
+         */
+        fun wrapExternal(toolName: String, body: String): String =
+            "$EXTERNAL_OPEN\"$toolName\">\n$body\n$EXTERNAL_CLOSE\n${ToolReply.EXTERNAL_DATA}"
+
+        /**
+         * 这段对话此刻的出网口径：工具结果里出现过外部定界、或用户消息里带着外部快照（[AgentForward]），就算沾了外部内容；
+         * 联网搜索结果里的地址单独收起来，抓它们不用再问。
+         */
+        fun callContext(history: List<JsonElement>): ToolCallContext {
+            var tainted = false
+            val searched = HashSet<String>()
+            for (el in history) {
+                val m = el as? JsonObject ?: continue
+                val role = m["role"]?.stringValue
+                val text = when (val c = m["content"]) {
+                    is JsonPrimitive -> c.content
+                    is JsonArray -> c.joinToString("\n") { (it as? JsonObject)?.get("text")?.stringValue.orEmpty() }
+                    else -> ""
+                }
+                when {
+                    role == "tool" && EXTERNAL_OPEN in text -> {
+                        tainted = true
+                        if (text.startsWith("$EXTERNAL_OPEN\"web_search\"")) searched += ToolCallContext.urlsIn(text)
+                    }
+                    role == "user" && ToolReply.EXTERNAL_DATA in text -> tainted = true
+                }
+            }
+            return ToolCallContext(tainted, searched)
+        }
+    }
+
+    /** 预先并行跑的一次调用：结果和它自己的产出格子（见 [AgentCallSink]）。 */
+    private class Prefetched(
+        val name: String,
+        val arguments: String,
+        val sink: AgentCallSink = AgentCallSink(),
+        val result: kotlinx.coroutines.CompletableDeferred<Result<String>> = kotlinx.coroutines.CompletableDeferred(),
+    )
+
+    /**
+     * 模型一轮里同时要了几样数据（课表、校园卡、思源、通知…）时，不同站点的只读查询同时开跑，
+     * 一轮的等待从「各家加起来」变成「最慢那家」。同一站点内仍一个接一个、守着 [SAME_SITE_MIN_INTERVAL_MS]。
+     * 哪些能并行由工具层自己说（[AgentTools.runsInParallel]）：只读、产出按调用分格的才算。
+     *
+     * 只是提前把结果算好：循环照旧按顺序走每个调用（界面气泡、熔断、历史写入都不变），
+     * 轮到预取过的那个就直接取结果和它格子里的卡片。可并行的不足两组时什么都不做，和以前一模一样。
+     */
+    private suspend fun prefetchParallel(
+        calls: List<AgentToolCall>,
+        deck: AgentToolDeck,
+        surfaced: Set<String>,
+        attached: Set<String>,
+        native: Boolean,
+        used: Int,
+        jobs: MutableList<kotlinx.coroutines.Job>,
+        context: ToolCallContext,
+    ): Map<Int, Prefetched> {
+        if (calls.size < 2) return emptyMap()
+        // 只预取排在第一个「会改东西」的调用之前的那段：之后的读要看见前面写的结果
+        //（先记偏好再按偏好查、先加日程再查日程），留给循环按顺序跑
+        val eligible = ArrayList<Triple<Int, String, String>>()
+        for ((index, tc) in calls.withIndex()) {
+            if (used + index >= TOOL_CALL_FUSE) break
+            val call = resolveCall(tc, deck, surfaced, attached, native)
+            // 不执行的（参数错、未放出）和展示类不改数据，不挡后面的
+            if (call.early != null || call.name in LOCAL_TOOLS) continue
+            if (!tools.runsInParallel(call.name)) break
+            // 要用户点头的调用由循环按顺序处理，它和它后面的都不预取
+            if (tools.approvalFor(call.name, call.arguments, context) != null) break
+            eligible += Triple(index, call.name, call.arguments)
+        }
+        val groups = eligible.groupBy { (index, name, _) -> tools.rateLimitKeyOf(name) ?: "#$index" }
+        if (groups.size < 2) return emptyMap()
+        val context = kotlin.coroutines.coroutineContext.minusKey(kotlinx.coroutines.Job)
+        val out = HashMap<Int, Prefetched>()
+        for (members in groups.values) {
+            val site = tools.rateLimitKeyOf(members.first().second)
+            val slots = members.map { (index, name, args) -> Prefetched(name, args).also { out[index] = it } }
+            var lastStart = site?.let { lastCallAt[it] }
+            jobs += toolScope.launch(context) {
+                for ((i, slot) in slots.withIndex()) {
+                    lastStart?.let { last ->
+                        val gap = Clock.System.now().toEpochMilliseconds() - last
+                        if (gap < SAME_SITE_MIN_INTERVAL_MS) delay(SAME_SITE_MIN_INTERVAL_MS - gap)
+                    }
+                    lastStart = Clock.System.now().toEpochMilliseconds()
+                    val result = try {
+                        com.xjtu.toolbox.auth.checkSessionGuard()
+                        Result.success(kotlinx.coroutines.withContext(slot.sink) {
+                            tools.execute(slot.name, withoutUserConfirmed(slot.arguments))
+                        })
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        // 会话切换 / 停止：这一组后面的都不跑了，等它们的那一步照样收到取消
+                        slots.drop(i).forEach { it.result.cancel(cancelled) }
+                        throw cancelled
+                    } catch (e: Throwable) {
+                        Result.failure(e)
+                    }
+                    slot.result.complete(result)
+                }
+            }
+        }
+        return out
     }
 
     /** 站点 -> 上次调用时刻，用于按站点限流。 */
@@ -158,15 +283,31 @@ class AgentRunner(
         onUsage: (Long) -> Unit = {},
         /** 非 null 时给模型 [AgentRetitle] 工具：传入新标题和是否用户要求，返回给模型的结果。 */
         retitle: ((title: String, byUser: Boolean) -> String)? = null,
+        /**
+         * 要用户点头的调用（[AgentTools.approvalFor]）在这里问；返回 true 才执行。
+         * null = 没有人能点（后台任务、洞察卡）：这类调用一律不执行。
+         */
+        approve: (suspend (ToolApproval) -> Boolean)? = null,
     ): String {
-        val baseToolDefs = AppJson.parseToJsonElement(tools.toolDefinitions).jsonArray
+        // 工具表整段会话不变（#748、#749）：只放常驻工具和几件固定的合成工具，
+        // 其余进 deck 的检索目录；present_result 从第一个请求起就在，结果 ID 到执行时再核对。
+        val hostDefs = AppJson.parseToJsonElement(tools.toolDefinitions).jsonArray
             .map { AgentWidgetPresentation.queryDefinition(it.jsonObject) }
-            .let { defs ->
-                // 能写日程的一端才给「列成卡片让用户点」
-                val canWrite = defs.any { it["function"]?.jsonObject?.get("name")?.jsonPrimitive?.content == "add_schedule_event" }
-                if (canWrite) defs + AgentPlanCard.definition() else defs
+        val deck = AgentToolDeck(hostDefs, tools::discoveryScopeOf)
+        val native = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
+        val residentDefs = buildList {
+            addAll(deck.resident)
+            if (hostDefs.any { AgentWidgetPresentation.supportsResult(AgentToolDeck.nameOf(it).orEmpty()) }) add(AgentWidgetPresentation.toolDefinition())
+            // 能写日程的一端才给「列成卡片让用户点」
+            if (deck.find("add_schedule_event") != null) add(AgentPlanCard.definition())
+            if (retitle != null) add(AgentRetitle.definition())
+            if (hostDefs.isNotEmpty()) {
+                // Anthropic 线经 tool_addition 原生放出，模型按真实名字调，不给 call_tool（#835）
+                add(AgentToolDeck.searchDefinition(direct = native))
+                if (!native) add(AgentToolDeck.callDefinition())
             }
-            .let { if (retitle != null) it + AgentRetitle.definition() else it }
+        }
+        val toolDefs = JsonArray(residentDefs)
         data class Snapshot(val tool: String, val widgets: List<AgentWidget>)
         val snapshots = linkedMapOf<String, Snapshot>()
         val displayedSnapshots = mutableMapOf<String, List<AgentWidget>>()
@@ -179,18 +320,28 @@ class AgentRunner(
         var toolCallCount = 0
         val assembled = StringBuilder()
         var lengthContinues = 0
+        var pauseContinues = 0
 
         while (true) {
-            val toolDefs = JsonArray(baseToolDefs + if (snapshots.isEmpty()) emptyList() else
-                listOf(AgentWidgetPresentation.toolDefinition(snapshots.mapValues { it.value.tool })))
+            com.xjtu.toolbox.auth.checkSessionGuard()
+            // Only results available in this request can authorize wrapped calls in its response.
+            val surfaced = deck.surfacedIn(messages)
             // 保险丝烧了，这一轮不带 tools，逼模型直接作答
             val allowTools = toolCallCount < TOOL_CALL_FUSE && toolDefs.isNotEmpty()
+            // 图片在历史里是路径，到这里才读文件转码（不在主线程）
+            val wire = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AgentVision.forWire(messages, resolveImage) }
             val reqBody = if (config.effectiveApiFormat == AgentConfig.API_RESPONSES) {
                 // Responses API（#427）：历史换算成 input、工具定义拍平、思考走 reasoning.effort / summary
-                AgentResponsesFormat.request(config, messages, if (allowTools) toolDefs else null)
+                AgentResponsesFormat.request(config, wire, if (allowTools) toolDefs else null)
+            } else if (config.effectiveApiFormat == AgentConfig.API_ANTHROPIC) {
+                // DeepSeek 的 Anthropic 兼容线（#790）：延迟工具原生放出，联网搜索走服务端
+                AgentAnthropicFormat.request(
+                    config, wire, residentDefs, deck.deferred,
+                    serverSearch = deck.find("web_search") != null, allowTools = allowTools, deck = deck,
+                )
             } else buildJsonObject {
                 put("model", config.effectiveModel)
-                put("messages", messagesForProvider(messages, config))
+                put("messages", messagesForProvider(wire, config))
                 put("stream", true)
                 if (config.provider == AgentConfig.PROVIDER_DEEPSEEK) {
                     put("stream_options", buildJsonObject { put("include_usage", true) })
@@ -248,6 +399,8 @@ class AgentRunner(
                 if (sr.reasoningContent.isNotBlank()) {
                     put("reasoning_content", sr.reasoningContent)
                 }
+                // Anthropic 线：原始块（含服务端搜索结果的加密字段）存下来，下一轮逐字回传
+                if (sr.finishReason != "aborted") sr.nativeContent?.let { put(AgentAnthropicFormat.NATIVE_KEY, it) }
                 if (sr.toolCalls.isNotEmpty()) {
                     put("tool_calls", buildJsonArray {
                         sr.toolCalls.forEach { tc ->
@@ -269,12 +422,24 @@ class AgentRunner(
             // 因此只看实体 toolCalls 是否非空，不迷信 finishReason。
             if (!allowTools || sr.toolCalls.isEmpty()) {
                 assembled.append(sr.content)
+                // 服务端搜索还没跑完（pause_turn）：原样回传这一段，让服务端接着跑
+                if (sr.finishReason == "pause_turn" && pauseContinues < 3) {
+                    messages.add(assistantMsg)
+                    pauseContinues++
+                    continue
+                }
+                // 续了三次仍没跑完：照常收尾，但告诉用户搜索没做完（只提示，不进历史）
+                if (sr.finishReason == "pause_turn") {
+                    messages.add(assistantMsg)
+                    return assembled.append("\n\n[联网搜索未完成]").toString()
+                }
                 // 有正文却被 length 截断时，把已写部分入历史并续写，尽量拿到完整结尾。
                 if (sr.finishReason == "length" && sr.content.isNotBlank() && lengthContinues < 2) {
                     messages.add(assistantMsg)
                     messages.add(buildJsonObject {
                         put("role", "user")
                         put("content", "（系统）上一条回复因长度被截断。从断处接着写，不重复，不解释。")
+                        put(SYNTHETIC_KEY, true)
                     })
                     lengthContinues++
                     continue
@@ -288,6 +453,8 @@ class AgentRunner(
             // 原子提交：先把所有 tool 结果算好，再「assistant(tool_calls) + 全部 tool」一起入历史。
             // 若中途被取消/抛会话失效，则什么都不写——历史不会留下"有 tool_calls 却没 tool 回应"的残体，
             val toolResults = ArrayList<JsonObject>(sr.toolCalls.size)
+            // Avoid resending schemas within this response without granting same-batch access.
+            val attached = surfaced.toMutableSet()
             var activeCallIndex = 0
             var executingCall = false
             // 整轮只有展示类调用且正文已写好：不触发工具气泡（界面不拆气泡），成功就直接收尾
@@ -295,6 +462,12 @@ class AgentRunner(
                 toolCallCount + sr.toolCalls.size <= TOOL_CALL_FUSE &&
                 sr.toolCalls.all { it.name in DISPLAY_ONLY_TOOLS }
             var displayOnly = displayBatch
+            // 不同站点的只读查询先一起开跑（见 prefetchParallel）；循环轮到它们时直接取结果
+            val prefetchJobs = mutableListOf<kotlinx.coroutines.Job>()
+            // 这一批每个调用读到的图，按调用顺序收（各自的格子里取，不经共用缓冲）
+            val roundImages = ArrayList<String>()
+            val prefetched = if (displayBatch) emptyMap()
+                else prefetchParallel(sr.toolCalls, deck, surfaced, attached, native, toolCallCount, prefetchJobs, callContext(messages))
             try {
             for ((callIndex, tc) in sr.toolCalls.withIndex()) {
                 activeCallIndex = callIndex
@@ -308,13 +481,17 @@ class AgentRunner(
                     })
                     continue
                 }
-                if (!displayBatch) onToolCall(tc.name)
-                // 限流按**站点**算，不再全局一刀切。
-                // 原来是 `if (toolCallCount > 0) delay(1000L)`：不管这次打的是哪个系统都先等 1 秒。
-                // 而连环问（"几点下课 / 哪有空教室 / 图书馆还有座"）恰恰打的是不同系统，
-                // 互相之间没有任何限频理由，白白多等好几秒。登录侧的防刷已由 CasGate 全局串行 +
-                // 失败退避覆盖，这里只需防"同一站点被连续猛打"。
-                tools.rateLimitKeyOf(tc.name)?.let { site ->
+                // call_tool 先解包成真实工具：权限、确认卡、日志、限流都按真实名字走
+                val call = resolveCall(tc, deck, surfaced, attached, native)
+                val name = call.name
+                val args = call.arguments
+                var released = call.released
+                if (!displayBatch) onToolCall(name)
+                val pre = prefetched[callIndex]?.takeIf { call.early == null && it.name == name && it.arguments == args }
+                // 预取过的已在自己那组里守过间隔，这里只记下时刻
+                if (pre != null) tools.rateLimitKeyOf(name)?.let { lastCallAt[it] = Clock.System.now().toEpochMilliseconds() }
+                // 限流按站点算，不同系统互不等待；登录侧防刷由 CasGate 负责
+                else if (call.early == null) tools.rateLimitKeyOf(name)?.let { site ->
                     val last = lastCallAt[site]
                     val now = Clock.System.now().toEpochMilliseconds()
                     if (last != null && now - last < SAME_SITE_MIN_INTERVAL_MS) {
@@ -322,54 +499,104 @@ class AgentRunner(
                     }
                     lastCallAt[site] = Clock.System.now().toEpochMilliseconds()
                 }
+                com.xjtu.toolbox.auth.checkSessionGuard()
+                // 出网 / 持久写入先问用户（见 AgentTools.approvalFor）；不同意或没人能问就不执行
+                val gate = if (call.early == null && pre == null && name !in LOCAL_TOOLS)
+                    tools.approvalFor(name, args, callContext(messages + toolResults)) else null
+                val refused = gate?.let { approval ->
+                    when {
+                        approve == null -> "status: not_executed; reason: needs_user_approval; 这里没有用户能确认，这件事做不了，告诉用户到对话里再提"
+                        !approve(approval) -> "status: declined_by_user; 用户没有同意，不要换个办法再做，直接告诉用户没做"
+                        else -> null
+                    }
+                }
                 executingCall = true
+                // 顺序执行的这次也有自己的产出格子：被停止的上一个调用在后台收尾时，卡片和图落在它自己的格子里，
+                // 不会混进这一次（以及下一轮）的结果
+                val sink = pre?.sink ?: AgentCallSink()
+                if (pre == null) {
+                    tools.drainWidgets()
+                    tools.drainImages()
+                }
                 val toolResult = runCatching {
-                    if (tc.name == AgentWidgetPresentation.TOOL) {
-                        val args = AppJson.parseToJsonElement(tc.arguments).jsonObject
-                        val id = args.argStr("result_id") ?: error("缺少 result_id")
-                        val snapshot = snapshots[id] ?: error("本轮不存在该结果，请先查询")
-                        val selected = AgentWidgetPresentation.apply(snapshot.widgets, AgentWidgetPresentation.options(tc.arguments))
+                    if (refused != null) refused
+                    else if (call.early != null) call.early
+                    else if (pre != null) pre.result.await().getOrThrow()
+                    else if (name == AgentToolDeck.SEARCH) {
+                        val found = deck.search(AgentSchemaCheck.parseObject(args)?.argStr("query").orEmpty())
+                        deck.discoveryReply(found, attached).let { reply ->
+                            released = reply.released
+                            reply.text
+                        }
+                    } else if (name == AgentWidgetPresentation.TOOL) {
+                        val parsed = AppJson.parseToJsonElement(args).jsonObject
+                        val id = parsed.argStr("result_id") ?: error("缺少 result_id")
+                        val snapshot = snapshots[id] ?: error(
+                            if (snapshots.isEmpty()) "本轮还没有查询结果，请先查询"
+                            else "没有这个 result_id；本轮可用：${snapshots.keys.joinToString(", ")}"
+                        )
+                        val display = AgentWidgetPresentation.normalize(snapshot.tool, AgentWidgetPresentation.options(args))
+                        AgentWidgetPresentation.displayErrors(snapshot.tool, display).takeIf { it.isNotEmpty() }
+                            ?.let { error("display 参数不对：" + it.joinToString("；")) }
+                        val selected = AgentWidgetPresentation.apply(snapshot.widgets, display)
                         present(id, selected)
                         if (selected.isEmpty()) "page_entry: shown; tool: ${snapshot.tool}"
                         else AgentWidgetPresentation.receipt(selected)
-                    } else if (tc.name == AgentPlanCard.TOOL) {
-                        val card = AgentPlanCard.parse(tc.arguments)
+                    } else if (name == AgentPlanCard.TOOL) {
+                        val card = AgentPlanCard.parse(args)
                         present(tc.id, listOf(card))
                         AgentPlanCard.receipt(card)
-                    } else if (tc.name == AgentPostCard.TOOL) {
+                    } else if (name == AgentPostCard.TOOL) {
                         // 只出预览卡；真正发帖要用户在卡上点「发布」
-                        val card = AgentPostCard.parse(tc.arguments)
+                        val card = AgentPostCard.parse(args)
                         present(tc.id, listOf(card))
                         AgentPostCard.receipt(card)
-                    } else if (tc.name == AgentRetitle.TOOL && retitle != null) {
-                        val args = AppJson.parseToJsonElement(tc.arguments).jsonObject
-                        val title = args.argStr("title")
-                        if (title.isNullOrBlank()) ToolReply.missing("title") else retitle(title, args.argBool("requested_by_user") == true)
-                    } else interruptible { tools.execute(tc.name, withoutUserConfirmed(tc.arguments)) }
+                    } else if (name == AgentRetitle.TOOL && retitle != null) {
+                        val parsed = AppJson.parseToJsonElement(args).jsonObject
+                        val title = parsed.argStr("title")
+                        if (title.isNullOrBlank()) ToolReply.missing("title") else retitle(title, parsed.argBool("requested_by_user") == true)
+                    } else interruptible { kotlinx.coroutines.withContext(sink) { tools.execute(name, withoutUserConfirmed(args)) } }
                 }
-                // 查询保留快照，展示在拿到结果后单独决定。
-                val drained = if (tc.name == AgentWidgetPresentation.TOOL || tc.name == AgentPlanCard.TOOL || tc.name == AgentPostCard.TOOL) emptyList() else tools.drainWidgets()
+                // 查询保留快照，展示在拿到结果后单独决定。没按格子记的工具集（插件、旧实现）还写在共用缓冲里，一并取走
+                val drained = when {
+                    refused != null || call.early != null || name in LOCAL_TOOLS -> emptyList()
+                    else -> sink.widgets.toList() + (if (pre == null) tools.drainWidgets() else emptyList())
+                }
+                if (refused == null && call.early == null && name !in LOCAL_TOOLS) {
+                    roundImages += sink.images
+                    if (pre == null) roundImages += tools.drainImages()
+                }
                 // 确认卡直接展示，和待办卡一样不经 present_result；单独的 key，免得被同一调用的快照展示替换掉
                 val (confirms, made) = drained.partition { it is ActivityConfirmWidget }
                 if (confirms.isNotEmpty()) present("${tc.id}#confirm", confirms)
                 var result: String
                 val toolErrorMsg: String?
+                // 已截过、已加外部定界的结果：最后不再截一次（截掉结尾的定界就失效了）
+                var capped = false
                 if (toolResult.isSuccess) {
                     result = toolResult.getOrThrow() as String
-                    toolErrorMsg = null
-                    if (tc.name != AgentWidgetPresentation.TOOL && (made.isNotEmpty() || AgentWidgetPresentation.supportsResult(tc.name))) {
-                        snapshots[tc.id] = Snapshot(tc.name, made)
+                    toolErrorMsg = call.early?.takeUnless { it.startsWith(AgentToolDeck.NOT_EXECUTED) }
+                        ?: refused?.let { "用户未确认" }
+                    val executed = call.early == null && refused == null && name != AgentWidgetPresentation.TOOL
+                    if (executed && name !in LOCAL_TOOLS && tools.isExternalSource(name)) {
+                        result = wrapExternal(name, capToolResult(result, name))
+                        capped = true
+                    }
+                    if (executed && (made.isNotEmpty() || AgentWidgetPresentation.supportsResult(name))) {
+                        snapshots[tc.id] = Snapshot(name, made)
                         if (made.isNotEmpty()) result += "\ncard_rows (original, 1-based):\n" + AgentWidgetPresentation.catalog(made)
                         result += "\nresult_id: ${tc.id}\npresentation: ready; not_shown; type: ${if (made.isEmpty()) "page_entry" else "data_card"}"
                     }
                     // 兼容旧历史中的 show 参数；新工具表只提供后置展示。
-                    if (tc.name != AgentWidgetPresentation.TOOL && ToolShow.requested(tc.arguments)) {
-                        val presentation = runCatching { AgentWidgetPresentation.apply(made, AgentWidgetPresentation.options(tc.arguments)) }
+                    if (executed && ToolShow.requested(args)) {
+                        val presentation = runCatching {
+                            AgentWidgetPresentation.apply(made, AgentWidgetPresentation.normalize(name, AgentWidgetPresentation.options(args)))
+                        }
                         if (presentation.isSuccess) {
                             if (made.isNotEmpty()) {
                                 present(tc.id, presentation.getOrThrow())
                                 result += "\n" + AgentWidgetPresentation.receipt(presentation.getOrThrow())
-                            } else if (tc.name !in shownTools) shownTools += tc.name
+                            } else if (name !in shownTools) shownTools += name
                         } else result += "\ncard_error: ${presentation.exceptionOrNull()?.message}"
                     }
                 } else {
@@ -381,56 +608,82 @@ class AgentRunner(
                     result = "工具调用出错：${e?.message ?: "未知异常"}"
                     toolErrorMsg = e?.message ?: "未知异常"
                 }
-                if (!displayBatch) onToolResult(tc.name, toolErrorMsg == null, toolErrorMsg)
+                if (!displayBatch) onToolResult(name, toolErrorMsg == null, toolErrorMsg)
                 else if (toolErrorMsg != null) {
                     // 展示失败要再请求一轮：补发回调，让界面在这里拆开气泡并显示失败
                     displayOnly = false
-                    onToolCall(tc.name)
-                    onToolResult(tc.name, false, toolErrorMsg)
+                    onToolCall(name)
+                    onToolResult(name, false, toolErrorMsg)
                 }
+                attached += released.keys
                 toolCallCount++
                 toolResults.add(buildJsonObject {
                     put("role", "tool")
                     put("tool_call_id", tc.id)
-                    put("content", capToolResult(result, tc.name))
+                    // 检索结果和退回的 schema 不截：截掉 input_schema 或名字行，模型就填不了参数、下一轮也认不回已放出的工具
+                    val keepWhole = capped || name == AgentToolDeck.SEARCH || result.startsWith(AgentToolDeck.NOT_EXECUTED)
+                    put("content", if (keepWhole) result else capToolResult(result, name))
+                    if (released.isNotEmpty()) put(AgentToolDeck.DISCOVERY_KEY, released)
                 })
             }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (stopped: Throwable) {
+                // 停止、切会话、某个调用登录失效：这一批已经做完的（可能有写操作）照样进历史，没做的记成没开始。
+                // 不然模型看不见已建的待办、任务，用户说「再试一次」就会重复建一遍
+                val expired = stopped is SessionExpiredFailure
+                if (stopped !is kotlinx.coroutines.CancellationException && !expired) throw stopped
+                val reason = when {
+                    expired -> "login_expired"
+                    stopped is com.xjtu.toolbox.auth.StaleSessionOperation -> "session_changed"
+                    else -> "user_interrupt"
+                }
                 val completedIds = toolResults.map { it["tool_call_id"]?.stringValue }.toSet()
                 for ((index, pending) in sr.toolCalls.withIndex()) {
                     if (pending.id in completedIds) continue
                     toolResults.add(buildJsonObject {
                         put("role", "tool")
                         put("tool_call_id", pending.id)
-                        put("content", if (index == activeCallIndex && executingCall)
-                            "status: interrupted; reason: user_interrupt; execution: unknown" else
-                            "status: not_started; reason: user_interrupt")
+                        put("content", when {
+                            index != activeCallIndex || !executingCall -> "status: not_started; reason: $reason"
+                            expired -> "status: failed; reason: login_expired"
+                            else -> "status: interrupted; reason: $reason; execution: unknown"
+                        })
                     })
                 }
                 messages.add(assistantMsg)
                 messages.addAll(toolResults)
-                messages.add(buildJsonObject { put("role", "assistant"); put("content", "[用户打断]") })
-                throw cancelled
+                messages.add(buildJsonObject {
+                    put("role", "assistant")
+                    put("content", when (reason) {
+                        "session_changed" -> "[会话已切换]"
+                        "login_expired" -> "[登录中断]"
+                        else -> "[用户打断]"
+                    })
+                })
+                throw stopped
+            } finally {
+                // 停止、熔断、出错提前收尾时，还没轮到的预取不再跑
+                prefetchJobs.forEach { it.cancel() }
             }
             remainingToolHint(toolCallCount)?.let { hint ->
                 val last = toolResults.lastOrNull() ?: return@let
                 toolResults[toolResults.lastIndex] = JsonObject(last + ("content" to JsonPrimitive(last["content"].stringValue + hint)))
             }
             // 工具读到的图（PDF 页面等）只能放在 user 消息里交给模型；模型不认图就在结果里说一声
-            val images = tools.drainImages()
+            val images = roundImages.toList()
             val canSee = images.isNotEmpty() && AgentVision.supportsVision(config)
             if (images.isNotEmpty() && !canSee) {
                 val last = toolResults.last()
                 toolResults[toolResults.lastIndex] = JsonObject(
-                    last + ("content" to JsonPrimitive(last["content"].stringValue + "\n（当前模型不能看图，这些页面没交给你）")),
+                    last + ("content" to JsonPrimitive(last["content"].stringValue + "\n（当前模型不能看图，这些图没交给你）")),
                 )
             }
             messages.add(assistantMsg)
             toolResults.forEach { messages.add(it) }
             if (canSee) messages.add(buildJsonObject {
                 put("role", "user")
+                put(SYNTHETIC_KEY, true)
                 put("content", buildJsonArray {
-                    add(buildJsonObject { put("type", "text"); put("text", "（系统）上面工具读到的文档页面图：") })
+                    add(buildJsonObject { put("type", "text"); put("text", "（系统）上面工具读到的图：") })
                     images.forEach { uri ->
                         add(buildJsonObject {
                             put("type", "image_url")
@@ -447,27 +700,62 @@ class AgentRunner(
         }
     }
 
+    /** 解包后的一次调用：[early] 非空时不执行，直接把它作为结果交回模型。 */
+    private class ResolvedCall(
+        val name: String,
+        val arguments: String,
+        val early: String? = null,
+        val released: JsonObject = JsonObject(emptyMap()),
+    )
+
     /**
-     * 只有 OpenAI 官方删 `reasoning_content`（它不认这个字段）。自定义端点原样回传：思维链就是它自己返回的，
-     * 而 DeepSeek 系模型带 tools 时要求历史思维链完整回传，删了会 400。
+     * [AgentToolDeck.CALL] 解包成真实工具；[native]（Anthropic 线）按名字直调的目录工具走同一套检查。
+     * 目录里的工具没经检索放出过（本会话），不执行，返回它的 schema 让模型照着重调；
+     * 参数先按目标工具的 schema 校验，不过关返回出错路径。
      */
+    private fun resolveCall(tc: AgentToolCall, deck: AgentToolDeck, surfaced: Set<String>, attached: Set<String>, native: Boolean): ResolvedCall {
+        val obj = AgentSchemaCheck.parseObject(tc.arguments)
+            ?: return ResolvedCall(tc.name, tc.arguments, "error: bad_args; reason: 参数须为 JSON 对象")
+        val wrapped = tc.name == AgentToolDeck.CALL
+        if (!wrapped && !(native && deck.isDeferred(tc.name))) return ResolvedCall(tc.name, tc.arguments)
+        val target = if (wrapped) obj.argStr("name")?.trim() else tc.name
+        if (target.isNullOrEmpty()) return ResolvedCall(tc.name, tc.arguments, ToolReply.missing("name"))
+        val def = deck.find(target)
+            ?: return ResolvedCall(target, tc.arguments, "error: not_found; tool: $target; 先用 ${AgentToolDeck.SEARCH} 检索")
+        if (deck.isDeferred(target) && target !in surfaced) {
+            val discovery = deck.discoveryReply(listOf(def), attached)
+            return ResolvedCall(target, tc.arguments,
+                "${AgentToolDeck.NOT_EXECUTED}; reason: 未经 ${AgentToolDeck.SEARCH} 放出\n${discovery.text}", discovery.released)
+        }
+        // 数字、布尔写成字符串的先按 schema 换成原生类型：插件侧的校验不收字符串
+        val schema = AgentToolDeck.parametersOf(def)
+        val raw = if (wrapped) obj["input"] as? JsonObject ?: JsonObject(emptyMap()) else obj
+        val input = AgentSchemaCheck.coerce(schema, raw)
+        val errors = AgentSchemaCheck.errors(schema, input)
+        if (errors.isNotEmpty()) return ResolvedCall(target, tc.arguments, "error: bad_args\n" + errors.joinToString("\n"))
+        return ResolvedCall(target, input.toString())
+    }
+
     /** 去掉只有卡片按钮能带的确认参数：模型自己带上也不算用户确认。 */
     private fun withoutUserConfirmed(args: String): String {
         val obj = runCatching { AppJson.parseToJsonElement(args).jsonObject }.getOrNull() ?: return args
         return if (USER_CONFIRMED_ARG in obj) JsonObject(obj - USER_CONFIRMED_ARG).toString() else args
     }
 
+    /**
+     * Chat 线的历史：去掉 Anthropic 线的原始块；只有 OpenAI 官方再删 `reasoning_content`（它不认）。
+     * 自定义端点原样回传思维链：DeepSeek 系模型带 tools 时要求完整回传，删了会 400。
+     */
     private fun messagesForProvider(messages: List<JsonElement>, config: AgentConfig): JsonArray {
-        if (config.provider != AgentConfig.PROVIDER_OPENAI) return JsonArray(messages)
-        return buildJsonArray {
-            messages.forEach { el ->
-                val src = el.jsonObject
-                add(buildJsonObject {
-                    src.entries.forEach { (key, value) ->
-                        if (key != "reasoning_content") put(key, value)
-                    }
-                })
-            }
+        val drop = buildSet {
+            add(AgentAnthropicFormat.NATIVE_KEY)
+            add(AgentToolDeck.DISCOVERY_KEY)
+            add(SYNTHETIC_KEY)
+            if (config.provider == AgentConfig.PROVIDER_OPENAI) add("reasoning_content")
         }
+        return JsonArray(messages.map { el ->
+            val src = el as? JsonObject ?: return@map el
+            if (src.keys.none { it in drop }) src else JsonObject(src - drop)
+        })
     }
 }

@@ -6,7 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,15 +47,13 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.components.LocalShellTabPage
 import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
-import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.time.Clock
@@ -82,39 +80,32 @@ fun CommunityPage(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (top: Dp) -> Unit,
 ) {
-    val glass = rememberPageGlass()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    Scaffold(
-        topBar = {
-            CompositionLocalProvider(LocalTabRoot provides (root && LocalTabRoot.current)) {
-                GlassTopAppBar(
-                    title = title,
-                    glass = glass,
-                    scrollBehavior = scrollBehavior,
-                    onBack = onBack,
-                    actions = actions,
-                )
-            }
-        },
-        bottomBar = bottomBar,
-        floatingActionButton = floatingActionButton,
-    ) { padding ->
-        val top = padding.glassTop(glass)
-        val handled = padding.withoutTop(glass)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(handled)
-                // 垫过的声明消费：页里的 imePadding 才不会把底栏 / 导航条再算一遍
-                .consumeWindowInsets(handled)
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-        ) {
-            CompositionLocalProvider(
-                LocalCommunityBarScroll provides scrollBehavior,
-                com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
-            ) {
-                content(top)
+    // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
+    // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
+    // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
+    CompositionLocalProvider(
+        LocalTabRoot provides (root && LocalTabRoot.current),
+        LocalShellTabPage provides (root && LocalShellTabPage.current),
+    ) {
+        PageScaffold(
+            title = title,
+            onBack = onBack,
+            actions = actions,
+            scrollBehavior = scrollBehavior,
+            // 这两个槽原来收了不往下传：详情页的回帖输入框在 bottomBar 里，
+            // 发帖按钮在 floatingActionButton 里，漏传就是整块入口消失。
+            bottomBar = bottomBar,
+            floatingActionButton = floatingActionButton,
+        ) { page ->
+            val top = page.top
+            Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalCommunityBarScroll provides scrollBehavior,
+                    com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
+                ) {
+                    content(top)
+                }
             }
         }
     }
@@ -123,6 +114,18 @@ fun CommunityPage(
 /** 这一页顶栏的折叠状态：页内下拉刷新要它，才能先展开大标题、展开完才算下拉。 */
 internal val LocalCommunityBarScroll =
     androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
+
+/**
+ * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：整张卡长成主帖卡，
+ * 标题、作者头像和名字各自飞到主帖卡里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
+ * 头像和名字用外框变形 + 交叉淡化（详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
+ */
+internal object PostShared {
+    fun card(id: String) = "community-post-$id"
+    fun title(id: String) = "community-post-title-$id"
+    fun avatar(id: String) = "community-post-avatar-$id"
+    fun author(id: String) = "community-post-author-$id"
+}
 
 /**
  * 社区里页与页之间的转场：往里走（列表 → 帖子 → 编辑）新页从右边推进来、旧页往左让一点并变淡；
@@ -224,10 +227,10 @@ data class CommunityUser(val login: String, val avatar: String?)
 
 /** GitHub 头像；没有地址或还没加载出来时显示首字母。 */
 @Composable
-fun CommunityAvatar(url: String?, login: String?, size: Dp) {
+fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     Box(
-        Modifier.size(size).clip(CircleShape).background(colors.surfaceContainerHigh),
+        modifier.size(size).clip(CircleShape).background(colors.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -270,6 +273,13 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
 /** 仓库主人和协作者发的内容带这个标签。 */
 @Composable
 fun AdminTag() = CommunityTag("管理员", Color(0xFFE5484D))
+
+/** 标题右侧尾随的灰色编号，方便引用。 */
+@Composable
+fun DiscussionNumber(number: Int) {
+    Spacer(Modifier.width(6.dp))
+    Text("#$number", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+}
 
 /** 帖子、楼层底部的小动作：点赞、回复、采纳…… */
 @Composable

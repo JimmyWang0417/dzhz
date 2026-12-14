@@ -60,7 +60,7 @@ class BusAgentToolsTest {
         val reply = tools(Fake(runs)).execute("get_campus_bus", """{"date":"明天"}""")
         assertTrue(BusRules.BOARDING_TIP in reply)
         assertTrue("余量：37/49" in reply)
-        assertTrue(reply.endsWith(ToolReply.EXTERNAL_DATA))
+        assertTrue(tools(Fake(runs)).isExternalSource("get_campus_bus"), "班次来自第三方站点，由循环加外部定界")
     }
 
     @Test fun resultBecomesACardOnlyWhenThereAreRuns() = runTest {

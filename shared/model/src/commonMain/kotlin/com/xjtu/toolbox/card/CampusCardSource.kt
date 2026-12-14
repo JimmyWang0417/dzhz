@@ -123,14 +123,22 @@ suspend fun CampusCardSource.transactionsUntilKnown(
 ): List<Transaction> {
     val records = mutableListOf<Transaction>()
     val seenPages = mutableSetOf<String>()
+    // 碰到已知记录后再多拉一页：离线终端晚上传的流水按交易时间排在已知记录之后，只拉到第一条已知就停会永远漏掉
+    var extra = -1
     for (page in 1..maxPages) {
         val (total, batch) = transactions(startDate, endDate, page, pageSize)
         if (batch.isEmpty() && records.size < total) throw RuntimeException("查询校园卡流水返回了残缺流水数据")
         if (batch.isNotEmpty() && !seenPages.add(pageSignature(batch))) throw RuntimeException("查询校园卡流水返回了重复分页数据")
         records += batch
-        if (batch.any(isKnown) || records.size >= total) return records
+        if (records.size >= total) return records
+        if (extra < 0 && batch.any(isKnown)) extra = EXTRA_PAGES_AFTER_KNOWN
+        else if (extra > 0) extra--
+        if (extra == 0) return records
     }
     throw RuntimeException("校园卡流水较多，尚未拉取完整，请缩小日期范围后重试")
 }
+
+/** 碰到已知记录后多拉几页（见 [transactionsUntilKnown]）。 */
+private const val EXTRA_PAGES_AFTER_KNOWN = 1
 
 private fun pageSignature(batch: List<Transaction>): String = batch.joinToString("\n") { it.uniqueKey() }

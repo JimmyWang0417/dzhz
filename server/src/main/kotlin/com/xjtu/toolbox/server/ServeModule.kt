@@ -37,6 +37,7 @@ fun Application.serveModule(
                 ServeStatus(
                     // 真实会话：`:data` 的凭据在手（登录过，或冷启动从落盘凭据静默恢复过）
                     authenticated = session.authenticated,
+                    developerOptions = config.developerOptions,
                     uptimeSeconds = (System.currentTimeMillis() - startedAtMillis) / 1000,
                 ),
             )
@@ -85,6 +86,7 @@ fun Application.serveModule(
             downloadRoutes(session)
             // 屁岱：`POST /api/agent/chat` 是 SSE；不要求已登录，没配 key 是 409。
             agentRoutes(agent)
+            agentRoutes(ServeAgent.forDemo(session), "demo-agent")
 
             // 过了闸门、但还没实现这个端点 ⇒ 404（信封，中文短句）。
             // 尾卡选择器 + handle（不带方法）：GET/POST/… 全收 —— 没实现的端点不该在方法上给差别待遇。

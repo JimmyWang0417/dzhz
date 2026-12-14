@@ -182,7 +182,7 @@ class Jiaocai1ReaderViewModelTest {
         // 另一台设备把进度改回第一页；本端令牌过期重开时**不该**跟着回到书架里的值。
         shelf.rows[SSNO] = assertNotNull(shelf.rows[SSNO]).copy(lastReadIndex = 0)
 
-        vm.onTokenExpired()
+        vm.reopenFresh()
         advanceUntilIdle()
 
         assertEquals(listOf(SSNO, SSNO), source.opened, "重开一次")
@@ -190,6 +190,25 @@ class Jiaocai1ReaderViewModelTest {
         assertEquals(2, vm.pageIndex, "停在原页，不读回书架的旧进度")
         assertEquals(listOf(SSNO), shelf.upserts, "只 upsert 过一次——重开不再写书架行")
         assertEquals(8, assertNotNull(vm.handle).pages.size)
+    }
+
+    @Test
+    fun `清缓存重开：清完才开，不和重新打开并发`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val source = FakeJiaocai1Source()
+        val vm = Jiaocai1ReaderViewModel(source, FakeJiaocai1ShelfStore())
+        vm.bind(SSNO, "占位标题")
+        advanceUntilIdle()
+        source.calls.clear()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.evictGate = gate
+
+        vm.reopenFresh()
+        advanceUntilIdle()
+        assertEquals(listOf("evict-start"), source.calls, "清缓存没做完前不打开")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("evict-start", "evict-done", "open"), source.calls)
     }
 
     @Test
@@ -295,6 +314,9 @@ private class FakeJiaocai1Source : Jiaocai1Source {
     var failOpenWith: Exception? = null
 
     val opened = mutableListOf<String>()
+    /** 打开、清缓存按发生顺序记一笔（看清缓存是不是先做完）。 */
+    val calls = mutableListOf<String>()
+    var evictGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     val prefetchWindows = mutableListOf<Pair<String, Int>>()
     val evicted = mutableListOf<String>()
     var closedPages = false
@@ -310,6 +332,7 @@ private class FakeJiaocai1Source : Jiaocai1Source {
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
         opened += ssno
+        calls += "open"
         failOpenWith?.let { throw it }
         if (openReturnsNull) return null
         return handleOverride ?: Jiaocai1BookHandle(
@@ -332,6 +355,9 @@ private class FakeJiaocai1Source : Jiaocai1Source {
     }
 
     override suspend fun evictBook(ssno: String) {
+        calls += "evict-start"
+        evictGate?.await()
+        calls += "evict-done"
         evicted += ssno
     }
 

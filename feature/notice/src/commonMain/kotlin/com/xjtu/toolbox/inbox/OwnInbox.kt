@@ -13,6 +13,8 @@ import com.xjtu.toolbox.notification.Notification
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /** 我们自己的提醒转成收纳条目，调用方一行搞定。 */
 object OwnInbox {
@@ -30,14 +32,26 @@ object OwnInbox {
         title = text, time = Clock.System.now().toEpochMilliseconds(), route = "new_attendance",
     )
 
+    /** 校园卡余额不足三顿饭钱（#606）。 */
+    @OptIn(ExperimentalUuidApi::class)
+    fun campusCardLow(detail: String, now: Instant = Clock.System.now()) = InboxItem(
+        id = "campus_card_low:${Uuid.random()}",
+        category = InboxCategories.CAMPUS_CARD,
+        source = "校园卡",
+        title = "校园卡余额不足",
+        body = detail,
+        time = now.toEpochMilliseconds(),
+        route = AppRoute.CampusCard.id,
+    )
+
     fun scheduleChange(text: String) = InboxItem(
         id = "schedule:${todayOnCampus()}:${text.hashCode()}", category = InboxCategories.SCHEDULE, source = "课表",
         title = "课表有变动", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
     )
 
-    fun examChange(text: String) = InboxItem(
-        id = "exam_change:${todayOnCampus()}:${text.hashCode()}", category = InboxCategories.SCHEDULE, source = "考试",
-        title = "考试安排有变", body = text, time = Clock.System.now().toEpochMilliseconds(), route = "schedule",
+    fun examChange(changeId: String, text: String, now: Instant = Clock.System.now()) = InboxItem(
+        id = "exam_change:$changeId", category = InboxCategories.SCHEDULE, source = "考试",
+        title = "考试安排有变", body = text, time = now.toEpochMilliseconds(), route = "schedule",
     )
 
     fun notice(n: Notification) = InboxItem(
@@ -84,11 +98,11 @@ object OwnInbox {
     fun todo(category: String, id: String, source: String, title: String, route: String?, expiresAt: Long = 0L) =
         InboxItem(id = id, category = category, source = source, title = title, time = Clock.System.now().toEpochMilliseconds(), route = route, expiresAt = expiresAt)
 
-    /** 思源学堂还没交、没过截止的作业和测试。 */
+    /** 思源学堂还没交、没过截止的作业和测试。截止解析不了的照样列出，不带截止（`expiresAt = 0`）。 */
     fun lmsTodos(items: List<LmsDue>): List<InboxItem> = items
         .filter { !it.submitted }
-        .mapNotNull { d ->
-            val deadline = runCatching { Instant.parse(d.deadline).toEpochMilliseconds() }.getOrNull() ?: return@mapNotNull null
+        .map { d ->
+            val deadline = runCatching { Instant.parse(d.deadline).toEpochMilliseconds() }.getOrDefault(0L)
             InboxItem(
                 id = (if (d.exam) "lms:exam:" else "lms:") + "${d.courseId}:${d.activityId}",
                 category = InboxCategories.LMS, source = d.courseName,

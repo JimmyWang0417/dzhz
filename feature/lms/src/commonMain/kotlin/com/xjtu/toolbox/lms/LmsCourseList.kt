@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.ui.components.sharedText
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 
 import com.xjtu.toolbox.platform.Log
 import androidx.compose.foundation.background
@@ -37,7 +40,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -58,10 +60,13 @@ internal fun CourseListPage(
     cache: LmsPageCache,
     onBack: () -> Unit,
     onCourseSelected: (LmsCourseSummary) -> Unit,
+    /** 打开学堂消息与公告；null = 本端没有这一块。 */
+    onOpenMessages: (() -> Unit)? = null,
     showFirstUseHint: Boolean = false,
     onDismissFirstUseHint: () -> Unit = {},
 ) {
     val authExpiry = LocalAuthExpiry.current
+    val lmsRoute = LocalLmsRoute.current
     val courses = cache.courses
     var isLoading by remember { mutableStateOf(cache.courses.isEmpty()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -85,7 +90,7 @@ internal fun CourseListPage(
                 cache.syncCourses(source)
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(AppRoute.Lms(), onBack)
+                    authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadCourses error", e)
                     errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程")
@@ -100,9 +105,11 @@ internal fun CourseListPage(
     LaunchedEffect(Unit) { if (!cache.coursesSynced) loadCourses() }
 
     val currentSemester = remember { currentLmsSemester(todayOnCampus()) }
-    // 课程到手后扫一遍本学期作业：课程卡的「待交」和顶上的概览都靠它
-    LaunchedEffect(cache.coursesSynced) {
-        if (cache.coursesSynced) cache.scanOpenHomework(source, courses.filter { it.semesterLabel == currentSemester })
+    LaunchedEffect(source) { cache.loadHomework(source) }
+    LaunchedEffect(cache.homeworkState, cache.coursesSynced, errorMsg) {
+        if (cache.coursesSynced || errorMsg != null) {
+            cache.scanOpenHomework(source, courses.filter { it.semesterLabel == currentSemester }, cache.coursesSynced)
+        }
     }
 
     val semesters = remember(courses) {
@@ -113,7 +120,7 @@ internal fun CourseListPage(
         }
     }
     val semester = selectedSemester ?: currentSemester.takeIf { it in semesters } ?: ALL_SEMESTERS
-    val pendingByCourse = courses.associate { it.id to cache.pendingOf(it.id) }
+    val pendingByCourse = courses.filter { it.semesterLabel == currentSemester }.associate { it.id to cache.pendingOf(it.id) }
 
     val filtered = remember(courses, semester, pendingByCourse) {
         (if (semester == ALL_SEMESTERS) courses else courses.filter { it.semesterLabel == semester })
@@ -121,30 +128,38 @@ internal fun CourseListPage(
             .sortedBy { pendingByCourse[it.id]?.firstOrNull()?.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE }
     }
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "思源学堂",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
+    PageScaffold(
+        title = "思源学堂",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        // 消息入口不依赖课程：没课、课程拉不下来时学校公告照样能看
+        val messagesEntry: (@Composable (Modifier) -> Unit)? = onOpenMessages?.let { open ->
+            { mod ->
+                LaunchedEffect(Unit) { runCatching { cache.messages.refreshUnread(source) } }
+                MessagesEntryCard(unread = cache.messages.unreadTotal, onClick = open, modifier = mod)
+            }
         }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+        Box(Modifier.fillMaxSize()) {
             when {
-                isLoading && courses.isEmpty() -> LoadingIndicator("加载课程列表…")
-                errorMsg != null && courses.isEmpty() -> ErrorRetry(errorMsg!!) { loadCourses() }
-                courses.isEmpty() -> EmptyState(Icons.Default.School, "没有课程", "暂未加入任何课程")
+                courses.isEmpty() -> Column(Modifier.fillMaxSize().padding(top = page.top)) {
+                    messagesEntry?.invoke(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when {
+                            isLoading -> LoadingIndicator("加载课程列表…")
+                            errorMsg != null -> ErrorRetry(errorMsg!!) { loadCourses() }
+                            else -> EmptyState(Icons.Default.School, "暂无课程", "")
+                        }
+                    }
+                }
                 else -> {
-                    // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
+                    // 课程排成名片墙：手机两列、宽屏更多列；整行的条目（提示、消息、学期、待交）跨满一行
                     AdaptiveCardGrid(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = glassTop, bottom = 16.dp),
-                        spacing = 0.dp,
-                        horizontalSpacing = 0.dp,
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 6.dp, bottom = 16.dp),
+                        spacing = 12.dp,
+                        tileMinWidth = 150.dp,
                     ) {
                         if (showFirstUseHint) {
                             fullLineItem(key = "lms_hint") {
@@ -153,10 +168,10 @@ internal fun CourseListPage(
                                     title = "思源学堂提示",
                                     text = "可看课程、作业、课件和回放。课件会存入下载管理，活动结束后将关闭下载。",
                                     onDismiss = onDismissFirstUseHint,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                 )
                             }
                         }
+                        if (messagesEntry != null) fullLineItem(key = "messages") { messagesEntry(Modifier) }
                         if (semesters.size > 1) {
                             fullLineItem(key = "semesters") {
                                 AppChipTabRow(
@@ -164,28 +179,33 @@ internal fun CourseListPage(
                                     selected = semester,
                                     onSelect = { selectedSemester = it },
                                     label = { it.ifEmpty { "全部" } },
+                                    bleed = 16.dp,
                                 )
                             }
                         }
-                        // 本学期的待交：接了屁岱就让它排先后，否则给本地的一览
+                        // 本学期的待交一览
                         if (semester == currentSemester) {
-                            val cardPadding = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp)
                             fullLineItem(key = "todos") {
-                                if (com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                                    LmsTodoCard(source, courses, cache, onCourseSelected, cardPadding.enterOnce(0))
-                                } else {
-                                    DueOverviewCard(
-                                        scanned = cache.openHomework != null,
-                                        pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
-                                            .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
-                                        onOpenCourse = onCourseSelected,
-                                        modifier = cardPadding.enterOnce(0),
-                                    )
-                                }
+                                DueOverviewCard(
+                                    state = cache.homeworkState,
+                                    pending = filtered.flatMap { c -> pendingByCourse[c.id].orEmpty().map { c to it } }
+                                        .sortedBy { it.second.deadlineInstant()?.toEpochMilliseconds() ?: Long.MAX_VALUE },
+                                    onOpenCourse = onCourseSelected,
+                                    modifier = Modifier.enterOnce(0),
+                                )
                             }
                         }
-                        itemsIndexed(filtered, key = { _, it -> it.id }) { index, course ->
-                            LmsCourseCard(
+                        fullLineItem(key = "courses_header") {
+                            Text(
+                                "${semester.ifEmpty { "全部学期" }} · ${filtered.size} 门课",
+                                style = MiuixTheme.textStyles.footnote1,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.padding(start = 8.dp, top = 4.dp),
+                            )
+                        }
+                        itemsIndexed(filtered, key = { _, course -> course.id }) { index, course ->
+                            LmsCourseTile(
                                 course,
                                 pending = pendingByCourse[course.id].orEmpty(),
                                 showSemester = semester == ALL_SEMESTERS,
@@ -209,7 +229,7 @@ private fun Instant.isWithinDay(): Boolean = this - Clock.System.now() < 24.hour
 /** 本学期没交的作业一览（没接屁岱时）：几项待交 + 最近的三项，点一项进那门课。 */
 @Composable
 private fun DueOverviewCard(
-    scanned: Boolean,
+    state: HomeworkState,
     pending: List<Pair<LmsCourseSummary, LmsActivity>>,
     onOpenCourse: (LmsCourseSummary) -> Unit,
     modifier: Modifier = Modifier,
@@ -225,7 +245,10 @@ private fun DueOverviewCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
-                    !scanned -> Text("正在看各门课的作业…", style = MiuixTheme.textStyles.body2, color = summary)
+                    pending.isEmpty() && state != HomeworkState.READY -> Text(
+                        if (state == HomeworkState.PARTIAL) "部分作业未能查到" else "正在查询待交作业…",
+                        style = MiuixTheme.textStyles.body2, color = summary,
+                    )
                     pending.isEmpty() -> {
                         Icon(Icons.Default.CheckCircle, null, tint = MiuixTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -234,7 +257,12 @@ private fun DueOverviewCard(
                     else -> {
                         Text("${pending.size}", style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.Bold, color = accent)
                         Spacer(Modifier.width(6.dp))
-                        Text("项作业待交", style = MiuixTheme.textStyles.body2, color = summary)
+                        val label = when (state) {
+                            HomeworkState.READY -> "项作业待交"
+                            HomeworkState.PARTIAL -> "项作业待交 · 部分未查到"
+                            else -> "项作业待交 · 更新中…"
+                        }
+                        Text(label, style = MiuixTheme.textStyles.body2, color = summary)
                     }
                 }
             }
@@ -274,8 +302,12 @@ private fun DueRow(course: LmsCourseSummary, activity: LmsActivity, onOpenCourse
     }
 }
 
+/**
+ * 一门课的名片：顶上一条课程色带（学科图标、水印和光斑，和课表同色；点开时飞成课程页顶上的大色带），下面课名两行、老师一行，
+ * 底下一行是待交作业（最近截止的那项）或学分 / 学期。各行位置固定，同一排卡片一样高。
+ */
 @Composable
-private fun LmsCourseCard(
+private fun LmsCourseTile(
     course: LmsCourseSummary,
     pending: List<LmsActivity>,
     showSemester: Boolean,
@@ -285,54 +317,70 @@ private fun LmsCourseCard(
     val accent = lmsAccent(course)
     val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Card(
+        modifier = modifier.fillMaxWidth(),
         onClick = onClick,
         pressFeedbackType = PressFeedbackType.Sink,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        cornerRadius = 18.dp,
+        cornerRadius = com.xjtu.toolbox.ui.theme.AppCorner.Card,
         colors = CardDefaults.defaultColors(color = AppCardColor),
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            // 课程色和课表同一种，一眼对得上
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(course.name.take(1), style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold, color = accent)
-            }
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                Text(course.name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val meta = listOfNotNull(
-                    course.instructorNames.takeIf { it.isNotBlank() },
-                    course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
-                    course.semesterLabel.takeIf { showSemester },
-                ).joinToString(" · ")
-                if (meta.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(meta, fontSize = 13.sp, color = summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CourseBand(
+            course,
+            height = 64.dp,
+            shape = RoundedCornerShape(topStart = com.xjtu.toolbox.ui.theme.AppCorner.Card, topEnd = com.xjtu.toolbox.ui.theme.AppCorner.Card),
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            glyphSize = 26.dp,
+        )
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(
+                course.name,
+                style = MiuixTheme.textStyles.body1,
+                fontWeight = FontWeight.Medium,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                // 点开时课名飞成课程页的大标题
+                modifier = Modifier.sharedText(courseTitleKey(course.id)),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                course.instructorNames,
+                style = MiuixTheme.textStyles.footnote1,
+                color = summary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(10.dp))
+            if (pending.isNotEmpty()) {
+                val due = pending.first().deadlineInstant()
+                val tint = if (due?.isWithinDay() == true) MiuixTheme.colorScheme.error else accent
+                Row(
+                    Modifier.clip(RoundedCornerShape(com.xjtu.toolbox.ui.theme.AppCorner.Chip)).background(tint.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = tint, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)}" } ?: ""),
+                        style = MiuixTheme.textStyles.footnote2,
+                        fontWeight = FontWeight.Medium,
+                        color = tint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (pending.isNotEmpty()) {
-                    val due = pending.first().deadlineInstant()
-                    val tint = if (due?.isWithinDay() == true) MiuixTheme.colorScheme.error else accent
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        Modifier.clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.12f))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Assignment, null, tint = tint, modifier = Modifier.size(13.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "${pending.size} 项待交" + (due?.let { " · ${dueLabel(it)} 截止" } ?: ""),
-                            style = MiuixTheme.textStyles.footnote2,
-                            fontWeight = FontWeight.Medium,
-                            color = tint,
-                        )
-                    }
-                }
+            } else {
+                Text(
+                    listOfNotNull(
+                        course.credit.takeIf { it.isNotEmpty() }?.let { "$it 学分" },
+                        course.semesterLabel.takeIf { showSemester },
+                    ).joinToString(" · "),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = summary,
+                    maxLines = 1,
+                    modifier = Modifier.padding(vertical = 3.dp),
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.ChevronRight, null, tint = summary, modifier = Modifier.size(20.dp))
         }
     }
 }

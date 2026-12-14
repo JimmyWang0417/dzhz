@@ -123,7 +123,7 @@ fun HopScreen(
     /** 远景地标的图，顺序与 [LANDMARK_NAMES] 一致。 */
     landmarkImages: List<ImageBitmap> = emptyList(),
 ) {
-    val haptics = rememberHaptics()
+    val haptics = com.xjtu.toolbox.game.rememberGameHaptics()
     var game by remember { mutableStateOf(HopGame()) }
     var frame by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }

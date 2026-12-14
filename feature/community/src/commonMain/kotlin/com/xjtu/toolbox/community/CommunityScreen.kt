@@ -5,7 +5,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.platform.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -79,12 +78,12 @@ private fun CommunityContent(
     }
 }
 
-/** 社区里的「反馈与投票」入口：给不想登录 GitHub 的人。 */
+/** 社区里的「反馈中心」入口：给不想登录 GitHub 的人。 */
 @Composable
 internal fun FeedbackEntry(onClick: () -> Unit) =
     com.xjtu.toolbox.ui.components.SecondaryEntry(
         Icons.Default.Info, MiuixTheme.colorScheme.primary,
-        "反馈与投票", "不用登录，回复和投票都在这里", onClick = onClick,
+        "反馈中心", "不用登录，提反馈、看回复、参与投票", onClick = onClick,
     )
 
 /** 社区里的三种页面；层级决定转场方向。 */
@@ -141,10 +140,17 @@ private fun CommunityForum(
         state.composing -> ForumPage.Compose
         else -> ForumPage.Home
     }
-    AnimatedContent(
+    // 列表 ↔ 帖子做一镜到底：帖子卡长成主帖卡（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
+    // 整页再横滑就乱了。发帖页、帖子里点链接跳另一帖照旧横滑
+    com.xjtu.toolbox.ui.components.SharedAnimatedContent(
         targetState = page,
         contentKey = ::pageKey,
-        transitionSpec = { communitySlide(forward = targetState.depth >= initialState.depth) },
+        transitionSpec = {
+            val sharedPair = (initialState is ForumPage.Home && targetState is ForumPage.Detail) ||
+                (initialState is ForumPage.Detail && targetState is ForumPage.Home)
+            if (sharedPair) com.xjtu.toolbox.ui.components.sharedFade()
+            else communitySlide(forward = targetState.depth >= initialState.depth)
+        },
         label = "communityPage",
     ) { shown ->
         saved.SaveableStateProvider(pageKey(shown)) {

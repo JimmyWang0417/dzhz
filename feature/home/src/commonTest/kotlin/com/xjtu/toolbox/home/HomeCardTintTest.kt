@@ -10,27 +10,34 @@ import kotlin.test.assertTrue
 class HomeCardTintTest {
 
     @Test
-    fun `glass mode omits solid tint border to preserve glass highlight`() {
-        val lightGlass = homeCardTintSpec(dark = false, glass = true)
-        val darkGlass = homeCardTintSpec(dark = true, glass = true)
-        assertEquals(0f, lightGlass.borderAlpha)
-        assertEquals(0f, darkGlass.borderAlpha)
-        assertTrue(lightGlass.coreGlowAlpha > 0f)
-        assertTrue(darkGlass.coreGlowAlpha > 0f)
-        assertTrue(lightGlass.glowCenterAlpha > lightGlass.glowMidAlpha)
-        assertTrue(darkGlass.glowCenterAlpha > darkGlass.glowMidAlpha)
+    fun `glass cards are tinted too`() {
+        for (dark in listOf(false, true)) {
+            val glass = homeCardTintSpec(dark = dark, glass = true)
+            assertTrue(glass.tintBottomAlpha > glass.tintTopAlpha)
+            assertTrue(glass.tintTopAlpha > 0f)
+            assertTrue(glass.watermarkAlpha > 0f)
+        }
     }
 
     @Test
-    fun `solid mode has subtle tint gradient and border`() {
-        val lightSolid = homeCardTintSpec(dark = false, glass = false)
-        val darkSolid = homeCardTintSpec(dark = true, glass = false)
-        assertTrue(lightSolid.borderAlpha > 0f)
-        assertTrue(darkSolid.borderAlpha > 0f)
-        assertTrue(lightSolid.tintBottomAlpha > lightSolid.tintTopAlpha)
-        assertTrue(darkSolid.tintBottomAlpha > darkSolid.tintTopAlpha)
-        assertTrue(lightSolid.glowCenterAlpha > lightSolid.glowMidAlpha)
-        assertTrue(darkSolid.glowCenterAlpha > darkSolid.glowMidAlpha)
+    fun `solid cards get a faint tint gradient`() {
+        for (dark in listOf(false, true)) {
+            val solid = homeCardTintSpec(dark = dark, glass = false)
+            assertTrue(solid.tintBottomAlpha > solid.tintTopAlpha)
+            assertTrue(solid.tintBottomAlpha <= 0.2f)
+        }
+    }
+
+    @Test
+    fun `built-in routes never share a color`() {
+        val keys = listOf(
+            AppRoute.SchoolCourse.id, AppRoute.WebVpnConverter.id,
+            AppRoute.SsActivity.id, AppRoute.Match.id,
+            AppRoute.JwappScore.id, AppRoute.Community.id,
+        )
+        for (dark in listOf(false, true)) {
+            assertEquals(keys.size, keys.map { homeCardVividColor(it, Color.Gray, dark) }.toSet().size)
+        }
     }
 
     @Test
@@ -56,9 +63,8 @@ class HomeCardTintTest {
         for (dark in listOf(false, true)) {
             val academicColors = academicKeys.map { homeCardVividColor(it, fallback, dark) }
             assertEquals(academicKeys.size, academicColors.toSet().size, "教务与课程组内不应撞色 (dark=$dark)")
-            // 确认考勤、移动交大、WebVPN 命中了色板而非回落到 fallback
+            // 确认考勤、WebVPN 命中了色板而非回落到 fallback
             assertNotEquals(fallback, homeCardVividColor(AppRoute.Attendance.id, fallback, dark))
-            assertNotEquals(fallback, homeCardVividColor(AppRoute.SuperApp.id, fallback, dark))
             assertNotEquals(fallback, homeCardVividColor(AppRoute.WebVpnConverter.id, fallback, dark))
 
             val studyColors = studyKeys.map { homeCardVividColor(it, fallback, dark) }
@@ -75,21 +81,16 @@ class HomeCardTintTest {
 
     @Test
     fun `watermark size adapts across classic and all tile spans`() {
-        val classic = homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 60f)
-        assertEquals(44f, classic)
+        assertEquals(30f, homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 60f))
 
         val oneByOne = homeCardWatermarkSizeDp(widthDp = 76f, heightDp = 76f)
-        val twoByOne = homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 76f)
-        val oneByTwo = homeCardWatermarkSizeDp(widthDp = 76f, heightDp = 160f)
-        assertEquals(oneByOne, twoByOne)
-        assertEquals(oneByOne, oneByTwo)
-        assertTrue(oneByOne in 50f..60f)
+        assertEquals(oneByOne, homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 76f))
+        assertEquals(oneByOne, homeCardWatermarkSizeDp(widthDp = 76f, heightDp = 160f))
+        assertEquals(38f, oneByOne)
 
-        val large = homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 160f)
-        val board = homeCardWatermarkSizeDp(widthDp = 328f, heightDp = 244f)
-        assertEquals(90f, large)
-        assertEquals(90f, board)
+        assertEquals(64f, homeCardWatermarkSizeDp(widthDp = 160f, heightDp = 160f))
+        assertEquals(64f, homeCardWatermarkSizeDp(widthDp = 328f, heightDp = 244f))
 
-        assertEquals(48f, homeCardWatermarkSizeDp(widthDp = 0f, heightDp = 76f))
+        assertEquals(36f, homeCardWatermarkSizeDp(widthDp = 0f, heightDp = 76f))
     }
 }

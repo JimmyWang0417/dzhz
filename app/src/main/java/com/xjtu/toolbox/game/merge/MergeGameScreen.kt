@@ -114,7 +114,7 @@ fun MergeGameScreen(onBack: () -> Unit) {
                         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
                             view.recoverFromRendererGone {
                                 webViewRef.value = null
-                                android.widget.Toast.makeText(ctx, "游戏页面崩溃了，再进一次试试", android.widget.Toast.LENGTH_SHORT).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("游戏页面崩溃了，再进一次试试")
                                 onBack()
                             }
                     }

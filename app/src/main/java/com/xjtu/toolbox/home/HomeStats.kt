@@ -294,7 +294,7 @@ object HomeStats {
         runCatching {
             val notices = com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries
             out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
-                notices.map { HomeLine(it.title, it.link) })
+                notices.take(4).map { HomeLine(it.title, it.link) })
         }
         runCatching {
             val books = com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
@@ -323,8 +323,9 @@ object HomeStats {
 
     private fun withScheduleLines(context: Context, cache: DataCache, out: MutableMap<String, HomeStat>) {
         val today = com.xjtu.toolbox.util.todayOnCampus()
-        val schedule = com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(cache)
-        val week = schedule?.start?.let { com.xjtu.toolbox.schedule.TermWeeks.weekOf(it, today) }
+        // 和桌面小组件同一口径：教务课 + 自建日程，周次只在学期内给数字
+        val agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(context)
+        val week = agenda?.weekOf(today)
         val calendarKey = AppRoute.SchoolCalendar.id
         val calendar = out[calendarKey]
         val weekdays = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
@@ -347,17 +348,15 @@ object HomeStats {
             if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", "下一个假期", lines.map { HomeLine(it) })
         }
         runCatching {
-            val schedule = schedule ?: return@runCatching
-            val start = schedule.start ?: return@runCatching
-            if (com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(context)).containsKey(today)) return@runCatching
-            val week = com.xjtu.toolbox.schedule.TermWeeks.weekOf(start, today)
+            val agenda = agenda ?: return@runCatching
+            agenda.start ?: return@runCatching
             val nowMin = com.xjtu.toolbox.util.nowOnCampus().let { it.hour * 60 + it.minute }
-            val left = schedule.courses
-                .filter { it.dayOfWeek == today.dayOfWeek.isoDayNumber && it.isInWeek(week) }
+            val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthNumber)
+            val left = agenda.coursesOn(today)
                 .mapNotNull { c ->
-                    val t = com.xjtu.toolbox.schedule.XjtuTime.getClassTime(c.startSection)?.start ?: return@mapNotNull null
-                    if (t.hour * 60 + t.minute < nowMin) null
-                    else "${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}  ${c.courseName}"
+                    val (start, end) = c.clockMinutes(summer)
+                    if (end <= nowMin) null
+                    else "${(start / 60).toString().padStart(2, '0')}:${(start % 60).toString().padStart(2, '0')}  ${c.courseName}"
                 }
                 .sorted()
             val key = AppRoute.Schedule.id

@@ -36,14 +36,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** serve 模式的会话屏：登录 / 短信二验 / 登出。 */
 @Composable
-fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
+fun WebServeSessionScreen(
+    session: WebServeSession,
+    onOpenSettings: () -> Unit,
+    onOpenAccounts: () -> Unit,
+    onAuthorizationChanged: (Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
 
     /** `null` = 还没问过 `:server`。 */
     var authenticated by remember { mutableStateOf<Boolean?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(true) }
+    var tokenAttempt by remember { mutableStateOf(0) }
     var mfa by remember { mutableStateOf<MfaState?>(null) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -53,7 +60,11 @@ fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
     var sessionFailed by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
-        session.sessionState().fold(
+        val revision = session.tokenRevision
+        val result = session.sessionState()
+        if (revision != session.tokenRevision) return
+        onAuthorizationChanged(result.isSuccess)
+        result.fold(
             onSuccess = { authenticated = it; error = null; sessionFailed = false },
             onFailure = {
                 authenticated = false
@@ -65,7 +76,13 @@ fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
 
     // 进屏先问一次「有没有会话」：带 cookie 的浏览器这里就答 true（冷启动从落盘凭据静默恢复）。
     // 这一发同时也是「令牌换 cookie」的那一步。
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(tokenAttempt) {
+        try {
+            refresh()
+        } finally {
+            busy = false
+        }
+    }
 
     fun doLogin() {
         error = null
@@ -80,6 +97,7 @@ fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
             }
             login.await().fold(
                 onSuccess = {
+                    onAuthorizationChanged(true)
                     authenticated = true
                     mfa = null
                     password = ""
@@ -111,7 +129,11 @@ fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
     ) {
         Row {
             Text("登录", color = colors.onSurface, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            TextLink(text = "返回", onClick = onBack, chevron = true)
+            TextLink(text = "返回", onClick = onBack, chevron = true, enabled = !busy)
+            if (!busy) {
+                TextLink(text = "设置", onClick = onOpenSettings)
+                TextLink(text = "账号管理", onClick = onOpenAccounts)
+            }
         }
 
         // 访问令牌是 `:server` 启动横幅里打印的那一行；只存页面内存，不写 localStorage
@@ -130,7 +152,11 @@ fun WebServeSessionScreen(session: WebServeSession, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Button(
-                onClick = { session.setToken(tokenInput); scope.launch { refresh() } },
+                onClick = {
+                    busy = true
+                    session.setToken(tokenInput)
+                    tokenAttempt++
+                },
                 enabled = tokenInput.isNotBlank() && !busy,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColorsPrimary(),

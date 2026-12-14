@@ -15,6 +15,7 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -188,11 +189,62 @@ object FitnessProtocol {
         return payload
     }
 
-    fun encryptPayload(payload: Map<String, Any>): String {
-        val plaintext = payload.toJsonElement().toString().toByteArray(Charsets.UTF_8)
+    /**
+     * RUN_SCORE is a signed webview launch, not a cookie-only PHP request. The legacy page
+     * keeps that launch signature and adds its device fields and selected term afterwards.
+     */
+    internal fun buildRunScoreFields(
+        tokens: Map<String, String>,
+        extra: Map<String, String>,
+        timestamp: Long = System.currentTimeMillis() / 1000,
+        nonce: String = "%06d".format(random.nextInt(1_000_000)),
+    ): Map<String, String> {
+        val launch = linkedMapOf(
+            "timestamp" to timestamp.toString(), "nonce" to nonce,
+            "uid" to tokens["uid"].orEmpty(),
+            "school_id" to tokens["school_id"].orEmpty(),
+            "token" to tokens["token"].orEmpty(),
+            "login_type" to (tokens["login_type"]?.ifBlank { null } ?: "4"),
+            "user_type" to (tokens["user_type"]?.ifBlank { null } ?: "2"),
+        )
+        require(listOf("uid", "school_id", "token").all { !launch[it].isNullOrBlank() })
+        launch["sign"] = md5Hex(launch.keys.sorted().joinToString("") { "$it${launch[it]}" } + SIGN_SALT)
+        return launch + mapOf("mobileDeviceId" to "1", "ostype" to "1", "version" to "1") + extra
+    }
+
+    /** Only the school's own advertised modules can receive its launch credentials. */
+    internal fun buildModuleUrl(tokens: Map<String, String>, rawUrl: String): String {
+        val url = ORIGIN.toHttpUrl().resolve(rawUrl) ?: error("学校功能地址无效")
+        require(url.scheme == "https" && url.host == TARGET_HOST && url.port == 443 &&
+            url.username.isEmpty() && url.password.isEmpty() &&
+            (url.encodedPath.startsWith("/bdlp_h5_fitness_test/view/") || url.encodedPath.startsWith("/v3/index.php/"))) {
+            "学校功能地址无法安全打开"
+        }
+        val fields = linkedMapOf(
+            "timestamp" to (System.currentTimeMillis() / 1000).toString(),
+            "nonce" to "%06d".format(random.nextInt(1_000_000)),
+            "course_id" to "0", "uid" to tokens["uid"].orEmpty(),
+            "card_id" to tokens["card_id"].orEmpty(), "login_type" to (tokens["login_type"] ?: "4"),
+            "type" to "1", "school_id" to tokens["school_id"].orEmpty(),
+            "student_num" to tokens["student_num"].orEmpty(), "user_type" to (tokens["user_type"] ?: "2"),
+            "token" to tokens["token"].orEmpty(),
+        )
+        url.queryParameterNames.filter { it !in fields && it != "sign" }.forEach { fields[it] = url.queryParameter(it).orEmpty() }
+        fields.entries.removeAll { it.value.isBlank() }
+        require(listOf("uid", "school_id", "token").all { !fields[it].isNullOrBlank() })
+        fields["sign"] = md5Hex(fields.keys.sorted().joinToString("") { "$it${fields[it]}" } + SIGN_SALT)
+        return url.newBuilder().query(null).apply { fields.forEach { (key, value) -> addQueryParameter(key, value) } }.build().toString()
+    }
+
+    fun encryptPayload(payload: Map<String, Any>): String =
+        encryptText(payload.toJsonElement().toString())
+
+    /** Encrypts arbitrary text with the same key/IV the H5 page uses for payloads and run files. */
+    fun encryptText(plaintext: String): String {
+        val input = plaintext.toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(AES_KEY, "AES"), IvParameterSpec(AES_IV))
-        return Base64.getEncoder().encodeToString(cipher.doFinal(plaintext))
+        return Base64.getEncoder().encodeToString(cipher.doFinal(input))
     }
 
     fun decryptPayload(value: String?): Any? {

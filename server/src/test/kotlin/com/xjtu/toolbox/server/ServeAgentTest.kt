@@ -132,6 +132,8 @@ class ServeAgentTest {
         model = AgentFixture.MODEL,
         assistantName = AgentFixture.ASSISTANT_NAME,
         searchEngine = AgentFixture.SEARCH_ENGINE,
+        // 替身工具按名字直调；Anthropic 线（DeepSeek 的默认）要先经检索放出目录工具，这里测的是 Chat 线的回报
+        apiFormat = AgentConfig.API_CHAT,
     )
 
     // ── 1 / 2. 读配置、写配置 ────────────────────────────────────────────────
@@ -196,7 +198,7 @@ class ServeAgentTest {
                 setOf(
                     "provider", "model", "effectiveModel", "baseUrl", "assistantName", "searchEngine",
                     "thinkingEnabled", "reasoningEffort", "showReasoning", "keyConfigured", "searchKeyConfigured",
-                    "toolAllowlist", "honored", "canEditKey",
+                    "toolAllowlist", "honored", "canEditKey", "persona", "apiFormat",
                 ),
                 data.keys,
             )

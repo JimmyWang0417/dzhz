@@ -58,6 +58,8 @@ kotlin {
 
     sourceSets {
         wasmJsMain.dependencies {
+            // kotlinx-datetime 的 Wasm 实现在 webpack 产物里直接 import 该 npm 包。
+            implementation(npm("@js-joda/core", "3.2.0"))
             implementation(project(":core"))
             implementation(compose.runtime)
             implementation(compose.foundation)
@@ -66,7 +68,6 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.miuix.ui.kmp)
-            implementation(libs.miuix.icons.kmp)
         }
 
         // ── wasmJsTest：只编进 `:feature:settings` commonTest 的 ArchiveFixture.kt（原 :core 的 commonTest 整体在 wasmJs 上编不过）──

@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.core.net
 
-import com.xjtu.toolbox.attendance.LeaveType
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.coupon.CouponFilter
 import io.ktor.client.engine.mock.MockEngine
@@ -155,9 +154,9 @@ class ServeReadonlyFourDomainsApiTest {
         assertEquals("2026-09-01", calls[2]["from"])
         assertEquals("2026-09-30", calls[2]["to"])
 
-        // 三栏都在：统计、打卡流水与请假
+        // 两栏都在：统计与打卡流水
         assertEquals(
-            com.xjtu.toolbox.attendance.AttendanceCapabilities(stats = true, streams = true, leave = true),
+            com.xjtu.toolbox.attendance.AttendanceCapabilities(stats = true, streams = true),
             api.capabilities,
         )
 
@@ -186,108 +185,6 @@ class ServeReadonlyFourDomainsApiTest {
         assertTrue(!streams[1].effective)
         assertEquals("646", calls.last()["term"], "打卡流水那一发也只带学期号")
         assertTrue(api.getStudentInfo().isEmpty(), "姓名那格不端 ⇒ 空表（屏上姓名那一行自然不画）")
-    }
-
-    /** 请假那一半：三读 + 三写都真走；附件上传仍然没有端点。 */
-    @Test
-    fun serveAttendanceLeaveReadsAndWritesFollowContract() = runTest {
-        val windowBody =
-            """{"code":0,"data":{"semesterId":"646","academicYear":"2026-2027",""" +
-                """"semesterName":"第一学期","startDate":"2026-09-14","endDate":"2027-02-21",""" +
-                """"maxStudentLeaveMinutes":2880}}"""
-        val previewBody =
-            """{"code":0,"data":{"nextNodeNo":1,"nextApprovers":[{"userId":"A1","name":"李四（假）"}],""" +
-                """"nodes":[{"nodeNo":1,"nodeRole":"TEACHER","nodeName":"辅导员","configured":true,""" +
-                """"approvers":[{"userId":"A1","name":"李四（假）"}]}]}}"""
-        val recordsBody =
-            """{"code":0,"data":{"page":1,"size":20,"total":1,"records":[""" +
-                """{"leaveId":"L1","leaveType":"SICK","reason":"发烧","applyTime":"2026-10-10 08:00",""" +
-                """"startTime":"2026-10-11 08:00:00","endTime":"2026-10-11 12:00:00",""" +
-                """"status":"PENDING","displayStatus":"","approvalStatus":"PENDING","cancelStatus":"",""" +
-                """"sourceType":"STUDENT","durationMinutes":240,"durationText":"4 小时","archiveId":"AR1",""" +
-                """"withdrawable":true,"cancellable":false,"evidenceFiles":[],"approvalNodes":[],""" +
-                """"courses":[{"courseId":"C1","courseName":"光电子学","courseDate":"2026-10-11",""" +
-                """"startSection":1,"endSection":2,"teacherNames":"张三（假）"}]}]}}"""
-        val paths = mutableListOf<String>()
-        val bodies = mutableListOf<String>()
-        val engine = MockEngine { request ->
-            val path = request.url.encodedPath
-            paths += path
-            val body = when {
-                path.endsWith("/api/attendance/leave/window") -> windowBody
-                path.endsWith("/api/attendance/leave/preview") -> previewBody
-                path.endsWith("/api/attendance/leave/records") -> recordsBody
-                path.endsWith("/api/attendance/leave/withdraw") || path.endsWith("/api/attendance/leave/cancel") -> {
-                    bodies += (request.body as io.ktor.content.TextContent).text
-                    """{"code":0,"data":{"ok":true,"message":"ok"}}"""
-                }
-                path.endsWith("/api/attendance/leave") -> {
-                    bodies += (request.body as io.ktor.content.TextContent).text
-                    """{"code":0,"data":{"leaveId":"L-NEW"}}"""
-                }
-                else -> error("没有为 $path 准备响应")
-            }
-            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType to listOf("application/json")))
-        }
-        val api = CampusAttendanceApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
-
-        val window = api.getSemesterWindow()
-        assertEquals("646", window.semesterId)
-        assertEquals(2880, window.maxStudentLeaveMinutes)
-
-        val preview = api.getFlowPreview(LeaveType.SICK)
-        assertEquals(1, preview.nextNodeNo)
-        assertEquals("A1", preview.nextApprovers.single().userId, "下拉框的句柄是 userId（提交时要原样带回）")
-        assertEquals(
-            "李四（假）",
-            preview.nextApprovers.single().name,
-            "审批人姓名在隐私红线的例外里 ⇒ 真投影（屏上那个下拉框画的就是它）",
-        )
-        assertTrue(preview.nodes.single().configured)
-
-        val page = api.getLeavePage()
-        assertEquals(1, page.total)
-        val record = page.records.single()
-        assertEquals("L1", record.leaveId)
-        assertEquals("发烧", record.reason)
-        assertTrue(record.withdrawable)
-        assertEquals(
-            "张三（假）",
-            record.courses.single().teacherNames,
-            "任课教师姓名在隐私红线的例外里 ⇒ 真投影（例外的根据是「我自己的课」）",
-        )
-
-        val leaveId = api.createLeave(
-            type = LeaveType.SICK,
-            startTime = "2026-10-20 08:00:00",
-            endTime = "2026-10-20 12:00:00",
-            reason = "发烧",
-            nextApproverUserId = "A1",
-            evidenceFiles = emptyList(),
-            requestId = "",
-        )
-        assertEquals("L-NEW", leaveId, "服务端给的单号原样带回")
-        assertEquals("/api/attendance/leave", paths.last())
-        val createBody = bodies.first()
-        assertTrue(createBody.contains(""""type":"SICK""""), "type 发的是枚举码：$createBody")
-        assertTrue(createBody.contains(""""startTime":"2026-10-20 08:00:00""""), createBody)
-        assertTrue(createBody.contains(""""nextApproverUserId":"A1""""), createBody)
-        assertTrue(createBody.contains("requestId"), createBody)
-        assertTrue(!createBody.contains("evidenceFiles"), "附件那一格不发出去（本端没有那个端点）：$createBody")
-        val requestId = Regex(""""requestId":"([0-9A-F]+)""").find(createBody)?.groupValues?.get(1)
-        assertTrue(requestId != null && requestId.length == 16, "补出来的幂等键是 16 位十六进制：$requestId")
-
-        api.withdrawLeave("L1", "学生撤回")
-        assertEquals("/api/attendance/leave/withdraw", paths.last())
-        api.cancelLeave("L1")
-        assertEquals("/api/attendance/leave/cancel", paths.last())
-        assertEquals(3, bodies.size, "提交 / 撤回 / 销假各一发")
-
-        // 附件上传：本端没有端点（屏上那个槽位给的是空表，不会调到这里）
-        assertFailsWith<UnsupportedOperationException> { api.uploadEvidence("a.pdf", "application/pdf", byteArrayOf()) }
-        // ⚠️ 统计与打卡流水那一栏 2026-10-22（批5）起**都有端点**了：它们逐字段的核在
-        // `serveAttendanceOnlyHasTermsAndRecords` 里（那里准备了 stats / streams 两条夹具）；
-        // 这个用例只准备请假那几个端点，所以不再拿「空表」当它们的断言。
     }
 
     /** 加餐券：金额一律是分（不换算）、封面图不发那一枪（直连会拿到登录页）、领券（写路径）已经端了：`POST /api/coupon/activate`（`canActivate = true`）。 */

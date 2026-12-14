@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -85,6 +86,26 @@ class JwappScoreViewModelTest {
     }
 
     @Test
+    fun `成绩缓存写完后才展示新成绩`() {
+        val writeStarted = CompletableDeferred<Unit>()
+        val allowWrite = CompletableDeferred<Unit>()
+        val cache = object : JwappScoreCache {
+            override suspend fun read(maxAgeMs: Long): List<TermScore>? = null
+            override suspend fun write(scores: List<TermScore>) {
+                writeStarted.complete(Unit)
+                allowWrite.await()
+            }
+        }
+        val vm = JwappScoreViewModel(FakeJwappScoreSource(grades = listOf(coarseGrade)), jwxt = null, cache = cache)
+
+        assertTrue(writeStarted.isCompleted)
+        assertTrue(vm.allTermScores.isEmpty())
+        allowWrite.complete(Unit)
+        assertTrue(awaitIdle(vm))
+        assertEquals(listOf(coarseGrade), vm.allTermScores)
+    }
+
+    @Test
     fun `最新学期看不到成绩的那行用报表填上，旧学期不动、不加新行`() {
         val older = TermScore("2025-2026-2", "2025-2026学年 第二学期", listOf(
             ScoreItem(id = "OLD", termCode = "2025-2026-2", courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0),
@@ -110,6 +131,54 @@ class JwappScoreViewModelTest {
         assertEquals(1, vm.reportGrades?.size, "抽屉只放最新学期")
         assertEquals("最新学期有 1 门看不到成绩，已从成绩报表补上 1 门", vm.reportHint)
         assertEquals(1, jwxt.reportCalls)
+    }
+
+    @Test
+    fun `最新学期换了：上一学期的报表、补全标记一起清掉，抽屉不会在新学期标题下放旧课`() {
+        val hiddenA = coarseGrade.copy(scoreList = coarseGrade.scoreList +
+            ScoreItem(id = "HID", termCode = TERM, courseName = "大学物理(PHYS100100)", score = "暂不能查看", coursePoint = 4.0))
+        val source = FakeJwappScoreSource(grades = listOf(hiddenA))
+        val jwxt = FakeJwxtScoreSupplement(
+            reported = listOf(ReportedGrade(courseName = "大学物理", coursePoint = 4.0, score = "91", gpa = 4.1, term = TERM)),
+        )
+        val vm = JwappScoreViewModel(source, jwxt)
+        assertTrue(awaitIdle(vm))
+        assertEquals(1, vm.reportGrades?.size)
+
+        val next = TermScore("2026-2027-2", "2026-2027学年 第二学期", listOf(
+            ScoreItem(id = "NEW", termCode = "2026-2027-2", courseName = "线性代数(MATH100200)", score = "90", scoreValue = 90.0),
+        ))
+        source.grades = listOf(next, hiddenA)
+        vm.load(silent = true)
+        assertTrue(awaitIdle(vm))
+
+        assertNull(vm.reportGrades, "新学期还没拉过报表")
+        assertTrue(vm.reportFilled.isEmpty())
+        assertNull(vm.reportHint)
+        vm.loadReport()
+        assertTrue(vm.reportGrades.orEmpty().none { it.term == TERM }, "抽屉只放新学期的课")
+    }
+
+    @Test
+    fun `两门课的分项乱序回来：各管各的加载标志，重开不重复请求`() {
+        val source = FakeJwappScoreSource(grades = listOf(coarseGrade))
+        val gateA = CompletableDeferred<Unit>()
+        val gateB = CompletableDeferred<Unit>()
+        source.detailGates = mapOf("A" to gateA, "B" to gateB)
+        val vm = JwappScoreViewModel(source, jwxt = null)
+        assertTrue(awaitIdle(vm))
+        val a = ScoreItem(id = "A", termCode = TERM, courseName = "课A", score = "90")
+        val b = ScoreItem(id = "B", termCode = TERM, courseName = "课B", score = "80")
+
+        vm.loadDetail(a)
+        vm.loadDetail(b)
+        gateA.complete(Unit)
+        assertEquals(setOf("B"), vm.detailLoading, "A 先回来不能把 B 的加载态收掉")
+        vm.loadDetail(b)
+        assertEquals(1, source.detailCalls.count { it == "B" }, "B 还在拉，重开不再发")
+        gateB.complete(Unit)
+        assertTrue(vm.detailLoading.isEmpty())
+        assertEquals(setOf("A", "B"), vm.courseDetails.keys)
     }
 
     @Test
@@ -204,8 +273,15 @@ class JwappScoreViewModelTest {
             return grades
         }
 
-        override suspend fun getScoreDetail(courseId: String): ScoreDetail =
-            error("这个用例不拉分项成绩（id=$courseId）")
+        var detailGates: Map<String, CompletableDeferred<Unit>> = emptyMap()
+        val detailCalls = mutableListOf<String>()
+
+        override suspend fun getScoreDetail(courseId: String): ScoreDetail {
+            detailCalls += courseId
+            val gate = detailGates[courseId] ?: error("这个用例不拉分项成绩（id=$courseId）")
+            gate.await()
+            throw NoScoreDetailException()
+        }
 
         override suspend fun reAuthenticate() {
             reauthCalls++

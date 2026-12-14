@@ -95,7 +95,7 @@ object AgentTitleGen {
         data object Rejected : Attempt
     }
 
-    private fun request(
+    private suspend fun request(
         config: AgentConfig,
         userMsg: String,
         assistantMsg: String,
@@ -135,7 +135,7 @@ object AgentTitleGen {
      * 不发 temperature、thinking 这些它不认的字段。最低档还要思考（low / minimal）时不设输出上限，
      * 推理 token 也算在上限里，64 会被思考吃光、拿不到正文；长度照样靠提示词和 [sanitizeAgentTitle] 管。
      */
-    private fun requestKnownChat(
+    private suspend fun requestKnownChat(
         config: AgentConfig,
         userMsg: String,
         assistantMsg: String,
@@ -164,8 +164,9 @@ object AgentTitleGen {
         })
     }
 
-    private fun postChat(config: AgentConfig, reqBody: kotlinx.serialization.json.JsonObject, rejectOn400: Boolean): Attempt =
+    private suspend fun postChat(config: AgentConfig, reqBody: kotlinx.serialization.json.JsonObject, rejectOn400: Boolean): Attempt =
         runCatching {
+            com.xjtu.toolbox.auth.checkSessionGuard()
             client.newCall(
                 Request.Builder()
                     .url("${config.effectiveBaseUrl}/chat/completions")
@@ -178,7 +179,10 @@ object AgentTitleGen {
                 if (resp.code == 400 && rejectOn400) return@use Attempt.Rejected
                 Attempt.Done(if (resp.isSuccessful) parseTitle(resp.body?.string()) else null)
             }
-        }.getOrElse { Attempt.Done(null) }
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            Attempt.Done(null)
+        }
 
     // 光说"概括主题"不够：模型的默认倾向是**转述这次请求**
     // （"用户询问本周是否有考试"），那是摘要不是标题。
@@ -198,7 +202,7 @@ object AgentTitleGen {
      * 已知型号由调用方直接给对档位，[retryOn400] = false。
      * 不设输出上限：推理 token 也算在上限里，卡死了反而拿不到正文。
      */
-    private fun requestResponses(
+    private suspend fun requestResponses(
         config: AgentConfig,
         userMsg: String,
         assistantMsg: String,
@@ -213,6 +217,7 @@ object AgentTitleGen {
             effort?.let { put("reasoning", buildJsonObject { put("effort", it) }) }
         }
         return runCatching {
+            com.xjtu.toolbox.auth.checkSessionGuard()
             client.newCall(
                 Request.Builder()
                     .url("${config.effectiveBaseUrl}/responses")
@@ -224,7 +229,10 @@ object AgentTitleGen {
                 if (resp.code == 400 && retryOn400) return@use Attempt.Rejected
                 Attempt.Done(if (resp.isSuccessful) parseResponsesTitle(resp.body?.string()) else null)
             }
-        }.getOrElse { Attempt.Done(null) }
+        }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            Attempt.Done(null)
+        }
     }
 
     /** Responses 的 `output` 里只取 `message` 条目的 `output_text`；`reasoning` 条目是摘要，不是答案。 */

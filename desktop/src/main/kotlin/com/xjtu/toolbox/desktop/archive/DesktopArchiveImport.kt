@@ -78,6 +78,8 @@ class DesktopArchiveImportTarget(
         // 成绩缓存那一族在桌面端内是 KV 店（`score_report<suffix>` 的 `score_report_<学号>`）⇒ 现状从店里读：
         // 文件层那条「本端有 ⇒ 保持不变」对 KV 载体一样成立。
         scoreReportValue(suffix, relPath)?.let { return it }
+        // 行族：本端现有的行（共享层拿它逐行比对）
+        if (suffix.isEmpty()) ArchiveRowFamilies.of(relPath)?.let { return DesktopArchiveRows.rowsOf(it, storeOf) }
         return files?.read(suffix, relPath)
     }
 
@@ -111,7 +113,7 @@ class DesktopArchiveImportTarget(
     override fun putFile(suffix: String, relPath: String, content: String) {
         // 成绩缓存那一族并回它自己的店（不归键值店 / 也不落成文件）
         if (landScoreReport(suffix, relPath, content)) return
-        if (DesktopArchiveRows.land(suffix, relPath, content, storeOf = storeOf) != null) return
+        if (DesktopArchiveRows.write(suffix, relPath, content, storeOf = storeOf)) return
         // 课表缓存族（B-9）：`files/schedule/<key>.json` → `schedule_cache<suffix>` 店的 `<key>` 键，
         // 侧挂时间戳用导入时刻（这一族是缓存，年龄丢了只是「重拉一次」，不丢用户数据）。
         if (landScheduleCache(suffix, relPath, content)) return

@@ -915,6 +915,9 @@ object XjtuSiteFetcher {
 class NotificationApi(
     private val client: OkHttpClient = notificationClient
 ) {
+    /** 限时取通知时，超时没回来的抓取留在这里自己跑完（见 [getMergedNotificationsWithSkipped] 的 deadlineMs）。 */
+    private val detachedFetches = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     private val crawlers: Map<NotificationSource, NotificationCrawler> = buildMap {
         NotificationSource.entries.forEach { source ->
             put(
@@ -943,10 +946,30 @@ class NotificationApi(
     suspend fun getMergedNotificationsWithSkipped(
         sources: List<NotificationSource>,
         page: Int = 1,
+        /**
+         * 整批最多等多久（毫秒）；到点还没回来的来源记进 skipped，不再等它。null = 等齐（页面刷新用）。
+         * 学院官网偶尔很慢（连接 5 秒 + 读 10 秒才超时），小岱不该为一个站把整轮卡住。
+         */
+        deadlineMs: Long? = null,
     ): MergedNotificationPage = coroutineScope {
-        sources.map { source ->
-            async(Dispatchers.IO) { source to runCatching { getNotificationPage(source, page) } }
-        }.awaitAll().let { results ->
+        val results = if (deadlineMs == null) {
+            sources.map { source ->
+                async(Dispatchers.IO) { source to runCatching { getNotificationPage(source, page) } }
+            }.awaitAll()
+        } else {
+            // 抓取是阻塞的网络请求，取消打不断它；放在不随本次调用等待的作用域里跑，到点直接不等
+            val started = kotlin.time.TimeSource.Monotonic.markNow()
+            val pending = sources.map { source ->
+                source to detachedFetches.async { runCatching { getNotificationPage(source, page) } }
+            }
+            pending.map { (source, job) ->
+                val left = deadlineMs - started.elapsedNow().inWholeMilliseconds
+                val result = if (left <= 0 && !job.isCompleted) null
+                    else kotlinx.coroutines.withTimeoutOrNull(left.coerceAtLeast(1)) { job.await() }
+                source to (result ?: Result.failure(java.util.concurrent.TimeoutException("${source.displayName} 超时")))
+            }
+        }
+        results.let { results ->
             val skipped = mutableSetOf<NotificationSource>()
             val merged = mutableListOf<Notification>()
             var hasMore = false

@@ -20,8 +20,16 @@ class AppRouteTest {
     }
 
     @Test
+    fun `本地 PDF 阅读不要登录且来回一致，全文库的书仍要登录`() {
+        val local = AppRoute.Jiaocai1Reader("local:0123abcd", "讲义")
+        assertNull(local.loginType)
+        assertEquals(local, appRouteOf(local.id))
+        assertEquals(com.xjtu.toolbox.auth.LoginType.JIAOCAI, AppRoute.Jiaocai1Reader("12345", "高数").loginType)
+    }
+
+    @Test
     fun `无参数路由来回一致`() {
-        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan).forEach { route ->
+        listOf(AppRoute.Main, AppRoute.Settings, AppRoute.Jiaocai1, AppRoute.Match, AppRoute.Game2048, AppRoute.QrScan, AppRoute.OfficialServices).forEach { route ->
             assertEquals(route, appRouteOf(route.id))
         }
     }
@@ -38,6 +46,9 @@ class AppRouteTest {
         assertEquals(AppRoute.Lms(null), appRouteOf("lms"))
         assertEquals(AppRoute.Lms(123), appRouteOf("lms?courseId=123"))
         assertEquals("lms?courseId=123", AppRoute.Lms(123).id)
+        // 并存期「新思源」存下的 id 落到思源学堂
+        assertEquals(AppRoute.Lms(), appRouteOf("lms_new"))
+        assertEquals(AppRoute.Lms(7, 42), appRouteOf("lms_new?courseId=7&activityId=42"))
     }
 
     @Test
@@ -46,15 +57,6 @@ class AppRouteTest {
         val route = appRouteOf(AppRoute.Browser(url).id)
         assertEquals(AppRoute.Browser(url), route)
         assertEquals(AppRoute.Browser(""), appRouteOf("browser"))
-    }
-
-    @Test
-    fun `不带登录态的浏览器来回一致，也不触发电子凭证预登录`() {
-        val route = AppRoute.Browser("https://dzpz.xjtu.edu.cn/wui/cas-entrance.jsp?path=%2Fspa", bare = true)
-        assertEquals(route, appRouteOf(route.id))
-        assertNull(route.loginType)
-        // 老 id 没有 bare，解析回来仍是带登录态的
-        assertEquals(false, (appRouteOf(AppRoute.Browser("https://a.b/").id) as AppRoute.Browser).bare)
     }
 
     @Test
@@ -87,10 +89,19 @@ class AppRouteTest {
         val stack = listOf(
             AppRoute.Main, AppRoute.Settings, AppRoute.Lms(7),
             AppRoute.Browser("https://a.b/?c=中"), AppRoute.Jiaocai1Reader("1", "书"),
+            AppRoute.DownloadManager(focusFileUri = "content://media/external/downloads/42"),
         )
         val ser = kotlinx.serialization.serializer<List<AppRoute>>()
         val json = kotlinx.serialization.json.Json.encodeToString(ser, stack)
         assertEquals(stack, kotlinx.serialization.json.Json.decodeFromString(ser, json))
+    }
+
+    @Test
+    fun `旧返回栈和快捷方式还能打开下载管理`() {
+        val previous = """{"type":"com.xjtu.toolbox.nav.AppRoute.DownloadManager"}"""
+        val restored = kotlinx.serialization.json.Json.decodeFromString(AppRoute.serializer(), previous)
+        assertEquals(AppRoute.DownloadManager(), restored)
+        assertEquals(restored, appRouteOf("download_manager"))
     }
 
     @Test

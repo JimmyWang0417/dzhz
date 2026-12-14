@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.util.formatByteSize
 import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Forum
@@ -56,8 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.BuildConfig
+import com.xjtu.toolbox.main.appChannel
 import com.xjtu.toolbox.archive.AppArchiveUx
 import com.xjtu.toolbox.data.CredentialStore
+import com.xjtu.toolbox.notification.CampusCardWatchScheduler
 import com.xjtu.toolbox.notification.CommunityWatchScheduler
 import com.xjtu.toolbox.notification.GradeWatchScheduler
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
@@ -87,6 +90,7 @@ import com.xjtu.toolbox.archive.AppArchivePlanOutcome
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportOutcome
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
+import com.xjtu.toolbox.archive.ArchiveImportDialog
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -140,11 +144,24 @@ private class AppSettingsHost(
 
     override val projectStoryPage: @Composable () -> Unit = { com.xjtu.toolbox.termreport.ProjectStoryBody(openUri) }
 
+    override val developerOptionsEnabled: Boolean get() = com.xjtu.toolbox.dev.DemoOptions.enabled
+
+    override val developerPage: @Composable (() -> Unit) -> Unit = { onBack ->
+        com.xjtu.toolbox.dev.DeveloperOptionsScreen(onBack)
+    }
+
+    override val onDevOptionsUnlocked: () -> Unit = {
+        val message = if (com.xjtu.toolbox.dev.DemoOptions.unlock(context)) "开发者选项已打开" else "保存失败，请重试"
+        com.xjtu.toolbox.platform.showBriefMessage(message)
+    }
+
     override val versionText: String =
         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
 
-    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列。 */
-    override val honoredRows: Set<SettingsRow> = SettingsRow.entries.toSet()
+    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列；stable 版没有频道横幅，那一行不列（#723）。 */
+    override val honoredRows: Set<SettingsRow> =
+        if (appChannel == null) SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
+        else SettingsRow.entries.toSet()
 
     override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
         ChangelogSource.entry(version, log.items, log.issues)
@@ -155,6 +172,7 @@ private class AppSettingsHost(
 
     override val noticeSection: @Composable () -> Unit = { NoticeAndReminderSection(context, scope) }
     override val launcherShortcutPreference: @Composable () -> Unit = { com.xjtu.toolbox.shortcuts.LauncherShortcutPreference() }
+    override val transitionPreference: @Composable () -> Unit = { com.xjtu.toolbox.sharedview.SeamlessPreference() }
 
     override val dataPrivacySection: @Composable () -> Unit = { DataPrivacySection(context, scope) }
 
@@ -193,7 +211,9 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LIBRARY)) }
     var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.SCHEDULE)) }
     var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS)) }
+    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS_MESSAGE)) }
     var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.GRADE)) }
+    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.CAMPUS_CARD)) }
     var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_REPLY)) }
     var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_MENTION)) }
 
@@ -212,13 +232,17 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
                 reminderSchedule = enabled
                 ScheduleWatchScheduler.apply(context)
             }
-            ReminderKind.LMS -> {
-                reminderLms = enabled
+            ReminderKind.LMS, ReminderKind.LMS_MESSAGE -> {
+                if (kind == ReminderKind.LMS) reminderLms = enabled else reminderLmsMessage = enabled
                 LmsDeadlineScheduler.apply(context)
             }
             ReminderKind.GRADE -> {
                 reminderGrade = enabled
                 GradeWatchScheduler.apply(context)
+            }
+            ReminderKind.CAMPUS_CARD -> {
+                reminderCampusCard = enabled
+                CampusCardWatchScheduler.apply(context)
             }
             ReminderKind.COMMUNITY_REPLY, ReminderKind.COMMUNITY_MENTION -> {
                 if (kind == ReminderKind.COMMUNITY_REPLY) reminderReply = enabled else reminderMention = enabled
@@ -236,7 +260,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         pendingReminder = null
         commitReminder(kind, true)
         if (!granted) {
-            Toast.makeText(context, "未授予通知权限，提醒发不出来", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，提醒发不出来")
         }
     }
 
@@ -260,11 +284,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
     ) { granted ->
         applyNoticeWatch(enabled = true)
         if (!granted) {
-            Toast.makeText(
-                context,
-                "未授予通知权限，不会弹出系统通知",
-                Toast.LENGTH_SHORT
-            ).show()
+            com.xjtu.toolbox.platform.showBriefMessage("未授予通知权限，不会弹出系统通知")
         }
     }
 
@@ -320,11 +340,25 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
             onCheckedChange = { on -> applyReminder(ReminderKind.LMS, on) }
         )
         SwitchPreference(
+            title = ReminderKind.LMS_MESSAGE.title,
+            summary = "作业退回、成绩、讨论回复、公告等；各类可在系统通知设置的「学堂消息」里单独关",
+            checked = reminderLmsMessage,
+            startAction = { SettingsIcon(Icons.Default.Notifications, SettingsColors.Indigo) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.LMS_MESSAGE, on) }
+        )
+        SwitchPreference(
             title = ReminderKind.GRADE.title,
             summary = "出分后推送课名，不显示分数",
             checked = reminderGrade,
             startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Purple) },
             onCheckedChange = { on -> applyReminder(ReminderKind.GRADE, on) }
+        )
+        SwitchPreference(
+            title = ReminderKind.CAMPUS_CARD.title,
+            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            checked = reminderCampusCard,
+            startAction = { SettingsIcon(Icons.Default.CreditCard, SettingsColors.Orange) },
+            onCheckedChange = { on -> applyReminder(ReminderKind.CAMPUS_CARD, on) }
         )
         ArrowPreference(
             title = "提醒不准时？",
@@ -336,7 +370,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
                 val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 val opened = runCatching { context.startActivity(intent) }.isSuccess
                 if (!opened) {
-                    Toast.makeText(context, "这台设备没有电池优化设置页", Toast.LENGTH_SHORT).show()
+                    com.xjtu.toolbox.platform.showBriefMessage("这台设备没有电池优化设置页")
                 }
             }
         )
@@ -380,18 +414,18 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatFileSize).getOrDefault("无法获取")
+            cacheSizeText = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("无法获取")
         }
     }
 
     var pendingExportArchive by remember { mutableStateOf<Map<String, String>?>(null) }
 
-    // 显式镜像档：导入那一刻先让用户选一次档位。默认恒为 MERGE（默认档行为一个字不变）。
-    // 镜像档只能由用户主动点出来，不会预先选中。
+    // 导入两步：选完文件先算合并的差异弹窗说结果；「用备份替换本机」要用户自己点进去才算镜像那一份
     var pendingImportFile by remember { mutableStateOf<File?>(null) }
-    var pendingImportMode by remember { mutableStateOf(ArchiveImportMode.MERGE) }
-    var pendingImportPlan by remember { mutableStateOf<AppArchivePlanOutcome.Planned?>(null) }
+    var mergeImportPlan by remember { mutableStateOf<AppArchivePlanOutcome.Planned?>(null) }
+    var mirrorImportPlan by remember { mutableStateOf<AppArchivePlanOutcome.Planned?>(null) }
     var pendingImportNote by remember { mutableStateOf<String?>(null) }
+    var importBusy by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(AppArchiveUx.ARCHIVE_MIME),
@@ -407,28 +441,26 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                     } else {
                         "已导出 zip，同时落了一份目录副本（${dir.path}）"
                     }
-                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    com.xjtu.toolbox.platform.showBriefMessage(message)
                 }
             }
         }
     }
 
-    // 选完 zip：先复制进暂存区（不写任何 store），再按默认档 MERGE 算一次差异，弹窗默认就停在默认档上。
+    // 选完 zip：复制进预览目录（不写任何数据，启动时也不会导入它），再算合并会发生什么
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
-                val staged = withContext(Dispatchers.IO) {
-                    runCatching { AppArchiveUx.copyImportToStaging(context, uri) }.getOrNull()
+                val preview = withContext(Dispatchers.IO) {
+                    runCatching { AppArchiveUx.copyImportToPreview(context, uri) }.getOrNull()
                 }
-                withContext(Dispatchers.Main) {
-                    if (staged == null) {
-                        Toast.makeText(context, "导入失败", Toast.LENGTH_SHORT).show()
-                    } else {
-                        pendingImportMode = ArchiveImportMode.MERGE
-                        pendingImportPlan = null
-                        pendingImportNote = null
-                        pendingImportFile = staged
-                    }
+                if (preview == null) {
+                    com.xjtu.toolbox.platform.showBriefMessage("没能读取这份文件")
+                } else {
+                    mergeImportPlan = null
+                    mirrorImportPlan = null
+                    pendingImportNote = null
+                    pendingImportFile = preview
                 }
             }
         }
@@ -455,7 +487,7 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         )
         SwitchPreference(
             title = "桌面小组件显示考场与座位号",
-            summary = "关闭时课表小组件只显示考试名称和时间；桌面谁都看得见，按需打开",
+            summary = "关闭时小组件仅显示考试名称与时间",
             checked = widgetExamPlace,
             startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
             onCheckedChange = {
@@ -465,13 +497,13 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
         )
         ArrowPreference(
             title = "导出数据存档",
-            summary = "把本机数据导出成一份 zip（不含密码等凭据），同时在本机留一份目录副本",
+            summary = "导出为 ZIP 压缩包（不含登录密码）",
             startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
             onClick = {
                 scope.launch {
                     val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchive(context) }.getOrNull() }
                     if (archive == null) {
-                        Toast.makeText(context, "导出失败", Toast.LENGTH_SHORT).show()
+                        com.xjtu.toolbox.platform.showBriefMessage("导出失败")
                     } else {
                         // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
                         pendingExportArchive = archive
@@ -490,106 +522,58 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 
     val importFile = pendingImportFile
     if (importFile != null) {
-        // 换档位就重算一次：算的只是「会发生什么」，端内一个字节不动。
-        // 首次进这个块时档位是 MERGE ⇒ 先算的就是默认档那一次（行为与以前一致）。
-        LaunchedEffect(importFile, pendingImportMode) {
-            pendingImportPlan = null
-            pendingImportNote = null
+        LaunchedEffect(importFile) {
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { AppArchiveUx.planImport(context, importFile, pendingImportMode) }.getOrNull()
+                runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MERGE) }.getOrNull()
             }
             when (outcome) {
-                is AppArchivePlanOutcome.Planned -> pendingImportPlan = outcome
-                is AppArchivePlanOutcome.AlreadyImported ->
-                    pendingImportNote = "这份档案已经导过（标记与它一致），本次不会改动任何数据"
-                is AppArchivePlanOutcome.Failed -> pendingImportNote = "档案不可用：${outcome.reason}（本机数据未改动）"
-                null -> pendingImportNote = "读不出来这份档案（本机数据未改动）"
+                is AppArchivePlanOutcome.Planned -> mergeImportPlan = outcome
+                is AppArchivePlanOutcome.AlreadyImported -> pendingImportNote = "这份备份已经导入过，不会再改动什么。"
+                is AppArchivePlanOutcome.Failed -> pendingImportNote = "这份备份用不了：${outcome.reason}"
+                null -> pendingImportNote = "读不出这份文件。"
             }
         }
-
-        val planned = pendingImportPlan
-        // 取消 = 什么都不做：只把这次挑的 zip 从暂存区拿回来（不然下次启动会静默导它），store 一概不碰。
-        val cancelImport: () -> Unit = {
-            val file = pendingImportFile
+        // 关掉弹窗（取消或导完）：预览副本删掉，什么都不留
+        val closeImport: () -> Unit = {
             pendingImportFile = null
-            pendingImportPlan = null
+            mergeImportPlan = null
+            mirrorImportPlan = null
             pendingImportNote = null
-            pendingImportMode = ArchiveImportMode.MERGE
-            if (file != null) {
-                scope.launch(Dispatchers.IO) { runCatching { file.delete() } }
-                Toast.makeText(context, "已取消导入，本机数据未改动", Toast.LENGTH_SHORT).show()
-            }
+            scope.launch(Dispatchers.IO) { AppArchiveUx.discardPreview(context) }
         }
-        OverlayDialog(
-            show = true,
-            title = ArchiveImportPrompt.TITLE,
-            summary = planned?.plan?.summary ?: pendingImportNote ?: "正在读这份档案…",
-            onDismissRequest = cancelImport,
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                if (planned != null) {
-                    ArchiveImportMode.values().forEach { mode ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = pendingImportMode == mode,
-                                onClick = { pendingImportMode = mode },
-                            )
-                            Column(Modifier.padding(start = 10.dp)) {
-                                Text(ArchiveImportPrompt.label(mode), style = MiuixTheme.textStyles.body1)
-                                Text(
-                                    ArchiveImportPrompt.detail(mode),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                                )
-                            }
-                        }
-                    }
-                    ArchiveImportPrompt.warning(pendingImportMode, planned.plan.diff)?.let {
-                        Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
-                    }
+        ArchiveImportDialog(
+            mergeDiff = mergeImportPlan?.plan?.diff,
+            mirrorDiff = mirrorImportPlan?.plan?.diff,
+            note = pendingImportNote,
+            busy = importBusy,
+            onNeedMirror = {
+                if (mirrorImportPlan == null) scope.launch {
+                    mirrorImportPlan = withContext(Dispatchers.IO) {
+                        runCatching { AppArchiveUx.planImport(context, importFile, ArchiveImportMode.MIRROR) }.getOrNull()
+                    } as? AppArchivePlanOutcome.Planned
                 }
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        text = ArchiveImportPrompt.CANCEL,
-                        onClick = cancelImport,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (planned != null) {
-                        Spacer(Modifier.width(20.dp))
-                        TextButton(
-                            text = ArchiveImportPrompt.CONFIRM,
-                            onClick = {
-                                pendingImportFile = null
-                                pendingImportPlan = null
-                                pendingImportNote = null
-                                pendingImportMode = ArchiveImportMode.MERGE
-                                scope.launch {
-                                    val outcome = withContext(Dispatchers.IO) {
-                                        runCatching { AppArchiveUx.finishImport(planned) }.getOrNull()
-                                    }
-                                    withContext(Dispatchers.Main) {
-                                        val result = (outcome as? ArchiveImportOutcome.Imported)?.result
-                                        val message = when {
-                                            result != null -> "导入完成：写入 ${result.keysWritten} 个键，保持 ${result.keysKept} 个" +
-                                                if (result.filesSkipped > 0) "，${result.filesSkipped} 条转不到本机" else ""
-                                            outcome is ArchiveImportOutcome.AlreadyImported -> "这份档案已经导过，本次未改动任何数据"
-                                            outcome is ArchiveImportOutcome.Failed -> "导入没做成：${outcome.reason}（本机数据未改动）"
-                                            else -> "导入没做成（本机数据未改动）"
-                                        }
-                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                    }
-                                }
+            },
+            onImport = { mode ->
+                val planned = if (mode == ArchiveImportMode.MIRROR) mirrorImportPlan else mergeImportPlan
+                if (planned != null) {
+                    importBusy = true
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.finishImport(planned) }.getOrNull() }
+                        importBusy = false
+                        closeImport()
+                        com.xjtu.toolbox.platform.showBriefMessage(
+                            when (outcome) {
+                                is ArchiveImportOutcome.Imported -> ArchiveImportPrompt.resultMessage(outcome.result)
+                                is ArchiveImportOutcome.AlreadyImported -> "这份备份已经导入过，没有改动"
+                                is ArchiveImportOutcome.Failed -> "导入没做成：${outcome.reason}"
+                                null -> "导入没做成，本机数据没有改动"
                             },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
                         )
                     }
                 }
-            }
-        }
+            },
+            onCancel = closeImport,
+        )
     }
 
     if (showClearCacheDialog) {
@@ -613,16 +597,12 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
                         scope.launch(Dispatchers.IO) {
                             val cleared = runCatching { clearableCacheFiles(context).forEach { it.deleteRecursively() } }.isSuccess
                             // 重新计算实际缓存大小，刷新 UI
-                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatFileSize).getOrDefault("0 B")
+                            val newSize = runCatching { clearableCacheBytes(context) }.map(::formatByteSize).getOrDefault("0 B")
                             com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
                             com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
                             withContext(Dispatchers.Main) {
                                 cacheSizeText = newSize
-                                Toast.makeText(
-                                    context,
-                                    if (cleared) "缓存已清除" else "清除失败",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                com.xjtu.toolbox.platform.showBriefMessage(if (cleared) "缓存已清除" else "清除失败")
                             }
                         }
                     },
@@ -637,14 +617,15 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
 @Composable
 private fun UpdateSection(context: Context, scope: CoroutineScope, credentialStore: CredentialStore) {
     var updateChannel by remember { mutableStateOf(credentialStore.updateChannel) }
-    var receivePreviewUpdates by remember { mutableStateOf(credentialStore.receivePreviewUpdates) }
-    var showPreviewConfirmDialog by remember { mutableStateOf(false) }
+    var updateTrack by remember { mutableStateOf(credentialStore.updateTrack) }
+    var pendingTrackConfirm by remember { mutableStateOf<com.xjtu.toolbox.update.UpdateTrack?>(null) }
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
 
+    val tracks = com.xjtu.toolbox.update.UpdateTrack.entries
     SmallTitle("更新")
     SettingsCard {
         com.xjtu.toolbox.ui.components.AppDropdownPreference(
-            title = "更新渠道",
+            title = "下载线路",
             items = AppUpdater.channelLabels,
             selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
             startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Green) },
@@ -654,17 +635,21 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                 credentialStore.updateChannel = v
             }
         )
-        SwitchPreference(
-            title = "接收预览版更新",
-            summary = if (receivePreviewUpdates) "预览版可能不稳定" else null,
-            checked = receivePreviewUpdates,
+        com.xjtu.toolbox.ui.components.AppDropdownPreference(
+            title = "更新版本类型",
+            summary = updateTrack.description,
+            items = tracks.map { it.label },
+            selectedIndex = tracks.indexOf(updateTrack).coerceAtLeast(0),
             startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
-            onCheckedChange = { checked ->
-                if (checked) {
-                    showPreviewConfirmDialog = true
+            onSelectedIndexChange = { idx ->
+                val target = tracks[idx]
+                if (target == updateTrack) return@AppDropdownPreference
+                // 往更激进的轨道切（stable → beta/dev，或 beta → dev）先确认一次，切回更稳定轨道直接生效
+                if (target.ordinal > updateTrack.ordinal) {
+                    pendingTrackConfirm = target
                 } else {
-                    receivePreviewUpdates = false
-                    credentialStore.receivePreviewUpdates = false
+                    updateTrack = target
+                    credentialStore.updateTrack = target
                 }
             }
         )
@@ -680,7 +665,7 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                     val result = runCatching {
                         AppUpdater.check(
                             channel = updateChannel,
-                            includePreview = receivePreviewUpdates,
+                            track = updateTrack,
                         )
                     }
                     checkingUpdate = false
@@ -689,15 +674,11 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
                             if (update != null) {
                                 pendingUpdate = update
                             } else {
-                                Toast.makeText(
-                                    context,
-                                    "已是最新版本 v${BuildConfig.VERSION_NAME}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                com.xjtu.toolbox.platform.showBriefMessage("已是最新版本 v${BuildConfig.VERSION_NAME}")
                             }
                         },
                         onFailure = {
-                            Toast.makeText(context, com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"), Toast.LENGTH_SHORT).show()
+                            com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                         }
                     )
                 }
@@ -705,26 +686,32 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         )
     }
 
-    if (showPreviewConfirmDialog) {
+    pendingTrackConfirm?.let { target ->
+        val title = if (target == com.xjtu.toolbox.update.UpdateTrack.DEV) "切换到开发版 (Dev)" else "切换到测试版 (Beta)"
+        val summary = if (target == com.xjtu.toolbox.update.UpdateTrack.DEV) {
+            "开发版每次代码提交自动构建，采用调试编译（体积较大、界面可能略卡顿且较不稳定），且仅托管在 GitHub Releases。随时可切回测试版或正式版。"
+        } else {
+            "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。"
+        }
         OverlayDialog(
-            show = showPreviewConfirmDialog,
-            title = "开启预览版更新",
-            summary = "预览版可能不稳定。随时可以关闭，下个正式版会自动覆盖回来。",
-            onDismissRequest = { showPreviewConfirmDialog = false }
+            show = true,
+            title = title,
+            summary = summary,
+            onDismissRequest = { pendingTrackConfirm = null }
         ) {
             Row(Modifier.fillMaxWidth()) {
                 TextButton(
                     text = "取消",
-                    onClick = { showPreviewConfirmDialog = false },
+                    onClick = { pendingTrackConfirm = null },
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(20.dp))
                 TextButton(
-                    text = "开启",
+                    text = "切换",
                     onClick = {
-                        showPreviewConfirmDialog = false
-                        receivePreviewUpdates = true
-                        credentialStore.receivePreviewUpdates = true
+                        pendingTrackConfirm = null
+                        updateTrack = target
+                        credentialStore.updateTrack = target
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary()
@@ -832,8 +819,8 @@ private fun NoticeSourceSheet(
             )
             SwitchPreference(
                 title = "小岱给推送加标签",
-                summary = if (agentConfigured) "标出与你相关、要报名、可忽略。每批新通知调用一次你配置的模型，会消耗额度；通知标题和你的身份信息会发给模型"
-                else "要用小岱的模型来判断，还没配置",
+                summary = if (agentConfigured) "由 AI 标注通知重要性（会发送通知标题与身份信息给所选模型，消耗额度）"
+                else "需先配置小岱模型",
                 checked = aiTags && agentConfigured,
                 onCheckedChange = { aiTags = it },
                 enabled = agentConfigured,
@@ -857,9 +844,3 @@ private fun clearableCacheFiles(context: Context): List<java.io.File> =
 private fun clearableCacheBytes(context: Context): Long =
     clearableCacheFiles(context).sumOf { root -> root.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
-private fun formatFileSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    bytes < 1024 * 1024 * 1024 -> "${"%.1f".format(bytes.toDouble() / (1024 * 1024))} MB"
-    else -> "${"%.2f".format(bytes.toDouble() / (1024 * 1024 * 1024))} GB"
-}

@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import com.xjtu.toolbox.ui.LocalIsWideLayout
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import java.nio.file.Files
@@ -38,6 +39,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -45,7 +47,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalCoroutinesApi::class)
 class ScheduleWeekSwipeTest {
     @Test
-    fun weekGridSwipeStaysInTheWeekTabAndUpdatesTheOnlyWeekLabel() {
+    fun fixedWidthTabsKeepWeekSwipesAndWeekPickerWorking() = verifyScheduleTabs(wide = false)
+
+    @Test
+    fun tabletTabsStayInsideTheSchedulePane() = verifyScheduleTabs(wide = true)
+
+    private fun verifyScheduleTabs(wide: Boolean) {
+        val width = if (wide) 900 else 390
         val root = Files.createTempDirectory("schedule-week-swipe").toFile()
         val previousRoot = keyValueStoreRootOverride
         keyValueStoreRootOverride = root
@@ -63,11 +71,12 @@ class ScheduleWeekSwipeTest {
         try {
             val host = fixtureHost()
             edt {
-                scene = ImageComposeScene(390, 844, Density(1f)) {
+                scene = ImageComposeScene(width, 844, Density(1f)) {
                     XJTUToolBoxTheme(darkModeOverride = "light") {
                         CompositionLocalProvider(
                             LocalViewModelStoreOwner provides viewModels,
                             LocalLifecycleOwner provides lifecycle,
+                            LocalIsWideLayout provides wide,
                         ) {
                             Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                                 header.value?.invoke()
@@ -81,11 +90,12 @@ class ScheduleWeekSwipeTest {
             }
             val preview = assertNotNull(scene)
             var frameTime = 0L
-            fun renderFrames() = repeat(32) {
+            fun renderFrames(afterFrame: () -> Unit = {}) = repeat(32) {
                 edt {
                     frameTime += 16_000_000
                     preview.render(frameTime)
                 }
+                afterFrame()
             }
             fun nodes(): List<SemanticsNode> {
                 var nodes = emptyList<SemanticsNode>()
@@ -96,10 +106,13 @@ class ScheduleWeekSwipeTest {
                 }
                 return nodes
             }
-            fun click(predicate: (SemanticsNode) -> Boolean) {
-                val action = assertNotNull(nodes().firstOrNull(predicate)?.config?.getOrNull(SemanticsActions.OnClick)?.action)
+            fun click(label: String, afterFrame: () -> Unit = {}) {
+                val action = assertNotNull(nodes().firstNotNullOfOrNull { node ->
+                    node.config.getOrNull(SemanticsActions.OnClick)?.action
+                        ?.takeIf { node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } }
+                }, "找不到可点击的「$label」")
                 edt { assertTrue(action()) }
-                renderFrames()
+                renderFrames(afterFrame)
             }
             fun drag(fromX: Float, toX: Float) {
                 edt {
@@ -123,9 +136,42 @@ class ScheduleWeekSwipeTest {
                 assertEquals(listOf("第${week}周 ▾"), labels.filter { it.startsWith("第") && it.contains("周") })
             }
 
+            fun tabEdges(): Pair<Float, Float> {
+                val tabs = nodes().filter { node ->
+                    node.boundsInRoot.top < 40f && node.config.getOrNull(SemanticsActions.OnClick) != null
+                }
+                val today = assertNotNull(tabs.firstOrNull { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "今日" }
+                })
+                val semester = assertNotNull(tabs.firstOrNull { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "学期" }
+                })
+                return today.boundsInRoot.left to semester.boundsInRoot.right
+            }
+
+            fun saveFrame(name: String) {
+                if (wide) return
+                edt {
+                    val out = File("build/reports/layout/schedule-tabs-$name.png")
+                    out.parentFile.mkdirs()
+                    out.writeBytes(assertNotNull(preview.render(frameTime).encodeToData()).bytes)
+                }
+            }
+
             renderFrames()
-            click { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "第1周" } }
+            val initialEdges = tabEdges()
+            if (wide) {
+                assertTrue(initialEdges.second < width - 360f, "学期标签应位于右栏分隔线左侧")
+            }
+            val assertFixedWidth = { assertEquals(initialEdges, tabEdges()) }
+            saveFrame("today")
+
+            click("第1周", assertFixedWidth)
             assertWeek(1)
+            assertFalse("全学期总览" in textLabels(), "进入周视图时选周菜单应保持关闭")
+            assertFalse(nodes().any { node ->
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it == "上一周" || it == "下一周" }
+            })
             assertTrue("一周实验" in textLabels())
             drag(65f, 340f)
             assertWeek(1)
@@ -134,13 +180,19 @@ class ScheduleWeekSwipeTest {
             assertTrue("二周实验" in textLabels())
             drag(65f, 340f)
             assertWeek(1)
-            click { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().contains("下一周") }
+            click("第1周 ▾")
+            assertTrue("全学期总览" in textLabels())
+            saveFrame("week-picker")
+            click("2")
             assertWeek(2)
-            edt {
-                val out = File("build/reports/layout/schedule-week-swipe.png")
-                out.parentFile.mkdirs()
-                out.writeBytes(assertNotNull(preview.render(frameTime).encodeToData()).bytes)
-            }
+            assertFalse("全学期总览" in textLabels())
+            saveFrame("week")
+
+            click("学期", assertFixedWidth)
+            saveFrame("semester")
+            click("第2周", assertFixedWidth)
+            assertFalse("全学期总览" in textLabels())
+            click("今日", assertFixedWidth)
         } finally {
             edt {
                 scene?.close()

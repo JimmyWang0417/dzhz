@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.*
@@ -130,29 +132,21 @@ fun SchoolCourseScreen(
 
     // Scaffold 布局
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "全校课程查询",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        },
-        snackbarHost = { AppSnackbarHost(snackbarState, modifier = Modifier.tabContentBottomPadding()) }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "全校课程查询",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        // 收藏 / 加入课表的提示靠它弹出来
+        snackbarHost = { AppSnackbarHost(snackbarState) },
+    ) { page ->
         if (vm.isInitializing) {
-            LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
-            return@Scaffold
+            LoadingState("正在加载课程查询…", Modifier.fillMaxSize().padding(top = page.top))
+            return@PageScaffold
         }
 
         if (vm.initError != null) {
-            ErrorState(vm.initError.orEmpty(), onRetry = vm::loadOptions, modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop))
-            return@Scaffold
+            ErrorState(vm.initError.orEmpty(), onRetry = vm::loadOptions, modifier = Modifier.fillMaxSize().padding(top = page.top))
+            return@PageScaffold
         }
 
         val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
@@ -163,10 +157,9 @@ fun SchoolCourseScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp),
+
+                ,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp),
             spacing = 12.dp,
         ) {
             // ── 学期选择 ──

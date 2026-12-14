@@ -69,16 +69,16 @@ class DesktopSettingsJvmTest {
         val host = DesktopSettingsHost(notifyAppearanceChanged = { ticked++ }, notifyNetworkModeChanged = { networkChanged++ })
 
         assertEquals(
-            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK,
+            SettingsRow.entries.toSet() - SettingsRow.HAPTICS - SettingsRow.BROWSER_DARK - SettingsRow.CHANNEL_BANNER,
             host.honoredRows,
-            "只有触感反馈与内置浏览器深色在桌面没有载体",
+            "只有触感反馈、内置浏览器深色与预览频道横幅在桌面没有载体",
         )
         assertNotNull(host.noticeSection, "桌面有系统通知通道与进程内排程（DesktopNoticeSection），整组要画")
         assertTrue("提醒" !in host.gapNote, "提醒已接上，不该再出现在「桌面缺哪些设置」里")
         assertNotNull(host.dataPrivacySection, "导出 / 导入数据存档两行")
         assertNotNull(host.updateSection, "桌面有自己的「检查更新」组（DesktopUpdateSection），不走 APK 安装")
         assertEquals(
-            listOf("jwxt", "bkkq", "js"),
+            listOf("jwxt", "attendance", "js"),
             host.scheduleSourceOptions.map { it.key },
             "课表来源与手机同一份候选（取数走 ScheduleSourceRouter，读同一个键）",
         )

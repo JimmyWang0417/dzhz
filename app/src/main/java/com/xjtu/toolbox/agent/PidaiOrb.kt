@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.ui.overlay.elementAnchor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -9,12 +10,27 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import com.xjtu.toolbox.ui.glass.GlassBarAccessory
+import com.xjtu.toolbox.ui.glass.LocalGlassBarAccessory
+import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
+import com.xjtu.toolbox.ui.glass.coui.CouiGlassOrb
+import com.xjtu.toolbox.ui.glass.coui.couiEffectsSupported
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -22,6 +38,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +71,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -71,8 +91,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 底栏右边那颗小岱球（#557）：点一下打开小岱，按住说话、松手发，往上滑取消。
  *
- * 玻璃 / 悬浮胶囊旁是一颗带投影的圆盘，和胶囊同高；经典底栏里是最右那一格，不画圆盘；侧栏里放在最底下。
+ * 玻璃底栏旁它是一块真玻璃，主体由底栏和胶囊一起画（[LocalGlassBarAccessory]），按住说话时朝胶囊靠过去、
+ * 两块融成一体；子页上给了 [backdrop] 就是同一种玻璃的独立圆（[CouiGlassOrb]）；悬浮胶囊旁、经典风格和
+ * Android 15 以下拿不到采样或跑不了材质，是一颗带受光的实心圆盘；经典底栏里是最右那一格，侧栏里放在
+ * 最底下，都不画圆盘。主体平时没有颜色，颜色只跟着状态出现（见 [rememberOrbBody]）。
  * 按住时球上方浮出一枚胶囊：在听画实时波形，滑到取消区变红「松手取消」，转写中是三点跳动。
+ *
+ * @param shown 0..1 的在场程度（首页搜索打开时收起），只在绘制阶段读。
+ * @param backdrop 球底下那层页面的采样源；底栏旁的球不用给。
  */
 @Composable
 internal fun PidaiOrb(
@@ -83,6 +109,19 @@ internal fun PidaiOrb(
     onHoldEnd: (cancel: Boolean) -> Unit,
     onBoundsChange: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    shown: () -> Float = { 1f },
+    backdrop: CouiBackdrop? = null,
+    /**
+     * 整颗球的淡出（悬浮球滚动时缩到边上变淡）。玻璃与投影交给浮层渲染器按这个透明度画（着色器里算，不经离屏图），
+     * 球面上的表情、光晕各自淡——都在圆里面，单独淡裁不到。不要在外面套图层透明度：
+     * 半透明时整层会画进一张矩形离屏图，投影被裁在矩形边上，贴边时露出一道硬边。
+     */
+    fade: () -> Float = { 1f },
+    /**
+     * 底栏那颗球的元素锚点（见 `ElementAnchor`）：子页上的悬浮球接手时这颗整颗藏起、同一帧换手（#952）。
+     * 玻璃是浮层渲染器画的、不在这颗球的图层里，所以玻璃的透明度也读锚点的「藏着」，不只是外层图层。
+     */
+    anchor: com.xjtu.toolbox.ui.overlay.ElementAnchor? = null,
 ) {
     val style = pidaiNavAppearance()
     val gaze = rememberPidaiGaze()
@@ -93,15 +132,44 @@ internal fun PidaiOrb(
     val voicePhase = voice?.phase ?: VoicePhase.IDLE
     LaunchedEffect(voicePhase) { if (voicePhase == VoicePhase.IDLE) mine = false }
     val phase = if (mine) voicePhase else VoicePhase.IDLE
-    val disc = form == ShellBarAccessoryForm.GLASS || form == ShellBarAccessoryForm.FLOATING
-    val accent = MiuixTheme.colorScheme.primary
-    val surface = MiuixTheme.colorScheme.surface
-    // 圆盘带一点主题色，和页面底色、玻璃胶囊都拉开；必须不透明：小岱的眼睛是按这个颜色挖的
-    val paper = if (disc) lerp(surface, accent, if (surface.luminance() < 0.5f) 0.24f else 0.13f) else surface
+    val barGlass = LocalGlassBarAccessory.current
+    val ownGlass = remember { GlassBarAccessory() }.takeIf { barGlass == null && backdrop != null && couiEffectsSupported }
+    val glass = barGlass ?: ownGlass
+    val disc = glass == null && (form == ShellBarAccessoryForm.GLASS || form == ShellBarAccessoryForm.FLOATING)
+    val excited = ProactiveBubbleHost.message != null
+    val thinking = AgentThinkingHost.isThinking
+    var pressed by remember { mutableStateOf(false) }
+    val body = rememberOrbBody(phase, armed, pressed, thinking, excited) { voice?.level ?: 0f }
+    val currentShown by rememberUpdatedState(shown)
+    val currentFade by rememberUpdatedState(fade)
+    if (glass != null) {
+        DisposableEffect(glass, body) {
+            glass.pull = body.pull
+            glass.scale = { body.scale() * (0.6f + 0.4f * currentShown()) }
+            glass.alpha = { if (anchor?.hidden == true) 0f else currentShown() * currentFade() }
+            onDispose {}
+        }
+    }
 
     Box(
         modifier
+            .then(if (anchor != null) Modifier.elementAnchor(anchor) else Modifier)
             .onGloballyPositioned { onBoundsChange(it.boundsInRoot()) }
+            .graphicsLayer {
+                val k = currentShown()
+                alpha = k
+                scaleX = 0.6f + 0.4f * k
+                scaleY = 0.6f + 0.4f * k
+            }
+            // 只看不吃：手势归里面的小岱，这里只为了让玻璃跟着按下去
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressed = true
+                    waitForUpOrCancellation(PointerEventPass.Initial)
+                    pressed = false
+                }
+            }
             .then(
                 when (form) {
                     // 不能 fillMaxHeight：底栏的高度没封顶，会把整条栏撑成整屏
@@ -112,30 +180,19 @@ internal fun PidaiOrb(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (phase != VoicePhase.IDLE) {
-            VoiceRipples(
-                phase = phase,
-                level = { voice?.level ?: 0f },
-                color = accent,
-                modifier = if (disc) Modifier.size(GLASS_BAR_HEIGHT) else Modifier.size(46.dp),
-            )
+        // 没有圆盘的两种栏：声波纹画在小岱后面
+        if (phase != VoicePhase.IDLE && glass == null && !disc) {
+            VoiceRipples(phase, level = { voice?.level ?: 0f }, color = MiuixTheme.colorScheme.primary, modifier = Modifier.size(46.dp))
         }
-        if (disc) {
-            Box(
-                Modifier
-                    .size(GLASS_BAR_HEIGHT)
-                    .shadow(10.dp, CircleShape, ambientColor = accent.copy(alpha = 0.3f), spotColor = accent.copy(alpha = 0.36f))
-                    .clip(CircleShape)
-                    .background(paper)
-                    .border(1.dp, accent.copy(alpha = 0.22f), CircleShape),
-            )
-        }
+        if (ownGlass != null && backdrop != null) CouiGlassOrb(backdrop, ownGlass, Modifier.size(GLASS_BAR_HEIGHT))
+        if (disc) OrbDisc(body, fade = { currentFade() })
+        if (glass != null || disc) OrbGlow(body, fade = { currentFade() })
         PidaiNavButton(
             onClick = onTap,
-            excited = ProactiveBubbleHost.message != null,
-            thinking = AgentThinkingHost.isThinking,
+            excited = excited,
+            thinking = thinking,
             diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp,
-            paper = paper,
+            paper = MiuixTheme.colorScheme.surface,
             ink = style.ink,
             cast = style.cast,
             shape = style.shape,
@@ -158,27 +215,191 @@ internal fun PidaiOrb(
                 // 没开起来（缺 Key、没授权）就不算这颗的
                 if (voicePhase == VoicePhase.IDLE) mine = false
             },
-            modifier = Modifier.then(gaze.track),
+            modifier = Modifier.then(gaze.track).graphicsLayer { alpha = currentFade() },
         )
+        // 这一页点开先出专属面板（不是对话）：球的右上角挂一颗小星标
+        val marked = com.xjtu.toolbox.ui.components.PidaiPageContext.panel() != null && phase == VoicePhase.IDLE
+        val mark by animateFloatAsState(if (marked) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 420f), label = "panelMark")
+        if (mark > 0.01f) PanelMark(Modifier.offset(x = 14.dp, y = (-14).dp).graphicsLayer { scaleX = mark; scaleY = mark; alpha = mark.coerceAtMost(1f) })
         if (phase != VoicePhase.IDLE) {
+            // 弹窗比胶囊大一圈：投影画在这圈留白里，不然会被弹窗边界齐齐切断
+            val bleed = with(LocalDensity.current) { VoiceCapsuleBleed.roundToPx() }
             Popup(
-                popupPositionProvider = remember { AboveAnchor() },
+                popupPositionProvider = remember(bleed) { AboveAnchor(bleed) },
                 properties = PopupProperties(focusable = false, clippingEnabled = false),
             ) {
-                VoiceCapsule(phase = phase, armed = armed, level = { voice?.level ?: 0f })
+                Box(Modifier.padding(VoiceCapsuleBleed)) {
+                    VoiceCapsule(phase = phase, armed = armed, level = { voice?.level ?: 0f })
+                }
             }
         }
     }
 }
 
-/** 浮在球上方：水平居中于球，但夹在屏幕左右 16dp 以内（球贴着右边）。 */
-private class AboveAnchor : PopupPositionProvider {
+/** 球右上角那颗小星标：主色小圆、白星，外圈一道底色描边和球分开。 */
+@Composable
+private fun PanelMark(modifier: Modifier) {
+    val primary = MiuixTheme.colorScheme.primary
+    Box(
+        modifier
+            .size(16.dp)
+            .border(1.5.dp, MiuixTheme.colorScheme.surface, androidx.compose.foundation.shape.CircleShape)
+            .padding(1.5.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(primary),
+        contentAlignment = Alignment.Center,
+    ) {
+        top.yukonga.miuix.kmp.basic.Icon(
+            androidx.compose.material.icons.Icons.Filled.AutoAwesome,
+            contentDescription = "这一页有小岱面板",
+            tint = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier.size(9.dp),
+        )
+    }
+}
+
+/** 球的主体此刻怎么动、里面亮什么（[glow] 由 [OrbGlow] 画）；三样都只在绘制阶段读。 */
+private class OrbBody(val pull: () -> Float, val scale: () -> Float, val glow: DrawScope.() -> Unit)
+
+/**
+ * 主体跟着状态走：平时无色；有提醒时底下漫上来一层呼吸的主色；思考 / 转写时一团光在里面绕圈；
+ * 在听时边缘随音量亮起、整颗朝底栏胶囊靠过去；滑到取消区整体变红。新气泡冒出来的那一下球先鼓一口。
+ */
+@Composable
+private fun rememberOrbBody(
+    phase: VoicePhase,
+    armed: Boolean,
+    pressed: Boolean,
+    thinking: Boolean,
+    excited: Boolean,
+    level: () -> Float,
+): OrbBody {
+    val hue = animateColorAsState(if (armed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary, tween(160), label = "orbHue")
+    val energy = animateFloatAsState(
+        when {
+            phase != VoicePhase.IDLE -> 1f
+            thinking -> 0.85f
+            excited -> 0.6f
+            else -> 0f
+        },
+        tween(320), label = "orbEnergy",
+    )
+    val flowing = thinking || phase == VoicePhase.TRANSCRIBING
+    val flow = animateFloatAsState(if (flowing) 1f else 0f, tween(320), label = "orbFlow")
+    val pull = animateFloatAsState(if (phase == VoicePhase.RECORDING) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 260f), label = "orbPull")
+    val press = animateFloatAsState(if (pressed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "orbPress")
+    val puff = remember { Animatable(0f) }
+    val bubble = ProactiveBubbleHost.message?.id
+    LaunchedEffect(bubble) {
+        if (bubble == null) return@LaunchedEffect
+        puff.snapTo(1f)
+        puff.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 300f))
+    }
+    // 上着色才转，平时不挂循环
+    val loop by rememberUpdatedState(if (phase != VoicePhase.IDLE || thinking || excited) com.xjtu.toolbox.ui.components.rememberLoopPhase(2400) else null)
+    val listening by rememberUpdatedState(phase == VoicePhase.RECORDING)
+    val currentLevel by rememberUpdatedState(level)
+    return remember {
+        OrbBody(
+            pull = { pull.value.coerceAtLeast(0f) },
+            scale = { 1f - 0.07f * press.value + 0.1f * puff.value + if (listening) 0.05f * currentLevel() else 0f },
+            glow = glow@{
+                val k = energy.value
+                if (k < 0.004f) return@glow
+                val color = hue.value
+                val r = size.minDimension / 2
+                val t = loop?.value ?: 0f
+                val volume = if (listening) currentLevel().coerceIn(0f, 1f) else 0f
+                drawRect(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to color.copy(alpha = k * (0.1f + 0.1f * com.xjtu.toolbox.ui.components.breath(t))),
+                    ),
+                )
+                drawCircle(
+                    Brush.radialGradient(0.5f to Color.Transparent, 1f to color.copy(alpha = k * (0.2f + 0.55f * volume)), center = center, radius = r),
+                    radius = r,
+                )
+                val f = flow.value
+                if (f > 0.004f) {
+                    val angle = t * 2f * Math.PI.toFloat()
+                    val at = center + Offset(kotlin.math.cos(angle), kotlin.math.sin(angle)) * (r * 0.5f)
+                    drawCircle(
+                        Brush.radialGradient(listOf(color.copy(alpha = 0.45f * f * k), Color.Transparent), center = at, radius = r * 0.85f),
+                        radius = r * 0.85f,
+                        center = at,
+                    )
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 主体里的状态光，盖在玻璃 / 圆盘上面、小岱下面。自己占一层：亮着的时候每帧只重画这一小块，
+ * 不牵连底栏那边的采样和模糊。
+ */
+@Composable
+private fun OrbGlow(body: OrbBody, fade: () -> Float = { 1f }) {
+    Box(
+        Modifier
+            .size(GLASS_BAR_HEIGHT)
+            .graphicsLayer {
+                alpha = fade()
+                val k = body.scale()
+                scaleX = k
+                scaleY = k
+                shape = CircleShape
+                clip = true
+            }
+            .drawBehind { body.glow(this) },
+    )
+}
+
+/**
+ * 拿不到页面采样时的圆盘（悬浮胶囊旁、子页上）：和悬浮胶囊同一种底色，上亮下暗，一圈上亮下收的受光边，
+ * 投影是中性的。不透明，所以不随页面变色。
+ */
+@Composable
+private fun OrbDisc(body: OrbBody, fade: () -> Float = { 1f }) {
+    val base = MiuixTheme.colorScheme.surfaceContainerHigh
+    val dark = base.luminance() < 0.5f
+    Box(
+        Modifier
+            .size(GLASS_BAR_HEIGHT)
+            .graphicsLayer {
+                alpha = fade()
+                val k = body.scale()
+                scaleX = k
+                scaleY = k
+            }
+            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.6f))
+            .clip(CircleShape)
+            .drawBehind {
+                drawRect(base)
+                drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.1f else 0.6f), 0.55f to Color.Transparent))
+                drawRect(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (dark) 0.24f else 0.07f)))
+                val stroke = 1.dp.toPx()
+                drawCircle(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.3f else 0.95f), Color.White.copy(alpha = 0.04f))),
+                    radius = size.minDimension / 2 - stroke / 2,
+                    style = Stroke(stroke),
+                )
+            },
+    )
+}
+
+/** 语音胶囊四周给投影留的余量。 */
+private val VoiceCapsuleBleed = 28.dp
+
+/** 浮在球上方：水平居中于球，但胶囊本体夹在屏幕左右 4% 以内（球贴着右边）。[bleed] 是内容四周的投影留白，不算进定位。 */
+private class AboveAnchor(private val bleed: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val margin = (windowSize.width * 0.04f).toInt()
+        val margin = (windowSize.width * 0.04f).toInt() - bleed
         val x = (anchorBounds.center.x - popupContentSize.width / 2)
             .coerceIn(margin, (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin))
-        val y = anchorBounds.top - popupContentSize.height - (anchorBounds.height * 0.25f).toInt()
-        return IntOffset(x, y.coerceAtLeast(0))
+        val y = anchorBounds.top - popupContentSize.height + bleed - (anchorBounds.height * 0.25f).toInt()
+        return IntOffset(x, y.coerceAtLeast(-bleed))
     }
 }
 
@@ -252,8 +473,8 @@ private fun VoiceCapsule(phase: VoicePhase, armed: Boolean, level: () -> Float) 
 }
 
 /**
- * 球外的声波纹：在听时三圈从球边往外扩，音量越大扩得越远越亮，贴着球还有一圈跟着音量鼓起的光晕；
- * 转写中换成一段弧绕着球转。画在球后面，不裁剪，波纹可以漫出底栏。
+ * 没有圆盘时（经典底栏、侧栏）小岱外面的声波纹：在听时三圈往外扩，音量越大扩得越远越亮，贴着还有一圈
+ * 跟着音量鼓起的光晕；转写中换成一段弧绕着转。画在小岱后面，不裁剪，波纹可以漫出底栏。
  */
 @Composable
 private fun VoiceRipples(phase: VoicePhase, level: () -> Float, color: Color, modifier: Modifier) {

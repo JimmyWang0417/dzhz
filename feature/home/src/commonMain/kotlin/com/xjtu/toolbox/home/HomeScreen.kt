@@ -52,8 +52,7 @@ fun HomeScreen(
     searching: Boolean = false,
     searchContent: (@Composable (topPadding: Dp) -> Unit)? = null,
 ) {
-    val store = remember { SettingsStore() }
-    val layout = remember(HomeLayoutRevision.current) { store.homeLayout }
+    val layout = remember(HomeLayoutRevision.current) { SettingsStore().homeLayout }
     // 两套布局共用一份滚动位置：切换功能区样式时页面不跳回顶部，只有头卡以下的内容换掉。
     val scrollState = rememberScrollState()
     // 布局切过来的第一帧关掉入场动画：否则整页（含顶栏、刊头、头卡）会重演一次淡入上浮。

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.webvpn
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.foundation.layout.*
@@ -26,7 +28,6 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -107,17 +108,11 @@ fun WebVpnConverterScreen(
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "WebVPN",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "WebVPN",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         val introCard: @Composable () -> Unit = {
             Card(modifier = Modifier.fillMaxWidth(), cornerRadius = 14.dp) {
                 Column(Modifier.padding(16.dp)) {
@@ -153,14 +148,13 @@ fun WebVpnConverterScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
+
+
                 .overScrollVertical()
                 .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)).tabContentBottomPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Spacer(Modifier.height(glassTop))
+            Spacer(Modifier.height(page.top))
             // 宽屏两栏：左边是真正要用的转换卡，右边放说明与申请入口。以前整页限宽 720 居中，
             // 三张卡竖着排，平板横屏两边各空一大块。窄屏转换卡也放到最前面：进来就是为了转网址。
             com.xjtu.toolbox.ui.adaptive.AdaptiveTwoColumns(

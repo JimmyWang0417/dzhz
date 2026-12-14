@@ -60,8 +60,23 @@ interface AutoDndAccess {
 /** 日程页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface ScheduleHost {
 
+    /** Capture ownership before launching work, not after the coroutine resumes. */
+    fun captureSession(): () -> Boolean = { true }
+
     /** 这一端**真会照着办**的那些能力（见 [ScheduleCapability]）。 */
     val honored: Set<ScheduleCapability>
+
+    /** Normal hosts use account storage; a demo host never opens it. */
+    val friendTimetables: com.xjtu.toolbox.social.FriendTimetables? get() = com.xjtu.toolbox.social.FriendTimetables
+
+    /** 是否将见过的课名加入供待办使用的本地颜色记录。 */
+    val rememberCourseNames: Boolean get() = true
+
+    /** 是否读取真实来源偏好，并跟踪该来源的课表变更。 */
+    val trackScheduleSource: Boolean get() = true
+
+    /** 入学那一年（档案里的年级）；「切换学期」只列这一学年以后的（#940）。null = 不知道，不筛。 */
+    fun enrollYear(): Int? = null
 
     /**
      * 缺的那几档能力各自一句说明（键 = [ScheduleCapability]）。
@@ -109,6 +124,12 @@ interface ScheduleHost {
      * 日程页只在前台时收集，收到后防抖重读 [systemCalendarEvents]。没打开、没授权或这一端没有系统日历时为空流。
      */
     fun systemCalendarChanges(): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
+
+    /** 在系统日历里打开这一条；打不开（或这一端没有系统日历）返回 false。 */
+    fun openSystemCalendar(event: SystemCalendarEvent): Boolean = false
+
+    /** 日历库有变化、日程页已重读：宿主据此刷新同样显示系统日历的小组件。 */
+    fun onSystemCalendarChanged() {}
 
     /** 课程详情里的下钻（思源学堂、本次考勤）。`null` = 这一端没接。 */
     val courseLinks: CourseLinkAccess?

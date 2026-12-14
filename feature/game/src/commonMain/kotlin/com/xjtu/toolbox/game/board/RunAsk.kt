@@ -17,7 +17,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 
 /**
  * 「这一局要不要上传」的持有者。一个游戏页面一个。
@@ -77,7 +77,7 @@ fun rememberRunAsker(game: String): RunAsker {
 @Composable
 fun RunAskDialog(asker: RunAsker) {
     val pending = asker.offer ?: return
-    WindowDialog(
+    MorphDialog(
         show = true,
         onDismissRequest = { asker.answer(upload = false) },
         title = when (pending.end) {

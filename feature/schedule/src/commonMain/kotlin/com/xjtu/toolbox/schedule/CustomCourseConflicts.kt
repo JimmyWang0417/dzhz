@@ -21,6 +21,21 @@ object CustomCourseConflicts {
             sharedWeeks(a.weekBits, b.weekBits).isNotEmpty() &&
             timeOverlaps(a, b)
 
+    internal data class BatchOverlap(val firstIndex: Int, val secondIndex: Int, val weeks: List<Int>)
+
+    internal fun withinBatch(courses: List<CustomCourse>): List<BatchOverlap> {
+        val items = courses.map { it.toCourseItem() }
+        return buildList {
+            for (first in courses.indices) {
+                for (second in first + 1 until courses.size) {
+                    if (conflicts(items[first], items[second], courses[first].termCode == courses[second].termCode)) {
+                        add(BatchOverlap(first, second, sharedWeeks(items[first].weekBits, items[second].weekBits)))
+                    }
+                }
+            }
+        }
+    }
+
     /** 两个周次位图（第 1 位 = 第 1 周）都为 1 的周，升序。长度不同时按短的比。 */
     fun sharedWeeks(a: String, b: String): List<Int> =
         (0 until minOf(a.length, b.length))

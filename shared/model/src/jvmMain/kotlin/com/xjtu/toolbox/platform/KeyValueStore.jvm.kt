@@ -28,9 +28,9 @@ private const val REPLACE_ATTEMPTS = 5
 /** 普通和安全存储工厂共用同一个文件实例；以实际路径为键，而非工厂名。 */
 fun jvmFileKeyValueStore(file: File): KeyValueStore = storeFor(file)
 
-private fun storeFor(file: File): JvmFileKeyValueStore {
+private fun storeFor(file: File, retainCorruptCopy: Boolean = true): JvmFileKeyValueStore {
     val canonical = file.canonicalFile
-    return stores.computeIfAbsent(canonical) { JvmFileKeyValueStore(it) }
+    return stores.computeIfAbsent(canonical) { JvmFileKeyValueStore(it, retainCorruptCopy) }
 }
 
 /** 保留现有句柄的同一把锁和内存状态，避免删除后重新打开产生第二个快照。 */
@@ -48,7 +48,10 @@ fun wipeJvmFileKeyValueStore(file: File) {
 }
 
 /** Properties 文件格式不变。凭据保护由上层包装器负责。 */
-internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
+internal class JvmFileKeyValueStore(
+    private val file: File,
+    private val retainCorruptCopy: Boolean = true,
+) : KeyValueStore {
     private val lock = Any()
     /** 原件读不出来又没能留底时为 false：宁可不写，也不拿空表盖掉原件。 */
     private var writable = true
@@ -62,12 +65,21 @@ internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
             file.inputStream().use { loaded.load(it) }
         } catch (e: Exception) {
             loaded.clear()
-            val kept = StoreWriteGate.allowsWrites && runCatching {
-                Files.move(file.toPath(), file.toPath().resolveSibling("${file.name}.corrupt"),
-                    StandardCopyOption.REPLACE_EXISTING)
+            val recovered = StoreWriteGate.allowsWrites && runCatching {
+                if (retainCorruptCopy) {
+                    Files.move(file.toPath(), file.toPath().resolveSibling("${file.name}.corrupt"),
+                        StandardCopyOption.REPLACE_EXISTING)
+                } else {
+                    Files.deleteIfExists(file.toPath())
+                }
             }.isSuccess
-            if (!kept) writable = false
-            Log.w("KeyValueStore", "${file.name} 读取失败，${if (kept) "已另存为 .corrupt" else "本次不写入"}", e)
+            if (!recovered) writable = false
+            val action = when {
+                !recovered -> "本次不写入"
+                retainCorruptCopy -> "已另存为 .corrupt"
+                else -> "已清除损坏缓存"
+            }
+            Log.w("KeyValueStore", "${file.name} 读取失败，$action", e)
         }
         return loaded
     }
@@ -125,6 +137,11 @@ internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
         if (value == null) it.remove(key) else it.setProperty(key, value)
     }
 
+    override fun putStringDurably(key: String, value: String?) = synchronized(lock) {
+        check(StoreWriteGate.allowsWrites && writable) { "偏好存储不可写" }
+        putString(key, value)
+    }
+
     override fun getBoolean(key: String, default: Boolean): Boolean =
         getString(key)?.toBooleanStrictOrNull() ?: default
 
@@ -145,7 +162,14 @@ internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
 
     override fun contains(key: String): Boolean = synchronized(lock) { props.containsKey(key) }
 
-    override fun keys(): Set<String> = synchronized(lock) { props.stringPropertyNames().toSet() }
+    override fun keys(): Set<String> = synchronized(lock) {
+        if (!retainCorruptCopy && !writable && StoreWriteGate.allowsWrites) {
+            writable = true
+            props = load()
+        }
+        check(retainCorruptCopy || writable) { "无法读取或清除损坏的缓存" }
+        props.stringPropertyNames().toSet()
+    }
 
     override fun clear() = mutate { it.clear() }
 
@@ -158,8 +182,8 @@ internal class JvmFileKeyValueStore(private val file: File) : KeyValueStore {
     }
 }
 
-actual fun keyValueStore(name: String): KeyValueStore =
-    jvmFileKeyValueStore(File(keyValueStoreRoot(), "$name.properties"))
+actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore =
+    storeFor(File(keyValueStoreRoot(), "$name.properties"), retainCorruptCopy)
 
 /** 仅测试用：直接从磁盘读取，不经过生产实例缓存。 */
 internal fun newJvmFileKeyValueStore(name: String): KeyValueStore =

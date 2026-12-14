@@ -118,7 +118,7 @@ class WebArchiveRowsTest {
     // ── 导入 ──────────────────────────────────────────────────────────────────
 
     @Test
-    fun `导入 自建日程那一族合进键值店 端内已有主键整行保留 只追加新主键`() {
+    fun `导入 自建日程那一族按业务身份逐行合进键值店 本机的行不动 新行拿本机的下一个 id`() {
         clearCustomCourses()
         try {
             val localA = courseRow(1, "本机甲", day = 1, startSection = 1, endSection = 2)
@@ -141,24 +141,19 @@ class WebArchiveRowsTest {
                 now = { FIXED_NOW },
             )
 
-            assertEquals(
-                ImportResult.Ok(keysWritten = 0, keysKept = 0, filesWritten = 1),
-                WebArchiveHost.importArchive(archive),
-                "档案里没有 stores/ ⇒ 键一笔不写；行数组那一族真落了 1 条",
-            )
+            val result = WebArchiveHost.importArchive(archive)
+            assertTrue(result is ImportResult.Ok, "$result")
+            assertEquals(0, result.keysWritten, "档案里没有 stores/ ⇒ 键一笔不写")
+            val change = result.rows.single()
+            assertEquals(ArchiveRowFamilies.Family.CUSTOM_COURSES, change.family)
+            assertEquals(2, change.added, "两行都和本机的不同（id 撞了也不算同一条）")
+            assertEquals(1, change.skipped, "缺必填列的那一行跳过")
 
             val merged = AppJson.decodeFromString<List<CustomCourse>>(customCourses().getString(KEY).orEmpty())
-            assertEquals(
-                listOf(1L, 2L, 5L),
-                merged.map { it.id },
-                "端内两行的 id 原样；档案里那行按原 id=5 追加（位值没重编号）",
-            )
-            assertEquals(
-                listOf("本机甲", "本机乙", "档案里的新行"),
-                merged.map { it.courseName },
-                "主键撞了 ⇒ 端内那一行整行保留（「档案里的甲」一个字都没进来）",
-            )
-            assertEquals(listOf(ACCOUNT_ID, ACCOUNT_ID, ACCOUNT_ID), merged.map { it.accountId })
+            assertEquals(listOf(1L, 2L, 3L, 4L), merged.map { it.id }, "新行拿本机的下一个 id")
+            assertEquals(listOf("本机甲", "本机乙"), merged.take(2).map { it.courseName }, "本机的两行整行保留在前")
+            assertEquals(setOf("档案里的甲", "档案里的新行"), merged.drop(2).map { it.courseName }.toSet())
+            assertEquals(listOf(ACCOUNT_ID), merged.map { it.accountId }.distinct())
             assertTrue(
                 merged.none { it.id == 9L },
                 "缺必填列的那一行跳过：它进来会让端内整段数组解不开（读法会变成「一条都没有」）",
@@ -183,11 +178,14 @@ class WebArchiveRowsTest {
                 now = { FIXED_NOW },
             )
 
+            val result = WebArchiveHost.importArchive(archive)
+            assertTrue(result is ImportResult.Ok, "$result")
             assertEquals(
-                ImportResult.Ok(keysWritten = 0, keysKept = 0, filesWritten = 1),
-                WebArchiveHost.importArchive(archive),
+                listOf(ArchiveRowFamilies.Family.CUSTOM_COURSES),
+                result.rows.map { it.family },
                 "只有自建日程那一族落了：另两条行数组与那一条 agent_sessions 文件本端都没有落点",
             )
+            assertEquals(0, result.filesWritten)
 
             val storeNames = archiveStoreBackend().storeNames()
             assertTrue(
@@ -201,9 +199,11 @@ class WebArchiveRowsTest {
             assertNull(keyValueStore("download_tasks").getString("rows"), "不写没人读的键")
             assertNull(keyValueStore("jiaocai1_shelf").getString("rows"), "同上")
 
+            // 上面已经导过一次；清掉再导，状态文本才报得出这次新增了几条
+            clearCustomCourses()
             val text = WebArchiveHost.importStatusText(PickedArchive.Entries("fixture.zip", archive))
-            assertTrue(text.contains("自建日程 1 条"), text)
-            assertTrue(text.contains("3 项网页版不支持"), text)
+            assertTrue(text.contains("新增 1 条日程"), text)
+            assertTrue(text.contains("3 项网页版用不上"), text)
         } finally {
             clearCustomCourses()
         }

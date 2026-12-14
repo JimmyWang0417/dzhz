@@ -4,7 +4,7 @@ import com.xjtu.toolbox.media.DownloadItem
 import com.xjtu.toolbox.media.DownloadManager
 import com.xjtu.toolbox.media.DownloadStatus
 import com.xjtu.toolbox.media.DownloadTask
-import com.xjtu.toolbox.media.JvmDownloadEngine
+import com.xjtu.toolbox.media.HttpDownloadEngine
 import com.xjtu.toolbox.media.JvmDownloadFileSystem
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
@@ -29,7 +29,7 @@ import kotlinx.serialization.Serializable
  * 所以这一族**不是**「把登记表端出来给人看」的影子版，而是：
  *
  * > **serve 进程里装真的下载引擎**（`:feature:lms` 的 [DownloadManager] + `:data` 的
- * > [JvmDownloadEngine] / [JvmDownloadFileSystem]，与桌面窗口模式同一套），**浏览器只当界面**。
+ * > [HttpDownloadEngine] / [JvmDownloadFileSystem]，与桌面窗口模式同一套），**浏览器只当界面**。
  *
  * 于是队列、进度、删除、落盘（落到**那台机器**的 `~/Downloads`）都是真的。
  *
@@ -93,7 +93,7 @@ internal object ServeDownloads {
     val manager: DownloadManager by lazy {
         DownloadManager(
             store = ServeDownloadTaskStore(),
-            engine = JvmDownloadEngine(),
+            engine = HttpDownloadEngine(),
             fileSystem = JvmDownloadFileSystem(),
             scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
         )

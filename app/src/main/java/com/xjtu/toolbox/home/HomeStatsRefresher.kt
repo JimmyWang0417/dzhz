@@ -13,7 +13,6 @@ import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
-import com.xjtu.toolbox.inbox.SchoolInbox
 import com.xjtu.toolbox.lms.LmsCourseSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -50,7 +49,14 @@ object HomeStatsRefresher {
     private var roundAccount: String? = null
 
     /** 这一轮拉数据期间没有切过账号。 */
-    private fun roundIsCurrent() = com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount
+    private var roundEpoch = 0L
+    private var roundGeneration = 0L
+
+    private fun roundIsCurrent() =
+        com.xjtu.toolbox.account.AccountContext.activeAccountId == roundAccount &&
+            com.xjtu.toolbox.account.AccountContext.switchEpoch == roundEpoch &&
+            com.xjtu.toolbox.dev.DemoOptions.generation == roundGeneration &&
+            !com.xjtu.toolbox.dev.DemoOptions.isActive()
 
     /**
      * 本进程是否还没跑过刷新。冷启动后的第一轮里，**对当前一条内容都没有的源忽略退避**
@@ -127,6 +133,12 @@ object HomeStatsRefresher {
      * 首页各卡片的状态源。`manager` 只在需要「整条会话」的源里用（学业进度要按培养方案取一遍），
      * 所以这张表按轮次构造而不是写成常量表。
      */
+    /** 下拉刷新时，这么久之内刚取过的源不重取。 */
+    private const val FORCE_MIN_MS = 30_000L
+
+    /** 首页有没有一张卡是从 [route] 这一页取数的（回到首页时只让这些卡过期，#951）。 */
+    fun hasCardFor(route: AppRoute): Boolean = sources(null).any { it.route.id == route.id }
+
     private fun sources(manager: SessionManager?): List<Source> = listOf(
         // 校车：下一班 + 余座。10 分钟一刷够用（班次表本身是按点走的），不登录取公开信息。
         Source(AppRoute.CampusBus, 10 * 60 * 1000L, null) { _, _ ->
@@ -179,7 +191,19 @@ object HomeStatsRefresher {
         },
         // 学期总结卡：刚结束的学期还没生成时亮「已就绪」，进入新学期也照样提醒
         Source(AppRoute.TermReport, 1 * DAY, null) { ctx, _ ->
-            val ended = com.xjtu.toolbox.termreport.termStatus().ended ?: return@Source HomeStat("还没到时候", "学期结束后生成")
+            // 12 月 26 日起，年度总结还没看过就先亮它
+            val year = com.xjtu.toolbox.termreport.YearReportSchedule.availableYear()
+            if (year >= 2026 && year !in com.xjtu.toolbox.termreport.YearReportStore.years(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))) {
+                return@Source HomeStat("年度手账", "$year 年")
+            }
+            // 揭晓前一个月：倒数年度手账
+            val today = com.xjtu.toolbox.util.todayOnCampus()
+            val left = (com.xjtu.toolbox.termreport.YearReportSchedule.unlockDate(today.year).toEpochDays() - today.toEpochDays()).toInt()
+            if (today.year >= 2026 && left in 1..30) return@Source HomeStat(if (left == 1) "明天揭晓" else "$left 天后揭晓", "${today.year} 年度手账")
+            val status = com.xjtu.toolbox.termreport.termStatus()
+            val ended = status.ended ?: return@Source status.current?.let { (t, week) ->
+                HomeStat("第 $week / ${t.weeks} 周", "学期结束后揭晓")
+            } ?: HomeStat("还没到时候", "学期结束后生成")
             val done = ended.code in com.xjtu.toolbox.termreport.TermReportStore.codes(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))
             HomeStat(if (done) "可回顾" else "已就绪", ended.name)
         },
@@ -197,19 +221,10 @@ object HomeStatsRefresher {
             site ?: return@Source null
             withContext(Dispatchers.IO) {
                 val (unfinished, finished) = com.xjtu.toolbox.judge.QmsJudgeApi(site).questionnaires()
-                val todo = unfinished.size
-                val all = todo + finished.size
-                Log.d(TAG, "judge: todo=$todo done=${finished.size}")
-                InboxStore.setTodos(
-                    InboxCategories.JUDGE,
-                    if (todo > 0) listOf(OwnInbox.todo(InboxCategories.JUDGE, "judge", "评教", "还有 $todo 门课没评教", AppRoute.Judge.id)) else emptyList(),
-                    roundAccount,
-                )
-                if (all == 0) null
-                else HomeStat(
-                    if (todo == 0) "已评完" else "$todo/$all 门待评",
-                    if (todo == 0) "本学期评教已完成" else "共 $all 门"
-                )
+                Log.d(TAG, "judge: todo=${unfinished.size} done=${finished.size}")
+                // 与评教页同一处写（评完当场更新，见 JudgeStatus）
+                com.xjtu.toolbox.judge.JudgeStatus.publishTodo(unfinished.size, roundAccount)
+                com.xjtu.toolbox.judge.JudgeStatus.stat(unfinished.size, finished.size)
             }
         },
 
@@ -286,17 +301,22 @@ object HomeStatsRefresher {
                 Log.d(TAG, "score: ${terms.size} 个学期，共 $total 门")
                 if (total == 0) return@withContext null
 
-                val fresh = HomeStats.advanceGradeCursor(ctx, terms, roundAccount)
-                val newCount = fresh.size
-                // 累加而非覆盖：气泡可能还没冒出来就又刷了一轮，直接覆盖会把待提醒的数吞掉。
-                // 冒过一次后由 MainActivity 清零。
-                if (newCount > 0) {
-                    HomeStats.setPendingNewScores(ctx, HomeStats.pendingNewScores(ctx, roundAccount) + newCount, roundAccount)
-                    InboxStore.post(
-                        OwnInbox.grade(newCount, total, fresh.map { com.xjtu.toolbox.jwapp.NewGradeCursor.displayName(it.courseName) }),
-                        roundAccount,
-                    )
+                var newCount = 0
+                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                    if (!roundIsCurrent()) return@publishIfCurrent
+                    val fresh = HomeStats.advanceGradeCursor(ctx, terms, roundAccount)
+                    newCount = fresh.size
+                    // 累加而非覆盖：气泡可能还没冒出来就又刷了一轮，直接覆盖会把待提醒的数吞掉。
+                    // 冒过一次后由 MainActivity 清零。
+                    if (newCount > 0) {
+                        HomeStats.setPendingNewScores(ctx, HomeStats.pendingNewScores(ctx, roundAccount) + newCount, roundAccount)
+                        InboxStore.post(
+                            OwnInbox.grade(newCount, total, fresh.map { com.xjtu.toolbox.jwapp.NewGradeCursor.displayName(it.courseName) }),
+                            roundAccount,
+                        )
+                    }
                 }
+                com.xjtu.toolbox.auth.checkSessionGuard()
                 // 只报本学期：教务的学期信息和日程页缓存都是同一套学期号，本学期还没出分就如实说没有，
                 // 不拿上学期的顶上。取不到当前学期号时才退回「有成绩的最新学期」。
                 val currentTerm = runCatching { com.xjtu.toolbox.jwapp.JwappApi(site).getCurrentTerm() }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -319,7 +339,7 @@ object HomeStatsRefresher {
         Source(AppRoute.CampusCard, 30 * 60 * 1000L, LoginType.CAMPUS_CARD) { ctx, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) {
-                val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site)
+                val ok = com.xjtu.toolbox.card.refreshCampusCardCache(ctx, site, ::roundIsCurrent)
                 if (!ok) return@withContext null
                 val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
                 val balance = prefs.getFloat("card_balance_cache", -1f)
@@ -350,7 +370,10 @@ object HomeStatsRefresher {
                 val api = com.xjtu.toolbox.library.LibraryApi(com.xjtu.toolbox.library.AppLibrarySession(site))
                 val b = api.fetchMyBooking().getOrThrow()
                 // 在图书馆自助机上约的座位不会经过本 App 的图书馆页，首页这一轮是唯一能发现它的地方。
-                com.xjtu.toolbox.library.LibraryStatus.publish(ctx, b, roundAccount)
+                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                    if (roundIsCurrent()) com.xjtu.toolbox.library.LibraryStatus.publish(ctx, b, roundAccount)
+                }
+                com.xjtu.toolbox.auth.checkSessionGuard()
                 if (b == null) return@withContext lastSeatStat(api)
                 Log.d(
                     TAG,
@@ -441,9 +464,16 @@ object HomeStatsRefresher {
         val inTerm = newestTermCourses(courses)
         Log.d(TAG, "lms: 最新学期 ${inTerm.firstOrNull()?.semester?.code}，取 ${inTerm.size} 门：${inTerm.map { it.name }}")
 
-        val perCourse = com.xjtu.toolbox.lms.LmsDueCollector.activities(api, inTerm)
+        // 逐门课拉活动只为磁贴上「最新作业 / 资料」那几行；单门课失败只记日志
+        val perCourse = inTerm.mapNotNull { c ->
+            if (!roundIsCurrent()) return@mapNotNull null
+            c to runCatching { api.getCourseActivities(c.id) }
+                .onFailure { Log.w(TAG, "lms: 课程 ${c.name} 活动拉取失败：${it.message}") }
+                .getOrDefault(emptyList())
+        }
         // 待办和日程页「接下来」读的截止缓存（LmsDueStore）也从这一轮写，它们自己从不发请求
-        com.xjtu.toolbox.lms.LmsDueCollector.collect(api, perCourse, roundAccount.orEmpty(), ::roundIsCurrent)
+        runCatching { com.xjtu.toolbox.lms.LmsDueCollector.collect(api, roundAccount.orEmpty(), isCurrent = ::roundIsCurrent) }
+            .onFailure { Log.w(TAG, "lms: 学校待办拉取失败：${it.message}") }
 
         val wanted = setOf(
             com.xjtu.toolbox.lms.LmsActivityType.HOMEWORK,
@@ -456,7 +486,7 @@ object HomeStatsRefresher {
         val acts = all.filter { it.third.type in wanted }
         Log.d(TAG, "lms: 命中作业/资料 ${acts.size} 条")
         if (acts.isEmpty()) return HomeStat("${inTerm.size} 门课程", "本学期暂无作业或资料",
-            inTerm.take(TILE_LINES).map { HomeLine(it.name, "app:${AppRoute.Lms(courseId = it.id).id}") })
+            inTerm.take(TILE_LINES).map { HomeLine(it.name, "app:${AppRoute.Lms(it.id).id}") })
 
         // 排序时间要逐级兜底：**部分作业既没有 updated_at 也没有 created_at**
         // （用户实测遇到过），只用这两个字段的话它们会以空串排到最后，永远选不中。
@@ -496,18 +526,28 @@ object HomeStatsRefresher {
         context: Context,
         manager: SessionManager?,
         accountType: AccountType = AccountType.UNDERGRADUATE,
+        /** 用户下拉（#950）：各源当作到期（[FORCE_MIN_MS] 内刚取过的除外）；有一轮在跑就等它跑完再来。 */
+        force: Boolean = false,
+        /** 刚从这一页回到首页（#951）：只有这一个源当作到期。 */
+        focus: AppRoute? = null,
     ) {
-        if (!runLock.tryLock()) {
+        if (force) {
+            runLock.lock()
+        } else if (!runLock.tryLock()) {
             Log.d(TAG, "skip: another refresh in flight")
             return
         }
         try {
             // 认证退避只影响需登录的源，公开信息照常刷新。
-            val canLogin = manager?.credentials != null && com.xjtu.toolbox.auth.CasGate.blockedReason() == null
+            val canLogin = manager?.credentials != null && manager.passwordInvalidated.value.not() &&
+                com.xjtu.toolbox.auth.CasGate.blockedReason(manager.credentials) == null
             // 整轮绑定发起时的账号。SessionManager 切账号是原地重配而不是换实例，
             // 一轮十几秒里若切了账号，后面拉到的是新账号的数据；此时整轮作废、什么都不写。
             val roundAccount = com.xjtu.toolbox.account.AccountContext.activeAccountId
             this.roundAccount = roundAccount
+            roundEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+            roundGeneration = com.xjtu.toolbox.dev.DemoOptions.generation
+            if (!roundIsCurrent()) return
             fun accountChanged() = !roundIsCurrent()
             val stamps = HomeStats.stamps(context, sources(manager).map { it.route }, roundAccount)
             val now = System.currentTimeMillis()
@@ -522,7 +562,12 @@ object HomeStatsRefresher {
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
-                val ttl = s.ttlNow()
+                // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到 FORCE_MIN_MS。
+                // 但绝不为它新登录——要登录的源只在会话近期确认有效（取数不会登录）时提前取，
+                // 否则照原有效期走，失败退避也原样保留：会话坏了时下拉 / 进出页面不会变成连环登录（统一认证会限流）
+                val early = (force || s.route.id == focus?.id) &&
+                    (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
+                val ttl = if (early) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
                 if (now - last < ttl && !(coldStart && !hasContent)) {
                     Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
                     continue
@@ -540,9 +585,11 @@ object HomeStatsRefresher {
                 justLoggedIn = siteKey != null
                 try {
                     // silent = true：后台绝不弹 MFA、不发短信，撞上就抛 MfaRequiredException。
-                    val site = siteKey?.let { manager?.ensureSite(it, silent = true) }
+                    val site = siteKey?.let { key ->
+                        com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { manager?.ensureSite(key, silent = true) }
+                    }
                     justLoggedIn = site != null && site.loginEpoch != epochBefore
-                    val stat = s.fetch(context, site)
+                    val stat = com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { s.fetch(context, site) }
                     if (accountChanged()) {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return
@@ -552,6 +599,8 @@ object HomeStatsRefresher {
                     else HomeStats.markFetched(context, s.route, roundAccount)
                     HomeSignals.bumpStatsVersion()
                     Log.d(TAG, "${s.route.id} -> ${stat?.value ?: "无数据（1 小时后重试）"}")
+                } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
+                    return
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // 发起这轮的页面没了，不是源的问题，别写失败戳
                     throw e
@@ -582,9 +631,14 @@ object HomeStatsRefresher {
                 }
             }
             // 学校消息、事务中心待办、预约：都挂在一网通办上，30 分钟一次
-            if (!accountChanged() && canLogin && SchoolInbox.isDue(roundAccount)) {
+            val inboxSource = com.xjtu.toolbox.inbox.AppInboxSource(manager, silent = true, publishIfCurrent = { publish ->
+                com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+                    if (roundIsCurrent()) publish()
+                }
+            })
+            if (!accountChanged() && canLogin && inboxSource.isDue(roundAccount, System.currentTimeMillis())) {
                 try {
-                    SchoolInbox.refresh(manager.ensureSite(LoginType.YWTB.siteKey(), silent = true), roundAccount)
+                    com.xjtu.toolbox.auth.withSessionGuard(::roundIsCurrent) { inboxSource.refresh(roundAccount) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -593,7 +647,11 @@ object HomeStatsRefresher {
             }
             // 学籍档案：缓存新鲜时不发请求
             if (!accountChanged() && canLogin) {
-                com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, manager, silent = true)
+                val accounts = com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager
+                val activation = accounts.captureActivation()
+                if (manager === accounts.sessionManager && activation != null && activation.accountId == roundAccount) {
+                    com.xjtu.toolbox.hello.HelloProfileStore.ensure(context, accounts, silent = true, expected = activation)
+                }
             }
         } finally {
             runLock.unlock()
@@ -694,18 +752,21 @@ object HomeStatsRefresher {
             "attendance_watch${com.xjtu.toolbox.account.AccountContext.suffixFor(roundAccount)}",
             android.content.Context.MODE_PRIVATE,
         )
-        val seen = prefs.getInt("abnormal_seen", -1)
-        if (seen >= 0 && abnormal > seen && roundIsCurrent()) {
-            val worst = stats.filter { it.abnormalCount > 0 }.maxByOrNull { it.abnormalCount }
-            val alert = if (worst != null) {
-                "${worst.subjectName}的考勤有异常了"
-            } else {
-                "本周考勤多了 ${abnormal - seen} 次异常"
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
+            if (!roundIsCurrent()) return@publishIfCurrent
+            val seen = prefs.getInt("abnormal_seen", -1)
+            if (seen >= 0 && abnormal > seen) {
+                val worst = stats.filter { it.abnormalCount > 0 }.maxByOrNull { it.abnormalCount }
+                val alert = if (worst != null) {
+                    "${worst.subjectName}的考勤有异常了"
+                } else {
+                    "本周考勤多了 ${abnormal - seen} 次异常"
+                }
+                HomeSignals.attendanceAlert = alert
+                InboxStore.post(OwnInbox.attendance(alert), roundAccount)
             }
-            HomeSignals.attendanceAlert = alert
-            InboxStore.post(OwnInbox.attendance(alert), roundAccount)
+            prefs.edit().putInt("abnormal_seen", abnormal).apply()
         }
-        prefs.edit().putInt("abnormal_seen", abnormal).apply()
 
         return HomeStat(
             "$rate%",

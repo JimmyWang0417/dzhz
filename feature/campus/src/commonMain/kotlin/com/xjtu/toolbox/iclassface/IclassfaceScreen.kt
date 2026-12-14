@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.iclassface
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.error.SessionExpiredFailure
 
@@ -57,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -67,8 +68,8 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 /**
  * 人脸识别签到查询页。
  *
- * 定位：bkkq（本科考勤）接口完备但上课高峰期常卡死，这里作为独立的快速通道，
- * 只回答一个问题——「今天刷没刷上卡」，不做课程级考勤统计（那是 bkkq 的事）。
+ * 定位：考勤系统接口完备但上课高峰期常卡死，这里作为独立的快速通道，
+ * 只回答一个问题——「今天刷没刷上卡」，不做课程级考勤统计（那是考勤系统的事）。
  * 与本科/研究生考勤登录流程完全独立，互不影响。
  *
  *  1. `site`（`SiteSession`）+ `IclassfaceApi(site)` → 注入的 [source] 端口
@@ -124,17 +125,11 @@ fun IclassfaceScreen(
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
     val glass = rememberPageGlass()
 
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "快速考勤流水",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "快速考勤流水",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         val today = todayOnCampus()
         AppDatePickerDialog(
             show = showDatePicker,
@@ -153,16 +148,16 @@ fun IclassfaceScreen(
             isRefreshing = isRefreshing,
             onRefresh = { load(selectedDate, silent = true) },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
         val shownRecords = records
         val recordKeys = remember(shownRecords) {
             shownRecords.stableLazyListKeys { "checkin:${it.time}:${it.type}:${it.location}" }
         }
         when {
-            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }
-            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = glassTop)) {
+            loading -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
+            error != null && shownRecords.isEmpty() -> FullPageState(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = page.top)) {
                 ErrorState(
                     message = error!!,
                     onRetry = { load(selectedDate) },
@@ -174,7 +169,7 @@ fun IclassfaceScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp)),
+                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item(key = "date_switch") {

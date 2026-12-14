@@ -26,6 +26,9 @@ kotlin {
         jvmTest.dependencies {
             // 假上游在 `:testkit`（桌面端离屏渲染也要用，test 源集跨模块共享不了）。
             implementation(project(":testkit"))
+            // 307/308 凭据降级跳转的动态验证（CodeRabbit 七轮 Major）
+            implementation(libs.okhttp.mockwebserver3)
+            implementation(libs.okhttp.tls)
         }
         androidMain.dependencies {
             implementation(libs.security.crypto)

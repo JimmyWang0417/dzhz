@@ -6,8 +6,10 @@ import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
 import com.xjtu.toolbox.desktop.media.DesktopDownloadTaskStore
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import java.io.File
@@ -156,6 +158,27 @@ class DesktopAccountsJvmTest {
         assertNull(auth.sessionManager.credentials)
         assertFalse(auth.loggedIn)
         assertTrue(AccountStore().list().isEmpty())
+    }
+
+    @Test
+    fun deletingAccountCacheRemovesOnlyItsQuarantinedInbox() = runBlocking {
+        val oldRoot = keyValueStoreRootOverride
+        keyValueStoreRootOverride = dataRoot
+        try {
+            val deleted = "2210000001"
+            val retained = "2210000002"
+            seed(account(deleted), account(retained))
+            val corruptedInbox = File(dataRoot, "${InboxStore.accountStoreName(deleted)}.properties.corrupt")
+            val retainedInbox = File(dataRoot, "${InboxStore.accountStoreName(retained)}.properties.corrupt")
+            corruptedInbox.writeText("exam reminder")
+            retainedInbox.writeText("other account")
+
+            assertTrue(DesktopAccounts(DesktopAuth()).removeAccount(deleted, deleteCache = true))
+            assertFalse(corruptedInbox.exists())
+            assertEquals("other account", retainedInbox.readText())
+        } finally {
+            keyValueStoreRootOverride = oldRoot
+        }
     }
 
     @Test

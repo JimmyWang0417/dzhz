@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.emptyFlow
  * ## 为什么要有这层缝（2026-10-21）
  *
  * 屏（[DownloadManagerScreen]）原来直接收一个具体的 [DownloadManager]：那是「本机引擎 + 本机登记表」
- * 的装配，**浏览器里造不出来**（`JvmDownloadEngine` / `JvmDownloadFileSystem` 都是 JVM 侧的实现）。
+ * 的装配，**浏览器里造不出来**（`HttpDownloadEngine` / `JvmDownloadFileSystem` 都是 JVM 侧的实现）。
  * 会议 **#9 = 丙「做法①」** 又明确写了**不做影子版**（浏览器里不许造一个假引擎假装在下载）——
  * 所以这一端必须收一个**窄接口**：本机那份的实现就是 [DownloadManager] 自己（一字未改的语义），
  * web 那份走 `docs/api-contract.md` 的 `/api/downloads`（队列、进度、落盘都真的发生在 serve 那台机器上）。
@@ -68,4 +68,9 @@ interface DownloadsHost {
 }
 
 /** [DownloadsHost.snapshot] 的返回：屏上那两样（任务全表 + 计数）。 */
-data class DownloadsSnapshot(val tasks: List<DownloadTask>, val stats: DownloadStats)
+data class DownloadsSnapshot(
+    val tasks: List<DownloadTask>,
+    val stats: DownloadStats,
+    /** 读取失败时保留上次成功的列表和选择。 */
+    val isFresh: Boolean = true,
+)

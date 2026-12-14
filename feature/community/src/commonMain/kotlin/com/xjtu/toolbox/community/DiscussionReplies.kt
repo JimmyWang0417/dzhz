@@ -65,7 +65,7 @@ fun DiscussionReplies(
     op: String?,
     state: FloorReplies,
     canReply: Boolean,
-    onReact: (GithubDiscussionComment, String, (GithubDiscussionComment) -> Unit) -> Unit,
+    onReact: (GithubDiscussionComment, String) -> Unit,
     onReply: (GithubDiscussionComment) -> Unit,
     menu: (GithubDiscussionComment) -> List<MenuAction>,
 ) {
@@ -93,7 +93,6 @@ fun DiscussionReplies(
         shown.forEach { reply ->
             key(reply.id) {
                 var expanded by remember { mutableStateOf(false) }
-                val apply = state::edited
                 AuthorLine(reply, op, avatar = 22.dp)
                 Column(Modifier.padding(start = 32.dp)) {
                     val reason = reply.minimizedReason
@@ -101,10 +100,10 @@ fun DiscussionReplies(
                         MinimizedNotice(reason) { expanded = true }
                     } else {
                         GithubMarkdown(reply.body)
-                        ReactionChips(reply.reactions, reply.canReact) { onReact(reply, it, apply) }
+                        ReactionChips(reply.reactions, reply.canReact) { onReact(reply, it) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ReactionActions(reply.reactions, reply.canReact, likeEmpty = false) { onReact(reply, it, apply) }
+                        ReactionActions(reply.reactions, reply.canReact, likeEmpty = false) { onReact(reply, it) }
                         if (canReply) CommunityAction(Icons.AutoMirrored.Outlined.Reply, "回复", onClick = { onReply(reply) })
                         Spacer(Modifier.weight(1f))
                         MoreMenu(menu(reply))

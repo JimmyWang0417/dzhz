@@ -34,7 +34,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiFloatingSurface
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
- * Android 实现：COUI 单主体浮层（与 `CouiGlassCard` 同一条渲染路径）。
+ * Android 实现：COUI 单主体浮层（与 COUI 浮层同一条渲染路径）。
  *
  * 材质复用 [CouiFabDefaults.material]（原厂有色浮层的 AGSL 材质、边缘光、内光晕），
  * 形状是 [CouiShape] 平滑圆角；投影给全透明，外圈光影由调用方自己决定（气泡那圈主色柔影）。

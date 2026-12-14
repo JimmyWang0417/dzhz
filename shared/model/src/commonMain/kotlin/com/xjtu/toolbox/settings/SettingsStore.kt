@@ -40,6 +40,15 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getBoolean(KEY_REDUCED_EFFECTS, false)
         set(value) = store.putBoolean(KEY_REDUCED_EFFECTS, value)
 
+    /**
+     * 一镜到底（实验性）：手机支持金标联盟 SharedViewKit 时，卡片点开走系统级的共享元素转场（页面在独立窗口里）。
+     * **默认关**：各家 ROM 实现参差（荣耀不裁圆角、进页面先是一块色块），一律用 App 自己的放大转场——
+     * 标题飞行、小岱球交接、弹层从元素长出都只有它做得到。不支持的手机上开关置灰，也不起作用。
+     */
+    var seamlessTransition: Boolean
+        get() = store.getBoolean(KEY_SEAMLESS_TRANSITION, false)
+        set(value) = store.putBoolean(KEY_SEAMLESS_TRANSITION, value)
+
     /** 内置浏览器的网页跟随深色模式变暗（单个网站可在浏览器菜单里另行开关）。默认开启。 */
     var browserFollowDark: Boolean
         get() = store.getBoolean("browser_follow_dark", true)
@@ -95,6 +104,11 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
     var showQuickActions: Boolean
         get() = store.getBoolean(KEY_SHOW_QUICK_ACTIONS, true)
         set(value) = store.putBoolean(KEY_SHOW_QUICK_ACTIONS, value)
+
+    /** 预览包（beta/dev）底部的频道横幅；stable 版没有横幅，此项无效果。 */
+    var showChannelBanner: Boolean
+        get() = store.getBoolean(KEY_SHOW_CHANNEL_BANNER, true)
+        set(value) = store.putBoolean(KEY_SHOW_CHANNEL_BANNER, value)
 
     /** 用户置顶的常用功能（路由 id，按显示顺序）；null = 没编辑过，按使用频率挑。 */
     var pinnedQuickRoutes: List<String>?
@@ -190,6 +204,15 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         }
         set(value) = store.putString("home_background", value)
 
+    /** 允许其他页面复用首页背景图。 */
+    var shareHomeWallpaper: Boolean
+        get() = store.getBoolean("share_home_wallpaper", false)
+        set(value) = store.putBoolean("share_home_wallpaper", value)
+
+    var colorFromHomeWallpaper: Boolean
+        get() = store.getBoolean("color_from_home_wallpaper", false)
+        set(value) = store.putBoolean("color_from_home_wallpaper", value)
+
     /** 首页自定义背景，WebP Base64。 */
     var homeWallpaperImage: String
         get() = store.getString("home_wallpaper_image").orEmpty()
@@ -226,7 +249,12 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
     /** 当前学期课表从哪个系统拉，取值见 `ScheduleSource.key`。 */
     var scheduleSource: String
-        get() = store.getString(KEY_SCHEDULE_SOURCE) ?: SCHEDULE_SOURCE_JWXT
+        get() {
+            val value = store.getString(KEY_SCHEDULE_SOURCE) ?: return SCHEDULE_SOURCE_JWXT
+            // 考勤源以前存成 "bkkq"：读到就改写成现在的值，不然这些用户会悄悄落回教务
+            if (value == "bkkq") return SCHEDULE_SOURCE_ATTENDANCE.also { scheduleSource = it }
+            return value
+        }
         set(value) = store.putString(KEY_SCHEDULE_SOURCE, value)
 
     companion object {
@@ -274,12 +302,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
         private const val KEY_NAV_BAR_STYLE = "nav_bar_style"
         private const val KEY_REDUCED_EFFECTS = "reduced_effects"
+        private const val KEY_SEAMLESS_TRANSITION = "seamless_transition"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_DEFAULT_TAB = "default_tab"
         private const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
         private const val KEY_NETWORK_MODE = "network_mode"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
+        private const val KEY_SHOW_CHANNEL_BANNER = "show_channel_banner"
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"
         private const val KEY_SCHEDULE_OPEN_WEEK_VIEW = "schedule_open_week_view"
         private const val KEY_EULA_VERSION = "eula_accepted_version"
@@ -288,8 +318,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
         const val SCHEDULE_SOURCE_JWXT = "jwxt"
 
-        /** 取值是旧版考勤（bkkq）的写法，已写进用户设置，不能改。 */
-        const val SCHEDULE_SOURCE_ATTENDANCE = "bkkq"
+        const val SCHEDULE_SOURCE_ATTENDANCE = "attendance"
 
         /** 智慧教室平台；和旧版存的值一致，以前选过它的用户升级后直接生效。 */
         const val SCHEDULE_SOURCE_JS = "js"

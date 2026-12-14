@@ -343,7 +343,7 @@ class HomeLayoutStore(
             value.coerceIn(BACKGROUND_BLUR_MIN, BACKGROUND_BLUR_MAX),
         )
 
-    /** 背景图的透明度（百分比，20..100）：100 = 原样，越低越透出主题底色。 */
+    /** 背景图的不透明度（百分比，20..100），越低越透出主题底色；实际生效的值还要被这张图的上限夹住（见 WallpaperCover）。 */
     var backgroundOpacity: Int
         get() = store.getInt(KEY_BACKGROUND_OPACITY, BACKGROUND_OPACITY_MAX)
             .coerceIn(BACKGROUND_OPACITY_MIN, BACKGROUND_OPACITY_MAX)

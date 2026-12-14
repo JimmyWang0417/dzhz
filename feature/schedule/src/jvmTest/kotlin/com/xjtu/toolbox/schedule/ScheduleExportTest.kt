@@ -46,5 +46,14 @@ class ScheduleExportTest {
         assertTrue(text.contains("教师: 张三\\,李四"))
     }
 
+    @Test
+    fun `没存钟点的老自建日程：导出的时间和日程页画的一致（按整点，不按节次表）`() {
+        // 第 3-4 节的老自建日程：日程页画成 10:00–12:00，节次表是 10:10–12:00
+        val legacy = course.copy(courseCode = "${CUSTOM_COURSE_CODE_PREFIX}1", startSection = 3, endSection = 4, weekBits = "1")
+        val text = ics(legacy)
+        assertTrue(text, text.contains("DTSTART;TZID=Asia/Shanghai:20260914T100000"))
+        assertTrue(text, text.contains("DTEND;TZID=Asia/Shanghai:20260914T120000"))
+    }
+
     private fun uids(text: String) = text.lines().filter { it.startsWith("UID:") }
 }

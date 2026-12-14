@@ -73,29 +73,20 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 自定义背景裁出来固定按头牌的宽高比，卡片再用 Crop 吃掉不同屏幕的细微差异。 */
 internal const val HERO_CROP_ASPECT = 2.5f
 
-/**
- * 已解码的背景图，只留最近一张。
- *
- * 键用数据串的哈希：整串 base64 可能有几百 KB，每次组合都全串比较不划算，
- * 哈希碰撞的代价只是「多信一次缓存、显示旧图」，而这里同一时刻只有一张图在轮换。
- * 不放进 Compose 状态：它的作用是省一次解码，读它的地方（[HeroCustomBackground] 里那个
- * `remember(哈希)` 的初值）本来就会随 imageData 重组。
- */
+/** 只缓存最近一张图，以原始数据区分不同图片。 */
 private object HeroImageCache {
-    private var key = 0
-    private var bitmap: ImageBitmap? = null
-    private var shown: ImageBitmap? = null
+    private class Entry(val data: String, val bitmap: ImageBitmap, val shown: ImageBitmap)
+
+    private var entry: Entry? = null
 
     /** 解码出的原图：算磨砂底要在软件画布上读它。 */
-    operator fun get(data: String): ImageBitmap? = if (data.isNotEmpty() && data.hashCode() == key) bitmap else null
+    operator fun get(data: String): ImageBitmap? = entry?.takeIf { it.data == data }?.bitmap
 
     /** 显示用的那份（见 [toDisplayBitmap]）。 */
-    fun display(data: String): ImageBitmap? = if (data.isNotEmpty() && data.hashCode() == key) shown else null
+    fun display(data: String): ImageBitmap? = entry?.takeIf { it.data == data }?.shown
 
     fun put(data: String, value: ImageBitmap, display: ImageBitmap) {
-        key = data.hashCode()
-        bitmap = value
-        shown = display
+        entry = Entry(data, value, display)
     }
 }
 
@@ -106,11 +97,12 @@ private object HeroImageCache {
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 fun rememberFrostedImage(imageData: String): ImageBitmap? {
-    var frosted by remember(imageData.hashCode()) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(imageData.hashCode()) {
+    var frosted by remember(imageData) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(imageData) {
         if (imageData.isEmpty()) return@LaunchedEffect
+        val cached = HeroImageCache[imageData]
         frosted = withContext(Dispatchers.Default) {
-            val full = HeroImageCache[imageData]
+            val full = cached
                 ?: runCatching { decodeImageFull(Base64.Default.decode(imageData)) }.getOrNull()
             full?.let(::frost)
         }
@@ -157,19 +149,9 @@ fun HeroCustomBackground(
 ) {
     // 解码放到后台：base64 解开 + 整图解码有几十毫秒，以前是在组合期同步做的，
     // 于是「进首页 / 开抽屉看到头卡」那一帧直接被它拖住（壁纸越大越明显）。
-    // 缓存按数据串的哈希记最后一张：首页背景层与头卡可能同时用同一张图，
-    // 返回上一页再进来也不该重解一次（命中缓存时首帧就有图，不闪）。
-    // key 用哈希而不是数据串本身：几百 KB 的 base64 当 remember key，每次重组都要全串
-    // 比较一次（JVM 的 String.hashCode 算过一次就缓存，equals 没有）。碰撞只是「不重解、
-    // 显示上一张」，与缓存的判据完全一致。
-    //
-    // 这里是 `remember(哈希)` + `LaunchedEffect(哈希)`，**不是 `produceState(key1 = 哈希)`**：
-    // produceState 里面那层 state 是 `remember { mutableStateOf(initialValue) }`（不带 key），
-    // key 变了只重启 effect、旧值还留在里面，于是 `value != null` 的守卫会让新图永远不解码——
-    // 表现就是「换完壁纸没反应，重启应用才生效」（2026-11 实测，改法的原因就这一条）。
-    // 画的是显存里的那份：整屏大图在转场里不会因纹理缓存被挤掉而逐帧重新上传
-    var decoded by remember(imageData.hashCode()) { mutableStateOf(HeroImageCache.display(imageData)) }
-    LaunchedEffect(imageData.hashCode()) {
+    // 图片更换时同时重置显示状态并重启解码；缓存命中时可直接显示。
+    var decoded by remember(imageData) { mutableStateOf(HeroImageCache.display(imageData)) }
+    LaunchedEffect(imageData) {
         if (imageData.isEmpty() || decoded != null) return@LaunchedEffect
         val full = withContext(Dispatchers.Default) {
             runCatching { decodeImageFull(Base64.Default.decode(imageData)) }.getOrNull()
@@ -188,8 +170,11 @@ fun HeroCustomBackground(
     )
     if (image != null) {
         val colorFilter = remember(brightness) { heroBrightnessFilter(brightness) }
+        // 壁纸是静止的：模糊只算一次存成一张小图，之后每帧只是贴图。挂实时模糊的话，
+        // 页面每重画一帧（滚动、转场）都要把整张壁纸按全屏分辨率再糊一遍
+        val soft = if (blur > 0) rememberBlurredWallpaper(image, blur) else null
         Image(
-            bitmap = image,
+            bitmap = soft ?: image,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             colorFilter = colorFilter,
@@ -197,7 +182,8 @@ fun HeroCustomBackground(
                 .fillMaxSize()
                 .graphicsLayer { alpha = fade }
                 .then(
-                    if (blur > 0) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded)
+                    // 小图还没算好的头几帧先用实时模糊顶着，画面不跳
+                    if (blur > 0 && soft == null) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded)
                     else Modifier
                 ),
         )
@@ -208,6 +194,54 @@ fun HeroCustomBackground(
             ),
         )
     }
+}
+
+/** 最近算过的几张模糊壁纸：同一张图、同一个模糊度在各页之间共用，不各算一遍。 */
+private object BlurredWallpaperCache {
+    private class Entry(val source: ImageBitmap, val radius: Int, val soft: ImageBitmap)
+
+    private val entries = ArrayDeque<Entry>()
+
+    fun get(source: ImageBitmap, radius: Int): ImageBitmap? =
+        entries.firstOrNull { it.source === source && it.radius == radius }?.soft
+
+    fun put(source: ImageBitmap, radius: Int, soft: ImageBitmap) {
+        entries.addFirst(Entry(source, radius, soft))
+        while (entries.size > BLURRED_KEEP) entries.removeLast()
+    }
+}
+
+private const val BLURRED_KEEP = 4
+
+/** 模糊版按原图的这个比例算：糊过的图没有细节，缩小了看不出来。 */
+private const val BLURRED_SCALE = 0.25f
+
+/**
+ * [image] 糊 [blur] dp 之后的样子，只算一次（缩小后在图层里糊、读回成位图）。没算好时返回 null。
+ * 模糊半径按「这张图铺满窗口时放大了几倍」换算回图片自己的像素，观感和铺好再糊一样。
+ */
+@Composable
+private fun rememberBlurredWallpaper(image: ImageBitmap, blur: Int): ImageBitmap? {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var soft by remember(image, blur) { mutableStateOf(BlurredWallpaperCache.get(image, blur)) }
+    LaunchedEffect(image, blur, window) {
+        if (soft != null || window.width <= 0 || window.height <= 0 || image.width <= 0 || image.height <= 0) return@LaunchedEffect
+        val cover = maxOf(window.width / image.width.toFloat(), window.height / image.height.toFloat())
+        val radius = with(density) { blur.dp.toPx() } / cover * BLURRED_SCALE
+        val small = IntSize(
+            (image.width * BLURRED_SCALE).toInt().coerceAtLeast(1),
+            (image.height * BLURRED_SCALE).toInt().coerceAtLeast(1),
+        )
+        layer.renderEffect = androidx.compose.ui.graphics.BlurEffect(radius, radius, androidx.compose.ui.graphics.TileMode.Clamp)
+        layer.record(density, direction, small) { drawImage(image, dstSize = small, filterQuality = FilterQuality.Low) }
+        val result = runCatching { layer.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
+        BlurredWallpaperCache.put(image, blur, result)
+        soft = result
+    }
+    return soft
 }
 
 /** 裁剪界面：固定宽高比的取景框，拖动平移、双指或滑块缩放。 */

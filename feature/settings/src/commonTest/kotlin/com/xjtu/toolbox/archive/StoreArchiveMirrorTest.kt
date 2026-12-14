@@ -52,7 +52,7 @@ class StoreArchiveMirrorTest {
         assertEquals(1, planned.plan.diff.keysDeleted)
         assertEquals(0, planned.plan.diff.keysProtected)
         assertTrue(planned.plan.destructive)
-        assertEquals("将删除 1 条、覆盖 2 条、新写入 0 条", planned.plan.summary)
+        assertEquals("将删除本机 1 项备份里没有的设置和记录、按备份改写 2 项。", planned.plan.summary)
 
         val result = StoreArchive.apply(planned.plan, target)
         assertEquals(
@@ -127,7 +127,7 @@ class StoreArchiveMirrorTest {
         assertEquals(0, planned.plan.diff.keysDeleted)
         assertEquals(0, planned.plan.diff.keysProtected)
         assertFalse(planned.plan.destructive)
-        assertEquals("将覆盖 0 条、新写入 1 条", planned.plan.summary)
+        assertEquals("将补上 1 项设置；本机已有的内容不动。", planned.plan.summary)
 
         val result = StoreArchive.import(archive, target)
         assertEquals(ImportResult.Ok(keysWritten = 1, keysKept = 0, filesWritten = 0), result)
@@ -217,7 +217,7 @@ class StoreArchiveMirrorTest {
 
         val failed = assertIs<ImportResult.Failed>(StoreArchive.import(archive, target, ArchiveImportMode.MIRROR))
 
-        assertTrue(failed.reason.contains("整体回滚"), "失败原因要说清回滚结果：${failed.reason}")
+        assertTrue(failed.reason.contains("已撤回这次导入写下的所有内容"), "失败原因要说清撤回结果：${failed.reason}")
         assertEquals(before, target.state(), "回滚后端内应当与导入前逐字相同")
     }
 

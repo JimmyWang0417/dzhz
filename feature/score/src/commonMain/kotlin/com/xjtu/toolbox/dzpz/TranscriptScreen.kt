@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.dzpz
 
+import com.xjtu.toolbox.ui.glass.PageScaffold
+
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,29 +80,23 @@ fun TranscriptScreen(
     val glass = rememberPageGlass()
 
     // ── UI ──
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "电子成绩单",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    PageScaffold(
+        title = "电子成绩单",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
         when {
             vm.isLoading -> LoadingState(
                 message = "正在连接成绩单服务…",
-                modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop)
+                modifier = Modifier.fillMaxSize().padding(top = page.top)
             )
             vm.errorMessage != null -> ErrorState(
                 message = vm.errorMessage.orEmpty(),
                 onRetry = vm::loadForm,
-                modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).padding(top = glassTop)
+                modifier = Modifier.fillMaxSize().padding(top = page.top)
             )
             else -> {
-                val ctx = vm.formContext ?: return@Scaffold
+                val ctx = vm.formContext ?: return@PageScaffold
                 val listState = rememberLazyListState()
                 com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
 
@@ -115,10 +111,9 @@ fun TranscriptScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding.withoutTop(glass))
-                        .glassSource(glass)
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = glassTop + 12.dp, bottom = 12.dp)),
+
+                        ,
+                    contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 12.dp, bottom = 12.dp)),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     item {

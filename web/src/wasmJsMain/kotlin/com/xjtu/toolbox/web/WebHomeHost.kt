@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.web
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -22,6 +23,9 @@ import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.inbox.InboxStore
+import com.xjtu.toolbox.demo.DemoScheduleHost
+import com.xjtu.toolbox.demo.homeStats
+import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.settings.SettingsStore
@@ -36,47 +40,50 @@ import kotlin.time.Clock
 internal fun WebHomeScreen(
     client: HttpClient,
     mode: ApiMode,
+    demo: DemoScheduleHost? = null,
     insets: ShellPageInsets,
+    visibleRouteIds: Set<String> = WebSupport.usableRouteIds(mode == ApiMode.SERVE),
     onNavigate: (WebTarget) -> Unit,
 ) {
     // 课表族那一份缓存：与日程屏**同一个宿主实现、同一组键**（`schedule_cache` 命名空间）。
     // 首页与日程读的是同一份 localStorage，所以日程同步过之后首页立刻算得出「下一项安排」。
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    val scheduleHost = remember(client, mode) { WebScheduleHost(client, mode) }
+    val scheduleHost = demo ?: remember(client, mode) { WebScheduleHost(client, mode) }
     val cache = remember(scheduleHost) { scheduleHost.cache(null) }
     val state = remember { WebHomeState() }
 
-    LaunchedEffect(scheduleHost, campusNow.date, campusNow.hour, campusNow.minute) {
+    val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
+    LaunchedEffect(scheduleHost, demo?.scheduleRevision, campusNow, demoBooking) {
         // wasm 是单线程、localStorage 是同步的 ⇒ 这一段不需要切线程（桌面那一份要 withContext，
         // 因为它的键值缝是文件）。读的还是「进这一屏」这一下，不发请求。
         val today = todayOnCampus()
         val term = ScheduleCache.readCurrentTerm(cache)
-        val schedule = ScheduleCache.readCurrentTermSchedule(cache)
+        val schedule = ScheduleCache.readCurrentTermSchedule(cache, scheduleHost.rememberCourseNames)
         val start = schedule?.start
         // 「课表还没同步 / 缓存里缺开学日期」与「接下来两周真没课」不是一件事：屏上那两句说法不同。
         // 判据与桌面那份、以及 `:app` 的 `AppHomeHost` 逐条一致。
         val missing = schedule == null || start == null
-        state.nextUp = if (missing) null else HomeHero.find(
+        state.nextUp = if (demo != null) demo.nextUp(campusNow) else if (missing) null else HomeHero.find(
             courses = schedule.courses,
             startOfTerm = start,
             holidayDates = scheduleHost.holidays.peekCached(cache).keys,
             route = AppRoute.Schedule,
         )
         state.scheduleDataMissing = missing
-        state.weekNumber = HomeHero.weekNumber(start, today)
+        state.weekNumber = demo?.schoolCalendar?.currentTerm?.currentWeek(today) ?: HomeHero.weekNumber(start, today)
         // 各功能此刻的状态：本端只有「课表族缓存本地推算」那几格（见文件头那张表）
-        state.stats = HomeScheduleStats.of(cache, term, today)
+        state.stats = demo?.homeStats(today) ?: HomeScheduleStats.of(cache, term, today)
         state.isLoaded = true
     }
 
     val inboxVersion = InboxStore.version
-    val inbox = remember(inboxVersion) {
+    val inbox = if (demo == null) remember(inboxVersion) {
         HomeCards.inboxSummary(InboxStore.load(), Clock.System.now().toEpochMilliseconds())
             .takeUnless { it.isEmpty }
-    }
+    } else null
 
     // 见文件头第 1 条：只在「该刷了」时发一发，而且失败**不算错**（那一格不画就是了）。
-    LaunchedEffect(mode) {
+    if (demo == null) LaunchedEffect(mode) {
         val account = AccountContext.activeAccountId
         val source = CampusInboxApi(client, API_BASE, mode)
         val now = Clock.System.now().toEpochMilliseconds()
@@ -86,8 +93,9 @@ internal fun WebHomeScreen(
     val settings = remember { SettingsStore() }
     HomeScreen(
         host = WebHomeHost(
-            serveMode = mode == ApiMode.SERVE,
+            openableRouteIds = visibleRouteIds,
             state = state,
+            greetingName = demo?.student?.name.orEmpty(),
             inboxSummary = inbox,
             // 「今天」每次重组现取：跨零点还开着的页面，日期那一行自己就跟上了
             today = { todayOnCampus() },
@@ -121,12 +129,12 @@ internal class WebHomeState {
 
 /** Web 这一端的首页宿主面。 */
 internal class WebHomeHost(
-    /** 后端是不是 serve：campus-api 形态下只有 serve 才有取数的入口不画。 */
-    private val serveMode: Boolean,
+    override val openableRouteIds: Set<String>,
     private val state: WebHomeState,
     private val inboxSummary: HomeInboxSummary?,
     private val today: () -> LocalDate,
     private val onNavigate: (WebTarget) -> Unit,
+    override val greetingName: String = "",
 ) : HomeHost {
 
     /** 六块（九块里不列 `BULLETIN_BAR` / `GLANCE` / `QUICK_ACTIONS`）。 */
@@ -151,7 +159,6 @@ internal class WebHomeHost(
 
 
     /** 问候里不写名字：本端没有账号与昵称这回事（`:app` 那一位来自登录态）。 */
-    override val greetingName: String = ""
 
     override val dateLabel: String get() = dateLabel(today())
 
@@ -182,8 +189,6 @@ internal class WebHomeHost(
 
     override val inbox: HomeInboxSummary? get() = inboxSummary
 
-    /** 这一端真能打开的路由（[WebSupport] 那份唯一真源）—— 打不开的入口不画。 */
-    override val openableRouteIds: Set<String> = WebSupport.usableRouteIds(serveMode)
 
     override fun onRoute(route: AppRoute) {
         onNavigate(WebTarget.App(route))

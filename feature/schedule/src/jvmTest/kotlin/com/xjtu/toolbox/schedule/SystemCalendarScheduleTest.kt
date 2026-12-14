@@ -24,6 +24,21 @@ class SystemCalendarScheduleTest {
         SystemCalendarEvent(title = title, begin = begin, end = end, allDay = allDay)
 
     @Test
+    fun 周视图同名同时段的事件各自对应自己的详情() {
+        val first = event("（无标题）", at(10, 14), at(10, 15)).copy(eventId = 17, location = "主楼", calendarName = "工作")
+        val second = first.copy(eventId = 18, location = "东楼", calendarName = "个人")
+        val withoutId = listOf(first.copy(eventId = 0), second.copy(eventId = 0))
+        val events = listOf(first, second) + withoutId
+        val calendar = weekCalendar(listOf(today), 1, events)
+
+        assertEquals(events.size, calendar.slots.map { it.courseCode }.distinct().size)
+        assertEquals(events, calendar.slots.map { calendar.events.getValue(it.courseCode) })
+        val reordered = weekCalendar(listOf(today), 1, events.reversed())
+        val firstCode = calendar.slots.first().courseCode
+        assertEquals(first, reordered.events[firstCode])
+    }
+
+    @Test
     fun 当天的定时日程换成分钟段() {
         val slice = calendarSlicesOn(today, listOf(event("组会", at(10, 14), at(10, 15, 30)))).single()
         assertEquals(14 * 60, slice.startMinute)

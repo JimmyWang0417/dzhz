@@ -9,9 +9,11 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.fitness.FitnessApi
+import com.xjtu.toolbox.fitness.FitnessYear
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.home.fitnessHomeStat
@@ -33,6 +35,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
 private const val TAG = "TermReportFill"
@@ -76,16 +79,27 @@ internal fun termFitnessSummary(env: TermReportEnv, account: String?, code: Stri
  * 判断体测年份标签（如「2025-2026学年」「2025年」「2025-2026」）是否属于指定学期码（如「2025-2026-1」）。
  * 学年制体测通常在秋季学期开展，整个学年（秋/春）共享同一份学年体测；小学期（-3）不强行归属。
  */
+private val fitnessYearRange = Regex("""(?<!\d)(20\d{2})\s*(?:[-–—－~/～至到]|年)\s*(20\d{2})(?!\d)""")
+private val fitnessSingleYear = Regex("""(?<!\d)20\d{2}(?!\d)""")
+
 fun matchesAcademicYear(yearLabel: String?, termCode: String): Boolean {
     if (yearLabel.isNullOrBlank()) return false
-    val parts = termCode.split('-')
-    val startYear = parts.getOrNull(0)?.takeIf { it.length == 4 } ?: return false
-    val endYear = parts.getOrNull(1)?.takeIf { it.length == 4 }
-    if (endYear != null && "$startYear-$endYear" in yearLabel) return true
+    val (startYear, endYear, term) = termCode.split('-').takeIf { it.size == 3 } ?: return false
+    if (term == "3" || !fitnessSingleYear.matches(startYear) || !fitnessSingleYear.matches(endYear)) return false
+    fitnessYearRange.find(yearLabel)?.let { return it.groupValues[1] == startYear && it.groupValues[2] == endYear }
     // 若体测接口只返回单年份（如「2025」），只认学年起始年（例如 2025-2026 学年对应 2025 年秋季体测）
-    val years = Regex("""\b(20\d{2})\b""").findAll(yearLabel).map { it.groupValues[1] }.toList()
+    val years = fitnessSingleYear.findAll(yearLabel).map { it.value }.toList()
     return years.size == 1 && years[0] == startYear
 }
+
+/** Explicitly selected historical terms must not be filtered out by the sports page's current-year cutoff. */
+internal fun matchingTermFitnessYears(years: List<FitnessYear>, termCode: String): List<FitnessYear> = years.filter { year ->
+    val key = year.yearNum.trim()
+    when {
+        fitnessYearRange.matches(key) || fitnessSingleYear.matches(key) -> matchesAcademicYear(key, termCode)
+        else -> matchesAcademicYear(year.name, termCode)
+    }
+}.distinctBy { it.yearNum }
 
 /**
  * 学期总结生成前，把本机不全的几块用 App 现成的取数接口补上：课表、考勤（整学期）、成绩、
@@ -94,6 +108,7 @@ fun matchesAcademicYear(yearLabel: String?, termCode: String): Boolean {
  */
 class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) {
     private val account = AccountContext.activeAccountId
+    private val accountEpoch = AccountContext.switchEpoch
     private val cache = env.cache(account)
     /** 学期最后一天结束的时刻：整学期考勤要在这之后全量扫过才算全。 */
     private val termOverMillis = term.endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()
@@ -110,7 +125,8 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             val shard = AttendanceRecordStore.load(postgraduate, term.code, account)
             if (shard == null || shard.fullScanAt < termOverMillis) add(FillStep(ATTENDANCE, "考勤记录"))
             val gradeAge = cache.ageMsOfJson(GRADE_KEY)
-            if (gradeAge == null || gradeAge > GRADE_TTL_MS) add(FillStep(GRADES, "成绩"))
+            // 后台查成绩时见过、缓存里还没有的分（刚出的）：不管缓存新旧都重拉一次
+            if (gradeAge == null || gradeAge > GRADE_TTL_MS || TermReportGrades.cacheBehind(cache, account, term.code)) add(FillStep(GRADES, "成绩"))
             if (!cardCovered()) add(FillStep(CARD, "校园卡流水"))
             val hasFitness = termFitnessSummary(env, account, term.code) != null ||
                 env.fitness(account)?.let { matchesAcademicYear(it.detail, term.code) } == true
@@ -161,11 +177,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                 FillState.DONE to "${records.size} 条"
             }
             GRADES -> {
-                val site = env.site(LoginType.JWAPP) ?: return@withContext notLoggedIn()
-                // 和成绩页一样换上 xscjcx 的精确总评（等级制也有具体分），否则会把成绩页存的精确分覆盖掉
-                val precise = runCatching { env.site(LoginType.JWXT)?.let { CjcxApi(it).getAllScores() } }
-                    .onFailure { if (it is CancellationException) throw it }.getOrNull()
-                val terms = JwappApi(site).getGrade().withPreciseScores(precise)
+                val terms = fetchAllGrades(env) ?: return@withContext notLoggedIn()
                 if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
                 if (accountChanged()) return@withContext switchedAccount()
                 StoreJwappScoreCache(cache).write(terms)
@@ -185,17 +197,20 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     }
 
     /** 后台补齐期间切了账号：结果只对发起时那个账号有效。 */
-    private fun accountChanged() = AccountContext.activeAccountId != account
+    private fun accountChanged() = AccountContext.activeAccountId != account || AccountContext.switchEpoch != accountEpoch
 
     private fun switchedAccount() = FillState.SKIPPED to "账号已切换，本轮跳过"
 
     private suspend fun fetchFitness(): Pair<FillState, String> {
+        if (accountChanged()) return switchedAccount()
         val site = env.site(LoginType.FITNESS) ?: return notLoggedIn()
         val api = FitnessApi(site)
-        val years = orderedFitnessYears(api.years())
-        val matched = years.filter { matchesAcademicYear(it.name, term.code) }
+        if (accountChanged()) return switchedAccount()
+        val years = api.years()
+        val matched = matchingTermFitnessYears(years, term.code)
         var failed = false
         val picked = matched.firstNotNullOfOrNull { y ->
+            if (accountChanged()) return switchedAccount()
             val score = try {
                 api.score(y.yearNum)
             } catch (e: CancellationException) {
@@ -204,7 +219,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                 failed = true
                 null
             }
-            score?.takeIf { it.hasResults() }?.let { y.name to it }
+            score?.takeIf { it.hasResults() }?.let { y to it }
         }
         if (picked == null) {
             // 网络失败 / 超时不能当成「这学年没有体测成绩」：UNAVAILABLE 会被记进
@@ -216,12 +231,14 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             }
         }
         if (accountChanged()) return switchedAccount()
-        val stat = fitnessHomeStat(picked.first, picked.second)
+        val (year, score) = picked
+        val label = year.name.takeIf { matchesAcademicYear(it, term.code) } ?: "${term.code.substringBeforeLast('-')}学年"
+        val stat = fitnessHomeStat(label, score)
         val summary = listOfNotNull(stat.value.ifBlank { null }, stat.detail?.ifBlank { null }).joinToString(" · ")
         if (summary.isNotBlank()) cache.writeAs(fitnessKey(term.code), summary)
         // 若刚好是最新的有成绩学年，顺手更新首页摘要
-        if (years.firstOrNull()?.name == picked.first) env.saveFitness(stat, account)
-        return FillState.DONE to picked.first
+        if (orderedFitnessYears(years).firstOrNull()?.yearNum == year.yearNum) env.saveFitness(stat, account)
+        return FillState.DONE to label
     }
 
     private fun notLoggedIn() = FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
@@ -260,6 +277,133 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     }
 }
 
+/**
+ * 拉全部学期的成绩（学期总结、年度总结共用）。没登录返回 null。
+ * 和成绩页一样换上 xscjcx 的精确总评（等级制也有具体分），否则会把成绩页存的精确分覆盖掉。
+ */
+internal suspend fun fetchAllGrades(env: TermReportEnv): List<com.xjtu.toolbox.jwapp.TermScore>? {
+    val site = env.site(LoginType.JWAPP) ?: return null
+    val precise = runCatching { env.site(LoginType.JWXT)?.let { CjcxApi(it).getAllScores() } }
+        .onFailure { if (it is CancellationException) throw it }.getOrNull()
+    return JwappApi(site).getGrade().withPreciseScores(precise)
+}
+
+/**
+ * 年度总结生成前补两块：整年的校园卡流水（学期之间的假期，学期总结不会去拉）、成绩。
+ * 流水按「上次补到哪天」接着补：第一次拉一整年，之后只拉最近几天，合并去重。
+ */
+class YearDataFill(private val env: TermReportEnv, private val year: Int, private val today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) {
+    private val account = AccountContext.activeAccountId
+    private val accountEpoch = AccountContext.switchEpoch
+    private val cache = env.cache(account)
+    private val until = YearReportSchedule.until(year, today)
+
+    suspend fun plan(): List<FillStep> = withContext(Dispatchers.IO) {
+        buildList {
+            val card = yearCardCache(env, account, year)
+            if (card == null || card.until < until.toString()) add(FillStep(TermDataFill.CARD, "这一年的校园卡流水"))
+            val gradeAge = cache.ageMsOfJson("score_all_terms")
+            if (gradeAge == null || gradeAge > 12L * 60 * 60 * 1000) add(FillStep(TermDataFill.GRADES, "成绩"))
+            // 「你和这些同学」要年级和学制：智慧社区档案平时就有，换包清了缓存才需要现拉
+            if (env.studentYears(account) == null) add(FillStep(PROFILE, "个人档案（年级、学制）"))
+            // 今年涉及的学期课表没缓存（没在课表里点开过）就去教务补；内置表还没追加的学年，学期本身也问教务
+            val known = knownTermsWithHistory().map { it.code }.toSet()
+            // 小学期可能问不到（研究生通常没有、教务没给）：不在表里就不强求，不然这一步每次都出现、每次白跑
+            val lacking = yearTermCodes().any { code ->
+                if (code !in known) !code.endsWith("-3") else ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null
+            }
+            if (lacking) {
+                add(FillStep(TERMS, "这一年的学期和课表"))
+            }
+        }
+    }
+
+    private fun accountChanged() = AccountContext.activeAccountId != account || AccountContext.switchEpoch != accountEpoch
+
+    /** 和这一年有交集的学期：去年秋季（1 月收尾）、春季、小学期，9 月以后再加今年秋季。 */
+    /** 只算入学以后的（今年入学的新生没有去年的两个学期，不然这一步每次都判成缺）。 */
+    private fun yearTermCodes(): List<String> {
+        val enrolled = env.studentYears(account)?.grade
+        return (listOf("${year - 1}-$year-1", "${year - 1}-$year-2", "${year - 1}-$year-3") +
+            if (LocalDate(year, 9, 1) <= until) listOf("$year-${year + 1}-1") else emptyList())
+            .filter { code -> enrolled == null || code.take(4).toInt() >= enrolled }
+    }
+
+    private suspend fun fetch(key: String): Pair<FillState, String> = withContext(Dispatchers.IO) {
+        when (key) {
+            TERMS -> {
+                val site = env.site(LoginType.JWXT) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                var terms = 0
+                var schedules = 0
+                val knownCodes = knownTermsWithHistory().map { it.code }.toSet()
+                for (code in yearTermCodes()) {
+                    if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                    val known = code in knownCodes
+                    // resolveTerm 问到的会记下（rememberResolved）；问不到（比如研究生没有小学期）就跳过
+                    if (!known && resolveTerm(env, code) == null) continue
+                    if (!known) terms++
+                    if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null) {
+                        runCatching {
+                            ScheduleSourceRouter.ensureCached(cache, JwxtScheduleApi(site), env.manager(), code, isCurrent = { !accountChanged() })
+                        }
+                        if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) != null) schedules++
+                    }
+                }
+                if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                FillState.DONE to listOfNotNull(terms.takeIf { it > 0 }?.let { "$it 个学期" }, schedules.takeIf { it > 0 }?.let { "$it 份课表" })
+                    .joinToString("、").ifBlank { "都齐了" }
+            }
+            TermDataFill.CARD -> {
+                val site = env.site(LoginType.CAMPUS_CARD) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                val old = yearCardCache(env, account, year)
+                // 接着上次补：往前多拉一周，免得那天下午的几笔漏掉
+                val start = old?.until?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    ?.minus(7, DateTimeUnit.DAY)?.coerceAtLeast(LocalDate(year, 1, 1)) ?: LocalDate(year, 1, 1)
+                val fresh = AppCampusCardSource(site).allTransactions(start, until, maxPages = 800, allowIncomplete = false)
+                if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                val merged = (old?.txs.orEmpty() + fresh).distinctBy { it.uniqueKey() }.sortedBy { it.time }
+                // 记「完整覆盖到哪天」，不是查询截止日：当天还没过完，下午的消费下次还得补
+                val covered = minOf(until, today.minus(1, DateTimeUnit.DAY))
+                cache.writeAs(yearCardKey(year), YearCardCache(covered.toString(), merged))
+                FillState.DONE to "${merged.size} 笔"
+            }
+            PROFILE -> {
+                if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                val y = env.refreshStudentYears(account) ?: return@withContext FillState.SKIPPED to "没拉到，按成绩和课表推算"
+                FillState.DONE to "${y.grade} 级 · ${y.schoolingYears} 年制"
+            }
+            TermDataFill.GRADES -> {
+                val terms = fetchAllGrades(env) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
+                if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
+                StoreJwappScoreCache(cache).write(terms)
+                val n = terms.filter { it.termCode.startsWith("${year - 1}-$year-") }.sumOf { it.scoreList.size }
+                FillState.DONE to "今年出分 $n 门"
+            }
+            else -> FillState.SKIPPED to ""
+        }
+    }
+
+    companion object {
+        const val PROFILE = "profile"
+        const val TERMS = "terms"
+    }
+
+    suspend fun runStep(step: FillStep): FillStep = try {
+        // 学期和课表要逐个学期问教务（经 WebVPN），比单项慢
+        val limit = when (step.key) { TermDataFill.CARD -> 180_000L; TERMS -> 120_000L; else -> 45_000L }
+        val (state, note) = withTimeout(limit) { fetch(step.key) }
+        step.copy(state = state, note = note)
+    } catch (e: TimeoutCancellationException) {
+        step.copy(state = FillState.FAILED, note = "超时了，先用本机已有的")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Log.w(TAG, "year ${step.key} 补齐失败：${e.javaClass.simpleName} ${e.message}")
+        step.copy(state = FillState.FAILED, note = FriendlyError.of(e, "加载${step.label}"))
+    }
+}
+
 /** 学期码 → 中文名：「2025-2026-2」→「2025-2026学年第二学期」。 */
 fun termNameOf(code: String): String {
     val parts = code.split('-')
@@ -278,8 +422,8 @@ suspend fun resolveTerm(env: TermReportEnv, code: String): KnownTerm? {
             val site = env.site(LoginType.JWXT) ?: return@withContext null
             val api = JwxtScheduleApi(site)
             val start: LocalDate = api.termStartDate(code)
-            val weeks = api.termWeeksOf(code) ?: 18
+            val weeks = api.termWeeksOf(code) ?: if (code.endsWith("-3")) 4 else 18
             KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
         }
-    }.getOrNull()
+    }.getOrNull()?.also(::rememberResolved)
 }

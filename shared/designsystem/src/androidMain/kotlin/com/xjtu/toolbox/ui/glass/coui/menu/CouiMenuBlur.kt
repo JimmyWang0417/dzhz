@@ -33,6 +33,7 @@ private const val CouiMenuBlurRadius = 160
 /** 原厂 BackgroundBlurDrawable 的 Fast Kawase 载体, radius 为引擎等级而不是像素。 */
 @Composable
 internal fun rememberCouiKawaseBlur(backdrop: CouiBackdrop, background: Color, radius: Int): CouiMenuBlur {
+    backdrop.RetainWhileComposed()
     val layers = List(10) { rememberGraphicsLayer() }
     return remember(backdrop, background, radius, layers) {
         CouiMenuBlur(backdrop, background, radius, layers)

@@ -26,7 +26,7 @@ data class AgentConfig(
     val baseUrl: String = "",
     val assistantName: String = DEFAULT_ASSISTANT_NAME,
     val searchEngine: String = SEARCH_DEEPSEEK,
-    /** 服务商不是 DeepSeek 时，联网搜索单独用的 DeepSeek Key。 */
+    /** 服务商不是 DeepSeek 时，联网搜索、扫描件识别、语音识别单独用的 DeepSeek Key。 */
     val searchApiKey: String = "",
     val thinkingEnabled: Boolean = true,
     val reasoningEffort: String = REASONING_AUTO,
@@ -43,6 +43,9 @@ data class AgentConfig(
      * 空串 = 按服务商默认，实际用哪个看 [effectiveApiFormat]。
      */
     val apiFormat: String = "",
+    val persona: String = "",
+    /** 按住说话 / 语音输入：要用 DeepSeek Key 做识别，单独一个开关，和联网搜索互不牵连。 */
+    val voiceInputEnabled: Boolean = true,
 ) {
     val effectiveName: String get() = sanitizeAgentTitle(assistantName, DEFAULT_ASSISTANT_NAME)
 
@@ -61,20 +64,25 @@ data class AgentConfig(
             else -> searchApiKey
         }.trim()
 
-    /** 语音识别用的 DeepSeek Key：聊天走 DeepSeek 就复用，否则用单独填的那个；不受联网搜索开关影响。 */
+    /** 聊天之外的 DeepSeek 能力用的 Key：聊天走 DeepSeek 就复用，否则用单独填的那个。 */
     val deepSeekToolKey: String
         get() = (if (provider == PROVIDER_DEEPSEEK) apiKey else searchApiKey).trim()
 
+    /** 语音识别用的 Key：只看 [voiceInputEnabled]，不受联网搜索开关影响。空串 = 不给语音入口。 */
+    val voiceKey: String
+        get() = if (voiceInputEnabled) deepSeekToolKey else ""
+
     /**
      * 实际走哪种接口：OpenAI 官方默认走 Responses（o1-pro、o3-pro、codex 系列只在这上面提供，
-     * 也只有它返回推理摘要），可以手动切回 Chat；DeepSeek 只有 Chat Completions；
+     * 也只有它返回推理摘要），可以手动切回 Chat；DeepSeek 默认走 Anthropic 兼容线（工具按需加载、
+     * 缓存命中更稳），可以手动切回 Chat；
      * 自定义默认 Chat，可以手动切到 Responses。
      */
     val effectiveApiFormat: String
         get() = when (provider) {
             PROVIDER_OPENAI -> if (apiFormat == API_CHAT) API_CHAT else API_RESPONSES
             PROVIDER_CUSTOM -> if (apiFormat == API_RESPONSES) API_RESPONSES else API_CHAT
-            else -> API_CHAT
+            else -> if (apiFormat == API_CHAT) API_CHAT else API_ANTHROPIC
         }
 
     val effectiveModel: String
@@ -122,10 +130,17 @@ data class AgentConfig(
         const val API_CHAT = "chat"
         /** OpenAI Responses API（`/responses`）。 */
         const val API_RESPONSES = "responses"
-        val API_FORMATS = listOf(API_CHAT, API_RESPONSES)
+        /** DeepSeek 官方的 Anthropic 兼容线（`/anthropic/v1/messages`）：延迟加载工具、服务端搜索按 token 计费（#790）。 */
+        const val API_ANTHROPIC = "anthropic"
+        val API_FORMATS = listOf(API_CHAT, API_RESPONSES, API_ANTHROPIC)
+
+        /** 设置页里这个服务商可选的接口格式。 */
+        fun apiFormatsFor(provider: String): List<String> =
+            if (provider == PROVIDER_DEEPSEEK) listOf(API_ANTHROPIC, API_CHAT) else listOf(API_CHAT, API_RESPONSES)
 
         fun apiFormatLabel(format: String) = when (format) {
             API_RESPONSES -> "Responses"
+            API_ANTHROPIC -> "Anthropic 兼容"
             else -> "Chat Completions"
         }
         /**

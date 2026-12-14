@@ -68,7 +68,7 @@ object WebVpnUtil : WebVpnCodec {
 
     /**
      * 将普通 URL 转换为 WebVPN 代理 URL
-     * 例: http://bkkq.xjtu.edu.cn/path → https://webvpn.xjtu.edu.cn/http/77726476706e697374686562657374218b8559...ef/path
+     * 例: https://kq.xjtu.edu.cn/path → https://webvpn.xjtu.edu.cn/https/<主机名的加密十六进制>/path
      */
     fun getVpnUrl(url: String): String {
         val trimmed = url.trim()

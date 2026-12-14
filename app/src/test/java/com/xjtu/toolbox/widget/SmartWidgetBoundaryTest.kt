@@ -126,6 +126,39 @@ class SmartWidgetBoundaryTest {
     }
 
     @Test
+    fun `饭点和课上完了同屏时余额只出现一次`() {
+        val card = SmartArbiter.card(
+            facts(nowMinute = 18 * 60, courses = listOf(morning), balance = "¥8.49")
+                .copy(nextClass = "明天 08:00" to "高等数学"),
+        )
+        assertEquals(1, card.blocks.count { it.title == "¥8.49" })
+        val idle = SmartArbiter.candidates(facts(nowMinute = 18 * 60, courses = listOf(morning), balance = "¥8.49")
+            .copy(nextClass = "明天 08:00" to "高等数学")).first { it.module == SmartModule.HOLIDAY }
+        assertEquals("明天 08:00", idle.title)
+        assertEquals("高等数学", idle.detail)
+        // 没有下一节、余额已在饭点块上：不再报一遍金额
+        val noNext = SmartArbiter.candidates(facts(nowMinute = 18 * 60, courses = listOf(morning), balance = "¥8.49"))
+            .first { it.module == SmartModule.HOLIDAY }
+        assertEquals("近两周没课", noNext.title)
+    }
+
+    @Test
+    fun `兜底块报了余额，提示行不再报一遍`() {
+        val card = SmartArbiter.card(facts(nowMinute = 15 * 60, courses = listOf(morning), balance = "¥8.49"))
+        assertEquals("¥8.49", card.blocks.first().title)
+        assertEquals(0, card.hints.count { it.text.contains("¥8.49") })
+    }
+
+    @Test
+    fun `课表还没同步不说近两周没课`() {
+        val block = SmartArbiter.card(SmartFacts(nowMinute = 15 * 60, courses = emptyList(), scheduleSynced = false)).blocks.first()
+        assertEquals("点开 App 同步课表", block.detail)
+        // 饭点块已报余额：未同步那块不再报一遍
+        val card = SmartArbiter.card(SmartFacts(nowMinute = 18 * 60, courses = emptyList(), balance = "¥8.49", scheduleSynced = false))
+        assertEquals(1, card.blocks.count { it.title == "¥8.49" })
+    }
+
+    @Test
     fun `拿不到的东西不上屏`() {
         // 什么都没有：不画占位符，也不假装「今天没课」，只报一句能解释的话
         val card = SmartArbiter.card(SmartFacts(nowMinute = 3 * 60, courses = emptyList()))

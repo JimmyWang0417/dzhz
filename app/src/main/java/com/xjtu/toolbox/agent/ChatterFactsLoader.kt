@@ -5,33 +5,28 @@ import com.xjtu.toolbox.util.toKx
 import android.content.Context
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.HolidayApi
-import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.TermWeeks
-import com.xjtu.toolbox.data.DataCache
 import java.time.LocalDate
 
 /**
- * 从本地缓存拼出 [ChatterFacts]。只读磁盘缓存：不联网、不读 Room（点一下屁岱就要出气泡，
- * 不能等），所以自建日程不算在内——闲话说错一句「今天没课」的代价很小。
- * 任何一步读不到就返回对应字段为空，绝不抛异常。
+ * 从本地缓存拼出 [ChatterFacts]。学期与周次和桌面小组件同一口径（[com.xjtu.toolbox.schedule.LocalAgenda]），
+ * 但只读磁盘、不读 Room：点一下屁岱就在主线程上要出气泡，不能等，所以自建日程不算在内——
+ * 闲话说错一句「今天没课」的代价很小。任何一步读不到就返回对应字段为空，绝不抛异常。
  */
 internal object ChatterFactsLoader {
 
-    fun load(ctx: Context, today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)): ChatterFacts = runCatching {
-        val cache = DataCache(ctx)
+    /** [loaded] 给了就用（屁岱首屏在后台线程已读过一份，含自建日程），不再读一遍。 */
+    fun load(
+        ctx: Context,
+        today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId),
+        loaded: com.xjtu.toolbox.schedule.TermAgenda? = null,
+    ): ChatterFacts = runCatching {
         val holidays = HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(ctx)).mapKeys { it.key.toJavaTime() }
         val nextHoliday = nextHoliday(holidays, today)
 
-        val schedule = ScheduleCache.readCurrentTermSchedule(cache)
-        val courses: List<CourseItem> = schedule?.courses.orEmpty()
-        val start = schedule?.start?.toJavaTime()
+        val agenda = loaded ?: com.xjtu.toolbox.schedule.LocalAgenda.load(ctx, withCustom = false)
 
-        fun coursesOn(date: LocalDate): List<CourseItem> {
-            if (start == null || holidays.containsKey(date)) return emptyList()
-            val week = TermWeeks.weekOf(start.toKx(), date.toKx())
-            return courses.filter { it.dayOfWeek == date.dayOfWeek.value && it.isInWeek(week) }
-                .sortedBy { it.startSection }
-        }
+        fun coursesOn(date: LocalDate): List<CourseItem> =
+            if (agenda?.start == null) emptyList() else agenda.coursesOn(date.toKx())
 
         ChatterFacts(
             today = coursesOn(today).map { ChatterFacts.Slot(it.courseName, it.startSection, it.endSection) },

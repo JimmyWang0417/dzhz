@@ -22,9 +22,13 @@ import kotlinx.serialization.json.JsonObject
 /** `:web` 在 serve 模式下对 `:server` 的会话（`docs/api-contract.md`「会话」）。 */
 class WebServeSession(private val client: HttpClient, private val holder: ServeTokenHolder) {
 
+    internal var tokenRevision: Int = 0
+        private set
+
     /** 贴上的令牌（空串 = 清掉）。设一次就够 —— 所有客户端都读同一个 [holder]。 */
     fun setToken(raw: String) {
         holder.token = raw.trim().takeIf { it.isNotEmpty() }
+        tokenRevision++
     }
 
     /** 手里有没有令牌（= 能不能打第一枪换 cookie）。 */
@@ -129,18 +133,19 @@ suspend fun detectApiMode(client: HttpClient): ApiMode? {
         "api", "campus", "campus-api" -> return ApiMode.CAMPUS_API
         else -> Unit
     }
-    val text = try {
-        client.get("$API_BASE/api/status").bodyAsText()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Throwable) {
-        return null
-    }
-    // 连上了但不是 serve 的状态形状（含解析不了）：按 campus-api 处理
-    val status = runCatching { AppJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
-    return if (status != null && "authenticated" in status && "username" !in status) {
+    val status = readBackendStatus(client) ?: return null
+    return if ("authenticated" in status && "username" !in status) {
         ApiMode.SERVE
     } else {
         ApiMode.CAMPUS_API
     }
+}
+
+internal suspend fun readBackendStatus(client: HttpClient): JsonObject? = try {
+    val text = client.get("$API_BASE/api/status").bodyAsText()
+    runCatching { AppJson.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
 }

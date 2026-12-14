@@ -81,6 +81,7 @@ fun demoTermReport(): TermReport {
             lateLaunches = 37, payCodeOpens = 286,
             hourly = listOf(9, 5, 2, 1, 0, 0, 4, 96, 88, 61, 54, 103, 142, 70, 52, 48, 57, 112, 98, 64, 61, 59, 46, 33).map { it.toLong() },
             features = 21, busiestDay = LocalDate(2026, 1, 12) to 31L,
+            latestNight = LocalDate(2026, 1, 8) to 3, lateNightCount = 14,
         ),
         // 周末、国庆、元旦空着，期末那几周最满
         daily = List(133) { i ->
@@ -98,7 +99,7 @@ fun demoTermReport(): TermReport {
             missed = 2, cancelled = 5, perWeekday = listOf(8, 6, 9, 7, 5, 7, 4), earliestIn = "07:42", leaves = 18,
         ),
         study = StudyStats(
-            submitted = 27, lastMinute = 6, topCourse = "大学物理" to 8, zyxfPreviews = 64, zyxfDownloads = 12,
+            submitted = 27, lastMinute = 6, topCourse = "大学物理" to 8, zyxfDownloads = 36,
             zyxfTop = "高等数学" to 21, roomQueries = 15, topRoomBuilding = "主楼" to 9, exams = 7,
             examPeak = LocalDate(2026, 6, 24) to 2, examSpan = LocalDate(2026, 6, 20) to LocalDate(2026, 7, 2),
         ),
@@ -108,6 +109,121 @@ fun demoTermReport(): TermReport {
             CrossInsight("flame", "期末冲刺期", "从考前一周到最后一门考完（6 月 13 日—7 月 2 日），你约了 11 次图书馆座位，吃了 6 顿夜宵"),
         ),
         // 每次预览换一个种子，方便看称号和文案的变化
-        seed = System.nanoTime().toString(),
+    )
+}
+
+/** 年度总结的演示数据：调试入口和预览用，数字随手编的，但量级贴近一个普通本科生（大四、明年毕业）的一年。 */
+fun demoYearReport(year: Int = 2026): YearReport {
+    val t = demoTermReport()
+    val d = { m: Int, day: Int -> LocalDate(year, m, day) }
+    return YearReport(
+        year = year,
+        from = d(1, 1),
+        until = d(12, 26),
+        courses = YearCourses(
+            courses = 19, sections = 812,
+            perMonth = listOf(46, 12, 96, 104, 98, 88, 30, 0, 92, 108, 102, 36),
+            early = 71,
+            topTeacher = "王建国" to 96, topBuilding = "主楼A" to 288, topCourse = "高等数学(II)" to 114,
+            firstClass = d(2, 23) to "大学物理",
+        ),
+        grades = YearGrades(count = 17, credits = 49.5, gpa = 3.68, best = ScoreItem(courseName = "程序设计基础", score = "98", scoreValue = 98.0), top95 = 3, failed = 0),
+        card = YearCard(
+            spend = 9168.0,
+            monthly = listOf(612.0, 188.0, 902.0, 988.0, 1046.0, 876.0, 342.0, 96.0, 960.0, 1120.0, 1068.0, 970.0),
+            activeDays = 241, meals = 612, topCanteen = "康桥苑" to 268,
+            termDaily = 33.6, vacationDaily = 9.4,
+            priciestDay = d(11, 11) to 186.0,
+            longestAway = d(7, 12) to 46,
+            firstTx = com.xjtu.toolbox.card.Transaction(time = "$year-01-02 07:42:10", merchant = "康桥苑一楼", amount = -6.5),
+            isPartial = false,
+            topWindow = "康桥苑二楼麻辣烫" to 96,
+        ),
+        usage = t.usage, agent = t.agent, games = t.games, todos = t.todos, library = t.library,
+        fitness = "良好 · 82.6 分",
+        festivals = listOf(
+            FestivalDay("元宵", d(3, 3), "上了「大学物理」"),
+            FestivalDay("端午", d(6, 19), "21:40 还在康桥苑吃夜宵"),
+            FestivalDay("中秋", d(9, 25), "去了趟兴华超市"),
+            FestivalDay("平安夜", d(12, 24), "在康桥苑吃了 2 顿"),
+        ),
+        seasons = listOf(
+            Season(
+                SeasonKey.WINTER_START, moment = null,
+                items = listOf(
+                    SeasonItem(d(1, 2), "今年第一笔", "", "07:42，在康桥苑一楼"),
+                    SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
+                ),
+                sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,
+            ),
+            Season(
+                SeasonKey.SPRING,
+                moment = SeasonMoment(d(3, 28), d(4, 3), "第五届春见樱花节", "兴庆、雁塔、创新港的樱花一起开了", "樱花开的那周", "上了 22 节课"),
+                items = listOf(
+                    SeasonItem(d(2, 23), "今年第一节课", "", "「大学物理」"),
+                    SeasonItem(d(4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", "约了图书馆二楼南"),
+                    SeasonItem(d(5, 1), "劳动节", "", "06:58 就刷了第一笔，起得真早"),
+                ),
+                sections = 298, meals = 231, topPlace = "梧桐苑" to 64, away = null,
+            ),
+            Season(
+                SeasonKey.SUMMER, moment = null,
+                items = listOf(
+                    SeasonItem(d(6, 13), "四六级", "上半年大学英语四六级笔试", "上了「线性代数」"),
+                    SeasonItem(d(6, 24), "毕业典礼", "4849 名本科同学在兴庆校区毕业", "和小岱聊了 12 句"),
+                    SeasonItem(d(7, 5), "春季学期结束", "", "那学期你是「泡馆」", priority = 4),
+                    SeasonItem(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着"),
+                    SeasonItem(d(8, 19), "七夕", "", "22:10 还在康桥苑吃夜宵"),
+                ),
+                sections = 118, meals = 120, topPlace = "康桥苑" to 42, away = d(7, 12) to 46,
+            ),
+            Season(
+                SeasonKey.AUTUMN,
+                moment = SeasonMoment(d(11, 23), d(11, 29), "第八届金色梧桐节", "梧桐道一片金黄", "梧桐节那周", "去了 3 趟图书馆"),
+                items = listOf(
+                    SeasonItem(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了「操作系统」等 3 门课"),
+                    SeasonItem(d(9, 25), "中秋", "", "去了趟兴华超市"),
+                    SeasonItem(d(10, 21), "今年最满的一天", "", "满课，一天 10 节"),
+                ),
+                sections = 302, meals = 228, topPlace = "南洋餐厅" to 51, away = null,
+            ),
+            Season(
+                SeasonKey.WINTER_END,
+                moment = SeasonMoment(d(12, 7), d(12, 8), "今冬第一场雪", "大雪节气前后，西安下了今冬第一场雪", "下雪那两天", "上了 6 节课"),
+                items = listOf(
+                    SeasonItem(d(12, 12), "四六级", "下半年大学英语四六级笔试", "约了图书馆三楼北"),
+                    SeasonItem(d(12, 24), "平安夜", "", "21:30 还在康桥苑吃夜宵"),
+                ),
+                sections = 36, meals = 70, topPlace = "康桥苑" to 22, away = null,
+            ),
+        ),
+        specialDays = listOf(
+            d(10, 21) to "上了 10 节课，刷了 6 次卡，打开盒子 21 次",
+            d(4, 15) to "上了 8 节课，刷了 7 次卡，打开盒子 18 次",
+            d(6, 24) to "刷了 5 次卡，打开盒子 26 次",
+        ),
+        project = t.project,
+        installedOn = d(3, 10),
+        cohort = Cohort(enrollYear = 2023, postgraduate = false, enrolledThisFall = true, schoolingYears = 4),
+        journey = Journey(
+            terms = listOf("大一上" to 3.21, "大一下" to 3.38, "大二上" to 3.30, "大二下" to 3.52, "大三上" to 3.61, "大三下" to 3.68, "大四上" to 3.85),
+            courses = 58, credits = 152.5, top95 = 7,
+            best = ScoreItem(courseName = "程序设计基础", score = "98", scoreValue = 98.0),
+            madeUp = 1,
+        ),
+        eventDays = listOf(
+            EventDay(d(4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", "上了 4 节课，在梧桐苑吃了 2 顿", true),
+            EventDay(d(6, 7), "高考", "全国 1290 万人走进高考考场", "在康桥苑吃了 2 顿", false),
+            EventDay(d(6, 13), "四六级", "上半年大学英语四六级笔试", "在南洋餐厅吃了一顿", false),
+            EventDay(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着", false),
+            EventDay(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了 2 节课，在康桥苑吃了 3 顿", true),
+            EventDay(d(12, 19), "考研", "2027 年研究生考试初试（12 月 19—20 日）", "打开了 6 次盒子", false),
+        ),
+        lateNight = LateNight(d(6, 28), "3 点多", null, examWeek = true, nights = 23),
+        stays = listOf(StayDay("中秋", d(9, 25), "18:20，在梧桐苑吃了晚饭")),
+        trips = listOf(
+            Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backMeal = true),
+            Trip("暑假", 46, d(7, 11), "8:15，在兴华超市", d(8, 27), "11:48，在康桥苑", backMeal = true),
+        ),
     )
 }

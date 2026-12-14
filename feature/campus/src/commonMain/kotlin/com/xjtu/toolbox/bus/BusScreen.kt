@@ -73,7 +73,6 @@ import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -90,7 +89,6 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
     val vm: BusViewModel = viewModel { BusViewModel(source) }
     val listState = rememberLazyStaggeredGridState()
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeparted by rememberSaveable { mutableStateOf(false) }
     val today = vm.dates.first()
@@ -118,17 +116,18 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = { GlassTopAppBar(title = "校车查询", glass = glass, scrollBehavior = scrollBehavior, onBack = onBack) },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass).nestedScroll(scrollBehavior.nestedScrollConnection)) {
+    PageScaffold(
+        title = "校车查询",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+    ) { page ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val twoPane = maxWidth >= TWO_PANE_MIN_WIDTH && maxWidth > maxHeight
             Row(Modifier.fillMaxSize()) {
                 if (twoPane) {
                     Column(
                         Modifier.width(SIDE_PANE_WIDTH).fillMaxHeight().verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 8.dp, top = 8.dp + glassTop, bottom = 16.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 8.dp + page.top, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) { BusFilters(vm, today, shown.size, narrowSearch = true) }
                 }
@@ -136,13 +135,13 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
                     isRefreshing = vm.isLoading && vm.runs.isNotEmpty(),
                     onRefresh = vm::load,
                     scrollBehavior = scrollBehavior,
-                    topPadding = glassTop,
+                    topPadding = page.top,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     AdaptiveCardGrid(
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         state = listState,
-                        contentPadding = PaddingValues(start = if (twoPane) 8.dp else 16.dp, end = 16.dp, top = 8.dp + glassTop, bottom = 16.dp),
+                        contentPadding = PaddingValues(start = if (twoPane) 8.dp else 16.dp, end = 16.dp, top = 8.dp + page.top, bottom = 16.dp),
                         spacing = 10.dp,
                     ) {
                         if (!twoPane) {

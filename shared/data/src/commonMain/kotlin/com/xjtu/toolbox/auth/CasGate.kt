@@ -16,8 +16,9 @@ import java.util.concurrent.locks.ReentrantLock
  * 2. **最小间隔**：相邻两次凭据提交至少间隔 [MIN_INTERVAL_MS]，把突发登录平滑成串行慢速流。
  * 3. **失败退避**：连续失败 ≥3 次后指数退避（30s 起，封顶 10 分钟），阻断「失败→立刻重试」
  *    的风控触发模式。任何一次成功即清零。
- * 4. **密码熔断联动**：[passwordLatch] 返回 true（密码已确认失效）时直接拒绝提交，
- *    避免后台保活/重登用错误密码反复撞认证接口。
+ * 4. **拒过的密码不再交**：统一认证明确拒过的「账号 + 密码」（[markRejected]）再提交时直接拦下，
+ *    避免后台保活/重登用错误密码反复撞认证接口；换了密码、或用户在登录界面亲手确认（[forgetRejected]）才放行。
+ *    按凭据记、不按会话对象记：后台任务临时建的会话实例也遵守同一份名单。
  *
  * 注意：SSO 复用（GET cas/login 且 TGC 有效直接 302）**不经过**本闸门——那类请求不带密码，
  * 不会触发风控，限制它们只会拖慢体验。
@@ -41,9 +42,24 @@ object CasGate {
     /** 公平锁：先到先得，避免某个子系统饿死。 */
     private val lock = ReentrantLock(true)
 
-    /** 由 AppLoginState 注入：返回 true 表示密码已确认失效（全局熔断中）。 */
-    @Volatile
-    var passwordLatch: (() -> Boolean)? = null
+    /** 账号 → 被拒那个密码的指纹（不存明文）。 */
+    private val rejected = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** 统一认证明确拒绝了这组账号密码。 */
+    fun markRejected(username: String, password: String) {
+        rejected[username] = fingerprint(password)
+    }
+
+    /** 这个账号换了密码、或用户亲手确认要再验一次：放行。 */
+    fun forgetRejected(username: String) {
+        rejected.remove(username)
+    }
+
+    private fun isRejected(credential: Pair<String, String>?): Boolean =
+        credential != null && rejected[credential.first] == fingerprint(credential.second)
+
+    private fun fingerprint(password: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray()).joinToString("") { "%02x".format(it) }
 
     private var lastPostAt = 0L
     private var consecutiveFailures = 0
@@ -62,11 +78,11 @@ object CasGate {
      * 最小间隔仅约束两次**独立登录流程**之间的节奏。
      */
     @Throws(ThrottledException::class)
-    fun <T> withCredentialPost(sameFlow: Boolean = false, block: () -> T): T {
-        checkAllowed()
+    fun <T> withCredentialPost(credential: Pair<String, String>?, sameFlow: Boolean = false, block: () -> T): T {
+        checkAllowed(credential)
         lock.lock()
         try {
-            checkAllowed() // 等锁期间状态可能已变化（他人失败触发退避 / 密码熔断）
+            checkAllowed(credential) // 等锁期间状态可能已变化（他人失败触发退避）
             val minInterval = if (consecutiveFailures == 0) MIN_INTERVAL_OK_MS else MIN_INTERVAL_FAIL_MS
             val sinceLast = elapsedRealtimeMs() - lastPostAt
             if (!sameFlow && sinceLast in 0 until minInterval) {
@@ -92,8 +108,8 @@ object CasGate {
      * 和 [checkAllowed] 的区别是**不抛异常**。给后台批量任务用：与其让它们一个个去撞锁、
      * 每个等满间隔、最后全部失败，不如开跑前先问一句，被挡就整轮不跑。
      */
-    fun blockedReason(): String? {
-        if (passwordLatch?.invoke() == true) return "密码已失效，自动登录已暂停"
+    fun blockedReason(credential: Pair<String, String>?): String? {
+        if (isRejected(credential)) return "密码已失效，自动登录已暂停"
         lock.lock()
         try {
             val remain = backoffUntil - elapsedRealtimeMs()
@@ -104,8 +120,8 @@ object CasGate {
         return null
     }
 
-    private fun checkAllowed() {
-        if (passwordLatch?.invoke() == true) {
+    private fun checkAllowed(credential: Pair<String, String>?) {
+        if (isRejected(credential)) {
             throw ThrottledException("密码已失效，已暂停自动登录以保护账号")
         }
         lock.lock()

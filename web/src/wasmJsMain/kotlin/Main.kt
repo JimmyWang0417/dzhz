@@ -17,6 +17,7 @@ fun main() {
         var appearanceTick by remember { mutableIntStateOf(0) }
         val settings = remember { SettingsStore() }
         XJTUToolBoxTheme(
+            useHomeWallpaperSeed = true,
             darkModeOverride = remember(appearanceTick) { settings.darkMode },
             dynamicColor = remember(appearanceTick) { settings.dynamicColor },
             customColorHex = remember(appearanceTick) { settings.themeSeedHex(dark = false) },

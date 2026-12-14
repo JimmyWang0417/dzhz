@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,7 +66,7 @@ object AgentLocation {
         val l = settingsLauncher ?: return false
         val wait = CompletableDeferred<Unit>().also { settingsPending = it }
         withContext(Dispatchers.Main) {
-            Toast.makeText(context, "请打开定位后返回", Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("请打开定位后返回")
             l.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         }
         wait.await()

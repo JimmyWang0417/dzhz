@@ -8,8 +8,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -40,6 +49,7 @@ import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiSystemTextStyle
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -50,8 +60,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 正文从此不再录进采样层，顶栏就没有模糊。
  */
 @Composable
-actual fun rememberCouiPageBackdrop(): CouiPageBackdrop? {
-    val backdrop = rememberCouiBackdrop()
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? {
+    val backdrop = rememberCouiBackdrop(parent = parent.androidBackdrop())
     return remember(backdrop) { AndroidCouiPageBackdrop(backdrop) }
 }
 
@@ -67,39 +77,167 @@ actual fun rememberCouiPageBackdrop(): CouiPageBackdrop? {
  */
 private class AndroidCouiTopBarScrollBehavior(
     val behavior: CouiTopAppBarScrollBehavior,
+    private val scrolledUnderPx: Float,
+    private val alignPx: Float,
+    /** 正文滚过这么多才开始起雾：这一段只是把正文和顶栏之间的缝走完，还没有东西钻进去。 */
+    private val deadPx: Float,
+    /** 回弹的死区：轻轻一拉、马上弹回的不起雾。 */
+    private val bounceDeadPx: Float,
 ) : CouiTopBarScrollBehavior {
     var pinned: Boolean = false
+
+    /** 正文滚过的量（上报的像素，或没有上报时的估算）；顶栏背景按它淡入，钻进去多少雾就多浓。 */
+    private var contentScrollPx by mutableFloatStateOf(0f)
+    /**
+     * 回弹把正文带上去的量：内容不满一屏（或已经到底）时上拉，列表没滚、正文却被回弹带到顶栏下面。
+     * 松手即清零，回弹归位时背景跟着退。
+     */
+    private var bouncePx by mutableFloatStateOf(0f)
+    /** 正文到不了顶栏下面（见 [reportScrollOffset] 的负数）：滚动、回弹都不起雾。 */
+    private var shielded by mutableStateOf(false)
+    val backgroundFraction: Float
+        get() = if (shielded) 0f
+            else (maxOf(contentScrollPx - deadPx, bouncePx - bounceDeadPx) / scrolledUnderPx).coerceIn(0f, 1f)
+
+    // 这一次拖动：手指走过的量、起手时列表的位置。两者之差就是被回弹吃掉的那部分
+    private var dragging = false
+    private var dragRawPx = 0f
+    private var dragStartPx = 0f
+    private var reportedPx = 0f
+
+    /** 位置只有「到没到顶」两档（[reportScrolled]）：背景要靠慢弹簧拉成过渡；有像素时跟手。 */
+    var stepped by mutableStateOf(false)
+        private set
+    private var aligned: Boolean? = null
+
+    /**
+     * 当前挂着几个上报：挂着时只信上报。嵌套滚动里「消费」的量含回弹：内容不满一屏时上拉被回弹吃掉，
+     * 估算会记成滚过了，回弹的动画却不走嵌套滚动、减不回来，松手后背景就一直留着。
+     * 按「挂着」而不是「报过」算：同一顶栏下切到没接上报的视图（日程周视图）时还得靠估算。
+     */
+    private var reporters = 0
+
+    override fun reporterAttached(attached: Boolean) {
+        reporters = (reporters + if (attached) 1 else -1).coerceAtLeast(0)
+        if (!attached) {
+            // 只收背景，不动折叠状态：接手的列表（切周、切分栏）多半也在顶上，大标题不该为此弹开
+            stepped = true
+            shielded = false
+            contentScrollPx = 0f
+            aligned = null
+        }
+    }
 
     /**
      * 页面把正文的实际位置报进来时，顺带把折叠状态摆正：程序化滚动（换会话、自动滚到底、恢复位置）
      * 不经过嵌套滚动，顶栏不会自己收；正文已经滚开却还展开着、或回到顶部却还收着，就用它对齐。
+     * 上报也校正 [backgroundFraction]。
      */
     override fun reportScrolled(scrolled: Boolean) {
-        if (!pinned) behavior.state.alignToContent(scrolled)
+        stepped = true
+        shielded = false
+        reportedPx = if (scrolled) Float.MAX_VALUE else 0f
+        contentScrollPx = if (scrolled) deadPx + scrolledUnderPx else 0f
+        if (scrolled != aligned) align(scrolled)
+    }
+
+    override fun reportScrollOffset(px: Float) {
+        stepped = false
+        shielded = px < 0f
+        reportedPx = px.coerceAtLeast(0f)
+        contentScrollPx = px.coerceIn(0f, deadPx + scrolledUnderPx)
+        val scrolled = px > alignPx
+        if (scrolled != aligned) align(scrolled)
+    }
+
+    /**
+     * 正文在「滚开 / 回到顶部」之间换边时把折叠状态摆正。第一次报「在顶部」不算换边：
+     * 大标题收着、正文停在顶上是手势能走到的正常状态，新接手的列表不该把它弹开。
+     */
+    private fun align(scrolled: Boolean) {
+        val first = aligned == null
+        aligned = scrolled
+        if (!pinned && (!first || scrolled)) behavior.state.alignToContent(scrolled)
+    }
+
+    private val holds = HashMap<Any, () -> Boolean>()
+
+    override fun holdCollapse(owner: Any, pulled: (() -> Boolean)?) {
+        if (pulled == null) holds.remove(owner) else holds[owner] = pulled
     }
 
     private val connection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
-            if (pinned) Offset.Zero else behavior.nestedScrollConnection.onPreScroll(available, source)
+            if (pinned || (available.y < 0f && holds.values.any { it() })) Offset.Zero
+            else behavior.nestedScrollConnection.onPreScroll(available, source)
 
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-            if (pinned) Offset.Zero else behavior.nestedScrollConnection.onPostScroll(consumed, available, source)
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            if (reporters == 0) {
+                stepped = false
+                contentScrollPx = (contentScrollPx - consumed.y).coerceIn(0f, deadPx + scrolledUnderPx)
+            } else if (source == NestedScrollSource.UserInput) {
+                if (!dragging) {
+                    dragging = true
+                    dragRawPx = 0f
+                    dragStartPx = reportedPx
+                }
+                dragRawPx = (dragRawPx - consumed.y).coerceAtLeast(0f)
+                // 子级消费的量里，列表真滚掉的那部分已经报上来了，剩下的是回弹；回弹有阻尼，位移只有手指的一部分
+                val scrolled = (reportedPx - dragStartPx).coerceAtLeast(0f)
+                bouncePx = ((dragRawPx - scrolled).coerceAtLeast(0f) * BounceTravel).coerceAtMost(bounceDeadPx + scrolledUnderPx)
+            }
+            return if (pinned) Offset.Zero else behavior.nestedScrollConnection.onPostScroll(consumed, available, source)
+        }
 
-        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-            if (pinned) Velocity.Zero else behavior.nestedScrollConnection.onPostFling(consumed, available)
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            dragging = false
+            bouncePx = 0f
+            return if (pinned) Velocity.Zero else behavior.nestedScrollConnection.onPostFling(consumed, available)
+        }
     }
 
     override val nestedScrollConnection: NestedScrollConnection get() = connection
+}
+
+/** 背景从 0 到满所需的正文滚动距离。 */
+private val BackgroundRamp = 56.dp
+private val BackgroundDead = 8.dp
+/** 回弹要把正文带上去这么多才起雾：内容刚好满屏、只有一丁点可滚时，随手一拉不该闪一下雾。 */
+private val BounceDead = 48.dp
+
+/** 回弹时正文位移与手指位移之比（实测约 0.7）。 */
+private const val BounceTravel = 0.7f
+
+/**
+ * 顶栏背景的不透明度：停在顶部为 0，正文钻到顶栏下面多少就淡入多少。没有 behavior 的页判断不了，常显。
+ * 有像素时弹簧只抹平抖动；只有「到没到顶」两档时用慢弹簧拉成约半秒的过渡。
+ */
+@Composable
+fun CouiTopBarScrollBehavior?.backgroundAlphaState(): State<Float> {
+    val reporter = this as? AndroidCouiTopBarScrollBehavior
+    return animateFloatAsState(
+        targetValue = reporter?.backgroundFraction ?: 1f,
+        animationSpec = spring(dampingRatio = 1f, stiffness = if (reporter?.stepped == true) 120f else 400f),
+        label = "topBarBackground",
+    )
 }
 
 @Composable
 actual fun rememberCouiTopAppBarScrollBehavior(): CouiTopBarScrollBehavior =
     rememberCouiTopAppBarScrollBehavior(rememberCouiCollapsingAppBarState())
 
-/** 页面自己持有折叠状态时（带搜索的 `CollapsingTopAppBar`）用这个：位置上报与其它页同一套。 */
+/** 页面自己持有折叠状态时用这个：位置上报与其它页同一套。 */
 @Composable
-fun rememberCouiTopAppBarScrollBehavior(state: CouiCollapsingAppBarState): CouiTopBarScrollBehavior =
-    remember(state) { AndroidCouiTopBarScrollBehavior(CouiTopAppBarScrollBehavior(state)) }
+fun rememberCouiTopAppBarScrollBehavior(state: CouiCollapsingAppBarState): CouiTopBarScrollBehavior {
+    val threshold = with(LocalDensity.current) { BackgroundRamp.toPx() }
+    val density = LocalDensity.current
+    val align = with(density) { ScrolledUnderThreshold.toPx() }
+    val dead = with(density) { BackgroundDead.toPx() }
+    val bounceDead = with(density) { BounceDead.toPx() }
+    return remember(state, threshold, align, dead, bounceDead) {
+        AndroidCouiTopBarScrollBehavior(CouiTopAppBarScrollBehavior(state), threshold, align, dead, bounceDead)
+    }
+}
 
 /**
  * 双轨滚动：顶栏可见高度由弹簧追逻辑滚动，快速滑动时慢半拍。对外报的高度按逻辑位置算
@@ -118,13 +256,13 @@ fun Modifier.couiContentTrack(state: CouiCollapsingAppBarState?): Modifier =
  * 就是 COUI-Kit 的组件本身，没有一行自写版式或弹簧：
  * - `pinned = true` → 原版 `TopAppBar`（52dp 小标题）；
  * - 否则 → 原版 `LargeTopAppBar`（110dp → 52dp、原版 `AppBarLayout` 测量 + 原版
- *   `CouiTopAppBarSurface` 渐变模糊 + `CouiCollapsingAppBarState` 弹簧）；
+ *   `CouiTopAppBarSurface` 底色渐隐 + `CouiCollapsingAppBarState` 弹簧）；
  * - 折叠进度由 [CouiTopBarScrollBehavior] 驱动，页面把它接到滚动容器祖先的 `nestedScroll`。
  *
  * 集成侧的三个包装：
  * - `bottomContent`：COUI 顶栏没有底部槽位，集成侧给原版组件加了一个，排在标题行下面、同一块表面里；
  * - `subtitle`：COUI 没有副标题槽位，放进 `title` 槽、在原版标题下面多渲一行小字；
- * - `color`：玻璃页传进来的是 Transparent（表面自己铺模糊），用页面底色当原版渐隐色；
+ * - `color`：玻璃页传进来的是 Transparent（表面自己铺页面底色渐隐）；
  *   经典风格传进来的是不透明底色，正好就是它的背景色。
  *
  * [pageBackdrop] 为 null（经典风格 / 非玻璃）时保留实色底兜底：COUI 组件照原版排版，
@@ -141,11 +279,15 @@ actual fun CouiPageTopAppBar(
     subtitle: String?,
     titleColor: Color,
     pinned: Boolean,
+    titleModifier: Modifier,
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleTabs: (@Composable () -> Unit)?,
     titleSize: TextUnit?,
 ) {
+    // 标签当标题的页没有大标题：顶栏钉成一行，标签居中
+    val pinned = pinned || titleTabs != null
     val dark = LocalIsDarkTheme.current
     val backdrop = (pageBackdrop as? AndroidCouiPageBackdrop)?.backdrop
     val behavior = (scrollBehavior as? AndroidCouiTopBarScrollBehavior)?.behavior
@@ -157,9 +299,12 @@ actual fun CouiPageTopAppBar(
     val resolvedTitle = if (pinned) title.ifBlank { largeTitle } else largeTitle.ifBlank { title }
     val resolvedSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val resolvedTitleColor = titleColor.takeOrElse { MiuixTheme.colorScheme.onSurface }
+    // 底栏上那一格才挂标题手势（判据见 `Modifier.tabTitleSwipe`）：原生四格与用户从首页挑进底栏的
+    // 任意子页都走同一个顶栏，所以这一条写在组件内部，调用方不必（也无法）逐个记得接。
+    val resolvedTitleModifier = titleModifier.tabTitleSwipe()
+    val backgroundAlpha by scrollBehavior.backgroundAlphaState()
     val subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    // 顶栏底色：玻璃页传进来的 color 是 Transparent，经典风格是不透明底色。
-    // 渐隐色层已从 CouiTopAppBarSurface 摘掉，这里只算给经典风格的实底兜底用。
+    // 顶栏底色：玻璃页传进来的 color 是 Transparent（表面自己铺模糊 + 叠色），经典风格是不透明底色。
     val scrimColor = if (color == Color.Unspecified || color.alpha == 0f) {
         MiuixTheme.colorScheme.surface
     } else {
@@ -172,6 +317,7 @@ actual fun CouiPageTopAppBar(
             subtitleColor = subtitleColor,
             fontSize = titleSize,
             collapsedFraction = { if (pinned) 0f else behavior?.state?.collapsedFraction ?: 0f },
+            modifier = resolvedTitleModifier,
         )
     }
     // 副标题在大标题下面占一行：展开高度跟着加高，不然会压到正文上
@@ -203,6 +349,7 @@ actual fun CouiPageTopAppBar(
                 navigationIcon = navigationIcon,
                 actions = actions,
                 bottomContent = bottomContent,
+                titleTabs = titleTabs,
             )
         }
         return
@@ -210,6 +357,7 @@ actual fun CouiPageTopAppBar(
     CouiPageBar(
         pinned = pinned,
         backdrop = backdrop,
+        backgroundAlpha = { backgroundAlpha },
         colors = CouiTopAppBarDefaults.colors(
             backgroundColor = scrimColor,
             titleColor = resolvedTitleColor,
@@ -223,6 +371,7 @@ actual fun CouiPageTopAppBar(
         navigationIcon = navigationIcon,
         actions = actions,
         bottomContent = bottomContent,
+        titleTabs = titleTabs,
     )
 }
 
@@ -242,20 +391,24 @@ private fun CouiPageBar(
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
+    titleTabs: (@Composable () -> Unit)? = null,
+    backgroundAlpha: () -> Float = { 1f },
 ) {
-    // bottomContent（分段控件、分类胶囊）放进 COUI 表面里：模糊和渐隐从标题一直铺到它下沿再淡出，
-    // 它采的是顶栏那层模糊（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
+    // bottomContent（分段控件、分类胶囊）放进 COUI 表面里：底色从标题一直铺到它下沿再淡出，
+    // 它采的是顶栏那层背景（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
     // 渐隐在标题行下沿就到头了，切换条底下直接是清晰的正文，像单独浮着的一块。
     if (pinned) {
         TopAppBar(
             modifier = modifier,
-            title = title,
+            title = titleTabs ?: title,
+            centerTitle = titleTabs != null,
             navigationIcon = navigationIcon,
             actions = actions,
             dark = dark,
             colors = colors,
             backdrop = backdrop,
             bottomContent = bottomContent,
+            backgroundAlpha = backgroundAlpha,
         )
     } else {
         LargeTopAppBar(
@@ -269,6 +422,7 @@ private fun CouiPageBar(
             expandedHeight = expandedHeight,
             backdrop = backdrop,
             bottomContent = bottomContent,
+            backgroundAlpha = backgroundAlpha,
         )
     }
 }
@@ -290,6 +444,8 @@ private fun CouiPageTitle(
     fontSize: TextUnit? = null,
     /** 顶栏折叠进度：副标题随它淡出并收起高度，收起后只剩居中的小标题（布局阶段读）。 */
     collapsedFraction: () -> Float = { 0f },
+    /** 挂在这一块标题上的手势（主界面「标题上左右滑切模块」），默认不动 → 版式与从前一致。 */
+    modifier: Modifier = Modifier,
 ) {
     // 覆盖字号时按 COUI 的 HomeTitle 排版重新算一遍（字号变了行高要跟着变），
     // 这样和「大标题收起后」的标题字形、字重完全一致。
@@ -321,10 +477,12 @@ private fun CouiPageTitle(
         )
     }
     if (subtitle == null) {
-        titleText()
+        // 手势挂在这一层、并且铺满顶栏分给标题的那一条：划的落点和看得见的标题对得上，
+        // 也不至于只剩一个字的宽度能划到（外层的测量只按标题区给约束，不会变宽）
+        Box(Modifier.then(modifier).fillMaxWidth()) { titleText() }
         return
     }
-    Column {
+    Column(Modifier.then(modifier)) {
         titleText()
         // 副标题不跟着标题一起缩小（那样收起后是一行看不清的小字）：折叠前半程淡掉，高度同步收起
         Box(

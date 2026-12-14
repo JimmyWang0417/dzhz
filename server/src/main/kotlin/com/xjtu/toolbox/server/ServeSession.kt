@@ -80,8 +80,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         // 考勤（`new_attendance`）：`/api/attendance/{terms,records}` 要它。它直连本科生业务站登录
         // （`AttendanceLogin`：入口 → CAS → 换业务令牌），不借别的站点会话。
         register(AttendanceSession())
-        // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。它直连本域根路径 → 302 到
-        // 统一认证（与教务同型，不经过开放平台/OAuth 授权页，见 `LmsLogin`），不借别的站点会话。
+        // 思源学堂（`lms`）：`/api/lms/{courses,activities,activity}` 要它。identity1 的 PKCE 授权码流程
+        // 经统一认证换学堂会话（见 `LmsLogin`），不借别的站点会话。
         register(LmsSession())
         register(JiaocaiSession())
         // 移动教务（`jwapp`）：`/api/jwapp/scores` 要它；同一族的 `/api/jwapp/precise-scores` 要的是
@@ -158,7 +158,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
             AccountContext.activeAccountId = user
             AccountContext.activeAccountType = accountType.toCoreAccountType()
             sessionManager.reconfigureForAccount(suffix)
-            sessionManager.setCredentials(user, password)
+            // 用户亲手提交的：即使和原来一样也解除熔断，去统一认证实际验一次
+            sessionManager.setCredentials(user, password, userConfirmed = true)
             sessionManager.accountType = accountType
             // 缓存过的设备指纹与 RSA 公钥要带进来：前者避免学校把它当成新设备（多一发短信），
             // 后者省掉 `GET https://login.xjtu.edu.cn/cas/jwt/publicKey` 那一枪。

@@ -20,20 +20,23 @@ import kotlinx.serialization.json.jsonObject
 /** 用户自己确认的抵扣（`课程号 -> 课组 id`），按账号存本机。教务并不知道。 */
 object DegreeConfirmations {
     private const val KEY = "confirmed"
-    private fun store() = keyValueStore("degree" + AccountContext.safeSuffix())
+    private fun store(demo: Boolean) = keyValueStore("degree" + if (demo) {
+        AccountContext.suffixFor(com.xjtu.toolbox.account.DEMO_ACCOUNT_ID)
+    } else AccountContext.safeSuffix())
 
-    fun load(): Map<String, String> = runCatching {
-        AppJson.parseToJsonElement(store().getString(KEY) ?: "{}").jsonObject
+    fun load(demo: Boolean = false): Map<String, String> = runCatching {
+        AppJson.parseToJsonElement(store(demo).getString(KEY) ?: "{}").jsonObject
             .mapNotNull { (k, v) -> v.safeStringOrNull()?.let { k to it } }.toMap()
     }.getOrDefault(emptyMap())
 
-    fun save(value: Map<String, String>) {
-        store().putString(KEY, JsonObject(value.mapValues { JsonPrimitive(it.value) }).toString())
+    fun save(value: Map<String, String>, demo: Boolean = false) {
+        store(demo).putString(KEY, JsonObject(value.mapValues { JsonPrimitive(it.value) }).toString())
     }
 }
 
 /** 成绩和进度都不落盘：每次进页面现查。 */
 internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
+    private val demo = source is com.xjtu.toolbox.demo.DemoDegreeSource
     private var raw: DegreeRaw? = null
     private var mine: DegreeRaw? = null
     private var browsingPlan: DegreePlanSummary? = null
@@ -43,7 +46,7 @@ internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
     var error by mutableStateOf<Throwable?>(null); private set
     var recalculating by mutableStateOf(false); private set
     var notice by mutableStateOf<String?>(null); private set
-    var confirmed by mutableStateOf(DegreeConfirmations.load()); private set
+    var confirmed by mutableStateOf(DegreeConfirmations.load(demo)); private set
 
     /** 正在看别的方案：用成绩对照估算，不读教务报告，也不套用个人抵扣。 */
     var browsing by mutableStateOf(false); private set
@@ -174,7 +177,7 @@ internal class DegreeViewModel(private val source: DegreeSource) : ViewModel() {
 
     private fun update(value: Map<String, String>) {
         confirmed = value
-        DegreeConfirmations.save(value)
+        DegreeConfirmations.save(value, demo)
         raw?.let(::rebuild)
     }
 }

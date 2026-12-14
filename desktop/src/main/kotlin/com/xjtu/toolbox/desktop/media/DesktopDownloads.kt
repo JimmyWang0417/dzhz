@@ -4,7 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.desktop.lms.DesktopLmsSaver
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManager
-import com.xjtu.toolbox.media.JvmDownloadEngine
+import com.xjtu.toolbox.media.HttpDownloadEngine
 import com.xjtu.toolbox.media.JvmDownloadFileSystem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +40,7 @@ object DesktopDownloads {
         // 账号在建这一份时**定死**：store 的文件名是 `download_tasks<账号后缀>`，
         // 显式传 null 得到的是 `download_tasksdefault`（不跟着「建实例那一刻」的 activeAccountId 变，见 AccountContext.suffixFor）。
         store = DesktopDownloadTaskStore(accountId),
-        engine = JvmDownloadEngine(),
+        engine = HttpDownloadEngine(),
         fileSystem = JvmDownloadFileSystem(),
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
     )

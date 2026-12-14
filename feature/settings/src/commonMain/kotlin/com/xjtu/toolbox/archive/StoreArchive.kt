@@ -74,8 +74,14 @@ object StoreArchive {
      * 导入侧据此**读**——老档案里同一个键可能是 `t="i"`（单元素集合被猜成 int）或 `t="s"` + `""`（空集合），
      * Android 落它用 `getStringSet`，读到一个非集合值就是 `ClassCastException`。
      */
-    private fun declaredValue(base: String, key: String, value: StoreValue): StoreValue =
-        if (ArchiveRegistry.isStringSet(base, key)) asStringSet(value) else value
+    private fun declaredValue(base: String, key: String, value: StoreValue, fromWeb: Boolean = false): StoreValue = when {
+        ArchiveRegistry.isStringSet(base, key) -> asStringSet(value)
+        fromWeb && value is StoreValue.SetValue -> StoreValue.S(value.v.joinToString(","))
+        else -> value
+    }
+
+    /** 网页端写进 manifest 的 `createdBy`。 */
+    private const val WEB_CREATED_BY = "web"
 
     /**
      * 把反推出来的值摊成字符串集合：已是集合的原样返回；字符串按分隔符拆（web 逗号 / 桌面 `\u0000` 都支持）；
@@ -122,6 +128,9 @@ object StoreArchive {
         val mirror = mode == ArchiveImportMode.MIRROR
         val steps = mutableListOf<ArchiveImportStep>()
         var diff = ArchiveImportDiff()
+        // 网页端早年导出时把含逗号的字符串都猜成了集合（底栏顺序这种有序串也在内）：来自网页的档案里，
+        // 没声明成集合的「集合」还原回逗号串，见 [declaredValue]
+        val fromWeb = validated.manifest.createdBy == WEB_CREATED_BY
 
         validated.records.forEach record@{ record ->
             if (ArchiveRegistry.isExcluded(record.base)) return@record
@@ -130,7 +139,7 @@ object StoreArchive {
             snapshot.keys.forEach keyLoop@{ (key, value) ->
                 val at = snapshot.writtenAt[key]
                 // 归一与落地整条都不许往上抛：归一不了 ⇒ 这一笔不写，计数上等于本端胜。
-                val declared = runCatching { declaredValue(record.base, key, value) }.getOrNull()
+                val declared = runCatching { declaredValue(record.base, key, value, fromWeb) }.getOrNull()
                 if (declared == null) {
                     diff = diff.copy(keysKept = diff.keysKept + 1)
                     return@keyLoop
@@ -169,6 +178,24 @@ object StoreArchive {
         source.filePaths().forEach fileLoop@{ path ->
             val (relPath, suffix) = ArchivePaths.parseFilePath(path) ?: return@fileLoop
             val family = suffix to relPath.substringBefore('/')
+            // 行族（自建日程、下载任务、书架）逐行比对，不当成一整份文件：本端表里有别的行不等于档案里的行都有了
+            val rowFamily = ArchiveRowFamilies.of(relPath)?.takeIf { suffix.isEmpty() }
+            if (rowFamily != null) {
+                val rows = runCatching {
+                    val content = source.readFile(path) ?: return@runCatching null
+                    ArchiveRowFamilies.planRows(rowFamily, target.readFile("", relPath), content, mirror)
+                }.getOrNull()
+                if (rows == null) {
+                    diff = diff.copy(filesSkipped = diff.filesSkipped + 1)
+                    return@fileLoop
+                }
+                if (rows.add.isNotEmpty() || rows.replace.isNotEmpty()) {
+                    steps += ArchiveImportStep.WriteRows(relPath, rows.add, rows.replace)
+                }
+                val change = RowFamilyChange(rowFamily, rows.add.size, rows.replace.size, rows.unchanged, rows.skipped)
+                if (change.added + change.replaced + change.unchanged + change.skipped > 0) diff = diff.copy(rows = diff.rows + change)
+                return@fileLoop
+            }
             // 落地整条都不许往上抛：拼不出端内名 / 转不动形状 / 读不出来 ⇒ 只丢这一条并计数。
             val landing = runCatching {
                 landFile(suffix, accountIds[suffix], relPath, path, source, target, existingWins = !mirror)
@@ -227,6 +254,8 @@ object StoreArchive {
         var filesDeleted = 0
         // 同理：算差异时就跳过的那几条已经在 diff 里，落地只再加「写不进去」的那几条。
         var filesSkipped = plan.diff.filesSkipped
+        // 默认档容错：哪一族行没写进去（整族没动），结果里如实说
+        val rowsFailed = mutableListOf<ArchiveRowFamilies.Family>()
 
         for (step in plan.steps) {
             // 每一笔都先记「原来是什么」再动，回滚才有东西可恢复。
@@ -279,6 +308,9 @@ object StoreArchive {
                             filesSkipped++
                         }
                     }
+                    // 一族行一次写完（Android 是一个事务）：要么整族落地，要么这一族一行没动
+                    is ArchiveImportStep.WriteRows ->
+                        undo += ArchiveUndo.Rows(step.relPath, target.writeRows(step.relPath, step.add, step.replace))
                 }
             }.isSuccess
 
@@ -286,16 +318,16 @@ object StoreArchive {
                 when (step) {
                     is ArchiveImportStep.PutKey -> keysWritten++
                     is ArchiveImportStep.PutFile -> filesWritten++
-                    is ArchiveImportStep.RemoveKey, is ArchiveImportStep.RemoveFile -> Unit
+                    is ArchiveImportStep.RemoveKey, is ArchiveImportStep.RemoveFile, is ArchiveImportStep.WriteRows -> Unit
                 }
                 continue
             }
             if (!tolerant) {
                 val unrestored = rollback(undo, target)
                 val tail = if (unrestored == 0) {
-                    "端内已整体回滚（与导入前逐字相同）"
+                    "已撤回这次导入写下的所有内容"
                 } else {
-                    "端内回滚未完全：$unrestored 笔没恢复回去"
+                    "有 $unrestored 处没能撤回，本机数据可能已部分改动"
                 }
                 return ImportResult.Failed("${describe(step)}；$tail")
             }
@@ -303,6 +335,7 @@ object StoreArchive {
             when (step) {
                 is ArchiveImportStep.PutKey -> keysKept++
                 is ArchiveImportStep.PutFile -> filesSkipped++
+                is ArchiveImportStep.WriteRows -> ArchiveRowFamilies.of(step.relPath)?.let { rowsFailed += it }
                 is ArchiveImportStep.RemoveKey, is ArchiveImportStep.RemoveFile -> Unit
             }
         }
@@ -314,6 +347,8 @@ object StoreArchive {
             filesSkipped = filesSkipped,
             keysDeleted = keysDeleted,
             filesDeleted = filesDeleted,
+            rows = plan.diff.rows.filter { it.family !in rowsFailed },
+            rowsFailed = rowsFailed,
         )
     }
 
@@ -391,6 +426,7 @@ object StoreArchive {
                     is ArchiveUndo.RemoveFile ->
                         target.removeFile(op.suffix, op.relPath) ||
                             target.readFile(op.suffix, op.relPath) == null
+                    is ArchiveUndo.Rows -> target.undoRows(op.relPath, op.undo)
                 }
             }.getOrDefault(false)
             if (!restored) unrestored++
@@ -404,6 +440,7 @@ object StoreArchive {
         is ArchiveImportStep.RemoveKey -> "删 ${step.rawName} 的 ${step.key} 时不顺"
         is ArchiveImportStep.PutFile -> "写 ${step.relPath} 时不顺"
         is ArchiveImportStep.RemoveFile -> "删 ${step.relPath} 时不顺"
+        is ArchiveImportStep.WriteRows -> "写 ${step.relPath} 的行时不顺"
     }
 
     /** 本端没有这个键 ⇒ 写入；有 ⇒ 双方都有 `at` 时新者胜（相同也算本端胜），缺一方 ⇒ 本端胜。 */
@@ -498,6 +535,10 @@ sealed interface ImportResult {
         val keysDeleted: Int = 0,
         /** 镜像档删掉的本端 `files/` 条目数（默认档恒为 0）。 */
         val filesDeleted: Int = 0,
+        /** 实际落地的行族变化（新增几条日程、替换几条……），弹窗的结果就说这个。 */
+        val rows: List<RowFamilyChange> = emptyList(),
+        /** 默认档里没写进去的行族（整族一行没动）。 */
+        val rowsFailed: List<ArchiveRowFamilies.Family> = emptyList(),
     ) : ImportResult
 
     /** 明确失败；端内一笔都没写。 */

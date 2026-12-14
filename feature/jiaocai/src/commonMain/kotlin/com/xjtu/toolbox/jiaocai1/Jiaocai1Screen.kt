@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -84,9 +85,9 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.glass.*
-import top.yukonga.miuix.kmp.basic.Scaffold
 import kotlin.time.Clock
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.rememberZoomOrigin
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -112,6 +113,7 @@ fun Jiaocai1LibraryScreen(
     images: Jiaocai1PageImages,
     onBack: () -> Unit,
     onOpenBook: (ssno: String, title: String) -> Unit,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     // 与 `:app` 的 TextbookScreen 同一条口径：两个 ViewModel 的会话过期都交给导航层
@@ -126,25 +128,18 @@ fun Jiaocai1LibraryScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(1) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "教材全文",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
+    PageScaffold(
+        title = "教材全文",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        bottomContent = {
                     com.xjtu.toolbox.ui.components.DockedPageTabs(
                         tabs = listOf("书架", "全文库"),
                         selectedTabIndex = selectedTab,
                         onTabSelected = { selectedTab = it },
                     )
                 },
-            )
-        },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 书架 / 全文库
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = listOf("书架", "全文库"),
@@ -154,20 +149,18 @@ fun Jiaocai1LibraryScreen(
         ) {
         Column(
             Modifier
-                .padding(padding.withoutTop(glass))
+                
                 .fillMaxSize()
-                .glassSource(glass)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
             AppTabPager(
                 pageCount = 2,
                 selectedTabIndex = selectedTab,
                 onTabSelected = { selectedTab = it },
                 modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                Box(Modifier.fillMaxSize().padding(top = glassTop)) {
-                    when (page) {
-                        0 -> Jiaocai1ShelfContent(vm, images, onOpenBook)
+            ) { tabIndex ->
+                Box(Modifier.fillMaxSize().padding(top = page.top)) {
+                    when (tabIndex) {
+                        0 -> Jiaocai1ShelfContent(vm, images, onOpenBook, onImportPdf)
                         else -> Jiaocai1BrowseContent(vm, images, onOpenBook)
                     }
                 }
@@ -186,6 +179,7 @@ fun Jiaocai1ShelfContent(
     vm: Jiaocai1ViewModel,
     images: Jiaocai1PageImages,
     onOpenBook: (ssno: String, title: String) -> Unit,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val shelf by vm.shelf.collectAsStateWithLifecycle()
     ShelfTab(
@@ -197,6 +191,7 @@ fun Jiaocai1ShelfContent(
         images = images,
         onOpen = { onOpenBook(it.ssno, it.title) },
         onRemove = { ssno -> vm.removeFromShelf(ssno) },
+        onImportPdf = onImportPdf,
     )
 }
 
@@ -230,7 +225,9 @@ fun Jiaocai1BrowseContent(
             field = vm.field,
             onFieldChange = { vm.changeField(it) },
             clsName = vm.clsName,
+            clsPath = vm.clsPath.map { it.name },
             onClearCls = { vm.clearCls() },
+            onBrowseCls = { vm.browseClsLevel() },
             books = vm.books,
             result = vm.result,
             loading = vm.loading,
@@ -255,9 +252,11 @@ private fun ShelfTab(
     images: Jiaocai1PageImages,
     onOpen: (Jiaocai1ShelfRecord) -> Unit,
     onRemove: suspend (String) -> Unit,
+    onImportPdf: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_shelf")
+    val uniqueItems = remember(items) { items.distinctBy { it.ssno } }
     // 移出书架会连阅读进度一起丢，先确认再删
     var pendingRemove by remember { mutableStateOf<Jiaocai1ShelfRecord?>(null) }
 
@@ -265,7 +264,8 @@ private fun ShelfTab(
         WindowDialog(
             show = true,
             title = "移出书架",
-            summary = "将「${target.title.ifBlank { "未命名教材" }}」移出书架，阅读进度一并清除",
+            summary = "将「${target.title.ifBlank { "未命名教材" }}」移出书架，阅读进度" +
+                (if (isLocalPdfSsno(target.ssno)) "和应用内保存的 PDF " else "") + "一并清除",
             onDismissRequest = { pendingRemove = null },
         ) {
             Row(Modifier.fillMaxWidth()) {
@@ -295,12 +295,24 @@ private fun ShelfTab(
         return
     }
 
-    if (items.isEmpty()) {
-        EmptyState(
-            title = "书架尚空",
-            icon = Icons.AutoMirrored.Filled.LibraryBooks,
-            modifier = Modifier.fillMaxSize(),
-        )
+    if (uniqueItems.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState(
+                    title = "书架为空",
+                    subtitle = if (onImportPdf != null) "可从全文库打开教材，或导入本地 PDF" else "",
+                    icon = Icons.AutoMirrored.Filled.LibraryBooks,
+                )
+                if (onImportPdf != null) {
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(
+                        text = "导入本地 PDF",
+                        onClick = onImportPdf,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+        }
         return
     }
 
@@ -312,14 +324,22 @@ private fun ShelfTab(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
         fullLineItem {
-            Text(
-                "共 ${items.size} 本",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "共 ${uniqueItems.size} 本",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onImportPdf != null) {
+                    ImportPdfChip(onClick = onImportPdf)
+                }
+            }
         }
-        items(items, key = { it.ssno }) { row ->
+        items(uniqueItems, key = { it.ssno }) { row ->
             ShelfCard(
                 row = row,
                 images = images,
@@ -328,6 +348,38 @@ private fun ShelfTab(
             )
         }
         fullLineItem { Spacer(Modifier.height(60.dp)) }
+    }
+}
+
+@Composable
+private fun ImportPdfChip(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.primary.copy(alpha = 0.12f),
+                cornerRadius = 99.dp,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = SinkFeedback(),
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Default.Add,
+            contentDescription = null,
+            modifier = Modifier.size(14.dp),
+            tint = MiuixTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            "导入 PDF",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -346,6 +398,8 @@ private fun ShelfCard(
     else
         "第 ${row.lastReadIndex + 1} 页"
     val whenLabel = relativeReadAt(row.lastReadAt)
+    // 书封 → 阅读器的「一镜到底」，见 [COVER_CORNER]
+    val cover = rememberZoomOrigin(COVER_CORNER)
 
     Card(
         modifier = Modifier
@@ -353,7 +407,7 @@ private fun ShelfCard(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
-                onClick = onOpen,
+                onClick = { cover.open(AppRoute.Jiaocai1Reader(row.ssno, row.title), fallback = onOpen) },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -367,6 +421,7 @@ private fun ShelfCard(
                 refreshKey = row.lastReadAt,
                 width = 64.dp,
                 height = 88.dp,
+                modifier = cover.modifier,
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -454,7 +509,11 @@ private fun SearchTab(
     field: Jiaocai1SearchField,
     onFieldChange: (Jiaocai1SearchField) -> Unit,
     clsName: String,
+    /** 限定分类的整条链路（大类 → 选中的那一类）；空 = 只知道名字。 */
+    clsPath: List<String> = emptyList(),
     onClearCls: () -> Unit,
+    /** 点链路：回到分类树里那一层。 */
+    onBrowseCls: () -> Unit = onClearCls,
     books: List<Jiaocai1Book>,
     result: Jiaocai1SearchResult?,
     loading: Boolean,
@@ -467,6 +526,7 @@ private fun SearchTab(
     onOpenBook: (Jiaocai1Book) -> Unit,
 ) {
     val listState = rememberRetainedLazyStaggeredGridState("jiaocai1_search_${field.key}_$clsName")
+    val uniqueBooks = remember(books) { books.distinctBy { it.ssno } }
     Column(Modifier.fillMaxSize()) {
         Card(
             modifier = Modifier
@@ -503,9 +563,10 @@ private fun SearchTab(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = SinkFeedback(),
-                                onClick = onClearCls,
+                                onClickLabel = "回到分类树里这一层",
+                                onClick = onBrowseCls,
                             )
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -514,21 +575,37 @@ private fun SearchTab(
                             color = MiuixTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
                         )
                         Spacer(Modifier.width(6.dp))
+                        // 整条链路：上级淡一点，选中的那一类加粗；太长时中间折成「…」
+                        val chain = clsPath.ifEmpty { listOf(clsName) }
+                        val parts = if (chain.size > 3) listOf(chain.first(), "…", chain.last()) else chain
                         Text(
-                            clsName,
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                parts.forEachIndexed { i, part ->
+                                    if (i > 0) append("  ›  ")
+                                    if (i == parts.lastIndex) {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Medium))
+                                        append(part)
+                                        pop()
+                                    } else append(part)
+                                }
+                            },
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "取消分类限定",
-                            modifier = Modifier.size(14.dp),
-                            tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                        )
+                        // × 单独一块点击区：取消限定；点别处是回到分类树那一层
+                        Box(
+                            Modifier.clip(CircleShape).clickable(onClick = onClearCls).padding(horizontal = 10.dp, vertical = 2.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "取消分类限定",
+                                modifier = Modifier.size(14.dp),
+                                tint = MiuixTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                 }
             }
@@ -565,7 +642,7 @@ private fun SearchTab(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
-                items(books, key = { it.ssno }) { book ->
+                items(uniqueBooks, key = { it.ssno }) { book ->
                     Jiaocai1BookCard(book = book, images = images, onClick = { onOpenBook(book) })
                 }
                 if (result.hasMore) {
@@ -596,13 +673,15 @@ private fun Jiaocai1BookCard(
     images: Jiaocai1PageImages,
     onClick: () -> Unit,
 ) {
+    // 检索结果点开同样从书封长成阅读器（与书架同一套，见 [COVER_CORNER]）
+    val cover = rememberZoomOrigin(COVER_CORNER)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = SinkFeedback(),
-                onClick = onClick,
+                onClick = { cover.open(AppRoute.Jiaocai1Reader(book.ssno, book.title), fallback = onClick) },
             ),
         cornerRadius = 18.dp,
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -614,6 +693,7 @@ private fun Jiaocai1BookCard(
                 title = book.title,
                 width = 56.dp,
                 height = 76.dp,
+                modifier = cover.modifier,
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -655,6 +735,8 @@ private fun CoverThumb(
     ssno: String? = null,
     /** 变化时重取缩略图 */
     refreshKey: Any? = null,
+    /** 挂在封面最外层（放大转场的起点，见 [COVER_CORNER]）。 */
+    modifier: Modifier = Modifier,
 ) {
     var bitmap by remember(url, ssno) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     LaunchedEffect(url, ssno, refreshKey) {
@@ -662,11 +744,11 @@ private fun CoverThumb(
     }
     val (top, bottom) = remember(title) { coverPalette(title) }
     val initial = remember(title) { coverInitial(title) }
-    val corner = 8.dp
+    val corner = COVER_CORNER
     val outline = MiuixTheme.colorScheme.outline.copy(alpha = 0.18f)
 
     Box(
-        Modifier
+        modifier
             .width(width)
             .height(height)
             .squircleSurface(color = top, cornerRadius = corner)
@@ -696,6 +778,17 @@ private fun CoverThumb(
         }
     }
 }
+
+/**
+ * 书封圆角，也是书封 → 阅读器放大转场起点的圆角。
+ *
+ * 阅读器是独立路由（`AppRoute.Jiaocai1Reader`，`:app` 里注册成 `expand(...)` 转场），miuix-nav 不支持跨页
+ * 共享元素，所以「一镜到底」走 [com.xjtu.toolbox.nav.ExpandOrigins]：点开那一刻登记这张封面的位置，
+ * 阅读器从封面长到全屏，返回再缩回封面（书架按最近阅读重排后，缩回的是它此刻所在的位置）。
+ * 登记用的路由 id 必须与宿主 `onOpenBook` 压栈的那条一字不差（ssno + title 都参与 id）。
+ * 桌面 / Web 不走 ExpandOrigins 的压栈钩子，登记了也不生效，照常打开。
+ */
+private val COVER_CORNER = 8.dp
 
 private fun coverInitial(title: String): String {
     val ch = title.firstOrNull { !it.isWhitespace() } ?: '书'
@@ -728,11 +821,6 @@ private fun CategoryTab(
         vm.categoryPath = vm.categoryPath.dropLast(1)
     }
 
-    val current = vm.categoryPath.lastOrNull()?.children ?: vm.categoryRoots
-    val pathKey = vm.categoryPath.joinToString("/") { it.id }
-    val listState = rememberRetainedLazyListState("jiaocai1_cat_$pathKey")
-    val here = vm.categoryPath.lastOrNull()
-
     Column(Modifier.fillMaxSize()) {
         when {
             vm.categoryLoading -> LoadingState("正在加载分类…", modifier = Modifier.weight(1f).fillMaxSize())
@@ -741,84 +829,77 @@ private fun CategoryTab(
                 onRetry = { vm.reloadCategories() },
                 modifier = Modifier.weight(1f).fillMaxSize(),
             )
-            else -> LazyColumn(
-                state = listState,
-                // 分类树是一张长卡片，宽屏限宽居中就好，分列反而打乱层级
-                modifier = Modifier.weight(1f).readableWidth().overScrollVertical(),
-                contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
-            ) {
-                if (vm.categoryPath.isNotEmpty()) {
-                    item {
-                        CategoryPathBar(
-                            path = vm.categoryPath,
-                            onJump = { i ->
-                                vm.categoryPath = if (i < 0) emptyList() else vm.categoryPath.take(i + 1)
-                            },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
+            else -> {
+                // 路径胶囊钉在上面不跟着滑；下面每一层是一页，点进去标准推入、退回反过来
+                if (vm.categoryPath.isNotEmpty()) com.xjtu.toolbox.ui.components.PathCapsule(
+                    segments = listOf("全部分类") + vm.categoryPath.map { it.name },
+                    onJump = { i -> vm.categoryPath = vm.categoryPath.take(i) },
+                    modifier = Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                com.xjtu.toolbox.ui.components.AppDrillContent(
+                    targetState = vm.categoryPath,
+                    depthOf = { it.size },
+                    contentKey = { path -> path.joinToString("/") { it.id } },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "jiaocai1Category",
+                ) { path ->
+                    CategoryLevel(
+                        path = path,
+                        roots = vm.categoryRoots,
+                        onPick = onPick,
+                        onOpen = { node -> vm.categoryPath = path + node },
+                    )
                 }
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 16.dp,
-                        colors = CardDefaults.defaultColors(color = AppCardColor),
-                    ) {
-                        Column {
-                            if (here != null) {
-                                CategoryBrowseAllRow(node = here, onClick = { onPick(here) })
-                                if (current.isNotEmpty()) {
-                                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                                }
-                            }
-                            current.forEachIndexed { index, node ->
-                                CategoryRow(
-                                    node = node,
-                                    onClick = {
-                                        if (node.children.isEmpty()) onPick(node)
-                                        else vm.categoryPath = vm.categoryPath + node
-                                    },
-                                )
-                                if (index < current.lastIndex) {
-                                    HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-                item { Spacer(Modifier.height(60.dp)) }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** 分类树的一层：「查看本类图书」+ 这一层的子类。 */
 @Composable
-private fun CategoryPathBar(
+private fun CategoryLevel(
     path: List<Jiaocai1Category>,
-    onJump: (Int) -> Unit,
+    roots: List<Jiaocai1Category>,
+    onPick: (Jiaocai1Category) -> Unit,
+    onOpen: (Jiaocai1Category) -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val here = path.lastOrNull()
+    val current = here?.children ?: roots
+    val listState = rememberRetainedLazyListState("jiaocai1_cat_" + path.joinToString("/") { it.id })
+    LazyColumn(
+        state = listState,
+        // 分类树是一张长卡片，宽屏限宽居中就好，分列反而打乱层级
+        modifier = Modifier.fillMaxSize().readableWidth().overScrollVertical(),
+        contentPadding = tabContentPadding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
     ) {
-        CategoryPathChip(label = "全部", selected = false, onClick = { onJump(-1) })
-        path.forEachIndexed { i, node ->
-            CategoryPathChip(
-                label = node.name,
-                selected = i == path.lastIndex,
-                onClick = { onJump(i) },
-            )
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 16.dp,
+                colors = CardDefaults.defaultColors(color = AppCardColor),
+            ) {
+                Column {
+                    if (here != null) {
+                        CategoryBrowseAllRow(node = here, onClick = { onPick(here) })
+                        if (current.isNotEmpty()) {
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        }
+                    }
+                    current.forEachIndexed { index, node ->
+                        CategoryRow(
+                            node = node,
+                            onClick = { if (node.children.isEmpty()) onPick(node) else onOpen(node) },
+                        )
+                        if (index < current.lastIndex) {
+                            HorizontalDivider(Modifier.padding(start = 62.dp, end = 16.dp))
+                        }
+                    }
+                }
+            }
         }
+        item { Spacer(Modifier.height(60.dp)) }
     }
 }
-
-@Composable
-private fun CategoryPathChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) = com.xjtu.toolbox.ui.components.AppFilterChip(selected = selected, onClick = onClick, label = label)
 
 @Composable
 private fun CategoryBrowseAllRow(

@@ -31,6 +31,8 @@ class AppDownloadTaskStore(private val dao: DownloadTaskDao) : DownloadTaskStore
         dao.updateProgress(id, downloadedSize, fileSize)
 
     override suspend fun updateSpeed(id: Long, speed: Long) = dao.updateSpeed(id, speed)
+
+    override suspend fun requeue(id: Long, videoUrl: String) = dao.requeue(id, videoUrl)
 }
 
 private fun DownloadTask.toEntity(): DownloadTaskEntity = DownloadTaskEntity(

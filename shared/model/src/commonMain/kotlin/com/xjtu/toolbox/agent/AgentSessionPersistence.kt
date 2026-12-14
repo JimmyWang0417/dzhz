@@ -13,6 +13,8 @@ data class AgentSession(
     val locked: Boolean = false,
     /** 标题是 AI 起的（话题变了还能再改）；用户改过名即为 false。老数据里锁定的一律当用户改过。 */
     val aiTitled: Boolean = false,
+    /** 一条消息都没有（新建后没发过）：进页面清理空会话时只看索引，不逐个读正文。老数据没有这个字段，当作非空。 */
+    val empty: Boolean = false,
 )
 
 @Serializable
@@ -68,7 +70,10 @@ interface AgentSessionPersistence {
 
     fun load(id: String): StoredConversation?
 
-    /** 保存会话内容，并把 title/updatedAt 同步进 index（不存在则补登记）。保留已有 locked 标志。 */
+    /**
+     * 保存会话内容，并把 title/updatedAt 同步进 index（不存在则补登记）。保留已有 locked 标志。
+     * 写不进去（空间不足等）就抛：正文先写、成功了才动索引，调用方据此提示并保留内存里的那份。
+     */
     fun save(id: String, convo: StoredConversation, title: String)
 
     /** 当前标题是否已锁定（用于 ViewModel 决定是否自动改标题）。 */

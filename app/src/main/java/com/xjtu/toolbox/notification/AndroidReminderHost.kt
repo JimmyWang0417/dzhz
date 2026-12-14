@@ -6,17 +6,31 @@ import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
+import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.widget.SmartWidgetUpdater
 
 /** Worker 接进共享提醒检查的口：会话走 [HeadlessSessions]，送达走 [ReminderNotifier]。 */
 internal class AndroidReminderHost(private val context: Context) : ReminderHost {
-    override val account: String? get() = AccountContext.activeAccountId
+    private val generation = DemoOptions.generation
 
-    override suspend fun site(type: LoginType): SiteSession? = HeadlessSessions.site(type)
+    override fun isCurrent(): Boolean = generation == DemoOptions.generation && !DemoOptions.isActive()
 
-    override suspend fun manager(): SessionManager? = HeadlessSessions.manager()
+    override fun publishIfCurrent(publish: () -> Unit) = DemoOptions.publishIfCurrent(generation) {
+        if (isCurrent()) publish()
+    }
+
+    // 后台冷进程里 AccountContext 还没恢复（为空），要等第一次取会话（HeadlessSessions）才补上：
+    // 按账号表里的当前账号算，取会话前后读到的是同一个，不会被当成「中途换了号」整轮放弃，
+    // 写收纳也不会落进无主的那份
+    override val account: String?
+        get() = AccountContext.activeAccountId
+            ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull()
+
+    override suspend fun site(type: LoginType): SiteSession? = if (isCurrent()) HeadlessSessions.site(type)?.takeIf { isCurrent() } else null
+
+    override suspend fun manager(): SessionManager? = if (isCurrent()) HeadlessSessions.manager()?.takeIf { isCurrent() } else null
 
     override val cache: ScheduleCacheStore by lazy { DataCache(context) }
 
@@ -25,8 +39,12 @@ internal class AndroidReminderHost(private val context: Context) : ReminderHost 
         ReminderMessage.EXAM -> ReminderNotifier.notifyExam(context, message.title, message.text)
         ReminderMessage.EXAM_CHANGE -> ReminderNotifier.notifyExamChange(context, message.lines)
         ReminderMessage.LMS -> ReminderNotifier.notifyLmsDeadlines(context, message.lines)
+        ReminderMessage.LMS_MESSAGE -> ReminderNotifier.notifyLmsMessages(context, message.key, message.title, message.lines)
         ReminderMessage.GRADE -> ReminderNotifier.notifyNewGrades(context, message.text)
+        ReminderMessage.CAMPUS_CARD -> ReminderNotifier.notifyCampusCardLow(context, message.title, message.text)
         ReminderMessage.TODO -> ReminderNotifier.notifyTodo(context, message.key.removePrefix("self_todo:"), message.title, message.text)
+        ReminderMessage.TERM_REPORT -> ReminderNotifier.notifyTermReport(context, message.title, message.text)
+        ReminderMessage.YEAR_REPORT -> ReminderNotifier.notifyTermReport(context, message.title, message.text, year = true)
         else -> false
     }
 

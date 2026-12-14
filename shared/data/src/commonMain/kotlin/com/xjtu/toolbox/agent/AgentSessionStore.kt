@@ -24,24 +24,39 @@ class AgentSessionStore(
     private val rootDirOf: () -> File = { dataFilesDir() },
     /** 额外的附件图片目录（桌面端附件图落在缓存目录，可在此追加，删除会话时仅允许删除这些图片目录内的文件）。 */
     private val extraImageDirsOf: () -> List<File> = { emptyList() },
+    private val suffixOf: () -> String = AccountContext::safeSuffix,
 ) : AgentSessionPersistence {
     /** 当前账号命名空间下的会话目录，每次调用动态解析以响应账号切换。 */
     private val dir: File
-        get() = File(rootDirOf(), "agent_sessions" + AccountContext.safeSuffix()).apply { mkdirs() }
+        get() = File(rootDirOf(), "agent_sessions" + suffixOf()).apply { mkdirs() }
     private val indexFile: File
         get() = File(dir, "index.json")
     private val allowedImageDirs: List<File>
-        get() = listOf(File(rootDirOf(), "agent_images" + AccountContext.safeSuffix())) + extraImageDirsOf()
+        get() = listOf(File(rootDirOf(), "agent_images" + suffixOf())) + extraImageDirsOf()
 
-    /** 全部会话，按最近更新降序。 */
-    override fun list(): List<AgentSession> = synchronized(storeLock) { readIndex().sortedByDescending { it.updatedAt } }
+    /** 全部会话，按最近更新降序。正文写成了、索引没写成的会话（上次写到一半空间满了）在这里补回索引。 */
+    override fun list(): List<AgentSession> = synchronized(storeLock) {
+        val index = readIndex()
+        val known = index.mapTo(HashSet()) { it.id }
+        val orphans = dir.listFiles().orEmpty()
+            .mapNotNull { f -> f.name.removePrefix("convo_").removeSuffix(".json").takeIf { f.name.startsWith("convo_") && f.name.endsWith(".json") && it !in known } }
+            .filter(::isValidSessionId)
+            .mapNotNull { id ->
+                val convo = load(id) ?: return@mapNotNull null
+                val modified = convoFile(id)?.lastModified() ?: System.currentTimeMillis()
+                val first = convo.messages.firstOrNull { it.role == "user" }?.content.orEmpty()
+                AgentSession(id, sanitizeAgentTitle(first, DEFAULT_TITLE), modified, modified, empty = convo.isEmpty())
+            }
+        val all = if (orphans.isEmpty()) index else (index + orphans).also { runCatching { writeIndex(it) } }
+        all.sortedByDescending { it.updatedAt }
+    }
 
     /** 新建空会话并登记。 */
     override fun create(title: String): AgentSession = synchronized(storeLock) {
         val now = System.currentTimeMillis()
-        val session = AgentSession(UUID.randomUUID().toString(), sanitizeAgentTitle(title, DEFAULT_TITLE), now, now)
-        writeIndex(readIndex() + session)
+        val session = AgentSession(UUID.randomUUID().toString(), sanitizeAgentTitle(title, DEFAULT_TITLE), now, now, empty = true)
         writeConvo(session.id, StoredConversation())
+        writeIndex(readIndex() + session)
         return session
     }
 
@@ -80,13 +95,16 @@ class AgentSessionStore(
     /** 保存会话内容，并把 title/updatedAt 同步进 index（不存在则补登记）。保留已有 locked 标志。 */
     override fun save(id: String, convo: StoredConversation, title: String): Unit = synchronized(storeLock) {
         require(isValidSessionId(id)) { "非法会话 id：$id" }
+        // 正文先写；它没写成就不动索引（不会出现新标题配旧正文）
         writeConvo(id, convo)
         val now = System.currentTimeMillis()
         val idx = readIndex()
+        val empty = convo.isEmpty()
         val newIdx = if (idx.any { it.id == id })
-            idx.map { if (it.id == id) it.copy(title = sanitizeAgentTitle(title, DEFAULT_TITLE), updatedAt = now) else it }
+            // 锁定的标题（用户改过、AI 起过）不被首条消息截出来的标题覆盖
+            idx.map { if (it.id == id) it.copy(title = if (it.locked) it.title else sanitizeAgentTitle(title, DEFAULT_TITLE), updatedAt = now, empty = empty) else it }
         else
-            idx + AgentSession(id, sanitizeAgentTitle(title, DEFAULT_TITLE), now, now)
+            idx + AgentSession(id, sanitizeAgentTitle(title, DEFAULT_TITLE), now, now, empty = empty)
         writeIndex(newIdx)
     }
 
@@ -124,16 +142,19 @@ class AgentSessionStore(
         if (!indexFile.exists()) emptyList()
         else runCatching { AppJson.decodeFromString<List<AgentSession>>(indexFile.readText()) }.getOrDefault(emptyList())
 
+    /** 写不进去就抛（空间不足、权限），由调用方决定怎么提示；不再悄悄吞掉。 */
     private fun writeIndex(list: List<AgentSession>) {
-        runCatching { indexFile.writeAtomically(AppJson.encodeToString(list)) }
+        indexFile.writeAtomically(AppJson.encodeToString(list))
     }
 
     private fun writeConvo(id: String, convo: StoredConversation) {
-        val target = convoFile(id) ?: return
-        runCatching { target.writeAtomically(AppJson.encodeToString(convo)) }
+        val target = convoFile(id) ?: throw java.io.IOException("非法会话 id：$id")
+        target.writeAtomically(AppJson.encodeToString(convo))
     }
 
-    /** 先写临时文件再原子替换，写到一半被打断也不会留下半截 JSON；替换失败时原文件不动，异常抛出后由 save 吞掉。 */
+    private fun StoredConversation.isEmpty() = messages.isEmpty() && llmHistory.trim().let { it.isEmpty() || it == "[]" }
+
+    /** 先写临时文件再原子替换，写到一半被打断也不会留下半截 JSON；替换失败时原文件不动。 */
     private fun File.writeAtomically(text: String) {
         val tmp = File(parentFile, "$name.tmp")
         tmp.writeText(text)

@@ -129,8 +129,8 @@ internal fun couiMenuMaterial(
             val frame = motion.frame
             val scaleX = if (parentTouchMotion == null) frame.scale * touchMotion.scaleX.value else
                 frame.scale * parentTouchMotion.scaleX.value + touchMotion.scaleX.value - 1f
-            val scaleY = if (parentTouchMotion == null) frame.scale * touchMotion.scaleY.value else
-                frame.scale * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
+            val scaleY = if (parentTouchMotion == null) frame.scaleY * touchMotion.scaleY.value else
+                frame.scaleY * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
             val translation = frame.translation + Offset(
                 touchMotion.translationX.value + (parentTouchMotion?.translationX?.value ?: 0f),
                 touchMotion.translationY.value + (parentTouchMotion?.translationY?.value ?: 0f),

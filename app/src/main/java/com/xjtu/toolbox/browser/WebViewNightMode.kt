@@ -59,7 +59,59 @@ object WebViewNightMode {
     fun setEnabledFor(url: String?, enabled: Boolean) {
         val host = hostOf(url) ?: return
         val follow = com.xjtu.toolbox.settings.SettingsStore().browserFollowDark
-        sites.putString(host, if (enabled == follow) null else if (enabled) "on" else "off")
+        val value = if (enabled == follow) null else if (enabled) "on" else "off"
+        sites.putString(host, value)
+        // 文档开始脚本要在 JS 里按主机名判断，得能列出单独选过的网站
+        val index = overriddenHosts().toMutableSet().apply { if (value == null) remove(host) else add(host) }
+        sites.putString(INDEX_KEY, index.joinToString(",").ifEmpty { null })
+    }
+
+    private const val INDEX_KEY = "__hosts"
+
+    private fun overriddenHosts(): List<String> =
+        sites.getString(INDEX_KEY).orEmpty().split(',').filter { it.isNotBlank() }
+
+    private val earlyScripts = java.util.WeakHashMap<WebView, androidx.webkit.ScriptHandler>()
+
+    /**
+     * 页面一开始就变暗（#953）：把 Dark Reader 登记成「文档开始脚本」，在网页自己的内容画出来之前启用，
+     * 不再等 onPageFinished 才注入、先白一下。要不要变暗（总开关、各网站的选择、登录 / 验证码页例外）
+     * 写进脚本里按当前网址判断；App 深浅或网站选择一变就重新登记。不支持的 WebView 什么都不做，
+     * 仍走 [apply] 的加载完再注入，并由 [prepare] 先把底色铺成深色。
+     */
+    fun installEarly(view: WebView, dark: Boolean) {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        earlyScripts.remove(view)?.remove()
+        if (!dark) return
+        val follow = com.xjtu.toolbox.settings.SettingsStore().browserFollowDark
+        val hosts = overriddenHosts()
+        fun list(v: String) = hosts.filter { sites.getString(it) == v }.joinToString(",", "[", "]") { "\"${it.replace("\"", "")}\"" }
+        val js = """
+            (function(){
+              try {
+                var h = (location.hostname || '').toLowerCase();
+                var u = (location.href || '').toLowerCase();
+                if (!h || u === 'about:blank') return;
+                if (['login.xjtu.edu.cn','cas.xjtu.edu.cn','identity1.xjtu.edu.cn','org.xjtu.edu.cn'].indexOf(h) >= 0) return;
+                if (u.indexOf('captcha') >= 0 || u.indexOf('geetest') >= 0) return;
+                var on = ${list("on")}, off = ${list("off")};
+                var want = on.indexOf(h) >= 0 ? true : off.indexOf(h) >= 0 ? false : $follow;
+                if (!want) return;
+                if (!window.DarkReader) {
+                  ${library(view)}
+                }
+                DarkReader.setFetchMethod(window.fetch);
+                DarkReader.enable({brightness:100,contrast:100,sepia:0,mode:1});
+              } catch (e) {}
+            })();
+        """.trimIndent()
+        earlyScripts[view] = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(view, js, setOf("*"))
+    }
+
+    /** 页面开始加载时先把 WebView 底色铺好：要变暗的网页不先露一下白底。 */
+    fun prepare(view: WebView, url: String?, dark: Boolean) {
+        val want = dark && enabledFor(url) && !shouldSkip(url)
+        view.setBackgroundColor(if (want) Color.parseColor("#181A1B") else Color.WHITE)
     }
 
     /** [dark] 是 App 此刻是否深色；真正变不变暗还要看网站选择与登录页例外。 */

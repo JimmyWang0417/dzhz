@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -98,86 +99,65 @@ class ArchiveRowFamiliesTest {
         )
     }
 
-    // ── 合并：档案行数组 → 端内那段 JSON（本端胜在行这一级） ────────────────────
+    // ── 合并：按业务身份逐行比对（不看本机自增 id） ────────────────────
 
     @Test
-    fun `合并时本端已有的主键整行保留 只追加端内没有的主键且 id 保持原值`() {
-        val localA = courseRow(7, SUFFIX_ID, "本机甲", day = 1, start = 1, end = 2, minute = -1, term = TERM)
-        val localB = courseRow(9, SUFFIX_ID, "本机乙", day = 2, start = 3, end = 4, minute = -1, term = TERM)
-        val localRaw = arrayText(localA, localB)
-        val newcomer = courseRow(11, SUFFIX_ID, "档案里的新行", day = 4, start = 7, end = 8, minute = -1, term = TERM)
-        val archive = arrayText(
-            courseRow(7, SUFFIX_ID, "档案里的甲", day = 3, start = 5, end = 6, minute = -1, term = TERM),
-            newcomer,
-            courseRow(9, SUFFIX_ID, "档案里的乙", day = 5, start = 9, end = 10, minute = -1, term = TERM),
-        )
+    fun `两台设备的第一条日程 id 都是 1 也不会互相覆盖：按业务身份比 新行换新 id`() {
+        val mine = courseRow(1, SUFFIX_ID, "本机的课", day = 1, start = 1, end = 2, minute = -1, term = TERM)
+        val theirs = courseRow(1, SUFFIX_ID, "另一台的课", day = 3, start = 5, end = 6, minute = -1, term = TERM)
+        val plan = assertNotNull(ArchiveRowFamilies.planRows(Family.CUSTOM_COURSES, arrayText(mine), arrayText(theirs), mirror = false))
 
-        val outcome = ArchiveRowFamilies.merge(Family.CUSTOM_COURSES, localRaw, archive)
-
-        assertEquals(1, outcome.appended, "只有 id=11 是端内没有的主键")
-        assertEquals(2, outcome.kept)
-        assertEquals(0, outcome.skipped)
-        assertEquals(
-            arrayText(localA, localB, newcomer),
-            outcome.content,
-            "端内两行整行保留、位置也不动（id=7 / id=9 那两行按端内的值），新行按档案里的原 id 追加在后",
-        )
-        assertTrue(outcome.content.startsWith(localRaw.dropLast(1)), "端内那两行就在最前面，逐字不动")
+        assertEquals(listOf(theirs), plan.add, "id 相同但是另一门课 ⇒ 是新行")
+        assertEquals(0, plan.unchanged)
+        val merged = AppJson.parseToJsonElement(
+            ArchiveRowFamilies.applyRows(Family.CUSTOM_COURSES, arrayText(mine), plan.add, plan.replace),
+        ) as JsonArray
+        assertEquals(2, merged.size, "两门课都在")
+        assertEquals(listOf(1L, 2L), merged.map { (it as JsonObject).long("id") }, "本机那行 id 不动，新行拿下一个 id")
     }
 
     @Test
-    fun `合并时缺主键或缺必填列的行跳过 端内那段解不开时一行都不追加`() {
-        val localRow = courseRow(7, SUFFIX_ID, "本机", day = 1, start = 1, end = 2, minute = -1, term = TERM)
-        val local = arrayText(localRow)
+    fun `同一门课只是本机 id 不同：默认档不动 镜像档内容一样也不动 内容不同才替换`() {
+        val mine = courseRow(7, SUFFIX_ID, "同一门课", day = 1, start = 1, end = 2, minute = -1, term = TERM)
+        val same = courseRow(3, SUFFIX_ID, "同一门课", day = 1, start = 1, end = 2, minute = -1, term = TERM)
+        assertEquals(1, ArchiveRowFamilies.planRows(Family.CUSTOM_COURSES, arrayText(mine), arrayText(same), mirror = false)!!.unchanged)
+        assertEquals(1, ArchiveRowFamilies.planRows(Family.CUSTOM_COURSES, arrayText(mine), arrayText(same), mirror = true)!!.unchanged)
+
+        val edited = JsonObject(same + ("location" to JsonPrimitive("东-202")))
+        val mirror = ArchiveRowFamilies.planRows(Family.CUSTOM_COURSES, arrayText(mine), arrayText(edited), mirror = true)!!
+        assertEquals(listOf(edited), mirror.replace)
+        val applied = AppJson.parseToJsonElement(
+            ArchiveRowFamilies.applyRows(Family.CUSTOM_COURSES, arrayText(mine), mirror.add, mirror.replace),
+        ) as JsonArray
+        val row = applied.single() as JsonObject
+        assertEquals("东-202", row.str("location"), "按档案改写")
+        assertEquals(7L, row.long("id"), "保留本机主键")
+    }
+
+    @Test
+    fun `缺身份列或必填列的行跳过 档案自己重复的行只算一次 档案解不开返回 null`() {
         val complete = courseRow(6, SUFFIX_ID, "完整的一行", day = 1, start = 1, end = 2, minute = -1, term = TERM)
         val archive = arrayTextOf(
-            // 缺主键
-            """{"accountId":"$SUFFIX_ID","courseName":"没有 id","weekBits":"0101010101","dayOfWeek":1,"startSection":1,"endSection":2,"termCode":"$TERM"}""",
-            // 有主键但缺必填列（`custom_courses` 的端内读法是严格解码 ⇒ 这一行落进去会让整段解不开）
             """{"id":5,"accountId":"$SUFFIX_ID","courseName":"缺列"}""",
             complete.toString(),
+            complete.toString(),
         )
-
-        val outcome = ArchiveRowFamilies.merge(Family.CUSTOM_COURSES, local, archive)
-
-        assertEquals(1, outcome.appended)
-        assertEquals(1, outcome.kept)
-        assertEquals(2, outcome.skipped, "缺主键与缺必填列各一行")
-        assertEquals(arrayText(localRow, complete), outcome.content)
-
-        // 端内那段解不开 ⇒ 端内原样返回（一行都不追加、也不删）
-        val broken = ArchiveRowFamilies.merge(Family.CUSTOM_COURSES, local, "{\"not\":\"an array\"}")
-        assertEquals(local, broken.content)
-        assertEquals(0, broken.appended)
-        assertEquals(1, broken.kept)
-
-        // 端上没有这一族 + 档案那段解不开 ⇒ 写一个空数组（端内原来就没有这个键）
-        val empty = ArchiveRowFamilies.merge(Family.CUSTOM_COURSES, null, "不是 JSON")
-        assertEquals("[]", empty.content)
-        assertEquals(0, empty.kept)
-
-        // 另两族的必填列是空表：只有主键的行也照追加（端内那两族的读法是宽容的）
-        val wide = ArchiveRowFamilies.merge(Family.DOWNLOAD_TASKS, null, "[{\"id\":3}]")
-        assertEquals("[{\"id\":3}]", wide.content)
-        assertEquals(1, wide.appended)
+        val plan = assertNotNull(ArchiveRowFamilies.planRows(Family.CUSTOM_COURSES, null, archive, mirror = false))
+        assertEquals(1, plan.add.size)
+        assertEquals(1, plan.skipped)
+        assertNull(ArchiveRowFamilies.planRows(Family.CUSTOM_COURSES, null, "不是 JSON", mirror = false))
     }
 
     @Test
-    fun `合并是只增不减：端上本来没有这一族时全量追加 再合并一次逐字不变`() {
-        val archive = arrayText(
-            shelfRow("S-2", addedAt = 200),
-            shelfRow("S-1", addedAt = 100),
-        )
+    fun `再导一次不会重复：书架按 ssno 下载按去签名的地址`() {
+        val shelf = arrayText(shelfRow("S-2", addedAt = 200), shelfRow("S-1", addedAt = 100))
+        val first = ArchiveRowFamilies.planRows(Family.JIAOCAI_SHELF, null, shelf, mirror = false)!!
+        val landed = ArchiveRowFamilies.applyRows(Family.JIAOCAI_SHELF, null, first.add, first.replace)
+        assertEquals(0, ArchiveRowFamilies.planRows(Family.JIAOCAI_SHELF, landed, shelf, mirror = false)!!.add.size)
 
-        val first = ArchiveRowFamilies.merge(Family.JIAOCAI_SHELF, null, archive)
-        assertEquals(2, first.appended)
-        assertEquals(0, first.kept)
-        assertEquals(archive, first.content, "端上没有旧行 ⇒ 档案那一份原样写进去（不重排：排序是导出侧的事）")
-
-        val again = ArchiveRowFamilies.merge(Family.JIAOCAI_SHELF, first.content, archive)
-        assertEquals(0, again.appended, "同一个主键已经在端内 ⇒ 第二笔什么都不追加")
-        assertEquals(2, again.kept)
-        assertEquals(first.content, again.content)
+        val task = """[{"id":9,"videoUrl":"https://v.example.invalid/a.mp4?sign=old"}]"""
+        val again = """[{"id":2,"videoUrl":"https://v.example.invalid/a.mp4?sign=new"}]"""
+        assertEquals(0, ArchiveRowFamilies.planRows(Family.DOWNLOAD_TASKS, task, again, mirror = false)!!.add.size, "签名不同还是同一个视频")
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -50,7 +51,12 @@ import kotlin.math.roundToInt
  * 顶上的把手往下拖、点上方遮罩、按返回都能收起；拖得不够远就弹回去。
  */
 @Composable
-internal fun PidaiHoverPanel(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun PidaiHoverPanel(
+    visibility: MutableTransitionState<Boolean>,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val visible = visibility.targetState
     // 打开时才注册：返回键按「后注册先处理」，一直挂着的话排在导航栈后面，返回会被底下的页面抢走
     if (visible) BackHandler(onBack = onDismiss)
     val scope = rememberCoroutineScope()
@@ -68,7 +74,7 @@ internal fun PidaiHoverPanel(visible: Boolean, onDismiss: () -> Unit, content: @
             )
         }
         AnimatedVisibility(
-            visible = visible,
+            visibleState = visibility,
             enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it },
             exit = slideOutVertically(tween(240)) { it },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -77,7 +83,8 @@ internal fun PidaiHoverPanel(visible: Boolean, onDismiss: () -> Unit, content: @
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.86f)
+                    // 上面留出的一截要够放下页面的大标题：再高一点，标题就只露出上半截字
+                    .fillMaxHeight(0.80f)
                     .offset { IntOffset(0, drag.value.roundToInt()) }
                     .shadow(24.dp, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))

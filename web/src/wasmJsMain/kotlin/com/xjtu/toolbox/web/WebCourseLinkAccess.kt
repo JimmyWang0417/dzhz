@@ -33,7 +33,8 @@ internal class WebCourseLinkAccess(
         finishedTerms: Collection<String>,
         userInitiated: Boolean,
     ): AttendanceMarks? = runCatching {
-        val term = attendance.getTermList().firstOrNull { it.code == termCode } ?: return@runCatching null
+        val term = attendance.getTermList().firstOrNull { it.code == termCode }
+            ?: return@runCatching attendanceMarksOf(emptyList())
         val records = attendance.getWaterRecords(
             termBh = term.bh,
             startDate = term.startDate,

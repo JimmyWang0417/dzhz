@@ -49,7 +49,7 @@ object AgentDocReader {
     fun contentKey(bytes: ByteArray) = "${bytes.size}:${bytes.contentHashCode()}"
 
     private suspend fun legacyOffice(name: String, bytes: ByteArray, pages: String?, ocr: DeepSeekOcr?): Doc {
-        if (ocr == null) return Doc("result: needs_ocr; file: $name; 老式 doc/ppt 要在设置里开联网搜索（DeepSeek Key）才能识别，也可以用 save_file 存进下载")
+        if (ocr == null) return Doc("result: needs_ocr; file: $name; 老式 doc/ppt 要在设置里开联网搜索（DeepSeek Key）才能识别")
         return when (val r = cachedOcr(ocr, contentKey(bytes), name, bytes)) {
             is DeepSeekOcr.Result.Failed -> Doc(ToolReply.failed("ocr", r.reason))
             is DeepSeekOcr.Result.Ok ->

@@ -30,9 +30,10 @@ object BottomBarTabs {
 
     /**
      * 不能当底栏格的：付款码是盖在当前页上的弹层，没有自己的页面；小岱已经从底栏里拿出来，
-     * 成了底栏右边那颗常驻的球（#557），老设置里存着它的会在 [middleOf] 里被滤掉。
+     * 成了底栏右边那颗常驻的球（#557），老设置里存着它的会在 [middleOf] 里被滤掉；
+     * 网站导航是外部网页，不是 App 里的一页。
      */
-    private val EXCLUDED: Set<AppRoute> = setOf(AppRoute.PaymentCode, AppRoute.Agent)
+    private val EXCLUDED: Set<AppRoute> = setOf(AppRoute.PaymentCode, AppRoute.Agent, AppServices.XJTU_LINKS)
 
     /** 能放进底栏的功能：首页上显示的一级功能，按首页目录的顺序。 */
     fun candidates(accountType: AccountType, rules: BottomBarRules = BottomBarRules()): List<AppService> =
@@ -71,6 +72,8 @@ object BottomBarTabs {
     fun defaultTab(raw: String, barIds: List<String>): String {
         // 先按原样认：本端存的就是格子 id（`HOME`/`COURSES`/…) 或某个一级功能的路由 id
         if (raw in barIds) return raw
+        // 旧 id 按路由规范化后再认：并存期存下的「新思源」（`lms_new`）现在就是思源学堂（`lms`）
+        appRouteOf(raw.trim())?.let(::tabId)?.takeIf { it in barIds }?.let { return it }
         // 再认规范化值：桌面 / 浏览器那边存的是 `TAB_KEY_*`，跨端导入档案时本端会读到这种
         return tabIdOfKey(raw).takeIf { it in barIds } ?: SettingsStore.TAB_HOME
     }

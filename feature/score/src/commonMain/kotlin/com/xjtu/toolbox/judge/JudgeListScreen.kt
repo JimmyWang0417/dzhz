@@ -35,7 +35,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -65,26 +64,18 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
         }
     }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = title,
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = {
-                    com.xjtu.toolbox.ui.components.DockedPageTabs(
-                        tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                    )
-                },
+    PageScaffold(
+        title = title,
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        bottomContent = {
+            com.xjtu.toolbox.ui.components.DockedPageTabs(
+                tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
+                selectedTabIndex = selectedTab,
+                onTabSelected = { selectedTab = it },
             )
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         // 未评 / 已评
         com.xjtu.toolbox.ui.components.PageBottomTabsHost(
             tabs = listOf("未评 (${vm.unfinished.size})", "已评 (${vm.finished.size})"),
@@ -95,9 +86,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
         // 课程卡分两三列铺开（AdaptiveCardGrid），标签和「一键好评」这种控件限宽居中
         Column(
             Modifier
-                .padding(padding.withoutTop(glass))
                 .fillMaxSize()
-                .glassSource(glass)
         ) {
             BackHandler(enabled = confirming) { confirming = false }
             OverlayDialog(
@@ -123,12 +112,12 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                 onRefresh = { vm.load(silent = true) },
                 scrollBehavior = scrollBehavior,
                 // 下拉指示器从玻璃顶栏（含标签行）下面出来
-                topPadding = glassTop,
+                topPadding = page.top,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when {
-                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { SkeletonList(Modifier.fillMaxSize()) }
-                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) { ErrorState(message = vm.errorMessage.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
+                    vm.isLoading -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { SkeletonList(Modifier.fillMaxSize()) }
+                    vm.errorMessage != null -> FullPageState(Modifier.fillMaxSize().padding(top = page.top)) { ErrorState(message = vm.errorMessage.orEmpty(), onRetry = { vm.load() }, modifier = Modifier.fillMaxSize()) }
                     else -> AppTabPager(
                         pageCount = 2,
                         selectedTabIndex = selectedTab,
@@ -137,7 +126,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                     ) { tab ->
                         val list = if (tab == 0) vm.unfinished else vm.finished
                         if (list.isEmpty()) {
-                            FullPageState(Modifier.fillMaxSize().padding(top = glassTop)) {
+                            FullPageState(Modifier.fillMaxSize().padding(top = page.top)) {
                                 EmptyState(
                                     title = if (tab == 0) "暂无待评课程" else "暂无已评课程",
                                     subtitle = if (tab == 0) "本学期所有课程均已完成评教" else "尚未完成任何课程评教",
@@ -148,7 +137,7 @@ fun <Q> JudgeListScreen(title: String, vm: JudgeViewModel<Q>, onBack: () -> Unit
                             com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
                                 modifier = Modifier.fillMaxSize().overScrollVertical(),
                                 spacing = 10.dp,
-                                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + glassTop, bottom = 12.dp))
+                                contentPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 12.dp))
                             ) {
                                 // 一键好评是「未评」列表的第一项，跟着列表滚
                                 // 一键好评是「未评」列表的第一项，跟着列表滚。

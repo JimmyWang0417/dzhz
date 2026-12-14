@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  通知小部件：标题行（名称 + 更新时间），下面最近 4 条一行一条，左边一列发布日期。
-  四行平分剩下的高度（weight），卡片拉高拉矮都铺得满，不会上面挤着、下面空一大块。
+  通知小部件：标题行（名称 + 更新时间），下面最近几条一行一条（widget_notice_row）。
+  行数由代码按卡片高度算，整体按卡片大小等比放大（WidgetScale），格子大的平板上不会缩在一角。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_notice_root"
@@ -18,6 +18,7 @@
         android:orientation="horizontal">
 
         <TextView
+            android:id="@+id/widget_notice_heading"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"
@@ -44,116 +45,7 @@
         android:layout_height="0dp"
         android:layout_marginTop="4dp"
         android:layout_weight="1"
-        android:orientation="vertical">
-
-        <LinearLayout
-            android:id="@+id/widget_notice_row_0"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_notice_date_0"
-                android:layout_width="34dp"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface_secondary"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/widget_notice_title_0"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_notice_row_1"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_notice_date_1"
-                android:layout_width="34dp"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface_secondary"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/widget_notice_title_1"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_notice_row_2"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_notice_date_2"
-                android:layout_width="34dp"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface_secondary"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/widget_notice_title_2"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/widget_notice_row_3"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/widget_notice_date_3"
-                android:layout_width="34dp"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface_secondary"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/widget_notice_title_3"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_on_surface"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </LinearLayout>
+        android:orientation="vertical" />
 
     <LinearLayout
         android:id="@+id/widget_notice_empty"

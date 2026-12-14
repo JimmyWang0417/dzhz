@@ -37,8 +37,25 @@ object AppNotificationChannels {
     const val CHANNEL_AGENT = "agent_generation"
 
     /** 启动时建一次。重复调用无副作用。 */
+    /** 学堂消息某一组的渠道 id。 */
+    fun lmsChannel(groupKey: String) = "lms_$groupKey"
+
+    /** 学堂消息：一个渠道分组，按新站分组各一个渠道，系统设置里能单独关某一类。 */
+    private fun ensureLmsChannels(nm: NotificationManager) {
+        nm.createNotificationChannelGroup(android.app.NotificationChannelGroup("lms_messages", "学堂消息"))
+        com.xjtu.toolbox.lms.LmsNotificationGroups.ALL.forEach { group ->
+            nm.createNotificationChannel(
+                NotificationChannel(lmsChannel(group.key), "学堂${group.title}", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    this.group = "lms_messages"
+                    description = "思源学堂发来的${group.title}类消息"
+                }
+            )
+        }
+    }
+
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService<NotificationManager>() ?: return
+        ensureLmsChannels(nm)
 
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_AGENT, "小岱回复中", NotificationManager.IMPORTANCE_LOW).apply {

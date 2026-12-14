@@ -76,6 +76,9 @@ fun defaultTermIndex(terms: List<SchoolTerm>, today: LocalDate): Int {
 interface SchoolCalendarSource {
     /** 全部学期，按开学日期升序 —— 顺序是屏幕的「学期切换」与默认选中的前提。 */
     suspend fun terms(): List<SchoolTerm>
+
+    /** 上次联网拿到的那份（本机存的），进页面先画它（#948）；没有存过 / 这一端不存时为 null。 */
+    suspend fun cachedTerms(): List<SchoolTerm>? = null
 }
 
 /** `kotlinx-datetime` 0.8 没有 `plusDays`，只有 `plus(DatePeriod)`；语义相同的等价写法。 */

@@ -20,6 +20,7 @@
         <exclude domain="sharedpref" path="campus_card*"/>
         <exclude domain="sharedpref" path="payment_code*"/>
         <exclude domain="sharedpref" path="inbox*"/>
+        <exclude domain="sharedpref" path="exam_change_watch.xml"/>
         <exclude domain="sharedpref" path="self_todos*"/>
         <exclude domain="sharedpref" path="score_cursor*"/>
         <exclude domain="sharedpref" path="empty_room_cache*"/>
@@ -46,6 +47,7 @@
         <exclude domain="sharedpref" path="campus_card*"/>
         <exclude domain="sharedpref" path="payment_code*"/>
         <exclude domain="sharedpref" path="inbox*"/>
+        <exclude domain="sharedpref" path="exam_change_watch.xml"/>
         <exclude domain="sharedpref" path="self_todos*"/>
         <exclude domain="sharedpref" path="score_cursor*"/>
         <exclude domain="sharedpref" path="empty_room_cache*"/>

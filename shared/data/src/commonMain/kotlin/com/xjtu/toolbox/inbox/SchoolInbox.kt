@@ -44,18 +44,34 @@ object SchoolInbox {
         now - InboxStore.load(account).schoolFetchedAt >= TTL_MS
 
     /** 拉一轮；各接口互不影响，失败的保留上次结果。 */
-    suspend fun refresh(site: SiteSession, account: String?) = withContext(Dispatchers.IO) {
-        runCatching { InboxStore.post(parseMessages(get(site, MESSAGES)), account) }
-            .onFailure { Log.w(TAG, "messages: ${it.message}") }
-            .onSuccess { InboxStore.setSchoolFetchedAt(System.currentTimeMillis(), account) }
-        runCatching { InboxStore.setTodos(InboxCategories.SCHOOL_TODO, parseTodos(get(site, TODOS)), account) }
-            .onFailure { Log.w(TAG, "todos: ${it.message}") }
+    suspend fun refresh(
+        site: SiteSession,
+        account: String?,
+        publishIfCurrent: (() -> Unit) -> Unit = { it() },
+    ) = withContext(Dispatchers.IO) {
+        refreshPart("messages") {
+            val messages = parseMessages(get(site, MESSAGES))
+            publishIfCurrent {
+                InboxStore.post(messages, account)
+                InboxStore.setSchoolFetchedAt(System.currentTimeMillis(), account)
+            }
+        }
+        refreshPart("todos") {
+            val todos = parseTodos(get(site, TODOS))
+            publishIfCurrent { InboxStore.setTodos(InboxCategories.SCHOOL_TODO, todos, account) }
+        }
         val bookings = listOf(BOOKINGS to "预约中心", BUS to "校车").map { (url, name) ->
-            runCatching { bookingTodo(get(site, url), name) }.onFailure { Log.w(TAG, "$name: ${it.message}") }
+            refreshPart(name) { bookingTodo(get(site, url), name) }
         }
         if (bookings.any { it.isSuccess }) {
-            InboxStore.setTodos(InboxCategories.BOOKING, bookings.mapNotNull { it.getOrNull() }, account)
+            val todos = bookings.mapNotNull { it.getOrNull() }
+            publishIfCurrent { InboxStore.setTodos(InboxCategories.BOOKING, todos, account) }
         }
+    }
+
+    private inline fun <T> refreshPart(name: String, fetch: () -> T): Result<T> = runCatching(fetch).onFailure {
+        if (it is kotlinx.coroutines.CancellationException) throw it
+        Log.w(TAG, "$name: ${it.message}")
     }
 
     /** 只重拉事务中心待办。失败保留上次结果。 */

@@ -51,8 +51,8 @@ internal class SystemCalendarRefresher(
 
     /** 一直收集到调用方被取消（日程页退到后台 / 离开）为止。 */
     @OptIn(FlowPreview::class)
-    suspend fun watch(changes: Flow<Unit>) {
-        changes.debounce(debounceMillis).collect { refresh() }
+    suspend fun watch(changes: Flow<Unit>, onChanged: () -> Unit = {}) {
+        changes.debounce(debounceMillis).collect { refresh(); onChanged() }
     }
 
     companion object {

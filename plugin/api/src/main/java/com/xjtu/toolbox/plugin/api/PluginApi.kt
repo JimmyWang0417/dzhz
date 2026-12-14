@@ -134,6 +134,21 @@ interface PluginContext {
      */
     fun schoolTool(name: String, argsJson: String): String
 
+    /**
+     * 读取当前账号已缓存的结构化公开资料。首次支持的宿主版本号为 104。
+     * 依赖此方法的插件应设置 `minAppVersionCode: 104` 或更高。
+     * 若需兼容保留插件数据后回滚到旧宿主的情况，在调用前检查 [appVersionCode]。
+     *
+     * 这个方法不会联网，也不会触发登录、MFA 或 WebVPN。成功时返回
+     * `{"ok":true,"profile":{...}}`；未登录或缓存里没有资料时返回
+     * `{"ok":false,"error":"not_logged_in|profile_unavailable"}`。
+     *
+     * 返回字段由宿主维护，不包含登录凭据、会话令牌、出生日期、校园卡号、头像地址或教师信息。
+     * 当前只使用经过账号激活校验后写入的 Hello 档案缓存，缺失的姓名和身份类型返回空字符串。
+     * 插件应忽略不认识的新字段，并为资料不可用或姓名为空保留手动输入等降级方式。
+     */
+    fun currentUserProfile(): String
+
     /** 读插件 APK 里的 assets 文件；不存在返回 null。 */
     fun openAsset(name: String): ByteArray?
 
@@ -167,6 +182,35 @@ interface PluginContext {
 
     /** 插件自己的可写目录（`filesDir/plugins/data/<id>`），已创建。 */
     fun dataDir(): String
+
+    /**
+     * 用插件在 `plugin.json` `casSites` 里声明的统一认证站点会话发 HTTP 请求（#631）。
+     *
+     * 首次支持的宿主版本号为 107。依赖此方法的插件应设置 `minAppVersionCode: 107` 或更高；
+     * 若需兼容已安装插件遇到宿主回滚，在调用前检查 [appVersionCode]。
+     *
+     * - `siteId` 必须是本插件清单 `casSites[].id` 之一；
+     * - `url` 必须落在该站点声明的域名里（`domains`，缺省为入口地址主机），且是 https；
+     * - `method` 支持 GET / POST / PUT / DELETE / PATCH / HEAD；
+     * - `headersJson` 是 `{"Name": "Value"}` 对象（`Cookie` 头不许自己带）；
+     * - `body` 是原始请求体文本，GET / HEAD 传 null。
+     *
+     * 登录、MFA、WebVPN 改写、账号切换、失效重登都由宿主代管：首次请求自动登录，
+     * 会话失效自动重登并重试。cookie 不对插件开放，响应也不回任何 `Set-Cookie`。
+     * 由小岱工具发起的请求按后台静默处理，需要验证时直接返回错误、不弹窗；
+     * 由插件页面发起的请求可以弹 MFA。
+     *
+     * 返回 JSON：`{"ok":true,"status":200,"body":"..."}`；`body` 是响应体文本，超过 2MB 截断。
+     * **不跟随重定向**：3xx 原样返回（状态码 + 响应体），跳转目标由插件自己判断——
+     * 跟随的话声明站点的一个 302 就能把宿主的请求带到任意主机。
+     * 不允许 / 失败时返回 `{"ok":false,"error":"..."}`，error 取值：
+     * `main_thread` / `unknown_site` / `bad_url` / `bad_method` / `bad_headers` / `bad_request` /
+     * `domain_not_allowed` / `unavailable` / `not_logged_in` / `mfa_required` / `mfa_cancelled` /
+     * `password_invalidated` / `cooldown` / `auth_expired` / 其他异常消息。
+     *
+     * 必须在非主线程调用（网络请求会阻塞当前线程直到响应完成）。
+     */
+    fun siteRequest(siteId: String, method: String, url: String, headersJson: String, body: String?): String
 
     /** 主线程 Toast。 */
     fun toast(message: String)

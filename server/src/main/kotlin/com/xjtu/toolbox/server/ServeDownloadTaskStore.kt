@@ -99,6 +99,16 @@ internal class ServeDownloadTaskStore(
         }
     }
 
+    override suspend fun requeue(id: Long, videoUrl: String) = lock.withLock {
+        val index = rows.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            rows[index] = rows[index].copy(
+                videoUrl = videoUrl, status = DownloadStatus.PENDING, errorMessage = null, downloadSpeed = 0, completeTime = null,
+            )
+            persist()
+        }
+    }
+
     override suspend fun updateSpeed(id: Long, speed: Long) = lock.withLock {
         val index = rows.indexOfFirst { it.id == id }
         if (index >= 0) {

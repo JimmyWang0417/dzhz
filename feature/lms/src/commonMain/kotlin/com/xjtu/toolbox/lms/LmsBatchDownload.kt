@@ -108,9 +108,7 @@ object LmsBatchDownload {
                     val folder = if (options.perActivityFolder) "$course/${sanitize(detail.title)}" else course
                     collect(detail, folder, options, files)
                     if (options.replays && detail.type == LmsActivityType.LESSON && source.supportsVideoQueue) {
-                        val downloadable = detail.replayVideos.filter {
-                            it.downloadUrl.isNotBlank() && !it.downloadUrl.contains(".m3u8", true)
-                        }
+                        val downloadable = detail.replayVideos.filter { it.fileDownloadUrl != null }
                         if (downloadable.isNotEmpty()) videoJobs += detail to downloadable
                     }
                 }

@@ -7,7 +7,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
+import kotlin.time.TimeSource
+import kotlin.math.roundToInt
 
 /** 编辑态里正在进行的手势种类。一次只有一种；[HomeDragMode.IDLE] = 没有手势。 */
 internal enum class HomeDragMode { IDLE, TILE, RESIZE, GROUP }
@@ -25,7 +28,7 @@ internal sealed interface HomeHit {
     /** 卡片右下角把手：拖过 slop = 缩放这一块。 */
     data class Resize(val tileId: String, val groupId: String) : HomeHit
 
-    /** 组标题行左侧的排序把手：拖过 slop = 上下排这一组。 */
+    /** 组标题行（整行）：长按拿起这一组上下排序。 */
     data class GroupHandle(val groupId: String, val index: Int) : HomeHit
 
     /** 不归手势层管，放行给下层节点。 */
@@ -101,9 +104,49 @@ internal class HomeDragSession {
     var boardOrigin by mutableStateOf(Offset.Zero)
     var boardWidth by mutableFloatStateOf(0f)
 
+    /**
+     * 组区此刻被整体缩放到的比例（编辑态整页收拢）。几何表是没缩放的板内坐标，
+     * 手指、幽灵这些页面坐标一律经 [toBoard] / [toViewport] 换算，别直接加减 [boardOrigin]。
+     */
+    var boardScale by mutableFloatStateOf(1f)
+
+    fun toBoard(viewport: Offset): Offset = (viewport - boardOrigin) / boardScale
+
+    fun toViewport(board: Offset): Offset = board * boardScale + boardOrigin
+
     /** 页面根 Box 与组区容器的活坐标对象：读的时候就是当前值，滚到哪都不会过期。 */
     var rootCoords: LayoutCoordinates? = null
     var boardCoords: LayoutCoordinates? = null
+
+    /**
+     * 板内一点此刻在页面上哪里 / 页面上一点此刻落在板内哪里：现读活坐标，不看 [boardOrigin] 刷没刷。
+     * 松手后的落位按板内坐标走、每帧经这里换到页面上，页面这时被滚走，落位的那一块也跟着内容走。
+     */
+    fun viewportNow(board: Offset): Offset {
+        val r = rootCoords?.takeIf { it.isAttached }
+        val c = boardCoords?.takeIf { it.isAttached }
+        return if (r == null || c == null) toViewport(board) else r.localPositionOf(c, board)
+    }
+
+    fun boardNow(viewport: Offset): Offset {
+        val r = rootCoords?.takeIf { it.isAttached }
+        val c = boardCoords?.takeIf { it.isAttached }
+        return if (r == null || c == null) toBoard(viewport) else c.localPositionOf(r, viewport)
+    }
+
+    /** 每张卡的活坐标（摆放时登记）。常规态没有可用的几何表，长按拿起时靠它定位。 */
+    val tileCoords = HashMap<String, LayoutCoordinates>()
+
+    /** [viewport]（页面根局部坐标）底下的卡片 id 与它此刻的左上角；没压在卡片上为 null。 */
+    fun tileAt(viewport: Offset): Pair<String, Offset>? {
+        val root = rootCoords?.takeIf { it.isAttached } ?: return null
+        for ((id, coords) in tileCoords) {
+            if (!coords.isAttached) continue
+            val box = root.localBoundingBoxOf(coords, clipBounds = false)
+            if (box.contains(viewport)) return id to box.topLeft
+        }
+        return null
+    }
 
     /**
      * 把 [boardOrigin] / [boardWidth] 刷成此刻的值。起手、拖拽中每帧、每次 [move]、
@@ -114,6 +157,8 @@ internal class HomeDragSession {
         val c = boardCoords ?: return
         if (!r.isAttached || !c.isAttached) return
         boardOrigin = r.localPositionOf(c, Offset.Zero)
+        // 板内 100px 在页面上有多长：整页缩放的实测值
+        boardScale = ((r.localPositionOf(c, Offset(100f, 0f)).x - boardOrigin.x) / 100f).coerceAtLeast(0.1f)
         if (c.size.width > 0) boardWidth = c.size.width.toFloat()
     }
 
@@ -146,8 +191,8 @@ internal class HomeDragSession {
     var grab by mutableStateOf(Offset.Zero)
         private set
 
-    /** 起手时块的视口左上角：松手落空时幽灵飞回这里再消失。 */
-    var startGhost by mutableStateOf(Offset.Zero)
+    /** 起手时块的左上角（板内坐标）：松手落空时幽灵飞回这里再消失。页面滚过它也还是原来那一格。 */
+    var startBoard = Offset.Zero
         private set
 
     /**
@@ -186,21 +231,38 @@ internal class HomeDragSession {
      */
     var settling by mutableStateOf(false)
 
+    // 手指速度：松手时交给落位弹簧，卡片顺着手势的势头滑进落点
+    private val velocity = VelocityTracker()
+    private val clock = TimeSource.Monotonic.markNow()
+
+    /** 松手那一刻手指的速度（px/s），夹住上限：甩得再猛也不让卡片飞出屏幕再回来。 */
+    fun releaseVelocity(): Offset {
+        val v = velocity.calculateVelocity()
+        val speed = Offset(v.x, v.y).getDistance()
+        val scale = if (speed > MAX_RELEASE_SPEED) MAX_RELEASE_SPEED / speed else 1f
+        return Offset(v.x * scale, v.y * scale)
+    }
+
     /** 幽灵块左上角（视口坐标）：跟手阶段直接由手指推出。 */
     val ghostOrigin: Offset get() = pointer - grab
 
-    /** 起手快照里的可见组；[base] 为空时是空表。 */
+    /**
+     * 起手快照里的可见组；手指抬起后（含结算段）是空表。
+     * 松手即落盘，渲染与几何当场切到结算后的布局，和幽灵落点算的是同一份分组（#875）；
+     * 否则搬空的源组要留到动画结束才收起，幽灵落点比目标组高出一截、结束时一跳。
+     */
     val baseGroups: List<HomeGroup>
-        get() = base?.groups?.filter { it.id in baseGroupIds } ?: emptyList()
+        get() = if (!active) emptyList() else base?.groups?.filter { it.id in baseGroupIds } ?: emptyList()
 
     /** 起手：把这一场的快照与身份定下来。[origin] 是被操作对象的**视口**左上角。 */
     private fun begin(layout: HomeLayout, visibleIds: List<String>, gesture: HomeDragMode, origin: Offset, startPointer: Offset) {
         reset()
+        velocity.resetTracking()
         base = layout
         baseGroupIds = visibleIds
         mode = gesture
         pointer = startPointer
-        startGhost = origin
+        startBoard = boardNow(origin)
         grab = startPointer - origin
     }
 
@@ -273,11 +335,12 @@ internal class HomeDragSession {
     fun move(now: Offset) {
         refreshBoardFromCoordinates()
         pointer = now
+        velocity.addPosition(clock.elapsedNow().inWholeMilliseconds, now)
     }
 
     /**
      * 手势结束：进入结算，但**留下 [base] 与 [tileId]**——幽灵的吸附/回弹动画还要靠它们画，
-     * 动画播完由 [finish] 彻底清场。
+     * 动画播完由 [finish] 彻底清场。[baseGroups] 随 [mode] 一起清空。
      */
     fun release() {
         if (mode == HomeDragMode.IDLE) return
@@ -306,10 +369,12 @@ internal class HomeDragSession {
         groupIndex = -1
         sizeCells = Offset(2f, 1f)
         grab = Offset.Zero
-        startGhost = Offset.Zero
+        startBoard = Offset.Zero
         groupGrabY = 0f
     }
 }
+
+private const val MAX_RELEASE_SPEED = 3000f
 
 /**
  * 组区几何表：每组多高、在哪里、每块在哪个矩形，全部由 [HomeDragSession.base] 这一份
@@ -354,7 +419,12 @@ internal class HomeBoardGeometry(
      */
     fun groupAt(content: Offset, halfGap: Float): String? {
         if (content.x < left || content.x > left + width) return null
-        return slots.firstOrNull { content.y >= it.top - halfGap && content.y < it.top + it.height + halfGap }?.groupId
+        // 最后一组下面没有别的组来接：多让出一行的高度，想在末尾新起一行有地方可落
+        val last = slots.lastOrNull()
+        return slots.firstOrNull {
+            val below = if (it === last) halfGap + rowUnit else halfGap
+            content.y >= it.top - halfGap && content.y < it.top + it.height + below
+        }?.groupId
     }
 
     /** 手指（内容坐标）换算成 [groupId] 组里的格坐标（不取整、不夹：交给 `clampToBoard`）。 */
@@ -402,10 +472,8 @@ internal class HomeBoardGeometry(
     fun hit(content: Offset, handlePx: Float, removePx: Float): HomeHit {
         if (content.x < left || content.x > left + width) return HomeHit.Pass
         slots.forEachIndexed { index, s ->
-            // 标题行：只有左侧那一小块是排序把手，其余（组名、删除按钮）放行
-            if (content.y >= s.top && content.y < s.gridTop) {
-                return if (content.x - left <= handlePx) HomeHit.GroupHandle(s.groupId, index) else HomeHit.Pass
-            }
+            // 标题行整行都能拿起这一组（长按成立才算，点按照旧落到组名输入框和按钮上）
+            if (content.y >= s.top && content.y < s.gridTop) return HomeHit.GroupHandle(s.groupId, index)
             if (content.y < s.top || content.y > s.top + s.height) return@forEachIndexed
             // 网格区：模型层保证组内不重叠，所以命中第一块就是唯一那块
             s.tiles.forEach { tile ->
@@ -442,9 +510,8 @@ internal class HomeBoardGeometry(
  * `budgetRows`），两边一起长，所以「命中 == 画出来的」仍然成立；因为只增不减，也不会出现
  * 「长出空行 → 手指落回组内 → 又收回去」的来回振荡。
  *
- * [headerlessIds] 是给「预测非编辑态版面」用的：非编辑态里**标题为空的组不画标题行**，
- * 要拿这套函数算出与真实渲染一致的高度，就得把这些组标出来。拖拽几何表永远不传
- * 它——编辑态每组都画标题行。
+ * [headerlessIds] 是**标题为空**的组：它们的标题行常规态收起、进编辑态随进度展开，高度按
+ * [headerScale]（0 收起 → 1 全高，就是编辑态进度）折算，和渲染用同一个值，过渡途中命中也对得上。
  */
 internal fun buildBoardGeometry(
     groups: List<HomeGroup>,
@@ -458,6 +525,7 @@ internal fun buildBoardGeometry(
     firstGapPx: Float,
     extraRows: Map<String, Float> = emptyMap(),
     headerlessIds: Set<String> = emptySet(),
+    headerScale: Float = 0f,
 ): HomeBoardGeometry {
     val colUnit = if (width > 0f) (width + gapPx) / HomeGridMath.COLUMNS else 0f
     // 正方格：一格的高 = 一格的宽
@@ -465,7 +533,8 @@ internal fun buildBoardGeometry(
     val slots = mutableListOf<HomeBoardGeometry.Slot>()
     var y = top + firstGapPx
     groups.forEach { group ->
-        val header = if (group.id in headerlessIds) 0f else headerPx
+        // 取整与渲染一致（见 HomeGroupSection 的标题行）
+        val header = if (group.id in headerlessIds) (headerPx * headerScale).roundToInt().toFloat() else headerPx
         val rows = HomeGridMath.contentBottom(group.tiles).coerceAtLeast(1f) + (extraRows[group.id] ?: 0f)
         val gridHeight = rows * rowUnit - gapPx
         slots += HomeBoardGeometry.Slot(

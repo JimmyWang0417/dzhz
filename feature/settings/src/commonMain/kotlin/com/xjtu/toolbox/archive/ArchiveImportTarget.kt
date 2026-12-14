@@ -50,4 +50,32 @@ interface ArchiveImportTarget {
     /** 删掉端内一条 `files/`；默认 `false` = 这一端不删（保守口径：拿不准就留着）。 */
     fun removeFile(suffix: String, relPath: String): Boolean = false
 
+    /**
+     * 行族（[ArchiveRowFamilies.Family]）落地：[add] 的行追加（本端重新分配自增主键），[replace] 的行按业务身份
+     * 换掉本端那一行（保留本端主键），**一次写完**。返回撤销这一笔要用的记录，[undoRows] 认它。
+     *
+     * 默认实现给键值店载体（桌面、web）：整段读出来、算好、整段写回；撤销就是把整段写回原样。
+     * 有数据库的端（Android Room）要覆盖成一个事务，并记下新插入行的主键，撤销时删掉它们。
+     */
+    fun writeRows(relPath: String, add: List<kotlinx.serialization.json.JsonObject>, replace: List<kotlinx.serialization.json.JsonObject>): RowsUndo {
+        val family = requireNotNull(ArchiveRowFamilies.of(relPath)) { "不是行族：$relPath" }
+        val before = readFile("", relPath)
+        putFile("", relPath, ArchiveRowFamilies.applyRows(family, before, add, replace))
+        return RowsUndo.Snapshot(before)
+    }
+
+    /** 撤销一次 [writeRows]。返回是否恢复成功。 */
+    fun undoRows(relPath: String, undo: RowsUndo): Boolean = when (undo) {
+        is RowsUndo.Snapshot -> {
+            putFile("", relPath, undo.before ?: "[]")
+            true
+        }
+        else -> false
+    }
+}
+
+/** [ArchiveImportTarget.writeRows] 的撤销记录；各端可以有自己的形状（Android 记新插入行的主键）。 */
+interface RowsUndo {
+    /** 键值店载体：写之前整段的样子（原来没有 ⇒ null）。 */
+    data class Snapshot(val before: String?) : RowsUndo
 }

@@ -108,12 +108,24 @@ class SseAgentTransport : AgentTransport {
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult = withContext(Dispatchers.IO) {
         val responses = config.effectiveApiFormat == AgentConfig.API_RESPONSES
+        val anthropic = config.effectiveApiFormat == AgentConfig.API_ANTHROPIC
+        val path = when {
+            anthropic -> "/anthropic/v1/messages"
+            responses -> "/responses"
+            else -> "/chat/completions"
+        }
         val call = httpClient.newCall(
             Request.Builder()
-                .url("${config.effectiveBaseUrl}${if (responses) "/responses" else "/chat/completions"}")
+                .url("${config.effectiveBaseUrl}$path")
                 .header("Authorization", "Bearer ${config.apiKey}")
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
+                .apply {
+                    if (anthropic) {
+                        header("anthropic-version", "2023-06-01")
+                        if (AgentAnthropicFormat.usesToolAddition(reqBody)) header("anthropic-beta", AgentAnthropicFormat.TOOL_ADDITION_BETA)
+                    }
+                }
                 .post(reqBody.toString().toRequestBody(JSON))
                 .build()
         )
@@ -147,6 +159,7 @@ class SseAgentTransport : AgentTransport {
                 }
                 val source = resp.body?.source() ?: throw RuntimeException("LLM 响应为空")
                 if (responses) return@withContext readResponses(source, onDelta, onReasoningDelta)
+                if (anthropic) return@withContext readAnthropic(source, onDelta, onReasoningDelta)
                 val contentSb = StringBuilder()
                 val reasoningSb = StringBuilder()
                 val toolMap = sortedMapOf<Int, ToolCallAcc>()
@@ -166,6 +179,8 @@ class SseAgentTransport : AgentTransport {
                     val data = line.substring(5).trim()
                     if (data == "[DONE]") { completed = true; break }
                     val chunk = runCatching { AppJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
+                    // 中转站在 200 里下发的错误帧（限流、余额不足、模型不存在）：照原因报，不当成断流去静默重试
+                    providerError(chunk)?.let { throw RuntimeException("LLM 请求失败：$it") }
                     chunk.get("usage")?.takeIf { !it.isNull && it.isObject }?.jsonObject
                         ?.get("total_tokens")
                         ?.takeIf { !it.isNull }?.longValue?.let { totalTokens = it }
@@ -328,6 +343,39 @@ class SseAgentTransport : AgentTransport {
             finishReason,
             totalTokens,
         )
+    }
+
+    /** Anthropic Messages 的流式事件（#790），聚合见 [AnthropicStreamParser]。 */
+    private suspend fun readAnthropic(
+        source: okio.BufferedSource,
+        onDelta: suspend (String) -> Unit,
+        onReasoningDelta: suspend (String) -> Unit,
+    ): AgentStreamResult {
+        val parser = AnthropicStreamParser()
+        while (!parser.completed) {
+            currentCoroutineContext().ensureActive()
+            val line = try {
+                source.readUtf8Line()
+            } catch (e: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                throw e
+            } ?: break
+            val delta = parser.feed(line) ?: continue
+            if (delta.text.isNotEmpty()) withContext(callbackDispatcher) { onDelta(delta.text) }
+            if (delta.reasoning.isNotEmpty()) withContext(callbackDispatcher) { onReasoningDelta(delta.reasoning) }
+        }
+        if (!parser.completed) throw java.io.IOException("连接中断，回复尚未完成，请重试")
+        return parser.result()
+    }
+
+    /** Chat 线流里的错误帧：`{"error":{"message":…,"code":…}}` 或 `{"error":"…"}`；不是错误帧返回 null。 */
+    private fun providerError(chunk: JsonObject): String? {
+        val error = chunk["error"]?.takeIf { !it.isNull } ?: return null
+        (error as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { return it }
+        val obj = error as? JsonObject ?: return "未知错误"
+        val message = obj["message"]?.takeIf { !it.isNull }?.stringValue?.takeIf { it.isNotBlank() }
+        val code = obj["code"]?.takeIf { !it.isNull }?.let { (it as? JsonPrimitive)?.content }?.takeIf { it.isNotBlank() }
+        return listOfNotNull(message, code?.let { "（$it）" }).joinToString("").ifBlank { "未知错误" }
     }
 
     companion object {

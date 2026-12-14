@@ -16,6 +16,7 @@ object HomeScheduleStats {
         cache: ScheduleCacheStore,
         termCode: String?,
         today: LocalDate = com.xjtu.toolbox.util.todayOnCampus(),
+        rememberCourseNames: Boolean = true,
     ): Map<String, HomeStat> {
         if (termCode.isNullOrBlank()) return emptyMap()
         val out = LinkedHashMap<String, HomeStat>()
@@ -42,7 +43,7 @@ object HomeScheduleStats {
         // ── 日程：本学期有多少门课。下节课和考试都在 Hero 里，这一格只给学期概况，
         // 否则假期/短学期里它永远是空的，看着像功能坏了。
         runCatching {
-            val courses = ScheduleCache.readCourses(cache, termCode)
+            val courses = ScheduleCache.readCourses(cache, termCode, rememberCourseNames)
             if (!courses.isNullOrEmpty()) {
                 out[AppRoute.Schedule.id] = HomeStat("${courses.size} 门课", "$termCode 学期")
             }

@@ -35,17 +35,18 @@ internal actual fun PlatformLiquidBackground(
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val running = animated && LocalPageVisible.current.value && !LocalPageSettling.current.value && !LocalReducedEffects.current &&
-        lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && com.xjtu.toolbox.nav.SystemMotion.scale > 0f
     // 着色器时间按 30 帧/秒推进：液体本身流得很慢，无限动画只会让整个窗口按 120Hz 白白重合成。
     val seconds = remember { mutableFloatStateOf(0f) }
     if (running) {
         LaunchedEffect(Unit) {
             // 暂停再回来时接着上次的相位走，不从 0 重新开始。
-            val base = seconds.floatValue
-            val start = TimeSource.Monotonic.markNow()
+            var last = TimeSource.Monotonic.markNow()
             while (true) {
                 androidx.compose.ui.util.trace("xjtu:loop:liquidBackground") {
-                    seconds.floatValue = base + start.elapsedNow().inWholeMicroseconds / 1_000_000f
+                    // 按系统动画时长缩放推进（见 SystemMotion）
+                    seconds.floatValue += last.elapsedNow().inWholeMicroseconds / 1_000_000f * com.xjtu.toolbox.nav.SystemMotion.loopRate
+                    last = TimeSource.Monotonic.markNow()
                 }
                 delay(LIQUID_FRAME_MS)
             }

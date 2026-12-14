@@ -10,7 +10,7 @@ import com.xjtu.toolbox.platform.wipeSecureStore
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 
-/** 思源学堂站点（`lms.xjtu.edu.cn`）的钉住测试用的登录骨架。 */
+/** 思源学堂站点（`lms-new.xjtu.edu.cn`）的钉住测试用的登录骨架。 */
 internal fun withLmsLogin(block: (site: SiteSession, fake: FakeCampusProxy) -> Unit) {
     val fake = FakeCampusProxy(casEnabled = true)
 

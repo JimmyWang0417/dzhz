@@ -64,7 +64,13 @@ internal object DynamicScheduleScheduler {
 
     /** 由应用 IO scope 或广播的 goAsync 调用，只读当前账号的本机缓存与 Room。 */
     suspend fun refresh(context: Context) = lock.withLock {
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         try {
+            if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
+                cancel(context)
+                AutoDndScheduler.restore(context)
+                return@withLock
+            }
             val notifyOn = isEnabled(context) && DynamicScheduleNotifier.canPost(context)
             val dndOn = AutoDndScheduler.isEnabled(context)
             if (!notifyOn && !dndOn) {
@@ -110,17 +116,19 @@ internal object DynamicScheduleScheduler {
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }
             } else null
-            if (notifyOn && isEnabled(context)) DynamicScheduleNotifier.post(context, plan, nowMs, walk?.let { walkHintText(it, nowMs) })
-            else DynamicScheduleNotifier.cancel(context)
-            val dndNext = if (dndOn) {
-                AutoDndScheduler.apply(context, todayItems, nowMs)
-            } else {
-                AutoDndScheduler.restore(context)
-                null
+            com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+                if (notifyOn && isEnabled(context)) DynamicScheduleNotifier.post(context, plan, nowMs, walk?.let { walkHintText(it, nowMs) })
+                else DynamicScheduleNotifier.cancel(context)
+                val dndNext = if (dndOn) {
+                    AutoDndScheduler.apply(context, todayItems, nowMs)
+                } else {
+                    AutoDndScheduler.restore(context)
+                    null
+                }
+                val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
+                // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
+                schedule(context, listOfNotNull(plan.nextRefreshAt, dndNext, walkWake).min())
             }
-            val walkWake = walk?.leaveAt?.takeIf { it > nowMs }
-            // 几件事共用一个闹钟：取最早的边界；午夜那一刻也要醒来重排第二天的课。
-            schedule(context, listOfNotNull(plan.nextRefreshAt, dndNext, walkWake).min())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -139,23 +147,27 @@ internal object DynamicScheduleScheduler {
     )
 
     internal fun schedule(context: Context, at: Long) {
-        val alarms = context.getSystemService(AlarmManager::class.java) ?: return
-        val pending = alarmIntent(context)
-        if (alarms.canScheduleExactAlarms()) {
-            try {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-                return
-            } catch (_: SecurityException) {
-                // 用户可能恰在此时撤回「闹钟和提醒」权限，回退系统批次调度。
-            }
-        }
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+        scheduleIdleWakeup(context, at, alarmIntent(context))
     }
 
     internal fun cancel(context: Context) {
         context.getSystemService(AlarmManager::class.java)?.cancel(alarmIntent(context))
         DynamicScheduleNotifier.cancel(context)
     }
+}
+
+/** 优先精确唤醒，未授权或权限刚被撤回时交由系统批次调度。 */
+internal fun scheduleIdleWakeup(context: Context, at: Long, pending: PendingIntent) {
+    val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+    if (alarms.canScheduleExactAlarms()) {
+        try {
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            return
+        } catch (_: SecurityException) {
+            // 用户可能恰在此时撤回「闹钟和提醒」权限。
+        }
+    }
+    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
 }
 
 /**
@@ -189,6 +201,8 @@ class DynamicScheduleWatchdogWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        // 记着在馆时顺带现查一次预约：入座后直接离馆、不再开 App 的人，勿扰靠这一下还原
+        LibraryPresenceCheck.run(applicationContext)
         DynamicScheduleScheduler.refresh(applicationContext)
         return Result.success()
     }

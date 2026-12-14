@@ -90,12 +90,7 @@ enum class AudioSource(val label: String) {
 @OptIn(UnstableApi::class)
 @Composable
 fun DirectVideoPlayerScreen(
-    instructorUrl: String?,
-    encoderUrl: String?,
-    title: String,
-    headers: Map<String, String> = emptyMap(),
-    isLive: Boolean = false,
-    startInDual: Boolean = false,
+    request: VideoPlayRequest,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -113,8 +108,10 @@ fun DirectVideoPlayerScreen(
     }
 
     BackHandler { onBack() }
+    // 全屏播放：不放小岱悬浮球（球画在导航最外层，路由还是思源，不按路由藏不掉）
+    com.xjtu.toolbox.main.PidaiHideOrb()
 
-    if (instructorUrl == null && encoderUrl == null) {
+    if (request.instructorUrl == null && request.encoderUrl == null) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("没有可用的视频流", color = Color(0xFFEF5350), fontSize = 15.sp)
@@ -125,15 +122,7 @@ fun DirectVideoPlayerScreen(
         return
     }
 
-    DualVideoPlayer(
-        instructorUrl = instructorUrl,
-        encoderUrl = encoderUrl,
-        title = title,
-        headers = headers,
-        isLive = isLive,
-        startInDual = startInDual,
-        onBack = onBack
-    )
+    DualVideoPlayer(request, onBack)
 }
 
 // ════════════════════════════════════════
@@ -143,14 +132,10 @@ fun DirectVideoPlayerScreen(
 @OptIn(UnstableApi::class)
 @Composable
 private fun DualVideoPlayer(
-    instructorUrl: String?,
-    encoderUrl: String?,
-    title: String,
-    headers: Map<String, String> = emptyMap(),
-    isLive: Boolean = false,
-    startInDual: Boolean = false,
+    request: VideoPlayRequest,
     onBack: () -> Unit
 ) {
+    val (title, instructorUrl, encoderUrl, isLive, headers, startInDual) = request
     val context = LocalContext.current
     val activity = context as? Activity
     val config = LocalConfiguration.current
@@ -163,19 +148,8 @@ private fun DualVideoPlayer(
         onDispose {}
     }
 
-    // 构建带请求头的 MediaItem
-    fun buildMediaItem(url: String): MediaItem {
-        return if (headers.isNotEmpty()) {
-            MediaItem.Builder()
-                .setUri(url)
-                .setRequestMetadata(
-                    MediaItem.RequestMetadata.Builder().build()
-                )
-                .build()
-        } else {
-            MediaItem.fromUri(url)
-        }
-    }
+    fun buildMediaItem(url: String, mimeType: String?): MediaItem =
+        MediaItem.Builder().setUri(url).setMimeType(mimeType).build()
 
     // 构建带请求头的 DataSource.Factory
     val dataSourceFactory = remember(headers) {
@@ -186,32 +160,27 @@ private fun DualVideoPlayer(
         } else null
     }
 
-    // 播放器实例
-    val instructorPlayer = remember {
-        instructorUrl?.let { url ->
-            val builder = ExoPlayer.Builder(context)
-            if (dataSourceFactory != null) {
-                val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
-                builder.setMediaSourceFactory(mediaSourceFactory)
-            }
-            builder.build().apply {
-                setMediaItem(buildMediaItem(url))
-                prepare()
-            }
+    // 播放器实例：两路各一个。音频属性两路都设（媒体用途，系统音量键、勿扰规则按视频算），
+    // 但音频焦点只交给正在出声的那一路管（见 applyLanes）：两路都去抢焦点会互相打断
+    fun buildPlayer(url: String, mimeType: String?): ExoPlayer {
+        val builder = ExoPlayer.Builder(context)
+        if (dataSourceFactory != null) {
+            builder.setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory))
+        }
+        return builder.build().apply {
+            setAudioAttributes(PLAYBACK_AUDIO, false)
+            setMediaItem(buildMediaItem(url, mimeType))
+            prepare()
         }
     }
-    val encoderPlayer = remember {
-        encoderUrl?.let { url ->
-            val builder = ExoPlayer.Builder(context)
-            if (dataSourceFactory != null) {
-                val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
-                builder.setMediaSourceFactory(mediaSourceFactory)
-            }
-            builder.build().apply {
-                setMediaItem(buildMediaItem(url))
-                prepare()
-            }
-        }
+    val instructorPlayer = remember { instructorUrl?.let { buildPlayer(it, request.instructorMimeType) } }
+    val encoderPlayer = remember { encoderUrl?.let { buildPlayer(it, request.encoderMimeType) } }
+
+    /** 手动重试回到主地址（备用地址只给自动切换用），主地址恢复了就能播回来。 */
+    fun retry(player: ExoPlayer) {
+        val primary = if (player === instructorPlayer) instructorUrl to request.instructorMimeType else encoderUrl to request.encoderMimeType
+        primary.first?.let { player.setMediaItem(buildMediaItem(it, primary.second), player.currentPosition) }
+        player.prepare()
     }
 
     val hasInstructor = instructorPlayer != null
@@ -302,20 +271,49 @@ private fun DualVideoPlayer(
         applyLane(instructorPlayer, videoOn = instructorVisible, audioOn = instrAudio)
         applyLane(encoderPlayer, videoOn = encoderVisible, audioOn = encAudio)
         updateAudioVolumes()
+        // 焦点、拔耳机暂停只由一路管：出声的那一路（两路都出声取屏幕那路，静音时取主画面那路）
+        val focusLane = when {
+            encAudio && encoderPlayer != null -> encoderPlayer
+            instrAudio && instructorPlayer != null -> instructorPlayer
+            else -> primaryPlayer
+        }
+        listOfNotNull(instructorPlayer, encoderPlayer).forEach { p ->
+            val lead = p === focusLane
+            p.setAudioAttributes(PLAYBACK_AUDIO, lead)
+            p.setHandleAudioBecomingNoisy(lead)
+        }
     }
 
     DisposableEffect(instructorPlayer, encoderPlayer) {
         fun bind(
             player: ExoPlayer,
+            fallbackUrl: String?,
             onBuffering: (Boolean) -> Unit,
             onError: (String?) -> Unit,
         ): Player.Listener {
             val listener = object : Player.Listener {
+                // 来电、别的 App 开始放音乐、拔耳机：管焦点的那一路被系统停下，整个播放器跟着停
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                            reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                    ) {
+                        isPlaying = false
+                        showControls = true
+                    }
+                }
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     onBuffering(playbackState == Player.STATE_BUFFERING)
                     if (playbackState == Player.STATE_READY) onError(null)
                 }
                 override fun onPlayerError(error: PlaybackException) {
+                    // 主地址不通时换备用地址从原位置再试一次，不报错；备用也不通才报错
+                    val current = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                    if (fallbackUrl != null && current != fallbackUrl) {
+                        player.setMediaItem(buildMediaItem(fallbackUrl, null), player.currentPosition)
+                        player.prepare()
+                        return
+                    }
                     onError(friendlyPlaybackError(error))
                     onBuffering(false)
                 }
@@ -325,10 +323,10 @@ private fun DualVideoPlayer(
             return listener
         }
         val instrListener = instructorPlayer?.let { player ->
-            bind(player, { instructorBuffering = it }, { instructorError = it })
+            bind(player, request.instructorFallbackUrl, { instructorBuffering = it }, { instructorError = it })
         }
         val encListener = encoderPlayer?.let { player ->
-            bind(player, { encoderBuffering = it }, { encoderError = it })
+            bind(player, request.encoderFallbackUrl, { encoderBuffering = it }, { encoderError = it })
         }
         onDispose {
             instrListener?.let { instructorPlayer?.removeListener(it) }
@@ -341,6 +339,29 @@ private fun DualVideoPlayer(
     LaunchedEffect(displayMode, videoSource, audioSource, isPlaying) {
         applyLanes()
     }
+
+    // 进后台（按 Home、锁屏、切走）暂停，回来时按原状态恢复；不然两路一直出声、一直拉流
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        var resumeOnStart = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    resumeOnStart = isPlaying
+                    isPlaying = false
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> if (resumeOnStart) {
+                    resumeOnStart = false
+                    isPlaying = true
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // 播放期间不熄屏；暂停了就交还给系统
+    com.xjtu.toolbox.platform.KeepScreenOn(isPlaying)
 
     LaunchedEffect(playbackSpeed) {
         val params = PlaybackParameters(playbackSpeed)
@@ -383,6 +404,20 @@ private fun DualVideoPlayer(
         }
     }
 
+    // 系统栏跟控制层一起收起、一起出来（同系统相册 / 视频播放器）；收起时从边缘一滑临时出来。退出播放器时恢复
+    val view = androidx.compose.ui.platform.LocalView.current
+    val window = (LocalContext.current as? Activity)?.window
+    val bars = remember(window, view) { window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) } }
+    LaunchedEffect(bars, showControls) {
+        val c = bars ?: return@LaunchedEffect
+        c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (showControls) c.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        else c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+    }
+    DisposableEffect(bars) {
+        onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
+
     // ── UI ──────────────────────────────
 
     Box(
@@ -406,13 +441,13 @@ private fun DualVideoPlayer(
                         VideoPanel(
                             instructorPlayer!!, "教师直播", Modifier.weight(1f).fillMaxHeight(),
                             buffering = instructorBuffering, error = instructorError,
-                            onRetry = { instructorError = null; instructorPlayer.prepare(); applyLanes() },
+                            onRetry = { instructorError = null; retry(instructorPlayer); applyLanes() },
                         )
                         Spacer(Modifier.width(2.dp))
                         VideoPanel(
                             encoderPlayer!!, "电脑屏幕", Modifier.weight(1f).fillMaxHeight(),
                             buffering = encoderBuffering, error = encoderError,
-                            onRetry = { encoderError = null; encoderPlayer.prepare(); applyLanes() },
+                            onRetry = { encoderError = null; retry(encoderPlayer); applyLanes() },
                         )
                     }
                 } else {
@@ -420,13 +455,13 @@ private fun DualVideoPlayer(
                         VideoPanel(
                             instructorPlayer!!, "教师直播", Modifier.weight(1f).fillMaxWidth(),
                             buffering = instructorBuffering, error = instructorError,
-                            onRetry = { instructorError = null; instructorPlayer.prepare(); applyLanes() },
+                            onRetry = { instructorError = null; retry(instructorPlayer); applyLanes() },
                         )
                         Spacer(Modifier.height(2.dp))
                         VideoPanel(
                             encoderPlayer!!, "电脑屏幕", Modifier.weight(1f).fillMaxWidth(),
                             buffering = encoderBuffering, error = encoderError,
-                            onRetry = { encoderError = null; encoderPlayer.prepare(); applyLanes() },
+                            onRetry = { encoderError = null; retry(encoderPlayer); applyLanes() },
                         )
                     }
                 }
@@ -446,7 +481,7 @@ private fun DualVideoPlayer(
                     error = if (showingInstr) instructorError else encoderError,
                     onRetry = {
                         if (showingInstr) instructorError = null else encoderError = null
-                        player.prepare()
+                        retry(player)
                         applyLanes()
                     },
                 )
@@ -893,3 +928,9 @@ private fun formatTime(ms: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
     else "%02d:%02d".format(minutes, seconds)
 }
+
+/** 回放的音频属性：媒体用途、电影类内容。 */
+private val PLAYBACK_AUDIO: androidx.media3.common.AudioAttributes = androidx.media3.common.AudioAttributes.Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+    .build()

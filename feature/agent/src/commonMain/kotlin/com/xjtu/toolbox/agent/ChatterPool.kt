@@ -118,9 +118,6 @@ object ChatterPool {
         ChatterLine("exam_qt_a", "考试月钱图爆了", months = 6..7),
         ChatterLine("exam_qt_b", "考试月钱图爆了", months = 12..12),
         ChatterLine("exam_qt_c", "考试月钱图爆了", months = 1..1),
-        ChatterLine("exam_quiet_a", "期末周食堂好安静", months = 6..7),
-        ChatterLine("exam_quiet_b", "期末周食堂好安静", months = 12..12),
-        ChatterLine("exam_quiet_c", "期末周食堂好安静", months = 1..1),
         // 小学期：盛夏还在上课，不是假期
         ChatterLine("short_not", "小学期不是假期", months = 7..7),
         ChatterLine("short_july", "七月还在上课啊", months = 7..7),

@@ -83,11 +83,12 @@ class ServeServerTest {
         // 裸对象（没有 {code,data} 信封），字段集合就是这几个 —— 多一个字段都要在这里过一遍
         val body = response.body().asJsonObject()
         assertEquals(
-            setOf("authenticated", "uptimeSeconds"),
+            setOf("authenticated", "uptimeSeconds", "developerOptions"),
             body.keys,
-            "/api/status 只报「活着 + 有没有会话」，不许出现学号/姓名之类的身份字段",
+            "/api/status 只报运行状态、会话标记和开发者选项开关，不许出现学号/姓名之类的身份字段",
         )
         assertEquals(false, body.getValue("authenticated").jsonPrimitive.boolean)
+        assertEquals(false, body.getValue("developerOptions").jsonPrimitive.boolean)
         assertTrue(body.getValue("uptimeSeconds").jsonPrimitive.content.toLong() >= 0)
 
         // 身份信息连**字符串**都不许出现在响应体里（学号/姓名的键名与典型值）

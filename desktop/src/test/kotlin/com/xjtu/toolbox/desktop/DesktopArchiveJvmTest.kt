@@ -243,7 +243,7 @@ class DesktopArchiveJvmTest {
 
         val text = importStatusText()
         assertTrue(text.startsWith("存档 ${DesktopArchiveHost.ARCHIVE_DIR}"), text)
-        assertTrue(text.contains("已导入"), text)
+        assertTrue(text.contains("导入完成"), text)
     }
 
     @Test

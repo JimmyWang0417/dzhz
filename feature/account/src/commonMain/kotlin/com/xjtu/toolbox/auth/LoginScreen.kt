@@ -36,7 +36,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.xjtu.toolbox.ui.overlay.MorphDialog
 
 /** 共享的登录屏。 */
 @Composable
@@ -53,6 +53,8 @@ fun LoginScreen(
     /** 身份（本科 / 研究生）：给了 [onAccountTypeChange] 才画选择条。 */
     accountType: AccountType = AccountType.UNDERGRADUATE,
     onAccountTypeChange: ((AccountType) -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenAccounts: (() -> Unit)? = null,
 ) {
     val cs = MiuixTheme.colorScheme
     val busy = state is LoginUiState.Submitting
@@ -136,6 +138,9 @@ fun LoginScreen(
                 }
             }
 
+            onOpenSettings?.let { TextButton(text = "设置", onClick = it, enabled = !busy) }
+            onOpenAccounts?.let { TextButton(text = "账号管理", onClick = it, enabled = !busy) }
+
             footer?.let {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -176,7 +181,7 @@ fun MfaCodeDialog(
     var code by remember(siteName, attempt) { mutableStateOf("") }
     var localError by remember(siteName, attempt) { mutableStateOf<String?>(null) }
 
-    WindowDialog(
+    MorphDialog(
         show = true,
         title = "两步验证",
         summary = "登录「$siteName」需要短信验证码",

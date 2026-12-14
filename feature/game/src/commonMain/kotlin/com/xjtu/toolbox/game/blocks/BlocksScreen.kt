@@ -224,7 +224,7 @@ private fun DrawScope.drawModeArt(mode: BlocksMode, palette: BlocksPalette) {
 
 @Composable
 private fun BlocksPlay(mode: BlocksMode, best: Int, palette: BlocksPalette, onRecord: (Int) -> Unit, onExit: () -> Unit) {
-    val haptics = rememberHaptics()
+    val haptics = com.xjtu.toolbox.game.rememberGameHaptics()
     val density = LocalDensity.current
     var game by remember { mutableStateOf(BlocksGame(mode)) }
     val fx = remember(game) { BlocksFx() }

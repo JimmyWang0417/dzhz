@@ -17,6 +17,25 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiscussionsViewModelTest {
     @Test
+    fun detailUpdatesKeepTheListsPinnedStatus() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = RenamingCategoryRepository()
+        val pinned = repository.create("repo", "category", "置顶帖", "正文").getOrThrow().copy(pinned = true)
+        val regular = repository.create("repo", "category", "普通帖", "正文").getOrThrow()
+        repository.listed = listOf(pinned, regular)
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        try {
+            runCurrent()
+            viewModel.replace(pinned.copy(pinned = false, comments = 2))
+            viewModel.replace(regular.copy(pinned = true, comments = 3))
+            assertEquals(listOf(pinned.copy(comments = 2), regular.copy(comments = 3)), viewModel.state.value.items)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun categoryRenameRestartsAuthorSearchWithoutReusingItsCursor() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val repository = RenamingCategoryRepository()
@@ -104,6 +123,38 @@ class DiscussionsViewModelTest {
         }
     }
 
+    @Test
+    fun createdPostOnlyJoinsListsWhoseFiltersItMatches() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = RenamingCategoryRepository()
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        suspend fun post(): List<String> {
+            viewModel.edit("标题（假）", "正文（假）", "category")
+            viewModel.create()
+            runCurrent()
+            return viewModel.state.value.items.map { it.id }
+        }
+        try {
+            runCurrent()
+            viewModel.selectAuthor("someone-else")
+            runCurrent()
+            assertTrue(post().isEmpty(), "只看其他作者时不插入自己的新帖")
+
+            viewModel.selectAuthor(null)
+            viewModel.selectState(DiscussionStateFilter.CLOSED)
+            runCurrent()
+            assertTrue(post().isEmpty(), "已关闭列表不插入新开的帖")
+
+            viewModel.selectState(DiscussionStateFilter.OPEN)
+            viewModel.selectSort(DiscussionSort.CREATED)
+            runCurrent()
+            assertEquals(listOf("new-3"), post(), "条件都对得上才插到最前")
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     private class RenamingCategoryRepository : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
@@ -114,6 +165,17 @@ class DiscussionsViewModelTest {
         val requests = mutableListOf<Pair<String?, String?>>()
         val queries = mutableListOf<DiscussionQuery>()
         var extra = emptyList<GithubDiscussionCategory>()
+        var listed = emptyList<GithubDiscussion>()
+
+        private var created = 0
+
+        override suspend fun create(repositoryId: String, categoryId: String, title: String, body: String) =
+            Result.success(
+                GithubDiscussion(
+                    id = "new-${++created}", number = created, title = title, body = body, url = "",
+                    author = "fixture", category = GithubDiscussionCategory(categoryId, categoryName, false), comments = 0, answered = false,
+                ),
+            )
 
         override suspend fun categories(owner: String, name: String) =
             Result.success(listOf(GithubDiscussionCategory("category", categoryName, false)) + extra)
@@ -130,7 +192,7 @@ class DiscussionsViewModelTest {
                 }
             }
             val next = searched?.takeIf { cursor == null }?.let { "$it-cursor" }
-            return Result.success(GithubDiscussionPage("repo", emptyList(), next))
+            return Result.success(GithubDiscussionPage("repo", listed, next))
         }
     }
 }

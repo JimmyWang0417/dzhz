@@ -14,6 +14,7 @@ import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.schedule.civilFromEpochDay
+import com.xjtu.toolbox.schedule.isSystemCalendar
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
@@ -74,14 +75,14 @@ object HomeHero {
         val today = now.date
         for (offset in 0 until days) {
             val targetDate = today.plusDays(offset)
-            // 放假停的是教务的课，自建日程照常提醒
+            // 放假停的是教务的课，自建日程和系统日历照常提醒
             val isHoliday = holidayDates.contains(targetDate)
             val targetWeek = TermWeeks.weekOf(start, targetDate)
             if (targetWeek <= 0) continue
             val isSummer = XjtuTime.isSummerTime(targetDate.month.ordinal + 1)
             val dayCourses = courses
                 .filter { it.dayOfWeek == targetDate.dayOfWeek.ordinal + 1 && it.isInWeek(targetWeek) }
-                .filter { !isHoliday || it.isUserCreated }
+                .filter { !isHoliday || it.isUserCreated || it.isSystemCalendar }
                 .sortedBy { it.resolveStartMinute(isSummer) ?: Int.MAX_VALUE }
             for (course in dayCourses) {
                 val startMinute = course.resolveStartMinute(isSummer) ?: continue

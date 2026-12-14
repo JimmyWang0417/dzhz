@@ -42,9 +42,18 @@ import com.xjtu.toolbox.network.HttpClients
 internal class AndroidAgentHost(
     private val context: Context,
     private val loginState: AppLoginState,
+    private val demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) : AgentHost {
 
-    override val honored: Set<AgentCapability> = AgentCapability.entries.toSet()
+    override fun captureSession(): () -> Boolean = com.xjtu.toolbox.dev.DemoOptions.captureSession(demo)
+
+    override fun termWeek(): Int? = if (demo != null) null else runCatching {
+        com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(
+            com.xjtu.toolbox.data.DataCache(context),
+        )
+    }.getOrNull()
+
+    override val honored: Set<AgentCapability> = if (demo == null) AgentCapability.entries.toSet() else setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE, AgentCapability.PAGE_CONTEXT)
 
     /** 阻塞 IO 走 `Dispatchers.IO`（`:core` 的默认值是 `Dispatchers.Default`）。 */
     override val io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
@@ -55,6 +64,9 @@ internal class AndroidAgentHost(
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactiveLogin = true)
 
     private fun buildTools(config: AgentConfig, interactiveLogin: Boolean): AgentTools {
+        if (demo != null) return demoAgentTools(demo, memory(), AndroidDocBackend(context), this, interactiveLogin) {
+            com.xjtu.toolbox.yellowpage.appYellowPageApi(context, demo.student.studentId)
+        }
         val wechat = WeChatSearchTools()
         return CompositeAgentTools(
             primary = AgentToolRegistry(
@@ -82,27 +94,57 @@ internal class AndroidAgentHost(
         )
     }
 
-    override val supportsMcp = true
+    override val supportsMcp get() = demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
         com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
     override suspend fun testMcp(config: AgentConfig): String =
-        com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+        com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+            com.xjtu.toolbox.agent.McpAgentTools(config, confirm = { _, _, _ -> false }).testConnection()
+                .also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
-    override fun transport(): AgentTransport = SseAgentTransport()
+    /** 「我的」学生资料工具：公开字段直接读，个人级每次确认，敏感级不返回（#721）。 */
+    override fun studentInfoTools(config: AgentConfig, confirm: suspend (fields: List<String>) -> Boolean): AgentTools =
+        StudentInfoAgentTools(
+            fetch = { if (demo != null) com.xjtu.toolbox.profile.StudentInfoSource.demo(demo.student) else com.xjtu.toolbox.profile.StudentInfoSource.fetch(loginState) },
+            confirm = confirm,
+        )
+
+    override fun transport(): AgentTransport {
+        val current = captureSession()
+        val delegate = SseAgentTransport()
+        suspend fun ensureCurrent() {
+            com.xjtu.toolbox.auth.checkSessionGuard()
+            if (!current()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+        }
+        return object : AgentTransport {
+            override suspend fun stream(
+                config: AgentConfig,
+                reqBody: kotlinx.serialization.json.JsonObject,
+                onDelta: suspend (String) -> Unit,
+                onReasoningDelta: suspend (String) -> Unit,
+            ): com.xjtu.toolbox.agent.AgentStreamResult {
+                ensureCurrent()
+                return delegate.stream(config, reqBody,
+                    { ensureCurrent(); onDelta(it) }, { ensureCurrent(); onReasoningDelta(it) },
+                ).also { ensureCurrent() }
+            }
+        }
+    }
 
     // ── 登录态 ────────────────────────────────────────────────────────────────
 
-    override val accountId: String get() = loginState.accountId
+    override val accountId: String get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else loginState.accountId
 
     /** 打招呼用缓存昵称，退一站通姓名。 */
     override val greetingName: String
-        get() = loginState.cachedNickname.orEmpty()
+        get() = demo?.student?.name ?: loginState.cachedNickname.orEmpty()
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
 
-    override val loginKey: String get() = "${loginState.isLoggedIn}|${loginState.activeUsername}"
+    override val loginKey: String get() = if (demo != null) accountId else "${loginState.isLoggedIn}|${loginState.activeUsername}"
 
     override val mfaRequests: Flow<AgentMfaRequest?>?
-        get() = loginState.sessionManager?.activeMfaRequest
+        get() = if (demo != null) null else loginState.sessionManager?.activeMfaRequest
             ?.map { req -> req?.let { AgentMfaRequest(it.siteName) } }
 
     // ── 工具表里那几档端能力 ──────────────────────────────────────────────────
@@ -125,6 +167,7 @@ internal class AndroidAgentHost(
                 ToolReply.handedOff("alarm", "time: ${"%02d:%02d".format(plan.hour, plan.minute)}" +
                     (message?.takeIf { it.isNotBlank() }?.let { "; label: $it" } ?: ""))
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 ToolReply.failed("set_alarm", e.message ?: "no_alarm_app")
             }
         }
@@ -143,8 +186,8 @@ internal class AndroidAgentHost(
     /** `app_setting` 只认这几项：改名/新增都要两边一起动（工具表的 enum 与这里）。 */
     private val writableSettingKeys = listOf(
         "dark_mode", "dynamic_color", "nav_bar_style", "show_quick_actions",
-        "default_tab", "network_mode", "account_type",
-        "update_channel", "receive_preview_updates",
+        "default_tab", "network_mode",
+        "update_channel", "update_track", "receive_preview_updates",
     )
 
     override fun readAppSettings(): String {
@@ -157,9 +200,10 @@ internal class AndroidAgentHost(
             append("• show_quick_actions（首页常用功能）：${cs.showQuickActions}　可选 true/false\n")
             append("• default_tab（启动页）：${cs.defaultTab}　可选当前底栏上的格子 ${cs.bottomTabs.joinToString("/")}（底栏组成在 设置 → 外观 → 底栏 里改）\n")
             append("• network_mode（网络模式）：${cs.networkMode}　可选 auto/direct/vpn\n")
-            append("• account_type（账号类型）：${cs.accountType.key}　可选 undergraduate/postgraduate\n")
-            append("• update_channel（更新通道）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
-            append("• receive_preview_updates（接收预览版更新）：${cs.receivePreviewUpdates}　可选 true/false")
+            // 账号类型按学校登记的身份自动识别（AccountTypeDetection），不是能改的设置
+            append("• 账号类型（只读，按学校登记的身份自动识别）：${loginState.accountType.displayName}\n")
+            append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
+            append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta/dev")
         }
     }
 
@@ -208,15 +252,6 @@ internal class AndroidAgentHost(
                 cs.networkMode = v
                 "已将网络模式设为 $v。"
             }
-            "account_type" -> {
-                val type = when (value.trim().lowercase()) {
-                    "undergraduate", "本科", "本科生" -> AccountType.UNDERGRADUATE
-                    "postgraduate", "研究生" -> AccountType.POSTGRADUATE
-                    else -> return ToolReply.badValue("account_type", "undergraduate/postgraduate")
-                }
-                cs.accountType = type
-                "已将账号类型设为 ${type.displayName}。"
-            }
             "update_channel" -> {
                 val raw = value.trim().lowercase()
                 val accepted = com.xjtu.toolbox.update.AppUpdater.channelKeys + listOf("stable", "beta")
@@ -228,10 +263,20 @@ internal class AndroidAgentHost(
                     "已将更新通道设为 $v（${com.xjtu.toolbox.update.AppUpdater.channelLabel(v)}）。"
                 }
             }
+            "update_track" -> {
+                val raw = value.trim().lowercase()
+                if (raw !in listOf("stable", "beta", "dev")) {
+                    ToolReply.badValue("update_track", "stable/beta/dev")
+                } else {
+                    val track = com.xjtu.toolbox.update.UpdateTrack.fromKey(raw)
+                    cs.updateTrack = track
+                    "已将更新版本类型设为 ${track.label}。"
+                }
+            }
             "receive_preview_updates" -> {
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("receive_preview_updates", "true/false")
                 cs.receivePreviewUpdates = b
-                "已将「接收预览版更新」设为 $b。"
+                "已将更新版本类型设为 ${cs.updateTrack.label}。"
             }
             else -> ToolReply.badValue("key", writableSettingKeys.joinToString("/"))
         }
@@ -239,8 +284,10 @@ internal class AndroidAgentHost(
 
     // ── 落盘与取数（`:data` 的那四个类，构造后按账号动态解析路径）────────────
 
-    private val sessionStore = AgentSessionStore()
-    private val configStore = AgentConfigStore()
+    private fun suffix() = if (demo != null) demoAgentSuffix else AccountContext.safeSuffix()
+    private val sessionStore = AgentSessionStore(suffixOf = ::suffix)
+    private val configStore = AgentConfigStore(suffixOf = ::suffix)
+    override fun memory() = if (demo != null) demoAgentMemory() else super.memory()
 
     override fun sessions(): AgentSessionPersistence = sessionStore
 
@@ -248,17 +295,22 @@ internal class AndroidAgentHost(
 
     override fun saveConfig(config: AgentConfig) = configStore.save(config)
 
-    override suspend fun fetchModels(config: AgentConfig): List<String> = AgentModelFetcher.fetch(config)
+    override suspend fun fetchModels(config: AgentConfig): List<String> =
+        com.xjtu.toolbox.auth.withSessionGuard(captureSession()) {
+            AgentModelFetcher.fetch(config).also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
     override suspend fun generateTitle(config: AgentConfig, userMsg: String, assistantMsg: String): String? =
-        AgentTitleGen.generate(config, userMsg, assistantMsg)
+        com.xjtu.toolbox.auth.withSessionGuard(captureSession()) {
+            AgentTitleGen.generate(config, userMsg, assistantMsg).also { com.xjtu.toolbox.auth.checkSessionGuard() }
+        }
 
-    override fun personaPrompt(): String = PidaiAppearanceHost.persona(context)
+    override fun personaPrompt(): String = if (demo == null) PidaiAppearanceHost.persona(context) else ""
 
     // ── 首屏快照 ──────────────────────────────────────────────────────────────
 
     override fun welcomeFacts(now: LocalDateTime): WelcomeFacts =
-        AndroidWelcomeFactsLoader.load(context, now.toJavaTime())
+        if (demo == null) AndroidWelcomeFactsLoader.load(context, now.toJavaTime()) else WelcomeFacts()
 
     // ── 图片：远程图引擎 + 附件那几件 ─────────────────────────────────────────
 
@@ -279,7 +331,7 @@ internal class AndroidAgentHost(
         paths.forEach { runCatching { File(it).delete() } }
     }
 
-    override fun sharedMaterials(): AgentShareStore = androidAgentShareStore()
+    override fun sharedMaterials(): AgentShareStore? = if (demo == null) androidAgentShareStore() else null
 
     override fun copySharedImages(paths: List<String>): List<String> = paths.mapNotNull { path ->
         runCatching { File(path).copyTo(File(agentImageDir(context), "${UUID.randomUUID()}.jpg")).absolutePath }.getOrNull()
@@ -319,30 +371,51 @@ internal class AndroidAgentHost(
 
 // ── 相册挑图（`:core` 的 AgentImagePicker 在这一端的实现）──────────────────────
 
+private data class PendingAgentImages(
+    val room: Int,
+    val current: () -> Boolean,
+    val directory: File,
+    val onPicked: (List<String>) -> Unit,
+)
+
 /** 系统相册挑图：`:app` 用 `rememberLauncherForActivityResult` 实现 `:core` 的那格缝。 */
 @Composable
-internal fun rememberAndroidAgentImagePicker(): AgentImagePicker {
+internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null): AgentImagePicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 待回填的（还能再带几张 → 回调），选完由系统回调里取走并清空。
-    var pending by remember { mutableStateOf<Pair<Int, (List<String>) -> Unit>?>(null) }
+    var pending by remember { mutableStateOf<PendingAgentImages?>(null) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(AgentVision.MAX_IMAGES_PER_MESSAGE)
     ) { uris ->
         val p = pending
         pending = null
         if (uris.isEmpty() || p == null) return@rememberLauncherForActivityResult
-        val (room, onPicked) = p
+        if (!p.current()) return@rememberLauncherForActivityResult
         scope.launch {
-            val added = withContext(Dispatchers.IO) {
-                uris.take(room).mapNotNull { attachAgentImage(context, it) }
+            val added = mutableListOf<String>()
+            var delivered = false
+            try {
+                withContext(Dispatchers.IO) {
+                    for (uri in uris.take(p.room)) {
+                        if (!p.current()) break
+                        attachAgentImage(context, uri, p.directory, p.current)?.let { added.add(it) }
+                    }
+                }
+                if (p.current()) {
+                    p.onPicked(added)
+                    delivered = true
+                }
+            } finally {
+                if (!delivered) added.forEach { File(it).delete() }
             }
-            onPicked(added)
         }
     }
-    return remember(launcher, context) {
+    return remember(launcher, context, demo) {
         AgentImagePicker { room, onPicked ->
-            pending = room to onPicked
+            val current = com.xjtu.toolbox.dev.DemoOptions.captureSession(demo)
+            if (!current()) return@AgentImagePicker
+            pending = PendingAgentImages(room, current, agentImageDir(context, if (demo != null) demoAgentSuffix else AccountContext.safeSuffix()), onPicked)
             launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
     }
@@ -350,6 +423,7 @@ internal fun rememberAndroidAgentImagePicker(): AgentImagePicker {
 
 /** 压缩后最长边。对齐服务端的重采样尺寸，再大不会提高识别效果，只会更慢。 */
 private const val AGENT_IMAGE_MAX_EDGE = 1300
+private const val AGENT_TEXTBOOK_IMAGE_MAX_EDGE = 2000
 
 private const val AGENT_IMAGE_JPEG_QUALITY = 88
 
@@ -357,41 +431,69 @@ private const val AGENT_IMAGE_DIR = "agent_images"
 
 private const val AGENT_IMAGE_TAG = "AgentVision"
 
-private fun agentImageDir(context: Context): File =
-    File(context.filesDir, "$AGENT_IMAGE_DIR${AccountContext.safeSuffix()}")
+private fun agentImageDir(context: Context, suffix: String = AccountContext.safeSuffix()): File =
+    File(context.filesDir, "$AGENT_IMAGE_DIR$suffix")
         .apply { mkdirs() }
 
 /** 把用户选中的图片压好存进私有目录，返回文件绝对路径；失败返回 null。 */
-internal fun attachAgentImage(context: Context, uri: Uri): String? = try {
-    val source = decodeAgentImageScaled(context, uri)
-    if (source == null) {
-        null
-    } else {
-        val out = File(agentImageDir(context), "${UUID.randomUUID()}.jpg")
-        out.outputStream().use { source.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) }
-        source.recycle()
-        out.absolutePath
-    }
-} catch (e: Exception) {
-    Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", e)
-    null
-}
+internal fun attachAgentImage(
+    context: Context,
+    uri: Uri,
+    directory: File = agentImageDir(context),
+    isCurrent: () -> Boolean = { true },
+): String? = runCatching {
+    writeAgentImage(ImageDecoder.createSource(context.contentResolver, uri), directory, isCurrent)
+}.onFailure { Log.w(AGENT_IMAGE_TAG, "attach failed: $uri", it) }.getOrNull()
 
-private fun decodeAgentImageScaled(context: Context, uri: Uri): Bitmap? = runCatching {
-    val source = ImageDecoder.createSource(context.contentResolver, uri)
-    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+/** 阅读器的页图直接解码，原图字节无需额外落盘。 */
+internal fun attachTextbookPageImage(
+    context: Context,
+    bytes: ByteArray,
+    account: String?,
+    isCurrent: () -> Boolean,
+): String? = runCatching {
+    if (isCurrent()) writeAgentImage(
+        ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)),
+        agentImageDir(context, AccountContext.suffixFor(account)),
+        isCurrent,
+        maxEdge = AGENT_TEXTBOOK_IMAGE_MAX_EDGE,
+    ) else null
+}.onFailure { Log.w(AGENT_IMAGE_TAG, "attach textbook page failed", it) }.getOrNull()
+
+private fun writeAgentImage(
+    source: ImageDecoder.Source,
+    directory: File,
+    isCurrent: () -> Boolean,
+    maxEdge: Int = AGENT_IMAGE_MAX_EDGE,
+): String? {
+    if (!isCurrent()) return null
+    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.isMutableRequired = false
         val longEdge = maxOf(info.size.width, info.size.height)
-        if (longEdge > AGENT_IMAGE_MAX_EDGE) {
-            val scale = AGENT_IMAGE_MAX_EDGE.toFloat() / longEdge
+        if (longEdge > maxEdge) {
+            val scale = maxEdge.toFloat() / longEdge
             decoder.setTargetSize(
                 (info.size.width * scale).toInt().coerceAtLeast(1),
                 (info.size.height * scale).toInt().coerceAtLeast(1),
             )
         }
     }
-}.onFailure { Log.w(AGENT_IMAGE_TAG, "decode failed: $uri", it) }.getOrNull()
+    try {
+        if (!isCurrent()) return null
+        val out = File(directory, "${UUID.randomUUID()}.jpg")
+        var keep = false
+        try {
+            keep = out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) } &&
+                isCurrent()
+            return out.absolutePath.takeIf { keep }
+        } finally {
+            if (!keep) out.delete()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+}
 
 // ── 回复里的远程图─────────────────────
 
@@ -447,26 +549,19 @@ private object AndroidWelcomeFactsLoader {
     fun load(ctx: Context, now: java.time.LocalDateTime = java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId)): WelcomeFacts = runCatching {
         val today = now.toLocalDate()
         val cache = DataCache(ctx)
-        val holidays = com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(ctx)).mapKeys { it.key.toJavaTime() }
-        val schedule = com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(cache)
-        val courses: List<com.xjtu.toolbox.schedule.CourseItem> = schedule?.courses.orEmpty()
-        val start = schedule?.start?.toJavaTime()
-        fun on(date: java.time.LocalDate): List<com.xjtu.toolbox.schedule.CourseItem> {
-            if (start == null || holidays.containsKey(date)) return emptyList()
-            val week = com.xjtu.toolbox.schedule.TermWeeks.weekOf(start.toKx(), date.toKx())
-            return courses.filter { it.dayOfWeek == date.dayOfWeek.value && it.isInWeek(week) }
-                .distinctBy { Triple(it.courseName, it.startSection, it.location) }
-                .sortedBy { it.startSection }
-        }
-        // XjtuTime 给 kotlinx 的 LocalTime → 先按同一套类型转换，再直接比大小
-        val nowTime = now.toLocalTime().toKx()
+        // 与桌面小组件同一口径：教务课 + 自建日程
+        val agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(ctx)
+        fun on(date: java.time.LocalDate): List<com.xjtu.toolbox.schedule.CourseItem> =
+            if (agenda?.start == null) emptyList()
+            else agenda.coursesOn(date.toKx()).distinctBy { Triple(it.courseName, it.startSection, it.location) }
+        // 按真实钟点比（自建日程有自己的分钟级时间，不能只看节次）
+        val nowMinute = now.hour * 60 + now.minute
+        val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthValue)
         val todayCourses = on(today)
-        val upcoming = todayCourses.filter { c ->
-            com.xjtu.toolbox.schedule.XjtuTime.getClassTime(c.startSection)?.start?.let { it > nowTime } ?: false
-        }
+        val upcoming = todayCourses.filter { c -> c.clockMinutes(summer).first > nowMinute }
         val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
         WelcomeFacts(
-            chatter = ChatterFactsLoader.load(ctx, today),
+            chatter = ChatterFactsLoader.load(ctx, today, agenda),
             nextToday = upcoming.firstOrNull(),
             todayLeft = upcoming.size,
             tomorrow = on(today.plusDays(1)),

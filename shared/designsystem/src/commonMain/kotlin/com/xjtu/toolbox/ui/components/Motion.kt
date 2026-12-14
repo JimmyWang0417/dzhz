@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onPlaced
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.trace
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import top.yukonga.miuix.kmp.basic.Text
@@ -186,12 +188,21 @@ val LocalReducedEffects = androidx.compose.runtime.compositionLocalOf { false }
 @Composable
 fun rememberLoopPhase(periodMillis: Long = LOOP_MS): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
-    if (LocalPageVisible.current.value && !LocalPageSettling.current.value) {
+    // App 退到后台、系统关掉了动画（相位不会动）时也停：它按 delay 计时、不跟帧时钟，不停会一直每 33ms 醒一次。
+    // 按 STARTED 判：桌面窗口失焦只掉到 STARTED，人还看着，思考中的转圈不能停
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    if (resumed && com.xjtu.toolbox.nav.SystemMotion.scale > 0f &&
+        LocalPageVisible.current.value && !LocalPageSettling.current.value
+    ) {
         LaunchedEffect(periodMillis) {
-            val start = TimeSource.Monotonic.markNow()
+            var last = TimeSource.Monotonic.markNow()
             while (true) {
                 trace("xjtu:loop:loopPhase") {
-                    phase.floatValue = (start.elapsedNow().inWholeMilliseconds % periodMillis) / periodMillis.toFloat()
+                    // 按系统动画时长缩放推进（见 SystemMotion）
+                    val advance = last.elapsedNow().inWholeMilliseconds * com.xjtu.toolbox.nav.SystemMotion.loopRate / periodMillis
+                    last = TimeSource.Monotonic.markNow()
+                    phase.floatValue = (phase.floatValue + advance) % 1f
                 }
                 delay(33)
             }
@@ -498,28 +509,38 @@ val DefaultHeroMeshWeights = listOf(
 
 /** 骨架屏占位块：圆角灰块 + 一道斜向高光扫过；只在加载期间组合，数据一到就被真内容换掉。 */
 @Composable
-fun SkeletonBlock(modifier: Modifier = Modifier, cornerRadius: Dp = 12.dp) {
-    val phase = rememberLoopPhase(1400L)
+fun SkeletonBlock(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 12.dp,
+    /** 一组块共用的高光相位（见 [SkeletonList]）；null = 自己起一个。 */
+    phase: State<Float>? = null,
+) {
+    val own = if (phase == null) rememberLoopPhase(SKELETON_PERIOD_MS) else null
+    val shinePhase = phase ?: own!!
     val base = AppInsetColor
     Box(
         modifier.drawWithCache {
             val r = CornerRadius(cornerRadius.toPx())
+            val band = size.width * 0.6f
+            // 高光渐变按尺寸建一次；每帧只平移它，不重建 Brush
+            val shine = Brush.linearGradient(
+                listOf(Color.Transparent, Color.White.copy(alpha = 0.35f), Color.Transparent),
+                start = Offset.Zero,
+                end = Offset(band, size.height),
+            )
             onDrawBehind {
                 drawRoundRect(base, cornerRadius = r)
-                val band = size.width * 0.6f
-                val x = -band + (size.width + band * 2) * phase.value
-                drawRoundRect(
-                    Brush.linearGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = 0.35f), Color.Transparent),
-                        start = Offset(x, 0f),
-                        end = Offset(x + band, size.height),
-                    ),
-                    cornerRadius = r,
-                )
+                val x = -band + (size.width + band * 2) * shinePhase.value
+                // 渐变跟着 x 走，圆角块本身留在原位
+                translate(left = x) {
+                    drawRoundRect(shine, topLeft = Offset(-x, 0f), size = size, cornerRadius = r)
+                }
             }
         },
     )
 }
+
+private const val SKELETON_PERIOD_MS = 1400L
 
 /** 「成功」的绿色：打勾动画和成功文案共用。 */
 val SuccessGreen = Color(0xFF34C759)
@@ -573,6 +594,8 @@ fun SkeletonList(
     rows: Int = 6,
     rowHeight: Dp = 72.dp,
 ) {
+    // 整组一个相位：几块的高光本来就同步扫，不必每块各起一个循环
+    val phase = rememberLoopPhase(SKELETON_PERIOD_MS)
     androidx.compose.foundation.layout.Column(
         modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
@@ -584,6 +607,7 @@ fun SkeletonList(
                     .fillMaxWidth()
                     .height(rowHeight),
                 cornerRadius = 18.dp,
+                phase = phase,
             )
         }
     }

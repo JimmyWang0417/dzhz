@@ -16,15 +16,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** 反馈的本地账本。 */
-object FeedbackStore {
-    private const val PREFS = "feedback"
-    private const val K_TICKETS = "tickets"
-    private const val K_READ = "read_replies"
-    private const val K_PROMPT_AT = "prompt_last_at"
-    private const val K_PROMPT_DONE = "prompt_done_version"
+open class FeedbackStore(private val preferencesName: String) {
 
     /** `by lazy`：Android 的 `keyValueStore` 要等 `initAndroidPlatform` 交进 `Context`。 */
-    private val store by lazy { keyValueStore(PREFS) }
+    private val store by lazy { keyValueStore(preferencesName) }
 
     /** 匿名标识，用来把同一个人的多条反馈串起来，不含学号。 */
     fun anonId(): String = AnonymousId.get()
@@ -46,9 +41,9 @@ object FeedbackStore {
         }.sortedByDescending { it.createdAt }
     }
 
+    /** 不设上限：这是用户查回复的唯一地方，删掉旧的等于把回复一起丢了。 */
     fun addTicket(ticket: Ticket) {
-        // 只留最近 20 条：本地账本是给用户查回复用的，不是归档
-        val next = (listOf(ticket) + tickets()).take(20)
+        val next = listOf(ticket) + tickets()
         val arr = buildJsonArray {
             next.forEach {
                 add(
@@ -64,36 +59,33 @@ object FeedbackStore {
         store.putString(K_TICKETS, arr.toString())
     }
 
-    /** 已读过的回复，用来算"有新回复"的红点。 */
-    fun readTickets(): Set<String> = store.getStringSet(K_READ).orEmpty()
-
-    fun markRead(ids: Collection<String>) {
-        store.putStringSet(K_READ, readTickets() + ids)
-    }
-
-    // ---- 拉取回复的节流 ----
-
     /**
-     * 该不该去后端拉回复。下拉（[manual]）只防连点，隔 [REPLY_FETCH_GAP_MANUAL_MS]；
-     * 进页面自动拉只在有近期没回的工单时、每天一次——回复是维护者看了每天的日报才写的。
+     * 已读过的回复：存「工单号#回复内容的指纹」，回复内容变了（开发者补了一句）就重新算新回复。
+     * 只有看过「我的反馈」页签才记已读。
      */
-    fun shouldFetchReplies(hasPending: Boolean, manual: Boolean = false): Boolean {
-        val last = store.getString(K_REPLY_FETCH_AT)?.toLongOrNull() ?: 0L
-        return when {
-            manual -> now() - last >= REPLY_FETCH_GAP_MANUAL_MS
-            hasPending -> now() - last >= REPLY_FETCH_GAP_MS
-            else -> false
-        }
+    fun unread(replies: Map<String, FeedbackReply>): Set<String> {
+        val read = store.getStringSet(K_READ).orEmpty()
+        return replies.filter { (id, r) -> readKey(id, r) !in read }.keys
     }
 
-    /** 这条工单还算「在等回复」：交了不到 [PENDING_WINDOW_MS]。更早没回的多半是跳过了，不再催着查。 */
-    fun isRecent(ticket: Ticket): Boolean = now() - ticket.createdAt < PENDING_WINDOW_MS
-
-    fun markRepliesFetched() {
-        store.putString(K_REPLY_FETCH_AT, now().toString())
+    fun markRead(replies: Map<String, FeedbackReply>) {
+        if (replies.isEmpty()) return
+        store.putStringSet(K_READ, store.getStringSet(K_READ).orEmpty() + replies.map { (id, r) -> readKey(id, r) })
     }
 
-    /** 上次拉到的回复，节流命中时直接用它渲染，避免页面空着。 */
+    private fun readKey(id: String, reply: FeedbackReply) = "$id#${reply.text.hashCode()}"
+
+    /** 写了一半的反馈：退出页面不丢，发出去才清掉。 */
+    var draft: String
+        get() = store.getString(K_DRAFT).orEmpty()
+        set(value) = store.putString(K_DRAFT, value)
+
+    /** 反馈页顶上「盒子做什么」那张说明关掉过没有。 */
+    var scopeNoticeClosed: Boolean
+        get() = store.getString(K_SCOPE_CLOSED) == "1"
+        set(value) = store.putString(K_SCOPE_CLOSED, if (value) "1" else "0")
+
+    /** 上次拉到的回复：进页面先拿它画，新的到了再换。 */
     fun cachedReplies(): Map<String, FeedbackReply> {
         val raw = store.getString(K_REPLY_CACHE) ?: return emptyMap()
         val obj = runCatching { AppJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyMap()
@@ -114,12 +106,6 @@ object FeedbackStore {
         store.putString(K_REPLY_CACHE, obj.toString())
     }
 
-    /** 「大家在问」读后端 /public-qa，进页面每天拉一次；下拉刷新照拉。 */
-    fun shouldFetchPublicQa(manual: Boolean): Boolean {
-        val last = store.getString(K_PUBLIC_QA_AT)?.toLongOrNull() ?: 0L
-        return manual || now() - last >= PUBLIC_QA_GAP_MS
-    }
-
     fun cachedPublicQa(): List<FeedbackPublicQa> {
         val raw = store.getString(K_PUBLIC_QA) ?: return emptyList()
         val arr = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
@@ -138,17 +124,8 @@ object FeedbackStore {
             }
         }
         store.putString(K_PUBLIC_QA, arr.toString())
-        store.putString(K_PUBLIC_QA_AT, now().toString())
     }
 
-    private const val K_REPLY_FETCH_AT = "reply_fetch_at"
-    private const val K_REPLY_CACHE = "reply_cache"
-    private const val K_PUBLIC_QA = "public_qa"
-    private const val K_PUBLIC_QA_AT = "public_qa_at"
-    private const val REPLY_FETCH_GAP_MS = 24L * 60 * 60 * 1000
-    private const val REPLY_FETCH_GAP_MANUAL_MS = 60L * 1000
-    private const val PENDING_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
-    private const val PUBLIC_QA_GAP_MS = 24L * 60 * 60 * 1000
 
     // ---- 定点弹问卷的节流 ----
 
@@ -174,10 +151,6 @@ object FeedbackStore {
         store.putString(K_PROMPT_DONE, versionCode.toString())
     }
 
-    private const val MIN_USAGE = 8
-    private const val MIN_GAP_MS = 14L * 24 * 60 * 60 * 1000
-    private const val MIN_VERSION_AGE_MS = 3L * 24 * 60 * 60 * 1000
-    private const val K_VERSION_SEEN = "prompt_version_seen"
 
     data class Ticket(
         val id: String,
@@ -195,12 +168,38 @@ object FeedbackStore {
             repeat(length) { append(HEX[secureRandomInt(HEX.length)]) }
         }
 
-    private const val HEX = "0123456789abcdef"
 
     /** 取字段：缺字段、JSON null 都当空串。 */
     private fun JsonObject.text(key: String): String {
         val v = this[key] ?: return ""
         if (v is JsonNull) return ""
         return (v as? JsonPrimitive)?.content.orEmpty()
+    }
+
+    /** 反馈的四类。旧版的「功能坏了 / 有点难用 / 想要新功能」和本地的「版本评价」归进来，认不出的算「其他」。 */
+    val CATEGORIES = listOf("有bug", "待改进", "新点子", "其他")
+
+    fun normalizeCategory(raw: String): String = when (raw.trim()) {
+        in CATEGORIES -> raw.trim()
+        "功能坏了" -> "有bug"
+        "有点难用" -> "待改进"
+        "想要新功能" -> "新点子"
+        else -> "其他"
+    }
+    companion object : FeedbackStore("feedback") {
+        val demo = FeedbackStore("feedback_demo")
+        private const val K_TICKETS = "tickets"
+        private const val K_READ = "read_replies"
+        private const val K_PROMPT_AT = "prompt_last_at"
+        private const val K_PROMPT_DONE = "prompt_done_version"
+        private const val K_REPLY_CACHE = "reply_cache"
+        private const val K_PUBLIC_QA = "public_qa"
+        private const val K_DRAFT = "draft"
+        private const val K_SCOPE_CLOSED = "scope_notice_closed"
+        private const val MIN_USAGE = 8
+        private const val MIN_GAP_MS = 14L * 24 * 60 * 60 * 1000
+        private const val MIN_VERSION_AGE_MS = 3L * 24 * 60 * 60 * 1000
+        private const val K_VERSION_SEEN = "prompt_version_seen"
+        private const val HEX = "0123456789abcdef"
     }
 }

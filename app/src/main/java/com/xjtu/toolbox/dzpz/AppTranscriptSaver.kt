@@ -3,7 +3,6 @@ package com.xjtu.toolbox.dzpz
 import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
-import android.widget.Toast
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.lms.LmsDownloadRecord
 import com.xjtu.toolbox.lms.LmsDownloadStore
@@ -44,12 +43,12 @@ class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
                         category = LmsDownloadStore.CATEGORY_TRANSCRIPT
                     )
                 )
-                Toast.makeText(appContext, "已保存到下载管理", Toast.LENGTH_SHORT).show()
+                com.xjtu.toolbox.platform.showBriefMessage("已保存到下载管理")
             } else {
-                Toast.makeText(appContext, "保存失败", Toast.LENGTH_SHORT).show()
+                com.xjtu.toolbox.platform.showBriefMessage("保存失败")
             }
         } catch (e: Exception) {
-            Toast.makeText(appContext, FriendlyError.of(e, "保存"), Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "保存"))
         }
     }
 }

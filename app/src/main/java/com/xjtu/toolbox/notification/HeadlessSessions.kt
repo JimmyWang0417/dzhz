@@ -48,12 +48,14 @@ internal object HeadlessSessions {
 
     /** 后台临时会话。 */
     suspend fun manager(): SessionManager? {
+        if (com.xjtu.toolbox.dev.DemoOptions.isActive()) return null
         SessionManager.active?.let { return it }
 
         val account = AccountStore().activeAccount() ?: return null
         if (account.password.isBlank()) return null
 
         lock.withLock {
+            if (com.xjtu.toolbox.dev.DemoOptions.isActive()) return null
             // 锁内再看一次：前台可能刚刚起来了，那就用它的。
             SessionManager.active?.let { return it }
             headless?.takeIf { headlessAccountId == account.accountId }?.let { return it }
@@ -67,6 +69,7 @@ internal object HeadlessSessions {
                 register(com.xjtu.toolbox.auth.LibrarySession())
                 register(com.xjtu.toolbox.auth.LmsSession())
                 register(com.xjtu.toolbox.auth.AttendanceSession())
+                register(com.xjtu.toolbox.auth.CampusCardSession())
             }
             manager.reconfigureForAccount(AccountContext.suffixFor(account.accountId))
             manager.setCredentials(account.accountId, account.password)

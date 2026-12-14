@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
+import com.xjtu.toolbox.archive.ArchiveImportDialog
 import com.xjtu.toolbox.archive.StoreArchive
 import com.xjtu.toolbox.desktop.archive.ArchiveCheck
 import com.xjtu.toolbox.desktop.archive.DesktopArchivePlanOutcome
@@ -81,6 +82,7 @@ internal class DesktopSettingsHost(
     private val notifyAppearanceChanged: () -> Unit,
     /** 连接模式改完：按新模式重新判校内外（强制直连 / 强制 WebVPN 覆盖自动探测）。 */
     private val notifyNetworkModeChanged: () -> Unit = {},
+    override val agentPage: (@Composable (() -> Unit) -> Unit)? = null,
 ) : SettingsHost {
 
     /** 版本号显示。 */
@@ -180,7 +182,9 @@ private fun DesktopNoticeSection() {
     var noticeEnabled by remember { mutableStateOf(notice.enabled) }
     var schedule by remember { mutableStateOf(reminders.isEnabled(ReminderKind.SCHEDULE)) }
     var lms by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS)) }
+    var lmsMessage by remember { mutableStateOf(reminders.isEnabled(ReminderKind.LMS_MESSAGE)) }
     var grade by remember { mutableStateOf(reminders.isEnabled(ReminderKind.GRADE)) }
+    var campusCard by remember { mutableStateOf(reminders.isEnabled(ReminderKind.CAMPUS_CARD)) }
     var reply by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
     var mention by remember { mutableStateOf(reminders.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
@@ -214,12 +218,30 @@ private fun DesktopNoticeSection() {
             },
         )
         SwitchPreference(
+            title = ReminderKind.LMS_MESSAGE.title,
+            summary = "作业退回、成绩、讨论回复、公告等",
+            checked = lmsMessage,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.LMS_MESSAGE, it)
+                lmsMessage = it
+            },
+        )
+        SwitchPreference(
             title = ReminderKind.GRADE.title,
             summary = "出新成绩时提醒一次",
             checked = grade,
             onCheckedChange = {
                 reminders.setEnabled(ReminderKind.GRADE, it)
                 grade = it
+            },
+        )
+        SwitchPreference(
+            title = ReminderKind.CAMPUS_CARD.title,
+            summary = "预计可用不足 3 天（或低于 30 元）时提醒充值",
+            checked = campusCard,
+            onCheckedChange = {
+                reminders.setEnabled(ReminderKind.CAMPUS_CARD, it)
+                campusCard = it
             },
         )
         SwitchPreference(
@@ -317,48 +339,39 @@ private fun DesktopDataPrivacySection() {
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    // 显式镜像档：先算差异、弹窗选档（默认恒为 MERGE），确认后才落地。
-    var pendingPlan by remember { mutableStateOf<PendingArchivePlan?>(null) }
-    var importMode by remember { mutableStateOf(ArchiveImportMode.MERGE) }
+    // 导入两步：先算差异（端内零改动），弹窗说结果；确认后才落地。替换本机要另算一份镜像差异。
+    var pendingMerge by remember { mutableStateOf<PendingArchivePlan?>(null) }
+    var pendingMirror by remember { mutableStateOf<PendingArchivePlan?>(null) }
+    var importNote by remember { mutableStateOf<String?>(null) }
+    var importDialog by remember { mutableStateOf(false) }
 
-    // 按档位算一次差异（端内零改动）；用户换档位就重算一次。
-    val planImport: (ArchiveImportMode) -> Unit = { mode ->
+    suspend fun planFor(mode: ArchiveImportMode): PendingArchivePlan? =
+        withContext(Dispatchers.IO) { runCatching { DesktopArchiveHost.planPendingArchive(mode) }.getOrNull() }
+
+    val startImport: () -> Unit = {
         if (!busy) {
             busy = true
             scope.launch {
-                val planned = withContext(Dispatchers.IO) {
-                    runCatching { DesktopArchiveHost.planPendingArchive(mode) }.getOrNull()
-                }
+                val planned = planFor(ArchiveImportMode.MERGE)
                 busy = false
                 when {
-                    planned == null -> {
-                        pendingPlan = null
-                        status = "数据根下没有待导入的档案"
-                    }
-                    planned.plan is DesktopArchivePlanOutcome.Planned -> {
-                        importMode = mode
-                        pendingPlan = planned
-                        status = null
-                    }
+                    planned == null -> status = "数据根下没有待导入的存档"
                     else -> {
-                        pendingPlan = null
-                        status = planOutcomeText(planned.path, planned.plan)
+                        pendingMerge = planned
+                        pendingMirror = null
+                        importNote = if (planned.plan is DesktopArchivePlanOutcome.Planned) null
+                        else planOutcomeText(planned.path, planned.plan)
+                        importDialog = true
                     }
                 }
             }
         }
     }
-
-    // 不选档就清下去：仍走原来那条路（maybeImportPendingArchive，默认档）。
-    val dismissToLegacyPath: () -> Unit = {
-        pendingPlan = null
-        if (!busy) {
-            busy = true
-            scope.launch {
-                status = withContext(Dispatchers.IO) { importStatusText() }
-                busy = false
-            }
-        }
+    val closeImport: () -> Unit = {
+        importDialog = false
+        pendingMerge = null
+        pendingMirror = null
+        importNote = null
     }
 
     SmallTitle("数据与隐私")
@@ -388,7 +401,7 @@ private fun DesktopDataPrivacySection() {
             title = "导入数据存档",
             summary = "与现有数据合并",
             startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = { planImport(ArchiveImportMode.MERGE) },
+            onClick = startImport,
         )
         status?.let {
             Text(
@@ -400,73 +413,34 @@ private fun DesktopDataPrivacySection() {
         }
     }
 
-    pendingPlan?.let { shown ->
-        val planned = shown.plan as? DesktopArchivePlanOutcome.Planned
-        OverlayDialog(
-            show = true,
-            title = ArchiveImportPrompt.TITLE,
-            summary = planned?.plan?.summary ?: planOutcomeText(shown.path, shown.plan),
-            onDismissRequest = dismissToLegacyPath,
-        ) {
-            Column(Modifier.fillMaxWidth()) {
-                if (planned != null) {
-                    ArchiveImportMode.values().forEach { mode ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = importMode == mode,
-                                onClick = { planImport(mode) },
-                            )
-                            Column(Modifier.padding(start = 10.dp)) {
-                                Text(ArchiveImportPrompt.label(mode), style = MiuixTheme.textStyles.body1)
-                                Text(
-                                    ArchiveImportPrompt.detail(mode),
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                        }
-                    }
-                    ArchiveImportPrompt.warning(importMode, planned.plan.diff)?.let {
-                        Text(it, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
-                    }
-                }
-                Row(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        text = ArchiveImportPrompt.CANCEL,
-                        onClick = dismissToLegacyPath,
-                        modifier = Modifier.weight(1f),
-                        enabled = !busy,
-                    )
-                    if (planned != null) {
-                        Spacer(Modifier.width(20.dp))
-                        TextButton(
-                            text = ArchiveImportPrompt.CONFIRM,
-                            onClick = {
-                                pendingPlan = null
-                                busy = true
-                                scope.launch {
-                                    status = withContext(Dispatchers.IO) {
-                                        runCatching { DesktopArchiveHost.confirmImport(planned) }.fold(
-                                            onSuccess = { importOutcomeText(shown.path, it) },
-                                            onFailure = {
-                                                "导入失败，数据未改动：${it.message ?: it::class.simpleName}"
-                                            },
-                                        )
-                                    }
-                                    busy = false
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            enabled = !busy,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+    if (importDialog) {
+        val merge = (pendingMerge?.plan as? DesktopArchivePlanOutcome.Planned)
+        val mirror = (pendingMirror?.plan as? DesktopArchivePlanOutcome.Planned)
+        ArchiveImportDialog(
+            mergeDiff = merge?.plan?.diff,
+            mirrorDiff = mirror?.plan?.diff,
+            note = importNote,
+            busy = busy,
+            onNeedMirror = {
+                if (pendingMirror == null) scope.launch { pendingMirror = planFor(ArchiveImportMode.MIRROR) }
+            },
+            onImport = { mode ->
+                val shown = (if (mode == ArchiveImportMode.MIRROR) pendingMirror else pendingMerge) ?: return@ArchiveImportDialog
+                val planned = shown.plan as? DesktopArchivePlanOutcome.Planned ?: return@ArchiveImportDialog
+                busy = true
+                scope.launch {
+                    status = withContext(Dispatchers.IO) {
+                        runCatching { DesktopArchiveHost.confirmImport(planned) }.fold(
+                            onSuccess = { importOutcomeText(shown.path, it) },
+                            onFailure = { "导入没做成，本机数据没有改动：${it.message ?: it::class.simpleName}" },
                         )
                     }
+                    busy = false
+                    closeImport()
                 }
-            }
-        }
+            },
+            onCancel = closeImport,
+        )
     }
 }
 
@@ -481,10 +455,7 @@ internal fun importStatusText(): String {
 internal fun importOutcomeText(path: File, outcome: DesktopImportOutcome): String {
     val prefix = "存档 ${path.name}"
     return when (outcome) {
-        is DesktopImportOutcome.Imported ->
-            "$prefix 已导入" +
-                // 桌面没有落点的那几类数据不静默丢，报个数
-                if (outcome.result.filesSkipped > 0) "，${outcome.result.filesSkipped} 项桌面版不支持" else ""
+        is DesktopImportOutcome.Imported -> "$prefix：" + ArchiveImportPrompt.resultMessage(outcome.result)
         is DesktopImportOutcome.AlreadyImported -> "$prefix 已经导入过，未作改动"
         is DesktopImportOutcome.Failed -> "$prefix 无法导入，数据未改动：${outcome.reason}"
     }

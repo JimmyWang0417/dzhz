@@ -26,8 +26,11 @@ class CampusCardPaginationTest {
         assertFailsWith<RuntimeException> {
             Pages(707).transactionsUntilKnown(start, end, maxPages = 12) { false }
         }
+        // 碰到已知那页后再多拉一页：晚上传、排在已知记录后面的流水也能补上
         val result = Pages(707).transactionsUntilKnown(start, end, maxPages = 400) { it.description == "650" }
-        assertEquals(700, result.size)
+        assertEquals(707, result.size)
+        val early = Pages(707).transactionsUntilKnown(start, end, maxPages = 400) { it.description == "100" }
+        assertEquals(200, early.size, "已知在第 3 页：拉到第 4 页为止")
     }
 
     private class Pages(private val total: Int) : CampusCardSource {

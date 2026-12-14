@@ -11,15 +11,20 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 @Composable
 internal fun HomeTab(
     loginState: AppLoginState,
+    demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     isRestoring: Boolean = false,
     /** 打开某个功能，登录拦截等由 [com.xjtu.toolbox.main.AppRouter.open] 处理。 */
     onNavigate: (AppRoute) -> Unit,
+    /** 这一页在底栏上（点了切 tab）。 */
+    onBar: (AppRoute) -> Boolean = { false },
     onNavigateToProfile: () -> Unit = {},
     onNavigateToCourses: () -> Unit = {},
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
     showQuickActions: Boolean = true,
+    /** 预览包（beta/dev）的版本 Badge 开关（外观 | 频道 Badge）；stable 包没有 Badge，开关也不显示。 */
+    showChannelBadge: Boolean = false,
     bulletins: List<Bulletin> = emptyList(),
     onBulletinTap: (Bulletin) -> Unit = {},
     onBulletinDismiss: (Bulletin) -> Unit = {},
@@ -36,10 +41,13 @@ internal fun HomeTab(
 ) {
     val home = rememberAppHome(
         loginState = loginState,
+        demo = demo,
         isRestoring = isRestoring,
         showQuickActions = showQuickActions,
+        showChannelBadge = showChannelBadge,
         bulletinItems = bulletins,
         onNavigate = onNavigate,
+        onBar = onBar,
         onNavigateToProfile = onNavigateToProfile,
         onNavigateToCourses = onNavigateToCourses,
         onBulletinTap = onBulletinTap,

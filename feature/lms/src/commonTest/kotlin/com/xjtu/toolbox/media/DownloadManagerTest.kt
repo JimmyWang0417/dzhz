@@ -137,7 +137,11 @@ class DownloadManagerTest {
     fun `取消：删文件 + 删记录；删除任务：按状态与 deleteFile 决定动不动文件`() = runTest {
         val store = FakeStore()
         val fs = FakeFileSystem()
-        val engine = FakeEngine { _, _ -> DownloadOutcome(10, 10) }
+        // u3 一直挂着（下载中），用来验「暂停后删」；其余立即下完
+        val engine = FakeEngine { request, _ ->
+            if (request.url == "u3") kotlinx.coroutines.awaitCancellation()
+            DownloadOutcome(10, 10)
+        }
         val manager = DownloadManager(store, engine, fs, scope = this)
 
         val ids = manager.enqueueDownloads(
@@ -161,7 +165,7 @@ class DownloadManagerTest {
         assertTrue(fs.deleted.isEmpty(), "deleteFile = false 时不该碰文件")
 
         val id3 = manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u3"))).single()
-        advanceUntilIdle()
+        runCurrent()
         manager.pauseDownload(id3)
         advanceUntilIdle()
         manager.deleteTask(id3, deleteFile = false)
@@ -225,6 +229,124 @@ class DownloadManagerTest {
         assertEquals(1, store.rows.size, "只删了已完成那条")
         assertEquals(DownloadStatus.FAILED, store.rows.single().status, "只删了已完成那条")
     }
+    @Test
+    fun `同一个视频再排一次：复用原来那一行，换上新地址，不新建任务`() = runTest {
+        val store = FakeStore()
+        var fail = true
+        val engine = FakeEngine { _, _ ->
+            if (fail) { fail = false; throw IllegalStateException("签名过期") }
+            DownloadOutcome(10, 10)
+        }
+        val manager = DownloadManager(store, engine, FakeFileSystem(), scope = this)
+
+        val first = manager.enqueueDownloads("课", "第 1 讲", 1, listOf(DownloadItem("encoder", "http://v/a.mp4?sign=old"))).single()
+        advanceUntilIdle()
+        assertEquals(DownloadStatus.FAILED, store.rows.single().status)
+
+        val second = manager.enqueueDownloads("课", "第 1 讲", 1, listOf(DownloadItem("encoder", "http://v/a.mp4?sign=new"))).single()
+        advanceUntilIdle()
+
+        assertEquals(first, second, "同一个视频只有一行")
+        val row = store.rows.single()
+        assertEquals("http://v/a.mp4?sign=new", row.videoUrl, "换上新签名的地址")
+        assertEquals(DownloadStatus.COMPLETED, row.status)
+        assertEquals(engine.requests.map { it.filePath }.distinct().size, 1, "前后两次写的是同一个文件")
+    }
+
+    @Test
+    fun `同一批连排两次：只有一组任务，下完的不重下`() = runTest {
+        val store = FakeStore()
+        val fs = FakeFileSystem()
+        val engine = FakeEngine { request, _ ->
+            fs.sizes[request.filePath] = 10
+            DownloadOutcome(10, 10)
+        }
+        val manager = DownloadManager(store, engine, fs, scope = this)
+        val videos = listOf(DownloadItem("instructor", "http://v/a.mp4?s=1"), DownloadItem("encoder", "http://v/b.mp4?s=1"))
+
+        val a = manager.enqueueDownloads("课", "活动", 1, videos)
+        val b = manager.enqueueDownloads("课", "活动", 1, videos)
+        advanceUntilIdle()
+        val c = manager.enqueueDownloads("课", "活动", 1, videos)
+        advanceUntilIdle()
+
+        assertEquals(a, b)
+        assertEquals(a, c)
+        assertEquals(2, store.rows.size)
+        assertEquals(2, engine.requests.size, "每个视频只下了一次")
+    }
+
+    @Test
+    fun `暂停后马上恢复：新的一发等旧的退出后才开始写，同一时刻只有一个写入者`() = runTest {
+        val store = FakeStore()
+        var writers = 0
+        var maxWriters = 0
+        val engine = FakeEngine { _, onProgress ->
+            writers++
+            maxWriters = maxOf(maxWriters, writers)
+            try {
+                onProgress(0, 100)
+                kotlinx.coroutines.delay(1_000)
+                DownloadOutcome(100, 100)
+            } finally {
+                // 模拟写入协程收尾要一点时间
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { kotlinx.coroutines.delay(50) }
+                writers--
+            }
+        }
+        val manager = DownloadManager(store, engine, FakeFileSystem(), scope = this)
+        val id = manager.enqueueDownloads("课", "活动", 1, listOf(DownloadItem("instructor", "u"))).single()
+        runCurrent()
+
+        manager.pauseDownload(id)
+        manager.resumeDownload(id)
+        manager.resumeDownload(id)
+        advanceUntilIdle()
+
+        assertEquals(1, maxWriters, "同一个文件最多一个写入者")
+        assertEquals(DownloadStatus.COMPLETED, store.rows.single().status)
+    }
+
+    @Test
+    fun `删旧条目不连带删掉别的任务还在用的文件`() = runTest {
+        val store = FakeStore()
+        val fs = FakeFileSystem()
+        // 旧版本留下的两行指着同一个文件
+        fun row(status: String, t: Long) = DownloadTask(
+            activityId = 1, courseName = "课", activityTitle = "活动", cameraType = "encoder", videoUrl = "http://v/a.mp4?s=$t",
+            audioSource = "encoder", filePath = "/fake/ClassReplay/课/活动_电脑屏幕.mp4", fileSize = 10, downloadedSize = 10,
+            status = status, createTime = t,
+        )
+        val old = store.insert(row(DownloadStatus.FAILED, 1))
+        store.insert(row(DownloadStatus.COMPLETED, 2))
+        fs.sizes["/fake/ClassReplay/课/活动_电脑屏幕.mp4"] = 10
+        val manager = DownloadManager(store, FakeEngine { _, _ -> DownloadOutcome(0, 0) }, fs, scope = this)
+        advanceUntilIdle()
+
+        manager.deleteTask(old, deleteFile = true)
+        advanceUntilIdle()
+
+        assertTrue(fs.deleted.isEmpty(), "还有一行用着这个文件，不能删")
+        assertEquals(1, store.rows.size)
+    }
+
+    @Test
+    fun `启动时记录说下完了、本机却没有文件：改成失败，可以重新下载`() = runTest {
+        val store = FakeStore()
+        store.insert(
+            DownloadTask(
+                activityId = 1, courseName = "课", activityTitle = "换机导入", cameraType = "encoder", videoUrl = "http://v/a.mp4",
+                audioSource = "encoder", filePath = "/fake/ClassReplay/课/x.mp4", fileSize = 10, downloadedSize = 10,
+                status = DownloadStatus.COMPLETED, createTime = 1L,
+            ),
+        )
+        DownloadManager(store, FakeEngine { _, _ -> DownloadOutcome(0, 0) }, FakeFileSystem(), scope = this)
+        advanceUntilIdle()
+
+        val row = store.rows.single()
+        assertEquals(DownloadStatus.FAILED, row.status)
+        assertEquals(MISSING_FILE, row.errorMessage)
+    }
 }
 /** 内存存储：语义照 [DownloadTaskStore] 的 KDoc。 */
 private class FakeStore : DownloadTaskStore {
@@ -276,6 +398,13 @@ private class FakeStore : DownloadTaskStore {
         val index = rows.indexOfFirst { it.id == id }
         if (index >= 0) rows[index] = rows[index].copy(downloadSpeed = speed)
     }
+
+    override suspend fun requeue(id: Long, videoUrl: String) {
+        val index = rows.indexOfFirst { it.id == id }
+        if (index >= 0) rows[index] = rows[index].copy(
+            videoUrl = videoUrl, status = DownloadStatus.PENDING, errorMessage = null, downloadSpeed = 0, completeTime = null,
+        )
+    }
 }
 
 /** 内存落盘：只记录调用（真落盘由 `:data` / `:desktop` 两侧的测试验）。 */
@@ -307,6 +436,11 @@ private class FakeEngine(
 ) : DownloadEngine {
 
     val requests = mutableListOf<DownloadRequest>()
+    val discarded = mutableListOf<String>()
+
+    override suspend fun discardPartial(filePath: String) {
+        discarded.add(filePath)
+    }
 
     override suspend fun download(
         request: DownloadRequest,

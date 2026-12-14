@@ -18,7 +18,7 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
     private val appContext = context.applicationContext
 
     override suspend fun list(): List<DownloadedFile> = withContext(Dispatchers.IO) {
-        LmsDownloadStore.getAll(appContext)
+        LmsDownloadStore.listForDownloadManager(appContext)
     }
 
     /** 思源附件卡用它判「这份已经下过了」，判中了就打开而不是再下一份。 */
@@ -27,14 +27,20 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
             LmsDownloadStore.getAll(appContext).firstOrNull { it.matchesUpload(name, size) }
         }
 
-    override fun open(record: DownloadedFile) = openDownloadedFile(appContext, record)
+    override fun open(record: DownloadedFile) {
+        openDownloadedFile(appContext, android.net.Uri.parse(record.uri), record.mimeType)
+    }
+
+    fun openUri(ref: String): Boolean {
+        val uri = android.net.Uri.parse(ref)
+        val mimeType = runCatching { appContext.contentResolver.getType(uri) }.getOrNull() ?: return false
+        return openDownloadedFile(appContext, uri, mimeType)
+    }
 
     override suspend fun delete(record: DownloadedFile) {
         withContext(Dispatchers.IO) {
-            runCatching {
-                appContext.contentResolver.delete(android.net.Uri.parse(record.uri), null, null)
-            }
-            LmsDownloadStore.remove(appContext, record.uri)
+            val deleted = appContext.contentResolver.delete(android.net.Uri.parse(record.uri), null, null) > 0
+            LmsDownloadStore.remove(appContext, record.uri, fileDeleted = deleted)
         }
     }
 }
@@ -51,28 +57,27 @@ fun appDownloadDirInfo(): DownloadDirInfo = DownloadDirInfo(
 )
 
 /** 打开一个文件类下载。[context] 是 Application，启动选择器必须带 NEW_TASK，否则直接抛异常。 */
-private fun openDownloadedFile(context: Context, record: DownloadedFile) {
+private fun openDownloadedFile(context: Context, uri: android.net.Uri, mimeType: String?): Boolean =
     runCatching {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(
-                android.net.Uri.parse(record.uri),
-                record.mimeType.ifBlank { "*/*" },
+                uri,
+                mimeType.orEmpty().ifBlank { "*/*" },
             )
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "打开文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure {
-        Log.w(TAG, "open ${record.uri} failed", it)
-        android.widget.Toast.makeText(context, "文件已被移动或删除", android.widget.Toast.LENGTH_SHORT).show()
-    }
-}
+        Log.w(TAG, "open $uri failed", it)
+        com.xjtu.toolbox.platform.showBriefMessage("文件已被移动或删除")
+    }.isSuccess
 
 /** 播放一个已下载完的回放文件。 */
 fun openReplayFile(context: Context, task: DownloadTask) {
     try {
         val file = File(task.filePath)
         if (!file.exists()) {
-            android.widget.Toast.makeText(context, "视频文件不存在", android.widget.Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage("视频文件不存在")
             return
         }
         val mime = MimeTypeMap.getSingleton()
@@ -108,19 +113,11 @@ fun openReplayFile(context: Context, task: DownloadTask) {
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             } catch (_: Exception) {
-                android.widget.Toast.makeText(
-                    context,
-                    "无法启动播放器，请使用系统文件管理器查看",
-                    android.widget.Toast.LENGTH_LONG,
-                ).show()
+                com.xjtu.toolbox.platform.showBriefMessage("无法启动播放器，请使用系统文件管理器查看")
             }
         }
     } catch (e: Exception) {
         Log.e(TAG, "Play video error", e)
-        android.widget.Toast.makeText(
-            context,
-            com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"),
-            android.widget.Toast.LENGTH_SHORT,
-        ).show()
+        com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(e, "播放视频"))
     }
 }

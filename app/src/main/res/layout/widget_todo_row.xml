@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  待办小组件的一行：左边一道色条（作业按科目取课表的课程色，其余按分类色，setColorFilter 着色），
+  科目、标题，右边截止时间。由代码逐行 addView 进 widget_todo_list。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_todo_row"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/widget_list_row_height"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <ImageView
+        android:id="@+id/widget_todo_accent"
+        android:layout_width="3dp"
+        android:layout_height="14dp"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/widget_todo_source"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="7dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="88dp"
+        android:textColor="@color/widget_on_surface_secondary"
+        android:textSize="11sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_todo_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_on_surface"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/widget_todo_due"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:maxLines="1"
+        android:textColor="@color/widget_on_surface_secondary"
+        android:textSize="10sp" />
+</LinearLayout>

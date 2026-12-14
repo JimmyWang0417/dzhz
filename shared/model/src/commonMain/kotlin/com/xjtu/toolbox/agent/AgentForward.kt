@@ -3,6 +3,8 @@ package com.xjtu.toolbox.agent
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsCourseSummary
+import com.xjtu.toolbox.lms.agentLabel
+import com.xjtu.toolbox.lms.agentTimeText
 import com.xjtu.toolbox.notification.Notification
 
 /**
@@ -64,12 +66,12 @@ data class AgentForward(
             text = "帮我看看${course.name}的${typeName}：${activity.title}",
             label = "思源$typeName",
             snapshot = data(buildString {
-                appendLine("课程：${course.name}（id ${course.id}）")
+                appendLine("课程：${course.agentLabel()}")
                 appendLine("活动：${activity.title}（id ${activity.id}，$typeName）")
-                activity.endTime?.let { appendLine("截止：$it") }
+                activity.agentTimeText().takeIf { it.isNotEmpty() }?.let { appendLine("时间：$it（北京时间）") }
                 activity.description?.replace(HTML_TAG, " ")?.let(::compact)?.takeIf { it.isNotEmpty() }
                     ?.let { appendLine("说明：${it.take(MAX_LMS_CHARS)}") }
-                append("这里只有活动的基本信息，没有提交情况、老师附件和用户交的文件。回答前先调 get_lms_activity 查（course 和 activity 用上面的名称）；问到用户交的作业时，用结果里「我的提交附件」的 file 读取。再说清要做什么、什么时候截止、交没交。")
+                append("未含：提交情况、老师附件、本人提交的文件（get_lms_activity 用上面的 course_id、activity_id 可查）。")
             }),
         )
 

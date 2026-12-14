@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.AppJson
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -33,14 +34,21 @@ class McpAgentTools(
     private var nextId = 0
     private var available = emptySet<String>()
 
+    // A replacement registry must be discovered again even if it advertises the same wrapper schema.
+    private val discoveryScope = UUID.randomUUID().toString()
+    override fun discoveryScopeOf(toolName: String): String = discoveryScope
+
     override fun rateLimitKeyOf(toolName: String) = "mcp"
 
     suspend fun testConnection(): String = "连接成功，可用工具 ${listTools().size} 个"
 
+    /** 远程服务交回的都是外部内容；每次调用本身已经逐次弹窗确认。 */
+    override fun isExternalSource(toolName: String): Boolean = true
+
     override suspend fun execute(name: String, argsJson: String): String {
         require(config.mcpEnabled) { "MCP 已关闭" }
         return when (name) {
-            "mcp_list_tools" -> JsonArray(listTools()).toString() + "\n" + ToolReply.EXTERNAL_DATA
+            "mcp_list_tools" -> JsonArray(listTools()).toString()
             "mcp_call_tool" -> {
                 val args = AppJson.parseToJsonElement(argsJson).jsonObject
                 val tool = args["name"]?.jsonPrimitive?.content.orEmpty()
@@ -53,7 +61,7 @@ class McpAgentTools(
                 }
                 mutex.withLock {
                     initialize()
-                    rpc("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }).toString() + "\n" + ToolReply.EXTERNAL_DATA
+                    rpc("tools/call", buildJsonObject { put("name", tool); put("arguments", arguments) }).toString()
                 }
             }
             else -> ToolReply.notFound("tool", name)
@@ -104,6 +112,7 @@ class McpAgentTools(
     }
 
     private suspend fun send(payload: JsonObject, id: Int?): JsonObject? {
+        com.xjtu.toolbox.auth.checkSessionGuard()
         val url = config.mcpEndpoint.trim().toHttpUrl()
         require(url.isHttps || url.host in setOf("localhost", "127.0.0.1", "::1")) { "MCP 地址需要 HTTPS，本机回环地址可使用 HTTP" }
         require(url.username.isEmpty() && url.password.isEmpty() && url.fragment == null) { "地址不能包含用户名、密码或片段" }
@@ -166,6 +175,7 @@ class McpAgentTools(
                         }
                         if (continuation.isActive) continuation.resume(result)
                     } catch (error: Exception) {
+                        if (error is kotlinx.coroutines.CancellationException) throw error
                         if (continuation.isActive) continuation.resumeWithException(error)
                     }
                 }

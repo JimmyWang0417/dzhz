@@ -9,9 +9,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
+import com.xjtu.toolbox.ui.components.AppSnackbarHost
+import com.xjtu.toolbox.ui.components.showReplacing
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.SnackbarDuration
+import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.SnackbarResult
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -37,6 +41,7 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
+import kotlinx.coroutines.launch
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
@@ -45,19 +50,28 @@ fun NotificationScreen(
     source: NoticeSource,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit = {},
-    /** 长按一条弹菜单，点「问小岱」转过去。没接小岱的端传 null，长按不响应。 */
+    /** 接入小岱的端在长按菜单里提供「问小岱」。 */
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
+    preferences: com.xjtu.toolbox.platform.KeyValueStore? = null,
 ) {
     // 与 :app 同一个 ViewModel（只是取数换成了端口）；两端都用 androidx.lifecycle 的
-    // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。
-    val vm: NotificationViewModel = viewModel(key = "notifications" + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { NotificationViewModel(source) }
+    // `viewModel { }`（:core 里是 JetBrains 版，同 API、同版本）。演示传自己的偏好，键要分开，否则桌面端会复用普通模式那份。
+    val vm: NotificationViewModel = viewModel(key = "notifications" + (if (preferences != null) "_demo" else "") + com.xjtu.toolbox.account.AccountContext.safeSuffix()) { if (preferences == null) NotificationViewModel(source) else NotificationViewModel(source, preferences) }
     val notifications = vm.notifications
     val searching = vm.searching
     var showSourceSheet by remember { mutableStateOf(false) }
     var showRuleSheet by remember { mutableStateOf(false) }
+    var showBlockWordSheet by remember { mutableStateOf(false) }
+    var blockWordNotice by remember { mutableStateOf<Notification?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet)) {
-        if (showRuleSheet) showRuleSheet = false else showSourceSheet = false
+    BackHandler(enabled = pageVisible.value && (showSourceSheet || showRuleSheet || showBlockWordSheet)) {
+        when {
+            showBlockWordSheet -> showBlockWordSheet = false
+            showRuleSheet -> showRuleSheet = false
+            else -> showSourceSheet = false
+        }
     }
     val listState = androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState()
 
@@ -83,6 +97,15 @@ fun NotificationScreen(
             section("通知", shownState.value) { "${it.date}｜${it.source.displayName}｜${it.title}｜${it.link}" }
         }
     }
+    // 点小岱球先出「通知盘点」面板；点了其中一条先收起大半屏再打开
+    val openNotice = rememberUpdatedState<(String) -> Unit> { onNavigate(AppRoute.Browser(it)) }
+    com.xjtu.toolbox.ui.components.RegisterPidaiPanel(
+        remember {
+            com.xjtu.toolbox.ui.components.PidaiPanel("通知盘点", ask = "这几条里哪些要马上处理？") { scope ->
+                NoticePicksPanel(scope) { url -> scope.close(); openNotice.value(url) }
+            }
+        },
+    )
 
     // 换来源 / 模式后的内容回来了：滚回顶部
     LaunchedEffect(vm.reloadGeneration) {
@@ -104,37 +127,31 @@ fun NotificationScreen(
     }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
-            val sources = vm.selectedSources
-            GlassTopAppBar(
-                title = "通知公告",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                subtitle = when {
-                    sources.isEmpty() -> "还没选来源"
-                    sources.size <= 2 -> sources.joinToString("、") { it.displayName }
-                    else -> sources.take(2).joinToString("、") { it.displayName } + " 等 ${sources.size} 个来源"
-                },
-                actions = {
-                    // 日常筛选交给列表顶上的来源条和搜索；来源管理与通知规则收进「更多」（#544）
-                    var menuOpen by remember { mutableStateOf(false) }
-                    com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                        expanded = menuOpen,
-                        onExpandedChange = { menuOpen = it },
-                        icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
-                    ) {
-                        option("管理通知来源", icon = Icons.Outlined.Newspaper) { showSourceSheet = true }
-                        option(if (vm.rulesActive) "通知规则（已启用）" else "通知规则", icon = Icons.Outlined.FilterList) { showRuleSheet = true }
-                    }
-                },
-            )
-        }
-    ) { padding ->
+    // 当前来源写在大标题下面，右上角一颗按钮换来源：不再在正文里放一条来源横幅
+    val sources = vm.selectedSources
+    PageScaffold(
+        snackbarHost = { AppSnackbarHost(snackbar) },
+        title = "通知公告",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        subtitle = when {
+            sources.isEmpty() -> "还没选来源"
+            sources.size <= 2 -> sources.joinToString("、") { it.displayName }
+            else -> sources.take(2).joinToString("、") { it.displayName } + " 等 ${sources.size} 个来源"
+        },
+        actions = {
+            // 日常筛选交给列表顶上的来源条和搜索；来源管理与通知规则收进「更多」（#544）
+            var menuOpen by remember { mutableStateOf(false) }
+            com.xjtu.toolbox.ui.glass.CouiIconMenu(
+                expanded = menuOpen,
+                onExpandedChange = { menuOpen = it },
+                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
+            ) {
+                option("管理通知来源", icon = Icons.Outlined.Newspaper) { showSourceSheet = true }
+                option(if (vm.rulesActive) "通知规则（已启用）" else "通知规则", icon = Icons.Outlined.FilterList) { showRuleSheet = true }
+            }
+        },
+    ) { page ->
         NoticeSourceSheet(
             show = showSourceSheet,
             sources = vm.selectedSources,
@@ -151,256 +168,323 @@ fun NotificationScreen(
             onDismiss = { showRuleSheet = false },
             onSave = vm::saveRules,
         )
+        blockWordNotice?.let { notice ->
+            NoticeBlockWordHost(vm, notice, showBlockWordSheet, snackbar, scope) { showBlockWordSheet = false }
+        }
         // 内容铺到顶栏下面。宽屏不再限宽 720：下面的卡片分列铺开，来源入口跟着占满。
-        val glassTop = padding.glassTop(glass)
-        Column(
-            modifier = Modifier
-                .padding(padding.withoutTop(glass))
-                .glassSource(glass)
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-        ) {
-            // 列表把 glassTop 放进 contentPadding；不是列表的几种状态（加载中 / 出错 / 暂无）在这里让出顶栏高度
+        Column(Modifier.fillMaxSize()) {
+            // 列表把 page.top 放进 contentPadding；不是列表的几种状态（加载中 / 出错 / 暂无）在这里让出顶栏高度
             val listShown = !(vm.isLoading && notifications.isEmpty()) &&
                 !(vm.errorMessage != null && notifications.isEmpty()) &&
                 notifications.isNotEmpty()
-            if (!listShown) Spacer(Modifier.height(glassTop))
-
-            // 搜索框和「有源不可达」提示：有通知列表时是列表的头两项，跟着列表滚走；
-            // 没有列表（加载中 / 出错 / 暂无通知）时它们照旧放在这里。
-            // 搜不到匹配项时列表还在（只剩搜索框和一行「没有匹配」）：要是这时把搜索框挪出列表，
-            // 输入框换了位置就会丢焦点，打字打到一半键盘收起来。
-            val searchBar: @Composable (Modifier) -> Unit = { m ->
-                com.xjtu.toolbox.ui.components.AppSearchBar(
-                    query = vm.searchQuery,
-                    onQueryChange = { vm.searchQuery = it },
-                    label = "搜索已选来源的通知",
-                    modifier = m.fillMaxWidth()
-                )
-            }
-            // 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。
+            if (!listShown) Spacer(Modifier.height(page.top))
             val bannerText = if (searching) vm.searchNotice else vm.skippedSourceNotice
-            val skippedNoticeBanner: @Composable (Modifier) -> Unit = { m ->
-              bannerText?.let { msg ->
-                Surface(
-                    color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    modifier = m.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.WarningAmber,
-                            contentDescription = "通知源不可达",
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            msg,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            style = MiuixTheme.textStyles.footnote1,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-              }
-            }
             if (!listShown) {
-                searchBar(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                skippedNoticeBanner(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                NoticeSearchBar(vm, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                bannerText?.let { SkippedNoticeBanner(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
             }
 
             // ═══ 内容区 ═══
             when {
-                vm.isLoading && notifications.isEmpty() -> {
+                vm.isLoading && notifications.isEmpty() ->
                     com.xjtu.toolbox.ui.components.SkeletonList(Modifier.fillMaxSize(), rows = 7, rowHeight = 84.dp)
-                }
 
-                vm.errorMessage != null && notifications.isEmpty() -> {
+                vm.errorMessage != null && notifications.isEmpty() ->
                     ErrorState(
                         message = vm.errorMessage ?: "未知错误",
                         onRetry = vm::reload,
                         modifier = Modifier.fillMaxSize()
                     )
+
+                !listShown -> EmptyState(title = "暂无通知", modifier = Modifier.fillMaxSize())
+
+                else -> NoticeListBody(
+                    vm = vm,
+                    shown = filteredNotifications,
+                    hiddenByRules = hiddenByRules,
+                    bannerText = bannerText,
+                    listState = listState,
+                    scrollBehavior = scrollBehavior,
+                    topPadding = page.top,
+                    onManageSources = { showSourceSheet = true },
+                    onEditRules = { showRuleSheet = true },
+                    onBlockWords = {
+                        blockWordNotice = it
+                        showBlockWordSheet = true
+                    },
+                    onAskAgent = onAskAgent,
+                    onNavigate = onNavigate,
+                )
+            }
+        }
+    }
+}
+
+/** 屏蔽词面板 + 确认后的撤销提示。 */
+@Composable
+private fun NoticeBlockWordHost(
+    vm: NotificationViewModel,
+    notice: Notification,
+    show: Boolean,
+    snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDismiss: () -> Unit,
+) {
+    NoticeBlockWordSheet(
+        show = show,
+        notice = notice,
+        suggestions = vm::keywordSuggestions,
+        onDismiss = onDismiss,
+        onConfirm = { words ->
+            onDismiss()
+            val addition = vm.blockWords(notice.source, words)
+            scope.launch {
+                if (addition == null) {
+                    snackbar.showReplacing("这些词已在屏蔽列表中", duration = SnackbarDuration.Short)
+                } else {
+                    val result = snackbar.showReplacing(
+                        "已为${notice.source.displayName}添加 ${addition.added.size} 个屏蔽词",
+                        actionLabel = "撤销",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) vm.undoBlockedWords(addition)
                 }
+            }
+        },
+    )
+}
 
-                else -> {
-                    if (!listShown) {
-                        EmptyState(
-                            title = "暂无通知",
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        var isPullRefreshing by remember { mutableStateOf(false) }
-                        LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
-                        AppPullToRefresh(
-                            isRefreshing = isPullRefreshing,
-                            onRefresh = {
-                                isPullRefreshing = true
-                                vm.refresh()
-                            },
-                            scrollBehavior = scrollBehavior,
-                            // 下拉指示器从玻璃顶栏（含来源入口）下面出来
-                            topPadding = glassTop,
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                        Box(Modifier.fillMaxSize()) {
-                        // 宽屏分两三列排卡片（见 AdaptiveCardGrid），窄屏和原来的单列一样
-                        com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
-                            modifier = Modifier.fillMaxSize().overScrollVertical(),
-                            state = listState,
-                            contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
-                                PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + glassTop, bottom = 8.dp)
-                            ),
-                            spacing = 8.dp,
-                        ) {
-                            if (!searching && com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                                fullLineItem(key = "picks") {
-                                    NoticePicksCard(onOpen = { onNavigate(AppRoute.Browser(it)) })
-                                }
-                            }
-                            fullLineItem(key = "search") { searchBar(Modifier) }
-                            // 来源条：「全部」+ 已选的每个来源，点一下只看那一个；最后一颗「＋ 来源」直接管理选哪些（#544）
-                            fullLineItem(key = "sources") {
-                                // "" = 全部来源；MANAGE_SOURCES = 管理入口，点它不改选中
-                                com.xjtu.toolbox.ui.components.AppChipTabRow(
-                                    options = listOf<Any>("") + vm.selectedSources.sortedBy { it.ordinal } + MANAGE_SOURCES,
-                                    selected = vm.focusedSource ?: "",
-                                    onSelect = { picked ->
-                                        when (picked) {
-                                            is NotificationSource -> vm.focusSource(picked)
-                                            MANAGE_SOURCES -> showSourceSheet = true
-                                            else -> vm.focusSource(null)
-                                        }
-                                    },
-                                    label = { s ->
-                                        when (s) {
-                                            is NotificationSource -> s.displayName
-                                            MANAGE_SOURCES -> "＋ 来源"
-                                            else -> "全部来源"
-                                        }
-                                    },
-                                    bleed = 16.dp,
-                                )
-                            }
-                            // 只有一种分类时筛了也没区别；搜索走的是站内结果，这一版不筛
-                            val tagOptions = noticeTagOptions(notifications.filter(vm::inFocus))
-                            if (!searching && (tagOptions.size > 1 || vm.selectedTag != null)) {
-                                fullLineItem(key = "tags") {
-                                    // "" 代表「全部」
-                                    com.xjtu.toolbox.ui.components.AppChipTabRow(
-                                        options = (listOf("") + listOfNotNull(vm.selectedTag) + tagOptions).distinct(),
-                                        selected = vm.selectedTag.orEmpty(),
-                                        onSelect = { vm.selectTag(it.ifEmpty { null }) },
-                                        label = { it.ifEmpty { "全部" } },
-                                        bleed = 16.dp,
-                                    )
-                                }
-                            }
-                            if (bannerText != null) {
-                                fullLineItem(key = "skipped") { skippedNoticeBanner(Modifier) }
-                            }
-                            val searchCount = searching && !vm.searchLoading && vm.searchResults != null && filteredNotifications.isNotEmpty()
-                            if (searchCount || hiddenByRules > 0) {
-                                fullLineItem(key = "search_count") {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            listOfNotNull(
-                                                "站内搜到 ${filteredNotifications.size} 条 · 按时间排列".takeIf { searchCount },
-                                                "规则隐藏了 $hiddenByRules 条".takeIf { hiddenByRules > 0 },
-                                            ).joinToString(" · "),
-                                            style = MiuixTheme.textStyles.footnote1,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (hiddenByRules > 0) {
-                                            com.xjtu.toolbox.ui.components.TextLink(text = "改规则", onClick = { showRuleSheet = true })
-                                        }
-                                    }
-                                }
-                            }
-                            if (filteredNotifications.isEmpty()) {
-                                fullLineItem(key = "no_match") {
-                                    if (searching && vm.searchLoading) {
-                                        Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                                            CircularProgressIndicator(size = 24.dp)
-                                        }
-                                    } else {
-                                        EmptyState(
-                                            title = "没有匹配的通知",
-                                            subtitle = when {
-                                                hiddenByRules > 0 -> "有 $hiddenByRules 条被通知规则隐藏了"
-                                                // 站内检索失败或不支持时 searchResults 为 null：只能说本地没有
-                                                searching && vm.searchResults == null -> "已加载的通知里没有匹配，换个关键词试试"
-                                                searching -> "站内也没搜到，换个关键词试试"
-                                                vm.selectedTag != null -> "已加载的通知里没有这个分类"
-                                                else -> "请尝试更改搜索关键词"
-                                            },
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            items(
-                                filteredNotifications.size,
-                                key = { index -> "${filteredNotifications[index].source.name}_${index}_${filteredNotifications[index].link.hashCode()}" }
-                            ) { index ->
-                                val notification = filteredNotifications[index]
-                                // ROM 支持时从这张卡一镜到底打开原文
-                                val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(16.dp)
-                                // 第一屏错峰淡入，之后的直接就位
-                                androidx.compose.foundation.layout.Box(Modifier.enterOnce(index).then(origin.modifier)) {
-                                NotificationCard(
-                                    notification = notification,
-                                    showSource = vm.selectedSources.size > 1 && vm.focusedSource == null,
-                                    onAskAgent = onAskAgent?.let { ask ->
-                                        { ask(com.xjtu.toolbox.agent.AgentForward.notice(notification)) }
-                                    },
-                                    onClick = {
-                                        val route = AppRoute.Browser(notification.link)
-                                        origin.open(route) { onNavigate(route) }
-                                    }
-                                )
-                                }
-                            }
+// 搜索框和「有源不可达」提示：有通知列表时是列表的头两项，跟着列表滚走；
+// 没有列表（加载中 / 出错 / 暂无通知）时它们照旧放在列表外。
+// 搜不到匹配项时列表还在（只剩搜索框和一行「没有匹配」）：要是这时把搜索框挪出列表，
+// 输入框换了位置就会丢焦点，打字打到一半键盘收起来。
+@Composable
+private fun NoticeSearchBar(vm: NotificationViewModel, modifier: Modifier) {
+    com.xjtu.toolbox.ui.components.AppSearchBar(
+        query = vm.searchQuery,
+        onQueryChange = { vm.searchQuery = it },
+        label = "搜索已选来源的通知",
+        modifier = modifier.fillMaxWidth()
+    )
+}
 
-                            if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
-                                fullLineItem(key = "keep_looking") {
-                                    com.xjtu.toolbox.ui.components.TextLink(
-                                        text = "继续往前找",
-                                        onClick = vm::keepLookingForTag,
-                                    )
-                                }
+/** 通知源静默跳过提示：让用户知道"不是没通知，是某些源被静默"。 */
+@Composable
+private fun SkippedNoticeBanner(msg: String, modifier: Modifier) {
+    Surface(
+        color = MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Outlined.WarningAmber,
+                contentDescription = "通知源不可达",
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                msg,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.footnote1,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** 有通知时的下拉刷新 + 卡片网格 + 顶部加载进度条。 */
+@Composable
+private fun NoticeListBody(
+    vm: NotificationViewModel,
+    shown: List<Notification>,
+    hiddenByRules: Int,
+    bannerText: String?,
+    listState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState,
+    scrollBehavior: CouiTopBarScrollBehavior,
+    topPadding: androidx.compose.ui.unit.Dp,
+    onManageSources: () -> Unit,
+    onEditRules: () -> Unit,
+    onBlockWords: (Notification) -> Unit,
+    onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)?,
+    onNavigate: (AppRoute) -> Unit,
+) {
+    val searching = vm.searching
+    var isPullRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(vm.isLoading) { if (!vm.isLoading) isPullRefreshing = false }
+    AppPullToRefresh(
+        isRefreshing = isPullRefreshing,
+        onRefresh = {
+            isPullRefreshing = true
+            vm.refresh()
+        },
+        scrollBehavior = scrollBehavior,
+        // 下拉指示器从玻璃顶栏（含来源入口）下面出来
+        topPadding = topPadding,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // 宽屏分两三列排卡片（见 AdaptiveCardGrid），窄屏和原来的单列一样
+            com.xjtu.toolbox.ui.adaptive.AdaptiveCardGrid(
+                modifier = Modifier.fillMaxSize().overScrollVertical(),
+                state = listState,
+                contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
+                    PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 8.dp)
+                ),
+                spacing = 8.dp,
+            ) {
+                noticeHeaderItems(vm, shown, hiddenByRules, bannerText, onManageSources, onEditRules)
+                if (shown.isEmpty()) {
+                    fullLineItem(key = "no_match") {
+                        if (searching && vm.searchLoading) {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(size = 24.dp)
                             }
-                            if (!searching && vm.tagAutoLoad && (vm.hasMorePages || vm.isLoadingMore)) {
-                                fullLineItem {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator(size = 24.dp)
-                                    }
-                                }
-                            }
-                        }
-                        // 刷新 / 站内搜索的进度条浮在顶栏下沿，不占列表位置：放成列表项的话，
-                        // 不在加载时它是一个零高的空项，列表间距照算，顶栏和搜索框之间就多出一截空白
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = (vm.isLoading && notifications.isNotEmpty()) || vm.searchLoading,
-                            enter = fadeIn(), exit = fadeOut(),
-                            modifier = Modifier.align(Alignment.TopCenter).padding(top = glassTop, start = 16.dp, end = 16.dp),
-                        ) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth(), height = 2.dp)
-                        }
-                        }
+                        } else {
+                            EmptyState(
+                                title = "没有匹配的通知",
+                                subtitle = when {
+                                    hiddenByRules > 0 -> "有 $hiddenByRules 条被通知规则隐藏了"
+                                    // 站内检索失败或不支持时 searchResults 为 null：只能说本地没有
+                                    searching && vm.searchResults == null -> "已加载的通知里没有匹配，换个关键词试试"
+                                    searching -> "站内也没搜到，换个关键词试试"
+                                    vm.selectedTag != null -> "已加载的通知里没有这个分类"
+                                    else -> "请尝试更改搜索关键词"
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp)
+                            )
                         }
                     }
+                }
+                items(
+                    shown.size,
+                    key = { index -> "${shown[index].source.name}_${index}_${shown[index].link.hashCode()}" }
+                ) { index ->
+                    val notification = shown[index]
+                    // ROM 支持时从这张卡一镜到底打开原文
+                    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(16.dp)
+                    // 第一屏错峰淡入，之后的直接就位
+                    Box(Modifier.enterOnce(index).then(origin.modifier)) {
+                        NotificationCard(
+                            notification = notification,
+                            showSource = vm.selectedSources.size > 1 && vm.focusedSource == null,
+                            onBlockWords = { onBlockWords(notification) },
+                            onAskAgent = onAskAgent?.let { ask ->
+                                { ask(com.xjtu.toolbox.agent.AgentForward.notice(notification)) }
+                            },
+                            onClick = {
+                                val route = AppRoute.Browser(notification.link)
+                                origin.open(route) { onNavigate(route) }
+                            }
+                        )
+                    }
+                }
+
+                if (!searching && !vm.tagAutoLoad && vm.hasMorePages && !vm.isLoadingMore) {
+                    fullLineItem(key = "keep_looking") {
+                        com.xjtu.toolbox.ui.components.TextLink(
+                            text = "继续往前找",
+                            onClick = vm::keepLookingForTag,
+                        )
+                    }
+                }
+                if (!searching && vm.tagAutoLoad && (vm.hasMorePages || vm.isLoadingMore)) {
+                    fullLineItem {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(size = 24.dp)
+                        }
+                    }
+                }
+            }
+            // 刷新 / 站内搜索的进度条浮在顶栏下沿，不占列表位置：放成列表项的话，
+            // 不在加载时它是一个零高的空项，列表间距照算，顶栏和搜索框之间就多出一截空白
+            AnimatedVisibility(
+                visible = (vm.isLoading && vm.notifications.isNotEmpty()) || vm.searchLoading,
+                enter = fadeIn(), exit = fadeOut(),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding, start = 16.dp, end = 16.dp),
+            ) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), height = 2.dp)
+            }
+        }
+    }
+}
+
+/** 列表头几项：搜索框、来源条、分类条、跳过提示、搜索/规则计数。 */
+private fun androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope.noticeHeaderItems(
+    vm: NotificationViewModel,
+    shown: List<Notification>,
+    hiddenByRules: Int,
+    bannerText: String?,
+    onManageSources: () -> Unit,
+    onEditRules: () -> Unit,
+) {
+    val searching = vm.searching
+    fullLineItem(key = "search") { NoticeSearchBar(vm, Modifier) }
+    // 来源条：「全部」+ 已选的每个来源，点一下只看那一个；最后一颗「＋ 来源」直接管理选哪些（#544）
+    fullLineItem(key = "sources") {
+        // "" = 全部来源；MANAGE_SOURCES = 管理入口，点它不改选中
+        com.xjtu.toolbox.ui.components.AppChipTabRow(
+            options = listOf<Any>("") + vm.selectedSources.sortedBy { it.ordinal } + MANAGE_SOURCES,
+            selected = vm.focusedSource ?: "",
+            onSelect = { picked ->
+                when (picked) {
+                    is NotificationSource -> vm.focusSource(picked)
+                    MANAGE_SOURCES -> onManageSources()
+                    else -> vm.focusSource(null)
+                }
+            },
+            label = { s ->
+                when (s) {
+                    is NotificationSource -> s.displayName
+                    MANAGE_SOURCES -> "＋ 来源"
+                    else -> "全部来源"
+                }
+            },
+            bleed = 16.dp,
+        )
+    }
+    // 只有一种分类时筛了也没区别；搜索走的是站内结果，这一版不筛
+    val tagOptions = noticeTagOptions(vm.notifications.filter(vm::inFocus))
+    if (!searching && (tagOptions.size > 1 || vm.selectedTag != null)) {
+        fullLineItem(key = "tags") {
+            // "" 代表「全部」
+            com.xjtu.toolbox.ui.components.AppChipTabRow(
+                options = (listOf("") + listOfNotNull(vm.selectedTag) + tagOptions).distinct(),
+                selected = vm.selectedTag.orEmpty(),
+                onSelect = { vm.selectTag(it.ifEmpty { null }) },
+                label = { it.ifEmpty { "全部" } },
+                bleed = 16.dp,
+            )
+        }
+    }
+    if (bannerText != null) {
+        fullLineItem(key = "skipped") { SkippedNoticeBanner(bannerText, Modifier) }
+    }
+    val searchCount = searching && !vm.searchLoading && vm.searchResults != null && shown.isNotEmpty()
+    if (searchCount || hiddenByRules > 0) {
+        fullLineItem(key = "search_count") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    listOfNotNull(
+                        "站内搜到 ${shown.size} 条 · 按时间排列".takeIf { searchCount },
+                        "规则隐藏了 $hiddenByRules 条".takeIf { hiddenByRules > 0 },
+                    ).joinToString(" · "),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hiddenByRules > 0) {
+                    com.xjtu.toolbox.ui.components.TextLink(text = "改规则", onClick = onEditRules)
                 }
             }
         }
@@ -439,6 +523,7 @@ private fun NotificationCard(
     notification: Notification,
     showSource: Boolean = false,
     onAskAgent: (() -> Unit)? = null,
+    onBlockWords: () -> Unit,
     onClick: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -447,20 +532,18 @@ private fun NotificationCard(
         NotificationCardBody(
             notification = notification,
             showSource = showSource,
-            onLongPress = onAskAgent?.let {
-                {
-                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                    menuOpen = true
-                }
+            onLongPress = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                menuOpen = true
             },
             onClick = onClick,
         )
-        if (onAskAgent != null) {
-            com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-                morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-            ) {
+        com.xjtu.toolbox.ui.components.AppDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
+        ) {
+            if (onAskAgent != null) {
                 com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
                     text = { Text("问小岱") },
                     onClick = {
@@ -469,6 +552,13 @@ private fun NotificationCard(
                     },
                 )
             }
+            com.xjtu.toolbox.ui.components.AppDropdownMenuItem(
+                text = { Text("屏蔽词…") },
+                onClick = {
+                    menuOpen = false
+                    onBlockWords()
+                },
+            )
         }
     }
 }

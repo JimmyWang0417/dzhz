@@ -33,7 +33,7 @@ import com.xjtu.toolbox.util.stringValue
  * 压缩落盘是平台的事（`:app` = `ImageDecoder` +
  * `Bitmap` + `contentResolver`，见那个模块的 `AndroidAgentHost.attachImage`），
  * 而「这个模型认不认图」「怎么拼成 content 数组」「什么时候把老图摘掉」是纯逻辑。
- * [userContent] 要读文件字节时问 [AgentHost.imageDataUri]（`:core` 没有文件 API）。
+ * 发请求前 [forWire] 读文件字节时问 [AgentHost.imageDataUri]（`:core` 没有文件 API）。
  */
 object AgentVision {
 
@@ -72,27 +72,57 @@ object AgentVision {
         }
     }
 
+    /** 历史里图片只存本地路径（`{"type":"image_path","path":…}`），发请求时才读文件转 base64（见 [forWire]）。 */
+    private const val IMAGE_PATH = "image_path"
+
     /**
-     * 组装一条带图的 user 消息内容。
+     * 组装一条带图的 user 消息内容。历史里存的是图片路径，不是 base64：
+     * 以前每次写盘都把最多 6 轮 × 4 张图的 base64 整段遮挡、序列化一遍，发图时还在主线程读文件转码。
      *
-     * 没有可用图片时返回**纯字符串**而不是单元素数组：纯文本对话的历史结构不该因为
+     * 没有图片时返回**纯字符串**而不是单元素数组：纯文本对话的历史结构不该因为
      * "这个版本支持图片了"而整体改变形状，那会让所有旧会话的前缀缓存一次性失效。
      */
-    fun userContent(text: String, imagePaths: List<String>, host: AgentHost): JsonElement {
-        val uris = imagePaths.mapNotNull { host.imageDataUri(it) }
-        if (uris.isEmpty()) return JsonPrimitive(text)
+    fun userContent(text: String, imagePaths: List<String>): JsonElement {
+        if (imagePaths.isEmpty()) return JsonPrimitive(text)
         return buildJsonArray {
             add(buildJsonObject {
                 put("type", "text")
                 put("text", text)
             })
-            uris.forEach { uri ->
+            imagePaths.forEach { path ->
                 add(buildJsonObject {
-                    put("type", "image_url")
-                    put("image_url", buildJsonObject { put("url", uri) })
+                    put("type", IMAGE_PATH)
+                    put("path", path)
                 })
             }
         }
+    }
+
+    /**
+     * 发给服务商的那一份：把历史里的图片路径换成 `image_url`（[resolve] 读文件转 data URI）。
+     * 文件已经不在（清了缓存、换了设备）就换成一句说明，不让模型对着空气找图。没有图片路径的消息原样返回。
+     */
+    fun forWire(messages: List<JsonElement>, resolve: (String) -> String?): List<JsonElement> = messages.map { el ->
+        val m = el as? JsonObject ?: return@map el
+        val parts = m["content"] as? kotlinx.serialization.json.JsonArray ?: return@map el
+        if (parts.none { (it as? JsonObject)?.get("type")?.stringValue == IMAGE_PATH }) return@map el
+        JsonObject(m + ("content" to buildJsonArray {
+            parts.forEach { part ->
+                val p = part as? JsonObject
+                if (p?.get("type")?.stringValue != IMAGE_PATH) {
+                    add(part)
+                    return@forEach
+                }
+                val uri = resolve(p["path"]?.stringValue.orEmpty())
+                if (uri != null) add(buildJsonObject {
+                    put("type", "image_url")
+                    put("image_url", buildJsonObject { put("url", uri) })
+                }) else add(buildJsonObject {
+                    put("type", "text")
+                    put("text", "（这里原本有一张图片，文件已不在）")
+                })
+            }
+        }))
     }
 
     /**
@@ -117,7 +147,7 @@ object AgentVision {
                 .filter { it.get("type")?.stringValue == "text" }
                 .joinToString("\n") { it.get("text")?.stringValue.orEmpty() }
             val count = (0 until parts.size)
-                .count { (parts[it] as? JsonObject)?.get("type")?.stringValue == "image_url" }
+                .count { (parts[it] as? JsonObject)?.get("type")?.stringValue.let { t -> t == "image_url" || t == IMAGE_PATH } }
             messages[i] = JsonObject(m + ("content" to JsonPrimitive("$text\n（此前随这条消息发送的 $count 张图片已从上下文中移除，如需再看请重新发送。）")))
         }
     }

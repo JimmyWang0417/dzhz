@@ -57,14 +57,17 @@ internal fun rememberCouiMenuShadow(
         val frame = motion.frame
         val scaleX = if (parentTouchMotion == null) frame.scale * touchMotion.scaleX.value else
             frame.scale * parentTouchMotion.scaleX.value + touchMotion.scaleX.value - 1f
-        val scaleY = if (parentTouchMotion == null) frame.scale * touchMotion.scaleY.value else
-            frame.scale * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
+        val scaleY = if (parentTouchMotion == null) frame.scaleY * touchMotion.scaleY.value else
+            frame.scaleY * parentTouchMotion.scaleY.value + touchMotion.scaleY.value - 1f
         val translation = frame.translation + Offset(
             touchMotion.translationX.value + (parentTouchMotion?.translationX?.value ?: 0f),
             touchMotion.translationY.value + (parentTouchMotion?.translationY?.value ?: 0f),
         )
         transitionProgress?.invoke()
-        val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f)
+        // 按钮变形：投影仍用整块面板的几何，网格只随缩放分档重建；面板快撑满时才淡入。
+        // 此前面板一直被裁着，投影要跟着裁就得每帧重新剖分网格
+        val morphFade = if (child) 1f else motion.morphFrame?.let { ((it.sizeProgress - 0.6f) / 0.4f).coerceIn(0f, 1f) } ?: 1f
+        val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f) * morphFade * morphFade
         val from = outer
         val target = surface
         val height = min(size.height, clipHeight).coerceAtLeast(0f)

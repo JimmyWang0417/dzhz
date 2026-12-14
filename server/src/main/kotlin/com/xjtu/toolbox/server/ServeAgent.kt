@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AGENT_CONTEXT_TOKEN_LIMIT
 import com.xjtu.toolbox.agent.AgentConfig
 import com.xjtu.toolbox.agent.AgentConfigStore
+import com.xjtu.toolbox.agent.AgentNowTag
 import com.xjtu.toolbox.agent.AgentModelFetcher
 import com.xjtu.toolbox.agent.AgentMemory
 import com.xjtu.toolbox.agent.AgentPrompt
@@ -33,7 +34,6 @@ import com.xjtu.toolbox.yellowpage.YellowPageApi
 import com.xjtu.toolbox.faculty.FacultyApi
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.stringValue
@@ -48,7 +48,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.datetime.isoDayNumber
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.add
@@ -74,7 +73,12 @@ class ServeAgent(
         { config, user, assistant -> AgentTitleGen.generate(config, user, assistant) },
     private val mfaSiteName: () -> String? = { session.activeMfaRequest?.siteName },
     private val pingIntervalMillis: Long = AGENT_SSE_PING_MS,
+    private val currentSession: () -> Boolean = { true },
+    /** 当前教学周（见 [AgentNowTag]）；没有课表缓存时 null。 */
+    private val termWeek: () -> Int? = { null },
 ) {
+
+    internal var requestBinding: () -> ServeAgent = { this }
 
     // ── 配置 / 记忆 / 会话（三条都是 HTTP 端点直接读写的）────────────────────
 
@@ -172,7 +176,9 @@ class ServeAgent(
             val writer = launch { for (event in events) write(agentSseFrame(event)) }
             val job = launch {
                 try {
-                    executeTurn(sessionId, text) { events.trySend(it) }
+                    com.xjtu.toolbox.auth.withSessionGuard(currentSession) {
+                        executeTurn(sessionId, text) { if (currentSession()) events.trySend(it) }
+                    }
                 } finally {
                     events.close()
                 }
@@ -218,6 +224,7 @@ class ServeAgent(
                 assistantName = config.effectiveName,
                 userContext = tools.userContext(allowNetwork = true),
                 memoryBlock = memory.promptBlock(),
+                persona = config.persona,
             )
             val rebuilt = mutableListOf<JsonElement>()
             rebuilt.add(buildJsonObject {
@@ -233,7 +240,7 @@ class ServeAgent(
         ui.add(StoredMessage(role = "user", content = text, timestamp = now))
         history.add(buildJsonObject {
             put("role", "user")
-            put("content", nowTag(config.effectiveModel) + "\n" + text)
+            put("content", (AgentNowTag.next(nowOnCampus(), runCatching { termWeek() }.getOrNull(), config.effectiveModel, AgentNowTag.lastIn(history))?.let { it + "\n" } ?: "") + text)
         })
         history = agentSanitizeHistory(history)   // 自愈：清掉上一次中断留下的 tool_calls 残体
         // 本轮那条 user 消息之后的内容都是「没答完就不该留」的部分（照 discardUnfinishedTurn）
@@ -260,7 +267,11 @@ class ServeAgent(
             reply = runner.run(
                 messages = history,
                 config = config,
-                onDelta = { partialReply.append(it); emit(AgentStreamEvent.Delta(it)) },
+                onDelta = {
+                    if (!currentSession()) throw com.xjtu.toolbox.auth.StaleSessionOperation()
+                    partialReply.append(it)
+                    emit(AgentStreamEvent.Delta(it))
+                },
                 onReasoningDelta = { frag ->
                     reasoning.append(frag)
                     emit(AgentStreamEvent.Reasoning(frag))
@@ -286,7 +297,7 @@ class ServeAgent(
             )
         } catch (e: CancellationException) {
             // 停止生成 / 客户端断开（见类 KDoc）：历史不留残体，落盘记「（已停止）」，一个事件都不再发
-            finishInterrupted(sessionId, ui, toolLines, history, totalTokens, exhausted, partialReply.toString())
+            if (currentSession()) finishInterrupted(sessionId, ui, toolLines, history, totalTokens, exhausted, partialReply.toString())
             throw e
         } catch (e: Exception) {
             toolLines.filterNot { it.completed }.forEach { it.success = false; it.error = "已中断" }
@@ -300,7 +311,15 @@ class ServeAgent(
             pingJob?.cancel()
         }
 
+        com.xjtu.toolbox.auth.checkSessionGuard()
         if (failure != null) {
+            // 历史不能停在这轮的 user 上：下一条 user 接着发就成了两条 user 相连，模型把旧问题当成还没答
+            if (history.lastOrNull()?.jsonObject?.get("role")?.stringValue == "user") {
+                history.add(buildJsonObject {
+                    put("role", "assistant")
+                    put("content", if (failure!!.kind == "session_expired") "[登录中断]" else "[网络中断]")
+                })
+            }
             // 失败也要落盘（与 `AgentViewModel` 的 `finally` 里那份 persist 同一时机）：
             // 屏上看见的那句「出错了：…」下次进来还在，不会因为刷新就消失。
             ui.add(StoredMessage(role = "assistant", content = partialReply.toString().let { if (it.isEmpty()) errorBubbleText(failure!!) else "$it\n\n[网络中断]" }, timestamp = now))
@@ -431,8 +450,9 @@ class ServeAgent(
         val firstAssistant = convo.messages.lastOrNull { it.role == "assistant" }?.content?.trim().orEmpty()
         if (firstUser.isBlank() || firstAssistant.isBlank()) return
         background.launch {
+            if (!currentSession()) return@launch
             val title = runCatching { generateTitle(config, firstUser, firstAssistant) }.getOrNull()
-            if (!title.isNullOrBlank() && !store.isLocked(sessionId)) {
+            if (currentSession() && !title.isNullOrBlank() && !store.isLocked(sessionId)) {
                 store.rename(sessionId, title, lock = true, ai = true)
             }
         }
@@ -442,15 +462,6 @@ class ServeAgent(
     /** 那一轮失败落盘时写进气泡的那句话。 */
     private fun errorBubbleText(failure: AgentStreamEvent.Error): String =
         if (failure.kind == "session_expired") failure.message else "出错了：${failure.message}"
-    /** 每条 user 消息开头的实时标签（与 `AgentViewModel.nowTag` 同形）。 */
-    private fun nowTag(model: String): String {
-        val now = nowOnCampus()
-        val days = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
-        val w = days.getOrElse(now.dayOfWeek.isoDayNumber) { "" }
-        val time = "${now.date} ${formatTwoDigits(now.hour)}:${formatTwoDigits(now.minute)}"
-        return "[现在：$time $w" + (if (model.isBlank()) "" else " · $model") + "]"
-    }
-
     /** 把校园会话的 MFA 挂起状态变成 `mfa` 事件（只有站名，没有手机号）。 */
     private suspend fun watchMfa(emit: (AgentStreamEvent) -> Unit) {
         var last: String? = null
@@ -483,9 +494,44 @@ class ServeAgent(
 
         /** serve 进程的默认装配。 */
         fun forServe(session: ServeSession): ServeAgent {
+            val agents = object {
+                private var epoch = Long.MIN_VALUE
+                private var suffix: String? = null
+                private var agent: ServeAgent? = null
+
+                @Synchronized
+                fun bound(): ServeAgent {
+                    session.authenticated // Restore the persisted campus account before capturing its identity.
+                    val currentEpoch = AccountContext.switchEpoch
+                    val currentSuffix = AccountContext.safeSuffix()
+                    if (epoch == currentEpoch && suffix == currentSuffix) agent?.let { return it }
+                    return forAccount(session, currentSuffix, current = {
+                        AccountContext.switchEpoch == currentEpoch && AccountContext.safeSuffix() == currentSuffix
+                    }).also {
+                        epoch = currentEpoch
+                        suffix = currentSuffix
+                        agent = it
+                    }
+                }
+            }
+            return agents.bound().also { it.requestBinding = agents::bound }
+        }
+
+        fun forDemo(session: ServeSession): ServeAgent = forAccount(
+            session, com.xjtu.toolbox.agent.demoAgentSuffix,
+            demo = com.xjtu.toolbox.demo.DemoScheduleHost(), current = { true },
+        )
+
+        private fun forAccount(
+            session: ServeSession,
+            accountSuffix: String,
+            demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+            current: () -> Boolean,
+        ): ServeAgent {
             // 非敏感半与记忆：serve 上必须用**真落盘**的那份（0600 properties），默认的
             // `keyValueStore` 在 jvm 上按端而异，不能靠它。
             val configStore = AgentConfigStore(
+                suffixOf = { accountSuffix },
                 plainStoreOf = { secureKeyValueStore(it) },
                 secureStoreOf = { suffix ->
                     protectedSecureKeyValueStore(
@@ -494,13 +540,13 @@ class ServeAgent(
                     )
                 },
             )
-            val sessionStore = AgentSessionStore()
-            val memory = AgentMemory(
-                storeOf = { secureKeyValueStore(AgentMemory.STORE + AccountContext.safeSuffix()) },
+            val sessionStore = AgentSessionStore(suffixOf = { accountSuffix })
+            val memory = if (demo != null) com.xjtu.toolbox.agent.demoAgentMemory { secureKeyValueStore(it) } else AgentMemory(
+                storeOf = { secureKeyValueStore(AgentMemory.STORE + accountSuffix) },
                 legacyStoreOf = { secureKeyValueStore(AgentMemory.STORE) },
             )
             val scheduleCache = KeyValueScheduleCacheStore(
-                secureKeyValueStore(SCHEDULE_CACHE_STORE + AccountContext.safeSuffix()),
+                secureKeyValueStore(SCHEDULE_CACHE_STORE + accountSuffix),
             )
             val calendar = SchoolCalendarApi()
             val customCourses = KeyValueCustomCourseStore(secureKeyValueStore(CUSTOM_COURSE_STORE))
@@ -517,7 +563,8 @@ class ServeAgent(
                 memory = memory,
                 // 工具表按「这一轮真的会给模型的那些定义」现搭：配了 DeepSeek 搜索 Key 才带联网搜索那两件
                 toolTable = { config ->
-                    CompositeAgentTools(
+                    if (demo != null) com.xjtu.toolbox.agent.demoAgentTools(demo, memory, ServeDocBackend) { yellowPage }
+                    else CompositeAgentTools(
                         primary = ServeAgentTools(
                             session = session,
                             memory = memory,
@@ -536,6 +583,9 @@ class ServeAgent(
                     )
                 },
                 transport = { SseAgentTransport() },
+                currentSession = current,
+                termWeek = { if (demo == null) com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(scheduleCache) else null },
+                mfaSiteName = { if (demo == null && current()) session.activeMfaRequest?.siteName else null },
             )
         }
     }
@@ -671,3 +721,21 @@ private fun sseFrame(name: String, payload: kotlinx.serialization.json.JsonObjec
 
 /** SSE 的 content-type（`text/event-stream`；Ktor 3.6 没有服务端 SSE 插件，帧是本文件手写的）。 */
 internal val AGENT_SSE_CONTENT_TYPE: ContentType = ContentType.Text.EventStream
+
+private object ServeDocBackend : com.xjtu.toolbox.agent.AgentDocBackend {
+    override suspend fun pdf(name: String, bytes: ByteArray, options: com.xjtu.toolbox.agent.AgentDocReader.Options,
+        ocr: com.xjtu.toolbox.agent.DeepSeekOcr?) = com.xjtu.toolbox.agent.AgentDocReader.Doc("该服务不支持解析 PDF：$name")
+
+    override fun image(name: String, bytes: ByteArray): com.xjtu.toolbox.agent.AgentDocReader.Doc {
+        val source = runCatching { javax.imageio.ImageIO.read(bytes.inputStream()) }.getOrNull()
+            ?: return com.xjtu.toolbox.agent.AgentDocReader.imageDoc(name, null)
+        val scale = minOf(1.0, 1600.0 / maxOf(source.width, source.height))
+        val image = java.awt.image.BufferedImage((source.width * scale).toInt().coerceAtLeast(1),
+            (source.height * scale).toInt().coerceAtLeast(1), java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val graphics = image.createGraphics()
+        try { graphics.drawImage(source, 0, 0, image.width, image.height, java.awt.Color.WHITE, null) }
+        finally { graphics.dispose() }
+        val encoded = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(image, "jpg", it) }
+        return com.xjtu.toolbox.agent.AgentDocReader.imageDoc(name, encoded.toByteArray())
+    }
+}

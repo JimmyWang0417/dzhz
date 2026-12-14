@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.agent
 
-import com.xjtu.toolbox.lms.LmsActivity
 import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.util.formatTwoDigits
@@ -50,12 +49,4 @@ fun agentLmsTypeName(t: LmsActivityType): String = when (t) {
     LmsActivityType.ONLINE_VIDEO -> "在线视频"
     LmsActivityType.EXAM -> "测试"
     else -> "其他"
-}
-
-/** 活动的时间尾巴：作业报「截止」（优先上游 `deadline`，它与 `end_time` 不总相同），其余报「结束」。 */
-fun agentLmsTimeSuffix(a: LmsActivity): String {
-    val isHw = a.type == LmsActivityType.HOMEWORK
-    val raw = if (isHw) (a.deadline ?: a.endTime) else a.endTime
-    if (raw.isNullOrBlank()) return ""
-    return if (isHw) "（截止 $raw）" else "（结束 $raw）"
 }

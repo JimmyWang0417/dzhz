@@ -37,8 +37,6 @@ object CouiCollapsingAppBarDefaults {
     val titleStart = 24.dp
     val titleBottom = 18.dp
     val resultsStartOffset = 108.dp
-    internal val titleOnlyBlurExtension = 8.dp
-    internal val searchBlurExtension = 14.dp
     internal const val referenceBlurRadiusPx = 27f
     internal const val snapResponse = .25f
     internal val titleEasing = CubicBezierEasing(.33f, 0f, .67f, 1f)
@@ -89,7 +87,9 @@ class CouiCollapsingAppBarState internal constructor(rangePx: Float, initialFrac
         }
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
             if (!searchLocked) {
-                if (hasSearchBar && !canScroll()) animateOffset(0f, animateContent = true)
+                // 正文没东西可滚（学辅搜索结果为空）就展开回去。不再只限带搜索框的版式：
+                // 学辅改走大标题顶栏后 hasSearchBar 恒为 false，这一条就永远走不到；没设 canScroll 的页恒为 true，不受影响
+                if (!canScroll()) animateOffset(0f, animateContent = true)
                 else if (logicalOffset > 0f && logicalOffset < rangePx) settle()
             }
             return Velocity.Zero

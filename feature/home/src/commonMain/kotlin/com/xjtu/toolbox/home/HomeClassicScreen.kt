@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -71,8 +73,8 @@ import com.xjtu.toolbox.bulletin.BulletinNoticePanel
 import com.xjtu.toolbox.tips.HomeTipPanel
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.nav.expandOriginSource
-import com.xjtu.toolbox.nav.rememberExpandOriginSource
+import com.xjtu.toolbox.nav.rememberZoomOrigin
+import com.xjtu.toolbox.nav.zoomOrigin
 import com.xjtu.toolbox.settings.HomeLayoutRevision
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.ui.components.AppCardColor
@@ -91,13 +93,16 @@ import com.xjtu.toolbox.ui.components.LiquidBackground
 import com.xjtu.toolbox.ui.components.appCardShadow
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.components.rememberLiquidMood
+import com.xjtu.toolbox.ui.components.tabTitleSwipe
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.theme.Editorial
+import com.xjtu.toolbox.bulletin.HeroRowInk
 import com.xjtu.toolbox.ui.theme.EditorialRule
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.ui.theme.serviceColor
 import com.xjtu.toolbox.ui.theme.serviceColorOverride
 import kotlin.math.abs
+import kotlinx.datetime.LocalDateTime
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -190,8 +195,6 @@ fun HomeClassicScreen(
     val background = remember(HomeLayoutRevision.current) { layoutStore.homeBackground }
     val wallpaper = remember(HomeLayoutRevision.current) { layoutStore.homeWallpaperImage.takeIf { background == "image" }.orEmpty() }
     val wallpaperBlur = remember(HomeLayoutRevision.current) { layoutStore.homeWallpaperBlur }
-    // 自定义图片上用白字；渐变很浅，照常用正文色
-    val pageInk = if (wallpaper.isNotEmpty()) Color.White else MiuixTheme.colorScheme.onSurface
     val frontInbox = host.inbox.takeIf { HomeCard.INBOX in honored }
 
     // 功能状态就地附在分类行里，不另设展示区。
@@ -217,6 +220,7 @@ fun HomeClassicScreen(
     val progress = { (scroll.value / rangePx).coerceIn(0f, 1f) }
     // 顶栏的模糊带采这一页自己的滚动层：顶栏本身在壳的采样层里，采壳的层会采到自己
     val pageBackdrop = rememberCouiPageBackdrop()
+    com.xjtu.toolbox.ui.glass.SampleForGlassBar(pageBackdrop.takeIf { topActions != null }, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     // 模糊带两种导航风格都画：首页顶栏是页面自己的，跟底栏用不用玻璃无关
     val glass = collapsible
 
@@ -227,7 +231,10 @@ fun HomeClassicScreen(
             background, wallpaper,
             Modifier.matchParentSize(),
             blur = wallpaperBlur,
+            opacity = remember(HomeLayoutRevision.current, com.xjtu.toolbox.home.HomeLayoutRevision.current) { HomeLayoutStore().backgroundOpacity },
         )
+        // 下拉刷新（#950）：圈出在顶栏下面
+        HomePullRefresh(host, contentTopPadding + if (topActions != null) BAR_HEIGHT else 0.dp) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -245,7 +252,8 @@ fun HomeClassicScreen(
                     dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
                     weekNumber = if (HomeCard.WEEK_NUMBER in honored) host.weekNumber else 0,
                     status = host.statusLine,
-                    ink = pageInk,
+                    channelBadge = host.channelBadge,
+                    onChannelBadgeTap = host.onChannelBadgeTap,
                     modifier = Modifier.enterOnce(0).onSizeChanged { mastheadPx = it.height },
                 )
             } else if (collapsible) {
@@ -315,6 +323,7 @@ fun HomeClassicScreen(
             }
             Spacer(Modifier.height(SECTION_GAP + extraBottomPadding + 8.dp))
         }
+        }
         if (topActions != null) HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
         if (topActions != null) {
@@ -366,24 +375,32 @@ private fun Modifier.editorialPaper(
  * 着色器本体由 [LiquidBackground] 画，这一层只负责形状。
  */
 @Composable
-private fun Modifier.liquidPaper(radius: Dp = EDITORIAL_RADIUS): Modifier =
+internal fun Modifier.liquidPaper(radius: Dp = EDITORIAL_RADIUS): Modifier =
     squircleClip(radius)
 
 /** 刊头：问候与名字合成一行大字（与操作钮同高），下行日期、教学周与连接状态。 */
 @Composable
-private fun EditorialMasthead(
+@OptIn(ExperimentalLayoutApi::class)
+internal fun EditorialMasthead(
     greeting: String,
     name: String,
     dateLabel: String,
     weekNumber: Int,
     status: HomeStatusLine?,
-    ink: Color = MiuixTheme.colorScheme.onSurface,
+    /** 预览频道版本 Badge（副标题那颗）；null = 不画。 */
+    channelBadge: HomeChannelBadge?,
+    onChannelBadgeTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val muted = if (ink == MiuixTheme.colorScheme.onSurface) MiuixTheme.colorScheme.onSurfaceVariantSummary else ink.copy(alpha = 0.78f)
+    val ink = MiuixTheme.colorScheme.onSurface
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val headline = if (name.isBlank()) greeting else "$greeting，$name"
     Row(
         modifier.fillMaxWidth()
+            // 首页没有顶栏，整页唯一像「标题」的就是这行问候：左右划换模块落在它身上
+            // （内容区里那些横划各有各的主人，见 `Modifier.tabTitleSwipe` 的说明）。
+            // 走统一入口：只有首页作为底栏上的一格时才挂
+            .tabTitleSwipe()
             .padding(horizontal = 20.dp)
             .padding(top = 8.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -404,17 +421,36 @@ private fun EditorialMasthead(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
-                if (weekNumber in 1..MAX_TEACHING_WEEK) {
-                    Text("  ", fontSize = 12.sp, color = muted.copy(alpha = 0.5f))
-                    Text("第 $weekNumber 周", fontSize = 12.sp,
-                        color = if (LocalIsDarkTheme.current) lerp(WeekRed, ink, 0.35f) else WeekRed,
-                        maxLines = 1)
+            // 右侧状态行先分宽度（固定在首行），左侧日期 / 教学周 / Badge 用剩余宽度自动换行：
+            // 大字号窄屏下状态不再被挤成 0 宽（#723 讨论）
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(dateLabel, fontSize = 12.sp, color = muted, maxLines = 1)
+                    if (weekNumber in 1..MAX_TEACHING_WEEK) {
+                        Text(
+                            "第 $weekNumber 周",
+                            fontSize = 12.sp,
+                            color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
+                            maxLines = 1,
+                        )
+                    }
+                    if (channelBadge != null) {
+                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+                    }
                 }
                 if (status != null) {
                     Spacer(Modifier.width(12.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    Box(
+                        modifier = Modifier.heightIn(min = 20.dp).align(Alignment.Top),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
                         HeroStatusLine(status)
                     }
                 }
@@ -443,62 +479,15 @@ private fun EditorialFrontPage(
     if (nextUp == null && inbox == null && exam == null && quick == null) return
 
     val hasLead = nextUp != null || exam != null || inbox != null
-    val appearanceStore = remember { SettingsStore() }
-    val dark = LocalIsDarkTheme.current
-    // 设置页与首页各读一份；靠 revision / 深浅模式在别处改完之后重新读盘。
-    val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(appearanceStore, dark) }
+    val look = rememberHeroLook()
     var showAppearance by remember { mutableStateOf(false) }
     val configure = { showAppearance = true }
-    // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
-    val heroPrimary = MiuixTheme.colorScheme.primary
-    val ink = appearance.contentColorOn(heroPrimary)
-    val muted = ink.copy(alpha = 0.78f)
-    val accent = if (ink == Color.White) LiquidCardAccent else ink.copy(alpha = 0.8f)
-    val rule = ink.copy(alpha = 0.18f)
-    val mood = rememberLiquidMood(nextUp?.startAt, examSoon = exam != null, appearance = appearance)
+    val mood = rememberLiquidMood(nextUp?.startAt, examSoon = exam != null, appearance = look.appearance)
     Column(modifier.fillMaxWidth()) {
         if (hasLead) {
             Box(Modifier.fillMaxWidth().liquidPaper()) {
-                HeroWallpaper(appearance, mood, animated = !showAppearance, modifier = Modifier.matchParentSize())
-                Column(Modifier.fillMaxWidth()) {
-                    nextUp?.let {
-                        EditorialNextUpLead(it, ink, muted, accent, onLongClick = configure) { it.route?.let(host::onRoute) ?: host.onProfile() }
-                    }
-                    if (exam != null) {
-                        if (nextUp != null) EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .combinedClickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = SinkFeedback(),
-                                    onClick = { host.onRoute(AppRoute.Schedule) },
-                                    onLongClick = configure,
-                                    onLongClickLabel = "设置卡片外观",
-                                )
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(exam.icon, null, tint = accent, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(exam.label, fontSize = 12.sp, color = muted)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(exam.value, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = ink)
-                                exam.caption?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = muted)
-                                }
-                            }
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                                tint = muted.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
-                        }
-                    }
-                    if (inbox != null) {
-                        if (nextUp != null || exam != null) {
-                            EditorialRule(Modifier.padding(horizontal = 18.dp), rule)
-                        }
-                        InboxBrief(inbox, ink, muted, onLongClick = configure) { host.onRoute(AppRoute.Inbox) }
-                    }
-                }
+                HeroWallpaper(look.appearance, mood, animated = !showAppearance, modifier = Modifier.matchParentSize())
+                HeroBriefing(host, look, nextUp, exam, inbox, onConfigure = configure)
             }
         }
         // 常用功能独立成一张白卡，和下面的分类卡同一套纸面。
@@ -510,26 +499,186 @@ private fun EditorialFrontPage(
         }
     }
     if (showAppearance) {
-        HeroAppearanceDialog(
-            current = appearance,
-            nextStartAt = nextUp?.startAt,
-            examSoon = exam != null,
-            onDismiss = { showAppearance = false },
-            onApply = {
-                it.save(appearanceStore, dark)
-                showAppearance = false
-            },
-            // 经典布局没有长按进主页设置的入口，从这里转过去（#434）：这边立刻关，那边立刻开
-            onOpenHomeSettings = if (host.hasHomeSettings) {
-                {
-                    showAppearance = false
-                    host.onOpenHomeSettings()
-                }
-            } else {
-                null
-            },
+        HeroAppearanceDialogHost(host, look, nextUp?.startAt, examSoon = exam != null, onDismiss = { showAppearance = false })
+    }
+}
+
+/** 头卡的外观与配色：设置页与首页各读一份，靠 revision / 深浅模式在别处改完之后重新读盘。 */
+internal class HeroLook(
+    val store: SettingsStore,
+    val dark: Boolean,
+    val appearance: HeroAppearance,
+    val ink: Color,
+    val muted: Color,
+    val accent: Color,
+    val rule: Color,
+)
+
+@Composable
+internal fun rememberHeroLook(): HeroLook {
+    val store = remember { SettingsStore() }
+    val dark = LocalIsDarkTheme.current
+    val appearance = remember(HeroAppearanceRevision.current, dark) { HeroAppearance.read(store, dark) }
+    // 纯色模式没挑过色时铺的就是主题色，所以字色也得按「实际那个底」算
+    val ink = appearance.contentColorOn(MiuixTheme.colorScheme.primary)
+    return HeroLook(
+        store, dark, appearance, ink,
+        muted = ink.copy(alpha = 0.78f),
+        accent = if (ink == Color.White) LiquidCardAccent else ink.copy(alpha = 0.8f),
+        rule = ink.copy(alpha = 0.18f),
+    )
+}
+
+/**
+ * 头卡里的次要信息合成一行小字：考试和待办各占一段、各自可点（长按设置卡片外观）。
+ * 「下一项」才是头卡的主角，这两样以前各占一整行、中间再隔横线，把主角挤小了。
+ */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+internal fun HeroGlanceLine(
+    exam: HomeGlanceItem?,
+    inbox: HomeInboxSummary?,
+    look: HeroLook,
+    onExam: () -> Unit,
+    onInbox: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    if (exam == null && inbox == null) return
+    // 点待办那段打开收纳页：ROM 支持时从这一段一镜到底
+    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(0.dp)
+    val small = TextStyle(fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp)
+    @Composable
+    fun Segment(label: String, text: String, modifier: Modifier, onClick: () -> Unit) = Row(
+        modifier
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = SinkFeedback(),
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = "设置卡片外观",
+            )
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = small, color = look.muted)
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = small, color = look.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        exam?.let {
+            Segment(it.label, it.value, Modifier.weight(1f, fill = false), onExam)
+        }
+        if (exam != null && inbox != null) {
+            Text("·", style = small, color = look.muted, modifier = Modifier.padding(horizontal = 8.dp))
+        }
+        inbox?.let { summary ->
+            val text = listOfNotNull(
+                summary.nextTodo,
+                summary.todoCount.takeIf { it > 0 }?.let { "$it 项" },
+            ).joinToString(" · ").ifEmpty { "去收纳里看看" }
+            Segment("待办", text, Modifier.weight(1f, fill = false).then(origin.modifier)) {
+                origin.open(AppRoute.Inbox, onInbox)
+            }
+        }
+    }
+}
+
+/**
+ * 头卡正文（经典布局与卡片组布局共用）：要紧公告 → 下一项（放大）→ 考试与待办一行小字 → 普通公告 / 小贴士。
+ * 行与行之间用留白分开，不画横线；普通公告多于一条时只露第一条，其余折成「还有 N 条公告」。
+ */
+@Composable
+internal fun HeroBriefing(
+    host: HomeHost,
+    look: HeroLook,
+    nextUp: HomeNextUp?,
+    exam: HomeGlanceItem?,
+    inbox: HomeInboxSummary?,
+    onConfigure: () -> Unit,
+    urgent: List<com.xjtu.toolbox.bulletin.Bulletin> = emptyList(),
+    routine: List<com.xjtu.toolbox.bulletin.Bulletin> = emptyList(),
+    tip: (@Composable () -> Unit)? = null,
+) {
+    val rowInk = remember(look.ink, look.muted, look.rule) { HeroRowInk(look.ink, look.muted, look.rule) }
+    val notices: @Composable (List<com.xjtu.toolbox.bulletin.Bulletin>) -> Unit = { list ->
+        com.xjtu.toolbox.bulletin.BulletinNoticePanel(
+            bulletins = list,
+            onTap = host::onBulletinTap,
+            // 「查看详情」走一镜到底：面板自己登记起点矩形，宿主决定走 KIT 还是 Compose 放大
+            onDetail = host::onBulletinDetail,
+            onDismiss = host::onBulletinDismiss,
+            embedded = rowInk,
         )
     }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (urgent.isNotEmpty()) notices(urgent)
+        nextUp?.let {
+            EditorialNextUpLead(it, look.ink, look.muted, look.accent, onLongClick = onConfigure) {
+                it.route?.let(host::onRoute) ?: host.onProfile()
+            }
+        }
+        HeroGlanceLine(
+            exam, inbox, look,
+            onExam = { host.onRoute(AppRoute.Schedule) },
+            onInbox = { host.onRoute(AppRoute.Inbox) },
+            onLongClick = onConfigure,
+        )
+        when {
+            routine.size > 1 -> {
+                var all by remember { mutableStateOf(false) }
+                notices(if (all) routine else routine.take(1))
+                if (!all) {
+                    Text(
+                        "还有 ${routine.size - 1} 条公告",
+                        style = TextStyle(fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Footnote, lineHeight = 16.sp),
+                        color = look.muted,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = SinkFeedback(),
+                            ) { all = true }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            routine.isNotEmpty() -> notices(routine)
+            tip != null -> tip()
+        }
+    }
+}
+
+/** 头卡「设置卡片外观」弹窗：应用后落盘，并可转去主页设置。 */
+@Composable
+internal fun HeroAppearanceDialogHost(
+    host: HomeHost,
+    look: HeroLook,
+    nextStartAt: LocalDateTime?,
+    examSoon: Boolean,
+    onDismiss: () -> Unit,
+) {
+    HeroAppearanceDialog(
+        current = look.appearance,
+        nextStartAt = nextStartAt,
+        examSoon = examSoon,
+        onDismiss = onDismiss,
+        onApply = {
+            it.save(look.store, look.dark)
+            onDismiss()
+        },
+        // 经典布局没有长按进主页设置的入口，从这里转过去（#434）：这边立刻关，那边立刻开
+        onOpenHomeSettings = if (host.hasHomeSettings) {
+            {
+                onDismiss()
+                host.onOpenHomeSettings()
+            }
+        } else {
+            null
+        },
+    )
 }
 
 /** 头卡的背景（含承字的暗色罩）；小组件的玻璃壁纸也用它，两处始终同款。 */
@@ -574,7 +723,7 @@ internal fun HeroWallpaper(
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun EditorialNextUpLead(
+internal fun EditorialNextUpLead(
     nextUp: HomeNextUp,
     ink: Color,
     muted: Color,
@@ -650,8 +799,8 @@ private fun EditorialNextUpLead(
                     Text(
                         timeLabel,
                         style = Editorial.figure.copy(
-                            fontSize = 28.sp,
-                            lineHeight = 32.sp,
+                            fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Display,
+                            lineHeight = 38.sp,
                             fontWeight = FontWeight.Normal,
                         ),
                         color = ink,
@@ -679,8 +828,8 @@ private fun EditorialNextUpLead(
                         nextUp.title,
                         style = TextStyle(
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp,
-                            lineHeight = 24.sp,
+                            fontSize = com.xjtu.toolbox.ui.theme.AppFontSize.Title,
+                            lineHeight = 26.sp,
                             letterSpacing = 0.4.sp,
                         ),
                         color = ink,
@@ -734,67 +883,6 @@ private fun EditorialNextUpLead(
                 }
             }
         }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun InboxBrief(summary: HomeInboxSummary, ink: Color, muted: Color, onLongClick: () -> Unit, onClick: () -> Unit) {
-    // 点开收纳页：ROM 支持时从这一行一镜到底
-    val origin = com.xjtu.toolbox.nav.rememberSeamlessOrigin(0.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(origin.modifier)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = SinkFeedback(),
-                onClick = { origin.open(AppRoute.Inbox, onClick) },
-                onLongClick = onLongClick,
-                onLongClickLabel = "设置卡片外观",
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "待办",
-            style = Editorial.kicker.copy(fontSize = 11.sp, letterSpacing = 1.5.sp),
-            color = ink,
-            modifier = Modifier
-                .border(0.6.dp, ink.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
-                .padding(horizontal = 5.dp, vertical = 1.5.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            summary.nextTodo ?: "去收纳里看看",
-            style = TextStyle(
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.5.sp,
-                lineHeight = 19.sp,
-                letterSpacing = 0.3.sp,
-            ),
-            color = ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            // 头卡右下角只报待办总数：「n 项待办」（原来「n 件没办 · m 组未读」两段并排）
-            summary.todoCount.takeIf { it > 0 }?.let { "$it 项待办" }.orEmpty(),
-            style = MiuixTheme.textStyles.footnote2,
-            color = muted,
-            maxLines = 1,
-            // 左边那条待办标题占着 weight(1f)，字号放大后这一格会被挤没，末尾给省略号（#622）
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.width(2.dp))
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = muted.copy(alpha = 0.7f),
-            modifier = Modifier.size(15.dp),
-        )
     }
 }
 
@@ -871,47 +959,31 @@ private fun IndexEntry(row: HomeServiceRow, modifier: Modifier = Modifier) {
         else lerp(AppCardColor, MiuixTheme.colorScheme.surface, 0.65f)
     val tintColor = homeCardVividColor(row.key, row.color, dark)
     val iconColor = homeCardLabelColor(row.key, row.color, dark)
-    val borderAlpha = homeCardTintSpec(dark = dark, glass = false).borderAlpha
-    val shape = RoundedCornerShape(15.dp)
-    Box(
-        modifier
-            .background(tile, shape)
-            .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape)
-            .opensRow(row, 15.dp) { m ->
-                Box(
-                    m.background(tile, shape)
-                        .border(0.7.dp, tintColor.copy(alpha = borderAlpha), shape),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    HomeCardTintOverlay(
-                        icon = row.icon,
-                        color = tintColor,
-                        dark = dark,
-                        glass = false,
-                        cornerRadius = 15.dp,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                    IndexEntryBody(
-                        row, dark, ink, muted, iconColor,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-                    )
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        HomeCardTintOverlay(
-            icon = row.icon,
-            color = tintColor,
-            dark = dark,
-            glass = false,
-            cornerRadius = 15.dp,
-            modifier = Modifier.matchParentSize(),
-        )
-        IndexEntryBody(
-            row, dark, ink, muted, iconColor,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
-        )
+    val hairline = homeCardHairline(ink, dark)
+    val hairlineWidth = with(LocalDensity.current) { 1f.toDp() }
+    val radius = 15.dp
+    // 原卡与转场快照画同一张卡面
+    val face: @Composable (Modifier) -> Unit = { m ->
+        Box(
+            m.squircleClip(radius).background(tile).squircleBorder(hairlineWidth, hairline, radius),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            HomeCardTintOverlay(
+                icon = row.icon,
+                color = tintColor,
+                dark = dark,
+                glass = false,
+                cornerRadius = radius,
+                useSquircle = true,
+                modifier = Modifier.matchParentSize(),
+            )
+            IndexEntryBody(
+                row, dark, ink, muted, iconColor,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+            )
+        }
     }
+    face(modifier.opensRow(row, radius) { m -> face(m) })
 }
 
 @Composable
@@ -996,13 +1068,13 @@ private fun Modifier.opensRow(
     radius: Dp = 12.dp,
     snapshot: (@Composable (Modifier) -> Unit)? = null,
 ): Modifier {
-    val origin = rememberExpandOriginSource()
-    val density = LocalDensity.current
+    val shape = RoundedCornerShape(radius)
+    val origin = rememberZoomOrigin(shape, face = snapshot)
     val press = remember { MutableInteractionSource() }
     val openWhilePressed = rememberOpenWhilePressed(press)
     return this
-        .expandOriginSource(origin)
-        .clip(RoundedCornerShape(radius))
+        .zoomOrigin(origin)
+        .clip(shape)
         .instantPress(press)
         .clickable(
             interactionSource = press,
@@ -1010,14 +1082,7 @@ private fun Modifier.opensRow(
             onClick = {
                 openWhilePressed {
                     // 先登记 Compose 起点：KIT 走独立 Activity 时会被 KitOneTake 清掉，回落时正好用它做放大转场。
-                    origin.arm(row.key, radius, density, snapshot)
-                    val seamless = row.onSeamlessClick
-                    val bounds = origin.boundsInWindow()
-                    if (seamless != null && bounds != null) {
-                        seamless(SeamlessCardSource(bounds, radius))
-                    } else {
-                        row.onClick()
-                    }
+                    origin.open(row.key, seamless = row.onSeamlessClick, fallback = row.onClick)
                 }
             },
         )
@@ -1032,13 +1097,10 @@ internal fun serviceTint(service: AppService): Color =
     serviceColorOverride(service.colorHex) ?: serviceColor(service.route.id)
 
 /** 首页各卡之间统一的间距。 */
-private val SECTION_GAP = 14.dp
-
-/** 刊头「第 N 周」的朱红。 */
-private val WeekRed = Color(0xFFB2362B)
+internal val SECTION_GAP = 14.dp
 
 /** 液体卡上承托白字的暗色罩：顶部稍重、中间最透、底部再压回来。 */
-private val LiquidCardScrim = Brush.verticalGradient(
+internal val LiquidCardScrim = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.34f),
     0.45f to Color.Black.copy(alpha = 0.22f),
     1f to Color.Black.copy(alpha = 0.38f),
@@ -1047,16 +1109,16 @@ private val LiquidCardScrim = Brush.verticalGradient(
 /** 液体卡上的发丝线：白线，比主题描边亮一档。 */
 
 /** 液体卡上的暖色点缀，只用在小圆点和考试图标上，不承字。 */
-private val LiquidCardAccent = Color(0xFFFFB4A6)
+internal val LiquidCardAccent = Color(0xFFFFB4A6)
 
 /** 杂志版式的卡片圆角。 */
-private val EDITORIAL_RADIUS = 24.dp
+internal val EDITORIAL_RADIUS = 24.dp
 
 /** 教学周超过这个数就不显示（假期或学期没对上）。 */
-private const val MAX_TEACHING_WEEK = 25
+internal const val MAX_TEACHING_WEEK = 25
 
 /** `¥42.50` —— 自己拼两位小数。 */
-private fun yuanText(value: Float): String {
+internal fun yuanText(value: Float): String {
     val cents = (value * 100 + 0.5).toLong()
     return "¥${cents / 100}.${(cents % 100).toString().padStart(2, '0')}"
 }

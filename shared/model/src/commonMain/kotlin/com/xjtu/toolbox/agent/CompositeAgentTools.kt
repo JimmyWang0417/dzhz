@@ -53,10 +53,20 @@ class CompositeAgentTools(
 
     override val toolDefinitions: String get() = catalog().definitions
 
+    override fun discoveryScopeOf(toolName: String): String =
+        (catalog().owners[toolName] ?: primary).discoveryScopeOf(toolName)
+
     override fun rateLimitKeyOf(toolName: String): String? = (catalog().owners[toolName] ?: primary).rateLimitKeyOf(toolName)
+
+    override fun runsInParallel(toolName: String): Boolean = (catalog().owners[toolName] ?: primary).runsInParallel(toolName)
 
     override suspend fun execute(name: String, argsJson: String): String =
         (catalog().owners[name] ?: primary).execute(name, argsJson)
+
+    override fun isExternalSource(toolName: String): Boolean = (catalog().owners[toolName] ?: primary).isExternalSource(toolName)
+
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? =
+        (catalog().owners[toolName] ?: primary).approvalFor(toolName, argsJson, context)
 
     override fun drainWidgets(): List<AgentWidget> = all.flatMap { it.drainWidgets() }
 

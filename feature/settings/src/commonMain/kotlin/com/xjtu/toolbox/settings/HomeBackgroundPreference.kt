@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.settings
 
+import com.xjtu.toolbox.ui.components.LocalLegacyWallpaperTouch
+import com.xjtu.toolbox.ui.components.LocalSystemWallpaperAvailable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Tune
@@ -32,10 +34,10 @@ import com.xjtu.toolbox.ui.components.AppDropdownPreference
 @OptIn(ExperimentalEncodingApi::class)
 @Composable
 internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Composable () -> Unit) {
-    var mode by remember(HomeLayoutRevision.current) { mutableStateOf(if (store.homeBackground == "image") "image" else "solid") }
+    var mode by remember(HomeLayoutRevision.current) { mutableStateOf(store.homeBackground) }
     // 旧的「主题色 / 主题色渐变」两档已删：存档里还是这两个值时归一到「默认」。
     LaunchedEffect(Unit) {
-        if (store.homeBackground != "solid" && store.homeBackground != "image") {
+        if (store.homeBackground !in setOf("solid", "image", "system")) {
             store.homeBackground = "solid"
             HomeLayoutRevision.bump()
         }
@@ -52,11 +54,15 @@ internal fun HomeBackgroundPreference(store: SettingsStore, startAction: @Compos
             error = if (cropSource == null) "这张图片读不出来，换一张试试" else null
         }
     }
-    val modes = listOf("solid", "image")
+    val systemAvailable = LocalSystemWallpaperAvailable.current
+    val modes = if (systemAvailable) listOf("solid", "image", "system") else listOf("solid", "image")
     AppDropdownPreference(
         title = "主页背景",
-        items = listOf("默认", "自定义图片"),
+        items = listOf("默认", "自定义图片") + if (systemAvailable) listOf("跟随系统桌面壁纸") else emptyList(),
         selectedIndex = modes.indexOf(mode).coerceAtLeast(0),
+        summary = if (LocalLegacyWallpaperTouch.current) {
+            "Android 12–13 上，显示系统壁纸的页面可能将触摸传给动态壁纸"
+        } else null,
         startAction = startAction,
         onSelectedIndexChange = { index ->
             if (modes[index] == "image") pickImage()

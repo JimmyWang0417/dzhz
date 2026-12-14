@@ -24,7 +24,12 @@ class AppArchiveSecurityTest {
 
     private val noopRoom = object : RoomRowWriter {
         override fun read(relPath: String): String? = null
-        override fun write(relPath: String, content: String) = Unit
+        override fun writeRows(
+            relPath: String,
+            add: List<kotlinx.serialization.json.JsonObject>,
+            replace: List<kotlinx.serialization.json.JsonObject>,
+        ): RowsUndo = RowsUndo.Snapshot(null)
+        override fun undoRows(relPath: String, undo: RowsUndo): Boolean = true
     }
 
     @Before

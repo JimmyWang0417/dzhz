@@ -2,6 +2,7 @@ package com.xjtu.toolbox.archive
 
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfDao
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfEntity
+import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.media.DownloadTaskDao
 import com.xjtu.toolbox.media.DownloadTaskEntity
 import com.xjtu.toolbox.schedule.CustomCourseDao
@@ -67,12 +68,18 @@ object RoomArchiveFamilies {
     /** 只读 DAO 读 `download_tasks` 全表（既有查询 [DownloadTaskDao.getAll]）。 */
     suspend fun readDownloadTasks(dao: DownloadTaskDao): List<DownloadTaskEntity> = dao.getAll()
 
-    /** 只读 DAO 读 `jiaocai1_shelf` 全表（既有查询 [Jiaocai1ShelfDao.observeAll] 取当前值）。 */
-    suspend fun readJiaocaiShelf(dao: Jiaocai1ShelfDao): List<Jiaocai1ShelfEntity> = dao.observeAll().first()
+    /**
+     * 只读 DAO 读 `jiaocai1_shelf`（既有查询 [Jiaocai1ShelfDao.observeAll] 取当前值）。
+     * 本地导入的 PDF 不进档案：原件不随档案走，恢复出来的条目打不开。
+     */
+    suspend fun readJiaocaiShelf(dao: Jiaocai1ShelfDao): List<Jiaocai1ShelfEntity> =
+        dao.observeAll().first().filterNot { isLocalPdfSsno(it.ssno) }
 
     /** `files/courses/custom_courses.json` → 表行。 */
-    fun customCoursesFrom(content: String): List<CustomCourseEntity> =
-        rowsOf(content).map { o ->
+    fun customCoursesFrom(content: String): List<CustomCourseEntity> = rowsOf(content).map(::customCourseOf)
+
+    /** 档案里的一行自建日程 → 表行。 */
+    fun customCourseOf(o: JsonObject): CustomCourseEntity =
             CustomCourseEntity(
                 id = o.long("id"),
                 accountId = o.str("accountId"),
@@ -89,11 +96,12 @@ object RoomArchiveFamilies {
                 note = o.str("note"),
                 createdAt = o.long("createdAt"),
             )
-        }
 
     /** `files/media/download_tasks.json` → 表行（可空列还原为 `null`）。 */
-    fun downloadTasksFrom(content: String): List<DownloadTaskEntity> =
-        rowsOf(content).map { o ->
+    fun downloadTasksFrom(content: String): List<DownloadTaskEntity> = rowsOf(content).map(::downloadTaskOf)
+
+    /** 档案里的一行下载任务 → 表行。 */
+    fun downloadTaskOf(o: JsonObject): DownloadTaskEntity =
             DownloadTaskEntity(
                 id = o.long("id"),
                 activityId = o.int("activityId"),
@@ -111,11 +119,13 @@ object RoomArchiveFamilies {
                 errorMessage = o.strOrNull("errorMessage"),
                 downloadSpeed = o.long("downloadSpeed"),
             )
-        }
 
-    /** `files/jiaocai/jiaocai1_shelf.json` → 表行。 */
+    /** `files/jiaocai/jiaocai1_shelf.json` → 表行。本地 PDF 的条目不收：原件不在档案里，也不能让档案指到本机的文件。 */
     fun jiaocaiShelfFrom(content: String): List<Jiaocai1ShelfEntity> =
-        rowsOf(content).map { o ->
+        rowsOf(content).filterNot { isLocalPdfSsno(it.str("ssno")) }.map(::jiaocaiShelfOf)
+
+    /** 档案里的一行书架条目 → 表行。 */
+    fun jiaocaiShelfOf(o: JsonObject): Jiaocai1ShelfEntity =
             Jiaocai1ShelfEntity(
                 ssno = o.str("ssno"),
                 title = o.str("title"),
@@ -126,7 +136,6 @@ object RoomArchiveFamilies {
                 lastReadAt = o.long("lastReadAt"),
                 addedAt = o.long("addedAt"),
             )
-        }
 
     /** 导入前的行数组预检：解不开就直接抛，由调用方翻译成 [ImportResult.Failed]。 */
     fun checkRows(relPath: String, content: String) {
@@ -158,7 +167,7 @@ object RoomArchiveFamilies {
 }
 
 
-private fun CustomCourseEntity.toArchiveJson(): JsonObject = buildJsonObject {
+internal fun CustomCourseEntity.toArchiveJson(): JsonObject = buildJsonObject {
     put("id", id)
     put("accountId", accountId)
     put("courseName", courseName)
@@ -175,7 +184,7 @@ private fun CustomCourseEntity.toArchiveJson(): JsonObject = buildJsonObject {
     put("createdAt", createdAt)
 }
 
-private fun DownloadTaskEntity.toArchiveJson(): JsonObject = buildJsonObject {
+internal fun DownloadTaskEntity.toArchiveJson(): JsonObject = buildJsonObject {
     put("id", id)
     put("activityId", activityId)
     put("courseName", courseName)
@@ -193,7 +202,7 @@ private fun DownloadTaskEntity.toArchiveJson(): JsonObject = buildJsonObject {
     put("downloadSpeed", downloadSpeed)
 }
 
-private fun Jiaocai1ShelfEntity.toArchiveJson(): JsonObject = buildJsonObject {
+internal fun Jiaocai1ShelfEntity.toArchiveJson(): JsonObject = buildJsonObject {
     put("ssno", ssno)
     put("title", title)
     put("author", author)

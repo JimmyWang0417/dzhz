@@ -1,31 +1,29 @@
 package com.xjtu.toolbox.web
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import com.xjtu.toolbox.account.Account
+import androidx.compose.runtime.getValue
 import com.xjtu.toolbox.account.AccountManagerScreen
+import com.xjtu.toolbox.core.net.ApiMode
+import com.xjtu.toolbox.demo.DemoAccountSettings
+import com.xjtu.toolbox.demo.accounts
+import io.ktor.client.HttpClient
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusAccountsApi
 import com.xjtu.toolbox.core.net.ServeAccounts
 import com.xjtu.toolbox.core.net.ServeAccountsWrite
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.ui.components.ErrorState
-import com.xjtu.toolbox.ui.components.FullPageState
-import com.xjtu.toolbox.ui.components.LoadingState
-import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 账号管理（`AppRoute.Accounts`）在浏览器这一端的宿主（`/api/accounts`）。 */
 internal class WebAccountsController(private val api: CampusAccountsApi) : AccountsController {
@@ -49,14 +47,19 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     /** 刚删掉当前账号、serve 已退出登录：页顶提示去切换。 */
     private var loggedOutAfterDelete by mutableStateOf(false)
 
-    private var rows: List<Account> = emptyList()
+    // 同一客户端的读取和修改共用一把锁，旧响应无法覆盖随后提交的账号快照。
+    private val requests = Mutex()
+
+    private var rows by mutableStateOf<List<Account>>(emptyList())
 
     /** 打一次 `GET /api/accounts`。幂等，屏可在重试时反复调。 */
-    suspend fun load() {
+    suspend fun load() = requests.withLock {
         loading = true
         errorMessage = null
         try {
+            val previous = activeAccountId
             applySnapshot(api.accounts())
+            if (previous != null && previous != activeAccountId) clearServeScheduleCache()
             loggedOutAfterDelete = false
         } catch (e: CancellationException) {
             throw e
@@ -72,27 +75,45 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
     /** 已加载的那一份（共享屏是**同步**读它：先 `load()`，再组合这一屏）。 */
     override fun accountList(): List<Account> = rows
 
-    override suspend fun switchTo(accountId: String): Account? {
-        ensureWritable()
+    override suspend fun switchTo(accountId: String): Account? = requests.withLock {
         loggedOutAfterDelete = false
         val previous = activeAccountId
+        if (readOnly) {
+            applySnapshot(api.accounts())
+            if (previous == null || activeAccountId != previous) clearServeScheduleCache()
+            if (readOnly) {
+                // 明文 Serve 只能回到服务端当前账号，必须先确认它仍是目标。
+                if (accountId != activeAccountId) ensureWritable()
+                return@withLock rows.firstOrNull { it.accountId == accountId }
+            }
+        }
         val result = requireOk(api.switchAccount(accountId), "切换账号")
-        result.snapshot?.let(::applySnapshot)
-        if (activeAccountId != previous) clearAccountCaches()
-        return rows.firstOrNull { it.accountId == accountId } ?: rows.firstOrNull { it.accountId == activeAccountId }
+        val snapshot = result.snapshot
+        // 写操作已经成功。缺少快照时先清缓存，补读失败也不会留下旧课表。
+        if (result.changed || previous != accountId || snapshot == null) clearServeScheduleCache()
+        applySnapshot(snapshot ?: api.accounts())
+        if (activeAccountId != accountId) {
+            clearServeScheduleCache()
+            throw WebAccountsNotWritable("当前账号已变化，请重试切换")
+        }
+        rows.firstOrNull { it.accountId == accountId }
     }
 
     override suspend fun addAccount(
         username: String,
         password: String,
         accountType: AccountType,
-    ): Result<Account> = try {
+    ): Result<Account> = requests.withLock {
+        addAccountLocked(username, password, accountType)
+    }
+
+    private suspend fun addAccountLocked(username: String, password: String, accountType: AccountType): Result<Account> = try {
         ensureWritable()
         loggedOutAfterDelete = false
         // activate=true：与安卓 / 桌面「添加后切过去」一致。serve 不探活。
         val result = requireOk(api.addAccount(username, password, accountType, activate = true), "添加账号")
         result.snapshot?.let(::applySnapshot)
-        clearAccountCaches()
+        clearServeScheduleCache()
         // 投影里没有密码：返回的 Account.password 保持空串，避免进入 UI 状态或 toString。
         val added = rows.firstOrNull { it.accountId == activeAccountId } ?: rows.lastOrNull()
             ?: Account(accountId = "", accountType = accountType)
@@ -103,13 +124,13 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         Result.failure(e.toUserFacing("添加账号"))
     }
 
-    override suspend fun updatePassword(accountId: String, newPassword: String) {
+    override suspend fun updatePassword(accountId: String, newPassword: String): Unit = requests.withLock {
         ensureWritable()
         val result = requireOk(api.updatePassword(accountId, newPassword), "更新密码")
         result.snapshot?.let(::applySnapshot)
     }
 
-    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean {
+    override suspend fun removeAccount(accountId: String, deleteCache: Boolean): Boolean = requests.withLock {
         ensureWritable()
         val wasActive = accountId == activeAccountId
         // serve 一律清会话缓存；[deleteCache] 这一端没有本机课表缓存可清。
@@ -117,16 +138,8 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         result.snapshot?.let(::applySnapshot)
         // 与 serve 一致：删的是当前账号 ⇒ 退出登录，不自动切到下一条，页顶请用户再切。
         loggedOutAfterDelete = wasActive && activeAccountId == null
-        if (wasActive) clearAccountCaches()
-        return true
-    }
-
-    /**
-     * 浏览器里的课表族缓存不分账号（serve 那一侧换了人，这里不知道是谁）：换账号后清掉，
-     * 免得首页和日程接着显示上一个人的课表；下次进日程会按新账号重新拉。自建日程是本机数据，不动。
-     */
-    private fun clearAccountCaches() {
-        runCatching { keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE).clear() }
+        if (wasActive) clearServeScheduleCache()
+        true
     }
 
     /** 页顶那一行说明（随服务端的能力开关走；可写且未刚退出时不显示）。 */
@@ -167,48 +180,52 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         else WebAccountsNotWritable(FriendlyError.of(this, action))
 }
 
+/** Serve 课表缓存跨账号共用。自建日程使用独立存储。 */
+internal fun clearServeScheduleCache() {
+    runCatching { keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE).clear() }
+}
+
 /** 「这一端这次写动作做不到」：实现 [UserFacingFailure] 让 `FriendlyError` 把文案原样交给 toast。 */
 private class WebAccountsNotWritable(message: String) : IllegalStateException(message), UserFacingFailure
 
 private const val HTTPS_REQUIRED_HINT =
     "当前是明文 HTTP，账号改动需要先开启 HTTPS（给 serve 加上 --https）。"
 
-/** 账号管理那一屏（serve 形态）。 */
-@Composable
-internal fun WebAccountsScreen(
-    client: HttpClient,
-    mode: ApiMode,
-    onBack: () -> Unit,
+internal class WebAccountPages(
+    val real: WebAccountsController?,
+    private val options: DemoAccountSettings,
+    private val authorized: Boolean,
+    val retryLoad: () -> Unit,
 ) {
-    val accounts = remember(client, mode) {
-        WebAccountsController(CampusAccountsApi(client, API_BASE, mode))
+    val available get() = real?.takeIf { authorized && it.errorMessage == null }
+    val retry get() = retryLoad.takeIf { authorized && real?.errorMessage != null }
+    val notice get() = real?.takeIf { authorized }?.let {
+        it.errorMessage ?: if (it.loading) "正在加载真实账号…" else it.gapNote().takeIf(String::isNotBlank)
     }
-    var attempt by remember { mutableStateOf(0) }
-    LaunchedEffect(accounts, attempt) { accounts.load() }
 
-    Column(Modifier.fillMaxSize()) {
-        val note = accounts.gapNote()
-        if (note.isNotBlank()) WebGapNote(note)
-        Box(Modifier.weight(1f)) {
-            val message = accounts.errorMessage
-            when {
-                accounts.loading -> FullPageState(Modifier.fillMaxSize()) {
-                    LoadingState("正在加载…", Modifier.fillMaxSize())
-                }
-
-                message != null -> FullPageState(Modifier.fillMaxSize()) {
-                    ErrorState(message = message, onRetry = { attempt++ }, modifier = Modifier.fillMaxSize())
-                }
-
-                else -> AccountManagerScreen(
-                    accountManager = accounts,
-                    activeAccountId = accounts.activeAccountId,
-                    // 头像那一格是宿主缝：学工系统的证件照缓存在 `:app`（要 Context 与 Bitmap），
-                    // 这一端不传 ⇒ 走首字母圆那一档（与桌面端同一条，见 AccountPhotoSource 的 KDoc）。
-                    accountPhoto = null,
-                    onBack = onBack,
-                )
-            }
-        }
+    @Composable
+    fun Content(onBack: () -> Unit, onOpenSettings: () -> Unit, selection: DemoAccountSettings = options) {
+        val accounts = available
+        val writable = !selection.demo && accounts?.readOnly == false
+        AccountManagerScreen(
+            remember(selection, accounts) { selection.accounts(accounts) },
+            if (selection.demo) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else accounts?.activeAccountId,
+            canAddAccount = writable, canManageRealAccounts = writable, onOpenSettings = onOpenSettings,
+            accountsRevision = options.added to accounts?.accountList(), notice = notice, onRetryNotice = retry, onBack = onBack)
     }
+}
+
+@Composable
+internal fun rememberWebAccounts(
+    client: HttpClient, mode: ApiMode?, options: DemoAccountSettings,
+    authorized: Boolean, load: Boolean,
+): WebAccountPages {
+    val real = remember(client, mode) {
+        if (mode == ApiMode.SERVE) WebAccountsController(CampusAccountsApi(client, API_BASE, mode)) else null
+    }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(real, load, authorized, attempt) {
+        if (authorized && load) real?.load()
+    }
+    return WebAccountPages(real, options, authorized) { attempt++ }
 }

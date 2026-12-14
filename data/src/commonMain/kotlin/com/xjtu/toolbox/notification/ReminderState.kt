@@ -19,6 +19,9 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
     /** 思源学堂作业快截止。 */
     LMS("lms", "作业截止提醒"),
 
+    /** 学堂的新消息（作业退回、成绩更新、讨论回复、公告……），按新站分组各发一条；每组在系统里单独一个通知渠道。 */
+    LMS_MESSAGE("lms_message", "学堂新消息"),
+
     /** 社区里自己的帖子被别人回复。 */
     COMMUNITY_REPLY("community_reply", "帖子被回复"),
 
@@ -33,6 +36,9 @@ enum class ReminderKind(val key: String, val title: String, val defaultEnabled: 
      * 移动教务的静默登录。
      */
     GRADE("grade", "新成绩提醒", defaultEnabled = true),
+
+    /** 校园卡余额低于阈值时提醒及时充值（#606）。 */
+    CAMPUS_CARD("campus_card", "校园卡余额提醒"),
 }
 
 /**
@@ -49,7 +55,11 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
     /** 关掉时连基线一起清掉：再打开重新建基线，关着期间的旧事不补推。 */
     fun setEnabled(kind: ReminderKind, value: Boolean) = synchronized(LOCK) {
         store.putBoolean("enabled_${kind.key}", value)
-        if (!value) store.remove("baselined_${kind.key}")
+        if (!value) {
+            store.remove("baselined_${kind.key}")
+            // 校园卡低余额是状态型提醒：关掉后清掉已提醒标记，再打开时按当前余额重新判定
+            if (kind == ReminderKind.CAMPUS_CARD) store.remove("seen_${kind.key}")
+        }
     }
 
     /** 是否已把当前能看到的条目记为基线（基线之前的不提醒）。 */
@@ -59,6 +69,25 @@ class ReminderState(private val store: KeyValueStore = keyValueStore(PREFS)) {
 
     /** 这条提醒过没有。id 要能长期稳定标识一件事（作业 id、考试课程+日期）。 */
     fun hasSeen(kind: ReminderKind, id: String): Boolean = id in seen(kind)
+
+    /** 前台和后台可能同时检查，低余额判定、写入收纳和记录已提醒必须串行。 */
+    internal fun recordCampusCardCheck(id: String, balance: Double, runwayDays: Int?, post: () -> String): String? =
+        synchronized(LOCK) {
+            val kind = ReminderKind.CAMPUS_CARD
+            if (!isEnabled(kind)) return@synchronized null
+            when (ReminderRules.campusCardDecision(balance, runwayDays, hasSeen(kind, id))) {
+                ReminderRules.CampusCardDecision.NOTIFY -> {
+                    val body = post()
+                    markSeen(kind, listOf(id))
+                    body
+                }
+                ReminderRules.CampusCardDecision.RESET -> {
+                    forget(kind, listOf(id))
+                    null
+                }
+                ReminderRules.CampusCardDecision.NONE -> null
+            }
+        }
 
     /** 再次见到的挪到最新，超上限时先丢的是早已看不到的旧条目。 */
     fun markSeen(kind: ReminderKind, ids: Collection<String>) = synchronized(LOCK) {

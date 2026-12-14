@@ -30,4 +30,64 @@ class ExamChangesTest {
         assertTrue(ExamCountdown.changes(null, listOf(math), now).isEmpty())
         assertTrue(ExamCountdown.changes(listOf(math), emptyList(), now).isEmpty())
     }
+
+    @Test
+    fun sameCourseMultipleSessionsIgnoreOrderDuplicatesAndFormatting() {
+        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+        val formatted = math.copy(
+            examDate = " ２０２６年１月８日 ",
+            examTime = "9：00 ～ 11：00",
+            location = "主楼Ｂ－205　",
+            seatNumber = "037",
+        )
+        assertTrue(ExamCountdown.changes(listOf(math, other), listOf(other, formatted, math), now).isEmpty())
+        assertEquals(
+            listOf("高等数学：考场 主楼C-201 → 主楼C-301，座位 37 → 38"),
+            ExamCountdown.changes(listOf(math, other), listOf(other.copy(location = "主楼C-301", seatNumber = "38"), math), now),
+        )
+    }
+
+    @Test
+    fun initialSnapshotDropsPartialCopiesButKeepsDistinctSessions() {
+        val partial = math.copy(examTime = "", location = "", seatNumber = "")
+        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+        val first = requireNotNull(ExamCountdown.compare(null, listOf(partial, other, math), now))
+
+        assertEquals(setOf(math, other), first.exams.toSet())
+        assertTrue(ExamCountdown.changes(first.exams, listOf(math, other), now).isEmpty())
+    }
+
+    @Test
+    fun missingFieldsKeepKnownValuesUntilTheSourceRecovers() {
+        val partial = math.copy(courseCode = "", examDate = "", examTime = "09:00", location = " 未定 ", seatNumber = " ")
+        val observation = requireNotNull(ExamCountdown.compare(listOf(math), listOf(partial), now))
+        assertEquals(listOf(math), observation.exams)
+        assertTrue(observation.changes.isEmpty())
+        assertTrue(ExamCountdown.changes(observation.exams, listOf(math), now).isEmpty())
+
+        val unassigned = math.copy(location = " ", seatNumber = "待定")
+        assertTrue(ExamCountdown.changes(listOf(unassigned), listOf(unassigned.copy(location = "未定", seatNumber = "")), now).isEmpty())
+        assertEquals(
+            listOf("高等数学：考场 未定 → 主楼B-205，座位 未定 → 37"),
+            ExamCountdown.changes(listOf(unassigned), listOf(math), now),
+        )
+    }
+
+    @Test
+    fun incompleteRowCannotPickBetweenMultipleSessions() {
+        val other = math.copy(examTime = "14:00-16:00", location = "主楼C-201")
+        val partial = math.copy(examTime = "", location = "", seatNumber = "")
+        assertEquals(null, ExamCountdown.compare(listOf(math, other), listOf(partial), now))
+        assertEquals(null, ExamCountdown.compare(listOf(math), listOf(ExamItem()), now))
+    }
+
+    @Test
+    fun dateAndTimeChangesStillReportForOneOfSeveralSessions() {
+        val other = math.copy(examDate = "2026-01-09", examTime = "14:00-16:00", location = "主楼C-201")
+        val rescheduled = other.copy(examDate = "2026-01-10", examTime = "15:00-17:00")
+        assertEquals(
+            listOf("高等数学：日期 2026-01-09 → 2026-01-10，时间 14:00-16:00 → 15:00-17:00"),
+            ExamCountdown.changes(listOf(math, other), listOf(rescheduled, math), now),
+        )
+    }
 }

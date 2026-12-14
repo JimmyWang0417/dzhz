@@ -189,7 +189,7 @@ namespace DaizongBox.Installer
             if (fraction <= 0.001) return null;
             if (fraction >= 0.999) return new EllipseGeometry(new Point(RingCenter, RingCenter), RingRadius, RingRadius);
             var angle = fraction * 2 * Math.PI;
-            var end = new Point(RingCenter + RingRadius * Math.Sin(angle), RingCenter - RingRadius * Math.Cos(angle));
+            var end = new Point(RingCenter + (RingRadius * Math.Sin(angle)), RingCenter - (RingRadius * Math.Cos(angle)));
             var figure = new PathFigure { StartPoint = new Point(RingCenter, RingCenter - RingRadius), IsClosed = false };
             figure.Segments.Add(new ArcSegment(end, new Size(RingRadius, RingRadius), 0, fraction > 0.5, SweepDirection.Clockwise, true));
             return new PathGeometry(new[] { figure });

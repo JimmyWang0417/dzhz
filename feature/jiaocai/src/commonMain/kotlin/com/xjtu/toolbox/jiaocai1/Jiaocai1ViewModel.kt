@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** 教材全文库的浏览态：检索 / 分类树 / 书架列表。 */
@@ -32,6 +33,8 @@ class Jiaocai1ViewModel(
     var error by mutableStateOf<String?>(null)
     var cls by mutableStateOf("")
     var clsName by mutableStateOf("")
+    /** 限定分类的完整链路（从中图法大类到选中的那一类），检索框下面那颗胶囊整条显示。 */
+    var clsPath by mutableStateOf<List<Jiaocai1Category>>(emptyList())
 
     var categoryRoots by mutableStateOf<List<Jiaocai1Category>>(emptyList())
     var categoryPath by mutableStateOf<List<Jiaocai1Category>>(emptyList())
@@ -86,12 +89,16 @@ class Jiaocai1ViewModel(
                     cls = c,
                     page = page,
                 )
+                ensureActive()
                 if (page > 1 && r.books.isEmpty()) moreFailed = true
                 result = r
-                books = if (page == 1) r.books else books + r.books
+                // 服务端翻页或同页偶发返回重复 ssno，去重以免 Lazy 列表 key 冲突闪退（#548）
+                books = (if (page == 1) r.books else books + r.books).distinctBy { it.ssno }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // 已被取消（新检索顶掉、回到分类树）时，阻塞请求迟到的网络错误不能再写状态盖掉浏览态
+                ensureActive()
                 // `:core` 抓不到 `:app`/`:data` 的 `AuthExpiredException` ⇒ 按 `:core` 的标记接口
                 // 会话失效交给宿主重新认证。
                 if (e is SessionExpiredFailure) authExpired = true
@@ -138,14 +145,35 @@ class Jiaocai1ViewModel(
     fun pickCategory(node: Jiaocai1Category) {
         cls = node.id
         clsName = node.name
+        // 选的那一刻把整条链路记下：「查看本类图书」时 node 就是路径末尾，点叶子时 node 是路径的下一层
+        clsPath = if (categoryPath.lastOrNull()?.id == node.id) categoryPath else categoryPath + node
         keyword = ""
         search(1)
+    }
+
+    /** 点限定胶囊的链路：取消限定，回到分类树里选中那一类所在的那一层，换个兄弟类看看。 */
+    fun browseClsLevel() {
+        val path = clsPath
+        // 不走 clearCls()：那边关键词不空会再检索一次、也不清错误，分类树就出不来。这里只回到浏览态
+        searchJob?.cancel()
+        cls = ""
+        clsName = ""
+        clsPath = emptyList()
+        keyword = ""
+        result = null
+        books = emptyList()
+        error = null
+        loading = false
+        loadingMore = false
+        moreFailed = false
+        categoryPath = path.dropLast(1).let { parent -> if (path.lastOrNull()?.children?.isNotEmpty() == true) path else parent }
     }
 
     /** 取消分类限定。 */
     fun clearCls() {
         cls = ""
         clsName = ""
+        clsPath = emptyList()
         if (keyword.isNotBlank()) {
             search(1)
         } else {
@@ -159,10 +187,11 @@ class Jiaocai1ViewModel(
         if (books.isNotEmpty() || keyword.isNotBlank() || cls.isNotBlank()) search(1)
     }
 
-    /** 移出书架：删行 + 丢掉这本书的本地页缓存。 */
+    /** 移出书架：先丢本地数据再删行，中断时行还在、可以再移一次，不会留下没人认领的文件。 */
     suspend fun removeFromShelf(ssno: String) {
-        shelfStore.delete(ssno)
-        source.evictBook(ssno)
+        if (!source.removeBook(ssno) { shelfStore.delete(ssno) }) {
+            com.xjtu.toolbox.platform.showBriefMessage("文件没删掉，请稍后再移出")
+        }
     }
 
     /** 书架栏的「重试」：把那一句话清掉，再让存储那一端去取一份（见 [Jiaocai1ShelfStore.refresh]）。 */

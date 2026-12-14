@@ -2,7 +2,6 @@ package com.xjtu.toolbox.calendar
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -42,7 +41,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 校历图片加载状态：原图字节（下载用）+ 按屏宽采样后的位图（显示用）。 */
-class LoadedCalendarImage(val image: SchoolCalendarImage, val bytes: ByteArray, val bitmap: Bitmap)
+/** [fromDisk] = 本机缓存里读的，不是这次下载的：直接显示，不播铺开动画（#948）。 */
+class LoadedCalendarImage(val image: SchoolCalendarImage, val bytes: ByteArray, val bitmap: Bitmap, val fromDisk: Boolean = false)
 
 /**
  * 解码成显示用位图。原图约 4600×2000，全尺寸解码要 30 多 MB，
@@ -82,7 +82,7 @@ fun SchoolCalendarImageCard(
                 Column(Modifier.weight(1f)) {
                     Text(image.label, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
                     Text(
-                        if (loaded != null) "教务处发布 · 点击放大、保存" else "教务处发布 · 正在加载原图…",
+                        if (loaded != null) "教务处发布" else "教务处发布 · 正在加载原图…",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -95,7 +95,8 @@ fun SchoolCalendarImageCard(
             val shownRatio by animateFloatAsState(ratio, tween(320), label = "calendarRatio")
             val reveal = remember { Animatable(0f) }
             LaunchedEffect(loaded) {
-                if (loaded != null) reveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+                if (loaded == null) return@LaunchedEffect
+                if (loaded.fromDisk) reveal.snapTo(1f) else reveal.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
             }
             Box(
                 Modifier
@@ -174,11 +175,7 @@ fun SchoolCalendarImageViewer(loaded: LoadedCalendarImage, onDismiss: () -> Unit
                                 )
                             }
                             saving = false
-                            Toast.makeText(
-                                context,
-                                if (uri != null) "已保存到下载管理" else "保存失败",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            com.xjtu.toolbox.platform.showBriefMessage(if (uri != null) "已保存到下载管理" else "保存失败")
                         }
                     },
                 ) {

@@ -73,9 +73,10 @@ class StoreArchiveImportTest {
             ),
         )
 
-        assertEquals(ImportResult.Ok(0, 0, 1), StoreArchive.import(source, target))
+        assertEquals(ImportResult.Ok(0, 0, 0), StoreArchive.import(source, target))
         assertEquals("本机那份", target.file(suffix, "agent_sessions/index.json"))
-        assertEquals("[]", target.file("", "courses/custom_courses.json"))
+        // 行族按行比对：档案里一行都没有，就什么都不写（不再把空表当一整份文件落下来）
+        assertNull(target.file("", "courses/custom_courses.json"))
     }
 
     @Test

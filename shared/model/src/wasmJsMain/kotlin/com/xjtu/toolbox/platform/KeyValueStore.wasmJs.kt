@@ -66,4 +66,4 @@ private class WebKeyValueStore(private val name: String) : KeyValueStore {
     }
 }
 
-actual fun keyValueStore(name: String): KeyValueStore = WebKeyValueStore(name)
+actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = WebKeyValueStore(name)

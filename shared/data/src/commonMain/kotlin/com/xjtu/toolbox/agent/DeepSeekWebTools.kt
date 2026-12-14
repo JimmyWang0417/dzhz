@@ -58,6 +58,23 @@ class DeepSeekWebTools(
 
     override fun rateLimitKeyOf(toolName: String): String? = "deepseek_web"
 
+    override fun isExternalSource(toolName: String): Boolean = toolName in NAMES
+
+    /** 无状态的只读请求：和课表、校园卡这些同一轮一起跑。 */
+    override fun runsInParallel(toolName: String): Boolean = toolName in NAMES
+
+    /** 搜索词、网址都会发到外部：对话里已有外部内容时先问（抓搜索结果里的地址除外）。 */
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrNull() ?: return null
+        return when (toolName) {
+            "web_search" -> context.outbound("允许小岱联网搜索？", "搜索：" + args["query"].safeStringOrNull().orEmpty().trim())
+            "web_fetch" -> args["url"].safeStringOrNull().orEmpty().trim().let { url ->
+                context.outbound("允许小岱打开这个网页？", "网址：$url", url = url)
+            }
+            else -> null
+        }
+    }
+
     override suspend fun execute(name: String, argsJson: String): String {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }
             .getOrDefault(JsonObject(emptyMap()))
@@ -95,7 +112,6 @@ class DeepSeekWebTools(
                     .takeIf { it.isNotBlank() }?.let { append("｜${it.take(SUMMARY_CHARS)}") }
                 append("\n")
             }
-            append(ToolReply.EXTERNAL_DATA)
         }
     }
 
@@ -114,7 +130,6 @@ class DeepSeekWebTools(
             json.str("title").takeIf { it.isNotBlank() }?.let { append("标题：$it\n") }
             append("URL：$url\n\n正文：\n")
             append(content.take(MAX_CONTENT_CHARS))
-            append("\n\n" + ToolReply.EXTERNAL_DATA)
         }
     }
 

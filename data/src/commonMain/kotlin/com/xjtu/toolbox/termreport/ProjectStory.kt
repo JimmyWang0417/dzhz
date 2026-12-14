@@ -71,13 +71,13 @@ data class ProjectStory(
 
 private val storyStore get() = keyValueStore("project_story")
 
-/** 线上那份发在 OSS 上，每次发正式版时由 CI 更新；国内直连快，不用 GitHub 账号。 */
-private const val STORY_URL = "https://dzhz.zyxf.top/xjtu-toolbox/project_story.json"
+/** 线上那份和更新清单一起放在 Cloudflare R2（dl.dzhz.top），每次发正式版时由 CI 更新。 */
+private const val STORY_URL = "https://dl.dzhz.top/project_story.json"
 
 /** 线上、上次缓存、源码快照三份里取最新的；拉线上最多等几秒，拉不到不影响生成。 */
-suspend fun loadProjectStory(): ProjectStory? = withContext(Dispatchers.IO) {
+suspend fun loadProjectStory(refresh: Boolean = true): ProjectStory? = withContext(Dispatchers.IO) {
     fun parse(text: String?) = text?.let { runCatching { AppJson.decodeFromString<ProjectStory>(it) }.getOrNull() }
-    val online = runCatching {
+    val online = if (refresh) runCatching {
         val conn = URL(STORY_URL).openConnection() as HttpURLConnection
         conn.connectTimeout = 4000
         conn.readTimeout = 4000
@@ -86,7 +86,7 @@ suspend fun loadProjectStory(): ProjectStory? = withContext(Dispatchers.IO) {
         } finally {
             conn.disconnect()
         }
-    }.getOrNull()
+    }.getOrNull() else null
     parse(online)?.let { storyStore.putString("json", online!!) }
     listOfNotNull(parse(online), parse(storyStore.getString("json")), parse(PROJECT_STORY_SNAPSHOT)).maxByOrNull { it.date }
 }

@@ -3,11 +3,15 @@ package com.xjtu.toolbox.calendar
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.provider.CalendarContract
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.xjtu.toolbox.home.HomeSignals
+import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
 import com.xjtu.toolbox.schedule.SystemCalendarRow
 import com.xjtu.toolbox.schedule.SystemCalendarRules
@@ -28,13 +32,82 @@ object SystemCalendar {
     private const val TAG = "SystemCalendar"
     private const val PREFS = "system_calendar"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_WIDGET = "show_in_widget"
+    private const val KEY_AGENT = "share_with_agent"
+    private const val KEY_HIDDEN = "hidden_calendars"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
 
-    fun setEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+    fun setEnabled(context: Context, enabled: Boolean) = change(context) { putBoolean(KEY_ENABLED, enabled) }
+
+    /** 桌面课表小组件也显示；默认关，桌面谁都看得见。 */
+    fun showInWidget(context: Context): Boolean = prefs(context).getBoolean(KEY_WIDGET, false)
+
+    fun setShowInWidget(context: Context, on: Boolean) = change(context) { putBoolean(KEY_WIDGET, on) }
+
+    /** 小岱查课表时带上系统日程；默认关，内容会发给用户配置的模型服务。 */
+    fun shareWithAgent(context: Context): Boolean = prefs(context).getBoolean(KEY_AGENT, false)
+
+    fun setShareWithAgent(context: Context, on: Boolean) = change(context) { putBoolean(KEY_AGENT, on) }
+
+    /** 用户选了不显示的日历（日历库里的编号）。 */
+    fun hiddenCalendars(context: Context): Set<Long> =
+        prefs(context).getStringSet(KEY_HIDDEN, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+    fun setHiddenCalendars(context: Context, ids: Set<Long>) =
+        change(context) { putStringSet(KEY_HIDDEN, ids.map { it.toString() }.toSet()) }
+
+    /** 改完设置顺带刷新同样显示系统日历的首页与小组件。 */
+    private fun change(context: Context, block: SharedPreferences.Editor.() -> Unit) {
+        prefs(context).edit().apply(block).apply()
+        HomeSignals.scheduleVersion++
+        // 不看开关：刚关掉时也要把桌面上已画出来的换掉
+        ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+    }
+
+    fun refreshSurfaces(context: Context) {
+        HomeSignals.scheduleVersion++
+        if (showInWidget(context)) ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
+    }
+
+    /** 系统里的一个日历（「工作」「生日」…）。 */
+    class Source(val id: Long, val name: String, val account: String)
+
+    /** 在日历应用里没被隐藏的全部日历；没授权或读失败返回空表。 */
+    fun calendars(context: Context): List<Source> {
+        if (!hasPermission(context)) return emptyList()
+        return try {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Calendars._ID,
+                    CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                    CalendarContract.Calendars.ACCOUNT_NAME,
+                ),
+                "${CalendarContract.Calendars.VISIBLE} = 1",
+                null,
+                "${CalendarContract.Calendars.ACCOUNT_NAME} ASC, ${CalendarContract.Calendars._ID} ASC",
+            )?.use { c ->
+                buildList {
+                    while (c.moveToNext()) add(Source(c.getLong(0), c.getString(1).orEmpty().ifBlank { "未命名日历" }, c.getString(2).orEmpty()))
+                }
+            }.orEmpty()
+        } catch (e: Exception) {
+            Log.w(TAG, "list calendars failed", e)
+            emptyList()
+        }
+    }
+
+    /** 在系统日历应用里打开这一次发生；没有能打开的应用返回 false。 */
+    fun open(context: Context, event: SystemCalendarEvent): Boolean {
+        if (event.eventId <= 0) return false
+        val intent = Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.eventId))
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.begin.toEpochMilliseconds())
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.end.toEpochMilliseconds())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(intent) }.isSuccess
     }
 
     fun hasPermission(context: Context): Boolean =
@@ -51,6 +124,8 @@ object SystemCalendar {
         CalendarContract.Instances.SELF_ATTENDEE_STATUS, // 7
         CalendarContract.Instances.STATUS, // 8
         CalendarContract.Instances.VISIBLE, // 9
+        CalendarContract.Instances.EVENT_ID, // 10
+        CalendarContract.Instances.CALENDAR_ID, // 11
     )
 
     /**
@@ -68,6 +143,7 @@ object SystemCalendar {
         val selection = "${CalendarContract.Instances.VISIBLE} = 1 AND " +
             "(${CalendarContract.Instances.STATUS} IS NULL OR ${CalendarContract.Instances.STATUS} != ?)"
         val args = arrayOf(CalendarContract.Events.STATUS_CANCELED.toString())
+        val hidden = hiddenCalendars(context)
         return try {
             val rows = context.contentResolver.query(uri, PROJECTION, selection, args, "${CalendarContract.Instances.BEGIN} ASC")
                 ?.use { c ->
@@ -84,7 +160,8 @@ object SystemCalendar {
                                     uid = c.getString(6),
                                     selfAttendeeStatus = if (c.isNull(7)) null else c.getInt(7),
                                     status = if (c.isNull(8)) null else c.getInt(8),
-                                    visible = c.isNull(9) || c.getInt(9) == 1,
+                                    visible = (c.isNull(9) || c.getInt(9) == 1) && c.getLong(11) !in hidden,
+                                    eventId = c.getLong(10),
                                 ),
                             )
                         }

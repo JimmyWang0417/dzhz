@@ -199,7 +199,7 @@ fun PidaiPushPreferences() {
             // 三选一，不给用户填分钟数——普通人不会去算冷却时长该设多少。
             ProactiveLevelRow(
                 title = "关",
-                summary = "小岱不会冒泡，点它也不说话，也不发简报和定时任务",
+                summary = "关闭点击回复、主动提醒、简报与定时任务",
                 selected = proactiveLevel == ProactiveLevel.OFF,
                 onClick = { ProactiveRules.setProactiveLevel(context, ProactiveLevel.OFF) },
             )
@@ -275,7 +275,7 @@ private fun PersonaRow(characterId: String) {
     top.yukonga.miuix.kmp.window.WindowDialog(
         show = true,
         title = "角色提示词",
-        summary = "决定小岱说话的口吻，新对话生效。只影响语气，不影响查到的数据。",
+        summary = "调整回复语气，新对话生效",
         onDismissRequest = { editing = false },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

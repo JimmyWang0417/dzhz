@@ -6,8 +6,8 @@ import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.Serializable
 
 /**
- * 学辅资料站的使用：`download` 下载、`preview` 预览、`course:<顶层目录>` 资料属于哪门课（顶层目录就是课程或类别）。
- * 只在用户本来就在下载、预览时记一笔，给学期总结用。
+ * 学辅资料站的使用：`download` 下载、`course:<顶层目录>` 资料属于哪门课（顶层目录就是课程或类别）。
+ * 只在用户本来就在下载时记一笔，给学期总结用。
  */
 val ZyxfUsage = DailyCounters("zyxf_usage")
 

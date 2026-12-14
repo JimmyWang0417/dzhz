@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
+import com.xjtu.toolbox.ui.components.AppIconMenu
 import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
 import com.xjtu.toolbox.ui.components.AppDropdownSubMenu
 import top.yukonga.miuix.kmp.basic.Icon
@@ -22,7 +21,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * JVM 桌面端没有 COUI 材质：菜单退回仓库原有的 `AppDropdownMenu`，版式与 COUI 那边对齐
- * （选中项主题色加粗 + 勾、禁用项变淡、子菜单带 summary）。触发按钮还是 [CouiToolbarActionButton]。
+ * （选中项主题色加粗 + 勾、禁用项变淡、子菜单带 summary）。按钮本身变成菜单，见 [AppIconMenu]。
  */
 @Composable
 actual fun CouiIconMenu(
@@ -33,18 +32,12 @@ actual fun CouiIconMenu(
     content: CouiMenuScope.() -> Unit,
 ) {
     val entries = rememberCouiMenuEntries(content)
-    Box(modifier) {
-        CouiToolbarActionButton(onClick = { onExpandedChange(true) }) { icon() }
-        AppDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
-        ) {
-            CouiFallbackEntries(entries) { onExpandedChange(false) }
-        }
+    AppIconMenu(expanded, onExpandedChange, icon, modifier) {
+        CouiFallbackEntries(entries) { onExpandedChange(false) }
     }
 }
 
-/** DSL 条目 → 旧的 `AppDropdownMenu` 内容，行为与 AppIconMenu 时代一致。 */
+/** DSL 条目 → `AppDropdownMenu` 的内容。 */
 @Composable
 private fun CouiFallbackEntries(entries: List<CouiMenuEntry>, onDismiss: () -> Unit) {
     entries.forEach { entry ->

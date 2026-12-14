@@ -7,7 +7,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
+import android.os.Bundle
 import android.widget.RemoteViews
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
@@ -15,28 +15,29 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 
 object CampusCardWidgetUpdater {
-    fun requestUpdate(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(
-            ComponentName(context, CampusCardWidgetProvider::class.java)
-        )
-        if (ids.isNotEmpty()) {
-            update(context, manager, ids)
+    fun requestUpdate(context: Context, refreshSmartWidget: Boolean = true) {
+        val app = context.applicationContext
+        launchWidgetUpdate {
+            val manager = AppWidgetManager.getInstance(app)
+            val ids = manager.getAppWidgetIds(ComponentName(app, CampusCardWidgetProvider::class.java))
+            if (ids.isNotEmpty()) update(app, manager, ids)
         }
         // 智能卡片里的余额也来自这份缓存
-        SmartWidgetUpdater.requestUpdate(context)
+        if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
     }
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
-        com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
-        val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
-        val balance = prefs.getFloat("card_balance_cache", -1f)
-        val todaySpend = prefs.getFloat("card_today_spend_cache", -1f)
-        val breakfast = prefs.getFloat("card_today_breakfast_cache", -1f)
-        val lunch = prefs.getFloat("card_today_lunch_cache", -1f)
-        val dinner = prefs.getFloat("card_today_dinner_cache", -1f)
-        val cacheTime = prefs.getLong("card_cache_time", 0L)
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val demo = com.xjtu.toolbox.dev.DemoOptions.schedule
+        if (demo == null) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
+        val prefs = if (demo != null) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
+        val balance = demo?.student?.cardInfo?.balance?.toFloat() ?: prefs?.getFloat("card_balance_cache", -1f) ?: -1f
+        val todaySpend = prefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
+        val breakfast = prefs?.getFloat("card_today_breakfast_cache", -1f) ?: -1f
+        val lunch = prefs?.getFloat("card_today_lunch_cache", -1f) ?: -1f
+        val dinner = prefs?.getFloat("card_today_dinner_cache", -1f) ?: -1f
+        val cacheTime = prefs?.getLong("card_cache_time", 0L) ?: 0L
 
         val balanceText = formatMoney(balance)
         val todayText = formatMoney(todaySpend)
@@ -55,16 +56,23 @@ object CampusCardWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        for (id in appWidgetIds) {
-            val views = RemoteViews(context.packageName, R.layout.widget_campus_card)
-            views.setTextViewText(R.id.widget_card_balance, balanceText)
-            views.setTextViewText(R.id.widget_card_today, todayText)
-            views.setTextViewText(R.id.widget_card_breakfast, breakfastText)
-            views.setTextViewText(R.id.widget_card_lunch, lunchText)
-            views.setTextViewText(R.id.widget_card_dinner, dinnerText)
-            views.setTextViewText(R.id.widget_card_update_time, updateTimeText)
-            views.setOnClickPendingIntent(R.id.widget_card_root, pendingIntent)
-            appWidgetManager.updateAppWidget(id, views)
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+            for (id in appWidgetIds) {
+                // 多尺寸合成的 RemoteViews 不能再改，每个尺寸都要填完整
+                val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->
+                    RemoteViews(context.packageName, R.layout.widget_campus_card).apply {
+                        WidgetScale.apply(context, this, R.layout.widget_campus_card, WidgetScale.of(context, appWidgetManager, id, w, h))
+                        setTextViewText(R.id.widget_card_balance, balanceText)
+                        setTextViewText(R.id.widget_card_today, todayText)
+                        setTextViewText(R.id.widget_card_breakfast, breakfastText)
+                        setTextViewText(R.id.widget_card_lunch, lunchText)
+                        setTextViewText(R.id.widget_card_dinner, dinnerText)
+                        setTextViewText(R.id.widget_card_update_time, updateTimeText)
+                        setOnClickPendingIntent(R.id.widget_card_root, pendingIntent)
+                    }
+                }
+                appWidgetManager.updateAppWidget(id, views)
+            }
         }
     }
 
@@ -89,5 +97,9 @@ class CampusCardWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         updateWidgetsAsync { CampusCardWidgetUpdater.update(context, appWidgetManager, appWidgetIds) }
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        updateWidgetLatest("campus:$appWidgetId") { CampusCardWidgetUpdater.update(context, appWidgetManager, intArrayOf(appWidgetId)) }
     }
 }

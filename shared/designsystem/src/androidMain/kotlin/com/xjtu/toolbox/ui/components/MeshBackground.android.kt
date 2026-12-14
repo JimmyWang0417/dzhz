@@ -45,19 +45,22 @@ internal actual fun PlatformMeshBackground(
         val lifecycleOwner = LocalLifecycleOwner.current
         val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
         val running = animated && LocalPageVisible.current.value && !LocalPageSettling.current.value && !LocalReducedEffects.current &&
-            lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+            lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && com.xjtu.toolbox.nav.SystemMotion.scale > 0f
         // 相位按约 30 帧/秒推进，用定时器而不是无限动画：无限动画每个 vsync 都改一次值，
         // 首页什么都不动时整页也按 120Hz 一直重画（现在还连带玻璃顶栏跟着重新采样）。
         // 一圈 12 秒的慢漂移，30 帧/秒肉眼看不出差别。
         val phaseState = remember { mutableFloatStateOf(0f) }
         if (running) {
             LaunchedEffect(periodMillis, runForMillis) {
-                val start = System.nanoTime() - (phaseState.floatValue / TWO_PI * periodMillis * 1_000_000L).toLong()
                 val stopAt = System.nanoTime() + runForMillis.coerceAtMost(Long.MAX_VALUE / 2_000_000L) * 1_000_000L
+                var last = System.nanoTime()
                 while (System.nanoTime() < stopAt) {
-                    val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+                    val now = System.nanoTime()
+                    // 按系统动画时长缩放推进（见 SystemMotion），接着上次的相位走
+                    val advance = (now - last) / 1_000_000f * com.xjtu.toolbox.nav.SystemMotion.loopRate / periodMillis * TWO_PI
+                    last = now
                     androidx.compose.ui.util.trace("xjtu:loop:meshBackground") {
-                        phaseState.floatValue = (elapsedMs % periodMillis) / periodMillis.toFloat() * TWO_PI
+                        phaseState.floatValue = (phaseState.floatValue + advance) % TWO_PI
                     }
                     delay(MESH_FRAME_MS)
                 }

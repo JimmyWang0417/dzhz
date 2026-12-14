@@ -51,38 +51,6 @@ internal object DesktopFileDialogs {
         // 过滤器之外的照样能选中（用户切到「全部文件」），这里再筛一遍，免得挑进来的东西用不了
         return if (extensions.isNullOrEmpty()) files else files.filter { isAccepted(it.name, extensions) }
     }
-    /**
-     * 「请假附件」那一格（`AttendanceScreen.pickEvidenceFiles`）：系统多选文件 → （文件名, 字节）表。
-     *
-     * 与 `:app` 的 `rememberPickEvidenceFiles` 同语义：取消 = 空表（表单照旧，不发附件），
-     * 不是报错。上限与 Android 那侧一样是“不把整个磁盘读进内存”：[MAX_EVIDENCE_BYTES] 以上的文件
-     * 跳过并说一句，而不是默默把人家的几个 G 读进堆里。
-     */
-    fun pickEvidenceFiles(): List<Pair<String, ByteArray>> {
-        val files = pickFiles("选择请假附件", multi = true)
-        if (files.isEmpty()) return emptyList()
-        var skipped = 0
-        val loaded = files.take(MAX_EVIDENCE_FILES).mapNotNull { f ->
-            runCatching {
-                if (f.length() > MAX_EVIDENCE_BYTES) {
-                    skipped++
-                    null
-                } else {
-                    f.name to f.readBytes()
-                }
-            }.getOrNull()
-        }
-        if (skipped > 0) {
-            showBriefMessage("有 $skipped 个附件超过 ${MAX_EVIDENCE_BYTES / 1024 / 1024}MB，没有带上")
-        }
-        return loaded
-    }
-
-    /** 一次最多带几个附件（与表单那一排缩略图的宽度一个量级）。 */
-    private const val MAX_EVIDENCE_FILES = 6
-
-    /** 单个附件的上限：超过它就不读字节（不把几个 G 的文件读进堆里）。 */
-    private const val MAX_EVIDENCE_BYTES = 25L * 1024 * 1024
 
     /** 这个文件名是不是这些后缀之一（大小写不敏感，后缀串不带点）。 */
     private fun isAccepted(name: String, extensions: List<String>): Boolean =

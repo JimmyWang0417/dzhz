@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +37,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.glass.overlay.GlassAnchorSurface
+import com.xjtu.toolbox.ui.overlay.ElementTransform
+import com.xjtu.toolbox.ui.overlay.LocalElementAnchor
+import com.xjtu.toolbox.ui.overlay.PublishAppearance
+import com.xjtu.toolbox.ui.overlay.elementAnchorSurface
 
 /**
  * COUI-Kit `TopAppBarButton` 的移植：圆形 40dp 顶栏按钮；[text] 为真时是胶囊文字按钮。
@@ -50,6 +57,10 @@ import androidx.compose.ui.unit.dp
  * - `CouiTopAppBarButtonDefaults.style()` 决定 material/shadow/内容色，
  *   `couiFloatingSurface` 画 AGSL 浮层，跟手光与按压弹簧各自独立；
  * - [enabled] 为 false 时关掉跟手光、形变、按压与点击，内容色乘 0.38。
+ *
+ * 在 [LocalElementAnchor] 下时（按钮会变成菜单 / 浮层），把自己的外观交给锚点（[GlassAnchorSurface]）：
+ * 同一个采样源、同一套材质和投影、形状、此刻的跟手 / 按压形变、跟手光和内容。
+ * 接手方在按钮那一端照它画，和按钮本身逐像素一样，交接时只需把按钮藏起来。
  */
 @Composable
 internal fun CouiTopAppBarButton(
@@ -82,12 +93,53 @@ internal fun CouiTopAppBarButton(
         dark = dark,
     )
     val contentColor = style.contentColor
+    val tintedContentColor = if (enabled) contentColor else contentColor.copy(alpha = contentColor.alpha * 0.38f)
+    val elementAnchor = LocalElementAnchor.current
+    if (elementAnchor != null) {
+        // 外观里的形变、跟手光、内容都在读的时候取最新值：外观对象本身只随材质 / 形状变
+        val currentLight = rememberUpdatedState(drawLight)
+        val currentContent = rememberUpdatedState(content)
+        val currentContentColor = rememberUpdatedState(tintedContentColor)
+        val appearance = remember(backdrop, material, shadow, shape, capsule, contour, text, style.textStyle) {
+            GlassAnchorSurface(
+                backdrop = backdrop,
+                material = material,
+                shadow = shadow,
+                shape = shape,
+                cornerWeight = if (capsule) 1f else 2f,
+                contourGlowEnabled = contour,
+                transform = {
+                    ElementTransform(
+                        translation = Offset(motion.translationX.value, motion.translationY.value),
+                        scaleX = motion.scaleX.value + press.scale.value - 1f,
+                        scaleY = motion.scaleY.value + press.scale.value - 1f,
+                    )
+                },
+                drawLight = { currentLight.value?.invoke(this) },
+                content = {
+                    // 和下面按钮里的排版一致：铺满表面、居中
+                    Row(
+                        Modifier.fillMaxSize().then(if (text) Modifier.padding(horizontal = 12.dp) else Modifier),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProvideCouiContent(color = currentContentColor.value, textStyle = style.textStyle) {
+                            currentContent.value(this)
+                        }
+                    }
+                },
+            )
+        }
+        elementAnchor.PublishAppearance(appearance)
+    }
     Box(
         modifier
             .then(Coui.defaultStyle.minimumInteractiveComponentSize())
             // 原版：文字按钮按内容撑宽，最小 60dp、高固定 40dp；图标按钮是 40dp 正方形。
             .then(if (text) Modifier.widthIn(min = 60.dp).height(40.dp) else Modifier.size(size))
             .onSizeChanged { boundsSize = it }
+            // 可见表面的位置报告给锚点：变形起点就是这块 40dp 的圆，不用按触控留白去猜
+            .elementAnchorSurface(elementAnchor)
             .drawWithCache {
                 val lightClip = Path().apply {
                     addOutline(shape.createOutline(this@drawWithCache.size, layoutDirection, this@drawWithCache))
@@ -157,9 +209,12 @@ internal fun CouiTopAppBarButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ProvideCouiContent(
-                color = if (enabled) contentColor else contentColor.copy(alpha = contentColor.alpha * 0.38f),
+                color = tintedContentColor,
                 textStyle = style.textStyle,
-            ) { content() }
+            ) {
+                // 内容里不再有要交外观的元素
+                CompositionLocalProvider(LocalElementAnchor provides null) { content() }
+            }
         }
     }
 }

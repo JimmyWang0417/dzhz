@@ -17,7 +17,7 @@ kotlin {
     android {
         namespace = "com.xjtu.toolbox.core"
         compileSdk {
-            version = release(37) { }
+            version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 31
     }
@@ -65,7 +65,6 @@ kotlin {
             api(compose.animation)
             // MIUIX 的 KMP 根模块（无 -android 后缀）。
             api(libs.miuix.ui.kmp)
-            api(libs.miuix.icons.kmp)
             api(libs.miuix.nav.kmp)
             api(libs.miuix.preference.kmp)
             api(libs.miuix.squircle.kmp)

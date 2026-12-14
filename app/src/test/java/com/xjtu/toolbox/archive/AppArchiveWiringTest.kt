@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** `:app` 侧接线点的验收 —— 断言「导出/导入入口存在且默认不动数据」这类可断言的事实。 */
@@ -140,70 +141,55 @@ class AppArchiveWiringTest {
         assertEquals(archive, unzipped)
     }
 
-    // ── 导入触发点：默认不动数据 ──
+    // ── 启动导入队列：处理完挪走，不再重读 ──
 
     @Test
-    fun `导入触发点默认不动数据`() {
-        val staging = newTempDir("xjtu-staging")
+    fun `处理完的 zip 挪进 processed 不再被认成待导入`() {
+        val queue = newTempDir("xjtu-queue")
         try {
-            // 空目录 = 没有待导入档案 ⇒ 静默跳过（NOT_FOUND 之外不报错）
-            AppArchiveUx.maybeImportPendingArchive(listOf(staging))
-            assertEquals(emptyList<File>(), staging.listFiles()?.toList().orEmpty())
+            val zip = File(queue, "a.zip").apply { writeText("x") }
+            File(queue, "b.zip").writeText("y")
+            assertEquals(listOf(zip, File(queue, "b.zip")), AppArchiveUx.pendingArchiveCandidates(listOf(queue)))
 
-            val pending = File(staging, "pending.zip")
-            pending.writeText("staged")
-            AppArchiveUx.maybeImportPendingArchive(listOf(staging))
-            assertEquals(listOf("pending.zip"), staging.listFiles()?.map { it.name }?.sorted().orEmpty())
-            assertEquals("staged", pending.readText())
+            AppArchiveUx.retire(queue, zip, AppArchiveHost.PROCESSED_DIR)
+
+            assertTrue(File(queue, "processed/a.zip").isFile)
+            assertEquals("后面那份不被挡住", listOf(File(queue, "b.zip")), AppArchiveUx.pendingArchiveCandidates(listOf(queue)))
         } finally {
-            staging.deleteRecursively()
+            queue.deleteRecursively()
         }
     }
 
     @Test
-    fun `档案落地目录里的整目录形态也算待导入`() {
-        val archiveRoot = newTempDir("xjtu-archive-root")
-        val staging = newTempDir("xjtu-staging")
+    fun `坏档案挪进 failed 目录形态的档案也一样`() {
+        val queue = newTempDir("xjtu-queue")
         try {
-            // 目录即档案本体（`files/archive/<archive>/manifest.json`），不是只有 zip 才算
-            val dropped = File(archiveRoot, "archive")
-            dropped.mkdirs()
+            val dropped = File(queue, "dropped").apply { mkdirs() }
             File(dropped, "manifest.json").writeText(ARCHIVE_MANIFEST_FIXTURE)
+            assertEquals(listOf(dropped), AppArchiveUx.pendingArchiveCandidates(listOf(queue)))
 
-            AppArchiveUx.maybeImportPendingArchive(listOf(archiveRoot, staging))
-            assertEquals(listOf("archive"), archiveRoot.listFiles()?.map { it.name }.orEmpty())
-            assertEquals(ARCHIVE_MANIFEST_FIXTURE, File(dropped, "manifest.json").readText())
-            // 空的那一档照旧为空（判读不改任何东西）
-            assertEquals(emptyList<File>(), staging.listFiles()?.toList().orEmpty())
+            AppArchiveUx.retire(queue, dropped, AppArchiveHost.FAILED_DIR)
+
+            assertTrue(File(queue, "failed/dropped/manifest.json").isFile)
+            assertEquals(emptyList<File>(), AppArchiveUx.pendingArchiveCandidates(listOf(queue)))
         } finally {
-            archiveRoot.deleteRecursively()
-            staging.deleteRecursively()
+            queue.deleteRecursively()
         }
     }
 
     @Test
-    fun `坏档案落在档案目录里端内键集合与值零变化`() {
-        val prefs = InMemorySharedPreferences()
-        prefs.edit().putString("dark_mode", "dark").putInt("eula_accepted_version", 4).commit()
-        val backend = AndroidPrefsBackend(prefsOf = { prefs }, namesOf = { listOf("app_settings") })
-        val before = backend.readStore("app_settings")!!.keys
-
-        val archiveRoot = newTempDir("xjtu-archive-root")
+    fun `队列根本身就是一份档案时 把内容挪进 processed`() {
+        val queue = newTempDir("xjtu-queue")
         try {
-            // 空目录 / 截断的 manifest：坏档案不能让端内 store 动一个键
-            File(archiveRoot, "empty").mkdirs()
-            val broken = File(archiveRoot, "broken")
-            broken.mkdirs()
-            File(broken, "manifest.json").writeText("""{"format":"xjtu""")
+            File(queue, "manifest.json").writeText(ARCHIVE_MANIFEST_FIXTURE)
+            assertEquals(listOf(queue), AppArchiveUx.pendingArchiveCandidates(listOf(queue)))
 
-            AppArchiveUx.maybeImportPendingArchive(listOf(archiveRoot))
+            AppArchiveUx.retire(queue, queue, AppArchiveHost.PROCESSED_DIR)
 
-            assertEquals(before, backend.readStore("app_settings")!!.keys)
-            assertEquals(StoreValue.S("dark"), before["dark_mode"])
-            assertEquals(StoreValue.I(4), before["eula_accepted_version"])
-            assertEquals("dark", prefs.getString("dark_mode", null))
+            assertFalse(File(queue, "manifest.json").exists())
+            assertEquals(emptyList<File>(), AppArchiveUx.pendingArchiveCandidates(listOf(queue)))
         } finally {
-            archiveRoot.deleteRecursively()
+            queue.deleteRecursively()
         }
     }
 

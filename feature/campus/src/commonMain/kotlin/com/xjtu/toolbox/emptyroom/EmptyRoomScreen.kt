@@ -15,7 +15,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.Scaffold
 import com.xjtu.toolbox.platform.BackHandler
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -386,15 +385,10 @@ fun EmptyRoomScreen(
     }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val glass = rememberPageGlass()
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "空闲教室",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
+    PageScaffold(
+        title = "空闲教室",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
                 actions = {
                     val sources = vm.availableSources
                     if (sources.size > 1) {
@@ -440,10 +434,7 @@ fun EmptyRoomScreen(
                         }
                     }
                 },
-            )
-        }
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         val showFilterSheet = remember { mutableStateOf(false) }
         var buildingQuery by rememberSaveable { mutableStateOf("") }
         val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
@@ -537,8 +528,8 @@ fun EmptyRoomScreen(
             isRefreshing = vm.isLoading && (if (isLive) vm.liveSnapshot != null else rooms.isNotEmpty()),
             onRefresh = { vm.refresh() },
             scrollBehavior = scrollBehavior,
-            topPadding = glassTop,
-            modifier = Modifier.fillMaxSize().padding(padding.withoutTop(glass)).glassSource(glass),
+            topPadding = page.top,
+            modifier = Modifier.fillMaxSize(),
         ) {
             val groupedRooms = remember(displayRooms, buildingOf) { displayRooms.groupBy(buildingOf) }
             val liveByBuilding = remember(liveInScope) { liveInScope.groupBy { it.building } }
@@ -780,7 +771,7 @@ fun EmptyRoomScreen(
                         .fillMaxHeight()
                         .overScrollVertical()
                         .verticalScroll(rememberScrollState()).tabContentBottomPadding()
-                        .padding(start = 12.dp, top = glassTop + 4.dp, bottom = 16.dp),
+                        .padding(start = 12.dp, top = page.top + 4.dp, bottom = 16.dp),
                 ) {
                     filtersCard()
                     heatmapCard?.let {
@@ -795,7 +786,7 @@ fun EmptyRoomScreen(
             com.xjtu.toolbox.ui.adaptive.AdaptiveRowGrid(
                 modifier = Modifier.weight(1f).fillMaxHeight().overScrollVertical(),
                 state = roomGridState,
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = glassTop + 4.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = page.top + 4.dp, bottom = 16.dp),
                 spacing = 7.dp,
                 minColumnWidth = 320.dp,
             ) {
@@ -911,7 +902,7 @@ fun EmptyRoomScreen(
                                         )
                                     }
                                     itemsIndexed(entries, key = { _, e -> "cmb_${e.first.name}" }) { i, (room, upcoming) ->
-                                        Box(Modifier.enterOnce(i + 1)) {
+                                        Box(Modifier.animateItem().enterOnce(i + 1)) {
                                             if (upcoming == null) LiveRoomCard(room, vm.liveSchedule[room.name], currentPeriod)
                                             else UpcomingRoomCard(upcoming, vm.liveSchedule[room.name], currentPeriod)
                                         }
@@ -960,7 +951,7 @@ fun EmptyRoomScreen(
                                 }
                             }
                             itemsIndexed(buildingRooms, key = { _, it -> "live_${it.name}" }) { i, room ->
-                                Box(Modifier.enterOnce(i + 1)) { LiveRoomCard(room, vm.liveSchedule[room.name], nowPeriod) }
+                                Box(Modifier.animateItem().enterOnce(i + 1)) { LiveRoomCard(room, vm.liveSchedule[room.name], nowPeriod) }
                             }
                         }
                     }
@@ -1062,7 +1053,7 @@ fun EmptyRoomScreen(
                                 }
                             }
                             itemsIndexed(buildingRooms, key = { _, it -> it.name }) { i, room ->
-                                Box(Modifier.enterOnce(i + 1)) { SmartRoomCard(room, effectivePeriod) }
+                                Box(Modifier.animateItem().enterOnce(i + 1)) { SmartRoomCard(room, effectivePeriod) }
                             }
                         }
                     }

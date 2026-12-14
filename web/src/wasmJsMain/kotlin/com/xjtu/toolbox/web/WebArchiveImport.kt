@@ -52,21 +52,24 @@ internal class WebArchiveImportTarget(
     }.getOrDefault(false)
 
     /**
-     * 本端没有文件系统 ⇒ 非迁移族恒为 null（自建日程每次都走 [putFile] 的合并，幂等）；
-     * 成绩缓存那一族端内其实有（`score_report_cache` 的 `all` 键）⇒ 按它读，「本端有 ⇒ 保持不变」照样成立。
+     * 本端没有文件系统：自建日程从它的键值店读（共享层逐行比对）；成绩缓存从 `score_report_cache` 的 `all` 键读；
+     * 其余族本端没有 ⇒ null。
      */
-    override fun readFile(suffix: String, relPath: String): String? =
-        if (!ArchiveScoreReport.isFamily(relPath)) null
-        else storeOf(ArchiveScoreReport.WEB_STORE).getString(ArchiveScoreReport.WEB_KEY)
+    override fun readFile(suffix: String, relPath: String): String? = when {
+        ArchiveScoreReport.isFamily(relPath) -> storeOf(ArchiveScoreReport.WEB_STORE).getString(ArchiveScoreReport.WEB_KEY)
+        // 行族：本端现有的行（共享层拿它逐行比对）
+        suffix.isEmpty() -> WebArchiveRows.of(relPath)?.let { WebArchiveRows.rowsOf(it, storeOf) }
+        else -> null
+    }
 
-    /** 自建日程并进端内键值店；其余条目导入前已滤掉。 */
+    /** 自建日程整段写回端内键值店（逐行比对已在共享层做完）；其余条目导入前已滤掉。 */
     override fun putFile(suffix: String, relPath: String, content: String) {
         // 成绩缓存那一族写回它自己的店（`score_report_cache` 的 `all` 键）
         if (ArchiveScoreReport.isFamily(relPath)) {
             storeOf(ArchiveScoreReport.WEB_STORE).putString(ArchiveScoreReport.WEB_KEY, content)
             return
         }
-        WebArchiveRows.land(suffix, relPath, content, storeOf = storeOf)
+        WebArchiveRows.write(suffix, relPath, content, storeOf = storeOf)
     }
 
     /**

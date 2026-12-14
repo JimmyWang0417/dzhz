@@ -4,6 +4,9 @@ package com.xjtu.toolbox.platform
 interface KeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String?)
+
+    /** 后续写入依赖这一笔成功时使用。异步平台必须等待实际写入，并把失败抛给调用者。 */
+    fun putStringDurably(key: String, value: String?) = putString(key, value)
     fun getBoolean(key: String, default: Boolean): Boolean
     fun putBoolean(key: String, value: Boolean)
     fun getInt(key: String, default: Int): Int
@@ -32,5 +35,5 @@ interface KeyValueStore {
     fun clear()
 }
 
-/** 建一个具名存储。同一 `name` 多次调用应得到同一份数据。 */
-expect fun keyValueStore(name: String): KeyValueStore
+/** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
+expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore

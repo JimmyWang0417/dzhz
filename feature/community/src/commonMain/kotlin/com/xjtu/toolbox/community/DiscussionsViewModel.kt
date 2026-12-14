@@ -107,6 +107,21 @@ class DiscussionsViewModel(
         )
     }
 
+    /**
+     * 新帖会不会出现在当前这份列表里：分类范围、作者、开启/关闭三样都要对得上。
+     * 两种排序（最近更新、最新发布）下新帖都排在置顶之后的第一位，不用再看排序。
+     */
+    private fun DiscussionsUiState.admits(post: GithubDiscussion): Boolean {
+        val scope = scope()
+        return (scope.isEmpty() || scope.any { it.id == post.category.id }) &&
+            (author == null || author.equals(post.author, ignoreCase = true)) &&
+            when (stateFilter) {
+                DiscussionStateFilter.OPEN -> !post.closed
+                DiscussionStateFilter.CLOSED -> post.closed
+                DiscussionStateFilter.ALL -> true
+            }
+    }
+
     fun load(more: Boolean = false) {
         val current = mutable.value
         if (current.loading || (more && current.nextCursor == null)) return
@@ -170,7 +185,12 @@ class DiscussionsViewModel(
 
     /** 详情页里点赞、回复、编辑后，把最新的帖子写回列表。 */
     fun replace(discussion: GithubDiscussion) {
-        mutable.update { state -> state.copy(items = state.items.map { if (it.id == discussion.id) discussion else it }) }
+        // 详情接口不提供置顶状态，由列表接口决定帖子所在的分组。
+        mutable.update { state ->
+            state.copy(items = state.items.map { item ->
+                if (item.id == discussion.id) discussion.copy(pinned = item.pinned) else item
+            })
+        }
     }
 
     fun loadCategories() {
@@ -211,8 +231,7 @@ class DiscussionsViewModel(
             if (!isActive) return@launch
             result.fold(onSuccess = { created ->
                 mutable.update { state ->
-                    val scope = state.scope()
-                    val items = if (scope.isEmpty() || scope.any { it.id == created.category.id }) {
+                    val items = if (state.admits(created)) {
                         val (pinned, rest) = state.items.partition(GithubDiscussion::pinned)
                         pinned + created + rest
                     } else {

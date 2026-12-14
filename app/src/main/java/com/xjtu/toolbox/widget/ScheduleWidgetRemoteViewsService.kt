@@ -1,11 +1,8 @@
 package com.xjtu.toolbox.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
 import android.text.SpannableString
 import android.text.style.StrikethroughSpan
 import android.widget.RemoteViews
@@ -19,7 +16,8 @@ class ScheduleWidgetRemoteViewsService : RemoteViewsService() {
             ?: WidgetSize.SMALL
         // 4x2 有今天、明天两栏，各挂一个适配器，靠这个 extra 区分。
         val dayOffset = intent.getIntExtra(ScheduleWidgetUpdater.EXTRA_DAY_OFFSET, 0)
-        return ScheduleWidgetCourseFactory(applicationContext, size, dayOffset)
+        val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        return ScheduleWidgetCourseFactory(applicationContext, size, dayOffset, widgetId)
     }
 }
 
@@ -28,69 +26,59 @@ private class ScheduleWidgetCourseFactory(
     private val widgetSize: WidgetSize,
     /** 0=今天，1=明天。仅 [WidgetSize.LARGE] 使用；2x2 的"哪一天"由翻页状态决定。 */
     private val dayOffset: Int = 0,
+    private val widgetId: Int,
 ) : RemoteViewsService.RemoteViewsFactory {
 
-    private var courses: List<WidgetCourse> = emptyList()
+    /** 和卡片头部同一个比例（[WidgetScale.smallest]），每次刷新数据时重算。 */
+    @Volatile private var scale = 1f
 
-    /** 4x2 左侧色条，按颜色缓存（#448，见 [stripe]）。 */
-    private val stripes = HashMap<Int, Bitmap>()
-
-    /**
-     * 4x2 的色条直接画成该颜色的小图交给桌面，不再对共用的白色色条图 `setColorFilter`。
-     *
-     * 同一张 drawable 在桌面进程里各行共用一份状态，HyperOS 桌面上滤镜会串：所有行的色条
-     * 都成了同一种颜色，长按部件、从部件进应用重绘一次又换成另一行的颜色（#448）。
-     * 每行一张自己的位图就没有可串的状态了。尺寸取色条实际的 3dp 宽、两行字高，
-     * `fitXY` 纵向拉伸只影响 2dp 的圆角，看不出来。
-     */
-    private fun stripe(color: Int): Bitmap = stripes.getOrPut(color) {
-        val density = context.resources.displayMetrics.density
-        val w = (3 * density).toInt().coerceAtLeast(1)
-        val h = (32 * density).toInt().coerceAtLeast(1)
-        val r = 2 * density
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-            Canvas(it).drawRoundRect(
-                RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color },
-            )
-        }
-    }
+    private data class Rows(val generation: Long, val courses: List<WidgetCourse>)
+    @Volatile private var rows = Rows(-1, emptyList())
+    private fun courses() = rows.let { if (it.generation == com.xjtu.toolbox.dev.DemoOptions.generation) it.courses else emptyList() }
 
     override fun onCreate() = Unit
 
     override fun onDataSetChanged() {
         // 一屏放 3 条，多的上下滑；刷新时滚到第一节没上完的课（见 ScheduleWidgetUpdater.scrollToUpcoming）。
-        courses = when (widgetSize) {
-            // 2x2 跟随翻页状态，显示"用户正在看的那天"。
-            WidgetSize.SMALL -> ScheduleWidgetUpdater.loadScheduleData(context).courses
-            // 4x2 是今天 / 明天两栏。
-            WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
-                .let { if (dayOffset == 0) it.today else it.tomorrow }
-        }
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        // 读失败（存储迁移中、日历权限刚变）只让这一轮列表为空，不带崩 binder 线程
+        val courses = runCatching {
+            when (widgetSize) {
+                // 2x2 跟随翻页状态，显示"用户正在看的那天"。
+                WidgetSize.SMALL -> ScheduleWidgetUpdater.loadScheduleData(context).courses
+                // 4x2 是今天 / 明天两栏。
+                WidgetSize.LARGE -> ScheduleWidgetUpdater.loadTwoDayData(context)
+                    .let { if (dayOffset == 0) it.today else it.tomorrow }
+            }
+        }.getOrDefault(emptyList())
+        scale = WidgetScale.smallest(context, AppWidgetManager.getInstance(context), widgetId)
+        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
     }
 
     override fun onDestroy() {
-        courses = emptyList()
-        stripes.clear()
+        rows = Rows(-1, emptyList())
     }
 
-    override fun getCount(): Int = courses.size
+    override fun getCount(): Int = courses().size
 
     override fun getViewAt(position: Int): RemoteViews? {
-        if (position !in courses.indices) return null
-        val course = courses[position]
+        val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+        val course = courses().getOrNull(position) ?: return null
         val itemLayout = when (widgetSize) {
             WidgetSize.SMALL -> R.layout.widget_schedule_course_item
             WidgetSize.LARGE -> R.layout.widget_schedule_course_accent_item
         }
         val views = RemoteViews(context.packageName, itemLayout)
+        WidgetScale.apply(context, views, itemLayout, scale)
         val timeRange = course.timeText.ifBlank {
             "%02d:%02d-%02d:%02d".format(
                 course.startMinute / 60, course.startMinute % 60, course.endMinute / 60, course.endMinute % 60,
             )
         }
         val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
-        val place = course.location.ifBlank { if (course.isExam) "考场待定" else "地点待定" }
+        val place = course.location.ifBlank {
+            if (course.isExam) "考场待定" else if (course.isCalendar) "日历" else "地点待定"
+        }
         // 2x2 着整块浅底，4x2 着左侧色条
         val colorTarget = when (widgetSize) {
             WidgetSize.SMALL -> R.id.widget_course_tone
@@ -100,16 +88,11 @@ private class ScheduleWidgetCourseFactory(
         fun title(text: String): CharSequence =
             if (!course.done) text
             else SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, length, 0) }
+        // 每行自己的纯色背景（见 setColorBlock）：2x2 是课程色的浅底，4x2 是课程色条；上完的课都是灰的
+        val tone = if (course.done) context.getColor(R.color.widget_course_done) else course.color
         when (widgetSize) {
-            WidgetSize.SMALL -> if (course.done) {
-                views.setColor(colorTarget, "setColorFilter", R.color.widget_course_done)
-            } else {
-                views.setInt(colorTarget, "setColorFilter", course.color)
-            }
-            WidgetSize.LARGE -> views.setImageViewBitmap(
-                colorTarget,
-                stripe(if (course.done) context.getColor(R.color.widget_course_done) else course.color),
-            )
+            WidgetSize.SMALL -> views.setColorBlock(colorTarget, tone.withAlpha(COURSE_TONE_ALPHA), cornerDp = 16f)
+            WidgetSize.LARGE -> views.setColorBlock(colorTarget, tone, cornerDp = 2f)
         }
         views.setColorStateList(
             R.id.widget_course_desc, "setTextColor",
@@ -128,7 +111,7 @@ private class ScheduleWidgetCourseFactory(
             }
         }
         views.setOnClickFillInIntent(R.id.widget_course_item_root, Intent())
-        return views
+        return views.takeIf { generation == com.xjtu.toolbox.dev.DemoOptions.generation }
     }
 
     override fun getLoadingView(): RemoteViews? = null
@@ -137,5 +120,9 @@ private class ScheduleWidgetCourseFactory(
 
     override fun getItemId(position: Int): Long = position.toLong()
 
-    override fun hasStableIds(): Boolean = true
+    /**
+     * 不声明稳定身份：这里的条目身份就是行号，可同一行今天是英语、明天是体育，上课前后状态也不同。
+     * 声明了稳定，桌面就可能按「还是那一条」复用旧视图、不重画颜色（#966）。一屏几行，重画没有负担。
+     */
+    override fun hasStableIds(): Boolean = false
 }

@@ -55,7 +55,7 @@ class OwnInboxTest {
         assertEquals("三楼北区 · 待入馆", OwnInbox.library("入馆签到", booking).body)
         assertEquals(AppRoute.Library.id, OwnInbox.library("入馆签到", booking).route)
 
-        // 思源作业：id 是「课程 + 活动」两格，过期的（deadline 解析不出来）整条丢掉
+        // 思源作业：id 是「课程 + 活动」两格；截止解析不出来的仍是没交，照样列出、不带截止
         val due = LmsDue(
             courseId = 7,
             courseName = "高等数学（上）",
@@ -69,7 +69,7 @@ class OwnInboxTest {
         assertEquals(AppRoute.Lms(7, 42).id, lms.route)
         assertEquals(due.fetchedAt, lms.time)
         assertTrue(lms.expiresAt > 0, "截止时间是解析出来的毫秒（不是 0）")
-        assertEquals(emptyList(), OwnInbox.lmsTodos(listOf(due.copy(deadline = "不是时间"))), "解析不出来的整条丢掉")
+        assertEquals(0L, OwnInbox.lmsTodos(listOf(due.copy(deadline = "不是时间"))).single().expiresAt, "解析不出来的不带截止")
     }
 
     /** 公告的时间：开始时间优先，没有就取 id 开头的发布日期（按北京时间当天零点），再没有就算「现在」。 */

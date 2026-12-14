@@ -22,6 +22,20 @@ class SchoolCalendarApi(
         val body = client.newCall(request).execute().use { resp ->
             resp.body?.string() ?: throw RuntimeException("校历接口无响应")
         }
-        parseUpstreamSchoolCalendar(body)
+        val terms = parseUpstreamSchoolCalendar(body)
+        // 解析得出学期才存：存原文，下次照同一套解析读回来
+        if (terms.isNotEmpty() && url == CALENDAR_URL) runCatching { store().putString(KEY_BODY, body) }
+        terms
+    }
+
+    override suspend fun cachedTerms(): List<SchoolTerm>? = withContext(Dispatchers.IO) {
+        if (url != CALENDAR_URL) return@withContext null
+        runCatching { store().getString(KEY_BODY)?.let(::parseUpstreamSchoolCalendar) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun store() = com.xjtu.toolbox.platform.keyValueStore("school_calendar")
+
+    private companion object {
+        const val KEY_BODY = "terms_body"
     }
 }

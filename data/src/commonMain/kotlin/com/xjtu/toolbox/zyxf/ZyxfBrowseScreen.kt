@@ -1,17 +1,23 @@
 package com.xjtu.toolbox.zyxf
 
-import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import com.xjtu.toolbox.ui.components.pageBackgroundColor
+import com.xjtu.toolbox.ui.components.SharedAnimatedContent
+import com.xjtu.toolbox.ui.components.drillTransform
+import com.xjtu.toolbox.ui.components.sharedFade
+import com.xjtu.toolbox.ui.components.sharedText
 
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,20 +32,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,14 +50,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.ui.components.AppFilterChip
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -71,15 +67,11 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
  * 而且打爆的是**别人的**服务。所以这里严格保持"一次交互一次请求"，
  * 目录内容按需拉、直链点了才要；关键词输入停止 500ms 后才检索，不预取下载地址。
  *
- * 预览另见 [ZyxfPreviewSheet]：那一层的渲染借阿里云 IMM，不自己造。
+ * 资料站已经不提供在线预览：点文件就是下载，下好的再点一次交给系统里的程序打开。
  */
 @Composable
 fun ZyxfBrowseScreen(
     vm: ZyxfBrowseViewModel,
-    /** 预览怎么做：手机在 WebView 里渲染，桌面应用内看图 / 文本、其余交给系统程序。 */
-    preview: ZyxfPreviewHost,
-    /** 课表族缓存：「为你找资料」按本学期的课和考试来找。 */
-    cache: ScheduleCacheStore,
     /** 列表头部的搜索输入；手机传 COUI 搜索胶囊。 */
     searchField: @Composable (query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) -> Unit =
         { query, onQueryChange, onSearch -> ZyxfSearchField(query, onQueryChange, onSearch) },
@@ -91,6 +83,7 @@ fun ZyxfBrowseScreen(
     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
     /** 顶栏是否已经承载搜索（学辅 tab）。true 时列表顶部不再重复一只搜索框。 */
     searchInTopBar: Boolean = false,
+    onLocateDownload: ((String) -> Unit)? = null,
 ) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -106,6 +99,9 @@ fun ZyxfBrowseScreen(
             vm.runSearch()
         }
     }
+    LaunchedEffect(visible, vm) {
+        if (visible && onLocateDownload != null) vm.refreshDownloadedFiles()
+    }
     val stack = vm.stack
     val entries = vm.entries
     val searching = vm.searching
@@ -113,6 +109,13 @@ fun ZyxfBrowseScreen(
     var menuEntry by remember { mutableStateOf<ZyxfApi.Entry?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(vm.loading) { if (!vm.loading) refreshing = false }
+    // 每一级目录各记一份滚动位置：退回上一级时停在原处，刚才点开的那张文件夹卡片还在屏幕上，
+    // 收回去的过渡才有落点
+    val folderScroll = remember { HashMap<Int, Pair<Int, Int>>() }
+    // 进出过文件夹之后，新出来的那一页不再演列表的入场动画：那一刻在演的是文件夹卡片的连续过渡
+    val firstFolder = remember { stack.lastOrNull()?.id }
+    val folderNavigated = remember { booleanArrayOf(false) }
+    if (stack.lastOrNull()?.id != firstFolder) folderNavigated[0] = true
     // 第一次上屏才发目录请求（ViewModel 可能提前建在宿主层，见 ensureStarted）
     LaunchedEffect(vm) { vm.ensureStarted() }
     // 上次没拉成（比如当时没网），再进这一页就自己重试，不用非得下拉
@@ -123,7 +126,6 @@ fun ZyxfBrowseScreen(
             if (searching) filter("搜索", vm.query)
             else filter("目录", stack.joinToString(" / ") { it.name })
             filter("排序", vm.sort.label)
-            vm.previewing?.let { note("正在预览：${it.name}") }
             val folders = entries.filter { it.isFolder }
             val files = entries.filterNot { it.isFolder }
             if (folders.isNotEmpty()) section("文件夹", folders, max = 20) { it.name }
@@ -133,11 +135,34 @@ fun ZyxfBrowseScreen(
         }
     }
 
-    val isWide = com.xjtu.toolbox.ui.isWideLayout()
+    fun locateDownload(entry: ZyxfApi.Entry): (() -> Unit)? {
+        val locate = onLocateDownload ?: return null
+        val ref = vm.downloadLocation(entry) ?: return null
+        return { locate(ref) }
+    }
+    // 点一份文件 = 它唯一的主操作：没下过就下载，下好了就打开，正在下就等它。卡片右边的按钮也走这里
+    fun openEntry(entry: ZyxfApi.Entry) {
+        if (entry.isFolder) {
+            vm.openFolder(entry)
+            return
+        }
+        when (vm.stateFor(entry)) {
+            DOWNLOADING -> showBriefMessage("正在下载，稍等一下")
+            ZYXF_DOWNLOADED -> when (vm.openDownloaded(entry)) {
+                ZyxfLocalOpenResult.OPENED -> Unit
+                // 同名同大小的旧文件认不准是不是这一份：交给用户在下载管理里确认后打开
+                ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
+                // 记录还在、文件已经没了（被删、被挪走）：重新下一份
+                ZyxfLocalOpenResult.FAILED -> {
+                    showBriefMessage("本机那份打不开了，重新下载")
+                    vm.download(entry)
+                }
+            }
+            else -> vm.download(entry)
+        }
+    }
 
     // 目录内返回上一级；已在根目录时交给宿主。
-    // 宽屏右栏的预览不算一层：返回不先关预览（和教师主页、日程的分屏同一个约定）。
-    // 窄屏下预览是弹窗，它自己接返回。
     // 隐藏的 visited tab 仍留在组合里，返回键只该由当前可见的这一页接管
     BackHandler(enabled = visible && (stack.size > 1 || searching)) {
         when {
@@ -146,32 +171,15 @@ fun ZyxfBrowseScreen(
         }
     }
 
-
-    // 宽屏分栏里选的预览，转成窄屏后作废（见 previewFromSplit）。在组合里就判断、不渲染，
-    // 所以不会先闪一下全屏再关掉；状态的清理放到 SideEffect 里，不在组合过程中写状态。
-    val splitPreviewStale = !isWide && vm.previewFromSplit && vm.previewing != null
-    if (splitPreviewStale) SideEffect { vm.previewing = null; vm.previewFromSplit = false }
-
-    // 窄屏的预览是接近全高的底部弹窗（盖住底部 Tab 栏），一直留在组合里、按有没有选中文件开合。
-    // 宽屏不走这一支：预览已经长在右栏里。
-    preview.Sheet(
-        file = if (!isWide && !splitPreviewStale) vm.previewing else null,
-        onDismiss = { vm.previewing = null },
-        onDownload = vm::download,
-        downloadState = { vm.downloadState[it] },
-    )
-
-    // 宽屏：左栏列表、右栏预览。窄屏下 TwoPane 只渲染列表，预览走上面那个底部弹窗。
-    //
     // 搜索框、面包屑、排序条都放进列表里跟着滚，不钉在顶上：玻璃顶栏下面铺的是列表，
     // 钉住的头部要么被压在玻璃后面，要么自己占一截、让玻璃底下永远只是一条纯色。
     val listPane: @Composable () -> Unit = {
     Column(
         Modifier
             .fillMaxSize()
-            .background(MiuixTheme.colorScheme.surface),
+            .background(pageBackgroundColor),
     ) {
-        val header: LazyListScope.() -> Unit = {
+        val header: LazyListScope.(stack: List<Crumb>, searching: Boolean) -> Unit = { stack, searching ->
             // 学辅 tab 的搜索和排序在顶栏里；压栈页没有那条顶栏，放在列表头部
             if (!searchInTopBar) {
                 item(key = "search", contentType = "header") {
@@ -192,19 +200,6 @@ fun ZyxfBrowseScreen(
                         sort = vm.sort,
                         desc = vm.desc,
                         onPick = vm::pickSort,
-                    )
-                }
-            }
-            // 屁岱「为你找资料」：排序胶囊下面（只在根目录、没在搜的时候出现）
-            if (stack.size <= 1 && !searching && com.xjtu.toolbox.agent.AgentInsightHub.insights.available) {
-                item(key = "pidai_picks", contentType = "pidai") {
-                    ZyxfPicksCard(
-                        cache = cache,
-                        onPreview = { vm.previewing = it; vm.previewFromSplit = isWide },
-                        onDownload = vm::download,
-                        downloadState = { vm.downloadState[it] },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-                            .enterOnce(0),
                     )
                 }
             }
@@ -238,185 +233,192 @@ fun ZyxfBrowseScreen(
             topPadding = contentTopPadding,
             modifier = Modifier.fillMaxSize(),
         ) {
-            LazyColumn(
-                state = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        scrollBehavior?.let {
-                            Modifier.nestedScroll(it.nestedScrollConnection)
-                        } ?: Modifier
-                    )
-                    .overScrollVertical(),
-                // 底部留白必须走列表的 contentPadding，不能垫在外层 Column 上：
-                // 外层是「先铺底色、再 padding」，垫上去等于在悬浮底栏下面留了一整条
-                // 死的纯色带（底栏高 + 导航条，实测 80dp 上下），看着就是「底部一条很宽的状态栏」。
-                // 放进 contentPadding 则是列表能滚过去、玻璃底栏下面透出的是真内容。
-                contentPadding = PaddingValues(
-                    top = contentTopPadding,
-                    bottom = 16.dp + contentPadding.calculateBottomPadding(),
-                ),
-            ) {
-                header()
-                // 加载、出错、空目录也是列表里的一项：头部照样在，能改搜索词、能点面包屑回上一级
-                val stateText = when {
-                    vm.loading && entries.isEmpty() -> null
-                    vm.error != null -> vm.error
-                    entries.isEmpty() -> if (searching) "没有匹配的资料" else "这个目录是空的"
-                    else -> ""
+          // 每一级目录是一页。点进文件夹 / 退回上一级做一镜到底：文件夹卡上的首字色块长成新一页顶上的
+          // 大色带，退回时缩回那张卡（见 ZyxfEntryRows.kt 的 FolderBadge / FolderHero），两页只淡入淡出；
+          // 跨级跳（点面包屑）没有对应的那张卡，仍是标准推入 / 退回，按层级深浅定方向
+            val seeThrough = com.xjtu.toolbox.ui.components.drillSeeThrough()
+            SharedAnimatedContent(
+                targetState = stack.toList(),
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val from = initialState
+                    val to = targetState
+                    val oneLevel = (to.size == from.size + 1 && to.dropLast(1) == from) ||
+                        (from.size == to.size + 1 && from.dropLast(1) == to)
+                    if (oneLevel) sharedFade(FOLDER_SHARED_MS) else drillTransform(from.size, to.size, seeThrough)
+                },
+                contentKey = { it.lastOrNull()?.id },
+                label = "zyxfFolder",
+            ) { path ->
+                val pageId = path.lastOrNull()?.id ?: 0
+                // 只有当前这一级读实时状态（加载、出错、检索）；正在退场的那一页画它记着的内容
+                val current = pageId == stack.lastOrNull()?.id
+                val entries = if (current) entries else vm.listingOf(pageId).orEmpty()
+                val searching = current && searching
+                val loading = current && vm.loading
+                val error = if (current) vm.error else null
+                val saved = remember { folderScroll[pageId] }
+                val listState = rememberLazyListState(saved?.first ?: 0, saved?.second ?: 0)
+                if (current) com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                DisposableEffect(listState) {
+                    onDispose { folderScroll[pageId] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
                 }
-                if (stateText != "") {
-                    item(key = "state", contentType = "state") {
-                        Box(
-                            Modifier
-                                .fillParentMaxWidth()
-                                .fillParentMaxHeight(0.6f),
-                            Alignment.Center,
-                        ) {
-                            if (stateText == null) {
-                                com.xjtu.toolbox.ui.components.LoadingState(message = null)
-                            } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        when {
-                                            vm.error != null -> Icons.Default.CloudOff
-                                            searching -> Icons.Default.SearchOff
-                                            else -> Icons.Default.FolderOpen
-                                        },
-                                        contentDescription = null,
-                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(40.dp),
-                                    )
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(
-                                        stateText,
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                            }
+                val enterSignal = if (folderNavigated[0]) com.xjtu.toolbox.ui.components.PageSignal.False
+                    else com.xjtu.toolbox.ui.components.LocalEnterAnimations.current
+                CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enterSignal) {
+                Box(Modifier.fillMaxSize().background(pageBackgroundColor)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                scrollBehavior?.let {
+                                    Modifier.nestedScroll(it.nestedScrollConnection)
+                                } ?: Modifier
+                            )
+                            .overScrollVertical(),
+                        // 底部留白必须走列表的 contentPadding，不能垫在外层 Column 上：
+                        // 外层是「先铺底色、再 padding」，垫上去等于在悬浮底栏下面留了一整条
+                        // 死的纯色带（底栏高 + 导航条，实测 80dp 上下），看着就是「底部一条很宽的状态栏」。
+                        // 放进 contentPadding 则是列表能滚过去、玻璃底栏下面透出的是真内容。
+                        contentPadding = PaddingValues(
+                            top = contentTopPadding,
+                            bottom = 16.dp + contentPadding.calculateBottomPadding(),
+                        ),
+                    ) {
+                        header(path, searching)
+                        // 文件夹页顶上的大色带：上一页那张文件夹卡的首字色块长成的（一镜到底的落点）
+                        if (!searching && path.size > 1) {
+                            item(key = "hero", contentType = "hero") { FolderHero(path.last(), entries) }
                         }
-                    }
-                } else {
-                    // 文件夹在上、排成两列的小卡片；文件在下、合成一张分组卡片，行与行之间一道细分隔线。
-                    // 以前每一项都是一张独立的灰卡片，一长串看着像随手堆上去的。
-                    val folders = entries.filter { it.isFolder }
-                    val files = entries.filterNot { it.isFolder }
-                    val onEntryClick: (ZyxfApi.Entry) -> Unit = { entry ->
-                        if (entry.isFolder) vm.openFolder(entry)
-                        else if (preview.canPreview(entry)) {
-                            vm.previewing = entry
-                            vm.previewFromSplit = isWide
-                        } else vm.download(entry)
-                    }
-                    val listView = vm.listView
-                    // 视图切换（#199）挂在第一个分区标题右边
-                    val viewToggle: @Composable () -> Unit = { ViewToggle(listView, vm::toggleView) }
-                    if (folders.isNotEmpty()) {
-                        item(key = "folderHead", contentType = "section") {
-                            Box(Modifier.enterOnce(2)) {
-                                SectionLabel(if (searching) "匹配的文件夹 · 点开查看内容" else "文件夹", folders.size, viewToggle)
-                            }
+                        // 加载、出错、空目录也是列表里的一项：头部照样在，能改搜索词、能点面包屑回上一级
+                        val stateText = when {
+                            loading && entries.isEmpty() -> null
+                            error != null -> error
+                            entries.isEmpty() -> if (searching) "没有匹配的资料" else "这个目录是空的"
+                            else -> ""
                         }
-                        if (listView) {
-                            itemsIndexed(folders, key = { _, it -> "folder-${it.id}" }, contentType = { _, _ -> "folderLine" }) { i, folder ->
-                                Box(Modifier.enterOnce(3 + i)) {
-                                    FolderLine(folder, i == 0, i == folders.lastIndex, { onEntryClick(folder) }, { menuEntry = folder })
+                        if (stateText != "") {
+                            item(key = "state", contentType = "state") {
+                                Box(
+                                    Modifier
+                                        .fillParentMaxWidth()
+                                        .fillParentMaxHeight(0.6f),
+                                    Alignment.Center,
+                                ) {
+                                    if (stateText == null) {
+                                        com.xjtu.toolbox.ui.components.LoadingState(message = null)
+                                    } else {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(
+                                                when {
+                                                    error != null -> Icons.Default.CloudOff
+                                                    searching -> Icons.Default.SearchOff
+                                                    else -> Icons.Default.FolderOpen
+                                                },
+                                                contentDescription = null,
+                                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(40.dp),
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            Text(
+                                                stateText,
+                                                style = MiuixTheme.textStyles.body2,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         } else {
-                            itemsIndexed(folders.chunked(2), key = { _, it -> "folders-${it.first().id}" }, contentType = { _, _ -> "folderRow" }) { i, pair ->
-                                Row(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).enterOnce(3 + i),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    pair.forEach { folder ->
-                                        FolderTile(folder, Modifier.weight(1f), onLongClick = { menuEntry = folder }) { onEntryClick(folder) }
+                            // 文件夹、文件各收进一张卡：卡片视图是卡里两列的格子，列表视图是卡里一行一个，
+                            // 格子之间都是细分隔线。以前每个文件夹一张独立白卡，几十张铺开很碎
+                            val folders = entries.filter { it.isFolder }
+                            val files = entries.filterNot { it.isFolder }
+                            val onEntryClick: (ZyxfApi.Entry) -> Unit = ::openEntry
+                            val listView = vm.listView
+                            // 视图切换（#199）挂在第一个分区标题右边
+                            val viewToggle: @Composable () -> Unit = { ViewToggle(listView, vm::toggleView) }
+                            if (folders.isNotEmpty()) {
+                                item(key = "folderHead", contentType = "section") {
+                                    Box(Modifier.enterOnce(2)) {
+                                        SectionLabel(if (searching) "匹配的文件夹 · 点开查看内容" else "文件夹", folders.size, viewToggle)
                                     }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                            }
-                        }
-                    }
-                    if (files.isNotEmpty()) {
-                        item(key = "fileHead", contentType = "section") {
-                            Box(Modifier.enterOnce(3)) {
-                                if (searching && folders.isNotEmpty()) Spacer(Modifier.height(20.dp))
-                                SectionLabel(
-                                    if (searching) "独立匹配的文件 · 来源见下方路径" else "文件",
-                                    files.size,
-                                    if (folders.isEmpty()) viewToggle else null,
-                                )
-                            }
-                        }
-                        itemsIndexed(files, key = { _, it -> "file-${it.id}" }, contentType = { _, _ -> if (listView) "fileLine" else "file" }) { i, entry ->
-                            Box(Modifier.enterOnce(4 + i)) {
                                 if (listView) {
-                                    FileLine(
-                                        entry = entry,
-                                        state = vm.downloadState[entry.id],
-                                        first = i == 0,
-                                        last = i == files.lastIndex,
-                                        onClick = { onEntryClick(entry) },
-                                        onLongClick = { menuEntry = entry },
-                                        onDownload = { vm.download(entry) },
-                                    )
+                                    itemsIndexed(folders, key = { _, it -> "folder-${it.id}" }, contentType = { _, _ -> "folderLine" }) { i, folder ->
+                                        Box(Modifier.enterOnce(3 + i)) {
+                                            FolderLine(folder, i == 0, i == folders.lastIndex, { onEntryClick(folder) }, { menuEntry = folder })
+                                        }
+                                    }
                                 } else {
-                                    FileRow(
-                                        entry = entry,
-                                        state = vm.downloadState[entry.id],
-                                        first = i == 0,
-                                        last = i == files.lastIndex,
-                                        onClick = { onEntryClick(entry) },
-                                        onLongClick = { menuEntry = entry },
-                                        onDownload = { vm.download(entry) },
-                                    )
+                                    val rows = folders.chunked(2)
+                                    itemsIndexed(rows, key = { _, it -> "folders-${it.first().id}" }, contentType = { _, _ -> "folderRow" }) { i, pair ->
+                                        GridRow(first = i == 0, last = i == rows.lastIndex, count = pair.size, modifier = Modifier.enterOnce(3 + i)) {
+                                            pair.forEach { folder ->
+                                                FolderTile(folder, Modifier.weight(1f), onLongClick = { menuEntry = folder }) { onEntryClick(folder) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (files.isNotEmpty()) {
+                                item(key = "fileHead", contentType = "section") {
+                                    Box(Modifier.enterOnce(3)) {
+                                        if (searching && folders.isNotEmpty()) Spacer(Modifier.height(20.dp))
+                                        SectionLabel(
+                                            if (searching) "独立匹配的文件 · 来源见下方路径" else "文件",
+                                            files.size,
+                                            if (folders.isEmpty()) viewToggle else null,
+                                        )
+                                    }
+                                }
+                                if (listView) {
+                                    itemsIndexed(files, key = { _, it -> "file-${it.id}" }, contentType = { _, _ -> "fileLine" }) { i, entry ->
+                                        Box(Modifier.enterOnce(4 + i)) {
+                                            FileLine(
+                                                entry = entry,
+                                                state = vm.stateFor(entry),
+                                                first = i == 0,
+                                                last = i == files.lastIndex,
+                                                onClick = { onEntryClick(entry) },
+                                                onLongClick = { menuEntry = entry },
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    // 卡片视图是真格子：卡里两列，类型、名字、大小时间竖着排
+                                    val rows = files.chunked(2)
+                                    itemsIndexed(rows, key = { _, it -> "files-${it.first().id}" }, contentType = { _, _ -> "fileRow" }) { i, pair ->
+                                        GridRow(first = i == 0, last = i == rows.lastIndex, count = pair.size, modifier = Modifier.enterOnce(4 + i)) {
+                                            pair.forEach { entry ->
+                                                FileTile(
+                                                    entry = entry,
+                                                    state = vm.stateFor(entry),
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = { onEntryClick(entry) },
+                                                    onLongClick = { menuEntry = entry },
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                }
                 }
             }
         }
     }
     }
 
-    com.xjtu.toolbox.ui.adaptive.TwoPane(
-        list = listPane,
-        detail = {
-          // 右栏的预览不跟着列表滚，整栏让出顶栏高度
-          Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(top = contentTopPadding)) {
-            val file = vm.previewing
-            if (file != null) {
-                // 不包 Dialog：它就长在右栏里。
-                preview.Pane(
-                    file = file,
-                    onBack = { vm.previewing = null },
-                    onDownload = { vm.download(file) },
-                    downloadState = vm.downloadState[file.id],
-                )
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MiuixTheme.colorScheme.surface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "选择一个文件预览",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-          }
-        },
-        listWidth = 380.dp,
-    )
+    // 宽屏也是整页列表：原来右栏放的在线预览已经下线
+    listPane()
 
     ZyxfEntrySheet(
         entry = menuEntry,
-        downloadState = menuEntry?.let { vm.downloadState[it.id] },
+        downloadState = menuEntry?.let(vm::stateFor),
         location = vm.location(),
         onTodo = {
             menuEntry?.let { e ->
@@ -426,6 +428,9 @@ fun ZyxfBrowseScreen(
             menuEntry = null
         },
         onDownload = { menuEntry?.let(vm::download); menuEntry = null },
+        onLocateDownload = menuEntry?.let(::locateDownload)?.let { locate ->
+            { menuEntry = null; locate() }
+        },
         onShare = if (vm.canShare) {
             { menuEntry?.let(vm::share); menuEntry = null }
         } else null,
@@ -433,6 +438,9 @@ fun ZyxfBrowseScreen(
         onDismiss = { menuEntry = null },
     )
 }
+
+/** 文件夹卡上的首字色块长成页头色带 / 缩回去多久（毫秒）。 */
+private const val FOLDER_SHARED_MS = 380
 
 /** 卡片 / 列表视图切换（#199）。 */
 @Composable
@@ -447,55 +455,27 @@ private fun ViewToggle(listView: Boolean, onToggle: () -> Unit) {
 
 
 
+/** 「我在哪、能退到哪」：一整条路径胶囊（见 [com.xjtu.toolbox.ui.components.PathCapsule]）。 */
 @Composable
 private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        stack.forEachIndexed { i, crumb ->
-            val current = i == stack.lastIndex
-            if (i > 0) {
-                Text(
-                    "›",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                )
-            }
-            // 胶囊：能点的上一级淡蓝底，当前所在目录灰底加粗，一眼看出「我在哪、能退到哪」
-            Text(
-                crumb.name,
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                color = if (current) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (current) MiuixTheme.colorScheme.surfaceVariant
-                        else MiuixTheme.colorScheme.primary.copy(alpha = 0.10f),
-                    )
-                    .clickable(enabled = !current) { onJump(i) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            )
-        }
-    }
+    com.xjtu.toolbox.ui.components.PathCapsule(
+        segments = stack.map { it.name },
+        onJump = onJump,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    )
 }
 
-/** 默认的搜索输入框（桌面用）；手机的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。 */
+/**
+ * 默认的搜索框（桌面、Web 用）：页面级搜索统一用 [com.xjtu.toolbox.ui.components.AppSearchBar]，自带胶囊底色；
+ * 手机的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。
+ */
 @Composable
 fun ZyxfSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {
-    TextField(
-        value = query,
-        onValueChange = onQueryChange,
+    com.xjtu.toolbox.ui.components.AppSearchBar(
+        query = query,
+        onQueryChange = onQueryChange,
         label = "搜课件、历年卷、笔记…",
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        onSearch = { onSearch() },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -603,39 +583,24 @@ internal fun folderTone(name: String) =
     androidx.compose.ui.graphics.Color(FOLDER_TONES[(name.hashCode() and 0x7fffffff) % FOLDER_TONES.size])
 
 /** 取名字里第一个能当「首字」的字符，跳过开头的括号和空格。 */
-private fun folderInitial(name: String): String =
+internal fun folderInitial(name: String): String =
     name.trim().trimStart('(', '（', '[', '【', '《', '「').firstOrNull()?.toString() ?: "?"
 
 /**
- * 文件夹：课程首字 + 按名字取色的小卡片，两列排开，一屏能看到的目录多一倍。
+ * 文件夹：课程首字色块（[FolderBadge]）+ 名字，两列排开，一屏能看到的目录多一倍。
  * 以前统一一个蓝色文件夹图标，根目录一屏全是同一种颜色，只能靠读字找课。
  */
 @Composable
 private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val tone = folderTone(entry.name)
     Row(
         modifier
-            .clip(RoundedCornerShape(16.dp))
             .background(com.xjtu.toolbox.ui.components.AppCardColor)
             .entryClicks(onClick, onLongClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tone.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                folderInitial(entry.name),
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Bold,
-                color = tone,
-                maxLines = 1,
-            )
-        }
+        // 点开时这块色块长成文件夹页顶上的大色带（一镜到底）
+        FolderBadge(entry)
         Spacer(Modifier.width(10.dp))
         Text(
             entry.name,
@@ -644,127 +609,42 @@ private fun FolderTile(entry: ZyxfApi.Entry, modifier: Modifier, onLongClick: ()
             color = MiuixTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            // 点开时名字飞成色带上的名字；fill = false 让名字只有字那么宽，和色带上那一端一样按字宽缩放
+            modifier = Modifier.weight(1f, fill = false).sharedText(zyxfFolderNameKey(entry.id)),
         )
     }
 }
 
 /**
- * 文件行：分组卡片里的一行。首行圆上角、末行圆下角，行间画细分隔线，
- * 连起来就是一整张卡。左边是带颜色的类型方块，右边是下载按钮或下载状态。
+ * 分组卡里的一行格子：首行圆上角、末行圆下角，格子之间竖分隔线，行与行之间横分隔线，
+ * 连起来是一整张卡。只有一个格子的行在右边留空位，不把它拉宽。
  */
 @Composable
-private fun FileRow(
-    entry: ZyxfApi.Entry,
-    state: String?,
-    first: Boolean,
-    last: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    val r = 18.dp
-    val shape = RoundedCornerShape(
-        topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
-        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
-    )
+private fun GridRow(first: Boolean, last: Boolean, count: Int, modifier: Modifier = Modifier, cells: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    val shape = groupShape(first, last)
+    val line = MiuixTheme.colorScheme.dividerLine
     Column(
-        Modifier
+        modifier
             .padding(horizontal = 16.dp)
             .clip(shape)
-            .background(com.xjtu.toolbox.ui.components.AppCardColor)
-            .entryClicks(onClick, onLongClick),
+            .background(com.xjtu.toolbox.ui.components.AppCardColor),
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier
+                .fillMaxWidth()
+                .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+                .drawBehind {
+                    // 两格中间一道竖线，上下各留一点不顶到头
+                    if (count < 2) return@drawBehind
+                    val inset = 12.dp.toPx()
+                    drawLine(line, Offset(size.width / 2, inset), Offset(size.width / 2, size.height - inset), 0.5.dp.toPx())
+                },
         ) {
-            val (tone, label) = extTone(entry.ext)
-            val color = androidx.compose.ui.graphics.Color(tone)
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(color.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MiuixTheme.textStyles.footnote2,
-                    fontWeight = FontWeight.Black,
-                    color = color,
-                    maxLines = 1,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        entry.name,
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (entry.isFresh) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "新",
-                            style = MiuixTheme.textStyles.footnote2,
-                            fontWeight = FontWeight.Bold,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-                val sub = listOfNotNull(
-                    entry.path.takeIf { it.isNotBlank() },
-                    entry.sizeText.takeIf { it.isNotBlank() },
-                    entry.timeText.takeIf { it.isNotBlank() },
-                ).joinToString(" · ")
-                if (sub.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        sub,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            when {
-                state == DOWNLOADING -> CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp, progress = null)
-                state != null -> Text(
-                    state,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-                else -> IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        Icons.Default.Download,
-                        contentDescription = "下载",
-                        tint = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
+            cells()
+            if (count < 2) Spacer(Modifier.weight(1f))
         }
         if (!last) {
-            Box(
-                Modifier
-                    .padding(start = 66.dp)
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(MiuixTheme.colorScheme.dividerLine),
-            )
+            Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(0.5.dp).background(line))
         }
     }
 }

@@ -8,8 +8,7 @@ plugins {
 android {
     namespace = "com.xjtu.toolbox.plugin.api"
     compileSdk {
-        version = release(37) {
-        }
+        version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
         minSdk = 31

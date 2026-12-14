@@ -95,3 +95,56 @@ include(":feature:webvpn")
 // 插件系统：稳定的插件 API（Android AAR）+ 一个可安装的样例插件 APK。
 include(":plugin:api")
 
+
+// ── 依赖安全底线（#735）────────────────────────────────────────────────────────
+// Dependabot 报的漏洞都在间接依赖里：AGP 等插件带进构建 classpath，androidx tracing 带进运行期。
+// 请求到的版本低于修复版就抬到修复版，只抬不降；没用到这些库的配置不受影响。
+val securityFloors = mapOf(
+    // AGP 9.4.1（构建 classpath、lint）+ androidx camera-video / media3-common（App 运行期，-android）；GHSA-xxph-c9ww-hj94
+    "com.google.guava:guava" to "33.7.2-jre",
+    // AGP builder / apkzlib / sdk-common（构建 classpath、lint）；GHSA-9pwp-9qqc-pr26、GHSA-qp49-qgx5-5m26
+    "org.bouncycastle:bcprov-jdk18on" to "1.85",
+    // AGP sdk-common（构建 classpath、lint）；GHSA-wg6q-6289-32hp（1.84 起修复，与 bcprov 对齐到 1.85）
+    "org.bouncycastle:bcpkix-jdk18on" to "1.85",
+    // bcpkix 的伴生模块，与 bcprov 同版本对齐，无单独告警
+    "org.bouncycastle:bcutil-jdk18on" to "1.85",
+    // androidx.tracing:tracing-wire-android（debug 运行期 / 单测）；GHSA-9rm7-3qhh-h2mc
+    "com.squareup.wire:wire-runtime" to "6.4.5",
+    // wire-runtime 的 JVM 变体，跟随上一条
+    "com.squareup.wire:wire-runtime-jvm" to "6.4.5",
+    // AGP 带的 bundletool 1.18.3（构建 classpath）；GHSA-3677-xxcr-wjqv
+    "org.bitbucket.b_c:jose4j" to "0.9.6",
+    // AGP 带的 jetifier-processor（构建 classpath）；GHSA-2363-cqg2-863c
+    "org.jdom:jdom2" to "2.0.6.1",
+    // AGP sdklib → commons-compress（构建 classpath、lint）；GHSA-j288-q9x7-2f5v
+    "org.apache.commons:commons-lang3" to "3.18.0",
+    // AGP sdklib → httpmime（构建 classpath、lint）；GHSA-7r82-7xv7-xcpj
+    "org.apache.httpcomponents:httpclient" to "4.5.14",
+)
+
+fun isBelow(version: String, floor: String): Boolean {
+    val a = version.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    val b = floor.substringBefore('-').split('.').map { it.toInt() }
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val x = a.getOrElse(i) { 0 }
+        val y = b.getOrElse(i) { 0 }
+        if (x != y) return x < y
+    }
+    return false
+}
+
+gradle.allprojects {
+    listOf(buildscript.configurations, configurations).forEach { container ->
+        container.configureEach {
+            resolutionStrategy.eachDependency {
+                val floor = securityFloors["${requested.group}:${requested.name}"] ?: return@eachDependency
+                val version = requested.version?.takeIf { it.isNotEmpty() && it[0].isDigit() } ?: return@eachDependency
+                if (!isBelow(version, floor)) return@eachDependency
+                // guava 的 -jre / -android 后缀沿用请求的，请求不带就用底线自带的
+                val suffix = version.substringAfter('-', "").ifEmpty { floor.substringAfter('-', "") }
+                useVersion(floor.substringBefore('-') + if (suffix.isEmpty()) "" else "-$suffix")
+                because("#735 安全底线")
+            }
+        }
+    }
+}

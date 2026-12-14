@@ -33,9 +33,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun LauncherShortcutPreference() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val candidates = remember { LauncherShortcuts.candidates() }
+    val demo = com.xjtu.toolbox.dev.DemoOptions.isActive()
+    val candidates = remember(demo) { LauncherShortcuts.candidates() }
     val limit = remember { LauncherShortcuts.limit(context) }
-    var selected by remember { mutableStateOf(LauncherShortcuts.selected(context)) }
+    var selected by remember(demo) { mutableStateOf(LauncherShortcuts.selected(context)) }
     var show by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     // 去系统权限页改完回来要重新查一次
@@ -58,7 +59,7 @@ internal fun LauncherShortcutPreference() {
             if (pinDenied) {
                 ArrowPreference(
                     title = "未开启「桌面快捷方式」权限",
-                    summary = "开启后才能把功能放到桌面，点此前往",
+                    summary = "需开启桌面快捷方式权限",
                     onClick = { LauncherShortcuts.openPermissionSettings(context) },
                 )
             }

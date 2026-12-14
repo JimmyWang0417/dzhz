@@ -23,7 +23,7 @@ internal class EmptyRoomViewModel(
     private val source: EmptyRoomSource,
     private val accountType: AccountType?,
 ) : ViewModel() {
-    private val prefs = keyValueStore("empty_room")
+    private val prefs = keyValueStore(if (source is com.xjtu.toolbox.demo.DemoEmptyRoomSource) "empty_room_demo" else "empty_room")
 
     var rooms by mutableStateOf<List<RoomInfo>>(emptyList()); private set
     var isLoading by mutableStateOf(false); private set

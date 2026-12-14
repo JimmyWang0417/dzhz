@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonObject
 /** 一次工具调用的执行中文案。 */
 fun agentToolLabel(name: String): String = when (name) {
     "present_result"        -> "整理结果卡片…"
+    "tool_search"           -> "查找可用工具…"
+    "call_tool"             -> "调用工具…"
     "get_calendar"          -> "查询时间与校历…"
     "get_schedule"          -> "查询课表…"
     "get_exam_schedule"     -> "查询考试安排…"
@@ -48,7 +50,8 @@ fun agentToolLabel(name: String): String = when (name) {
     "save_file"             -> "存进下载…"
     "my_location"           -> "定位…"
     "find_faculty"          -> "查询教师…"
-    "preference"            -> "记下偏好…"
+    "preference"            -> "读取 / 修改偏好…"
+    "advisor_contact"       -> "查辅导员联系方式…"
     "app_setting"           -> "读取 / 修改设置…"
     "open_page"             -> "打开页面…"
     "calculate"             -> "计算…"

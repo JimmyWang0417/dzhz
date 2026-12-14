@@ -183,6 +183,16 @@ class SseAgentTransportJvmTest {
     }
 
     @Test
+    fun errorFrameInsideOkStreamIsReportedNotRetriedAsDisconnect() = runBlocking {
+        response = 200 to """data: {"error":{"message":"余额不足（假）","code":"insufficient_quota"}}"""
+        val e = assertFailsWith<RuntimeException> {
+            SseAgentTransport().stream(config(), JsonObject(emptyMap()), {}, {})
+        }
+        assertTrue("余额不足（假）" in e.message.orEmpty(), e.message)
+        assertEquals(1, requestCount.get(), "不是断流：不该静默重试")
+    }
+
+    @Test
     fun truncatedAnswerDoesNotBecomeSuccessfulOrReplayVisibleText() = runBlocking {
         response = 200 to """data: {"choices":[{"delta":{"content":"partial"}}]}"""
         val deltas = mutableListOf<String>()

@@ -52,28 +52,54 @@ class DiscussionDetailViewModel(
 
     private fun fail(action: String, error: Throwable) { message = failureText(action, error) }
 
+    /*
+     * 回应、投票先改界面再发请求。失败时只撤回自己改的那一个字段，而且只在它还是自己改成的样子时撤：
+     * 这期间整帖或楼层刷新过，界面上已是服务端的真实状态（这次没生效），不能拿点击前的快照盖回去。
+     */
+
     fun reactDiscussion(content: String) {
-        val before = discussion
-        discussion = before.copy(reactions = before.reactions.toggled(content))
+        val before = discussion.reactions
+        val optimistic = before.toggled(content)
+        discussion = discussion.copy(reactions = optimistic)
         viewModelScope.launch {
-            repo.react(before.id, content, !before.reactions.mine(content)).onFailure { discussion = before; fail("回应", it) }
+            repo.react(discussion.id, content, !before.mine(content)).onFailure {
+                if (discussion.reactions == optimistic) discussion = discussion.copy(reactions = before)
+                fail("回应", it)
+            }
         }
     }
 
-    /** [apply] 把新状态写回界面上那一条（楼层走 loader，楼中楼走各自的预览）。 */
-    fun reactComment(comment: GithubDiscussionComment, content: String, apply: (GithubDiscussionComment) -> Unit) {
-        apply(comment.copy(reactions = comment.reactions.toggled(content)))
+    /** 楼层和楼中楼都走这里：按 id 找到界面上那一条，两边一起改。 */
+    fun reactComment(comment: GithubDiscussionComment, content: String) {
+        val before = comment.reactions
+        val optimistic = before.toggled(content)
+        patchComment((findComment(comment.id) ?: comment).copy(reactions = optimistic))
         viewModelScope.launch {
-            repo.react(comment.id, content, !comment.reactions.mine(content)).onFailure { apply(comment); fail("回应", it) }
+            repo.react(comment.id, content, !before.mine(content)).onFailure {
+                findComment(comment.id)?.takeIf { it.reactions == optimistic }?.let { patchComment(it.copy(reactions = before)) }
+                fail("回应", it)
+            }
         }
     }
 
     fun vote(option: GithubPollOption) {
-        val before = discussion
-        val poll = before.poll ?: return
-        discussion = before.copy(poll = poll.votedFor(option.id))
-        viewModelScope.launch { repo.vote(option.id).onFailure { discussion = before; fail("投票", it) } }
+        val before = discussion.poll ?: return
+        val optimistic = before.votedFor(option.id)
+        discussion = discussion.copy(poll = optimistic)
+        viewModelScope.launch {
+            repo.vote(option.id).onFailure {
+                if (discussion.poll == optimistic) discussion = discussion.copy(poll = before)
+                fail("投票", it)
+            }
+        }
     }
+
+    /** 界面上现在的那一条（楼层、展开的楼中楼、楼中楼预览）。 */
+    private fun findComment(id: String): GithubDiscussionComment? =
+        loader.state.value.items.firstOrNull { it.id == id }
+            ?: floorReplies.values.firstNotNullOfOrNull { floor ->
+                floor.loader.state.value.items.firstOrNull { it.id == id } ?: floor.preview.firstOrNull { it.id == id }
+            }
 
     /** 楼层和楼中楼都可能是它：两边都改一遍。 */
     private fun patchComment(comment: GithubDiscussionComment) {
@@ -115,6 +141,28 @@ class DiscussionDetailViewModel(
     fun deleteDiscussion() = viewModelScope.launch {
         repo.deleteDiscussion(discussion.id).fold(onSuccess = { deletedChannel.send(Unit) }, onFailure = { fail("删除", it) })
     }
+
+    /** 底部输入框正在发的正文（null = 没在发）。放在这里，页面重建后照样挡住重复发送。 */
+    var sendingReply by mutableStateOf<String?>(null); private set
+    /** 发成功、输入框还没清掉的那条正文。 */
+    var sentReply by mutableStateOf<String?>(null); private set
+    var replyError by mutableStateOf<String?>(null); private set
+
+    fun sendReply(target: EditorTarget, body: String) {
+        if (sendingReply != null || body.isBlank()) return
+        sendingReply = body
+        replyError = null
+        viewModelScope.launch {
+            doSubmit(target, null, body).fold(
+                onSuccess = { sentReply = body },
+                onFailure = { e -> replyError = (e as? GithubDiscussionException)?.message?.let { "没成功：$it" } ?: "没成功，检查网络后重试" },
+            )
+            sendingReply = null
+        }
+    }
+
+    fun consumeSentReply() { sentReply = null }
+    fun clearReplyError() { replyError = null }
 
     /** 编辑页提交：回帖、回复某楼、编辑回复、编辑主帖。在本作用域里跑，编辑页被重建也不会打断。 */
     suspend fun submit(target: EditorTarget, title: String?, body: String): Result<Unit> =

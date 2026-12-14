@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
@@ -28,10 +29,14 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
@@ -47,6 +52,10 @@ import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
+import com.xjtu.toolbox.ui.components.sharedContainer
+import com.xjtu.toolbox.ui.components.sharedText
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
 import com.xjtu.toolbox.ui.markdown.markdownSummary
 import top.yukonga.miuix.kmp.basic.*
@@ -75,6 +84,8 @@ fun DiscussionsScreen(
     onFeedback: (() -> Unit)? = null,
 ) {
     val listState = key(state.sections, state.filter) { rememberLazyListState() }
+    var pinnedExpanded by rememberSaveable { mutableStateOf(false) }
+    val (pinned, posts) = remember(state.items) { state.items.partition(GithubDiscussion::pinned) }
     val sections = remember(state.categories) { discussionSections(state.categories) }
     val chips = remember(sections, state.sections) {
         sections.filterKeys { state.sections.isEmpty() || it in state.sections }.values.flatten()
@@ -180,6 +191,29 @@ fun DiscussionsScreen(
                             )
                         }
                         if (onFeedback != null) item(key = "feedback") { FeedbackEntry(onFeedback) }
+                        if (pinned.isNotEmpty()) {
+                            item(key = "pinned-posts") {
+                                PinnedDiscussionSection(pinned, pinnedExpanded, { pinnedExpanded = !pinnedExpanded }, onOpen)
+                            }
+                            if (posts.isNotEmpty()) item(key = "post-order") {
+                                Text(
+                                    state.sort.label,
+                                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            if (posts.isEmpty() && state.nextCursor == null && !state.loading && !state.loadError) {
+                                item(key = "no-unpinned-posts") {
+                                    Text(
+                                        "暂无其他帖子",
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
+                        }
                         when {
                             state.items.isEmpty() && state.loading -> item(key = "loading") {
                                 LoadingState("正在加载帖子…", Modifier.fillMaxWidth().padding(vertical = 48.dp))
@@ -196,10 +230,10 @@ fun DiscussionsScreen(
                                 )
                             }
                         }
-                        items(state.items, key = { it.id }) { discussion ->
+                        items(posts, key = { it.id }) { discussion ->
                             DiscussionCard(discussion, onClick = { onOpen(discussion) }, modifier = Modifier.animateItem())
                         }
-                        if (state.items.isNotEmpty()) item(key = "footer") {
+                        if (state.items.isNotEmpty() && (posts.isNotEmpty() || state.loading || state.loadError)) item(key = "footer") {
                             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 when {
                                     state.loading -> CircularProgressIndicator(size = 22.dp)
@@ -220,11 +254,67 @@ fun DiscussionsScreen(
 }
 
 @Composable
+private fun PinnedDiscussionSection(
+    posts: List<GithubDiscussion>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onOpen: (GithubDiscussion) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppCardColor)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "收起置顶帖子" else "展开置顶帖子", onClick = onToggle)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("置顶帖子", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
+            Text("${posts.size} 条", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
+            Spacer(Modifier.weight(1f))
+            Icon(
+                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = colors.onSurfaceVariantSummary,
+            )
+        }
+        if (expanded) posts.forEach { discussion ->
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            Row(
+                Modifier.fillMaxWidth()
+                    // 置顶帖这一行也长成主帖卡（一镜到底），标题飞到主帖标题上
+                    .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button) { onOpen(discussion) }
+                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // 标题按缩放飞（途中不重新排版）。外面套一层占位的 Box：标题自己只有字那么宽，
+                // 两端都按字宽缩放才对得上（直接 weight 会把右边空白也算进去）
+                Box(Modifier.weight(1f)) {
+                    Text(
+                        discussion.title,
+                        modifier = Modifier.sharedText(PostShared.title(discussion.id)),
+                        style = MiuixTheme.textStyles.body2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                DiscussionNumber(discussion.number)
+            }
+        }
+    }
+}
+
+@Composable
 private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val summary = remember(discussion.body) { markdownSummary(discussion.body) }
     Card(
-        modifier = modifier.fillMaxWidth(),
+        // 点开时整张卡长成帖子详情的主帖卡（一镜到底）；标题、头像、作者名各自飞到主帖卡里同样的位置
+        modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp)),
         cornerRadius = 16.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         colors = CardDefaults.defaultColors(color = AppCardColor),
@@ -235,7 +325,7 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
         Row(verticalAlignment = Alignment.CenterVertically) {
             // 作者一组独占剩余宽度，分类标签才贴右；和 Spacer 各占 weight 会平分空白
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                CommunityAvatar(discussion.authorAvatar, discussion.author, 22.dp)
+                CommunityAvatar(discussion.authorAvatar, discussion.author, 22.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     discussion.author ?: "已注销用户",
@@ -243,7 +333,7 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
                 )
                 if (discussion.authorIsAdmin) {
                     Spacer(Modifier.width(4.dp))
@@ -260,13 +350,18 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
             CommunityTag(discussion.category.name)
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            discussion.title,
-            style = MiuixTheme.textStyles.title4,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                discussion.title,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                // 编号贴在标题右侧；标题占满两行时给编号留位
+                modifier = Modifier.weight(1f, fill = false).sharedText(PostShared.title(discussion.id)),
+            )
+            DiscussionNumber(discussion.number)
+        }
         if (summary.isNotEmpty()) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -316,9 +411,35 @@ private const val DIAGNOSTICS_HEADER = "> ### 诊断信息"
 internal fun hasDiagnostics(body: String): Boolean = body.lines().any { it.trim() == DIAGNOSTICS_HEADER }
 
 /** 正文末尾换行后接上诊断引用块；[info] 是「键：值」的多行文本，可带折叠的日志块（空行保留，`<details>` 要靠它分段）。 */
-internal fun withDiagnostics(body: String, info: String): String {
-    val block = (listOf(DIAGNOSTICS_HEADER) + info.trim().lines().map { if (it.isBlank()) ">" else "> $it" }).joinToString("\n")
-    return if (body.isBlank()) block else body.trimEnd() + "\n\n" + block
+internal fun withDiagnostics(body: String, info: String): String =
+    joinDiagnostics(if (body.isBlank()) "" else body.trimEnd(), diagnosticsBlock(info))
+
+private fun diagnosticsBlock(info: String): String =
+    (listOf(DIAGNOSTICS_HEADER) + info.trim().lines().map { if (it.isBlank()) ">" else "> $it" }).joinToString("\n")
+
+/** 用户写的正文接上诊断块；[splitDiagnostics] 能原样拆回来（输入框里行尾的换行也不丢）。 */
+internal fun joinDiagnostics(written: String, block: String?): String = when {
+    block == null -> written
+    written.isEmpty() -> block
+    else -> written + "\n\n" + block
+}
+
+/**
+ * 正文拆成用户写的部分和末尾的诊断块（没附时为 null）。只认「从诊断标题到结尾都是引用行」的块：
+ * 标题后面还跟着别的文字（旧草稿里手打过）就不拆，整段照原样给输入框，免得把用户写的藏起来。
+ */
+internal fun splitDiagnostics(body: String): Pair<String, String?> {
+    var lineStart = 0
+    while (lineStart <= body.length) {
+        val lineEnd = body.indexOf('\n', lineStart).let { if (it < 0) body.length else it }
+        if (body.substring(lineStart, lineEnd).trim() == DIAGNOSTICS_HEADER) {
+            val block = body.substring(lineStart)
+            if (!block.lines().all { it.trimStart().startsWith(">") }) return body to null
+            return body.substring(0, lineStart).removeSuffix("\n\n") to block
+        }
+        lineStart = lineEnd + 1
+    }
+    return body to null
 }
 
 /** 发帖页：选分类、写标题和正文，可切到预览看 Markdown 效果。 */
@@ -376,8 +497,7 @@ fun DiscussionComposer(
             WindowDialog(
                 show = true,
                 title = "是否要附带诊断信息",
-                summary = "点击确定则会在发布前，于消息尾部插入诊断信息，以供开发者排错。我们只会收集你的app版本，设备型号以及系统版本，" +
-                    "你的账号等隐私信息不会上传；点击“取消”则会原样发送消息。你的诊断信息将会对我们排错有很大帮助！",
+                summary = "是否在消息末尾附带应用版本、设备型号、系统版本及最近一次崩溃日志以协助排错？（不含账号密码）",
                 onDismissRequest = { askDiagnostics = false },
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -520,6 +640,36 @@ private fun DiscussionCategoryRow(
     }
 }
 
+/** 输入框下面那一条：诊断信息已经附上，发出去时在正文末尾（预览里能看到，日志是折叠的）。 */
+@Composable
+private fun AttachedDiagnosticsChip(enabled: Boolean, onRemove: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.secondaryContainer)
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "已附诊断信息：版本、机型、系统和最近一次崩溃日志，发布时接在正文末尾",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.onSurfaceVariantSummary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "移除",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = enabled, onClick = onRemove)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+    }
+}
+
 /**
 * 编辑 / 预览两态的 Markdown 输入框，发帖和回帖共用。
 * 输入 @ 时在上方列出 [mentionCandidates] 里匹配的人，点一下补全成「@用户名 」。
@@ -537,9 +687,13 @@ fun MarkdownEditor(
     /** 非 null 时显示「插入诊断信息」，返回要插的引用块。 */
     diagnostics: (() -> String)? = null,
 ) {
+    // 附上的诊断信息（含整段崩溃日志）不进输入框：框里只有用户自己写的，诊断块挂在下面一条小条上，
+    // 改字时原样接回末尾。整段堆栈摊在输入框里，发帖页会长得翻不到底
+    val (written, attached) = remember(value) { splitDiagnostics(value) }
+    val emit: (String) -> Unit = { text -> onValueChange(joinDiagnostics(text, attached)) }
     // 要知道光标位置才能判断「正在输 @」，所以内部用 TextFieldValue；外部仍只关心字符串
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
-    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    var field by remember { mutableStateOf(TextFieldValue(written, TextRange(written.length))) }
+    if (field.text != written) field = TextFieldValue(written, TextRange(written.length))
     val query = remember(field) { if (field.selection.collapsed) mentionQuery(field.text, field.selection.start) else null }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -553,7 +707,7 @@ fun MarkdownEditor(
             )
             Spacer(Modifier.weight(1f))
             // 反馈类分类：图片左边一个「插入诊断信息」，已插过就不再显示（#463）
-            if (diagnostics != null && !hasDiagnostics(value)) {
+            if (diagnostics != null && attached == null && !hasDiagnostics(value)) {
                 Text(
                     "插入诊断信息",
                     style = MiuixTheme.textStyles.footnote1,
@@ -561,11 +715,8 @@ fun MarkdownEditor(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = enabled) {
-                            val text = withDiagnostics(field.text, diagnostics())
-                            if (text.length <= 65536) {
-                                field = TextFieldValue(text, TextRange(text.length))
-                                onValueChange(text)
-                            }
+                            val text = joinDiagnostics(field.text, diagnosticsBlock(diagnostics()))
+                            if (text.length <= 65536) onValueChange(text)
                         }
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
@@ -574,9 +725,9 @@ fun MarkdownEditor(
                 val start = field.selection.min
                 val end = field.selection.max
                 val text = field.text.replaceRange(start, end, markdown)
-                require(text.length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
+                require(joinDiagnostics(text, attached).length <= 65536) { "正文已接近长度上限，请缩短后再插入图片" }
                 field = TextFieldValue(text, TextRange(start + markdown.length))
-                onValueChange(text)
+                emit(text)
                 onPreviewChange(false)
             }
         }
@@ -604,15 +755,15 @@ fun MarkdownEditor(
                             val inserted = "@${user.login} "
                             val text = field.text.replaceRange(start, cursor, inserted)
                             field = TextFieldValue(text, TextRange(start + inserted.length))
-                            onValueChange(text)
+                            emit(text)
                         }
                     }
                     TextField(
                         value = field,
                         onValueChange = {
-                            if (it.text.length <= 65536) {
+                            if (joinDiagnostics(it.text, attached).length <= 65536) {
                                 field = it
-                                if (it.text != value) onValueChange(it.text)
+                                if (it.text != written) emit(it.text)
                             }
                         },
                         label = label,
@@ -620,6 +771,7 @@ fun MarkdownEditor(
                         enabled = enabled,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (attached != null) AttachedDiagnosticsChip(enabled) { onValueChange(field.text) }
                 }
             }
         }

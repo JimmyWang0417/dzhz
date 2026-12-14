@@ -33,10 +33,18 @@ internal class DesktopAgentHost(
     private val auth: DesktopAuth,
     /** 密钥那一半的凭据保护器。 */
     private val protector: SecretProtector? = secretProtectorForPlatform(),
+    private val demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
+    private val current: () -> Boolean = { true },
 ) : AgentHost {
 
     /** 桌面没有系统闹钟（`set_alarm`），其余档都接得上：挑图、改设置（见 [DESKTOP_SETTING_KEYS]）、写自建日程、存文件、活动报名、打开页面（只开桌面打得开的）、读当前页。 */
-    override val honored: Set<AgentCapability> = setOf(
+    override fun captureSession() = current
+
+    override fun termWeek(): Int? = if (demo != null) null else runCatching {
+        com.xjtu.toolbox.schedule.ScheduleCache.currentWeek(desktopAccountCache(AccountContext.activeAccountId))
+    }.getOrNull()
+
+    override val honored: Set<AgentCapability> = if (demo != null) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.OPEN_PAGE) else setOf(
         AgentCapability.IMAGE_INPUT,
         AgentCapability.APP_SETTINGS,
         AgentCapability.SCHEDULE_EVENT_WRITE,
@@ -64,7 +72,8 @@ internal class DesktopAgentHost(
      */
     override fun interactiveTools(config: AgentConfig): AgentTools = buildTools(config, interactive = true)
 
-    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools = CompositeAgentTools(
+    private fun buildTools(config: AgentConfig, interactive: Boolean): AgentTools =
+        demo?.let { com.xjtu.toolbox.agent.demoAgentTools(it, memory(), DesktopDocBackend, this, interactive, pageOpenable = { r -> r.id in DESKTOP_OPENABLE_ROUTE_IDS }) { com.xjtu.toolbox.yellowpage.YellowPageApi(yellowPageClient) } } ?: CompositeAgentTools(
         primary = AgentToolRegistry(
             // 每次调用重建一份：env 与 `AgentMemory` 都按当前账号解析存储（切账号即切文件）。
             env = DesktopAgentToolEnv(auth),
@@ -101,7 +110,7 @@ internal class DesktopAgentHost(
 
     override fun writeAppSetting(key: String, value: String): String = appSettings.write(key, value)
 
-    override val supportsMcp = true
+    override val supportsMcp get() = demo == null
     override fun mcpTools(config: AgentConfig, confirm: suspend (String, String, String) -> Boolean): AgentTools =
         com.xjtu.toolbox.agent.McpAgentTools(config, confirm)
     override suspend fun testMcp(config: AgentConfig): String =
@@ -111,27 +120,32 @@ internal class DesktopAgentHost(
 
     // ── 登录态那几件 ──────────────────────────────────────────────────────────
 
-    override val accountId: String get() = AccountContext.activeAccountId.orEmpty()
+    override val accountId: String get() = if (demo != null) com.xjtu.toolbox.account.DEMO_ACCOUNT_ID else AccountContext.activeAccountId.orEmpty()
 
     /** 打招呼用的名字：空串（只问候，不写名字）。 */
     override val greetingName: String = ""
 
     /** 登录态指纹：与 `:app` 的 `isLoggedIn|activeUsername` 同义（这一端用户名就是激活账号）。 */
-    override val loginKey: String get() = "${auth.loggedIn}|${AccountContext.activeAccountId.orEmpty()}"
+    override val loginKey: String get() = if (demo != null) accountId else "${auth.loggedIn}|${AccountContext.activeAccountId.orEmpty()}"
 
     /** 正在等用户回短信验证码的那次询问（桌面有同一条链：`DesktopMfaDialog` 就是它弹的窗）。 */
     override val mfaRequests: Flow<AgentMfaRequest?>?
-        get() = auth.sessionManager.activeMfaRequest
+        get() = if (demo != null) null else auth.sessionManager.activeMfaRequest
             .map { req -> req?.let { AgentMfaRequest(it.siteName) } }
 
     // ── 落盘与取数（`:data` 的那四个类，构造后按账号动态解析路径）────────────
 
+    private fun suffix() = if (demo != null) com.xjtu.toolbox.agent.demoAgentSuffix else AccountContext.safeSuffix()
+    override fun memory() = if (demo != null) com.xjtu.toolbox.agent.demoAgentMemory { secureKeyValueStore(it) } else agentMemory()
+
     private val sessionStore = AgentSessionStore(
-        extraImageDirsOf = { listOf(DesktopAgentImages.dir()) },
+        suffixOf = ::suffix,
+        extraImageDirsOf = { listOf(DesktopAgentImages.dir(suffix())) },
     )
 
     /** 非敏感那半的存储：必须传 `secureKeyValueStore`（0600 的 `agent_config*<账号后缀>.properties`）。 */
     private val configStore = AgentConfigStore(
+        suffixOf = ::suffix,
         plainStoreOf = { secureKeyValueStore(it) },
         secureStoreOf = { suffix ->
             protectedSecureKeyValueStore(

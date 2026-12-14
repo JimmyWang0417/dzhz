@@ -7,4 +7,5 @@ import kotlinx.serialization.Serializable
 data class ServeStatus(
     val authenticated: Boolean,
     val uptimeSeconds: Long,
+    val developerOptions: Boolean = false,
 )

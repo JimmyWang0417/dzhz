@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** 工具层的纯逻辑那半边：工具清单（[agentToolDefinitions]）、它按 [AgentCapability] 做的取舍、参数访问器（[argStr] / [argInt] / [argBool]）、闹钟判据（[agentAlarmPlan]）、算术（[agentCalculate]）与缓存年龄文案（[agentCacheAgeText]）。 */
+/** 工具层的纯逻辑那半边：工具清单（[agentToolDefinitions]）、它按 [AgentCapability] 做的取舍、参数访问器（[argStr] / [argInt] / [argBool]）、闹钟判据（[agentAlarmPlan]）、算术（[agentCalculate]）与缓存时刻（[agentAsOf]）。 */
 class AgentToolCatalogTest {
 
     /** 工具清单里画出来的工具名，按画出来的顺序。 */
@@ -18,11 +18,11 @@ class AgentToolCatalogTest {
         (AppJson.parseToJsonElement(agentToolDefinitions(honored)) as JsonArray)
             .map { it.jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content }
 
-    /** 所有端都画的那 23 档（纯逻辑 + 取数）。 */
+    /** 所有端都画的那 24 档（纯逻辑 + 取数）。 */
     private val alwaysDrawn = listOf(
         "get_calendar", "get_schedule", "get_exam_schedule", "search_school_courses",
         "get_empty_rooms", "get_attendance", "get_grades", "get_card_info", "get_notifications",
-        "search_yellow_page", "preference", "find_faculty",
+        "search_yellow_page", "advisor_contact", "preference", "find_faculty",
         "get_library", "list_zyxf", "read_zyxf_file", "get_textbooks", "get_coupons",
         "get_lms", "get_lms_activity", "get_fitness_score", "app_guide", "search_campus_guide", "calculate",
     )
@@ -39,15 +39,15 @@ class AgentToolCatalogTest {
     }
 
     @Test
-    fun `全 honored 的端画全 30 档`() {
+    fun `全 honored 的端画全 31 档`() {
         val drawn = tools(AgentCapability.entries.toSet())
-        assertEquals(30, drawn.size)
+        assertEquals(31, drawn.size)
         assertEquals((alwaysDrawn + gated).sorted(), drawn.sorted())
         assertEquals(drawn.size, drawn.distinct().size, "工具名不能重复")
     }
 
     @Test
-    fun `什么都不接的端只画那 23 档`() {
+    fun `什么都不接的端只画那 24 档`() {
         val drawn = tools(emptySet())
         assertEquals(alwaysDrawn.size, drawn.size)
         assertEquals(alwaysDrawn.sorted(), drawn.sorted())
@@ -68,7 +68,7 @@ class AgentToolCatalogTest {
         assertEquals(AgentCapability.ALARM, AgentCapability.ofTool("set_alarm"))
         assertEquals(AgentCapability.APP_SETTINGS, AgentCapability.ofTool("app_setting"))
         assertEquals(AgentCapability.SCHEDULE_EVENT_WRITE, AgentCapability.ofTool("add_schedule_event"))
-        // 纯逻辑与取数那 23 档都不在清单里（= 任何端都放行）
+        // 纯逻辑与取数那 24 档都不在清单里（= 任何端都放行）
         alwaysDrawn.forEach { assertNull(AgentCapability.ofTool(it), "$it 不该被当成端能力") }
         assertNull(AgentCapability.ofTool("不存在的工具"))
     }
@@ -163,14 +163,9 @@ class AgentToolCatalogTest {
     }
 
     @Test
-    fun `缓存年龄文案`() {
-        assertEquals("刚刚", agentCacheAgeText(0))
-        assertEquals("刚刚", agentCacheAgeText(59_999))
-        assertEquals("约1分钟前", agentCacheAgeText(60_000))
-        assertEquals("约59分钟前", agentCacheAgeText(3_599_999))
-        assertEquals("约1小时前", agentCacheAgeText(3_600_000))
-        assertEquals("约23小时前", agentCacheAgeText(86_399_999))
-        assertEquals("约1天前", agentCacheAgeText(86_400_000))
+    fun `缓存时刻按北京时间写`() {
+        // 2026-12-07T06:30:00Z = 北京 14:30
+        assertEquals("2026-12-07 14:30", agentAsOf(1_796_625_000_000))
     }
 
     @Test

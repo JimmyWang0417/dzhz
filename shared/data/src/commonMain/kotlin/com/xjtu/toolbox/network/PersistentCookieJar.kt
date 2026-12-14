@@ -300,13 +300,15 @@ class PersistentCookieJar(private val prefsName: String = PREFS_NAME) : CookieJa
     }
 
     /**
-     * 编码单个 Cookie 为一行文本
-     * 格式: name|value|domain|path|expiresAt|secure|httpOnly|hostOnly
+     * 编码单个 Cookie 为一行文本：`v2|name|value|domain|path|expiresAt|secure|httpOnly|hostOnly`。
+     * 名字、值、域、路径都整段百分号编码（先编 `%` 本身）：只转义值里的竖线时，名字或路径里带竖线、
+     * 或值本身就含 `%7C` 这几个字，读回来就错位成别的域、别的值。
      */
     private fun encodeCookie(c: Cookie): String {
         return listOf(
-            c.name, c.value.replace("|", "%7C").replace("\n", "%0A"),
-            c.domain, c.path, c.expiresAt.toString(),
+            COOKIE_LINE_V2,
+            escapeField(c.name), escapeField(c.value), escapeField(c.domain), escapeField(c.path),
+            c.expiresAt.toString(),
             if (c.secure) "1" else "0",
             if (c.httpOnly) "1" else "0",
             if (c.hostOnly) "1" else "0"
@@ -314,15 +316,18 @@ class PersistentCookieJar(private val prefsName: String = PREFS_NAME) : CookieJa
     }
 
     private fun decodeCookie(line: String): Cookie? {
-        val parts = line.split("|")
+        // 旧格式（没有版本前缀）只转义过值里的竖线和换行，照旧读
+        val v2 = line.startsWith("$COOKIE_LINE_V2|")
+        val parts = (if (v2) line.removePrefix("$COOKIE_LINE_V2|") else line).split("|")
         if (parts.size < 8) return null
+        fun field(i: Int) = if (v2) unescapeField(parts[i]) else parts[i]
         return try {
             val builder = Cookie.Builder()
-                .name(parts[0])
-                .value(parts[1].replace("%7C", "|").replace("%0A", "\n"))
-                .path(parts[3])
+                .name(field(0))
+                .value(if (v2) unescapeField(parts[1]) else parts[1].replace("%7C", "|").replace("%0A", "\n"))
+                .path(field(3))
                 .expiresAt(parts[4].toLong())
-            if (parts[7] == "1") builder.hostOnlyDomain(parts[2]) else builder.domain(parts[2])
+            if (parts[7] == "1") builder.hostOnlyDomain(field(2)) else builder.domain(field(2))
             if (parts[5] == "1") builder.secure()
             if (parts[6] == "1") builder.httpOnly()
             builder.build()
@@ -338,5 +343,35 @@ class PersistentCookieJar(private val prefsName: String = PREFS_NAME) : CookieJa
         if (urlPath.startsWith(cookiePath) && cookiePath.endsWith("/")) return true
         if (urlPath.startsWith(cookiePath) && urlPath.getOrNull(cookiePath.length) == '/') return true
         return false
+    }
+}
+
+/** cookie 落盘行的版本前缀（见 [PersistentCookieJar] 的 encodeCookie）。 */
+private const val COOKIE_LINE_V2 = "v2"
+
+/** 落盘字段编码：`%`、竖线、换行、回车换成百分号转义，别的字符原样。 */
+internal fun escapeField(s: String): String = buildString(s.length) {
+    for (ch in s) when (ch) {
+        '%' -> append("%25")
+        '|' -> append("%7C")
+        '\n' -> append("%0A")
+        '\r' -> append("%0D")
+        else -> append(ch)
+    }
+}
+
+internal fun unescapeField(s: String): String = buildString(s.length) {
+    var i = 0
+    while (i < s.length) {
+        if (s[i] == '%' && i + 2 < s.length) {
+            when (s.substring(i + 1, i + 3)) {
+                "25" -> { append('%'); i += 3; continue }
+                "7C" -> { append('|'); i += 3; continue }
+                "0A" -> { append('\n'); i += 3; continue }
+                "0D" -> { append('\r'); i += 3; continue }
+            }
+        }
+        append(s[i])
+        i++
     }
 }

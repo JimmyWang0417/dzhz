@@ -73,6 +73,34 @@ class NotificationViewModelTest {
         assertEquals(1, source.feedCalls.size)
     }
 
+    @Test fun quickBlockAndUndoApplyToTheFeedAndRemoteSearchForJustOneSource() = runTest(dispatcher) {
+        val matches = listOf(NotificationSource.JWC, NotificationSource.GS).map {
+            Notification("培养通知", "https://example.invalid/search/${it.name}", it)
+        }
+        val api = FakeNotices(searchItems = matches)
+        val vm = NotificationViewModel(api, preferences).also { store.put("notices", it) }
+        runCurrent()
+        vm.selectSources(matches.map { it.source }.toSet())
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        vm.searchQuery = "培养"
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        advanceTimeBy(501)
+        runCurrent()
+
+        val addition = assertNotNull(vm.blockWords(NotificationSource.JWC, listOf("培养", "教师")))
+        assertEquals(listOf(NotificationSource.GS), vm.notifications.filter(vm::visibleInList).map { it.source })
+        assertEquals(listOf(NotificationSource.GS), vm.searchResults.orEmpty().filter(vm::passesRules).map { it.source })
+        assertEquals(listOf("培养", "教师"), NoticeRuleStore(preferences).load()[NotificationSource.JWC]?.blockWords)
+        assertEquals(1, api.searchCalls.size)
+
+        vm.undoBlockedWords(addition)
+        assertEquals(matches.map { it.source }.toSet(), vm.notifications.filter(vm::visibleInList).map { it.source }.toSet())
+        assertEquals(matches, vm.searchResults.orEmpty().filter(vm::passesRules))
+        assertEquals(emptyMap(), NoticeRuleStore(preferences).load())
+    }
+
     @Test fun failedSourceIsReportedInsteadOfAnEmptyFeed() = runTest(dispatcher) {
         val vm = NotificationViewModel(FakeNotices(fail = true), preferences).also { store.put("notices", it) }
         runCurrent()
@@ -100,7 +128,10 @@ class NotificationViewModelTest {
         assertEquals(setOf(NotificationSource.EE), vm.selectedSources)
     }
 
-    private class FakeNotices(val fail: Boolean = false) : NoticeSource {
+    private class FakeNotices(
+        val fail: Boolean = false,
+        val searchItems: List<Notification> = emptyList(),
+    ) : NoticeSource {
         val feedCalls = mutableListOf<Set<NotificationSource>>()
         val searchCalls = mutableListOf<Pair<Set<NotificationSource>, String>>()
         override suspend fun page(source: NotificationSource, page: Int): NotificationPage = error("Use selected sources")
@@ -111,7 +142,7 @@ class NotificationViewModelTest {
         }
         override suspend fun search(sources: List<NotificationSource>, keyword: String): MergedNotificationPage {
             searchCalls += sources.toSet() to keyword
-            return MergedNotificationPage(emptyList(), emptySet(), false)
+            return MergedNotificationPage(searchItems, emptySet(), false)
         }
     }
 }

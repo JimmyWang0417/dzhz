@@ -7,7 +7,7 @@ import org.junit.Test
 class SearchUrlTest {
     @Test
     fun keepsExplicitScheme() {
-        assertEquals("http://bkkq.xjtu.edu.cn/a?b=1", searchUrlOf(" http://bkkq.xjtu.edu.cn/a?b=1 "))
+        assertEquals("http://kq.xjtu.edu.cn/a?b=1", searchUrlOf(" http://kq.xjtu.edu.cn/a?b=1 "))
         assertEquals("HTTPS://example.com", searchUrlOf("HTTPS://example.com"))
         assertEquals("http://localhost:8080/x", searchUrlOf("http://localhost:8080/x"))
     }

@@ -9,11 +9,16 @@ class AppInboxSource(
     private val sessionManager: SessionManager?,
     /** 本端独有的图书馆座位补拉；`null` = 本端没有那一路（桌面端）。见类 KDoc。 */
     private val requeryLibraryBooking: (suspend () -> Unit)? = null,
+    /** 首页后台刷新复用此源，禁止在后台触发验证码交互。 */
+    private val silent: Boolean = false,
+    private val publishIfCurrent: (() -> Unit) -> Unit = { it() },
 ) : InboxSource {
 
     override suspend fun refresh(account: String?) {
         val manager = sessionManager ?: return
-        SchoolInbox.refresh(manager.ensureSite(LoginType.YWTB, userInitiated = true), account)
+        if (!silent || SchoolInbox.isDue(account)) {
+            SchoolInbox.refresh(manager.ensureSite(LoginType.YWTB, userInitiated = !silent, silent = silent), account, publishIfCurrent)
+        }
     }
 
     /** 用户没主动要刷新，登录要静默。 */

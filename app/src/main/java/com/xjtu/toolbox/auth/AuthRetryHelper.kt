@@ -7,6 +7,9 @@ import com.xjtu.toolbox.nav.AppRoute
  * 1. 把 [route] 对应站点的已缓存登录标记为失效；
  * 2. 退出当前页，由导航根部自动重新打开它（途中按需登录，必要时走 MFA），整个过程对用户透明。
  *
+ * [window] 是哪个窗口来重开（[AppLoginState.PendingRetry.window]）：页面不用管，由窗口提供的
+ * `LocalAuthExpiry` 填。
+ *
  * 页面内典型用法：
  * ```
  * try { ... }
@@ -15,7 +18,11 @@ import com.xjtu.toolbox.nav.AppRoute
  * }
  * ```
  */
-fun AppLoginState.handleAuthExpired(route: AppRoute, onBack: () -> Unit) {
-    markStaleAndRetry(route)
+fun AppLoginState.handleAuthExpired(
+    route: AppRoute,
+    onBack: () -> Unit,
+    window: String = AppLoginState.PendingRetry.MAIN_WINDOW,
+) {
+    markStaleAndRetry(route, window)
     onBack()
 }

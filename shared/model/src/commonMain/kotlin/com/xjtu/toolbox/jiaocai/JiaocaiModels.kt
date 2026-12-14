@@ -28,7 +28,6 @@ data class JiaocaiTermTextbook(
     val textbookName: String,
     val author: String = "",
     val publisher: String = "",
-    val isbn: String = "",
 )
 
 /** 「本学期我的教材」那一行从教务那份（`:core` 的 [TextbookItem]）过来的映射。 */
@@ -40,7 +39,6 @@ fun List<TextbookItem>.toJiaocaiTermTextbooks(): List<JiaocaiTermTextbook> =
                 textbookName = it.textbookName,
                 author = it.author,
                 publisher = it.publisher,
-                isbn = it.isbn,
             )
         }
 

@@ -89,7 +89,7 @@ class LmsBulletinParseTest {
         assertEquals(1, bulletin.uploads.size)
         assertEquals("课程大纲.pdf", bulletin.uploads[0].name)
         assertEquals(33671, bulletin.uploads[0].courseId)
-        assertEquals("https://lms.xjtu.edu.cn/api/uploads/12345/blob", bulletin.uploads[0].downloadUrl)
+        assertEquals("https://lms-new.xjtu.edu.cn/api/uploads/12345/blob", bulletin.uploads[0].downloadUrl)
 
         // 配图链接的提取在 feature:lms（LmsBulletinImageUrlTest）
         assertTrue(bulletin.content.contains("in-rich-content"))

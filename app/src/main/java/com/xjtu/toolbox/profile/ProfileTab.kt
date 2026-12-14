@@ -1,27 +1,25 @@
 package com.xjtu.toolbox.profile
 
+import com.xjtu.toolbox.demo.DemoStudent
+import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
+import com.xjtu.toolbox.dev.DemoOptions
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -30,23 +28,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.xjtu.toolbox.ui.sensitive
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.home.EnrollmentCertificate
 import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.platform.copyOnLongPress
-import com.xjtu.toolbox.platform.rememberCopyText
-import com.xjtu.toolbox.platform.rememberPhoneDialer
-import com.xjtu.toolbox.ui.components.AppDropdownMenu
-import com.xjtu.toolbox.ui.components.AppDropdownMenuItem
-import com.xjtu.toolbox.util.toDialableTels
-import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -62,7 +50,6 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -76,145 +63,16 @@ import com.xjtu.toolbox.account.ProfileHeroCard
 import com.xjtu.toolbox.account.ProfileMenuGroup
 import com.xjtu.toolbox.account.ProfileMenuRow
 import com.xjtu.toolbox.account.ProfileTipsRow
+import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
+import com.xjtu.toolbox.hello.HelloProfileStore
+import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.account.profilePressOverlay
 import com.xjtu.toolbox.nav.AppRoute
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
-
-/**
- * 学籍档案卡。数据来自 hello.xjtu.edu.cn，字段缺失时整行不渲染——
- * 宁可少一行，也不要出现"专业：—"这种占位。
- */
-@Composable
-private fun ProfileInfoCard(p: com.xjtu.toolbox.hello.HelloProfile, modifier: Modifier = Modifier) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(
-        modifier
-            .fillMaxWidth()
-            .squircleClip(PROFILE_RADIUS)
-            .background(AppCardColor)
-    ) {
-        ProfileMenuRow(
-            icon = Icons.Default.School,
-            tint = TINT_BLUE,
-            title = "学籍信息",
-            subtitle = p.departmentName.takeIf { it.isNotBlank() },
-            trailingIcon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-            onClick = { expanded = !expanded },
-        )
-        AnimatedVisibility(visible = expanded) {
-            // 左缘对齐标题文字，行距统一 8dp，导师一组再多空 6dp
-            Column(
-                Modifier.fillMaxWidth().padding(
-                    start = CouiPreferenceSpec.dividerStartInset,
-                    end = CouiPreferenceSpec.rowPaddingHorizontal,
-                    bottom = 14.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val rows = buildList {
-                    p.departmentName.takeIf { it.isNotBlank() }?.let { add("学院" to it) }
-                    p.academyName.takeIf { it.isNotBlank() }?.let { add("书院" to it) }
-                    p.professionName.takeIf { it.isNotBlank() }?.let { add("专业" to it) }
-                    p.className.takeIf { it.isNotBlank() }?.let { add("班级" to it) }
-                    p.campusName.takeIf { it.isNotBlank() }?.let { add("校区" to it) }
-                    if (p.grade > 0) {
-                        val len = if (p.schoolingLen > 0) "（学制 ${p.schoolingLen} 年）" else ""
-                        add("年级" to "${p.grade} 级$len")
-                    }
-                    p.enterSchoolDate.takeIf { it.isNotBlank() }?.let { add("入学" to it) }
-                    p.cardId.takeIf { it.isNotBlank() }?.let { add("校园卡号" to it) }
-                }
-                rows.forEach { (label, value) -> InfoLine(label, value) }
-
-                if (p.hasMentor()) {
-                    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        p.counselorName.takeIf { it.isNotBlank() }?.let { MentorLine("辅导员", it, p.counselorPhone) }
-                        p.counselorOffice.takeIf { it.isNotBlank() }?.let { InfoLine("办公室", it) }
-                        p.classTeacherName.takeIf { it.isNotBlank() }?.let { MentorLine("班主任", it, p.classTeacherPhone) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 辅导员 / 班主任一行：姓名 + 电话。
- *
- * 只有 [toDialableTels] 解析出号码时才画成可点的蓝色：一个号码直接拨，多个号码先弹菜单选；
- * 长按复制原文（保留分机号）。号码紧跟姓名，多个号码放不下就换行，不挤掉姓名。
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun MentorLine(label: String, name: String, phone: String) {
-    val dial = rememberPhoneDialer()
-    val copy = rememberCopyText()
-    val numbers = remember(phone) { phone.toDialableTels() }
-    val shown = remember(phone) { phone.withXianAreaCode() }
-    var choosing by remember { mutableStateOf(false) }
-
-    Row(Modifier.fillMaxWidth()) {
-        InfoLabel(label)
-        Text(
-            name,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 112.dp).copyOnLongPress(name, copy)
-        )
-        if (phone.isNotBlank()) {
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f)) {
-                Text(
-                    shown,
-                    style = MiuixTheme.textStyles.body2,
-                    color = if (numbers.isEmpty()) MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    else MiuixTheme.colorScheme.primary,
-                    modifier = if (numbers.isEmpty()) Modifier.copyOnLongPress(shown, copy)
-                    else Modifier.combinedClickable(
-                        onClickLabel = if (numbers.size == 1) "拨打 ${numbers[0]}" else "选择号码拨打",
-                        onLongClickLabel = "复制号码",
-                        onLongClick = { copy(shown) },
-                    ) { if (numbers.size == 1) dial(numbers[0]) else choosing = true }
-                )
-                AppDropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                    numbers.forEach { number ->
-                        AppDropdownMenuItem(
-                            text = { Text("拨打 $number") },
-                            onClick = {
-                                choosing = false
-                                dial(number)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoLine(label: String, value: String) {
-    val copy = rememberCopyText()
-    Row(Modifier.fillMaxWidth().copyOnLongPress(value, copy)) {
-        InfoLabel(label)
-        Text(value, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-    }
-}
-
-/** 标签列定宽 64dp，标签都控制在四个字以内，免得折行。 */
-@Composable
-private fun InfoLabel(label: String) = Text(
-    label,
-    style = MiuixTheme.textStyles.body2,
-    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    modifier = Modifier.width(64.dp)
-)
 
 /** 同一组菜单行之间的细线：直接用设置页那条共享的实现（1px、从文字起点开始）。 */
 @Composable
@@ -233,6 +91,7 @@ internal fun ProfileTab(
     credentialStore: CredentialStore,
     accountManager: com.xjtu.toolbox.account.AccountManager,
     onNavigate: (AppRoute) -> Unit,
+    demo: DemoStudent? = null,
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     /** 悬浮底栏的总占位高度（= MainScreen 的 floatingBarReserve）：底栏浮在内容之上，页面末尾得自己留出来。 */
     extraBottomPadding: androidx.compose.ui.unit.Dp = 0.dp,
@@ -240,11 +99,14 @@ internal fun ProfileTab(
     contentTopPadding: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
+    val isLoggedIn = demo != null || loginState.isLoggedIn
+    val activeUsername = demo?.studentId ?: loginState.activeUsername
 
     // 登录表单状态
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isLoggingIn by remember { mutableStateOf(false) }
+    var refreshAfterLogin by remember { mutableStateOf<AccountActivation?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
     var loginProgress by remember { mutableStateOf(0f) }   // 0.0 ~ 1.0
     var loginStage by remember { mutableStateOf("") }       // 当前步骤描述
@@ -255,27 +117,31 @@ internal fun ProfileTab(
     val ctx = LocalContext.current
     // 只在副作用里等它变真，组合里不读（读了整页每次切底栏都重组）
     val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    var helloProfile by remember {
-        mutableStateOf(com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx))
+    var helloProfile by remember(loginState.accountId) {
+        mutableStateOf(if (demo != null) com.xjtu.toolbox.hello.HelloProfile(
+            name = demo.name, sno = demo.studentId, departmentName = demo.department,
+            professionName = demo.major, className = demo.className, academyName = demo.academy,
+            campusName = demo.campus, grade = demo.grade, schoolingLen = demo.schoolingYears, cardId = demo.cardNumber,
+        ) else loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
     // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
-    var helloAvatar by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var helloAvatar by remember(loginState.accountId) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     /**
      * 学工档案拿到的姓名同时记成账号昵称。档案缓存在 cacheDir，会被系统清理、升级清缓存
      * 抹掉；昵称以前只从一网通办来，而一网通办经常登不上，两头都落空时"我的"页就只剩学号。
      */
-    fun rememberRealName(name: String?) {
+    fun rememberRealName(accountId: String, name: String?) {
         if (name.isNullOrBlank() || name == loginState.cachedNickname) return
         loginState.cachedNickname = name
         credentialStore.saveNickname(name)
-        loginState.accountId.takeIf { it.isNotEmpty() }?.let { accountManager.updateNickname(it, name) }
+        accountManager.updateNickname(accountId, name)
     }
     // ── 自定义头像 ──
     // 默认仍是学工证件照，用户点头像可换成自己的图；换完只刷新这一处 state，不动档案缓存。
     var showAvatarSheet by remember { mutableStateOf(false) }
     var hasCustomAvatar by remember {
-        mutableStateOf(com.xjtu.toolbox.hello.HelloProfileStore.hasCustomAvatar(ctx))
+        mutableStateOf(demo == null && HelloProfileStore.hasCustomAvatar(ctx))
     }
     var avatarSaving by remember { mutableStateOf(false) }
     /** 用户自己换 / 恢复头像的次数，头像只在它变化时弹一下。 */
@@ -286,29 +152,58 @@ internal fun ProfileTab(
     val avatarPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || demo != null || DemoOptions.isActive()) return@rememberLauncherForActivityResult
         avatarCropUri = uri
     }
 
-    LaunchedEffect(loginState.isLoggedIn, loginState.activeUsername) {
-        if (!loginState.isLoggedIn) {
-            helloProfile = null
-            helloAvatar = null
-            return@LaunchedEffect
+    suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
+        val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
+            ?: return
+        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
+        accountManager.withActivation(activation) {
+            helloProfile = profile
+            helloAvatar = avatar
+            rememberRealName(activation.accountId, profile.name)
         }
-        // 切账号后缓存目录随之变化，这里重新读一次本账号的
-        helloProfile = com.xjtu.toolbox.hello.HelloProfileStore.cached(ctx)
-        helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-        hasCustomAvatar = com.xjtu.toolbox.hello.HelloProfileStore.hasCustomAvatar(ctx)
-        // 联网（可能要短信验证）等这一页真显示了再做：底栏会在后台提前落地这一页
-        androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-        com.xjtu.toolbox.hello.HelloProfileStore
-            .ensure(ctx, loginState.sessionManager)
-            ?.let {
-                helloProfile = it
-                helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-                rememberRealName(it.name)
+    }
+
+    suspend fun refreshYwtb(activation: AccountActivation) = withContext<Unit>(Dispatchers.IO) {
+        if (loginState.ywtbUserInfo != null || !accountManager.isCurrentActivation(activation)) return@withContext
+        try {
+            val site = accountManager.sessionManager.ensureSite(LoginType.YWTB)
+            val info = YwtbApi(site).getUserInfo()
+            accountManager.withActivation(activation) {
+                if (loginState.ywtbUserInfo != null) return@withActivation
+                loginState.ywtbUserInfo = info
+                rememberRealName(activation.accountId, info.userName)
+                applyDetectedAccountType(ctx, loginState, activation.accountId, info.identityTypeName)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("ProfileTab", "YWTB profile refresh failed", e)
+        }
+    }
+
+    val accountId = loginState.accountId
+    LaunchedEffect(accountId, isLoggingIn) {
+        // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
+        if (demo != null || isLoggingIn || accountId.isBlank()) return@LaunchedEffect
+        accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
+            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
+            accountManager.withActivation(initial) {
+                helloAvatar = avatar
+                hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
+            }
+        }
+        val justLoggedIn = refreshAfterLogin?.takeIf { it.accountId == accountId }
+        if (justLoggedIn == null || !accountManager.isCurrentActivation(justLoggedIn)) {
+            androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
+        }
+        val activation = accountManager.captureActivation()?.takeIf { it.accountId == accountId }
+            ?: return@LaunchedEffect
+        launch { refreshHello(activation, force = activation == justLoggedIn) }
+        launch { refreshYwtb(activation) }
     }
 
     // 智能登录：JWXT→核心登录→YWTB后台
@@ -317,19 +212,13 @@ internal fun ProfileTab(
         isLoggingIn = true
         loginError = null
         loginProgress = 0f
-        loginState.prepareCredentialsForLogin(user, pwd)
 
         scope.launch {
             loginStage = "认证中…"
             loginProgress = 0.1f
             try {
-                withContext(Dispatchers.IO) {
-                    loginState.ensureCampusDetected()
-                    loginState.sessionManager?.purgeAnonymousSession()
-                    loginState.sessionManager?.ensureSite(LoginType.JWXT, userInitiated = true)
-                }
+                refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
             } catch (e: Exception) {
-                loginState.discardPreparedCredentials()
                 isLoggingIn = false
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
@@ -339,43 +228,8 @@ internal fun ProfileTab(
             }
 
             loginProgress = 1f
-            // 先落库并把会话搬进账号命名空间，再让界面切成已登录
-            accountManager.persistCurrentLogin(user, pwd, loginState.accountType)
-            loginState.saveCredentials(user, pwd)
             isLoggingIn = false
-
-            // ── 后台: 仅预热必要 SSO，其余子系统由用户进入时按需登录 ──
-            // 姓名、头像来自学工档案，和一网通办互不依赖，两路同时开始：
-            // 以前串在一网通办后面，它慢或者登不上时，头像和姓名要白等十几秒。
-            // 而且要在预热（onWarmupRequest）之前发起：所有站点的 CAS 登录共用一把公平锁排队，
-            // 先发起的先登，档案不该排在一串子系统预热后面。
-            scope.launch(Dispatchers.IO) {
-                try {
-                    helloProfile = com.xjtu.toolbox.hello.HelloProfileStore
-                        .ensure(ctx, loginState.sessionManager, force = true) { p ->
-                            // 档案一到先上姓名、专业，头像下完再补
-                            helloProfile = p
-                            rememberRealName(p.name)
-                        }
-                    helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-                } catch (_: Exception) { }
-            }
             onWarmupRequest()
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val ywtbSite = loginState.sessionManager?.ensureSite(LoginType.YWTB)
-                    if (ywtbSite != null && loginState.ywtbUserInfo == null) {
-                        loginState.ywtbUserInfo = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
-                        // YWTB 拿到昵称后回写到 AccountStore
-                        loginState.ywtbUserInfo?.userName?.let { name ->
-                            accountManager.updateNickname(user, name)
-                        }
-                        // 身份（本科生/研究生）以学校的登记为准，不劳用户自己在设置里选。
-                        // identityTypeName 是一网通办返回的原字段，见 AccountType.fromIdentityName。
-                        applyDetectedAccountType(ctx, loginState, loginState.ywtbUserInfo?.identityTypeName)
-                    }
-                } catch (_: Exception) { }
-            }
         }
     }
 
@@ -455,34 +309,12 @@ internal fun ProfileTab(
         }
     }
 
-    // 已登录时后台补一次一网通办的基础信息（身份校正也在这里）
-    if (loginState.isLoggedIn) {
-        LaunchedEffect(loginState.hasCredentials) {
-            if (loginState.ywtbUserInfo != null) return@LaunchedEffect
-            if (!loginState.hasCredentials) return@LaunchedEffect
-            // 同上：等这一页真显示了再登一网通办
-            androidx.compose.runtime.snapshotFlow { pageVisible.value }.first { it }
-            if (loginState.ywtbUserInfo != null) return@LaunchedEffect
-            withContext(Dispatchers.IO) {
-                val ywtbSite = runCatching { loginState.sessionManager?.ensureSite(LoginType.YWTB) }.getOrNull()
-                if (ywtbSite != null && loginState.ywtbUserInfo == null) {
-                    runCatching {
-                        loginState.ywtbUserInfo = com.xjtu.toolbox.ywtb.YwtbApi(ywtbSite).getUserInfo()
-                        // 老用户不会再走一次首登流程，身份校正得在这儿也挂一次，
-                        // 否则升级上来的人还停在当初手选的那个值上。
-                        applyDetectedAccountType(ctx, loginState, loginState.ywtbUserInfo?.identityTypeName)
-                    }
-                }
-            }
-        }
-    }
-
     // 账号数、下载统计都在后台读一次：以前 accountCount() 直接写在组合里，每次重组都解析一遍加密账号库
-    val accountCount by produceState(0, loginState.accountId) {
-        value = withContext(Dispatchers.IO) { runCatching { accountManager.accountCount() }.getOrDefault(0) }
+    val accountCount by produceState(0, loginState.accountId, DemoOptions.added) {
+        value = withContext(Dispatchers.IO) { runCatching { accountManager.accountCount() }.getOrDefault(0) } + if (DemoOptions.added) 1 else 0
     }
     val downloadSummary by produceState<String?>(null, loginState.isLoggedIn) {
-        if (!loginState.isLoggedIn) return@produceState
+        if (demo != null || !loginState.isLoggedIn) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val stats = com.xjtu.toolbox.media.AppDownloadManager.getInstance(ctx).getDownloadStats()
@@ -528,12 +360,16 @@ internal fun ProfileTab(
     }
 
     // ── UI ──
+    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
     Column(
         Modifier
             .fillMaxSize()
-            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
+            // 顶栏的连接挂在回弹里面（#958）：下拉的余量先给顶栏展开大标题，剩下的才给回弹。
+            // 挂在外面时余量先被回弹吃光——这一页内容只比一屏长一点，上滑全被折叠吃掉、正文从没滚过，
+            // 「回到顶部」的位置上报也就不会把标题拉回来，大标题收起后再也展不开
             .overScrollVertical()
-            .verticalScroll(com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior))
+            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
+            .verticalScroll(scroll)
     ) {
         // 玻璃顶栏：内容铺到顶栏下面，留白放在滚动内容里
         Spacer(Modifier.height(contentTopPadding))
@@ -544,10 +380,10 @@ internal fun ProfileTab(
                 .padding(top = 8.dp),
         ) {
             ProfileHeroCard(
-                isLoggedIn = loginState.isLoggedIn,
+                isLoggedIn = isLoggedIn,
                 name = displayName,
                 // 学号和专业各占一行；专业太长时自己吃省略号
-                subtitle = listOfNotNull(loginState.activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
+                subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
                     .joinToString("\n"),
                 // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
                 tags = listOfNotNull(
@@ -557,7 +393,8 @@ internal fun ProfileTab(
                 avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
                 avatarVersion = avatarVersion,
                 onAvatarClick = {
-                    if (hasCustomAvatar) showAvatarSheet = true
+                    if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
+                    else if (hasCustomAvatar) showAvatarSheet = true
                     else avatarPicker.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
@@ -567,7 +404,7 @@ internal fun ProfileTab(
             )
             Spacer(Modifier.height(PROFILE_GAP))
 
-            if (!loginState.isLoggedIn) {
+            if (!isLoggedIn) {
                 // ━━ 未登录 → 登录表单 ━━
                 Column(
                     Modifier
@@ -681,38 +518,18 @@ internal fun ProfileTab(
                 }
             } else {
                 // ━━ 已登录 ━━
-                helloProfile?.takeIf { it.hasContent() }?.let { p ->
-                    ProfileInfoCard(p, Modifier.enterOnce(1))
-                    Spacer(Modifier.height(PROFILE_GAP))
+                // #857：个人档案是独立功能页，这里只留入口
+                ProfileMenuGroup(Modifier.enterOnce(1)) {
+                    ProfileMenuRow(
+                        Icons.Default.School, TINT_BLUE, "个人档案",
+                        onClick = { onNavigate(AppRoute.StudentInfo) },
+                        subtitle = "学籍、老师与联系方式",
+                        route = AppRoute.StudentInfo,
+                    )
                 }
+                Spacer(Modifier.height(PROFILE_GAP))
 
-                if (loginState.accountType == AccountType.UNDERGRADUATE) {
-                    var showCertificate by remember { mutableStateOf(false) }
-                    // 学业进度、成绩单只放首页（首页保证带上，见 HomeLayoutStore.withEveryService）
-                    Box {
-                        ProfileMenuGroup(Modifier.enterOnce(2)) {
-                            ProfileMenuRow(Icons.Default.School, TINT_TEAL, "在读证明", subtitle = "中文或中英文",
-                                onClick = { showCertificate = true })
-                        }
-                        com.xjtu.toolbox.ui.components.AppDropdownMenu(
-                            expanded = showCertificate,
-                            onDismissRequest = { showCertificate = false },
-                            morph = com.xjtu.toolbox.ui.components.MenuMorph.FromRow,
-                        ) {
-                            EnrollmentCertificate.entries.forEach { certificate ->
-                                com.xjtu.toolbox.ui.components.AppDropdownOption(
-                                    text = certificate.label,
-                                    selected = false,
-                                    onClick = {
-                                        showCertificate = false
-                                        onNavigate(AppRoute.Browser(certificate.url))
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(PROFILE_GAP))
-                }
+                // #720：在读证明收进首页「证明材料」，这里不再单列
 
                 ProfileMenuGroup(Modifier.enterOnce(3)) {
                     ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
@@ -722,7 +539,7 @@ internal fun ProfileTab(
                     ProfileMenuRow(
                         Icons.Default.Extension, TINT_TEAL, "插件",
                         onClick = { onNavigate(AppRoute.Plugins) },
-                        subtitle = "给盒子加功能的小包",
+                        subtitle = "安装与管理功能扩展",
                         route = AppRoute.Plugins,
                     )
                     MenuDivider()
@@ -781,7 +598,8 @@ internal fun ProfileTab(
                                 text = "退出登录",
                                 onClick = {
                                     showLogoutDialog.value = false
-                                    scope.launch { accountManager.logoutCurrent() }
+                                    if (demo == null) scope.launch { accountManager.logoutCurrent() }
+                                    else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
                                 },
                                 modifier = Modifier.weight(1f),
                                 colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors()

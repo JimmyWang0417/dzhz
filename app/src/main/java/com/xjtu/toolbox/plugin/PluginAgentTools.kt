@@ -14,6 +14,8 @@ internal class PluginAgentTools(private val manager: PluginManager) : AgentTools
 
     override val toolDefinitions: String get() = manager.toolDefinitions()
 
+    override fun discoveryScopeOf(toolName: String): String = manager.toolDiscoveryScope(toolName)
+
     /** 插件工具是本地代码，不占学校站点的限流分组。 */
     override fun rateLimitKeyOf(toolName: String): String? = null
 

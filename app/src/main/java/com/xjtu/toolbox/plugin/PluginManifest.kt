@@ -1,10 +1,12 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.plugin.api.PluginApi
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * 插件包的清单 `dzhz.plugin.json`（包里根目录那份）。
@@ -29,12 +31,15 @@ internal data class PluginPackageManifest(
     val projectUrl: String = "",
     /** 插件图标在包内的路径（可选）。 */
     val icon: String = "",
-    /** `dex` / `web` / `declarative`。 */
+    /** `dex` / `web` / `web-ui` / `declarative`。 */
     val type: String = "dex",
     /** dex 插件的插件 API 版本，必须等于 PluginApi.VERSION。 */
     val apiVersion: Int = 0,
     val dex: PluginDexPart? = null,
     val web: PluginWebPart? = null,
+    val webUi: PluginWebUiPart? = null,
+    /** 插件要借宿主身份访问的统一认证站点（#631），经 [PluginContext.siteRequest] 使用。 */
+    val casSites: List<PluginCasSite> = emptyList(),
     val files: List<PluginFileEntry> = emptyList(),
     /** 签名公钥（ECDSA P-256，SPKI DER 的 Base64）。 */
     val pubkey: String = "",
@@ -54,7 +59,37 @@ internal data class PluginDexPart(
     val entryClass: String,
     val pages: List<PluginPageManifest> = emptyList(),
     val tools: List<PluginToolManifest> = emptyList(),
+    val readerAssistant: PluginReaderAssistant? = null,
+    val readerAnnotations: PluginReaderAnnotations? = null,
 )
+
+@Serializable
+internal data class PluginReaderAnnotations(
+    val ink: List<PluginReaderColor>,
+    val highlighter: List<PluginReaderColor>,
+    val inkWidths: PluginReaderWidths? = null,
+    val highlighterWidths: PluginReaderWidths? = null,
+)
+
+@Serializable
+internal data class PluginReaderColor(val label: String, val rgb: String)
+
+@Serializable
+internal data class PluginReaderWidths(val minPercent: Int, val maxPercent: Int, val defaultPercent: Int)
+
+/** 教材阅读器入口。宿主在用户点击后准备单页图及可编辑的小岱草稿。 */
+@Serializable
+internal data class PluginReaderAssistant(
+    val actionLabel: String = "问小岱",
+    val presentation: PluginReaderPresentation = PluginReaderPresentation.SidebarOnWide,
+    val prompt: String = "请讲解教材的{page}，概括主要内容，解释难懂的概念。看不清的部分请指出。",
+)
+
+@Serializable
+internal enum class PluginReaderPresentation {
+    @SerialName("sidebar_on_wide") SidebarOnWide,
+    @SerialName("agent_panel") AgentPanel,
+}
 
 /** web 插件：宿主用内置浏览器打开 [startUrl]，只允许 [origins] 里的站点。 */
 @Serializable
@@ -66,6 +101,11 @@ internal data class PluginWebPart(
     /** 宿主能给网页的能力，目前只认 `theme`。 */
     val capabilities: List<String> = emptyList(),
     /**
+     * 关联的统一认证站点，引用顶层 [PluginPackageManifest.casSites] 的 `id`（#631）。
+     * 打开页面前宿主先替用户完成登录，再把会话 cookie 同步给 WebView（仅直连模式）。
+     */
+    val casSites: List<String> = emptyList(),
+    /**
      * WebVPN 策略，四个取值：
      * - `required`：必须走 VPN，用户不能关；
      * - `optional_on`：可选，默认开；
@@ -73,6 +113,29 @@ internal data class PluginWebPart(
      * - `off`：必须直连，用户不能开。
      */
     val vpn: String = "off",
+)
+
+/** 本地签名脚本，只能扩展宿主明确开放的学校页面。 */
+@Serializable
+internal data class PluginWebUiPart(
+    val target: String,
+    val script: String,
+)
+
+/**
+ * 插件声明的统一认证站点（#631）。宿主为每个声明维护一个 [com.xjtu.toolbox.auth.CasSiteSession]，
+ * 插件经 `PluginContext.siteRequest(siteId, …)` 借用会话发请求；cookie 不对插件开放。
+ */
+@Serializable
+internal data class PluginCasSite(
+    /** 站点标识；`siteRequest` 的 `siteId`。插件内唯一。 */
+    val id: String,
+    /** 入口地址：宿主从这里跟完 CAS 跳转落到本站，即算登录成功。 */
+    val entryUrl: String,
+    /** 请求允许落在这上面的域名（小写主机名）。空 = 只允许入口地址的主机。 */
+    val domains: List<String> = emptyList(),
+    /** 域名是否必须经 WebVPN 才可达（校外直连不通就填 true，跟随全局校内外判定）。 */
+    val mustUseWebVpn: Boolean = true,
 )
 
 @Serializable
@@ -156,7 +219,7 @@ internal data class PluginManifest(
     val id: String,
     val name: String,
     val summary: String = "",
-    /** `dex` 或 `web`。 */
+    /** `dex` / `web` / `web-ui`。 */
     val type: String = "dex",
     val author: String = "",
     val authorUrl: String = "",
@@ -177,8 +240,17 @@ internal data class PluginManifest(
     val webAllowSubdomains: Boolean = false,
     /** web 插件的 WebVPN 策略原值（见 [PluginWebPart.vpn]）。 */
     val webVpn: String = "off",
+    val webUiTarget: String = "",
+    val webUiScript: PluginFileEntry? = null,
+    /** 声明的统一认证站点（#631），dex 与 web 都可有。 */
+    val casSites: List<PluginCasSite> = emptyList(),
+    /** web 插件关联的统一认证站点 id（引用 [casSites]）。 */
+    val webCasSites: List<String> = emptyList(),
+    val readerAssistant: PluginReaderAssistant? = null,
+    val readerAnnotations: PluginReaderAnnotations? = null,
 ) {
     val isWeb: Boolean get() = type == "web"
+    val isWebUi: Boolean get() = type == "web-ui"
 
     fun pageTitle(pageId: String): String =
         pages.firstOrNull { it.id == pageId }?.title?.takeIf { it.isNotBlank() } ?: name
@@ -188,6 +260,13 @@ internal val ID_PATTERN = Regex("^[a-z][a-z0-9_.]{1,31}$")
 internal val PAGE_ID_PATTERN = Regex("^[A-Za-z0-9_-]{1,32}$")
 internal val TOOL_NAME_PATTERN = Regex("^[A-Za-z0-9_-]{1,20}$")
 internal val HEX_SHA256_PATTERN = Regex("^[0-9a-f]{64}$")
+/** 小写主机名（至少一个点，如 `yjs.xjtu.edu.cn`）。 */
+internal val DOMAIN_PATTERN = Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+/** casSites 数量上限（#631）：每个站点一个 CAS 会话，多了登录排队会拖累全局。 */
+internal const val CAS_SITE_MAX = 4
+/** 每个 casSite 的域名白名单上限。 */
+internal const val CAS_SITE_DOMAIN_MAX = 8
 
 /**
  * 把包里那份清单拍成运行时形态。两套字段之间的一致性由 [validatePackageManifest] 保证。
@@ -212,6 +291,9 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             pages = part.pages,
             tools = part.tools,
             dexApk = part.apk,
+            casSites = casSites,
+            readerAssistant = part.readerAssistant,
+            readerAnnotations = part.readerAnnotations,
         )
     }
     "web" -> {
@@ -232,6 +314,19 @@ internal fun PluginPackageManifest.toRuntimeManifest(): PluginManifest = when (t
             webOrigins = part.origins,
             webAllowSubdomains = part.allowSubdomains,
             webVpn = part.vpn,
+            casSites = casSites,
+            webCasSites = part.casSites,
+        )
+    }
+    "web-ui" -> {
+        val part = requireNotNull(webUi) { "type 是 web-ui，但没有 webUi 段" }
+        PluginManifest(
+            id = id, name = name, summary = summary, type = type,
+            author = author.name, authorUrl = author.url, authorAvatar = authorAvatar,
+            projectUrl = projectUrl, version = version, versionCode = versionCode,
+            minAppVersionCode = minAppVersionCode,
+            webUiTarget = part.target,
+            webUiScript = files.single { it.path == part.script },
         )
     }
     "declarative" -> throw IllegalArgumentException("声明式插件当前版本还不支持")
@@ -250,7 +345,21 @@ private fun pluginApiVersionError(apiVersion: Int): String? =
     if (apiVersion == PluginApi.VERSION) null
     else "插件 API 版本 $apiVersion 与宿主支持的版本 ${PluginApi.VERSION} 不兼容"
 
-internal fun PluginManifest.apiVersionError(): String? = if (isWeb) null else pluginApiVersionError(apiVersion)
+internal fun PluginManifest.apiVersionError(): String? =
+    if (isWeb || isWebUi) null else pluginApiVersionError(apiVersion)
+
+/**
+ * 清单要求的最低宿主版本高于当前宿主时的错误。
+ *
+ * 安装时会拦一次，但宿主回滚到旧版本后包还留在设备上——加载前必须再核一次，
+ * 否则插件调只存在于新宿主的 API 时会在链接期炸掉，而不是给出可降级的错误。
+ */
+internal fun PluginManifest.hostVersionError(): String? =
+    if (minAppVersionCode > BuildConfig.VERSION_CODE) {
+        "这个插件要求 App 版本 $minAppVersionCode+，当前 ${BuildConfig.VERSION_CODE}"
+    } else {
+        null
+    }
 
 /** 元数据那一层的规则：不管 dex 还是 web 都要过。 */
 internal fun validatePackageManifest(manifest: PluginPackageManifest) {
@@ -285,6 +394,28 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
         }
     }
 
+    // casSites（#631）：dex / web 通用
+    require(manifest.casSites.size <= CAS_SITE_MAX) { "casSites 最多 $CAS_SITE_MAX 个" }
+    require(manifest.casSites.map { it.id }.toSet().size == manifest.casSites.size) { "casSites[].id 有重复" }
+    manifest.casSites.forEach { site ->
+        require(PAGE_ID_PATTERN.matches(site.id)) { "casSites[].id 不合法（字母、数字、_、-，1–32 位）：${site.id}" }
+        require(site.entryUrl.startsWith("https://")) { "casSites[].entryUrl 必须是 https 地址：${site.id}" }
+        val entry = site.entryUrl.toHttpUrlOrNull()
+        require(entry != null) { "casSites[].entryUrl 不合法：${site.id}" }
+        require(entry.encodedPath == "/") {
+            "casSites[].entryUrl 不带路径（站点入口，不是接口）：${site.id}"
+        }
+        require(site.domains.size <= CAS_SITE_DOMAIN_MAX) {
+            "casSites[].domains 最多 $CAS_SITE_DOMAIN_MAX 个：${site.id}"
+        }
+        require(site.domains.toSet().size == site.domains.size) { "casSites[].domains 有重复：${site.id}" }
+        site.domains.forEach { domain ->
+            require(DOMAIN_PATTERN.matches(domain)) {
+                "casSites[].domains 只能是小写主机名：$domain"
+            }
+        }
+    }
+
     when (manifest.type) {
         "dex" -> {
             val error = pluginApiVersionError(manifest.apiVersion)
@@ -296,6 +427,39 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
                 "dex.apk 没有在 files 里声明：${part.apk}"
             }
             require(part.entryClass.isNotBlank()) { "entryClass 不能为空" }
+            part.readerAssistant?.let { reader ->
+                require(reader.actionLabel.isNotBlank() && reader.actionLabel.length <= 24 &&
+                    reader.actionLabel.none { it.isISOControl() }) {
+                    "dex.readerAssistant.actionLabel 必须是 1–24 个单行字符"
+                }
+                require(reader.prompt.isNotBlank() && reader.prompt.length <= 1000) {
+                    "dex.readerAssistant.prompt 必须是 1–1000 个字符"
+                }
+            }
+            part.readerAnnotations?.let { reader ->
+                listOf(reader.ink, reader.highlighter).forEach { colors ->
+                    require(colors.size in 1..16 && colors.map { it.rgb.lowercase() }.distinct().size == colors.size) {
+                        "dex.readerAnnotations 每个工具须有 1–16 种不同颜色"
+                    }
+                    require(colors.all {
+                        it.label.isNotBlank() && it.label.length <= 12 && it.label.none { char -> char.isISOControl() } &&
+                            Regex("#[0-9a-fA-F]{6}").matches(it.rgb)
+                    }) { "dex.readerAnnotations 颜色须有简短标签及 #RRGGBB 色值" }
+                }
+                require(manifest.minAppVersionCode >= 107 || (reader.ink.size <= 6 && reader.highlighter.size <= 6)) {
+                    "dex.readerAnnotations 每个工具声明超过 6 种颜色时，minAppVersionCode 须至少为 107"
+                }
+                val widthSets = listOfNotNull(reader.inkWidths, reader.highlighterWidths)
+                require(widthSets.isEmpty() || manifest.minAppVersionCode >= 107) {
+                    "dex.readerAnnotations 笔宽需声明 minAppVersionCode 至少为 107"
+                }
+                widthSets.forEach { widths ->
+                    val allowed = com.xjtu.toolbox.jiaocai1.JIAOCAI_STROKE_WIDTH_RANGE
+                    require(widths.minPercent.toFloat() in allowed && widths.maxPercent.toFloat() in allowed &&
+                        widths.minPercent < widths.maxPercent && widths.defaultPercent in widths.minPercent..widths.maxPercent
+                    ) { "dex.readerAnnotations 笔宽上下限须在 20–300% 内，默认值须在范围内" }
+                }
+            }
             require(part.pages.isNotEmpty() || part.tools.isNotEmpty()) {
                 "插件至少要有 1 个页面或 1 个工具"
             }
@@ -324,6 +488,23 @@ internal fun validatePackageManifest(manifest: PluginPackageManifest) {
                 require(Regex("^https://[a-z0-9.-]+(:\\d+)?$").matches(origin)) {
                     "web.origins 只能是 https + 域名：$origin"
                 }
+            }
+            part.casSites.forEach { ref ->
+                require(manifest.casSites.any { it.id == ref }) {
+                    "web.casSites 引用了未声明的站点：$ref"
+                }
+            }
+        }
+        "web-ui" -> {
+            val part = requireNotNull(manifest.webUi) { "type 是 web-ui，但没有 webUi 段" }
+            require(part.target == WEB_UI_SPORTS_RUN) { "不支持的网页界面扩展目标：${part.target}" }
+            require(manifest.dex == null && manifest.web == null) { "网页界面扩展不能同时声明 dex 或 web" }
+            require(PluginPackages.isSafePath(part.script) && part.script.endsWith(".js")) {
+                "webUi.script 必须是包内的 .js 文件"
+            }
+            val script = manifest.files.singleOrNull { it.path == part.script }
+            require(script != null && script.size in 1..MAX_WEB_UI_SCRIPT_BYTES) {
+                "webUi.script 必须在 files 中声明，且大小为 1–512 KB"
             }
         }
         "declarative" -> Unit

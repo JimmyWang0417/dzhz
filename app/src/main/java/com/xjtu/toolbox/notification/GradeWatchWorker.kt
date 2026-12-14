@@ -22,7 +22,15 @@ import java.util.concurrent.TimeUnit
 class GradeWatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        withContext(Dispatchers.IO) { ReminderChecks(AndroidReminderHost(applicationContext)).grade() }
+        withContext(Dispatchers.IO) {
+            val generation = com.xjtu.toolbox.dev.DemoOptions.generation
+            HeadlessSessions.manager() ?: return@withContext
+            com.xjtu.toolbox.dev.DemoOptions.normalOperation {
+                if (generation == com.xjtu.toolbox.dev.DemoOptions.generation) ReminderChecks(AndroidReminderHost(applicationContext)).grade()
+            }
+        }
+        Result.success()
+    } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
         Result.success()
     } catch (e: CancellationException) {
         throw e

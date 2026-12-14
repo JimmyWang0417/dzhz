@@ -21,6 +21,7 @@
             android:textSize="11sp" />
 
         <TextView
+            android:id="@+id/widget_card_update_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
@@ -50,6 +51,7 @@
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/widget_card_today_label"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
@@ -67,6 +69,7 @@
         android:textStyle="bold" />
 
     <LinearLayout
+        android:id="@+id/widget_card_meals"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
@@ -79,6 +82,7 @@
             android:gravity="center_vertical">
 
             <TextView
+                android:id="@+id/widget_card_breakfast_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="早"
@@ -96,6 +100,7 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/widget_card_lunch_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
@@ -116,6 +121,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/widget_card_meals_evening"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -123,6 +129,7 @@
             android:gravity="center_vertical">
 
             <TextView
+                android:id="@+id/widget_card_dinner_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="晚"

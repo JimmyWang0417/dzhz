@@ -18,13 +18,15 @@ import java.util.concurrent.TimeUnit
 /**
  * 后台盯思源学堂的作业截止时间：判定在共享的 [ReminderChecks.lms]，这里只管排程。
  *
- * 要逐门课查活动列表，是这几类提醒里最费的一个，所以周期压到 4 小时并要求电量不低。
+ * 一轮只拉一次学校待办（见 [com.xjtu.toolbox.lms.LmsDueCollector]），所以每小时一次，截止前能及时提醒。
  * 关掉这条提醒后 Worker 不跑，待办改由首页刷新一天一更。
  */
 class LmsDeadlineWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        withContext(Dispatchers.IO) { ReminderChecks(AndroidReminderHost(applicationContext)).lms() }
+        withContext(Dispatchers.IO) { com.xjtu.toolbox.dev.DemoOptions.normalOperation { ReminderChecks(AndroidReminderHost(applicationContext)).lms() } }
+        Result.success()
+    } catch (_: com.xjtu.toolbox.auth.StaleSessionOperation) {
         Result.success()
     } catch (e: CancellationException) {
         throw e
@@ -40,14 +42,15 @@ object LmsDeadlineScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (!ReminderStore.isEnabled(app, ReminderKind.LMS) || !HeadlessSessions.hasAccount()) {
+        val on = ReminderStore.isEnabled(app, ReminderKind.LMS) || ReminderStore.isEnabled(app, ReminderKind.LMS_MESSAGE)
+        if (!on || !HeadlessSessions.hasAccount()) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }
 
         val request = PeriodicWorkRequestBuilder<LmsDeadlineWorker>(
-            4, TimeUnit.HOURS,
             1, TimeUnit.HOURS,
+            15, TimeUnit.MINUTES,
         )
             .setConstraints(
                 Constraints.Builder()

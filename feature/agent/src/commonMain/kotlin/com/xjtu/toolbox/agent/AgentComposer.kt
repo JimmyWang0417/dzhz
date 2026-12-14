@@ -65,6 +65,8 @@ internal fun AgentComposer(
     bottomReserve: Dp,
     /** 输入框空着时的占位文字。 */
     placeholder: String = "问一句…",
+    /** 占位文字本身就是一句推荐的问法：空着直接发也行（发的就是它）。 */
+    placeholderSends: Boolean = false,
     /** 待发送的图片路径。空列表表示这个模型不支持图片，连按钮都不显示。 */
     attachments: List<String> = emptyList(),
     /** 给不给图片入口：模型认图片**且这一端有相册**（调用点把两件合成这一个布尔）。 */
@@ -91,7 +93,7 @@ internal fun AgentComposer(
         }
     }
     // 只发图不打字是合理的（「这是什么」「帮我看看这张课表」）。
-    val canSend = (input.isNotBlank() || attachments.isNotEmpty()) && !contextExhausted
+    val canSend = (input.isNotBlank() || attachments.isNotEmpty() || placeholderSends) && !contextExhausted
     val actionEnabled = isLoading || canSend
     var focused by remember { mutableStateOf(false) }
 

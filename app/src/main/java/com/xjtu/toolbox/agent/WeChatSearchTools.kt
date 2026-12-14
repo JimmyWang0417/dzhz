@@ -3,6 +3,7 @@ package com.xjtu.toolbox.agent
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,17 @@ internal class WeChatSearchTools : AgentTools {
     ).toString()
 
     override fun rateLimitKeyOf(toolName: String): String? = "wechat"
+
+    override fun isExternalSource(toolName: String): Boolean = toolName == "wechat_search"
+
+    /** 无状态的只读请求，可以和别的查询同时跑。 */
+    override fun runsInParallel(toolName: String): Boolean = toolName == "wechat_search"
+
+    override fun approvalFor(toolName: String, argsJson: String, context: ToolCallContext): ToolApproval? {
+        if (toolName != "wechat_search") return null
+        val query = runCatching { AppJson.parseToJsonElement(argsJson).jsonObject["query"].safeStringOrNull() }.getOrNull().orEmpty()
+        return context.outbound("允许小岱搜索公众号文章？", "搜索：$query")
+    }
 
     override suspend fun execute(name: String, argsJson: String): String {
         if (name != "wechat_search") return ToolReply.notFound("tool", name)
@@ -103,9 +115,9 @@ internal class WeChatSearchTools : AgentTools {
                     if (s.isNotBlank()) append("｜${s.take(240)}")
                     append("\n")
                 }
-                append(ToolReply.EXTERNAL_DATA)
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             ToolReply.failed("wechat_search", e.message)
         }
     }
@@ -144,9 +156,9 @@ internal class WeChatSearchTools : AgentTools {
                     append("标题：${doc.title().ifBlank { page.finalUrl }}\n")
                     append("URL：${page.finalUrl}\n\n正文：\n")
                     append(AgentWeb.truncateMarkdown(AgentWeb.htmlToMarkdown(page.html, page.finalUrl)).ifBlank { "页面无可提取正文。" })
-                    append("\n\n" + ToolReply.EXTERNAL_DATA)
                 }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 ToolReply.failed("web_fetch", e.message)
             }
         }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知小组件的一行：左边发布日期，右边标题。由代码逐行 addView 进 widget_notice_list。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_notice_row"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/widget_list_row_height"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/widget_notice_date"
+        android:layout_width="34dp"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:textColor="@color/widget_on_surface_secondary"
+        android:textSize="10sp" />
+
+    <TextView
+        android:id="@+id/widget_notice_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/widget_on_surface"
+        android:textSize="12sp" />
+</LinearLayout>

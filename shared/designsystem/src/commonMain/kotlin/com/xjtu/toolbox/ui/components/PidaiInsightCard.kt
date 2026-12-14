@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +41,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -66,19 +66,24 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.InsightOutcome
 import com.xjtu.toolbox.agent.InsightSpec
-import com.xjtu.toolbox.agent.PidaiCards
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlin.time.Clock
@@ -146,28 +151,24 @@ class InsightState internal constructor(
 
 /**
  * [input] 为 null 表示页面数据还没好，先不动；变了就（在 TTL 允许时用缓存）重算。
- * [auto] 为 false 时只画缓存，等用户点了才调模型（花钱或要用户先说话的卡片用）。
+ * [auto] 为 false 时只画缓存，等用户点了才调模型（花钱或要用户先说话的面板用）。
  */
 @Composable
 fun rememberInsight(spec: InsightSpec, input: String?, auto: Boolean = true): InsightState {
     val scope = rememberCoroutineScope()
-    val off by PidaiCards.off.collectAsState()
-    val enabled = spec.card !in off
-    // 缓存在第一帧就画上：等副作用再读的话卡片先画一帧空壳、下一帧才撑开，把下面已经显示的内容整体顶下去
+    // 缓存在第一帧就画上：等副作用再读的话面板先画一帧空壳、下一帧才撑开
     val state = remember(spec.id) {
         InsightState(spec, scope).also {
-            if (input != null && enabled) {
+            if (input != null) {
                 it.input = input
                 it.outcome = AgentInsightHub.insights.cached(spec, input)
             }
         }
     }
     state.spec = spec
-    LaunchedEffect(spec.id, input, enabled) {
+    LaunchedEffect(spec.id, input) {
         state.input = input
-        // 设置里关掉的卡：不读缓存也不调模型，页面上借用它结果的地方（图书馆平面图标座）一并清空
-        if (!enabled) state.outcome = null
-        if (input == null || !enabled) return@LaunchedEffect
+        if (input == null) return@LaunchedEffect
         val hit = AgentInsightHub.insights.cached(spec, input)
         state.outcome = hit
         val fresh = hit != null && Clock.System.now().toEpochMilliseconds() - hit.at < spec.ttlMs
@@ -177,11 +178,12 @@ fun rememberInsight(spec: InsightSpec, input: String?, auto: Boolean = true): In
 }
 
 /**
- * 小岱卡：头部（徽标、标题、多久前、⋯ 菜单）→ [controls]（条件行、输入）→ 结果 → 底栏（追问 + [primary]）。
- * 折叠后标题下只留 [brief] 一句结论。这一端没有小岱时整块不画。
+ * 小岱球在这一页弹出的专属面板的正文：头部（徽标、标题、多久前 / 进度、重新生成、[trailing]）→
+ * [controls]（条件行、输入）→ 结果 → [primary]。外面的大半屏负责滚动和底部的「问小岱」输入框；
+ * 这里把这次的数据和结果交给它（[PidaiPageContext.panelChat]），用户一开口就带进对话。
  */
 @Composable
-fun PidaiInsightCard(
+fun PidaiInsightPanel(
     title: String,
     state: InsightState,
     modifier: Modifier = Modifier,
@@ -189,182 +191,86 @@ fun PidaiInsightCard(
     hint: String = "",
     /** 还没生成时的按钮（点了才调模型）。 */
     idleAction: String? = null,
-    /** 折叠时标题下那句结论。 */
-    brief: (JsonObject) -> String? = { it["summary"].safeStringOrNull() },
-    /** 底栏追问链接的说法。 */
-    askLabel: String = "追问",
-    /** 点追问时说的那句；null = 不显示。 */
-    askPrompt: ((JsonObject) -> String)? = null,
+    /** 头部最右边（大半屏放「直接聊」）。 */
+    trailing: (@Composable () -> Unit)? = null,
     controls: (@Composable ColumnScope.() -> Unit)? = null,
-    /** 底栏右侧唯一的主按钮。 */
+    /** 结果下面唯一的主按钮。 */
     primary: (@Composable (JsonObject) -> Unit)? = null,
     content: @Composable ColumnScope.(JsonObject) -> Unit,
 ) {
-    val insights = AgentInsightHub.insights
-    val off by PidaiCards.off.collectAsState()
-    // 关闭：仅本次；不再提示：走设置开关
-    var dismissed by rememberSaveable(state.spec.id) { mutableStateOf(false) }
-    if (!insights.available || state.spec.card in off || dismissed) return
     val ok = state.outcome as? InsightOutcome.Ok
-    val visibilityStore = remember { com.xjtu.toolbox.platform.keyValueStore("pidai_card_visibility") }
-    var collapsed by rememberSaveable(state.spec.id) { mutableStateOf(visibilityStore.getBoolean(state.spec.id, false)) }
-    fun toggle() {
-        collapsed = !collapsed
-        visibilityStore.putBoolean(state.spec.id, collapsed)
+    val latestOk by androidx.compose.runtime.rememberUpdatedState(ok)
+    DisposableEffect(state) {
+        val mine: () -> String? = { latestOk?.let { insightSnapshot(title, state.input, it) } }
+        PidaiPageContext.panelChat = mine
+        // 只清自己登的那份：另一个面板（换页、另一个窗口）已经接手时别把它的数据清掉
+        onDispose { if (PidaiPageContext.panelChat === mine) PidaiPageContext.panelChat = { null } }
     }
     val primaryColor = MiuixTheme.colorScheme.primary
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = AppCardColor),
-    ) {
-        Column(
-            Modifier
-                // 左上角一层很淡的主色晕，认得出是小岱的卡
-                .drawBehind {
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(primaryColor.copy(alpha = 0.09f), Color.Transparent),
-                            center = Offset.Zero,
-                            radius = size.maxDimension * 0.8f,
-                        ),
-                    )
+    // 「几分钟前」每半分钟重算一次：面板开着不动，这行字也得往前走
+    val now by androidx.compose.runtime.produceState(Clock.System.now().toEpochMilliseconds()) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            value = Clock.System.now().toEpochMilliseconds()
+        }
+    }
+    Column(modifier.fillMaxWidth().animateContentSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PidaiBadge(thinking = state.loading)
+            Column(Modifier.padding(start = 8.dp).weight(1f)) {
+                Text(title, style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
+                val line = when {
+                    state.loading -> state.progress
+                    ok != null -> insightAge(ok.at, now)
+                    else -> ""
                 }
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = if (collapsed) 12.dp else 10.dp)
-                .animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PidaiBadge(thinking = state.loading)
-                Column(
-                    Modifier.padding(start = 8.dp).weight(1f)
-                        .clickable(remember { MutableInteractionSource() }, indication = null) { toggle() },
-                ) {
-                    Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Bold)
-                    val line = when {
-                        state.loading -> state.progress
-                        collapsed -> ok?.let { brief(it.json) }.orEmpty()
-                        else -> ""
-                    }
-                    if (line.isNotBlank()) {
-                        AnimatedContent(line, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "status") { s ->
-                            Text(
-                                s,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = if (state.loading) primaryColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                if (ok != null && !state.loading && !collapsed) {
-                    Text(insightAge(ok.at), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-                if (collapsed) {
-                    PidaiIconAction(Icons.Filled.ExpandMore, "展开", onClick = ::toggle)
-                }
-                PidaiCardMenu(
-                    canRefresh = (ok != null || state.outcome is InsightOutcome.Failed) && !state.loading,
-                    collapsed = collapsed,
-                    onRefresh = { state.refresh() },
-                    onToggle = ::toggle,
-                    onDismiss = { dismissed = true },
-                    onMute = state.spec.card?.let { card ->
-                        {
-                            PidaiCards.set(card, false)
-                            showBriefMessage("已关闭，可在小岱设置中恢复")
-                        }
-                    },
-                )
-            }
-            if (!collapsed) {
-                controls?.invoke(this)
-                when (val o = state.outcome) {
-                    is InsightOutcome.Ok -> Column(
-                        Modifier.alpha(if (state.loading) 0.45f else 1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) { content(o.json) }
-                    InsightOutcome.Unavailable -> PidaiHint("在小岱页配好 API Key 后，这里由小岱帮你挑重点。")
-                    is InsightOutcome.Failed -> if (!state.loading) {
-                        PidaiHint("这次没看成：${o.message}")
-                        PidaiChip("再试一次", icon = Icons.Filled.Refresh, onClick = { state.refresh() })
-                    }
-                    null -> if (!state.loading) {
-                        if (hint.isNotBlank()) PidaiHint(hint)
-                        if (idleAction != null) {
-                            PidaiChip(idleAction, icon = Icons.Filled.AutoAwesome, emphasized = true, onClick = { state.refresh(force = false) })
-                        }
-                    }
-                }
-                if (state.loading && ok == null) InsightShimmer()
-                if (ok != null && !state.loading && (askPrompt != null || primary != null)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PidaiDivider()
-                        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (askPrompt != null) {
-                                Text(
-                                    "$askLabel →",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                        .clickable(role = Role.Button) {
-                                            insights.ask(askPrompt(ok.json), insightSnapshot(title, state.input, ok))
-                                        }
-                                        .padding(vertical = 8.dp),
-                                )
-                            }
-                            Spacer(Modifier.weight(1f))
-                            primary?.invoke(ok.json)
-                        }
+                if (line.isNotBlank()) {
+                    AnimatedContent(line, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "status") { s ->
+                        Text(
+                            s,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = if (state.loading) primaryColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
+            if ((ok != null || state.outcome is InsightOutcome.Failed) && !state.loading) {
+                PidaiIconAction(Icons.Filled.Refresh, "重新生成", onClick = { state.refresh() })
+            }
+            trailing?.invoke()
+        }
+        controls?.invoke(this)
+        when (val o = state.outcome) {
+            is InsightOutcome.Ok -> Column(
+                // 重新生成时旧结果变淡，也不再接触摸：这一批马上要被换掉
+                Modifier.alpha(if (state.loading) 0.45f else 1f).then(if (state.loading) Modifier.swallowTouches() else Modifier),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) { content(o.json) }
+            InsightOutcome.Unavailable -> PidaiSetupHint()
+            is InsightOutcome.Failed -> if (!state.loading) {
+                PidaiHint("这次没看成：${o.message}")
+                PidaiChip("再试一次", icon = Icons.Filled.Refresh, onClick = { state.refresh() })
+            }
+            null -> if (!state.loading) {
+                if (hint.isNotBlank()) PidaiHint(hint)
+                if (idleAction != null) {
+                    PidaiChip(idleAction, icon = Icons.Filled.AutoAwesome, emphasized = true, onClick = { state.refresh(force = false) })
+                }
+            }
+        }
+        if (state.loading && ok == null) InsightShimmer()
+        if (ok != null && !state.loading && primary != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { primary(ok.json) }
         }
     }
 }
 
-/** 右上角 ⋯：重新生成、折叠、本次关闭、不再提示。 */
-@Composable
-private fun PidaiCardMenu(
-    canRefresh: Boolean,
-    collapsed: Boolean,
-    onRefresh: () -> Unit,
-    onToggle: () -> Unit,
-    onDismiss: () -> Unit,
-    onMute: (() -> Unit)?,
-) {
-    var open by remember { mutableStateOf(false) }
-    var onScreen by remember { mutableStateOf(false) }
-    val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val icon: @Composable () -> Unit = { Icon(Icons.Filled.MoreHoriz, contentDescription = "更多", tint = tint, modifier = Modifier.size(20.dp)) }
-    Box {
-        Box(
-            Modifier.size(36.dp).graphicsLayer { alpha = if (onScreen) 0f else 1f }
-                .clip(CircleShape).clickable { open = true },
-            contentAlignment = Alignment.Center,
-        ) { icon() }
-        AppDropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            trigger = icon,
-            onVisibleChange = { onScreen = it },
-        ) {
-            val close = { open = false }
-            if (canRefresh) PidaiMenuItem("重新生成", Icons.Filled.Refresh) { close(); onRefresh() }
-            PidaiMenuItem(if (collapsed) "展开" else "折叠", if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess) { close(); onToggle() }
-            PidaiMenuItem("本次关闭", Icons.Filled.Close) { close(); onDismiss() }
-            if (onMute != null) PidaiMenuItem("不再提示", Icons.Filled.VisibilityOff) { close(); onMute() }
-        }
+private fun Modifier.swallowTouches(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
-}
-
-@Composable
-private fun PidaiMenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
-    AppDropdownMenuItem(
-        text = { Text(text, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface) },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(20.dp)) },
-        onClick = onClick,
-    )
 }
 
 /** 带进对话的快照：这张卡看了什么、查到了什么、给了什么，小岱接着聊时直接用，不用再查。 */
@@ -378,18 +284,20 @@ private fun insightSnapshot(title: String, input: String?, ok: InsightOutcome.Ok
     append("【你给出的结果】\n").append(ok.json.toString())
 }
 
-/** 小岱徽标：主色渐变圆 + 星光；思考时外圈一道光弧绕着转。外圈位置常留，转起来不挤动标题。 */
+/** 小岱徽标：淡主色底 + 主色星光（实心蓝圆留给发送键，免得徽标看着像按钮）；思考时外圈一道光弧绕着转。外圈位置常留，转起来不挤动标题。 */
 @Composable
 fun PidaiBadge(thinking: Boolean = false, size: Dp = 26.dp) {
     val primary = MiuixTheme.colorScheme.primary
     val phase = if (thinking) rememberLoopPhase(1200L) else null
     Box(Modifier.size(size + 8.dp), contentAlignment = Alignment.Center) {
         if (phase != null) {
+            // 光弧的渐变只随主色变，不必每帧新建
+            val arc = remember(primary) { Brush.sweepGradient(listOf(Color.Transparent, primary)) }
             Canvas(Modifier.size(size + 8.dp)) {
                 val stroke = 1.6.dp.toPx()
                 rotate(phase.value * 360f) {
                     drawArc(
-                        Brush.sweepGradient(listOf(Color.Transparent, primary)),
+                        arc,
                         startAngle = 0f, sweepAngle = 300f, useCenter = false,
                         topLeft = Offset(stroke / 2, stroke / 2),
                         size = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke),
@@ -399,11 +307,10 @@ fun PidaiBadge(thinking: Boolean = false, size: Dp = 26.dp) {
             }
         }
         Box(
-            Modifier.size(size).clip(CircleShape)
-                .background(Brush.linearGradient(listOf(primary, primary.copy(alpha = 0.6f)))),
+            Modifier.size(size).clip(CircleShape).background(primary.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = primary, modifier = Modifier.size(size * 0.58f))
         }
     }
 }
@@ -472,7 +379,7 @@ fun PidaiChipFlow(content: @Composable FlowRowScope.() -> Unit) {
 
 /**
  * 条件一句话：[lead] + 加粗的 [emphasis] + [tail]，例如「二楼南区 · 按 **靠窗 · 安静** 挑」。
- * 给了 [filters] 尾巴就是「改」，点开在下面原地展开筛选，「完成」收起。
+ * 给了 [filters] 尾巴就是「调整」，点开在下面原地展开筛选，「完成」收起。
  */
 @Composable
 fun PidaiContextLine(lead: String, emphasis: String = "", tail: String = "", filters: (@Composable ColumnScope.() -> Unit)? = null) {
@@ -491,12 +398,12 @@ fun PidaiContextLine(lead: String, emphasis: String = "", tail: String = "", fil
             )
             if (filters != null) {
                 Text(
-                    if (editing) "完成" else "改",
+                    if (editing) "完成" else "调整",
                     style = MiuixTheme.textStyles.footnote1,
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { editing = !editing }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
         }
@@ -511,51 +418,26 @@ fun PidaiSummary(text: String?) {
     Text(text, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
 }
 
-/** 首选：淡主色底的大块，一张卡最多一个。 */
-@Composable
-fun PidaiHero(
-    title: String,
-    modifier: Modifier = Modifier,
-    label: String = "",
-    detail: String = "",
-    onClick: (() -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val primary = MiuixTheme.colorScheme.primary
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(primary.copy(alpha = 0.10f))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        leading?.invoke()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (label.isNotBlank()) Text(label, style = MiuixTheme.textStyles.footnote2, fontWeight = FontWeight.Medium, color = primary)
-            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank()) Text(detail, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
-        trailing?.invoke()
-    }
-}
-
-/** 首选里的大字（座位号、价格）。 */
-@Composable
-fun PidaiHeroText(text: String) {
-    Text(text, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.primary, maxLines = 1)
-}
-
-/** 结果列表：同一个底上用细线隔开，不再一条一块。 */
+/** 结果列表：同一个底上用细线隔开，不再一条一块。行的按压底比文字宽出 [ROW_INSET]，文字仍和上下的正文左右对齐。 */
 @Composable
 fun <T> PidaiList(items: List<T>, row: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
-    Column {
+    Column(Modifier.bleed(ROW_INSET)) {
         items.forEachIndexed { i, item ->
-            if (i > 0) PidaiDivider()
+            if (i > 0) Box(Modifier.padding(horizontal = ROW_INSET)) { PidaiDivider() }
             row(item)
         }
     }
+}
+
+private val ROW_INSET = 8.dp
+
+/** 两侧各多占 [by]：自己量宽一点、往左挪回去，上报的宽度不变。 */
+private fun Modifier.bleed(by: Dp): Modifier = layout { measurable, constraints ->
+    val px = by.roundToPx()
+    val wide = if (constraints.hasBoundedWidth) constraints.maxWidth + px * 2 else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = wide))
+    layout((placeable.width - px * 2).coerceAtLeast(0), placeable.height) { placeable.place(-px, 0) }
 }
 
 @Composable
@@ -563,32 +445,50 @@ fun PidaiDivider() {
     Box(Modifier.fillMaxWidth().height(0.5.dp).background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.18f)))
 }
 
-/** 列表的一行：[overline] 小字归属 → 标题 → [detail] 说明 → [footer]；尾部放图标动作。 */
+/**
+ * 列表的一行：[overline] 小字归属（[marker] 给了就在它前面点一颗色点，[overlineAccent] 接在后面用警示色）
+ * → 标题 → [detail] 说明 → [footer]；尾部放图标动作。
+ */
 @Composable
 fun PidaiListRow(
     title: String,
     modifier: Modifier = Modifier,
     overline: String = "",
+    overlineAccent: String = "",
+    marker: Color? = null,
     detail: String = "",
+    titleWeight: FontWeight = FontWeight.Medium,
     onClick: (() -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().height(IntrinsicSize.Min)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = ROW_INSET, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        leading?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (overline.isNotBlank()) {
-                Text(overline, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (overline.isNotBlank() || overlineAccent.isNotBlank() || marker != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (marker != null) Box(Modifier.size(6.dp).clip(CircleShape).background(marker))
+                    Text(
+                        buildAnnotatedString {
+                            append(overline)
+                            if (overlineAccent.isNotBlank()) {
+                                if (overline.isNotBlank()) append(" · ")
+                                withStyle(SpanStyle(color = MiuixTheme.colorScheme.error, fontWeight = FontWeight.Medium)) { append(overlineAccent) }
+                            }
+                        },
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MiuixTheme.textStyles.body2, fontWeight = titleWeight, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (detail.isNotBlank()) Text(detail, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             footer?.invoke()
         }
@@ -625,8 +525,9 @@ fun PidaiTip(text: String) {
 private val PidaiAmber = Color(0xFFE9A23B)
 
 /**
- * 对小岱说一句：圆角浅底的一体输入，[leading] 放内嵌标记（如日期），右侧 ✦ 发送，跑的时候 ✦ 呼吸。
- * 空着且聚焦时在下面浮出 [suggestions]，点一下填进去。
+ * 对小岱说一句：圆角的一体输入，[leading] 放内嵌标记（如日期），右侧是发送键，跑的时候呼吸。
+ * 发送键画什么、念什么由 [submitIcon]、[submitLabel] 定：让小岱生成的用 ✦，转进对话的用箭头，一眼分得开。
+ * 空着时在下面浮出 [suggestions]，点一下填进去；[showSuggestions] 为假时要聚焦才出。
  */
 @Composable
 fun PidaiComposer(
@@ -636,6 +537,11 @@ fun PidaiComposer(
     onSubmit: () -> Unit,
     busy: Boolean = false,
     suggestions: List<String> = emptyList(),
+    showSuggestions: Boolean = false,
+    submitIcon: ImageVector = Icons.Filled.AutoAwesome,
+    submitLabel: String = "发送",
+    /** 为假时发送键变淡、点不动（空着不该发的输入框用）。 */
+    submitEnabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val primary = MiuixTheme.colorScheme.primary
@@ -643,7 +549,8 @@ fun PidaiComposer(
     val shape = RoundedCornerShape(24.dp)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.fillMaxWidth().clip(shape).background(AppInsetColor)
+            // 面板本身是页面底色：输入框用卡片色才看得出边界
+            Modifier.fillMaxWidth().clip(shape).background(AppCardColor)
                 .border(1.dp, if (focused) primary.copy(alpha = 0.35f) else Color.Transparent, shape)
                 .padding(5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -652,8 +559,11 @@ fun PidaiComposer(
             leading?.invoke()
             Box(Modifier.weight(1f).padding(start = if (leading == null) 11.dp else 0.dp)) {
                 if (value.isEmpty()) {
-                    Text(placeholder, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // 占位会轮换：淡入淡出着换，不硬切
+                    AnimatedContent(placeholder, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "placeholder") { text ->
+                        Text(text, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 BasicTextField(
                     value = value,
@@ -662,21 +572,21 @@ fun PidaiComposer(
                     textStyle = MiuixTheme.textStyles.body2.copy(color = MiuixTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (!busy) onSubmit() }),
+                    keyboardActions = KeyboardActions(onSend = { if (!busy && submitEnabled) onSubmit() }),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
             }
             val phase = if (busy) rememberLoopPhase() else null
             Box(
                 Modifier.size(36.dp).clip(CircleShape).background(primary)
-                    .graphicsLayer { alpha = phase?.let { breath(it.value, low = 0.5f) } ?: 1f }
-                    .clickable(enabled = !busy, role = Role.Button, onClickLabel = "让小岱排", onClick = onSubmit),
+                    .graphicsLayer { alpha = phase?.let { breath(it.value, low = 0.5f) } ?: if (submitEnabled) 1f else 0.38f }
+                    .clickable(enabled = !busy && submitEnabled, role = Role.Button, onClickLabel = submitLabel, onClick = onSubmit),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.AutoAwesome, contentDescription = "让小岱排", tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                Icon(submitIcon, contentDescription = submitLabel, tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
-        if (focused && value.isBlank() && suggestions.isNotEmpty()) {
+        if ((focused || showSuggestions) && value.isBlank() && suggestions.isNotEmpty()) {
             PidaiChipFlow {
                 suggestions.forEach { s -> PidaiFilterChip(s, selected = false, onClick = { onValueChange(s) }) }
             }
@@ -684,11 +594,11 @@ fun PidaiComposer(
     }
 }
 
-/** 输入框里的内嵌标记：白底主色字 + ▾。 */
+/** 输入框里的内嵌标记：内嵌色底、主色字 + ▾。 */
 @Composable
 fun PidaiToken(text: String, onClick: () -> Unit) {
     Row(
-        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(AppCardColor)
+        Modifier.height(32.dp).clip(RoundedCornerShape(16.dp)).background(AppInsetColor)
             .clickable(role = Role.DropdownList, onClick = onClick).padding(start = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -703,6 +613,33 @@ private fun PidaiHint(text: String) {
     Text(text, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 
+/** 还没配 API Key 的那句：结尾的半句是链接，点开壳接的小岱设置页（#728）；壳没接口子时退回纯文本。 */
+@Composable
+private fun PidaiSetupHint() {
+    val open = com.xjtu.toolbox.nav.LocalOpenAgentSettings.current
+    if (open == null) {
+        PidaiHint("在小岱页配好 API Key 后，这里由小岱帮你挑重点。")
+        return
+    }
+    Text(
+        buildAnnotatedString {
+            append("在小岱页配好 API Key 后，")
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = "pidai_settings",
+                    styles = TextLinkStyles(
+                        SpanStyle(color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Medium),
+                    ),
+                    linkInteractionListener = { open() },
+                ),
+            ) { append("这里由小岱帮你挑重点") }
+            append("。")
+        },
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
+}
+
 /** 加载骨架：三行长短不一的 [SkeletonBlock]。 */
 @Composable
 private fun InsightShimmer() {
@@ -713,8 +650,8 @@ private fun InsightShimmer() {
     }
 }
 
-private fun insightAge(at: Long): String {
-    val min = (Clock.System.now().toEpochMilliseconds() - at) / 60_000
+private fun insightAge(at: Long, now: Long): String {
+    val min = (now - at) / 60_000
     return when {
         min < 1 -> "刚刚"
         min < 60 -> "$min 分钟前"

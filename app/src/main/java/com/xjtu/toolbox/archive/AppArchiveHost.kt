@@ -8,11 +8,25 @@ import kotlin.time.Clock
 
 /** `:app` 侧的档案宿主装配。 */
 object AppArchiveHost {
-    /** 档案落地目录 =`filesDir/archive/`（与 `dataFilesDir()` 同根，零新权限）。 */
+    /**
+     * 启动导入的队列 =`filesDir/archive/`（迁移用：adb 推进来、或换机工具放进来的档案）。
+     * 启动时只认这里；处理完挪到 [PROCESSED_DIR]，失败挪到 [FAILED_DIR]，不再重读，也不挡后面的档案。
+     */
     const val ARCHIVE_DIR = "archive"
+    const val PROCESSED_DIR = "processed"
+    const val FAILED_DIR = "failed"
 
-    /** SAF 选中的档案先落地 `filesDir/archive_staging/`，下次启动由导入触发点消费。 */
-    const val STAGING_DIR = "archive_staging"
+    /**
+     * 设置页「导入数据存档」选中的文件只复制到这里预览（算差异、弹窗），**启动时绝不导入它**：
+     * 用户没点确认就退出，下次启动只把它清掉。
+     */
+    const val PREVIEW_DIR = "archive_preview"
+
+    /** 旧版本的预览暂存目录：以前启动时会扫它，导致只预览过的档案被自动导入。现在启动时清掉。 */
+    const val LEGACY_STAGING_DIR = "archive_staging"
+
+    /** 已导入档案的身份清单（一行一个），「这份已经导过」只认它。 */
+    const val IMPORTED_LEDGER = "archive_imported.txt"
 
     /**
      * 导出的**目录副本**落在这里（B-15）。
@@ -25,7 +39,11 @@ object AppArchiveHost {
 
     fun archiveRoot(context: Context): File = File(context.filesDir, ARCHIVE_DIR)
 
-    fun stagingRoot(context: Context): File = File(context.filesDir, STAGING_DIR)
+    fun previewRoot(context: Context): File = File(context.filesDir, PREVIEW_DIR)
+
+    fun legacyStagingRoot(context: Context): File = File(context.filesDir, LEGACY_STAGING_DIR)
+
+    fun importedLedger(context: Context): File = File(context.filesDir, IMPORTED_LEDGER)
 
     /** 导出时落的那一份目录的根（[EXPORT_DIR]）。 */
     fun exportRoot(context: Context): File = File(context.filesDir, EXPORT_DIR)

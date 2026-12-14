@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.util.singletonState
 import kotlin.concurrent.Volatile
@@ -18,11 +19,27 @@ object AgentPendingPrompt {
         val images: List<String> = emptyList(),
         /** [snapshot] 的来源名（如「学业进度」），标在消息上让用户知道附带了什么。 */
         val label: String? = null,
-        /** 只把 [snapshot] 挂到当前对话的输入框上，不开新对话、不动草稿（点小岱球时带上这一页）。 */
-        val attachOnly: Boolean = false,
-        /** [snapshot] 是用户正在看的那一页（小岱球带进来的），模型据此理解「这页」「这个」。 */
+        /** [snapshot] 是用户正在看的那一页（页面气泡带进来的），模型据此理解「这页」「这个」。 */
         val fromPage: Boolean = false,
+        val keepSession: Boolean = false,
+        val isCurrent: () -> Boolean = { true },
+        val abandon: () -> Unit = {},
     )
+
+    /** 用在自带小岱的页面，让外层小岱不会取走分屏的草稿。 */
+    class LocalInbox {
+        var pending by mutableStateOf<Pending?>(null)
+            private set
+
+        fun offer(draft: Pending) {
+            pending?.abandon?.invoke()
+            pending = draft
+        }
+
+        fun take(): Pending? = pending.also { pending = null }
+
+        fun clear() { take()?.abandon?.invoke() }
+    }
 
     @Volatile
     private var pending: Pending? = null
@@ -31,22 +48,22 @@ object AgentPendingPrompt {
         private set
 
     fun set(text: String, snapshot: String? = null, draftOnly: Boolean = false, images: List<String> = emptyList(), label: String? = null) {
-        pending = Pending(text, snapshot, draftOnly, images.toList(), label)
+        offer(Pending(text, snapshot, draftOnly, images.toList(), label))
+    }
+
+    /** 页面气泡里点了提议：带着用户正在看的这一页把 [text] 直接发出去。 */
+    fun fromPage(title: String, snapshot: String, text: String) {
+        offer(Pending(text, snapshot, label = title, fromPage = true))
+    }
+
+    fun offer(next: Pending) {
+        pending?.abandon?.invoke()
+        pending = next
         generation++
     }
 
-    /**
-     * 小岱球带进来的当前页：[text] 为 null 时只挂到输入框上（[screenshot] 放进待发图片，用户看过再发），
-     * 否则以 [text] 直接发（不带截图）。
-     */
-    fun fromPage(title: String, snapshot: String, text: String? = null, screenshot: String? = null) {
-        pending = Pending(
-            text.orEmpty(), snapshot, draftOnly = text == null,
-            images = if (text == null) listOfNotNull(screenshot) else emptyList(),
-            label = title, attachOnly = text == null, fromPage = true,
-        )
-        generation++
-    }
+    /** 有一句等着发（页面气泡、按住说话带来的）：这次打开小岱直接进对话，不先出面板。 */
+    val waiting: Boolean get() = pending != null
 
     fun consume(): Pending? {
         val v = pending
@@ -60,8 +77,6 @@ data class AgentDraftContext(
     val label: String,
     val snapshot: String,
     val fromPage: Boolean = false,
-    /** 随标签一起带来的图（页面截图）：输入框取走放进待发图片，用户能删。 */
-    val images: List<String> = emptyList(),
 )
 
 /** 随 user 消息发给模型、不进气泡的说明，交代这条消息从哪来、怎么接。 */
@@ -72,6 +87,8 @@ internal object AgentAnnex {
     fun page(title: String, snapshot: String) = "[当前页面]\n" +
         "用户是在 App 的「$title」页叫的你，下面是这页此刻显示的内容。\n" +
         snapshot.trim()
+
+    fun where(title: String) = "[当前页面]\n用户正在看 App 的「$title」页。"
 
     fun snapshot(snapshot: String) = "[App 快照]\n" +
         "用户从 App 里的提醒或小岱卡片点进来，快照是他当时在看的东西，接着它聊。" +

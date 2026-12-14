@@ -57,8 +57,7 @@
 1. `fitness/score` 的本人姓名与学号；
 2. `info/yellowpage`、`info/faculty` 的公开电话与教师名；
 3. `emptyroom/rooms` 实时档的上课教师名；
-4. 请假一族：`leave/preview` 的审批人姓名、`leave/records` 的任课教师姓名；
-5. `attendance/records` 流水里的上课教师名。
+4. `attendance/records` 流水里的上课教师名。
 
 `accounts` 的 `id` 是打码学号（`2023****0001`），密码、指纹、公钥一律不投影。契约测试要在夹具里确实有这些值的前提下断言它们没出现。
 
@@ -86,9 +85,9 @@
 | `coupon` | `GET list` · `GET detail` · `POST activate` | 加餐券，金额单位为分 |
 | `dorm` | `GET rooms` · `GET reading` | 宿舍电费 |
 | `dzpz` | `GET transcript` · `POST transcript/submit` · `POST transcript/preview` · `GET transcript/download?ticket=` | 电子成绩单，两段式：先提交拿 ticket，再下载 PDF |
-| `attendance` | `GET terms` · `records` · `stats` · `streams` · `leave/window` · `leave/preview` · `leave/records` · `POST leave` · `POST leave/withdraw` · `POST leave/cancel` | 考勤与请假；附件上传没有端点 |
+| `attendance` | `GET terms` · `records` · `stats` · `streams` | 考勤 |
 | `iclassface` | `GET records?date=` | 人脸签到流水 |
-| `lms` | `GET courses` · `activities` · `activity` · `due` · `course-match` | 思源学堂；`due` 读前按 TTL 采集；附件、回放地址不端（需站点会话） |
+| `lms` | `GET courses` · `activities` · `outline` · `activity` · `due` · `course-match` · `notifications` · `bulletins?kind=org\|course` · `unread` · `POST notifications/read` · `POST bulletins/read` | 思源学堂；`outline` 是活动加分栏（以学校分栏接口为准）；`due` 读前按 TTL 采集学校待办；两个 `POST` 只标已读；附件、回放地址不端（需站点会话） |
 | `jiaocai` | `GET search` · `GET ssno` | 教材查询 |
 | `jiaocai1` | `GET classify` · `search` · `book` · `page` · `cover` · `shelf` · `POST shelf` · `POST shelf/progress` · `DELETE shelf/{ssno}` | 教材全文库；书架存在 serve 侧 |
 | `downloads` | `GET` · `POST` · `GET progress` · `DELETE {id}` · `POST {id}/pause\|resume\|cancel` | 回放下载，队列与落盘都在 serve 那台机器 |

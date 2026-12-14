@@ -62,8 +62,12 @@ internal object NoticeWatchSync {
         } ?: return@withLock Result(cachedTitles, cachedTitles.firstOrNull(), 0, usedCache = true)
         val items = poll.items
         val fresh = poll.fresh
-        // 先写收件箱再推游标：两步之间被取消时，这批公告下次还会算「新」的
-        com.xjtu.toolbox.inbox.InboxStore.post(fresh.map(com.xjtu.toolbox.inbox.OwnInbox::notice))
+        // 先写收件箱再推游标：两步之间被取消时，这批公告下次还会算「新」的。
+        // 后台冷进程里当前账号还没恢复（为空），得从账号表里取，否则写进了无主的那份收纳，
+        // 游标又推过去了，这批公告在用户自己的收纳里就永远不会出现
+        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+            ?: runCatching { com.xjtu.toolbox.account.AccountStore().activeAccountId() }.getOrNull()
+        if (account != null) com.xjtu.toolbox.inbox.InboxStore.post(fresh.map(com.xjtu.toolbox.inbox.OwnInbox::notice), account)
         state.commit(poll)
         NoticeWatchStore.setLastSyncAt(app, now)
 

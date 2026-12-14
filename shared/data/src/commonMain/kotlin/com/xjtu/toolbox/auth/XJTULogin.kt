@@ -12,6 +12,7 @@ import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.util.redactUrl
 import java.util.Base64
 import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -43,7 +44,8 @@ import com.xjtu.toolbox.error.UserFacingFailure
  */
 class AuthExpiredException(
     siteName: String = "",
-    message: String = if (siteName.isEmpty()) "登录态已失效" else "${siteName}登录态已失效"
+    message: String = if (siteName.isEmpty()) "登录态已失效" else "${siteName}登录态已失效",
+    val failedLoginEpoch: Long? = null,
 ) : com.xjtu.toolbox.auth.SessionExpiredException(siteName, message)
 
 /**
@@ -107,7 +109,13 @@ data class LoginResult(
     val message: String = "",
     val session: OkHttpClient? = null,
     val mfaContext: MFAContext? = null,
-    val accountChoices: List<AccountChoice>? = null
+    val accountChoices: List<AccountChoice>? = null,
+    /**
+     * 统一认证明确拒绝了这组账号密码（它自己回 401，或页面提示用户名/密码错）。
+     * 上层据此触发全局「密码已失效」熔断；只认这个标记，不从 [message] 里猜——
+     * 跳转链末端的业务站回 401、选身份失败这些都不是密码问题。
+     */
+    val credentialRejected: Boolean = false,
 )
 
 data class AccountChoice(
@@ -261,7 +269,9 @@ open class XJTULogin(
     existingClient: OkHttpClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
-    cookieJar: okhttp3.CookieJar? = null
+    cookieJar: okhttp3.CookieJar? = null,
+    /** 密码提交落点是否强制 https（CodeRabbit 六轮）：插件站点入口可由清单指定，开启后降级重定向 fail-closed。 */
+    private val requireHttpsCredentials: Boolean = false,
 ) {
     // Cookie 管理器（internal 供应用内浏览器同步 cookies 到 WebView）
     // 如果提供了自定义 CookieJar（如 PersistentCookieJar），则 cookieManager 仅作为兼容保留
@@ -270,15 +280,67 @@ open class XJTULogin(
     }
 
     // OkHttp 客户端（带 Cookie 管理和重定向）
-    val client: OkHttpClient = existingClient ?: HttpClients.base.newBuilder()
-        .addInterceptor(BrotliInterceptor)
-        .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    val client: OkHttpClient = run {
+        val base = existingClient ?: HttpClients.base.newBuilder()
+            .addInterceptor(BrotliInterceptor)
+            .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        if (!requireHttpsCredentials) base else
+            // requireHttpsCredentials 时不只校验落点：凭据 POST 自身的 307/308 降级跳转会保留请求体，
+            // 落到 http 就是明文。网络拦截器逐跳生效，任何明文跳转在发送前直接失败（CodeRabbit 七轮）。
+            base.newBuilder()
+                .addNetworkInterceptor { chain ->
+                    val url = chain.request().url
+                    if (!url.isHttps) {
+                        Log.w("XJTULogin", "blocked cleartext hop in credentials flow: ${url.host}")
+                        throw java.io.IOException("credentials flow refuses cleartext hop: ${url.host}")
+                    }
+                    chain.proceed(chain.request())
+                }
+                .build()
+    }.let { c ->
+        // 落地页短路：子类认得出「凭证已经在这一跳的网址里」（[isLanding]）时不再真的去加载那一页，
+        // 当作一个空白的 200 交回，response.request.url 就是这条带凭证的网址，postLogin 照常从里面读。
+        // 网络拦截器逐跳检查、抛出；外层应用拦截器接住转成响应（网络拦截器自己不能不调 proceed）。
+        // 抛的是 ProtocolException 子类：OkHttp 不会把它当可恢复的错去换路由重试。
+        c.newBuilder()
+            .addInterceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } catch (e: LandingReached) {
+                    Response.Builder()
+                        .request(chain.request().newBuilder().url(e.url).build())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("".toResponseBody(null))
+                        .build()
+                }
+            }
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (isLanding(url)) {
+                    Log.d("XJTULogin", "landing reached, skip loading: ${url.host}${url.encodedPath}")
+                    throw LandingReached(url)
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
+
+    /**
+     * 这一跳是不是登录的落地页、而且凭证已经在网址里（默认都不是）。是的话登录停在这里，不去加载那一页：
+     * 移动教务的落地页 `app/index` 会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
+     * 在构造客户端时就会被拦截器引用，子类实现里不能用自己的字段。
+     */
+    protected open fun isLanding(url: okhttp3.HttpUrl): Boolean = false
+
+    private class LandingReached(val url: okhttp3.HttpUrl) : java.net.ProtocolException("login landing reached")
 
     // 登录提交的 URL
     private var postUrl: String = ""
@@ -420,7 +482,7 @@ open class XJTULogin(
             // 必须校验 response.code < 400——"无登录表单"不等于"跳转成功"：目标服务
             // 域名不可达/挂了时同样会返回一个无表单的 404/5xx 错误页，若不check状态码，
             // 会被误判为 SSO 成功，postUrl（即这个错误页地址）会被当作登录终点返回给
-            // 上层（如移动交大 WebView 直接加载这个 404 页面）。
+            // 上层（如 WebView 直接加载这个 404 页面）。
             hasLogin = true
             mfaEnabled = false
             try {
@@ -441,7 +503,6 @@ open class XJTULogin(
             // 无登录表单但状态码异常（如目标服务 404/5xx）：不能判定为 SSO 成功，
             // 也不应走"正常登录"流程（那是给账密表单场景用的，与此处无关）。
             Log.w(TAG, "init: SSO attempt got error status ${response.code}, not treating as success. Body preview: ${responseBody.redactBody(500)}")
-            // 不带状态码：CasSiteSession 会把含「401」的失败当成密码错误，触发全局密码失效熔断
             ssoErrorMessage = "目标服务返回错误，可能暂时不可用"
         } else if (executionInput.isEmpty() && existingClient == null) {
             // 无 existingClient 但页面不是登录表单 → 可能是错误页面
@@ -492,8 +553,7 @@ open class XJTULogin(
         ssoErrorMessage?.let { msg ->
             return LoginResult(LoginState.FAIL, msg)
         }
-        // 不转成 FAIL：上层把含「401」「密码错误」的 FAIL 当密码失效，会触发熔断。
-        // 包成 IOException，站点层才会照常记登录失败、进冷却
+        // 包成 IOException：这是 SSO 跳转没走完，不是登录被拒，站点层照常记登录失败、进冷却
         ssoFailure?.let { throw it as? IOException ?: IOException(it.message ?: "登录没有完成，请稍后重试", it) }
 
         // ── 挂起的 SAFETY_VERIFY：init SSO 阶段 postLogin 撞到 Safety Verify 时已把
@@ -531,9 +591,11 @@ open class XJTULogin(
             return processLoginResponse(safetyResp, body)
         }
 
-        // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单
-        if (postUrl.toHttpUrlOrNull()?.let(::casPath) == null) {
-            Log.w("XJTULogin", "login: landing is not CAS, refusing to post credentials: ${postUrl.redactUrl()}")
+        // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单。
+        // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
+        val postTarget = postUrl.toHttpUrlOrNull()?.takeIf { !requireHttpsCredentials || it.isHttps }
+        if (postTarget?.let(::casPath) == null) {
+            Log.w("XJTULogin", "login: landing is not CAS${if (requireHttpsCredentials) " over HTTPS" else ""}, refusing to post credentials: ${postUrl.redactUrl()}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
@@ -554,7 +616,7 @@ open class XJTULogin(
                 .build()
 
             // mfa/detect 携带密码，同样计入风控闸门
-            val response = CasGate.withCredentialPost { client.newCall(request).execute() }
+            val response = CasGate.withCredentialPost(submittedCredential()) { client.newCall(request).execute() }
             val responseStr = response.body.string()
             Log.d("XJTULogin", "login: MFA detect response code=${response.code}, body=${responseStr.redactBody(160)}")
             val data = try {
@@ -604,7 +666,7 @@ open class XJTULogin(
         // 使用原始 client（自动重定向）。凭据 POST 经 CasGate 全局串行 + 限频，防风控。
         // 刚在本次 login() 内做过 mfa/detect 时，登录 POST 属于同一流程，免去重复间隔平滑。
         Log.d("XJTULogin", "login: POST to ${postUrl.redactUrl()}")
-        val loginResponse = CasGate.withCredentialPost(sameFlow = detectedInThisFlow) { client.newCall(request).execute() }
+        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow) { client.newCall(request).execute() }
         val loginBody = loginResponse.body.string()
         Log.d("XJTULogin", "login: POST response code=${loginResponse.code}, finalUrl=${loginResponse.request.url.redactUrl()}, bodyLen=${loginBody.length}")
 
@@ -620,16 +682,24 @@ open class XJTULogin(
         loginBody: String,
     ): LoginResult {
         if (loginResponse.code == 401) {
-            failCount++
-            CasGate.recordFailure()
-            return LoginResult(LoginState.FAIL, "用户名或密码错误")
+            // 客户端跟随重定向：只有落在统一认证自己身上的 401 才是密码错；
+            // 落在业务站上的 401 是那个站没认这次登录，和密码无关
+            if (loginResponse.request.url.host.equals(CAS_HOST, ignoreCase = true)) {
+                failCount++
+                CasGate.recordFailure()
+                submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
+                return LoginResult(LoginState.FAIL, "用户名或密码错误", credentialRejected = true)
+            }
+            return LoginResult(LoginState.FAIL, "登录后跳转的站点拒绝了访问（HTTP 401），稍后再试")
         }
 
         val alertMessage = extractAlertMessage(loginBody)
         if (alertMessage != null) {
             failCount++
             CasGate.recordFailure()
-            return LoginResult(LoginState.FAIL, "登录失败: $alertMessage")
+            val rejected = isCredentialAlert(alertMessage)
+            if (rejected) submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
+            return LoginResult(LoginState.FAIL, "登录失败: $alertMessage", credentialRejected = rejected)
         }
 
         // ── 检测 Safety Verify / MFA 二验页面 ──
@@ -735,9 +805,7 @@ open class XJTULogin(
         val responseBody = response.body.string()
         chooseAccountBody = null
         // 选完身份的响应和首次登录一样要验：报错提示 / Safety Verify 二验 / 非 2xx 都不能当成功。
-        // 原先这里不看响应直接 hasLogin = true，CAS 拒绝时会误报登录成功。
-        // 401 也在这里拦下：client 跟随重定向，最终 401 多半来自业务站而非 CAS 凭据校验，
-        // 交给 processLoginResponse 会被当成「用户名或密码错误」，进而触发全局密码失效。
+        // 非 2xx（含跳转到业务站后的 401）是选身份这一步没成，不是密码错，不置 credentialRejected。
         if (response.code !in 200..299) {
             hasLogin = false
             return LoginResult(LoginState.FAIL, "选择身份失败（HTTP ${response.code}）")
@@ -802,7 +870,7 @@ open class XJTULogin(
             .add("geolocation", "")
             .build()
         val loginResp = try {
-            CasGate.withCredentialPost {
+            CasGate.withCredentialPost(submittedCredential()) {
                 client.newCall(
                     Request.Builder().url(casResp.request.url.toString()).post(formBody).build()
                 ).execute()
@@ -999,6 +1067,17 @@ open class XJTULogin(
         return true
     }
 
+    /** 这次提交的账号和明文密码（交给 [CasGate] 认「拒过的密码」）；还没拿到凭据时为 null。 */
+    private fun submittedCredential(): Pair<String, String>? {
+        val u = username ?: return null
+        val p = rawPassword ?: return null
+        return u to p
+    }
+
+    /** 统一认证页面上的提示是不是在说账号密码不对（别的提示如「验证码错误」「账号被锁」不算）。 */
+    private fun isCredentialAlert(alert: String): Boolean =
+        CREDENTIAL_ALERT_PHRASES.any { alert.contains(it, ignoreCase = true) }
+
     private fun extractAlertMessage(html: String): String? {
         val doc = Jsoup.parse(html)
         // 新版 CAS 使用 Vue <el-alert> 组件
@@ -1045,6 +1124,12 @@ open class XJTULogin(
     }
 
     companion object {
+        /** 统一认证的主机名：只有落在它上面的 401 才算密码被拒。 */
+        const val CAS_HOST = "login.xjtu.edu.cn"
+
+        /** 统一认证页面提示里表示「账号密码不对」的说法。 */
+        private val CREDENTIAL_ALERT_PHRASES = listOf("用户名或密码", "密码错误", "账号或密码", "密码不正确")
+
         /**
          * 判断 HTML 是否为统一认证返回的「Safety Verify」二次认证页面。
          */

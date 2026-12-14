@@ -8,7 +8,7 @@ import com.xjtu.toolbox.media.DownloadItem
 import com.xjtu.toolbox.media.DownloadManager
 import com.xjtu.toolbox.media.DownloadStatus
 import com.xjtu.toolbox.media.DownloadTask
-import com.xjtu.toolbox.media.JvmDownloadEngine
+import com.xjtu.toolbox.media.HttpDownloadEngine
 import com.xjtu.toolbox.media.JvmDownloadFileSystem
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.platform.keyValueStore
@@ -51,7 +51,7 @@ class DesktopDownloadsJvmTest {
     /** 与 `DesktopDownloads.manager` 同一套装配（只是每次测试自己建一个，作用域可回收）。 */
     private fun newManager(): DownloadManager = DownloadManager(
         store = DesktopDownloadTaskStore(),
-        engine = JvmDownloadEngine(),
+        engine = HttpDownloadEngine(),
         fileSystem = JvmDownloadFileSystem(),
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
     )

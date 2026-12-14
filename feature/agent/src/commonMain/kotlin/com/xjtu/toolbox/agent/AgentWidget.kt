@@ -428,55 +428,59 @@ private fun RoomWidgetView(w: RoomWidget, modifier: Modifier) {
     ) {
         if (shown.isEmpty()) WidgetMore("没有匹配的教室")
         WidgetMore(if (w.liveRooms.isEmpty()) "按课表 · 亮色空闲 / 灰色有课" else "空闲条按课表，实时状态另标")
-        shown.forEach { r ->
-            val nowFree = w.currentPeriod in r.status.indices && r.status[w.currentPeriod] == 0
-            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.name, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (nowFree && w.display.view != "slots") {
-                        WidgetBadge("本节无课", accent)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    if (w.display.shows("seats")) Text("${r.size} 座", style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-                if (w.display.view in setOf("auto", "slots", "both") && w.display.shows("slots") && r.status.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    // 和空闲教室页同一条节次条（一次画完、进场依次亮起）
-                    com.xjtu.toolbox.ui.components.SlotStripe(
-                        free = r.status.map { it == 0 },
-                        freeColor = accent,
-                        currentIndex = w.currentPeriod,
-                        busyColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.16f),
-                    )
-                    Row(Modifier.fillMaxWidth()) {
-                        r.status.indices.forEach { index ->
-                            Text("${index + 1}", modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = if (index + 1 in w.display.sections) accent else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                fontWeight = if (index + 1 in w.display.sections) FontWeight.Bold else FontWeight.Normal,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
-                    }
-                }
-                if (w.display.view in setOf("both", "status") && w.display.shows("status")) {
-                    val live = w.liveRooms.firstOrNull { it.name == r.name }
-                    Spacer(Modifier.height(4.dp))
-                    if (live != null) LiveRoomStatusBadge(live)
-                    else Text("未匹配到实时状态", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        shown.forEach { r -> RoomRow(w, r, accent) }
+        if (w.rooms.size > shown.size) WidgetMore("…还有 ${w.rooms.size - shown.size} 间")
+    }
+}
+
+/** 一间教室：名称与座位数、节次条、实时状态。 */
+@Composable
+private fun RoomRow(w: RoomWidget, r: RoomInfo, accent: Color) {
+    val nowFree = w.currentPeriod in r.status.indices && r.status[w.currentPeriod] == 0
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(r.name, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (nowFree && w.display.view != "slots") {
+                WidgetBadge("本节无课", accent)
+                Spacer(Modifier.width(6.dp))
+            }
+            if (w.display.shows("seats")) Text("${r.size} 座", style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+        if (w.display.view in setOf("auto", "slots", "both") && w.display.shows("slots") && r.status.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            // 和空闲教室页同一条节次条（一次画完、进场依次亮起）
+            com.xjtu.toolbox.ui.components.SlotStripe(
+                free = r.status.map { it == 0 },
+                freeColor = accent,
+                currentIndex = w.currentPeriod,
+                busyColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.16f),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                r.status.indices.forEach { index ->
+                    Text("${index + 1}", modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = if (index + 1 in w.display.sections) accent else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontWeight = if (index + 1 in w.display.sections) FontWeight.Bold else FontWeight.Normal,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
-        if (w.rooms.size > shown.size) WidgetMore("…还有 ${w.rooms.size - shown.size} 间")
+        if (w.display.view in setOf("both", "status") && w.display.shows("status")) {
+            val live = w.liveRooms.firstOrNull { it.name == r.name }
+            Spacer(Modifier.height(4.dp))
+            if (live != null) LiveRoomStatusBadge(live)
+            else Text("未匹配到实时状态", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
     }
 }
 
 @Composable
 private fun LiveRoomWidgetView(w: LiveRoomWidget, modifier: Modifier) {
     val accent = MiuixTheme.colorScheme.primary
-    // 和空闲教室页的"其它使用"同一个琥珀色
-    val inUseColor = Color(0xFFD9822B)
+    // 和空闲教室页的「其它使用」同一个语义提醒色
+    val inUseColor = com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground
     val shown = w.rooms.take(w.display.limit)
     WidgetCard(
         title = "空闲教室",
@@ -505,7 +509,7 @@ private fun LiveRoomWidgetView(w: LiveRoomWidget, modifier: Modifier) {
 private fun LiveRoomStatusBadge(room: com.xjtu.toolbox.emptyroom.LiveRoom) {
     WidgetBadge(
         when { room.isFree -> "此刻空闲"; room.isInUse -> "有人 · ${room.people} 人"; room.isInClass -> "上课中"; else -> "状态未知" },
-        when { room.isFree -> STATUS_OK; room.isInUse -> Color(0xFFD9822B); room.isInClass -> MiuixTheme.colorScheme.error; else -> MiuixTheme.colorScheme.onSurfaceVariantSummary },
+        when { room.isFree -> STATUS_OK; room.isInUse -> com.xjtu.toolbox.ui.theme.SemanticColors.current.warning.foreground; room.isInClass -> MiuixTheme.colorScheme.error; else -> MiuixTheme.colorScheme.onSurfaceVariantSummary },
     )
 }
 
@@ -617,51 +621,61 @@ private fun CardWidgetView(w: CardWidget, modifier: Modifier) {
                 Text(it, style = MiuixTheme.textStyles.footnote1, color = onCard.copy(alpha = 0.8f))
             }
         }
-        if (w.display.view in setOf("auto", "all", "balance") && w.display.shows("balance")) {
-        Spacer(Modifier.height(22.dp))
-        Text("余额", style = MiuixTheme.textStyles.footnote1, color = onCard.copy(alpha = 0.75f))
-        Text(
-            "¥" + formatFixed(info.balance, 2),
-            style = MiuixTheme.textStyles.title2,
-            fontWeight = FontWeight.Bold,
-            color = onCard,
-        )
-        val notes = buildList {
-            if (info.pendingAmount > 0) add("待入账 ¥" + formatFixed(info.pendingAmount, 2))
-            if (info.lostFlag) add("已挂失")
-            if (info.frozenFlag) add("已冻结")
-        }
-        if (notes.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text(notes.joinToString(" · "), style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (info.lostFlag || info.frozenFlag) FontWeight.Bold else FontWeight.Normal,
-                color = onCard.copy(alpha = 0.9f))
-        }
-        }
+        if (w.display.view in setOf("auto", "all", "balance") && w.display.shows("balance")) CardBalance(info, onCard)
         if (w.transactionsLoaded && w.display.view in setOf("auto", "all", "summary") && w.display.shows("summary")) {
             Spacer(Modifier.height(14.dp))
             Text("${w.rangeLabel} · 所选 ${w.transactions.size} 笔", style = MiuixTheme.textStyles.footnote1, color = onCard.copy(alpha = 0.8f))
             Text("支出 ¥${formatFixed(w.spend ?: w.transactions.filter { it.amount < 0 }.sumOf { -it.amount }, 2)} · 收入 ¥${formatFixed(w.income ?: w.transactions.filter { it.amount > 0 }.sumOf { it.amount }, 2)}",
                 style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, color = onCard)
         }
-        if (w.transactionsLoaded && w.display.view in setOf("all", "transactions") && w.display.shows("transactions")) {
-            Spacer(Modifier.height(10.dp))
-            if (w.transactions.isEmpty()) Text("没有匹配的流水", style = MiuixTheme.textStyles.footnote1, color = onCard)
-            w.transactions.take(w.display.limit).forEach { t ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.displayMerchant, style = MiuixTheme.textStyles.body2, color = onCard, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(t.time, style = MiuixTheme.textStyles.footnote2, color = onCard.copy(alpha = 0.75f))
-                    }
-                    Text((if (t.amount > 0) "+" else "") + formatFixed(t.amount, 2), style = MiuixTheme.textStyles.body2, color = onCard, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (w.transactions.size > w.display.limit) Text("显示 ${w.display.limit} / ${w.transactions.size} 笔", style = MiuixTheme.textStyles.footnote2, color = onCard.copy(alpha = 0.8f))
-        }
+        if (w.transactionsLoaded && w.display.view in setOf("all", "transactions") && w.display.shows("transactions")) CardTransactions(w, onCard)
     }
 }
 
-private val STATUS_OK = Color(0xFF2E9D5A)
+/** 卡面上的余额大字，及待入账 / 挂失 / 冻结的提示。 */
+@Composable
+private fun CardBalance(info: CardInfo, onCard: Color) {
+    Spacer(Modifier.height(22.dp))
+    Text("余额", style = MiuixTheme.textStyles.footnote1, color = onCard.copy(alpha = 0.75f))
+    Text(
+        "¥" + formatFixed(info.balance, 2),
+        style = MiuixTheme.textStyles.title2,
+        fontWeight = FontWeight.Bold,
+        color = onCard,
+    )
+    val notes = buildList {
+        if (info.pendingAmount > 0) add("待入账 ¥" + formatFixed(info.pendingAmount, 2))
+        if (info.lostFlag) add("已挂失")
+        if (info.frozenFlag) add("已冻结")
+    }
+    if (notes.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        Text(notes.joinToString(" · "), style = MiuixTheme.textStyles.footnote1,
+            fontWeight = if (info.lostFlag || info.frozenFlag) FontWeight.Bold else FontWeight.Normal,
+            color = onCard.copy(alpha = 0.9f))
+    }
+}
+
+/** 卡面上的流水列表。 */
+@Composable
+private fun CardTransactions(w: CardWidget, onCard: Color) {
+    Spacer(Modifier.height(10.dp))
+    if (w.transactions.isEmpty()) Text("没有匹配的流水", style = MiuixTheme.textStyles.footnote1, color = onCard)
+    w.transactions.take(w.display.limit).forEach { t ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(t.displayMerchant, style = MiuixTheme.textStyles.body2, color = onCard, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.time, style = MiuixTheme.textStyles.footnote2, color = onCard.copy(alpha = 0.75f))
+            }
+            Text((if (t.amount > 0) "+" else "") + formatFixed(t.amount, 2), style = MiuixTheme.textStyles.body2, color = onCard, fontWeight = FontWeight.Bold)
+        }
+    }
+    if (w.transactions.size > w.display.limit) Text("显示 ${w.display.limit} / ${w.transactions.size} 笔", style = MiuixTheme.textStyles.footnote2, color = onCard.copy(alpha = 0.8f))
+}
+
+/** 正常、空闲、优秀：语义上的成功色，跟随深浅主题。 */
+private val STATUS_OK: Color
+    @Composable get() = com.xjtu.toolbox.ui.theme.SemanticColors.current.success.foreground
 
 
 // ── 仲英学辅资料卡 ───────────────────────────────────────────────────────
@@ -686,75 +700,81 @@ private fun ZyxfWidgetView(w: ZyxfWidget, host: AgentHost, modifier: Modifier, o
         androidx.compose.runtime.mutableStateMapOf<Int, String>()
     }
     val shown = w.items.take(w.display.limit)
-    val accent = MiuixTheme.colorScheme.primary
-    val dark = LocalIsDarkTheme.current
 
     WidgetCard(
         title = "仲英学辅资料",
         icon = Icons.Default.FolderOpen,
-        accent = accent,
+        accent = MiuixTheme.colorScheme.primary,
         subtitle = w.query.takeIf { it.isNotBlank() }?.let { "「$it」" },
         modifier = modifier,
     ) {
         if (shown.isEmpty()) WidgetMore("没有匹配的资料")
         shown.forEach { item ->
             val state = states[item.id]
-            val busy = state == ZYXF_DOWNLOADING
-            val tint = if (item.isFolder) FOLDER_TINT else accent
-            WidgetRow(
-                primary = item.name,
-                secondary = listOfNotNull(
-                    item.path.takeIf { w.display.shows("path") && it.isNotBlank() },
-                    item.sizeText.takeIf { w.display.shows("size") && it.isNotBlank() },
-                    state,
-                ).joinToString(" · "),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(enabled = !busy && (item.isFolder || canSave)) {
-                        if (item.isFolder) {
-                            onAsk("打开仲英学辅资料站的目录 ${item.id}（${item.name}）")
-                        } else if (canSave) {
-                            states[item.id] = ZYXF_DOWNLOADING
-                            scope.launch {
-                                // 存进「下载」是端能力（`:app` = ZyxfApi.download），文案也由它给。
-                                states[item.id] = host.saveZyxfFile(item.id) ?: "下载失败，稍后再试"
-                            }
-                        }
-                    },
-                leading = {
-                    Box(
-                        Modifier
-                            .size(36.dp)
-                            .squircleBackground(tint.copy(alpha = if (dark) 0.22f else 0.12f), 11.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (item.isFolder) Icons.Default.Folder else Icons.Default.Description,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(19.dp),
-                        )
+            ZyxfItemRow(w, item, state, canSave) {
+                if (item.isFolder) {
+                    onAsk("打开仲英学辅资料站的目录 ${item.id}（${item.name}）")
+                } else if (canSave) {
+                    states[item.id] = ZYXF_DOWNLOADING
+                    scope.launch {
+                        // 存进「下载」是端能力（`:app` = ZyxfApi.download），文案也由它给。
+                        states[item.id] = host.saveZyxfFile(item.id) ?: "下载失败，稍后再试"
                     }
-                },
-                trailing = if (!item.isFolder && !canSave) null else {
-                    {
-                        WidgetBadge(
-                            when {
-                                item.isFolder -> "打开"
-                                busy -> "…"
-                                state == "已保存到下载" -> "已下载"
-                                else -> "下载"
-                            },
-                            accent,
-                        )
-                    }
-                },
-            )
+                }
+            }
         }
         if (w.items.size > shown.size) {
             WidgetMore("…还有 ${w.items.size - shown.size} 条，换个更具体的关键词能更快找到")
         }
     }
+}
+
+/** 资料或目录的一行；[state] 是这一行的下载状态文案，点击动作由调用方给。 */
+@Composable
+private fun ZyxfItemRow(w: ZyxfWidget, item: ZyxfEntryRef, state: String?, canSave: Boolean, onClick: () -> Unit) {
+    val accent = MiuixTheme.colorScheme.primary
+    val dark = LocalIsDarkTheme.current
+    val busy = state == ZYXF_DOWNLOADING
+    val tint = if (item.isFolder) FOLDER_TINT else accent
+    WidgetRow(
+        primary = item.name,
+        secondary = listOfNotNull(
+            item.path.takeIf { w.display.shows("path") && it.isNotBlank() },
+            item.sizeText.takeIf { w.display.shows("size") && it.isNotBlank() },
+            state,
+        ).joinToString(" · "),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = !busy && (item.isFolder || canSave), onClick = onClick),
+        leading = {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .squircleBackground(tint.copy(alpha = if (dark) 0.22f else 0.12f), 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (item.isFolder) Icons.Default.Folder else Icons.Default.Description,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        },
+        trailing = if (!item.isFolder && !canSave) null else {
+            {
+                WidgetBadge(
+                    when {
+                        item.isFolder -> "打开"
+                        busy -> "…"
+                        state == "已保存到下载" -> "已下载"
+                        else -> "下载"
+                    },
+                    accent,
+                )
+            }
+        },
+    )
 }
 
 private val FOLDER_TINT = Color(0xFFE0A030)
@@ -763,7 +783,6 @@ private val FOLDER_TINT = Color(0xFFE0A030)
 
 @Composable
 private fun LibraryWidgetView(w: LibraryWidget, host: AgentHost, modifier: Modifier, onNavigate: (AppRoute) -> Unit) {
-    val dark = LocalIsDarkTheme.current
     // 底图工具执行时已经进了磁盘缓存（`:app` = `cacheDir/library_plan/`）；历史会话里缓存过期
     // 被清掉了、或这一端没有那份缓存（桌面）就只剩文字。读+解码都在宿主那侧，
     // 尺寸取的是**原始**宽（座位坐标是相对原图算的）。
@@ -809,44 +828,51 @@ private fun LibraryWidgetView(w: LibraryWidget, host: AgentHost, modifier: Modif
         if (w.display.view == "summary") {
             Text("可选空座 $free 个", style = MiuixTheme.textStyles.body2, color = accent)
         } else if (w.display.shows("plan") && d != null && w.seats.isNotEmpty()) {
-            val img = d.image
-            val origW = d.originalWidth.toFloat()
-            val dimFilter = if (dark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                androidx.compose.ui.graphics.ColorMatrix().apply { setToScale(0.78f, 0.78f, 0.8f, 1f) }
-            ) else null
-            androidx.compose.foundation.Canvas(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(img.width.toFloat() / img.height)
-                    .clip(RoundedCornerShape(14.dp))
-            ) {
-                val k = size.width / origW
-                drawImage(
-                    img,
-                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
-                    colorFilter = dimFilter,
-                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
-                )
-                // 有人的座位压暗，空座就在一片暗里亮出来
-                w.seats.forEach { s ->
-                    if (!s.available) drawRect(
-                        Color.Black.copy(alpha = 0.55f),
-                        androidx.compose.ui.geometry.Offset(s.left * k, s.top * k),
-                        androidx.compose.ui.geometry.Size(s.width * k, s.height * k),
-                    )
-                    if (s.seatId in w.highlightedSeats) drawRect(
-                        accent,
-                        androidx.compose.ui.geometry.Offset(s.left * k, s.top * k),
-                        androidx.compose.ui.geometry.Size(s.width * k, s.height * k),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
-                    )
-                }
-            }
+            LibrarySeatPlan(w, d, accent)
         } else {
             Text(
                 "平面图已过期，点开图书馆页查看",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}
+
+/** 平面图底图上叠座位：有人的压暗、被点名的描边。 */
+@Composable
+private fun LibrarySeatPlan(w: LibraryWidget, d: DecodedPlanImage, accent: Color) {
+    val dark = LocalIsDarkTheme.current
+    val img = d.image
+    val origW = d.originalWidth.toFloat()
+    val dimFilter = if (dark) androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+        androidx.compose.ui.graphics.ColorMatrix().apply { setToScale(0.78f, 0.78f, 0.8f, 1f) }
+    ) else null
+    androidx.compose.foundation.Canvas(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(img.width.toFloat() / img.height)
+            .clip(RoundedCornerShape(14.dp))
+    ) {
+        val k = size.width / origW
+        drawImage(
+            img,
+            dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+            colorFilter = dimFilter,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
+        )
+        // 有人的座位压暗，空座就在一片暗里亮出来
+        w.seats.forEach { s ->
+            if (!s.available) drawRect(
+                Color.Black.copy(alpha = 0.55f),
+                androidx.compose.ui.geometry.Offset(s.left * k, s.top * k),
+                androidx.compose.ui.geometry.Size(s.width * k, s.height * k),
+            )
+            if (s.seatId in w.highlightedSeats) drawRect(
+                accent,
+                androidx.compose.ui.geometry.Offset(s.left * k, s.top * k),
+                androidx.compose.ui.geometry.Size(s.width * k, s.height * k),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
             )
         }
     }
@@ -896,7 +922,7 @@ private fun PlanWidgetView(w: PlanWidget, modifier: Modifier, onTool: (suspend (
     val pending = w.items.indices.filter { states[it] == null || states[it] == PlanAddState.Failed }
     WidgetCard(
         title = "可加入的安排", icon = Icons.Default.CalendarMonth, accent = MiuixTheme.colorScheme.primary,
-        subtitle = if (onTool == null) "${w.items.size} 项" else "${w.items.size} 项 · 点「加入」才会写入",
+        subtitle = if (onTool == null) "${w.items.size} 项" else "${w.items.size} 项",
         modifier = modifier,
     ) {
         if (w.caption.isNotBlank()) Text(w.caption, style = MiuixTheme.textStyles.body2,
@@ -999,15 +1025,7 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
         },
         modifier = modifier,
     ) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(w.title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val meta = listOf(w.start, w.place, w.note).filter { it.isNotBlank() }.joinToString(" · ")
-            if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
+        ActivityConfirmInfo(w)
         if (error.isNotEmpty()) Text(error, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error,
             modifier = Modifier.padding(top = 8.dp))
         if (onTool != null || done) {
@@ -1026,21 +1044,40 @@ private fun ActivityConfirmWidgetView(w: ActivityConfirmWidget, modifier: Modifi
                         scope.launch {
                             state = PlanAddState.Busy
                             error = ""
-                            val args = """{"action":"${w.action}","id":${kotlinx.serialization.json.JsonPrimitive(w.id)},"$USER_CONFIRMED_ARG":true}"""
-                            val reply = runCatching { run("activity", args) }.getOrElse { "error: ${it.message}" }
-                            if (reply.startsWith("ok:")) {
-                                ActivityConfirmLog.put(w)
-                                state = PlanAddState.Added
-                            } else {
-                                state = PlanAddState.Failed
-                                error = reply.removePrefix("error:").trim().ifBlank { "没提交成功，可再试一次" }
-                            }
+                            val failure = submitActivityConfirm(w, run)
+                            state = if (failure == null) PlanAddState.Added else PlanAddState.Failed
+                            if (failure != null) error = failure
                         }
                     },
                 )
             }
         }
     }
+}
+
+/** 活动标题与时间地点的小卡。 */
+@Composable
+private fun ActivityConfirmInfo(w: ActivityConfirmWidget) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(w.title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val meta = listOf(w.start, w.place, w.note).filter { it.isNotBlank() }.joinToString(" · ")
+        if (meta.isNotEmpty()) Text(meta, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
+/** 调活动工具提交报名 / 取消；成功返回 null 并记下，失败返回要显示的错误文案。 */
+private suspend fun submitActivityConfirm(w: ActivityConfirmWidget, run: suspend (String, String) -> String): String? {
+    val args = """{"action":"${w.action}","id":${kotlinx.serialization.json.JsonPrimitive(w.id)},"$USER_CONFIRMED_ARG":true}"""
+    val reply = runCatching { run("activity", args) }.getOrElse { "error: ${it.message}" }
+    if (reply.startsWith("ok:")) {
+        ActivityConfirmLog.put(w)
+        return null
+    }
+    return reply.removePrefix("error:").trim().ifBlank { "没提交成功，可再试一次" }
 }
 
 private sealed interface PostState {
@@ -1089,23 +1126,7 @@ private fun PostWidgetView(
                 }
             }
         }
-        if (editing && canEdit) {
-            top.yukonga.miuix.kmp.basic.TextField(value = title, onValueChange = { title = it }, label = "标题",
-                singleLine = true, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            top.yukonga.miuix.kmp.basic.TextField(value = body, onValueChange = { body = it }, label = "正文（Markdown）",
-                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
-        } else {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
-                Text(body, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 14, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        PostDraft(title, body, editing && canEdit, onTitle = { title = it }, onBody = { body = it })
         (state as? PostState.Failed)?.let {
             Text(it.message, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 8.dp))
@@ -1118,31 +1139,21 @@ private fun PostWidgetView(
                 } else if (cancelled) {
                     com.xjtu.toolbox.ui.components.PidaiChip("已取消", icon = Icons.Default.Close, enabled = false, onClick = {})
                 } else if (onTool != null) {
-                    com.xjtu.toolbox.ui.components.PidaiChip("取消", icon = Icons.Default.Close,
-                        enabled = state != PostState.Busy,
-                        onClick = {
+                    PostEditChips(
+                        busy = state == PostState.Busy,
+                        editing = editing,
+                        canPublish = title.isNotBlank() && body.isNotBlank(),
+                        onCancel = {
                             editing = false
                             PostPublishedLog.cancel(w)
                             state = PostState.Cancelled
-                        })
-                    com.xjtu.toolbox.ui.components.PidaiChip(if (editing) "改好了" else "修改",
-                        enabled = state != PostState.Busy, onClick = { editing = !editing })
-                    com.xjtu.toolbox.ui.components.PidaiChip(
-                        if (state == PostState.Busy) "发布中" else "发布",
-                        icon = Icons.AutoMirrored.Filled.Send,
-                        emphasized = true,
-                        enabled = state != PostState.Busy && title.isNotBlank() && body.isNotBlank(),
-                        onClick = {
+                        },
+                        onToggleEdit = { editing = !editing },
+                        onPublish = {
                             scope.launch {
                                 state = PostState.Busy
                                 editing = false
-                                val reply = runCatching { onTool(AgentPostCard.TOOL, AgentPostCard.publishArgs(title.trim(), body.trim(), category)) }
-                                    .getOrElse { "error: ${it.message}" }
-                                val number = reply.takeIf { it.startsWith("ok:") }?.substringAfter('#')?.takeWhile { it.isDigit() }?.toIntOrNull()
-                                state = if (number != null) {
-                                    PostPublishedLog.put(w, number)
-                                    PostState.Done(number)
-                                } else PostState.Failed(reply.removePrefix("error:").trim().ifBlank { "没发出去，可再试一次" })
+                                state = publishPost(w, onTool, title.trim(), body.trim(), category)
                             }
                         },
                     )
@@ -1150,6 +1161,66 @@ private fun PostWidgetView(
             }
         }
     }
+}
+
+/** 帖子正文：编辑中是两个输入框，否则是只读预览。 */
+@Composable
+private fun PostDraft(title: String, body: String, editing: Boolean, onTitle: (String) -> Unit, onBody: (String) -> Unit) {
+    if (editing) {
+        top.yukonga.miuix.kmp.basic.TextField(value = title, onValueChange = onTitle, label = "标题",
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        top.yukonga.miuix.kmp.basic.TextField(value = body, onValueChange = onBody, label = "正文（Markdown）",
+            modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp))
+    } else {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.xjtu.toolbox.ui.components.AppInsetColor)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.SemiBold)
+            Text(body, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 14, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 草稿状态下的三个按钮：取消 / 修改 / 发布。 */
+@Composable
+private fun PostEditChips(
+    busy: Boolean,
+    editing: Boolean,
+    canPublish: Boolean,
+    onCancel: () -> Unit,
+    onToggleEdit: () -> Unit,
+    onPublish: () -> Unit,
+) {
+    com.xjtu.toolbox.ui.components.PidaiChip("取消", icon = Icons.Default.Close, enabled = !busy, onClick = onCancel)
+    com.xjtu.toolbox.ui.components.PidaiChip(if (editing) "改好了" else "修改", enabled = !busy, onClick = onToggleEdit)
+    com.xjtu.toolbox.ui.components.PidaiChip(
+        if (busy) "发布中" else "发布",
+        icon = Icons.AutoMirrored.Filled.Send,
+        emphasized = true,
+        enabled = !busy && canPublish,
+        onClick = onPublish,
+    )
+}
+
+/** 调发帖工具并记下结果；返回发布后的状态。 */
+private suspend fun publishPost(
+    w: PostWidget,
+    onTool: suspend (String, String) -> String,
+    title: String,
+    body: String,
+    category: String,
+): PostState {
+    val reply = runCatching { onTool(AgentPostCard.TOOL, AgentPostCard.publishArgs(title, body, category)) }
+        .getOrElse { "error: ${it.message}" }
+    val number = reply.takeIf { it.startsWith("ok:") }?.substringAfter('#')?.takeWhile { it.isDigit() }?.toIntOrNull()
+    return if (number != null) {
+        PostPublishedLog.put(w, number)
+        PostState.Done(number)
+    } else PostState.Failed(reply.removePrefix("error:").trim().ifBlank { "没发出去，可再试一次" })
 }
 
 @Composable
@@ -1235,6 +1306,9 @@ private fun LmsFileWidgetView(
                                         put("source", "lms")
                                         put("course", w.courseName)
                                         put("activity", w.activityTitle)
+                                        // 卡片记着 id 就按 id 找：同名的作业和测试按名称会撞
+                                        if (w.courseId > 0) put("course_id", w.courseId)
+                                        if (w.activityId != 0) put("activity_id", w.activityId)
                                         put("file", file.id.toString())
                                     }.toString()
                                     val reply = runCatching { onTool?.invoke("save_file", args) }.getOrNull().orEmpty()

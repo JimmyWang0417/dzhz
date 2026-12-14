@@ -233,7 +233,7 @@ fun PaymentCodeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            "向商家出示此码 · 点击刷新",
+                            "点击二维码刷新",
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )

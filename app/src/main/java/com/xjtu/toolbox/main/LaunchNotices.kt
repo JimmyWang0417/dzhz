@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -93,7 +92,7 @@ class LaunchNotices(
             try {
                 update = AppUpdater.check(
                     channel = credentialStore.updateChannel,
-                    includePreview = credentialStore.receivePreviewUpdates,
+                    track = credentialStore.updateTrack,
                 )
                 credentialStore.lastAutoUpdateCheckAt = System.currentTimeMillis()
             } catch (e: Exception) {
@@ -154,7 +153,7 @@ class LaunchNotices(
         }
     }
 
-    /** 投票：本地先标记已答免得反复重弹，提交结果用 Toast 告知。 */
+    /** 投票：本地先标记已答免得反复重弹，提交结果用短提示告知。 */
     internal fun submitPoll(bulletin: Bulletin, selected: List<String>) {
         scope.launch {
             val ok = runCatching {
@@ -165,7 +164,7 @@ class LaunchNotices(
                 )
             }.isSuccess
             val message = if (ok) "已投票，感谢参与" else "投票没发出去，可到反馈页改投"
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            com.xjtu.toolbox.platform.showBriefMessage(message)
         }
         bulletinStore.recordVote(bulletin.id, selected)
         refreshHero()
@@ -246,7 +245,7 @@ class LaunchNotices(
                 .onFailure {
                     val page = fallbackUrl ?: AppUpdater.releasesPageUrl(credentialStore.updateChannel)
                     if (!openUrl(page)) {
-                        Toast.makeText(context, com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"), Toast.LENGTH_SHORT).show()
+                        com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                     }
                 }
         }

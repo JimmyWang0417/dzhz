@@ -140,12 +140,20 @@ class SettingsStoreTest {
         settings.darkMode = "dark"
         settings.navBarStyle = "classic"
         settings.scheduleAttendanceBadge = false
-        settings.scheduleSource = "bkkq"
+        settings.scheduleSource = "attendance"
 
         assertEquals("dark", raw.getString("dark_mode"))
         assertEquals("classic", raw.getString("nav_bar_style"))
         assertEquals("false", raw.getBoolean("schedule_attendance_badge", true).toString())
-        assertEquals("bkkq", raw.getString("schedule_source"))
+        assertEquals("attendance", raw.getString("schedule_source"))
+    }
+
+    @Test
+    fun `旧版考勤源的存值读到即改写`() {
+        val raw = freshStore()
+        raw.putString("schedule_source", "bkkq")
+        assertEquals(SettingsStore.SCHEDULE_SOURCE_ATTENDANCE, SettingsStore(raw).scheduleSource)
+        assertEquals(SettingsStore.SCHEDULE_SOURCE_ATTENDANCE, raw.getString("schedule_source"))
     }
 
     @Test
@@ -164,8 +172,7 @@ class SettingsStoreTest {
         assertEquals("direct", SettingsStore.NETWORK_DIRECT)
         assertEquals("vpn", SettingsStore.NETWORK_VPN)
         assertEquals("jwxt", SettingsStore.SCHEDULE_SOURCE_JWXT)
-        // 旧版考勤（bkkq）的取值：不能改
-        assertEquals("bkkq", SettingsStore.SCHEDULE_SOURCE_ATTENDANCE)
+        assertEquals("attendance", SettingsStore.SCHEDULE_SOURCE_ATTENDANCE)
         assertEquals("app_settings", SettingsStore.APP_SETTINGS_FILE)
         // 规范化落点：B-2 起存的是这五个，与任何一端的 tab id 无关
         assertEquals("home", SettingsStore.TAB_KEY_HOME)

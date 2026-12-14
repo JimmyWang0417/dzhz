@@ -71,11 +71,10 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import com.xjtu.toolbox.ui.components.PageBottomTabsHost
 import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.stableLazyListKeys
-import com.xjtu.toolbox.ui.glass.GlassTopAppBar
+import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.util.nowOnCampus
@@ -83,7 +82,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -130,43 +128,38 @@ fun SsActivityScreen(
         }
     }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val glass = rememberPageGlass()
     // 网页上办完（或取消）报名回来，重拉详情与「我的报名」
     val openWeb: (String) -> Unit = { url -> vm.markWebPending(); onOpenWeb(url) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshAfterWeb() }
-    Scaffold(
-        topBar = {
-            GlassTopAppBar(
-                title = "活动报名",
-                glass = glass,
-                scrollBehavior = scrollBehavior,
-                onBack = onBack,
-                bottomContent = { DockedPageTabs(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }) },
-            )
+    PageScaffold(
+        title = "活动报名",
+        onBack = onBack,
+        scrollBehavior = scrollBehavior,
+        bottomContent = {
+            DockedPageTabs(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }) 
         },
-    ) { padding ->
-        val glassTop = padding.glassTop(glass)
+    ) { page ->
         PageBottomTabsHost(tabs = tabs, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.padding(padding.withoutTop(glass)).fillMaxSize().glassSource(glass)) {
-                AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { page ->
-                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + glassTop, bottom = 16.dp))
-                    if (page == 0) {
+            Box(Modifier.fillMaxSize()) {
+                AppTabPager(pageCount = 2, selectedTabIndex = tab, onTabSelected = { tab = it }, modifier = Modifier.fillMaxSize()) { tabIndex ->
+                    val listPadding = tabContentPadding(PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + page.top, bottom = 16.dp))
+                    if (tabIndex == 0) {
                         AppPullToRefresh(
                             isRefreshing = vm.refreshing,
                             onRefresh = { vm.reload(silent = true) },
                             scrollBehavior = scrollBehavior,
-                            topPadding = glassTop,
+                            topPadding = page.top,
                             modifier = Modifier.fillMaxSize(),
-                        ) { ActivityList(vm, listPadding, glassTop) }
+                        ) { ActivityList(vm, listPadding, page.top) }
                     } else {
                         // 和「活动」页一样套下拉刷新：它同时把列表滚动接给顶栏，大标题才收得起来
                         AppPullToRefresh(
                             isRefreshing = vm.mineRefreshing,
                             onRefresh = { vm.loadMine(refresh = true) },
                             scrollBehavior = scrollBehavior,
-                            topPadding = glassTop,
+                            topPadding = page.top,
                             modifier = Modifier.fillMaxSize(),
-                        ) { MineList(vm, listPadding, glassTop) }
+                        ) { MineList(vm, listPadding, page.top) }
                     }
                 }
             }

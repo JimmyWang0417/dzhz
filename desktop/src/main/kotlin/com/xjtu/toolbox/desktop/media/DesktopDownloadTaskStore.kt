@@ -100,6 +100,13 @@ class DesktopDownloadTaskStore(
         }
     }
 
+    override suspend fun requeue(id: Long, videoUrl: String) {
+        mutate { rows ->
+            val index = rows.indexOfFirst { it.id == id }
+            if (index >= 0) rows[index] = rows[index].requeued(videoUrl)
+        }
+    }
+
     private suspend fun mutate(block: (MutableList<DownloadTask>) -> Unit) = lock.withLock {
         block(rows)
         persist()
@@ -188,3 +195,8 @@ class DesktopDownloadTaskStore(
 
 /** 与 Android 那条 SQL 的 `ORDER BY createTime DESC` 一致。 */
 private fun List<DownloadTask>.byCreateTimeDesc(): List<DownloadTask> = sortedByDescending { it.createTime }
+
+/** [DownloadTaskStore.requeue] 的语义：换地址、回到等待，失败原因 / 速度 / 完成时间清掉，路径和已下字节不动。 */
+internal fun DownloadTask.requeued(videoUrl: String) = copy(
+    videoUrl = videoUrl, status = DownloadStatus.PENDING, errorMessage = null, downloadSpeed = 0, completeTime = null,
+)

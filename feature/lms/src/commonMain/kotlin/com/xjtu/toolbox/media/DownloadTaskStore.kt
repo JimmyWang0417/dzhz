@@ -34,4 +34,10 @@ interface DownloadTaskStore {
     suspend fun updateProgress(id: Long, downloadedSize: Long, fileSize: Long)
 
     suspend fun updateSpeed(id: Long, speed: Long)
+
+    /**
+     * 同一个视频再排一次：沿用这一行，换上新地址（回放地址带签名，会过期），状态回到等待，进度和失败原因清零。
+     * 文件路径不变——同一个视频只有一行、一个文件。
+     */
+    suspend fun requeue(id: Long, videoUrl: String)
 }
