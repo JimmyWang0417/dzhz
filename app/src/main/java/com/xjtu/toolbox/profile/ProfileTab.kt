@@ -21,7 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import com.xjtu.toolbox.ui.glass.reportScrollToTopBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -364,9 +364,11 @@ internal fun ProfileTab(
     Column(
         Modifier
             .fillMaxSize()
-            // 内容不满一屏时不转给顶栏（#958）：否则上拉回弹把大标题收起来，下拉被回弹吃掉、大标题再也展不开
-            .reportScrollToTopBar(scroll, scrollBehavior)
+            // 顶栏的连接挂在回弹里面（#958）：下拉的余量先给顶栏展开大标题，剩下的才给回弹。
+            // 挂在外面时余量先被回弹吃光——这一页内容只比一屏长一点，上滑全被折叠吃掉、正文从没滚过，
+            // 「回到顶部」的位置上报也就不会把标题拉回来，大标题收起后再也展不开
             .overScrollVertical()
+            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
             .verticalScroll(scroll)
     ) {
         // 玻璃顶栏：内容铺到顶栏下面，留白放在滚动内容里
