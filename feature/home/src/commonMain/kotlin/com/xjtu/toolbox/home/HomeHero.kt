@@ -8,6 +8,8 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.TermWeeks
@@ -54,6 +56,17 @@ object HomeHero {
 
     /** 考试倒计时那一格用的图标（与 `HomeIcons.of(AppRoute.SchoolCalendar)` 同一个）。 */
     val EXAM_ICON: ImageVector get() = Icons.AutoMirrored.Filled.EventNote
+
+    /**
+     * 公告分成两组：标记「重要」（CRITICAL）或「必须更新」（FORCE_UPDATE）的排在头卡最上面，
+     * 其余的和贴士垫底。两组都保持传入顺序（调用方已按等级排过，#969）。
+     */
+    fun splitNotices(notices: List<Bulletin>): Pair<List<Bulletin>, List<Bulletin>> {
+        val urgent = notices.filter {
+            it.level == BulletinLevel.CRITICAL || it.level == BulletinLevel.FORCE_UPDATE
+        }
+        return urgent to notices.filter { it.level != BulletinLevel.CRITICAL && it.level != BulletinLevel.FORCE_UPDATE }
+    }
 
     /** 教学周。 */
     fun weekNumber(startOfTerm: LocalDate?, today: LocalDate = todayOnCampus()): Int {

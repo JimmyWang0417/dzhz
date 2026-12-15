@@ -4,7 +4,6 @@ import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
 import com.xjtu.toolbox.ui.components.LiquidGlassBlur
 import com.xjtu.toolbox.tips.HomeTipRow
 import com.xjtu.toolbox.tips.TipsStore
-import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.HeroRowInk
 import com.xjtu.toolbox.ui.components.rememberWallpaperCover
@@ -1000,9 +999,8 @@ private fun EditorialFrontPage(
     val tip = if (tips) {
         remember(TipsStore.revision, host.openableRouteIds) { TipsStore.today(openableRouteIds = host.openableRouteIds) }
     } else null
-    // 必须处理的通知排在最上面，其余的和贴士垫底
-    val urgent = notices.filter { it.level == BulletinLevel.CRITICAL || it.level == BulletinLevel.FORCE_UPDATE }
-    val routine = notices - urgent.toSet()
+    // 必须处理的通知排在最上面，其余的和贴士垫底（#969）
+    val (urgent, routine) = HomeHero.splitNotices(notices)
     val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in host.honoredCards }
     // 待办截止比下一节课 / 日程还早，就让它顶上「下一项」，待办那一行不再重复它
     val dueLead = HomeHero.dueLead(scheduled, inbox?.nextDue)

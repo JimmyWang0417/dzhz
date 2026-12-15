@@ -69,8 +69,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
-import com.xjtu.toolbox.bulletin.BulletinNoticePanel
-import com.xjtu.toolbox.tips.HomeTipPanel
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.tips.HomeTipRow
+import com.xjtu.toolbox.tips.TipsStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.rememberZoomOrigin
@@ -266,22 +267,15 @@ fun HomeClassicScreen(
                     .padding(horizontal = 16.dp)
                     .padding(top = if (masthead) 6.dp else 8.dp)
             ) {
-                if (HomeCard.BULLETIN_BAR in honored && host.bulletins.isNotEmpty()) {
-                    BulletinNoticePanel(
-                        bulletins = host.bulletins,
-                        onTap = host::onBulletinTap,
-                        onDetail = host::onBulletinDetail,
-                        onDismiss = host::onBulletinDismiss,
-                    )
-                    Spacer(Modifier.height(SECTION_GAP))
-                } else if (HomeCard.TIPS in honored) {
-                    HomeTipPanel(onRoute = host::onRoute, bottomGap = SECTION_GAP, openableRouteIds = host.openableRouteIds)
-                }
+                // 通知、小贴士并进头卡（与卡片组布局一致）：重要通知置顶，有通知时不出贴士（#969）
+                val notices = host.bulletins.takeIf { HomeCard.BULLETIN_BAR in honored }.orEmpty()
                 EditorialFrontPage(
                     modifier = Modifier.enterOnce(0),
                     host = host,
                     inbox = frontInbox,
                     quick = quick?.let { { it(40.dp, null) } },
+                    notices = notices,
+                    tips = notices.isEmpty() && HomeCard.TIPS in honored,
                 )
             }
 
@@ -467,7 +461,13 @@ private fun EditorialFrontPage(
     host: HomeHost,
     inbox: HomeInboxSummary?,
     quick: (@Composable () -> Unit)?,
+    notices: List<Bulletin> = emptyList(),
+    tips: Boolean = false,
 ) {
+    val tip = if (tips) {
+        remember(TipsStore.revision, host.openableRouteIds) { TipsStore.today(openableRouteIds = host.openableRouteIds) }
+    } else null
+    val (urgent, routine) = HomeHero.splitNotices(notices)
     val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in host.honoredCards }
     // 待办截止比下一节课 / 日程还早，就让它顶上「下一项」，待办那一行不再重复它
     val dueLead = HomeHero.dueLead(scheduled, inbox?.nextDue)
@@ -476,9 +476,9 @@ private fun EditorialFrontPage(
     val inbox = if (dueLead != null) inbox?.copy(nextTodo = null) else inbox
     val exam = host.glances.takeIf { HomeCard.GLANCE in host.honoredCards }
         ?.firstOrNull { it.route == AppRoute.Schedule }
-    if (nextUp == null && inbox == null && exam == null && quick == null) return
+    if (nextUp == null && inbox == null && exam == null && quick == null && notices.isEmpty() && tip == null) return
 
-    val hasLead = nextUp != null || exam != null || inbox != null
+    val hasLead = nextUp != null || exam != null || inbox != null || notices.isNotEmpty() || tip != null
     val look = rememberHeroLook()
     var showAppearance by remember { mutableStateOf(false) }
     val configure = { showAppearance = true }
@@ -487,7 +487,13 @@ private fun EditorialFrontPage(
         if (hasLead) {
             Box(Modifier.fillMaxWidth().liquidPaper()) {
                 HeroWallpaper(look.appearance, mood, animated = !showAppearance, modifier = Modifier.matchParentSize())
-                HeroBriefing(host, look, nextUp, exam, inbox, onConfigure = configure)
+                HeroBriefing(
+                    host, look, nextUp, exam, inbox,
+                    onConfigure = configure,
+                    urgent = urgent,
+                    routine = routine,
+                    tip = tip?.let { t -> { HomeTipRow(t, host::onRoute, remember(look) { HeroRowInk(look.ink, look.muted, look.rule) }) } },
+                )
             }
         }
         // 常用功能独立成一张白卡，和下面的分类卡同一套纸面。
