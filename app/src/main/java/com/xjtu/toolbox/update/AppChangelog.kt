@@ -34,6 +34,11 @@ object AppChangelog {
      * 新增版本只在最前面追加即可。
      */
     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
+        "6.6.6" to VersionChangelog(
+            items = listOf(
+                "🚧" to "开发中的版本，正式发布前补全更新内容",
+            ),
+        ),
         "6.5.0" to VersionChangelog(
             items = listOf(
                 "🪶" to "复，其见天地之心乎！",
