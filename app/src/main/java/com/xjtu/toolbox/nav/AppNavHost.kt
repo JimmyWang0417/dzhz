@@ -36,7 +36,6 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
 import com.xjtu.toolbox.account.AccountManager
@@ -150,7 +149,6 @@ import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
-import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import kotlin.reflect.KClass
@@ -212,7 +210,7 @@ fun AppNavHost(
     mainContent: @Composable () -> Unit,
 ) {
     // 放大转场按页面类型缓存，每次重组换新对象会让页面元数据跟着变
-    val screenCornerPx = with(LocalDensity.current) { rememberNavSystemCornerRadius().toPx() }
+    val screenCornerPx = rememberScreenCornerPx()
     val expandTransitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
     val back: () -> Unit = deps.router::back
     Box(Modifier.fillMaxSize()) {

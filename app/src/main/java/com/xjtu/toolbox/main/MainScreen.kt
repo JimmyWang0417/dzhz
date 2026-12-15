@@ -913,9 +913,7 @@ private fun RevealOverlay(
     // 起点在打开那一下定死，收起时回到同一处
     val button = remember(shown) { source?.takeIf { shown } }
     val from = remember(button) { button?.boundsInWindow() }
-    val screenCornerPx = with(LocalDensity.current) {
-        top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius().toPx()
-    }
+    val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
     // 圆钮挪进覆盖层期间藏着、每帧把真实画面录进图层。覆盖层被直接移出组合时 CoverWhile 自动把圆钮还回去
     var lifting by remember { mutableStateOf(false) }
     if (button != null) button.anchor.CoverWhile {

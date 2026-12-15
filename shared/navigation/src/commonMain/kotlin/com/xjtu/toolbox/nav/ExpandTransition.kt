@@ -667,18 +667,23 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                     else -> ButtonZoom.Easing.transform(covered)
                 }
                 translationX = (if (rtl) 1f else -1f) * cover * width * 0.25f
+                // 整页变淡要整层离屏合成（默认 Auto）：不能用 ModulateAlpha 把透明度逐条乘到绘制上。
+                // 页里有互相叠着的层——COUI 底栏、小岱球的投影层和按外扩矩形裁出的材质贴片（Src 回填）——
+                // 各乘一遍再叠，贴片边界就是一圈矩形断层，打开、返回二级页时底栏阴影被截成方块（#983）。
+                // 有起点那一支给底下这页加了模糊，本来就整层离屏，这里并不更贵
                 alpha = 1f - 0.1f * cover
-                // 只淡一成：直接把透明度乘到每次绘制上，不必每帧开一块整屏离屏缓冲再合成
-                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             } else {
                 // 上面那页放大时，底下这页慢慢往后退一点（压暗由主界面按深度自己画）
                 val depth = ButtonZoom.recedeDepth(d).coerceIn(0f, 1f)
                 val s = lerp(1f, ButtonZoom.RECEDE_SCALE, depth)
                 scaleX = s
                 scaleY = s
+                // 屏幕上的圆角恒等于物理屏幕圆角：一缩离屏幕边缘，四角就该是那个弧度，不从直角慢慢变圆。
+                // 形状写在缩放前的页面坐标里，所以除以 s（同 ButtonZoom.apply、卡片窗口那段）；
+                // s = 1 时正好接上物理屏幕的裁切（#976）
                 shape = PixelRoundRectShape(
                     Rect(0f, 0f, width, scope.layoutSize.height.toFloat()),
-                    lerp(0f, screenCornerPx, depth),
+                    screenCornerPx / s,
                 )
                 clip = true
                 // 退到后面的同时糊掉，和上面那页拉开层次。比压暗来得早：窗口一开始长就看得出糊，退回原位时正好清晰

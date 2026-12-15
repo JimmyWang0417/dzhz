@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 
 /**
  * 页面级 COUI 采样源：一页正文（背景 + 滚动内容）录成的一层，供 COUI 顶栏的渐变模糊与按钮材质采样。
@@ -35,6 +36,16 @@ expect fun rememberCouiPageBackdrop(parent: CouiPageBackdrop? = null): CouiPageB
 
 /** 页面顶栏读取本页采样源用；由页面内容层（[glassSource] / 首页背景层）提供。 */
 val LocalCouiPageBackdrop = staticCompositionLocalOf<CouiPageBackdrop?> { null }
+
+/**
+ * 容器顶边被容器自己的控件占住的高度（半屏面板顶上的把手）。
+ *
+ * 屏幕顶边让给状态栏，靠系统 WindowInsets；面板这类不贴屏顶的容器把状态栏那份消费掉，
+ * 自己顶上那一截通过它给出。页面顶栏的内容让开它，材质照样铺到容器顶边——和整页时顶栏铺到
+ * 状态栏下面是同一回事：容器里只有一层材质，把手浮在材质上，没有接缝（#982）。
+ * 没有顶栏的页面自己在正文外面让出这一截（不放进滚动内容，正文不从把手底下滚过）。
+ */
+val LocalContainerTopInset = staticCompositionLocalOf { 0.dp }
 
 /**
  * COUI 自己的折叠顶栏滚动行为。
