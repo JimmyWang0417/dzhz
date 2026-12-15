@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
+
 /**
  * 存下来的思考强度收敛到本地支持的档位。
  *
@@ -175,9 +177,6 @@ const val AGENT_TITLE_MAX_CHARS = 10
 
 /** 折叠空白、空则回落 [fallback]；超过 [maxChars] 截断加省略号。 */
 fun sanitizeAgentTitle(raw: String, fallback: String = AgentConfig.DEFAULT_ASSISTANT_NAME, maxChars: Int = 12): String {
-    val normalized = raw
-        .replace(Regex("\\s+"), " ")
-        .trim()
-        .ifBlank { fallback }
+    val normalized = raw.collapseWhitespace().ifBlank { fallback }
     return if (normalized.length <= maxChars) normalized else normalized.take(maxChars) + "…"
 }

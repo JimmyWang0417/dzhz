@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
@@ -671,7 +672,7 @@ private fun ReasoningBar(
     var expanded by rememberSaveable { mutableStateOf(false) }
     AgentTraceCard(
         label = "思考",
-        summary = text.take(240).replace(Regex("\\s+"), " ").trim(),
+        summary = text.take(240).collapseWhitespace(),
         accent = MiuixTheme.colorScheme.primary,
         expandable = text.isNotBlank(),
         expanded = expanded,

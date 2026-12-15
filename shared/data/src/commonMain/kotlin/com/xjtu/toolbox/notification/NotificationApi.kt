@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.platform.Log
@@ -612,7 +613,7 @@ private class GenericXjtuCrawler(
                 is org.jsoup.nodes.Element -> node.text()
                 else -> ""
             }
-        }.replace(Regex("\\s+"), " ").trim()
+        }.collapseWhitespace()
     }
 
     private fun extractDateFromLi(el: org.jsoup.nodes.Element): LocalDate {

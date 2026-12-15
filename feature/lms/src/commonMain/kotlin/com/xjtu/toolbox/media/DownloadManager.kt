@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.error.FriendlyError
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineScope
@@ -321,8 +322,7 @@ class DownloadManager(
     /** 清理文件名中的非法字符；全由点组成的名字（`.`、`..`）换成下划线，否则拼成目录会落到 downloadRoot 之外。 */
     private fun sanitizeFileName(name: String): String {
         val cleaned = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+            .collapseWhitespace()
         return if (cleaned.isNotEmpty() && cleaned.all { it == '.' }) "_" else cleaned
     }
 }

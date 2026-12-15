@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.campusmap.CampusMaps
 import com.xjtu.toolbox.auth.SessionManager
@@ -317,7 +318,7 @@ abstract class CampusAgentTools(
                 }
                 m.homepageUrl.takeIf { it.isNotBlank() }?.let { append("主页：$it\n") }
                 m.profile.takeIf { it.isNotBlank() }?.let {
-                    append("简介：${it.replace(Regex("\\s+"), " ").take(200)}\n")
+                    append("简介：${it.collapseWhitespace().take(200)}\n")
                 }
             }
         }.trim()

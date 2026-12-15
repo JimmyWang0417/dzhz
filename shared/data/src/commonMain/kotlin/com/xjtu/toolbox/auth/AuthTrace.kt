@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.dataFilesDir
 import java.io.File
@@ -45,5 +46,5 @@ object AuthTrace {
 
     /** 响应预览去掉长数字串（学号、手机号、ID），只留结构判据。 */
     fun redact(text: String?, max: Int = 200): String =
-        text.orEmpty().replace(Regex("\\d{6,}"), "#").replace(Regex("\\s+"), " ").take(max)
+        text.orEmpty().replace(Regex("\\d{6,}"), "#").collapseWhitespace().take(max)
 }
