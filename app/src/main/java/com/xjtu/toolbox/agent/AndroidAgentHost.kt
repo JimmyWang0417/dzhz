@@ -275,7 +275,7 @@ internal class AndroidAgentHost(
             }
             "receive_preview_updates" -> {
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("receive_preview_updates", "true/false")
-                cs.receivePreviewUpdates = b
+                cs.updateTrack = if (b) com.xjtu.toolbox.update.UpdateTrack.BETA else com.xjtu.toolbox.update.UpdateTrack.STABLE
                 "已将更新版本类型设为 ${cs.updateTrack.label}。"
             }
             else -> ToolReply.badValue("key", writableSettingKeys.joinToString("/"))

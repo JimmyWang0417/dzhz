@@ -404,9 +404,6 @@ private fun MyCodeCard(
         // 不显式写一次的话，新码没画出来之前显示的还是上一张旧码。
         value = QrState.Loading
         value = when {
-            // 本端没有 zlib / Base64：说清缺了什么，不当成「出错了」。
-            !MatchProfile.codecAvailable -> QrState.Failed("当前版本暂不支持生成分享码。")
-
             // 正常不会走到：encode 至少会带版本号。但空串喂给 zxing 是直接抛异常，
             // 与其让它炸在协程里变成永远的加载态，不如在这说清楚。
             code.isEmpty() ->

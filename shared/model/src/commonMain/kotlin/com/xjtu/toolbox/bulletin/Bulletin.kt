@@ -53,7 +53,7 @@ data class Bulletin(
     val endsAt: Instant? = null,
     val minVersion: String? = null,
     val maxVersion: String? = null,
-    /** 当前 versionName >= 此值则不展示。名字会打架（4.72 对 4.7.3），新公告请同时写 [targetVersionCode]。 */
+    /** 当前 versionName >= 此值则不展示。预览 / 开发版与目标正式版同核心号时名字会打架，新公告请同时写 [targetVersionCode]。 */
     val targetVersion: String? = null,
     /** 当前 versionCode >= 此值则不展示。内部版本号单调递增，比名字可靠。 */
     val targetVersionCode: Int? = null,
@@ -75,7 +75,7 @@ data class Bulletin(
     val allowMultiple: Boolean = false,
     /** 附加一个"其他（自己填）"文本框；填了就作为额外一条选项一起提交。 */
     val allowOther: Boolean = false,
-    /** 投票结果，每 4 天由 Action 写回（见 .github/scripts/announce.py）；按 [options] 的顺序，末尾可能多一项「其他」。 */
+    /** 旧版公告 JSON 里带的投票结果（6.3.0 起 App 改从反馈后端实时读）；按 [options] 的顺序，末尾可能多一项「其他」。 */
     val results: List<PollResult> = emptyList(),
     /** 参与投票的人数（按设备去重）。 */
     val voters: Int = 0,
@@ -171,8 +171,6 @@ object BulletinRules {
         currentVersionCode: Int? = null,
     ): Boolean {
         if (!bulletin.active) return false
-        // `java.time` 的 `isBefore` 在 kotlinx-datetime 里是 `Instant` 自己的比较运算符
-        // （`Instant : Comparable<Instant>`）：语义逐字对应（`!a.isBefore(b)` ≡ `a >= b`）。
         if (bulletin.startsAt != null && now < bulletin.startsAt) return false
         if (bulletin.endsAt != null && now >= bulletin.endsAt) return false
         val min = bulletin.minVersion
@@ -348,17 +346,7 @@ object BulletinRules {
         else -> 4
     }
 
-    /**
-     * 兼容旧写法：`4.72` / `4.71` / `4.61` 分别当成 `4.7.2` / `4.7.1` / `4.6.1`。
-     * 已经带第三段的（如 `4.7.3`、`4.5.3`）原样比较。
-     */
-    private fun versionParts(raw: String): List<Int> {
-        val parts = raw.split('.').mapNotNull { it.toIntOrNull() }
-        if (parts.size == 2 && parts[1] >= 10) {
-            return listOf(parts[0], parts[1] / 10, parts[1] % 10)
-        }
-        return parts
-    }
+    private fun versionParts(raw: String): List<Int> = raw.split('.').mapNotNull { it.toIntOrNull() }
 
     fun syntheticUpdate(version: String, channel: String): Bulletin = Bulletin(
         id = "auto_${channel}_$version",

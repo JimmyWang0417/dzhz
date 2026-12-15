@@ -36,15 +36,15 @@ import kotlinx.serialization.json.putJsonArray
 class CampusVenueApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : VenueSource {
 
     /** 能不能在屏上下单（见 [VenueSource.canBook]）—— 两种形态两种答案。 */
-    override val canBook: Boolean get() = mode == ApiMode.SERVE && SERVE_WRITE_ENDPOINTS_READY
+    override val canBook: Boolean get() = mode == ApiMode.SERVE
 
     /** 能不能取消订单（见 [VenueSource.canCancel]）。 */
-    override val canCancel: Boolean get() = mode == ApiMode.SERVE && SERVE_WRITE_ENDPOINTS_READY
+    override val canCancel: Boolean get() = mode == ApiMode.SERVE
 
     /** 支付前要先去这个站点的登录页过一遍（`:app` 的内置浏览器带着 App 的统一认证 cookie，一般免输密码）。 */
     override val browserLoginUrl: String get() = ""
@@ -351,9 +351,6 @@ class CampusVenueApi(
 
         /** 与 `:app` 的 `while (page <= 20)` 同一个上限。 */
         const val MAX_VENUE_PAGES = 20
-
-        /** serve 模式的两个写端点都已经落地 ⇒ 两个能力开关随它翻 `true`。 */
-        const val SERVE_WRITE_ENDPOINTS_READY = true
 
         /** 下单。 */
         const val VENUE_BOOK_PATH = "/api/venue/book"

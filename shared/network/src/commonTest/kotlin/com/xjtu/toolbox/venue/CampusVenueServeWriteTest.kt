@@ -61,7 +61,7 @@ class CampusVenueServeWriteTest {
         val api = CampusVenueApi(mock.client, mode = ApiMode.SERVE)
 
         // 两个开关：serve 的两个写端点都已落地 ⇒ 与 `/api/venue/status` 的 canBook/canCancel 一致
-        assertTrue(api.canBook, "写端点已落地（SERVE_WRITE_ENDPOINTS_READY=true）⇒ 屏上真能下单")
+        assertTrue(api.canBook, "serve 模式屏上能下单")
         assertTrue(api.canCancel, "取消是一条普通 POST ⇒ 同样如实 true")
 
         // 挑战：七格逐字段（captchaId ← 上游验证码号）

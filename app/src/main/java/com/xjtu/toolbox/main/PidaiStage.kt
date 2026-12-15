@@ -216,7 +216,7 @@ internal class PidaiStage(
     private fun captureWindow(isCurrent: () -> Boolean, done: (String?) -> Unit) {
         val win = window()
         val decor = win?.decorView
-        if (win == null || decor == null || decor.width == 0 || decor.height == 0 || android.os.Build.VERSION.SDK_INT < 26) {
+        if (win == null || decor == null || decor.width == 0 || decor.height == 0) {
             done(null)
             return
         }

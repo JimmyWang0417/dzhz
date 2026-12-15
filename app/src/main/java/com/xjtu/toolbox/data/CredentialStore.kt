@@ -213,17 +213,6 @@ class CredentialStore(context: Context) {
                 .apply()
         }
 
-    /** 兼容旧调用：等价于 [updateTrack] 是否包含测试版/开发版。 */
-    var receivePreviewUpdates: Boolean
-        get() = updateTrack.includesBeta
-        set(value) {
-            updateTrack = if (value) {
-                com.xjtu.toolbox.update.UpdateTrack.BETA
-            } else {
-                com.xjtu.toolbox.update.UpdateTrack.STABLE
-            }
-        }
-
     var accountType: AccountType
         get() = AccountType.fromKey(appPrefs.getString(KEY_ACCOUNT_TYPE, AccountType.UNDERGRADUATE.key))
         set(value) { appPrefs.edit().putString(KEY_ACCOUNT_TYPE, value.key).apply() }

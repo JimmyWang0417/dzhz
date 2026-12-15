@@ -344,7 +344,6 @@ internal class PluginRuntime(
 
     /** 建渠道并返回它的 id。渠道建过之后重要级别就改不动了，所以要按需重建。 */
     private fun ensureChannel(manager: NotificationManager, headsUp: Boolean): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return CHANNEL_ID
         val id = if (headsUp) CHANNEL_ID_ALERTS else CHANNEL_ID
         val wanted = if (headsUp) {
             NotificationManager.IMPORTANCE_HIGH

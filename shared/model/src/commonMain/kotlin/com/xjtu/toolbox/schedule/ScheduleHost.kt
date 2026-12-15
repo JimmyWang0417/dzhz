@@ -208,8 +208,8 @@ interface HolidaySource {
  * 课程详情里那两项下钻。
  *
  * 判据（配对 / 建索引）在共享层的 `CourseLinkMatching.kt`，各端只需要把数据取来：
- * Android 与桌面用 `:shared:data` 的 `CourseLinks`（要会话内核、`LmsApi` 与 `AttendanceRecordStore`），
- * web 等 serve 端点接上 `CourseLinkSource` 即可（driver 用 `SourceBackedCourseLinkAccess`）。
+ * Android 与桌面用 `:shared:data` 的 `CourseLinks`（要会话内核、`LmsApi` 与 `AttendanceRecordStore`）；
+ * web 目前没接这一格。
  */
 interface CourseLinkAccess {
 

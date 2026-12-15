@@ -1,9 +1,7 @@
 package com.xjtu.toolbox.social
 
-import com.xjtu.toolbox.platform.base64Available
 import com.xjtu.toolbox.platform.base64UrlDecode
 import com.xjtu.toolbox.platform.base64UrlEncode
-import com.xjtu.toolbox.platform.deflateAvailable
 import com.xjtu.toolbox.platform.deflateBytes
 import com.xjtu.toolbox.platform.inflateBytes
 import com.xjtu.toolbox.schedule.CourseItem
@@ -39,7 +37,7 @@ import kotlinx.datetime.daysUntil
  * 没读到课表时照样塞一张全空的网格出去，对方算出来是"共同空闲 100%"——
  * 一个纯属虚构的满分。现在两个条件都要满足，见 [build]。
  *
- * 编解码走 `platform/Deflate.kt` 与 `platform/Base64Url.kt` 两条平台缝，[codecAvailable] 为 false 时 [encode] 只给空串。
+ * 编解码走 `platform/Deflate.kt` 与 `platform/Base64Url.kt` 两条平台缝（三端都有）。
  */
 object MatchProfile {
 
@@ -82,9 +80,6 @@ object MatchProfile {
 
     /** 再长就得凑近、对准。超过这个值不如别给二维码，省得用户在那对半天。 */
     const val CODE_MAX_SCANNABLE = 1800
-
-    /** 这一端会不会出分享码：要 deflate 与 Base64 两件都在（见两个平台缝的 KDoc）。 */
-    val codecAvailable: Boolean get() = deflateAvailable && base64Available
 
     val DAY_NAMES = WEEKDAY_NAMES_ZH
 
@@ -331,12 +326,7 @@ object MatchProfile {
     // deflate 后 Base64（URL-safe、无填充）。压缩是必要的：两张 77 位网格加上课程、
     // 老师、考试、教材，明文有好几千字符，粘不进聊天框。
 
-    /**
-     * @return 这一端没有 zlib / Base64 时（[codecAvailable] 为 false，三端今天都不会）
-     *   返回**空串**；屏据 [codecAvailable] 如实说明，不把空串当成"算出错了"。
-     */
     fun encode(p: Profile): String {
-        if (!codecAvailable) return ""
         val raw = listOf(
             VERSION.toString(),
             p.nickname,

@@ -59,11 +59,7 @@ actual fun decodeImageDownToWidth(
 }
 
 actual fun ImageBitmap.toDisplayBitmap(): ImageBitmap =
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-        asAndroidBitmap().copy(Bitmap.Config.HARDWARE, false)?.asImageBitmap() ?: this
-    } else {
-        this
-    }
+    asAndroidBitmap().copy(Bitmap.Config.HARDWARE, false)?.asImageBitmap() ?: this
 
 actual fun imageMemoryCacheBudgetBytes(): Int =
     (Runtime.getRuntime().maxMemory() / 8).coerceAtMost(64L * 1024 * 1024).toInt()

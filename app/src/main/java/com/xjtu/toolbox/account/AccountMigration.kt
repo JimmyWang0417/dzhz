@@ -76,8 +76,7 @@ object AccountMigration {
                 oldWebvpn.clear()
             }.onFailure { Log.w(TAG, "cookies_webvpn migration failed", it) }
 
-            // 2) DataCache 目录迁移：data_cache → data_cache_suffix
-            migrateDir(File(appContext.cacheDir, "data_cache"), File(appContext.cacheDir, "data_cache$suffix"))
+            // （data_cache 不用迁：DataCache.clearIfPackageChanged 每次换包都会先清空 data_cache*）
 
             // 3) Agent 会话目录迁移
             migrateDir(File(appContext.filesDir, "agent_sessions"), File(appContext.filesDir, "agent_sessions$suffix"))

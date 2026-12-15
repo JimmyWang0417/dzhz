@@ -37,5 +37,3 @@ actual fun inflateBytes(bytes: ByteArray, maxBytes: Int): ByteArray? = runCatchi
     }
     out.toByteArray()
 }.getOrNull()
-
-actual val deflateAvailable: Boolean = true

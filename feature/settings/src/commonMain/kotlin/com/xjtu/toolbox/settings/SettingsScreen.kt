@@ -422,8 +422,6 @@ fun SettingsScreen(
     }
 
     val generalRows = showHaptics || showNetworkMode || launcherShortcuts != null
-    // 「默认打开周视图」三端都有日程页，这一组总要画
-    val scheduleRows = true
     // 通用一页：全局开关在前，只对某一个功能生效的按功能分小节
     val generalGroup: @Composable () -> Unit = {
         if (generalRows) {
@@ -460,43 +458,41 @@ fun SettingsScreen(
                 launcherShortcuts?.invoke()
             }
         }
-        if (scheduleRows) {
-            SmallTitle("日程")
-            SettingsCard {
-                if (showScheduleSource) {
-                    AppDropdownPreference(
-                        title = "当前学期课表来源",
-                        items = scheduleOptions.map { it.label },
-                        selectedIndex = scheduleOptions.indexOfFirst { it.key == scheduleSource }.coerceAtLeast(0),
-                        startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
-                        onSelectedIndexChange = { idx ->
-                            val v = scheduleOptions[idx]
-                            scheduleSource = v.key
-                            store.scheduleSource = v.key
-                        }
-                    )
-                }
-                SwitchPreference(
-                    title = "默认打开周视图",
-                    summary = "进日程时直接看本周课表，不停在「今日」",
-                    checked = openWeekView,
+        SmallTitle("日程")
+        SettingsCard {
+            if (showScheduleSource) {
+                AppDropdownPreference(
+                    title = "当前学期课表来源",
+                    items = scheduleOptions.map { it.label },
+                    selectedIndex = scheduleOptions.indexOfFirst { it.key == scheduleSource }.coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
-                    onCheckedChange = {
-                        openWeekView = it
-                        store.scheduleOpenWeekView = it
+                    onSelectedIndexChange = { idx ->
+                        val v = scheduleOptions[idx]
+                        scheduleSource = v.key
+                        store.scheduleSource = v.key
                     }
                 )
-                if (showScheduleAttendance) {
-                    SwitchPreference(
-                        title = "课表显示考勤",
-                        checked = attendanceBadge,
-                        startAction = { SettingsIcon(Icons.AutoMirrored.Filled.FactCheck, cGreen) },
-                        onCheckedChange = {
-                            attendanceBadge = it
-                            store.scheduleAttendanceBadge = it
-                        }
-                    )
+            }
+            SwitchPreference(
+                title = "默认打开周视图",
+                summary = "进日程时直接看本周课表，不停在「今日」",
+                checked = openWeekView,
+                startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
+                onCheckedChange = {
+                    openWeekView = it
+                    store.scheduleOpenWeekView = it
                 }
+            )
+            if (showScheduleAttendance) {
+                SwitchPreference(
+                    title = "课表显示考勤",
+                    checked = attendanceBadge,
+                    startAction = { SettingsIcon(Icons.AutoMirrored.Filled.FactCheck, cGreen) },
+                    onCheckedChange = {
+                        attendanceBadge = it
+                        store.scheduleAttendanceBadge = it
+                    }
+                )
             }
         }
     }
@@ -572,9 +568,8 @@ fun SettingsScreen(
         if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
             add(SettingsGroup("外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
-        if (generalRows || scheduleRows) {
-            add(SettingsGroup("通用", Icons.Default.Settings, cTeal, generalGroup))
-        }
+        // 「默认打开周视图」三端都有日程页，「通用」这一组总要画
+        add(SettingsGroup("通用", Icons.Default.Settings, cTeal, generalGroup))
         host.noticeSection?.let {
             add(SettingsGroup("通知与提醒", Icons.Default.Notifications, cOrange, it))
         }

@@ -250,14 +250,11 @@ internal object ReminderNotifier {
 
     /** 渠道及其所在分组都没被用户关掉。 */
     private fun channelShown(context: Context, channelId: String): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return true
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
         val channel = manager.getNotificationChannel(channelId) ?: return true
         if (channel.importance == android.app.NotificationManager.IMPORTANCE_NONE) return false
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            val group = channel.group?.let { manager.getNotificationChannelGroup(it) }
-            if (group?.isBlocked == true) return false
-        }
+        val group = channel.group?.let { manager.getNotificationChannelGroup(it) }
+        if (group?.isBlocked == true) return false
         return true
     }
 
