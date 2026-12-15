@@ -32,7 +32,7 @@ import kotlinx.serialization.json.JsonObject
 class CampusLibraryApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : LibrarySource {
 
@@ -47,7 +47,7 @@ class CampusLibraryApi(
     private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** 能不能在屏上做预约 / 换座 / 退座（见 [LibrarySource.canBook]）。 */
-    override val canBook: Boolean get() = serveCanBook && SERVE_WRITE_ENDPOINTS_READY
+    override val canBook: Boolean get() = serveCanBook
 
     /** 有没有座位布局与平面图（见 [LibrarySource.hasSeatPlan]）。 */
     override val hasSeatPlan: Boolean get() = serveHasSeatPlan && SERVE_PLAN_ENDPOINTS_READY
@@ -153,12 +153,18 @@ class CampusLibraryApi(
 
     override fun floorOfArea(areaCode: String): String? = areaFloors[areaCode]
 
-    /** 与 `:shared:data` 的 `LibraryApi.isForeignArea` 同一个判据；没学过任何区域就不下结论。 */
+    /**
+     * 与 `:shared:data` 的 `LibraryApi.isForeignArea` 同一个判据：**整个校区预热完**才下结论。
+     * 只翻过一层楼时 [areaNames] 也不为空，那时拿它判「外校区」会把本校区别的楼层误判出去、拦下换座。
+     */
     override fun isForeignArea(areaName: String?): Boolean {
-        if (areaName.isNullOrBlank() || areaNames.isEmpty()) return false
-        // ⚠️ 比的是**名字**那一侧：:app 的 knownAreaNames() 取的是 values，不是区域码
+        if (areaName.isNullOrBlank() || !campusWarmed) return false
+        // ⚠️ 比的是**名字**那一侧，不是区域码
         return areaName !in areaNames.values
     }
+
+    /** [warmCampusAreas] 成功拉完全校区那一份之后才为 true。 */
+    private var campusWarmed = false
 
     override suspend fun warmCampusAreas(campus: LibraryCampus) {
         // 见类 KDoc：一次请求就是全校区那一份（区域名 + 楼层 + 空座统计）
@@ -166,6 +172,7 @@ class CampusLibraryApi(
         data.arr("areas").orEmpty().forEach { element ->
             (element as? JsonObject)?.let { rememberArea(it, null) }
         }
+        campusWarmed = true
     }
 
 
@@ -283,9 +290,6 @@ class CampusLibraryApi(
     }
 
     private companion object {
-        /** serve 契约里有没有图书馆的写端点（`/api/library/action`）。 */
-        const val SERVE_WRITE_ENDPOINTS_READY = true
-
         /** serve 契约里 library 写端点的路径。 */
         const val LIBRARY_ACTION_PATH = "/api/library/action"
 

@@ -196,6 +196,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                         courseCode = params["code"].orEmpty(),
                         teacher = params["teacher"].orEmpty(),
                         campusCode = params["campus"].orEmpty(),
+                        className = params["classGroup"].orEmpty(),
                         weekday = weekday ?: 0,
                         startSection = from ?: 0,
                         endSection = to ?: 0,
@@ -236,7 +237,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
                 }
                 call.respond(
                     ApiEnvelope.ok(
-                        EvaluationsData(canSubmit = EVALUATIONS_CAN_SUBMIT, comment = QmsJudgeApi.DEFAULT_COMMENT, items = items),
+                        EvaluationsData(canSubmit = true, comment = QmsJudgeApi.DEFAULT_COMMENT, items = items),
                     ),
                 )
             } catch (e: Exception) {
@@ -248,7 +249,7 @@ internal fun Route.jwxtRoutes(session: ServeSession) {
         get(JWXT_EVALUATIONS_STATUS) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             // 撤回（undo）未开放。canSubmit 字段必须出现
-            call.respond(ApiEnvelope.ok(EvaluationsStatusData(canSubmit = EVALUATIONS_CAN_SUBMIT)))
+            call.respond(ApiEnvelope.ok(EvaluationsStatusData(canSubmit = true)))
         }
 
         // ── 评教提交（QMS：按最好一档填答后 PUT）────────────────────────
@@ -454,6 +455,8 @@ internal data class EvaluationDto(
     /** QMS 原始状态：`DRAFT` 未评，其余算已评。 */
     val status: String,
     val finished: Boolean,
+    /** 评教截止日期（`2026-12-31`）；源里没有就不带。 */
+    val deadline: String? = null,
 )
 
 /** `GET /api/jwxt/evaluations/status` 的 `data`。 */
@@ -527,6 +530,7 @@ private fun QmsQuestionnaire.toDto(source: QmsJudgeSource): EvaluationDto {
         tag = card.tag,
         status = status,
         finished = finished,
+        deadline = card.deadline?.toString(),
     )
 }
 
@@ -550,8 +554,6 @@ internal const val JWXT_PARAM_TERM = "term"
 /** `?merged=`：只有 `1` 算数（`/api/jwxt/schedule` 那一条）。 */
 internal const val JWXT_PARAM_MERGED = "merged"
 
-/** 本层有没有提交评教的能力（撤回 undo 未开放）。 */
-private const val EVALUATIONS_CAN_SUBMIT = true
 
 /** `POST /api/jwxt/evaluations/submit` 的形状不对。 */
 private const val EVALUATION_SUBMIT_BODY_MESSAGE =

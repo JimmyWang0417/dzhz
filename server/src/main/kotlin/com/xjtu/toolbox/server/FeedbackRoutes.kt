@@ -32,7 +32,7 @@ internal fun Route.feedbackRoutes() {
                 val found = FeedbackApi.replies(tickets.take(FEEDBACK_MAX_TICKETS))
                 // 按请求给的先后排（`replies` 返回的是 Map，顺序不保证）：数组的稳定顺序是契约的一部分
                 val rows = tickets.mapNotNull { ticket ->
-                    found[ticket]?.let { FeedbackReplyDto(ticket = ticket, text = it.text, time = it.time) }
+                    found[ticket]?.let { FeedbackReplyDto(ticket = ticket, text = it.text, time = it.time, by = it.by) }
                 }
                 call.respond(ApiEnvelope.ok(FeedbackRepliesData(tickets = tickets, count = rows.size, replies = rows)))
             } catch (e: Exception) {
@@ -107,9 +107,9 @@ internal data class FeedbackRepliesData(
     val replies: List<FeedbackReplyDto>,
 )
 
-/** 一条回复：工单号 + 正文 + 回复时间（都是上游原文）。 */
+/** 一条回复：工单号 + 正文 + 回复时间 + 回复人（都是上游原文；旧回复没有回复人时为空）。 */
 @Serializable
-internal data class FeedbackReplyDto(val ticket: String, val text: String, val time: String)
+internal data class FeedbackReplyDto(val ticket: String, val text: String, val time: String, val by: String = "")
 
 /** `POST /api/feedback/submit` 的请求体（五格 = `FeedbackSource.submit` 的参数，一个不多）。 */
 @Serializable
@@ -134,11 +134,11 @@ internal data class FeedbackPublicQaData(val count: Int, val items: List<Feedbac
 
 /** 一条公开问答（上游原文；开发者自己勾「公开」并脱敏后填的那批）。 */
 @Serializable
-internal data class FeedbackPublicQaDto(val question: String, val answer: String, val category: String)
+internal data class FeedbackPublicQaDto(val question: String, val answer: String, val category: String, val by: String = "")
 
 // ── 投影 helpers ─────────────────────────────────────────────────────
 
-private fun FeedbackPublicQa.toDto() = FeedbackPublicQaDto(question, answer, category)
+private fun FeedbackPublicQa.toDto() = FeedbackPublicQaDto(question, answer, category, by)
 
 // ── 常量 ─────────────────────────────────────────────────────────────
 

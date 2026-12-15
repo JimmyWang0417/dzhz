@@ -59,7 +59,10 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                     // 缺省 = 当前校区全部楼层（与 LibrarySource.warmCampusAreas 同一个形状：逐层拉一次）
                     val campus = api.getCurrentCampus() ?: LibraryCampus.XINGQING
                     linkedMapOf<String, String>().apply {
-                        campus.floorCodes.forEach { f -> api.getFloorAreas(f).forEach { (code, name) -> putIfAbsent(code, name) } }
+                        // 逐层各自容错（与直连那边的预热一致）：一层拉不到只少那一层，不让整个请求失败
+                        campus.floorCodes.forEach { f ->
+                            runCatching { api.getFloorAreas(f) }.getOrNull()?.forEach { (code, name) -> putIfAbsent(code, name) }
+                        }
                     }
                 }
                 val stats = api.cachedAreaStats
@@ -109,9 +112,8 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                             ),
                         )
                     }
-                    is SeatResult.AuthError -> call.respondUpstreamFailure(
-                        RuntimeException("图书馆会话已失效，请重新登录"), "加载座位",
-                    )
+                    // 会话失效回 401（与其它路由同一口径），网页据此弹重新登录，而不是当成上游故障报 502
+                    is SeatResult.AuthError -> call.respondLoginRequired()
                     is SeatResult.Error -> call.respondUpstreamFailure(RuntimeException(result.message), "加载座位")
                 }
             } catch (e: Exception) {

@@ -201,17 +201,19 @@ class AccountManager(
         password: String,
         accountType: AccountType,
     ): Result<Account> {
-        if (username.isBlank() || password.isBlank()) {
+        // 与桌面、serve 同一口径：学号两端的空白不算数（否则带空格的学号会被当成另一个账号）
+        val user = username.trim()
+        if (user.isBlank() || password.isBlank()) {
             return Result.failure(IllegalArgumentException("学号和密码不能为空"))
         }
-        if (accountStore.get(username) != null) {
+        if (accountStore.get(user) != null) {
             return Result.failure(IllegalArgumentException("该账号已存在"))
         }
 
         val previousActiveId = AccountContext.activeAccountId
         // 构造临时 Account 用于载入身份（尚未落库）
         val tempAccount = Account(
-            accountId = username,
+            accountId = user,
             password = password,
             accountType = accountType,
             lastUsedAt = System.currentTimeMillis(),
@@ -221,7 +223,7 @@ class AccountManager(
         holder.clearInMemorySessionState()
         // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
         clearWebViewStorage()
-        sessionManager.reconfigureForAccount(AccountContext.suffixFor(username))
+        sessionManager.reconfigureForAccount(AccountContext.suffixFor(user))
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
             .onFailure { Log.w(TAG, "addAccount campus detect failed: ${it.message}") }
@@ -238,7 +240,7 @@ class AccountManager(
             Log.w(TAG, "addAccount login failed: ${cause.message}")
             withContext(NonCancellable) {
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(username, cookiesOnly = false)
+                wipeAccountFiles(user, cookiesOnly = false)
             }
             if (cause is CancellationException) throw cause
             return Result.failure(cause)
@@ -256,17 +258,17 @@ class AccountManager(
             accountStore.upsert(persisted, setActive = true)
         } catch (e: Exception) {
             withContext(NonCancellable) {
-                runCatching { accountStore.remove(username) }.exceptionOrNull()?.let(e::addSuppressed)
+                runCatching { accountStore.remove(user) }.exceptionOrNull()?.let(e::addSuppressed)
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(username, cookiesOnly = false)
+                wipeAccountFiles(user, cookiesOnly = false)
             }
             if (e is CancellationException) throw e
             return Result.failure(e)
         }
         refreshNotifications(context)
-        Log.i(TAG, "addAccount ok: $username")
+        Log.i(TAG, "addAccount ok: $user")
         withContext(Dispatchers.Main) {
-            holder.switchNotice = "已添加并切换到「${nickname ?: username}」"
+            holder.switchNotice = "已添加并切换到「${nickname ?: user}」"
         }
         return Result.success(persisted)
     }

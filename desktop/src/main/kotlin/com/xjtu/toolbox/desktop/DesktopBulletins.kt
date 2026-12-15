@@ -10,8 +10,9 @@ import com.xjtu.toolbox.bulletin.BulletinFeed
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.bulletin.BulletinStore
-import com.xjtu.toolbox.feedback.AppFeedbackSource
+import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.feedback.FeedbackStore
+import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -84,21 +85,18 @@ internal class DesktopBulletins(
         }
     }
 
-    /** 投票答完：本地先标记已答（免得反复重弹），提交走 `:data` 的反馈后端（与 `:app` 的 `LaunchNotices.submitPoll` 同一张表、同一个匿名标识）。 */
+    /**
+     * 投票答完：本地记下选项并标为已答（免得反复重弹），票交反馈后端的投票接口
+     * （与 `:app` 的 `LaunchNotices.submitPoll` 同一个接口、同一个匿名标识，结果才算进同一份票数）。
+     */
     fun submitPoll(bulletin: Bulletin, selected: List<String>) {
         scope.launch {
-            runCatching {
-                AppFeedbackSource.submit(
-                    ticket = FeedbackStore.newTicket(),
-                    category = "投票·${bulletin.id}",
-                    content = selected.joinToString("、"),
-                    contact = "",
-                    anonId = FeedbackStore.anonId(),
-                    version = versionName,
-                )
-            }
+            val ok = runCatching {
+                FeedbackApi.vote(pollId = bulletin.id, selected = selected, anonId = FeedbackStore.anonId())
+            }.isSuccess
+            showBriefMessage(if (ok) "已投票，感谢参与" else "投票没发出去，可到反馈页改投")
         }
-        store.ack(bulletin.id)
+        store.recordVote(bulletin.id, selected)
         refreshHero()
         closeDialog()
     }

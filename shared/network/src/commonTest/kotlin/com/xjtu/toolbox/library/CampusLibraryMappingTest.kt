@@ -137,8 +137,9 @@ class CampusLibraryMappingTest {
         assertEquals("never-seen", api.areaNameOf("never-seen"))
         assertEquals("xingqing2floor", api.floorOfArea("north2east"))
         assertNull(api.floorOfArea("never-seen"))
+        // 只翻过一层楼、还没预热整个校区：不下「外校区」的结论（以前会把本校区别的楼层误判出去、拦下换座）
         assertFalse(api.isForeignArea("北楼二层外文库（东）"))
-        assertTrue(api.isForeignArea("雁塔 一楼"))
+        assertFalse(api.isForeignArea("雁塔 一楼"))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.schedule.courseNameKey
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.platform.keyValueStore
@@ -80,9 +81,8 @@ object TermReportGrades {
             .map { it.courseCode?.takeIf { c -> c.isNotBlank() } ?: normName(it.courseName) }
             .toSet()
 
-    /** 课名规整：去空白、括号统一成半角（「大学物理（1）」「大学物理(1)」算同一门）。 */
-    internal fun normName(name: String): String =
-        name.replace(Regex("\\s+"), "").replace('（', '(').replace('）', ')')
+    /** 课名规整：去空白（含全角空格）、括号统一成半角（「大学物理（1）」「大学物理(1)」算同一门）。 */
+    internal fun normName(name: String): String = name.courseNameKey()
 
     /**
      * 补查这学期课表里还不知道学分的课（按课程号去全校课程查），写进学分缓存。
