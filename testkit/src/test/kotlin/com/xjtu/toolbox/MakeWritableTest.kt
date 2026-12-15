@@ -13,7 +13,7 @@ import org.junit.Assume.assumeTrue
  * `keytool error: java.io.FileNotFoundException: .../trust.p12 (Permission denied)`
  * 就是「`Files.copy` 把只读的 cacerts 权限一起带过去」造成的，这里用 444 的临时文件复刻同一前提。
  */
-class MakeWritableJvmTest {
+class MakeWritableTest {
 
     @Test
     fun `只读的副本被改成可写（copy 会把权限一起带过来；CI 的 cacerts 是 444）`() {
