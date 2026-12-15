@@ -248,7 +248,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/release.md`](docs/release.md) | 发版渠道、预览构建、止血、OSS / CDN 分发 |
+| [`docs/release.md`](docs/release.md) | 发版渠道、预览构建、止血、R2 分发 |
 | [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、CI、凭据存储 |
 | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
