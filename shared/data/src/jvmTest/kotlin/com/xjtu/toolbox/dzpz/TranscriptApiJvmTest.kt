@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.dzpz
 
+import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.DzpzSession
-import com.xjtu.toolbox.auth.withDzpzLogin
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream.Companion.CATEGORY_NAME
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream.Companion.CANCELLED_TYPE_NAME
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream.Companion.DEFAULT_DATE
@@ -35,7 +35,7 @@ class TranscriptApiJvmTest {
 
     @Test
     fun `登录：OAuth2 那条链走完，会话里落着 OA id`() {
-        withDzpzLogin { site, fake ->
+        withSiteLogin(DzpzSession()) { site, fake ->
             // `DzpzSession.onLoginSuccess` 把 loginidweaver 写进 localToken["user_id"]，
             // 而 `TranscriptApi` 的每个请求体都要它 —— 这是「七步能跑」的前提。
             assertEquals(OA_ID, site.localToken["user_id"])
@@ -48,7 +48,7 @@ class TranscriptApiJvmTest {
 
     @Test
     fun `建单表单：类型选项滤掉已取消的那条，默认日期与请求名来自 maindata`() {
-        withDzpzLogin { site, fake ->
+        withSiteLogin(DzpzSession()) { site, fake ->
             val api = TranscriptApi(site)
             val ctx = runBlocking { api.loadCreateForm(DzpzDocuments.TRANSCRIPT.workflowId) }
 
@@ -71,7 +71,7 @@ class TranscriptApiJvmTest {
 
     @Test
     fun `联动：两枪分开打，学号入学年与模板分类名各来自 assignInfo_64 与 assignInfo_43`() {
-        withDzpzLogin { site, fake ->
+        withSiteLogin(DzpzSession()) { site, fake ->
             val api = TranscriptApi(site)
             val (ctx, linkage) = runBlocking {
                 val ctx = api.loadCreateForm(WORKFLOW_ID)
@@ -99,7 +99,7 @@ class TranscriptApiJvmTest {
 
     @Test
     fun `七步全跑通：文档 id 取纯文本 trim，两次提交的 token 与 sessionKey 各来自该来的地方`() {
-        withDzpzLogin { site, fake ->
+        withSiteLogin(DzpzSession()) { site, fake ->
             val api = TranscriptApi(site)
             val result = runBlocking {
                 val ctx = api.loadCreateForm(WORKFLOW_ID)
@@ -152,7 +152,7 @@ class TranscriptApiJvmTest {
 
     @Test
     fun `下载 PDF：带 Referer 取字节，非 200 就当失败`() {
-        withDzpzLogin { site, fake ->
+        withSiteLogin(DzpzSession()) { site, fake ->
             val api = TranscriptApi(site)
             val bytes = runBlocking { api.downloadPdf("https://${DzpzFakeUpstream.HOST}$PDF_LOADLINK") }
             assertEquals(PDF_BYTES.toList(), bytes.toList())
@@ -162,7 +162,7 @@ class TranscriptApiJvmTest {
 
     @Test
     fun `取下载信息：没有 field7564 时退回用预览文档 id 拼 FileDownload 地址`() {
-        withDzpzLogin { site, fake ->
+        withSiteLogin(DzpzSession()) { site, fake ->
             fake.dzpz.downloadInfoFallback = true
             val api = TranscriptApi(site)
             val info = runBlocking {

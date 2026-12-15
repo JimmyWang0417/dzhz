@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.auth.withJwxtLogin
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import java.net.URLDecoder
 import kotlin.test.Test
@@ -14,7 +15,7 @@ class SchoolCourseApiJvmTest {
 
     @Test
     fun `学期、当前学期与开课单位：行序照上游、没名字退回代码、单位按名字排序`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = SchoolCourseApi(site)
 
             // 学期列表：**行序就是夹具给的序**（上游按 `*order=-DM` 排好），解析不做二次排序；
@@ -51,7 +52,7 @@ class SchoolCourseApiJvmTest {
 
     @Test
     fun `全校课表查询：逐字段解析、缺字段的默认值、以及发出去的条件`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = SchoolCourseApi(site)
             val result = runBlocking {
                 api.queryCourses(
@@ -138,7 +139,7 @@ class SchoolCourseApiJvmTest {
 
     @Test
     fun `端口适配器：空串与 0 表示不限，不写进条件；分页参数照传`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val source: SchoolCourseSource = AppSchoolCourseSource(site)
             val result = runBlocking {
                 source.query(SchoolCourseQuery(termCode = JwxtFakeUpstream.TERM_NEW), page = 2, pageSize = 5)
