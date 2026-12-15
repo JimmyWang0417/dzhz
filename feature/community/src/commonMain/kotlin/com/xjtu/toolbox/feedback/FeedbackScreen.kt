@@ -503,7 +503,7 @@ private fun AskForm(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("大家常问", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(start = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        publicQa.take(3).forEach { qa -> AppFilterChip(selected = false, onClick = { onOpenQa(qa.question) }, label = qa.question.take(18)) }
+                        publicQa.take(3).forEach { qa -> AppFilterChip(selected = false, onClick = { onOpenQa(qa.question) }, label = qa.question.let { if (it.length > 18) it.take(17) + "…" else it }) }
                     }
                 }
             }

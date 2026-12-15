@@ -771,7 +771,7 @@ private fun AddAccountDialog(
                 visualTransformation = if (pwdVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    IconButton(onClick = { pwdVisible = !pwdVisible }) {
+                    IconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (pwdVisible) "隐藏密码" else "显示密码"
@@ -853,7 +853,7 @@ private fun EditPasswordDialog(
                 visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    IconButton(onClick = { visible = !visible }) {
+                    IconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (visible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (visible) "隐藏密码" else "显示密码",
