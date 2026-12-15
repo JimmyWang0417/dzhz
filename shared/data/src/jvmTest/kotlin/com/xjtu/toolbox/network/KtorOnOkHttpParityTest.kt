@@ -18,11 +18,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.java.net.cookiejar.JavaNetCookieJar
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Test
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** 差分测试：同一个 `OkHttpClient` 上，用纯 okhttp 发一次、用 Ktor 的 API 发一次，服务端看到的必须是同一个请求，客户端拿到的必须是同一个响应。 */
 class KtorOnOkHttpParityTest {
@@ -74,7 +74,7 @@ class KtorOnOkHttpParityTest {
     private lateinit var okhttp: OkHttpClient
     private lateinit var ktor: io.ktor.client.HttpClient
 
-    @Before
+    @BeforeTest
     fun setUp() {
         seen.clear()
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -90,7 +90,7 @@ class KtorOnOkHttpParityTest {
         ktor = okhttp.asToolboxKtorClient()
     }
 
-    @After
+    @AfterTest
     fun tearDown() {
         // ⚠️ 故意不 close：派生客户端共用 HttpClients.base 的 Dispatcher，close 会把全进程的请求都关掉。
         server.stop(0)
@@ -111,13 +111,13 @@ class KtorOnOkHttpParityTest {
         runBlocking {
             val resp = ktor.get(url) { header("Referer", "https://jwxt.xjtu.edu.cn/") }
             assertEquals(200, resp.status.value)
-            assertTrue("响应体应与纯 okhttp 那条同形", resp.bodyAsText().startsWith("echo:GET:"))
+            assertTrue(resp.bodyAsText().startsWith("echo:GET:"), "响应体应与纯 okhttp 那条同形")
         }
         val ktorGet = seen.removeLast()
 
         assertEquals(rawGet.method, ktorGet.method)
-        assertEquals("url 里的查询参数与百分号编码必须一致", rawGet.path, ktorGet.path)
-        assertEquals("没有自写 UA 的请求都要被 HttpClients.base 的拦截器补成 APP_UA", APP_UA, rawGet.ua)
+        assertEquals(rawGet.path, ktorGet.path, "url 里的查询参数与百分号编码必须一致")
+        assertEquals(APP_UA, rawGet.ua, "没有自写 UA 的请求都要被 HttpClients.base 的拦截器补成 APP_UA")
         assertEquals(APP_UA, ktorGet.ua)
         assertEquals(rawGet.referer, ktorGet.referer)
 
@@ -140,7 +140,7 @@ class KtorOnOkHttpParityTest {
         assertEquals("POST", rawPost.method)
         assertEquals(rawPost.method, ktorPost.method)
         assertEquals(rawPost.path, ktorPost.path)
-        assertEquals("请求体必须逐字节一致", rawPost.body, ktorPost.body)
+        assertEquals(rawPost.body, ktorPost.body, "请求体必须逐字节一致")
         assertEquals(payload, ktorPost.body)
         assertEquals(mediaTypeOf(rawPost.contentType), mediaTypeOf(ktorPost.contentType))
     }
@@ -149,11 +149,11 @@ class KtorOnOkHttpParityTest {
     @Test
     fun `UA 默认是 APP_UA，调用方显式写的 UA 优先生效`() {
         runBlocking { ktor.get("$base/echo").bodyAsText() }
-        assertEquals("默认必须是 APP_UA，而不是 ktor-client", APP_UA, seen.removeLast().ua)
+        assertEquals(APP_UA, seen.removeLast().ua, "默认必须是 APP_UA，而不是 ktor-client")
 
         val custom = APP_UA + SUPERAPP_UA_SUFFIX
         runBlocking { ktor.get("$base/echo") { header("User-Agent", custom) }.bodyAsText() }
-        assertEquals("调用方写了 UA 就不能被默认值顶掉", custom, seen.removeLast().ua)
+        assertEquals(custom, seen.removeLast().ua, "调用方写了 UA 就不能被默认值顶掉")
     }
 
     @Test
@@ -166,8 +166,8 @@ class KtorOnOkHttpParityTest {
             seen.removeLast().cookie
         }
         assertTrue(
-            "Ktor 走的是同一个 OkHttpClient，cookie 必须还在（实得 $cookieAtServer）",
             cookieAtServer?.contains("sid=abc123") == true,
+            "Ktor 走的是同一个 OkHttpClient，cookie 必须还在（实得 $cookieAtServer）",
         )
     }
 

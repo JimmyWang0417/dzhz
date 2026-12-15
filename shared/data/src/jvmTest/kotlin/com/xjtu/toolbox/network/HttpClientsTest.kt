@@ -2,10 +2,10 @@ package com.xjtu.toolbox.network
 
 import com.sun.net.httpserver.HttpServer
 import okhttp3.Request
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Before
-import org.junit.Test
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 
@@ -13,7 +13,7 @@ class HttpClientsTest {
     private lateinit var server: HttpServer
     private val seen = ConcurrentHashMap<String, String>()
 
-    @Before
+    @BeforeTest
     fun start() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex ->
@@ -29,7 +29,7 @@ class HttpClientsTest {
         server.start()
     }
 
-    @After
+    @AfterTest
     fun stop() = server.stop(0)
 
     private fun url(path: String) = "http://127.0.0.1:${server.address.port}$path"
