@@ -31,7 +31,7 @@ class ServeNotificationTest {
     }
 
     @Test
-    fun `通知源清单：29 个源逐字段，与 NotificationSource 枚举一致`() = withFakeProxy(casEnabled = false) { _ ->
+    fun `通知源清单：每个源逐字段，条数与 NotificationSource 枚举一致`() = withFakeProxy(casEnabled = false) { _ ->
         val token = AccessToken.newToken()
         val (server, http) = startEndpointServer(token) { notificationRoutes(AppNoticeSource()) }
         started = server
@@ -40,9 +40,9 @@ class ServeNotificationTest {
         assertEquals(200, response.statusCode())
         assertEquals(ApiEnvelope.CODE_OK, envelopeCode(response))
         val data = envelopeData(response)
-        assertEquals(29, data.optInt("total"), "29 个源（NotificationSource.entries.size）")
+        assertEquals(NotificationSource.entries.size, data.optInt("total"), "total = NotificationSource.entries.size")
         val sources = data.arrOf("sources")
-        assertEquals(29, sources.size)
+        assertEquals(NotificationSource.entries.size, sources.size)
         assertTrue(sources.any { it.let { o -> o as JsonObject }.optString("code") == "JWC" }, "综合类第一个教务处")
         assertTrue(sources.any { it.let { o -> o as JsonObject }.optString("code") == "MARX" }, "人文经管最后一个马院")
         for (element in sources) {
