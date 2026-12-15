@@ -205,9 +205,10 @@ class BulletinRulesTest {
     @Test
     fun targetVersionCode_hidesByInternalCode() {
         val b = sample(targetVersion = "4.7.3", targetVersionCode = 51)
-        assertTrue(BulletinRules.isActive(b, now, "4.72", currentVersionCode = 50))
+        // 版本名都按三段写（两段式「4.72」的映射已删）：名字比不出先后时靠内部版本号
+        assertTrue(BulletinRules.isActive(b, now, "4.7.2", currentVersionCode = 50))
         assertFalse(BulletinRules.isActive(b, now, "4.7.3", currentVersionCode = 51))
-        assertFalse(BulletinRules.isActive(b, now, "4.72", currentVersionCode = 51))
+        assertFalse(BulletinRules.isActive(b, now, "4.7.2", currentVersionCode = 51))
     }
 
     /** #772：预览 / 开发版与目标正式版同 versionCode，带 targetVersionCode 的强制更新不再追着它们降级。 */

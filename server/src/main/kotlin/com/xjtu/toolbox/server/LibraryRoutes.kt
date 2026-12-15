@@ -70,9 +70,9 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                                 api.getFloorAreas(f)
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (e: SessionExpiredFailure) {
-                                throw e
                             } catch (e: Exception) {
+                                // SessionExpiredFailure 是接口，不能直接 catch：在这里判出来再抛
+                                if (e is SessionExpiredFailure) throw e
                                 complete = false
                                 null
                             }
