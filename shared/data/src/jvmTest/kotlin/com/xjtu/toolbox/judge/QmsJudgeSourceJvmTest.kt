@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.judge
 
 import com.xjtu.toolbox.auth.QmsSession
-import com.xjtu.toolbox.auth.withSiteLoginAndManager
+import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.qms.QmsFakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,7 +14,7 @@ class QmsJudgeSourceJvmTest {
 
     @Test
     fun `真登录之后：未评两份、已评一份与卡片口径都对，一键评教后那份从未评里消失`() {
-        withSiteLoginAndManager(QmsSession(), QmsSession.SITE_KEY) { site, fake, _ ->
+        withSiteLogin(QmsSession()) { site, fake ->
             val source = QmsJudgeSource(site)
 
             val (unfinished, finished) = runBlocking { source.load() }

@@ -2,7 +2,8 @@ package com.xjtu.toolbox.fitness
 
 import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.FitnessSession
-import com.xjtu.toolbox.auth.withSiteLoginAndManager
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.withSiteLogins
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +27,7 @@ class FitnessApiJvmTest {
     /** 会话是从 CAS 回跳的那个 URL 里解出来的（不是往快照里塞的）。 */
     @Test
     fun `真登录：体测站点自己走完 CAS 回跳，快照里落着 launch 的会话字段`() {
-        withSiteLoginAndManager(FitnessSession(), "fitness") { site, fake, _ ->
+        withSiteLogin(FitnessSession()) { site, fake ->
             assertTrue(site.hasLogin, "体测站点应是已登录态")
             assertEquals(1, fake.fitness.launchCallbacks.get(), "CAS 回跳只该发出一次 launch 回调")
             assertTrue(fake.fitness.casRedirects.get() >= 1, "没带 ticket 时应当被交给统一认证")
@@ -56,7 +57,7 @@ class FitnessApiJvmTest {
 
     @Test
     fun `取数：学年与成绩逐项读出，v3 挂了由 legacy 给出同一份，清掉 cookie 后能自己重登`() {
-        withSiteLoginAndManager(FitnessSession(), "fitness") { site, fake, manager ->
+        withSiteLogins(FitnessSession()) { manager, (site), fake ->
             val api = FitnessApi(site)
             val years = runBlocking { api.years() }
             assertEquals(
