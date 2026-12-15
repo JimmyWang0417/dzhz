@@ -240,22 +240,13 @@ class DesktopAgentJvmTest {
     }
 
     @Test
-    fun `纯逻辑那三件真能跑：算术・功能引导・偏好落盘`() {
+    fun `纯逻辑那三件走桌面工具层：调度到共享实现，偏好真落盘`() {
         val tools = newHost().tools(AgentConfig())
 
+        // 算术 / 功能引导 / 偏好读写本身的断言在 `:feature:agent` 的 `AgentLocalToolsJvmTest`；这里只验工具层调得到、偏好写得进盘。
         runBlocking {
             assertEquals("2*3+4 = 10", tools.execute("calculate", """{"expression":"2*3+4"}"""))
-            assertEquals("error: missing_param; param: expression", tools.execute("calculate", "{}"))
-
-            assertTrue(tools.execute("app_guide", "{}").contains("App 功能与入口"))
-            val canteen = tools.execute("search_campus_guide", """{"query":"兴庆食堂"}""")
-            assertTrue(canteen.contains("梧桐苑"), "校园指南没查到兴庆食堂：$canteen")
-
-            // preference：记下来就进系统提示那一段，删掉就没了
             assertEquals("记住了：常在 = 兴庆\n当前偏好：常在 = 兴庆", tools.execute("preference", """{"key":"常在","value":"兴庆"}"""))
-            assertTrue(tools.memoryBlock().contains("- 常在：兴庆"), "偏好没进系统提示：${tools.memoryBlock()}")
-            assertEquals("忘掉了「常在」。\n当前没有记住的偏好。", tools.execute("preference", """{"key":"常在"}"""))
-            assertTrue(tools.memoryBlock().isEmpty(), "删掉之后不该还在：${tools.memoryBlock()}")
         }
 
         // 记忆是**真落盘**的：另一份工具层（新一份 `AgentMemory`）读得回来
