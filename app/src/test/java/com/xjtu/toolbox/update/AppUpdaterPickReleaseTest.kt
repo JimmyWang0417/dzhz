@@ -49,7 +49,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.6",
-            includePreview = false,
+            track = UpdateTrack.STABLE,
         )
 
         assertNotNull(result)
@@ -67,7 +67,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.7",
-            includePreview = true,
+            track = UpdateTrack.BETA,
         )
 
         assertNotNull(result)
@@ -166,7 +166,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.7",
-            includePreview = true,
+            track = UpdateTrack.BETA,
         )
 
         assertNotNull(result)
@@ -178,7 +178,7 @@ class AppUpdaterPickReleaseTest {
         val stable = buildReleaseJson("v6.3.0", publishedAt = "2026-11-30T12:27:30Z")
         val preview = buildReleaseJson("6.3.0-beta.4", "6.3.0-beta.4", prerelease = true, publishedAt = "2026-11-30T12:28:43Z")
         for (ordered in listOf(listOf(stable, preview), listOf(preview, stable))) {
-            val picked = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.3.0-beta.4", includePreview = true)!!
+            val picked = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.3.0-beta.4", UpdateTrack.BETA)!!
             assertEquals("6.3.0", picked.version)
             assertFalse(picked.isPreview)
             assertTrue(AppUpdater.isNewerUpdate("6.3.0-beta.4", picked))
@@ -211,7 +211,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.6",
-            includePreview = true,
+            track = UpdateTrack.BETA,
         )
 
         assertNotNull(result)
