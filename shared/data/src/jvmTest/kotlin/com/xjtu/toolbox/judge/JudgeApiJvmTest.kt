@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.judge
 
-import com.xjtu.toolbox.auth.withJwxtLogin
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import java.net.URLDecoder
@@ -18,7 +19,7 @@ class JudgeApiJvmTest {
 
     @Test
     fun `当前学期与两份列表：行序、缺字段的默认值、以及四条请求的形状`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = JudgeApi(site)
             // 学期：`datas.cxxtcs.rows[0].CSZA`。那一枪必须真说明「问的是当前学年学期」。
             assertEquals(JwxtFakeUpstream.JUDGE_TERM, runBlocking { api.getCurrentTerm() })
@@ -98,7 +99,7 @@ class JudgeApiJvmTest {
 
     @Test
     fun `问卷题目与选项：三种题型、选项按 DAPX 精确取值、以及发出去的条件`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = JudgeApi(site)
             val q = runBlocking { api.unfinishedQuestionnaires() }
                 .first { it.WJDM == JwxtFakeUpstream.JUDGE_WJDM_FINAL }
@@ -164,7 +165,7 @@ class JudgeApiJvmTest {
 
     @Test
     fun `一键填卷：客观题按 DAPX 取最优、主观题与分值题、非必填跳过、两种兜底`() {
-        withJwxtLogin { site, _ ->
+        withSiteLogin(JwxtSession()) { site, _ ->
             val api = JudgeApi(site)
             val q = runBlocking { api.unfinishedQuestionnaires() }
                 .first { it.WJDM == JwxtFakeUpstream.JUDGE_WJDM_FINAL }

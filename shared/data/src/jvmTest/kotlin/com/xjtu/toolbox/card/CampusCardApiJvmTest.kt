@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.CampusCardSession
 import com.xjtu.toolbox.auth.CampusCardLogin
-import com.xjtu.toolbox.auth.withCampusCardLogin
 import java.net.URLDecoder
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +21,7 @@ class CampusCardApiJvmTest {
     /** 登录链本身：`CampusCardLogin` 的流程与别站不同。 */
     @Test
     fun `真登录：CAS 回跳那一跳上换出 JWT，四个 token 都落进站点快照`() {
-        withCampusCardLogin { site, fake ->
+        withSiteLogin(CampusCardSession()) { site, fake ->
             assertTrue(site.hasLogin, "假上游上的真登录应当成功")
             assertEquals(1, fake.campusCard.ticketLandings.get(), "CAS 回跳只该落在 ncard 入口一次")
             assertTrue(fake.campusCard.casRedirects.get() >= 1, "没带 ticket 时应当被交给统一认证")
@@ -43,7 +44,7 @@ class CampusCardApiJvmTest {
     /** 卡面：分 → 元、待入账、空格 trim、8 位日期格式化、以及做不到的那一格（学院留空）。 */
     @Test
     fun `卡面：分转元、待入账、空格 trim、8 位日期格式化`() {
-        withCampusCardLogin { site, fake ->
+        withSiteLogin(CampusCardSession()) { site, fake ->
             val info = runBlocking { CampusCardApi(site).getCardInfo() }
 
             assertEquals(CampusCardFakeUpstream.CARD_ACCOUNT, info.account)
@@ -64,7 +65,7 @@ class CampusCardApiJvmTest {
     /** 流水：七条的金额方向、商户名、余额、类型与描述逐字段对；请求那一侧的分页与日期区间也一并对。 */
     @Test
     fun `流水：七条把收支方向与商户兜底的每条分支各钉一条`() {
-        withCampusCardLogin { site, fake ->
+        withSiteLogin(CampusCardSession()) { site, fake ->
             val (total, txs) = runBlocking {
                 CampusCardApi(site).getTransactions(
                     startDate = from,
@@ -161,7 +162,7 @@ class CampusCardApiJvmTest {
     /** 分页编排与空缓存语义：桌面端给的就是 `store = null`（没有宿主存储），所以「读回 null、写入是空实现」在这里钉住 —— 桌面那条链靠的就是它。 */
     @Test
     fun `分页编排：总数到齐就不再多打一页；桌面端的 store = null 是空缓存`() {
-        withCampusCardLogin { site, fake ->
+        withSiteLogin(CampusCardSession()) { site, fake ->
             val source = AppCampusCardSource(site)
 
             val all = runBlocking { source.allTransactions(from, to) }

@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JsSession
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.FakeCampusProxy
-import com.xjtu.toolbox.auth.withJsLogin
-import com.xjtu.toolbox.auth.withJwxtLogin
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream.Companion.BUILDING_A
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream.Companion.BUILDING_E
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream.Companion.CDN_FILE_PREFIX
@@ -28,7 +29,7 @@ import kotlinx.coroutines.runBlocking
 /** 空闲教室取数的字段级口径：三档（CDN / 直查教务 / 实时状态）对着 `:testkit` 的夹具逐字段读。 */
 class EmptyRoomApiJvmTest {
 
-    @Test fun `CDN 缺失自动直连教务并返回真实节次`() = withJwxtLogin { site, fake ->
+    @Test fun `CDN 缺失自动直连教务并返回真实节次`() = withSiteLogin(JwxtSession()) { site, fake ->
         val result = runBlocking {
             queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE, EmptyRoomApi()) {
                 EmptyRoomDirectQuery(site.client)
@@ -148,10 +149,10 @@ class EmptyRoomApiJvmTest {
     }
 
 
-    /** 真登录链（[withJwxtLogin]）。 */
+    /** 真登录链（[withSiteLogin]）。 */
     @Test
     fun `直查教务：逐节问出 11 节状态，两条噪声行被滤掉`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val query = EmptyRoomDirectQuery(site.client)
             val progress = mutableListOf<Pair<Int, Int>>()
 
@@ -193,7 +194,7 @@ class EmptyRoomApiJvmTest {
     /** 单次查询那一层（`queryRooms`）的逐字段口径。 */
     @Test
     fun `直查教务：单次查询逐字段对得上（缺的键留 null）`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val rows = EmptyRoomDirectQuery(site.client).queryRooms("1", "A", DATE, 0, 0)
 
             assertEquals(3, rows.size)
@@ -212,10 +213,10 @@ class EmptyRoomApiJvmTest {
 
 
 
-    /** 真登录链（[withJsLogin]）。 */
+    /** 真登录链（[withSiteLogin]）。 */
     @Test
     fun `实时状态：真登录链之后读得出夹具样本（store 为 null 时不吃新鲜度缓存）`() {
-        withJsLogin { site, fake ->
+        withSiteLogin(JsSession()) { site, fake ->
             val api = LiveRoomApi(site)
             val snapshot = runBlocking { api.fetchCampus(LIVE_CAMPUS) }
 

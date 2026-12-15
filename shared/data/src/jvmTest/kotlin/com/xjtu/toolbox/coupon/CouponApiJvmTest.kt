@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.coupon
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.CouponSession
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.withCouponLogin
 import com.xjtu.toolbox.coupon.CouponFakeUpstream.Companion.AUTH_TOKEN
 import com.xjtu.toolbox.coupon.CouponFakeUpstream.Companion.AVAILABLE_CARD_ID
 import com.xjtu.toolbox.coupon.CouponFakeUpstream.Companion.AVAILABLE_NAME
@@ -34,7 +35,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `登录：OAuth2 那条链走完，会话里落着 auth_token，业务请求带上 Authorization`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             assertEquals(AUTH_TOKEN, site.localToken["auth_token"])
             assertTrue(site.hasLogin, "真登录应当成功")
 
@@ -56,7 +57,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `查券：status=1 那两批，金额按分读、图片 URL 相对路径拼站点基址`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             val api = CouponApi(site)
             val page = runBlocking { api.queryCoupons(CouponFilter.USABLE, page = 1, pageSize = 20) }
 
@@ -88,7 +89,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `查券：status=0 是「可领取」，status 之外给空表不炸`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             val api = CouponApi(site)
             val available = runBlocking { api.queryCoupons(CouponFilter.AVAILABLE) }
             assertEquals(AVAILABLE_SEND_ID, available.records.single().sendId)
@@ -107,7 +108,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `详情：destitle 与 describes、面额、批次、两张红包图原样读，图片 URL 拼基址`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             val api = CouponApi(site)
             val detail = runBlocking { api.getCouponDetail(USABLE_CARD_ID) }
 
@@ -128,7 +129,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `领取：POST cardId，成功后不抛`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             val api = CouponApi(site)
             runBlocking { api.activateCoupon(USABLE_CARD_ID) }
             assertTrue(""""cardId":"$USABLE_CARD_ID"""" in fake.coupon.activateBodies.single())
@@ -137,7 +138,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `响应像登录页（HTML）就当会话失效；code 401 也当会话失效`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             val api = CouponApi(site)
 
             fake.coupon.htmlMode = true
@@ -152,7 +153,7 @@ class CouponApiJvmTest {
 
     @Test
     fun `封面图：走站点会话客户端取字节，鉴权头在路上`() {
-        withCouponLogin { site, fake ->
+        withSiteLogin(CouponSession()) { site, fake ->
             val source = AppCouponSource(site)
             val bytes = runBlocking { source.loadImage("https://$HOST$PIC_PATH") }
             assertEquals(PIC_BYTES.toList(), bytes!!.toList())

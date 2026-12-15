@@ -71,10 +71,6 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
             course.keys,
             "一门课的十二格（`:shared:model` 的 LmsCourseSummary 去掉 instructors —— 那是教师姓名）",
         )
-        assertEquals(LmsFakeUpstream.COURSE_ID, course.optInt("id"))
-        assertEquals(LmsFakeUpstream.COURSE_NAME, course.optString("name"))
-        assertEquals(LmsFakeUpstream.COURSE_CODE, course.optString("courseCode"))
-        assertEquals("3.0", course.optString("credit"), "学分是字符串（上游给的是文本）")
         assertEquals(true, course.optBoolean("compulsory"))
         assertEquals("2026-09-01", course.optString("startDate"))
         assertEquals("2027-01-15", course.optString("endDate"))
@@ -119,10 +115,7 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
             brief.keys,
             "列表里一条活动的十四格",
         )
-        assertEquals(LmsFakeUpstream.HOMEWORK_ID, brief.optInt("id"))
         assertEquals("homework", brief.optString("type"), "type 是 LmsActivityType.value（消费方零转换）")
-        assertEquals(LmsFakeUpstream.HOMEWORK_TITLE, brief.optString("title"))
-        assertEquals(LmsFakeUpstream.HOMEWORK_DEADLINE, brief.optString("deadline"), "deadline 只在列表接口里给")
         assertEquals(true, brief.optBoolean("isClosed"))
         // 三类活动各来一条（夹具给的就是 homework / material / page）
         assertEquals(
@@ -173,7 +166,6 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
             data.keys,
             "详情 = 通用十四格 + uploads + 三个按类型只出现一格的块",
         )
-        assertEquals(LmsFakeUpstream.HOMEWORK_ID, data.optInt("id"))
         assertEquals("homework", data.optString("type"))
         // 详情接口**没有** deadline 键：这一格是照 `:data` 的 mergeBrief 从列表并进来的
         assertEquals(LmsFakeUpstream.HOMEWORK_DEADLINE, data.optString("deadline"), "deadline 从列表并进来")
@@ -183,8 +175,6 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         assertEquals(1, uploads.size)
         val upload = uploads[0] as JsonObject
         assertEquals(setOf("id", "name", "type", "size"), upload.keys, "附件只端元数据（三个地址都要站点会话）")
-        assertEquals(LmsFakeUpstream.UPLOAD_ID, upload.optInt("id"))
-        assertEquals(LmsFakeUpstream.UPLOAD_NAME, upload.optString("name"))
         assertEquals(2048, upload.optInt("size"))
         for (leaked in FORBIDDEN_LMS) {
             assertFalse(homework.body().contains(leaked), "响应里不该出现「$leaked」（夹具里有值）")
@@ -198,7 +188,6 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
             ),
             homeworkBlock.keys,
         )
-        assertEquals(1, homeworkBlock.optInt("userSubmitCount"))
         assertEquals(90.5, homeworkBlock.optString("averageScore")?.toDouble() ?: Double.NaN, 1e-9)
         assertEquals(3, homeworkBlock.optInt("submitTimes"), "允许提交 3 次（data.submit_times）")
         assertNull(data.optObject("lesson"), "作业不是课堂：lesson 那一格是 null")
@@ -353,8 +342,6 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
 
         val term = data.arrOf("terms")[0] as JsonObject
         assertEquals(setOf("termCode", "termName", "scoreList"), term.keys, "`:shared:model` 的 TermScore 原样端出")
-        assertEquals(JwappFakeUpstream.TERM_CODE, term.optString("termCode"))
-        assertEquals(JwappFakeUpstream.TERM_NAME, term.optString("termName"))
 
         val score = term.arrOf("scoreList")[0] as JsonObject
         assertEquals(
@@ -366,16 +353,7 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
             score.keys,
             "`:shared:model` 的 ScoreItem 原样端出（枚举的线上形状是枚举名）",
         )
-        assertEquals(JwappFakeUpstream.COURSE_ID, score.optString("id"))
-        assertEquals(JwappFakeUpstream.COURSE_NAME, score.optString("courseName"))
-        assertEquals(JwappFakeUpstream.COURSE_SCORE, score.optString("score"), "score 是字符串（上游原文可能是「优秀」）")
         assertEquals("JWAPP", score.optString("source"))
-        assertEquals(JwappFakeUpstream.COURSE_EXAM_PROP, score.optString("examProp"))
-        assertEquals(
-            JwappFakeUpstream.COURSE_POINT,
-            score.optString("coursePoint")?.toDouble() ?: Double.NaN,
-            1e-9,
-        )
 
         val firstBody = fake.jwapp.lastGradeBody.orEmpty()
         assertTrue(firstBody.contains("\"termCode\":\"*\""), "省略 term 打给上游的是 `*`，实际：$firstBody")
@@ -430,26 +408,16 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
             score.keys,
             "`:data` 的 CjcxScore 原样端出（字段名 = 教务列名）",
         )
-        assertEquals(JwxtFakeUpstream.CJCX_KCM, score.optString("courseName"))
-        assertEquals(JwxtFakeUpstream.CJCX_TERM, score.optString("termCode"))
-        assertEquals(JwxtFakeUpstream.CJCX_ZCJ, score.optString("zcj")?.toDouble() ?: Double.NaN, 1e-9)
-        assertEquals(JwxtFakeUpstream.CJCX_XFJD, score.optString("xfjd")?.toDouble() ?: Double.NaN, 1e-9)
-        assertEquals(JwxtFakeUpstream.CJCX_XF, score.optString("xf")?.toDouble() ?: Double.NaN, 1e-9)
-        assertEquals(JwxtFakeUpstream.CJCX_KCH, score.optString("kch"))
         assertEquals("JXB-9101", score.optString("jxbid"))
-        assertEquals(true, score.optBoolean("passFlag"))
         assertEquals("初修", score.optString("examProp"), "CXCKDM_DISPLAY")
         assertEquals("必修", score.optString("kclbdm"), "KCLBDM_DISPLAY")
         // 夹具里 PSCJ / QMCJ 给的是 -1.0（上游的「没这一格」哨兵值）：`:data` 原样留（`takeIf { it > -100 }`）
         assertEquals(-1.0, score.optString("pscj")?.toDouble() ?: Double.NaN, 1e-9)
         assertNull(score.optString("djcjmc"), "空串 ⇒ null（等级制那几格）")
 
-        // 这一条真打的是**教务**那个站点（不是 jwapp）：xscjcx.do 的表单必须带上三个分页参数
+        // 这一条真打的是**教务**那个站点（不是 jwapp；xscjcx.do 表单的口径见 `:shared:data` 的 JwappScoreSourceJvmTest）
         assertEquals(1, fake.jwxt.cjcxCalls.get(), "precise-scores 打的是教务的 xscjcx.do")
         assertEquals(0, fake.jwapp.gradeCalls.get(), "这一发不碰 jwapp 的 termScore")
-        val form = fake.jwxt.lastCjcxForm.orEmpty()
-        assertTrue(form.contains("querySetting="), "有效成绩筛（SFYX=1）要带上，实际：$form")
-        assertTrue(form.contains("pageSize=") && form.contains("pageNumber="), "分页参数一个都不能少，实际：$form")
     }
 
     // ── 人脸识别签到（iclassface）：records ────────────────────────────

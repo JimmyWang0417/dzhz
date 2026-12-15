@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.VenueSession
-import com.xjtu.toolbox.auth.withVenueLogin
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.AREA_FALLBACK_NAME
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.AREA_FULL_SURPLUS
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.ADVANCE_DAY_DEFAULT
@@ -47,7 +47,7 @@ class VenueApiJvmTest {
 
     /** 场馆列表：第一页正好 8 条 ⇒ 客户端必须再要一页；第二页 2 条 ⇒ 停（共两枪）。 */
     @Test
-    fun `真登录之后：场馆列表分两页拉完，坏 id 与缺字段都按口径落`() = withVenueLogin { site, fake ->
+    fun `真登录之后：场馆列表分两页拉完，坏 id 与缺字段都按口径落`() = withSiteLogin(VenueSession()) { site, fake ->
         // 登录链真的走完了（OAuth 入口 → CAS → 回跳 → 首页 userno）
         assertTrue(fake.venue.oauthCalls.get() >= 1, "登录入口那一跳应当被打过")
         assertEquals(1, fake.venue.ticketLandings.get(), "CAS 回跳只该落在那一个回调上")
@@ -118,7 +118,7 @@ class VenueApiJvmTest {
 
     /** 某天的时段：可订与已占用两路合并后按 (时段, 场地名) 排序 —— 只拿可订那一半，屏上就分不出「满了」和「没有这个时段」。 */
     @Test
-    fun `真登录之后：时段是两路合并后排序的，全满的时段不是零剩余`() = withVenueLogin { site, fake ->
+    fun `真登录之后：时段是两路合并后排序的，全满的时段不是零剩余`() = withSiteLogin(VenueSession()) { site, fake ->
         val api = VenueApi(site)
         val slots = runBlocking { api.fetchAvailableSlots(SERVICE_ID, DATE) }
 
@@ -178,7 +178,7 @@ class VenueApiJvmTest {
 
     /** 已占用那一路挂了（500）不该把可订那一半也带走 —— `fetchAvailableSlots` 里那句 `runCatching`。 */
     @Test
-    fun `真登录之后：已占用那一路挂了，可订那一半照给`() = withVenueLogin { site, fake ->
+    fun `真登录之后：已占用那一路挂了，可订那一半照给`() = withSiteLogin(VenueSession()) { site, fake ->
         fake.venue.lockFails = true
         val slots = runBlocking { VenueApi(site).fetchAvailableSlots(SERVICE_ID, DATE) }
 
@@ -193,7 +193,7 @@ class VenueApiJvmTest {
 
     /** 订单列表：`rows` 包装、两条明细（一条字段齐全、一条只有场地名）、以及两个该被丢掉的行（`orderid` 为空的那条、数组里不是对象的那个元素）。 */
     @Test
-    fun `真登录之后：订单两条，空 orderid 与不是对象的行都丢掉`() = withVenueLogin { site, fake ->
+    fun `真登录之后：订单两条，空 orderid 与不是对象的行都丢掉`() = withSiteLogin(VenueSession()) { site, fake ->
         val api = VenueApi(site)
         val page = runBlocking { api.fetchOrders(page = 1, pageSize = 20) }
 
@@ -295,7 +295,7 @@ class VenueApiJvmTest {
 
     /** 登录 → 拿滑块挑战 → 手动拖到缺口处 → 提交 → 下单成功。 */
     @Test
-    fun `真登录之后：滑块剧本下拖对位置并提交，下单成功`() = withVenueLogin { site, fake ->
+    fun `真登录之后：滑块剧本下拖对位置并提交，下单成功`() = withSiteLogin(VenueSession()) { site, fake ->
         fake.venue.captchaScript = true
         val api = VenueApi(site)
 
@@ -334,7 +334,7 @@ class VenueApiJvmTest {
 
     /** 拖错位置的轨迹被夹具按真站点那句「验证码有误」拒绝（result 100）。 */
     @Test
-    fun `真登录之后：拖错位置的轨迹被按验证码有误拒绝`() = withVenueLogin { site, fake ->
+    fun `真登录之后：拖错位置的轨迹被按验证码有误拒绝`() = withSiteLogin(VenueSession()) { site, fake ->
         fake.venue.captchaScript = true
         val api = VenueApi(site)
 

@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JiaocaiSession
 import com.xjtu.toolbox.FakeCampusProxy
-import com.xjtu.toolbox.auth.withJiaocaiLogin
 import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream.Companion.BOOK_AUTHOR
 import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream.Companion.BOOK_CALL_NO
 import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream.Companion.BOOK_CLASSIFY_PATH
@@ -26,7 +27,7 @@ import kotlinx.coroutines.runBlocking
 class Jiaocai1ApiJvmTest {
 
     @Test
-    fun `登录形态：教材中心走 CAS 回跳，全文库那一半靠自己跟完跳转页`() = withJiaocaiLogin { site, fake ->
+    fun `登录形态：教材中心走 CAS 回跳，全文库那一半靠自己跟完跳转页`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         assertTrue(site.hasLogin, "真登录应当成功")
         assertTrue(fake.library.credentialPosts.get() > 0, "应当真提交过一次凭据")
         assertTrue(fake.jiaocai1.loginEntryCalls.get() > 0, "应当摸过教材中心的登录入口")
@@ -39,7 +40,7 @@ class Jiaocai1ApiJvmTest {
     }
 
     @Test
-    fun `分类树：一级 + 子类按 pid 建树`() = withJiaocaiLogin { site, _ ->
+    fun `分类树：一级 + 子类按 pid 建树`() = withSiteLogin(JiaocaiSession()) { site, _ ->
         val roots = runBlocking { Jiaocai1Api(site).classifyTree() }
         val root = roots.single()
         assertEquals(ROOT_CATEGORY_ID, root.id, "`classifyid` 就是检索参数 cls")
@@ -51,7 +52,7 @@ class Jiaocai1ApiJvmTest {
     }
 
     @Test
-    fun `检索：五个字段与分页口径，以及「查不到」那一档`() = withJiaocaiLogin { site, fake ->
+    fun `检索：五个字段与分页口径，以及「查不到」那一档`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         val api = Jiaocai1Api(site)
         val result = runBlocking {
             api.search(keyword = "电路", field = Jiaocai1SearchField.BOOK_NAME, cls = CHILD_CATEGORY_ID, page = 1)
@@ -90,7 +91,7 @@ class Jiaocai1ApiJvmTest {
     }
 
     @Test
-    fun `打开一本书：8 组页型展开成线性页表`() = withJiaocaiLogin { site, fake ->
+    fun `打开一本书：8 组页型展开成线性页表`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         val handle = assertNotNull(runBlocking { Jiaocai1Api(site).openBook(SSNO) }, "应当拿到阅读句柄")
         assertEquals(SSNO, handle.ssno)
         assertEquals(BOOK_TITLE, handle.title)
@@ -106,7 +107,7 @@ class Jiaocai1ApiJvmTest {
     }
 
     @Test
-    fun `页字节：先读磁盘、没有才下载，且只认图片魔数`() = withJiaocaiLogin { site, fake ->
+    fun `页字节：先读磁盘、没有才下载，且只认图片魔数`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         val cacheRoot = Files.createTempDirectory("jiaocai1-pages").toFile()
         val source = AppJiaocai1Source(site, cacheRoot)
         val handle = assertNotNull(runBlocking { source.openBook(SSNO) })
@@ -135,7 +136,7 @@ class Jiaocai1ApiJvmTest {
     }
 
     @Test
-    fun `封面字节：同一个 URL 不重复取（取不到时屏那边记住失败，不在取数层重试）`() = withJiaocaiLogin { site, fake ->
+    fun `封面字节：同一个 URL 不重复取（取不到时屏那边记住失败，不在取数层重试）`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         val cacheRoot = Files.createTempDirectory("jiaocai1-cover").toFile()
         val source = AppJiaocai1Source(site, cacheRoot)
         // 真机上的顺序：先检索（那发把跟完跳转页、建起会话）→ 屏再去取封面
