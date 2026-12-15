@@ -90,9 +90,11 @@ class WebRouteCoverageTest {
             explained.isNotBlank(),
             "WebSupport 的文件头里没有「什么不在清单里」那一段（差集条目就没有出处了）：$criterion",
         )
+        // 按完整路由名比对：说明里的路由名都用反引号括起来，子串匹配会让 `Notice` 蹭上 `NoticeDetail` 的说明
+        val explainedNames = Regex("`(\\w+)`").findAll(explained).map { it.groupValues[1] }.toSet()
         notOpenableNames.forEach { name ->
             assertTrue(
-                name in explained,
+                name in explainedNames,
                 "差集里的 $name 在 WebSupport 文件头那一段里没有说明：$criterion；" +
                     "清单拒收一条路由就要写一句为什么（照 Agent / Browser / DownloadManager 那几行的写法；" +
                     "差集现在是 $notOpenableNames）",

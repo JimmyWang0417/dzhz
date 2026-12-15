@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Iterable, Sequence
 
-FULL_JVM_TASKS = "jvmTest :server:test :desktop:test"
+FULL_JVM_TASKS = "jvmTest :server:test :desktop:test :testkit:test"
 
 # 文档、模板、脚本与非构建/测试类机器人 workflow：不触发代码门禁。
 # 注意：pr-gate.yml、build.yml、desktop-*.yml 等影响构建或门禁的 workflow 不在此列，改动仍触发全量。
