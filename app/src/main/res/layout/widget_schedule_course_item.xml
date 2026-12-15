@@ -5,6 +5,7 @@
 
   浅色底由代码设成课程色（带透明度）的纯色背景、轮廓裁出圆角（见 WidgetColorBlock.kt 的 setColorBlock）；
   这里故意不写 src / background，共用的形状图着色会串色（#448、#966）。课程色和课表页一致，用户改过的也认。
+  clipToOutline 必须开：setViewOutlinePreferredRadius 只给轮廓半径，不开这个背景不会按轮廓裁圆角（#966 剩下的圆角问题）。
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_course_item_root"
@@ -15,6 +16,7 @@
         android:id="@+id/widget_course_tone"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToOutline="true"
         android:importantForAccessibility="no" />
 
     <LinearLayout
