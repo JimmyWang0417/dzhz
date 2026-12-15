@@ -624,10 +624,10 @@ fun BrowserScreen(
                             isLoading = true
                             url?.let {
                                 // 微信小程序入口页 servicewechat.com 在 WebView 里无法真正打开，提示用户去外部浏览器
-                                if (it.contains("servicewechat.com")) {
+                                val host = hostOf(it)
+                                if (host == "servicewechat.com" || host?.endsWith(".servicewechat.com") == true) {
                                     com.xjtu.toolbox.platform.showBriefMessage("小程序链接请用外部浏览器打开")
                                 }
-                                val host = hostOf(it)
                                 syncCookiesToWebView(site, listOfNotNull(host))
                                 if (!syncExtraCookies(listOfNotNull(host))) {
                                     view?.stopLoading()

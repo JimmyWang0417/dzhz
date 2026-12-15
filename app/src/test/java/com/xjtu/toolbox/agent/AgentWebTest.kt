@@ -61,6 +61,24 @@ class AgentWebTest {
     }
 
     @Test
+    fun weChatUrl_matchesHostExactly() {
+        assertTrue(AgentWeb.isWeChatUrl("https://mp.weixin.qq.com/s/abc"))
+        assertTrue(AgentWeb.isWeChatUrl("https://MP.WEIXIN.QQ.COM/s?__biz=x"))
+        assertFalse(AgentWeb.isWeChatUrl("https://mp.weixin.qq.com.evil.net/s/abc"))
+        assertFalse(AgentWeb.isWeChatUrl("https://evilmp.weixin.qq.com/s/abc"))
+        assertFalse(AgentWeb.isWeChatUrl("https://evil.net/mp.weixin.qq.com/s/abc"))
+    }
+
+    @Test
+    fun sogouJumpUrl_matchesHostOrSubdomain() {
+        assertTrue(AgentWeb.isSogouJumpUrl("https://weixin.sogou.com/link?url=abc"))
+        assertTrue(AgentWeb.isSogouJumpUrl("https://sogou.com/link?url=abc"))
+        assertFalse(AgentWeb.isSogouJumpUrl("https://sogou.com.evil.net/link?url=abc"))
+        assertFalse(AgentWeb.isSogouJumpUrl("https://evilsogou.com/link?url=abc"))
+        assertFalse(AgentWeb.isSogouJumpUrl("https://weixin.sogou.com/weixin?type=2&query=x"))
+    }
+
+    @Test
     fun sogouClickParams_appendsKH() {
         val url = "https://weixin.sogou.com/link?url=" + "x".repeat(40)
         val out = AgentWeb.withSogouClickParams(url, k = 3, extraOffset = 15)
