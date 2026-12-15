@@ -38,9 +38,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 放不下时截断长标签；`compact` 用 32dp / 2dp 的紧凑预设（原版 `small`）。
  * 其它平台没有 AGSL，退回同样式样的普通绘制版本。
  *
- * 名字和参数沿用旧调用点：[embedded] 是滑块时代的排布参数，新控件不需要；页面采样参数已删除。
+ * [embedded]：已经放在卡片里时用，左右少让一点、上下留白（见下面的边距注释）。
  */
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AppSegmentedTabs(
     tabs: List<String>,

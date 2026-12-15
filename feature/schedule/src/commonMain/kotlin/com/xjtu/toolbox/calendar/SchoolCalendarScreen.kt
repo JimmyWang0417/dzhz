@@ -62,6 +62,8 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.weekdayXingqiZh
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlin.math.roundToInt
@@ -599,7 +601,7 @@ private fun EventTimelineItem(
                     color = if (isCurrent) accentColor else ink,
                 )
                 Text(
-                    weekdayCn(event.startDate),
+                    weekdayXingqiZh(event.startDate.dayOfWeek.ordinal + 1),
                     style = MiuixTheme.textStyles.footnote2,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp),
@@ -621,18 +623,13 @@ private fun EventTimelineItem(
 //   "%.0f%%" → [percent0] ／ "%.0f" → [int0]
 // ─────────────────────────────────────────────────────────────────────
 
-/** 星期名。原实现走 `EEEE` 的**本地化**名字，App 是纯中文界面，所以这里固定中文。 */
-private fun weekdayCn(date: LocalDate): String = "星期" + "一二三四五六日"[date.dayOfWeek.ordinal]
-
 private fun fullDateCn(date: LocalDate): String =
-    "${date.year}年${date.month.ordinal + 1}月${date.day}日 ${weekdayCn(date)}"
+    "${date.year}年${date.month.ordinal + 1}月${date.day}日 ${weekdayXingqiZh(date.dayOfWeek.ordinal + 1)}"
 
 private fun monthDayCn(date: LocalDate): String = "${date.month.ordinal + 1}月${date.day}日"
 
 private fun monthDaySlash(date: LocalDate): String =
-    "${pad2(date.month.ordinal + 1)}/${pad2(date.day)}"
-
-private fun pad2(value: Int): String = value.toString().padStart(2, '0')
+    "${formatTwoDigits(date.month.ordinal + 1)}/${formatTwoDigits(date.day)}"
 
 private fun int0(value: Float): String = value.roundToInt().toString()
 

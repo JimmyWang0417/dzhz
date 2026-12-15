@@ -44,7 +44,7 @@ object CampusCardWatchScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (!ReminderStore.isEnabled(app, ReminderKind.CAMPUS_CARD) || !HeadlessSessions.hasAccount()) {
+        if (!ReminderStore.isEnabled(ReminderKind.CAMPUS_CARD) || !HeadlessSessions.hasAccount()) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }

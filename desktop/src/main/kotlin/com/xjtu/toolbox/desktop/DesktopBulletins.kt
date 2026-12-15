@@ -59,7 +59,7 @@ internal class DesktopBulletins(
         bulletin.url?.takeIf { it.isNotBlank() }?.let { openInBrowser(it) }
     }
 
-    /** 关掉公告条上的一条（✕）—— 分档记账的判据在 `:core` 的 [BulletinFeed.dismiss]。 */
+    /** 关掉公告条上的一条（✕）—— 分档记账的判据在 `:feature:home` 的 [BulletinFeed.dismiss]。 */
     fun dismissHero(bulletin: Bulletin) {
         BulletinFeed.dismiss(store, bulletin)
         refreshHero()

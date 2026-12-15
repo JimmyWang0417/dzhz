@@ -25,7 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** 空闲教室的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `AppEmptyRoomSource`）。 */
+/** 空闲教室的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `AppEmptyRoomSource`）。 */
 class CampusEmptyRoomApi(
     private val client: HttpClient,
     private val baseUrl: String = "",

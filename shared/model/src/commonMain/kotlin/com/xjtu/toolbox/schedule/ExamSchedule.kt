@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.minuteOfDayText
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -51,14 +51,11 @@ data class ExamDayEntry(
 
     /** 面向日程列表 / 桌面小组件的时间文案。 */
     fun timeDisplayText(): String = when {
-        startMinute != null && endMinute != null -> "${formatMinute(startMinute)}-${formatMinute(endMinute)}"
-        startMinute != null -> formatMinute(startMinute)
+        startMinute != null && endMinute != null -> "${minuteOfDayText(startMinute)}-${minuteOfDayText(endMinute)}"
+        startMinute != null -> minuteOfDayText(startMinute)
         exam.examTime.isNotBlank() -> exam.examTime.trim()
         else -> "时间待定"
     }
-
-    private fun formatMinute(minute: Int): String =
-        "${formatTwoDigits(minute / 60)}:${formatTwoDigits(minute % 60)}"
 }
 
 /** 周视图里一周的考试：有具体时间的画成网格块（[slots]），无具体时间的标在全天栏（[allDay]）。 */

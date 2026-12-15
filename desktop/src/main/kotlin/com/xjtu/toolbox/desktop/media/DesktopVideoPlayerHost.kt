@@ -25,7 +25,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 视频播放在 桌面侧的填法 —— `:core` 的 [VideoPlayerHost] 实现。 */
+/** 视频播放在 桌面侧的填法 —— `:feature:lms` 的 [VideoPlayerHost] 实现。 */
 object DesktopVideoPlayerHost : VideoPlayerHost {
 
     @Composable

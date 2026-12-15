@@ -4,7 +4,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:core` 的 [TranscriptSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
+/** `:shared:model` 的 [TranscriptSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
 class AppTranscriptSource(site: SiteSession) : TranscriptSource {
 
     private val api = TranscriptApi(site)

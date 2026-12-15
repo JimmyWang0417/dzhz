@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.yellowpage
 
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.requireArr
 import com.xjtu.toolbox.util.safeGet
@@ -76,7 +77,7 @@ class YellowPageApi(
             ?.get("page_update_time")
             ?.safeString()
             .orEmpty()
-        return LocalDateTime.parse(raw).let { "${it.year}年${pad2(it.month.ordinal + 1)}月${pad2(it.day)}日" }
+        return LocalDateTime.parse(raw).let { "${it.year}年${formatTwoDigits(it.month.ordinal + 1)}月${formatTwoDigits(it.day)}日" }
     }
 
 
@@ -95,8 +96,6 @@ class YellowPageApi(
             }
         }
     }
-
-    private fun pad2(value: Int): String = if (value < 10) "0$value" else value.toString()
 
     companion object {
         const val BASE_URL = "https://workflow.xjtu.edu.cn/selectpage"

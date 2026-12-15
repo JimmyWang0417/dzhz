@@ -2,6 +2,7 @@ package com.xjtu.toolbox.game.board
 
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.safeStringOrNull
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
@@ -16,7 +17,6 @@ import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -115,9 +115,9 @@ object LeaderboardApi {
         if (!resp.status.isSuccess()) {
             val json = runCatching { AppJson.parseToJsonElement(text).jsonObject }.getOrNull()
             throw LeaderboardError(
-                message = json.str("error")?.takeIf { it.isNotBlank() }
+                message = json?.get("error").safeStringOrNull()?.takeIf { it.isNotBlank() }
                     ?: "榜单暂时不可用（${resp.status.value}）",
-                code = json.str("code")?.takeIf { it.isNotBlank() },
+                code = json?.get("code").safeStringOrNull()?.takeIf { it.isNotBlank() },
             )
         }
         return text
@@ -131,7 +131,7 @@ object LeaderboardApi {
                 val r = e.jsonObject
                 BoardRow(
                     rank = r.int("rank") ?: (i + 1),
-                    name = r.str("name").orEmpty().ifBlank { LeaderboardStore.ANONYMOUS },
+                    name = r["name"].safeStringOrNull().orEmpty().ifBlank { LeaderboardStore.ANONYMOUS },
                     score = r.int("score") ?: 0,
                 )
             },
@@ -139,15 +139,12 @@ object LeaderboardApi {
             me = (json["me"] as? JsonObject)?.let {
                 BoardRow(
                     rank = it.int("rank") ?: 0,
-                    name = it.str("name").orEmpty().ifBlank { LeaderboardStore.ANONYMOUS },
+                    name = it["name"].safeStringOrNull().orEmpty().ifBlank { LeaderboardStore.ANONYMOUS },
                     score = it.int("score") ?: 0,
                 )
             },
         )
     }
-
-    private fun JsonObject?.str(key: String): String? =
-        runCatching { this?.get(key)?.jsonPrimitive?.contentOrNull }.getOrNull()
 
     private fun JsonObject?.int(key: String): Int? =
         runCatching { this?.get(key)?.jsonPrimitive?.intOrNull }.getOrNull()

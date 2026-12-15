@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /** 实时状态的快捷筛选。第一个是默认。 */
@@ -140,12 +140,6 @@ private fun consecutiveFree(status: List<Int>, startPeriod: Int): Int {
         if (status[i] == 0) count++ else break
     }
     return count
-}
-
-/** `SimpleDateFormat("HH:mm")` 是 JVM 专属 ⇒ 手写补零（:core 的既有做法）。 */
-private fun hhmm(millis: Long): String {
-    val at = campusDateTimeOf(millis)
-    return "${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
 }
 
 /** 分析教室的智能标签 */
@@ -650,7 +644,7 @@ fun EmptyRoomScreen(
                                     val snap = vm.liveSnapshot?.takeIf { it.campus == selectedCampus }
                                     Text(
                                         if (snap == null) "实时"
-                                        else "实时 · " + hhmm(snap.fetchedAt),
+                                        else "实时 · " + campusClockText(snap.fetchedAt),
                                         modifier = Modifier
                                             .padding(start = 6.dp)
                                             .clip(RoundedCornerShape(50))

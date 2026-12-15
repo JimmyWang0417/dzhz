@@ -21,7 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withLock
 
-/** 多账号在桌面端的编排那一半 —— `:core` 的 `AccountsController` 缝的实现。 */
+/** 多账号在桌面端的编排那一半 —— `:feature:account` 的 `AccountsController` 缝的实现。 */
 internal class DesktopAccounts(
     private val auth: DesktopAuth,
     private val store: AccountStore = auth.accountStore,

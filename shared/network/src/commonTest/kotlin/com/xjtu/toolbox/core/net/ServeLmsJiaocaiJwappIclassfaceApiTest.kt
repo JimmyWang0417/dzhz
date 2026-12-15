@@ -257,7 +257,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         assertNull(missing.fetchSsno(book))
     }
 
-    /** 成绩那两发：`scores`（移动教务，`terms` 直接按 `:core` 的 `TermScore` 解码）与`precise-scores`（教务那一站，字段名就是教务列名）。 */
+    /** 成绩那两发：`scores`（移动教务，`terms` 直接按 `:shared:model` 的 `TermScore` 解码）与`precise-scores`（教务那一站，字段名就是教务列名）。 */
     @Test
     fun serveJwappScoresAndPreciseScoresAreTwoEndpoints() = runTest {
         val scoresBody = """

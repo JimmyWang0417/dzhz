@@ -69,7 +69,7 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
                 "academicYear", "semester", "department", "courseAttributes",
             ),
             course.keys,
-            "一门课的十二格（`:core` 的 LmsCourseSummary 去掉 instructors —— 那是教师姓名）",
+            "一门课的十二格（`:shared:model` 的 LmsCourseSummary 去掉 instructors —— 那是教师姓名）",
         )
         assertEquals(LmsFakeUpstream.COURSE_ID, course.optInt("id"))
         assertEquals(LmsFakeUpstream.COURSE_NAME, course.optString("name"))
@@ -262,7 +262,7 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         assertEquals(
             setOf("id", "appId", "engineInstanceId", "title", "author", "summary", "ssno", "hasFullText", "fields"),
             book.keys,
-            "一本书就是 `:core` 的 JiaocaiBook 那九格",
+            "一本书就是 `:shared:model` 的 JiaocaiBook 那九格",
         )
         assertEquals(Jiaocai1FakeUpstream.SEARCH_BOOK_TITLE, book.optString("title"), "title 已剥掉 <b> 那些标签")
         assertEquals(Jiaocai1FakeUpstream.SEARCH_BOOK_AUTHOR, book.optString("author"))
@@ -352,7 +352,7 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         assertEquals(1, data.optInt("count"))
 
         val term = data.arrOf("terms")[0] as JsonObject
-        assertEquals(setOf("termCode", "termName", "scoreList"), term.keys, "`:core` 的 TermScore 原样端出")
+        assertEquals(setOf("termCode", "termName", "scoreList"), term.keys, "`:shared:model` 的 TermScore 原样端出")
         assertEquals(JwappFakeUpstream.TERM_CODE, term.optString("termCode"))
         assertEquals(JwappFakeUpstream.TERM_NAME, term.optString("termName"))
 
@@ -364,7 +364,7 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
                 "source", "courseCategory", "courseCode", "courseGroup",
             ),
             score.keys,
-            "`:core` 的 ScoreItem 原样端出（枚举的线上形状是枚举名）",
+            "`:shared:model` 的 ScoreItem 原样端出（枚举的线上形状是枚举名）",
         )
         assertEquals(JwappFakeUpstream.COURSE_ID, score.optString("id"))
         assertEquals(JwappFakeUpstream.COURSE_NAME, score.optString("courseName"))

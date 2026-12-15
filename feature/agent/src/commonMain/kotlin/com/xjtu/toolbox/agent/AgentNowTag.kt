@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -57,7 +58,7 @@ object AgentNowTag {
     private fun LocalDateTime.minuteOfDay() = hour * 60 + minute
 
     private fun state(now: LocalDateTime, week: Int?): String {
-        val day = "周" + "一二三四五六日"[now.date.dayOfWeek.ordinal]
+        val day = weekdayZh(now.date.dayOfWeek.ordinal + 1)
         if (week == null) return day
         if (week <= 0) return "$day · 不在教学周"
         if (now.date.dayOfWeek.ordinal >= 5) return "$day · 第${week}周"

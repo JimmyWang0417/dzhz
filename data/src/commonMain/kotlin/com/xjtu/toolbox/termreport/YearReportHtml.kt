@@ -57,8 +57,6 @@ ${introHtml("这一年", year, "年", "辛苦了，来翻翻这一年", countFro
 <script>$JS</script></body></html>"""
 }
 
-private fun LocalDate.plus(days: Int) = LocalDate.fromEpochDays(toEpochDays() + days)
-
 /** 封面：一个大大的年份，下面一排 12 个月的色点。 */
 private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_TO, monthColor(1), null) {
     raw(buildString {

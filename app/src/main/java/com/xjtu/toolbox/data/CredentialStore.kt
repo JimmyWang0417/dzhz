@@ -100,7 +100,7 @@ class CredentialStore(context: Context) {
             appPrefs.edit().putLong(KEY_LAST_AUTO_UPDATE_CHECK_AT, value).apply()
         }
 
-    // ── 设置页持久化：实现在 `:core` 的 `SettingsStore`（同一个 `app_settings` 文件），这里只留转发 ──
+    // ── 设置页持久化：实现在 `:shared:model` 的 `SettingsStore`（同一个 `app_settings` 文件），这里只留转发 ──
     private val settings by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
 
 

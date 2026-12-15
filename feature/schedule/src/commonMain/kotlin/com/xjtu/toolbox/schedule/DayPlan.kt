@@ -46,7 +46,9 @@ import com.xjtu.toolbox.ui.components.PidaiTip
 import com.xjtu.toolbox.ui.components.PidaiToken
 import com.xjtu.toolbox.ui.components.rememberInsight
 import kotlinx.coroutines.delay
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.safeStringOrNull
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -113,7 +115,7 @@ private fun planItemOf(block: JsonObject): PlanItem? {
 
 /** 待办按「该办完的时刻」建，提醒由用户在待办里自己开。 */
 private fun addTodo(date: LocalDate, item: PlanItem): Boolean {
-    val hhmm = "${(item.startMinute / 60).toString().padStart(2, '0')}:${(item.startMinute % 60).toString().padStart(2, '0')}"
+    val hhmm = minuteOfDayText(item.startMinute)
     val due = SelfTodoRules.parseDue("$date $hhmm") ?: return false
     return SelfTodoStore.create(
         title = item.title,
@@ -241,7 +243,7 @@ private fun dayChoices(today: LocalDate): List<Pair<String, LocalDate>> {
     val weekend = (1..7).map { today.plus(it, DateTimeUnit.DAY) }
         .filter { it.dayOfWeek.isoDayNumber >= 6 && base.none { b -> b.second == it } }
         .take(2)
-        .map { (if (it.dayOfWeek.isoDayNumber == 6) "周六" else "周日") to it }
+        .map { weekdayZh(it.dayOfWeek.isoDayNumber) to it }
     return base + weekend
 }
 
@@ -249,7 +251,7 @@ private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
     today -> "（今天）"
     today.plus(1, DateTimeUnit.DAY) -> "（明天）"
     today.plus(2, DateTimeUnit.DAY) -> "（后天）"
-    else -> "（周${"一二三四五六日"[date.dayOfWeek.isoDayNumber - 1]}）"
+    else -> "（${weekdayZh(date.dayOfWeek.isoDayNumber)}）"
 }
 
 private fun planBlocks(json: JsonObject): List<JsonObject> =

@@ -38,7 +38,7 @@ import java.io.File
 import java.util.UUID
 import com.xjtu.toolbox.network.HttpClients
 
-/** Android 侧的屁岱宿主面：`:core` 的 [AgentHost] 收的那些「这一端有什么」在这边各自是谁。 */
+/** Android 侧的屁岱宿主面：`:feature:agent` 的 [AgentHost] 收的那些「这一端有什么」在这边各自是谁。 */
 internal class AndroidAgentHost(
     private val context: Context,
     private val loginState: AppLoginState,
@@ -369,7 +369,7 @@ internal class AndroidAgentHost(
     }
 }
 
-// ── 相册挑图（`:core` 的 AgentImagePicker 在这一端的实现）──────────────────────
+// ── 相册挑图（`:feature:agent` 的 AgentImagePicker 在这一端的实现）──────────────────────
 
 private data class PendingAgentImages(
     val room: Int,

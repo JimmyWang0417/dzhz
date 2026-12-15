@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.plus
 
 /**
  * 宽屏「今日」栏右边默认展开哪节课（[focusCourseOf]）。
@@ -55,7 +57,6 @@ class FocusCourseTest {
 
     @Test
     fun `今天没课返回 null，不会拿别的日子的课凑数`() {
-        // kotlinx-datetime 没有 `plusDays`，按距 1970 的天数走（与 `:core` 其余几处同一条写法）。
-        assertNull(focusCourseOf(courses, civilFromEpochDay(monday.toEpochDays().toLong() + 2), LocalTime(8, 0)))
+        assertNull(focusCourseOf(courses, monday.plus(2, DateTimeUnit.DAY), LocalTime(8, 0)))
     }
 }

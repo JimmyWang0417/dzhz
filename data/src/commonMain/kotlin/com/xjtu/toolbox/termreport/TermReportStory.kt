@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDate
 
 /**
@@ -92,9 +93,8 @@ fun TermReport.keyword(): String =
     persona()?.axes?.maxByOrNull { it.second }?.let { AXIS_STYLE[it.first]?.third }
         ?: if ((courses?.earlyClasses ?: 0) >= 40) "早起" else "日常"
 
-private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-fun weekdayName(index: Int) = WEEKDAYS.getOrElse(index) { "" }
+/** 下标 0 = 周一；越界给空串。 */
+fun weekdayName(index: Int) = weekdayZh(index + 1)
 
 /** 「12 月 21 日」 */
 fun LocalDate.md() = "$monthNumber 月 $dayOfMonth 日"

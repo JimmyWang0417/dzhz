@@ -22,6 +22,7 @@ import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
@@ -35,7 +36,7 @@ import io.ktor.client.HttpClient
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
-/** Web 这一端的首页（`AppRoute.Main`，也就是底栏第一格）—— 屏是 `:core` 的 [HomeScreen]，本端只交宿主面。 */
+/** Web 这一端的首页（`AppRoute.Main`，也就是底栏第一格）—— 屏是 `:feature:home` 的 [HomeScreen]，本端只交宿主面。 */
 @Composable
 internal fun WebHomeScreen(
     client: HttpClient,
@@ -160,7 +161,7 @@ internal class WebHomeHost(
 
     /** 问候里不写名字：本端没有账号与昵称这回事（`:app` 那一位来自登录态）。 */
 
-    override val dateLabel: String get() = dateLabel(today())
+    override val dateLabel: String get() = homeDateLabel(today())
 
     override val weekNumber: Int get() = state.weekNumber
 
@@ -199,9 +200,3 @@ internal class WebHomeHost(
         onNavigate(WebTarget.Profile)
     }
 }
-
-private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-/** 「10月12日 · 周一」那一段（与 `:app` 的 `dateLabel` 同一套说法，只是这一端从 `kotlinx` 拿）。 */
-private fun dateLabel(today: LocalDate): String =
-    "${today.month.ordinal + 1}月${today.day}日 · ${WEEKDAY_LABELS[today.dayOfWeek.ordinal]}"

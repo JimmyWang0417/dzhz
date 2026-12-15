@@ -304,12 +304,12 @@ object HomeStatsRefresher {
                 var newCount = 0
                 com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(roundGeneration) {
                     if (!roundIsCurrent()) return@publishIfCurrent
-                    val fresh = HomeStats.advanceGradeCursor(ctx, terms, roundAccount)
+                    val fresh = HomeStats.advanceGradeCursor(terms, roundAccount)
                     newCount = fresh.size
                     // 累加而非覆盖：气泡可能还没冒出来就又刷了一轮，直接覆盖会把待提醒的数吞掉。
                     // 冒过一次后由 MainActivity 清零。
                     if (newCount > 0) {
-                        HomeStats.setPendingNewScores(ctx, HomeStats.pendingNewScores(ctx, roundAccount) + newCount, roundAccount)
+                        HomeStats.setPendingNewScores(HomeStats.pendingNewScores(roundAccount) + newCount, roundAccount)
                         InboxStore.post(
                             OwnInbox.grade(newCount, total, fresh.map { com.xjtu.toolbox.jwapp.NewGradeCursor.displayName(it.courseName) }),
                             roundAccount,
@@ -399,7 +399,7 @@ object HomeStatsRefresher {
         // 教务通知：来源跟用户在设置里勾的一致，小组件和系统通知共用。
         // 不需要登录，4 小时一次；真正抓取和去重交给 NoticeWatchSync。
         Source(AppRoute.Notification, 4 * 60 * 60 * 1000L, null) { ctx, _ ->
-            if (!com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled(ctx)) {
+            if (!com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled()) {
                 val cached = com.xjtu.toolbox.notification.NoticeWatchStore.lastTitles(ctx)
                 val top = cached.firstOrNull() ?: return@Source null
                 return@Source HomeStat(top.take(16), cached.getOrNull(1)?.take(16))

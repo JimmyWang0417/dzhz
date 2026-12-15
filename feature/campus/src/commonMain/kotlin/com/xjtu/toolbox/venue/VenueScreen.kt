@@ -45,6 +45,7 @@ import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
 import com.xjtu.toolbox.ui.glass.LocalPageGlassPresent
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.todayOnCampus
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
@@ -610,31 +611,17 @@ fun VenueScreen(
     }
 }
 
-// ─── 金额格式（`String.format` 是 JVM 专属，手写）───
-//
-// 与 `card/CampusCardAnalysis.kt` 里那三个 money 助手同一套写法（那边的注释解释了为什么不能直接用
-// `"%.2f".format(...)`：它是 JVM 默认导入的扩展，`import` 判据看不见）。这里保持本地私有，
-// 不跨切片 import 另一个屏的金额助手。
+// ─── 金额格式 ───
+// 不跨切片 import `card` 包的同名金额助手，这里留三行本地包装。
 
 /** `"%.2f".format(value)` —— 金额两位小数（`VenueOrders.kt` 的订单卡也用，所以是 internal）。 */
-internal fun money2(value: Double): String = fixedDigits(value, 2)
+internal fun money2(value: Double): String = formatFixed(value, 2)
 
 /** `"%.1f".format(value)` —— 金额一位小数。 */
-internal fun money1(value: Double): String = fixedDigits(value, 1)
+internal fun money1(value: Double): String = formatFixed(value, 1)
 
 /** `"%.0f".format(value)` —— 金额取整（时段那一行的「¥9」）。 */
-internal fun money0(value: Double): String = fixedDigits(value, 0)
-
-private fun fixedDigits(value: Double, digits: Int): String {
-    if (!value.isFinite()) return value.toString()
-    val factor = if (digits == 2) 100L else if (digits == 1) 10L else 1L
-    val negative = value < 0
-    val scaled = kotlin.math.round(kotlin.math.abs(value) * factor).toLong()
-    if (digits == 0) return if (negative) "-$scaled" else "$scaled"
-    val whole = scaled / factor
-    val frac = (scaled % factor).toString().padStart(digits, '0')
-    return if (negative) "-$whole.$frac" else "$whole.$frac"
-}
+internal fun money0(value: Double): String = formatFixed(value, 0)
 
 // ─── 场馆列表页 ───
 @Composable
@@ -913,9 +900,7 @@ private fun DateSelector(
                 0 -> "今天"
                 1 -> "明天"
                 2 -> "后天"
-                // `java.time.DayOfWeek.MONDAY…` 那段 when 换成 ISO 的 ordinal（周一 = 0）——
-                // 与 SchoolCalendarScreen 的 weekdayCn 同一个写法
-                else -> "周" + "一二三四五六日"[today.plus(offset, DateTimeUnit.DAY).dayOfWeek.ordinal]
+                else -> com.xjtu.toolbox.util.weekdayZh(today.plus(offset, DateTimeUnit.DAY).dayOfWeek.ordinal + 1)
             }
         }
     }

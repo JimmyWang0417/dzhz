@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.formatTwoDigits
 
 // 思源数据交给小岱时的共用写法：工具结果、页面快照、「问小岱」转发三处一致。
 
@@ -9,8 +10,7 @@ fun lmsAgentTime(raw: String?): String? {
     val text = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val at = lmsInstant(text)?.let { campusDateTimeOf(it.toEpochMilliseconds()) }
         ?: return text.take(16).replace('T', ' ')
-    fun pad(v: Int) = v.toString().padStart(2, '0')
-    return "${at.year}-${pad(at.month.ordinal + 1)}-${pad(at.day)} ${pad(at.hour)}:${pad(at.minute)}"
+    return "${at.year}-${formatTwoDigits(at.month.ordinal + 1)}-${formatTwoDigits(at.day)} ${formatTwoDigits(at.hour)}:${formatTwoDigits(at.minute)}"
 }
 
 /** 作业、测试、问卷的结束时刻就是截止；作业以上游 deadline 为准（与 end_time 不总相同）。 */

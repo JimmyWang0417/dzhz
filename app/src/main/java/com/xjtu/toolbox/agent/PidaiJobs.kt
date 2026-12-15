@@ -19,6 +19,7 @@ import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.SelfTodoRules
 import com.xjtu.toolbox.inbox.SelfTodoStore
 import com.xjtu.toolbox.notification.ReminderNotifier
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
@@ -119,12 +120,11 @@ class PidaiJobWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private fun snapshot(context: Context, tomorrow: Boolean): String {
         val data = runCatching { ScheduleWidgetUpdater.loadTwoDayData(context) }.getOrNull()
         val courses: List<WidgetCourse> = (if (tomorrow) data?.tomorrow else data?.today).orEmpty()
-        fun clock(m: Int) = "%02d:%02d".format(m / 60, m % 60)
         return buildString {
             val date = nowOnCampus().date.let { if (tomorrow) it.plusDays(1) else it }
             append("${if (tomorrow) "明天" else "今天"}：$date ${data?.weekText.orEmpty()}\n课：")
             if (courses.isEmpty()) append("没有（${(if (tomorrow) data?.tomorrowEmpty else data?.todayEmpty)?.title.orEmpty()}）\n")
-            else courses.forEach { append("\n- ${clock(it.startMinute)}–${clock(it.endMinute)} ${it.name}｜${it.location}") }
+            else courses.forEach { append("\n- ${minuteOfDayText(it.startMinute)}–${minuteOfDayText(it.endMinute)} ${it.name}｜${it.location}") }
             val todos = SelfTodoStore.open().take(8)
             if (todos.isNotEmpty()) {
                 append("\n待办：")

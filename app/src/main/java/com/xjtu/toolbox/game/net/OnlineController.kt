@@ -12,7 +12,7 @@ import java.util.UUID
  * 实测只有蓝牙可用；局域网那条路只会让加入方先白等一轮超时，房主还多开一个端口和 NSD 广播。
  *
  * 从 `OnlineLobby.kt` 拆出来的一部分：**协议流程**（[OnlineLobbyState]）与**界面**都进了 :core，
- * 这里只剩「蓝牙怎么开、怎么连」，并实现 :core 的 [OnlineLobbyHost]（见 [BleOnlineLobbyHost]）。
+ * 这里只剩「蓝牙怎么开、怎么连」，并实现 :feature:game 的 [OnlineLobbyHost]（见 [BleOnlineLobbyHost]）。
  */
 object OnlineController {
 
@@ -154,7 +154,7 @@ object OnlineController {
     }
 }
 
-/** :core 的 [OnlineLobbyHost] 的 Android 实现 —— 就是上面那个 BLE 编排。 */
+/** :feature:game 的 [OnlineLobbyHost] 的 Android 实现 —— 就是上面那个 BLE 编排。 */
 class BleOnlineLobbyHost(private val context: Context) : OnlineLobbyHost {
 
     override fun canHost(): Boolean = OnlineController.bluetoothReady(context)

@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
-/** `:core` 的 [CampusCardSource] 在 Android 与桌面两侧的实现。 */
+/** `:shared:model` 的 [CampusCardSource] 在 Android 与桌面两侧的实现。 */
 class AppCampusCardSource(
     site: SiteSession,
     /** 本端的宿主存储；`null` = 不缓存（桌面端）。见 [CampusCardStore]。 */

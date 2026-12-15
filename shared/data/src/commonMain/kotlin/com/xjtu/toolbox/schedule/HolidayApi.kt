@@ -16,7 +16,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.util.todayOnCampus
 import okhttp3.Request
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "HolidayApi"
@@ -104,7 +106,7 @@ object HolidayApi {
                     var curr = startDate
                     while (curr <= endDate) {
                         holidays[curr] = name
-                        curr = civilFromEpochDay(curr.toEpochDays().toLong() + 1)
+                        curr = curr.plus(1, DateTimeUnit.DAY)
                     }
                 }
             }

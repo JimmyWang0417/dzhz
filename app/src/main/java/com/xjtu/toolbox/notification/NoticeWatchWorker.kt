@@ -28,8 +28,8 @@ class NoticeWatchWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        if (!NoticeWatchStore.isEnabled(applicationContext)) return Result.success()
-        if (NoticeWatchStore.sources(applicationContext).isEmpty()) return Result.success()
+        if (!NoticeWatchStore.isEnabled()) return Result.success()
+        if (NoticeWatchStore.sources().isEmpty()) return Result.success()
         return try {
             NoticeWatchSync.sync(applicationContext, notify = true, force = false)
             Result.success()
@@ -46,7 +46,7 @@ object NoticeWatchScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        val enabled = NoticeWatchStore.isEnabled(app) && NoticeWatchStore.sources(app).isNotEmpty()
+        val enabled = NoticeWatchStore.isEnabled() && NoticeWatchStore.sources().isNotEmpty()
         if (!enabled) {
             wm.cancelUniqueWork(UNIQUE_PERIODIC)
             wm.cancelUniqueWork(UNIQUE_ONCE)

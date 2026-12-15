@@ -142,8 +142,7 @@ object AppUpdater {
     fun channelLabel(channel: String?): String = channelLabels[channelKeys.indexOf(normalizeChannel(channel))]
 
     /** 清单自带 releaseUrl；拿不到时用 GitHub 发布页兜底。 */
-    @Suppress("UNUSED_PARAMETER")
-    fun releasesPageUrl(channel: String): String = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
+    fun releasesPageUrl(): String = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
 
     /**
      * 拉当前渠道的最新 Release，不跟本机版本比。

@@ -174,7 +174,7 @@ class CampusVenueServeWriteTest {
     )
 
     private companion object {
-        /** 一条与 :core 的 `SliderResult.toJson()` 同形的轨迹原文（这里只当字符串使）。 */
+        /** 一条与 :shared:model 的 `SliderResult.toJson()` 同形的轨迹原文（这里只当字符串使）。 */
         const val TRACK_JSON =
             """{"bgImageWidth":260,"bgImageHeight":0,"sliderImageWidth":0,"sliderImageHeight":50,""" +
                 """"startSlidingTime":"2026-10-13T08:05:00Z","entSlidingTime":"2026-10-13T08:05:01Z",""" +

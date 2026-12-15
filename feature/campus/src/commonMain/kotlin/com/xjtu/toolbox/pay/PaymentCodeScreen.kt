@@ -12,6 +12,7 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Checkbox
 
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import com.xjtu.toolbox.coupon.formatYuan
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.ui.components.CodeMatrixView
@@ -465,11 +466,4 @@ private fun VoucherSelectorCard(
             }
         }
     }
-}
-
-/** 分转元（`"¥%.2f".format(fen / 100.0)` 那一句是 JVM 专属写法，`:core` 还要编到 wasm）。 */
-private fun formatYuan(fen: Long): String {
-    val sign = if (fen < 0) "-" else ""
-    val abs = if (fen < 0) -fen else fen
-    return "$sign¥${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
 }

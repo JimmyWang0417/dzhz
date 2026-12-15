@@ -83,9 +83,9 @@ val AppInsetColor: Color
  * 用 [Modifier.dropShadow]（ui 1.12.0 起可用，已用 javap 核对过签名）而不是旧的
  * `Modifier.shadow`，因为后者在部分机型上会带一圈不自然的灰边。
  *
- * 目前只接进了 [ExpressivePanel] 这一个已有的通用卡片组件；应用里大多数卡片是各页面直接
- * 调 `top.yukonga.miuix.kmp.basic.Card(colors = CardDefaults.defaultColors(color =
- * AppCardColor))`（散在十几个非热点文件里，没有统一的卡片组件），尚未逐个接入。
+ * 目前接进了个人页、校园卡、首页、成绩等几处卡片；其余卡片是各页面直接调
+ * `top.yukonga.miuix.kmp.basic.Card(colors = CardDefaults.defaultColors(color = AppCardColor))`，
+ * 没有统一的卡片组件，尚未逐个接入。
  *
  * @param shape 要和卡片本身一致的形状，否则投影和卡片轮廓对不上。
  * @param strong 长列表里稀疏、重要的大卡片用 true（投影略重一点）；列表项这种密集小卡片

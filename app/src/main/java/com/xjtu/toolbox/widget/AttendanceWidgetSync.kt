@@ -18,6 +18,7 @@ import com.xjtu.toolbox.dev.DemoOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
 
 private const val TAG = "AttendanceSync"
@@ -67,7 +68,7 @@ internal data class LocalSwipe(
     val location: String = "",
 ) {
     /** `14:14`，直接画在卡片上。 */
-    val clock: String = "%02d:%02d".format(minuteOfDay / 60, minuteOfDay % 60)
+    val clock: String = minuteOfDayText(minuteOfDay)
 }
 
 /**

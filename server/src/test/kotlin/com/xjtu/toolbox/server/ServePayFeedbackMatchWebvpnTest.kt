@@ -92,7 +92,7 @@ class ServePayFeedbackMatchWebvpnTest {
         assertEquals(
             setOf("showCardId", "voucherName", "typeName", "amountFen", "endDate"),
             first.keys,
-            "一张券的五格（`:core` 的 PaymentVoucher 去掉 serverFlag —— 屏不读它）",
+            "一张券的五格（`:shared:model` 的 PaymentVoucher 去掉 serverFlag —— 屏不读它）",
         )
         assertEquals(CampusCardFakeUpstream.VOUCHER_CANTEEN_ID, first.optString("showCardId"))
         assertEquals(CampusCardFakeUpstream.VOUCHER_CANTEEN_NAME, first.optString("voucherName"))

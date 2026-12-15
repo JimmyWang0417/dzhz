@@ -8,6 +8,7 @@ import android.text.style.StrikethroughSpan
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.util.minuteOfDayText
 
 class ScheduleWidgetRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -71,9 +72,7 @@ private class ScheduleWidgetCourseFactory(
         val views = RemoteViews(context.packageName, itemLayout)
         WidgetScale.apply(context, views, itemLayout, scale)
         val timeRange = course.timeText.ifBlank {
-            "%02d:%02d-%02d:%02d".format(
-                course.startMinute / 60, course.startMinute % 60, course.endMinute / 60, course.endMinute % 60,
-            )
+            "${minuteOfDayText(course.startMinute)}-${minuteOfDayText(course.endMinute)}"
         }
         val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
         val place = course.location.ifBlank {

@@ -1128,7 +1128,7 @@ class DesktopAuthLibraryJvmTest {
     @Test
     fun `黄页：免登录就能取到机构通讯录（停用的被滤掉，按 sort 与 id 排序）`() {
         // 没有 `withFakeCampus`：这条根本不需要会话，也不走 `HttpClients.base`
-        //（`:core` 的 `YellowPageApi` 收一个 `HttpClient`，端口在调用方一侧）。
+        //（`:shared:network` 的 `YellowPageApi` 收一个 `HttpClient`，端口在调用方一侧）。
         val data = runBlocking { YellowPageApi(mockYellowPageClient()).getData() }
 
         assertEquals(listOf("教务处", "学生工作部（处）"), data.categories.map { it.name })

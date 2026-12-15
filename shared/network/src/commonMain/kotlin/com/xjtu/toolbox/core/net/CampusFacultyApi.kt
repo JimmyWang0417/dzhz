@@ -22,7 +22,7 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** 教师检索的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `FacultyApi`）。 */
+/** 教师检索的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `FacultyApi`）。 */
 class CampusFacultyApi(
     private val client: HttpClient,
     private val baseUrl: String = "",

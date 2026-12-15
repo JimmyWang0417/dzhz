@@ -21,7 +21,6 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOrigins
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.maintenanceRoutes
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** 主界面选中的底栏格（[BarTab.id]）与底栏上有哪几格，放在导航根部，跳转时可直接切。 */
@@ -94,7 +93,6 @@ class AppRouter(
     private val loginState: AppLoginState,
     private val credentialStore: CredentialStore,
     private val context: Context,
-    private val scope: CoroutineScope,
     private val demo: Boolean = false,
 ) {
     /** 正在显示的付款码覆盖层。 */

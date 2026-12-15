@@ -38,7 +38,7 @@ import java.io.File
  * 「切换模式」：同一时刻仅一个账号在线，其余账号的 cookies/缓存静默躺在磁盘命名空间里，
  * 切回时由步骤 2 的 cookieJar 实例化直接复用，无需重新登录（除非服务端 session 已过期）。
  *
- * 实现 `:core` 的 `AccountsController`：动作本体要宿主能力（`Context` 清 SharedPreferences / Room /
+ * 实现 `:feature:account` 的 `AccountsController`：动作本体要宿主能力（`Context` 清 SharedPreferences / Room /
  * 头像 / agent 配置、WebView 存储、`AppLoginStateHolder`），所以留在 `:app`。
  */
 class AccountManager(

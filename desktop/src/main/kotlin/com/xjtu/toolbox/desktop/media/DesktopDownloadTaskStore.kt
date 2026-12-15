@@ -19,7 +19,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 
-/** 下载任务存储在桌面侧的填法 —— `:core` 的 [DownloadTaskStore] 实现。 */
+/** 下载任务存储在桌面侧的填法 —— `:feature:lms` 的 [DownloadTaskStore] 实现。 */
 class DesktopDownloadTaskStore(
     /** 存储；生产装配给的是那份 0600 的落盘文件（测试可传内存版做隔离）。 */
     private val store: KeyValueStore,

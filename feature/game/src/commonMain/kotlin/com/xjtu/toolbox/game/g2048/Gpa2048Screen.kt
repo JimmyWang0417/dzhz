@@ -71,6 +71,7 @@ import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
+import com.xjtu.toolbox.util.formatFixed
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.random.Random
@@ -345,15 +346,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
 private fun boardGpa(board: Board): String {
     val values = board.cells.filterNotNull().map { GpaScale.LEVELS[it].gpa }
     if (values.isEmpty()) return "0.00"
-    return format2(values.average())
-}
-
-/** 两位小数—— `String.format("%.2f", …)` 不是多平台的（Kotlin/Wasm 没有），手写一份：四舍五入到分位，并保证小数部分补齐两位。 */
-private fun format2(value: Double): String {
-    val negative = value < 0
-    val scaled = kotlin.math.round(kotlin.math.abs(value) * 100).toLong()
-    val body = "${scaled / 100}.${(scaled % 100).toString().padStart(2, '0')}"
-    return if (negative) "-$body" else body
+    return formatFixed(values.average(), 2)
 }
 
 @Composable

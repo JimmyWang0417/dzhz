@@ -30,7 +30,7 @@ private const val PAY_HOP_NOTE = "支付将在新标签页打开，请按学校�
 /** 真到了「两个地址都空」那一档才会出现的一句（见 [venuePayTarget]：不许静默什么都不做）。 */
 private const val NO_PAY_TARGET_NOTE = "支付页面暂不可用，请稍后重试。"
 
-/** 场馆那一屏（`:core` 的 [VenueScreen]），宿主面由本文件补。 */
+/** 场馆那一屏（`:feature:campus` 的 [VenueScreen]），宿主面由本文件补。 */
 @Composable
 internal fun WebVenueScreen(
     client: HttpClient,

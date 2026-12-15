@@ -65,7 +65,7 @@ class DesktopWebVpnCodecJvmTest {
 
     @Test
     fun `判据那一半在 core：网关域名认得出来，别的域名不认`() {
-        // `:core` 的 `WebVpnUrl`（三端共用的纯判据）与上面那份实现必须指向同一个域名
+        // `:shared:data` 的 `WebVpnUrl`（三端共用的纯判据）与上面那份实现必须指向同一个域名
         assertTrue(WebVpnUrl.isWebVpnUrl(codec.toVpnUrl("https://jwxt.xjtu.edu.cn/")))
         assertTrue(!WebVpnUrl.isWebVpnUrl("https://jwxt.xjtu.edu.cn/"))
     }

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.media
 
 import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.formatTwoDigits
 
 /** 下载任务的共享模型（字段与 Room 表 `download_tasks` 逐列同名同序）。 */
 data class DownloadTask(
@@ -134,6 +135,5 @@ data class DownloadedFile(
 /** 时间戳 → `MM/dd HH:mm`（北京时间）。 */
 internal fun formatDownloadTime(timestamp: Long): String {
     val at = campusDateTimeOf(timestamp)
-    fun pad(value: Int) = value.toString().padStart(2, '0')
-    return "${pad(at.monthNumber)}/${pad(at.dayOfMonth)} ${pad(at.hour)}:${pad(at.minute)}"
+    return "${formatTwoDigits(at.monthNumber)}/${formatTwoDigits(at.dayOfMonth)} ${formatTwoDigits(at.hour)}:${formatTwoDigits(at.minute)}"
 }

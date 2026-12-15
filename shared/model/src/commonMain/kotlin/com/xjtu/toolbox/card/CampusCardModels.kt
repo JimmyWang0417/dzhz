@@ -42,7 +42,7 @@ data class Transaction(
 }
 
 /** 商户名缺失时从 `resume` 里取一个能看的名字。 */
-// 同 [uniqueKey]：:app 的 `CampusCardApi` 解析 ncard 流水时要用它，所以跨模块必须 public。
+// 同 [uniqueKey]：:shared:data 的 `CampusCardApi` 解析 ncard 流水时要用它，所以跨模块必须 public。
 fun merchantFromResume(resume: String): String {
     val head = resume.substringBefore("-").trim()
     return head.removeSuffix("消费").trim().ifBlank { head.ifBlank { "未知商户" } }

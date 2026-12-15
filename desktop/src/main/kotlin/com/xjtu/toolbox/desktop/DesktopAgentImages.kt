@@ -14,7 +14,7 @@ import java.io.File
 import java.util.Base64
 
 /**
- * 桌面这一端的「附件图」那一半（`:core` 的 [AgentImagePicker] 与 `AgentHost` 那四个图片槽位）。
+ * 桌面这一端的「附件图」那一半（`:feature:agent` 的 [AgentImagePicker] 与 `AgentHost` 那四个图片槽位）。
  *
  * 与 `:app` 的 `attachAgentImage` 同一个套路：挑到的图**拷进这一端的私有目录**（不引用原路径 ——
  * 用户随时会挪走/删掉那张图，而会话历史要能再打开），之后缩略图、`data:` URI、删除都对着这份拷贝做。

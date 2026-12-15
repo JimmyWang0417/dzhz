@@ -210,8 +210,6 @@ private fun sportsRunRecordFields(data: JsonObject): List<SportsField> {
 
 private val courseDetailFields = listOf("course_name" to "课程", "course_teacher" to "教师", "course_time" to "上课时间",
     "course_address" to "上课地点", "count_desc" to "课程名额", "course_desc" to "课程介绍")
-private val runSummaryFields = listOf("total_num" to "累计次数", "total_distance" to "累计里程（公里）",
-    "total_score_num" to "有效次数", "total_score_distance" to "有效里程（公里）")
 private val runScoreFields = listOf("score" to "乐跑分数", "school_score" to "折算分数",
     "total_score_num" to "有效次数", "activity_run_nm" to "B 类次数", "morning_run_num" to "晨跑次数",
     "total_score_distance" to "有效里程（公里）", "activity_run_distance" to "B 类里程（公里）",

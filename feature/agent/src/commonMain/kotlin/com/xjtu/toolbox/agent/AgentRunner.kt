@@ -603,7 +603,7 @@ class AgentRunner(
                     val e = toolResult.exceptionOrNull()
                     // 用户点了停止：取消不是工具出错，不能记成一次失败塞进历史，原样往上抛
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    // `:app` 的 AuthExpiredException / `:data` 的 SessionExpiredException 都实现它
+                    // `:shared:data` 的 AuthExpiredException / `:data` 的 SessionExpiredException 都实现它
                     if (e is SessionExpiredFailure) throw e
                     result = "工具调用出错：${e?.message ?: "未知异常"}"
                     toolErrorMsg = e?.message ?: "未知异常"

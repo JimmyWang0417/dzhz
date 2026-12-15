@@ -4,7 +4,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:core` 的 [JiaocaiSource] 在 `:data` 里的实现（Android 与桌面共用） */
+/** `:shared:model` 的 [JiaocaiSource] 在 `:data` 里的实现（Android 与桌面共用） */
 class AppJiaocaiSource(site: SiteSession) : JiaocaiSource {
 
     private val api = JiaocaiApi(site)

@@ -851,10 +851,7 @@ private fun OpenOfficialPageButton(
 /** [LmsSource.currentUserId] 的「取不到就当没有」包装：拼地址这一步失败不该拦住页面。 */
 private suspend fun LmsSource.currentUserIdOrNull(): Int? =
     runCatching { currentUserId() }.onFailure { Log.w(TAG, "currentUserId failed", it) }.getOrNull()
-/**
- * `"%.1f".format(x)` 的跨端等价（`java.util.Formatter` 是 JVM 专属，`:core` 还要编到 wasm ——
- * 与 `:data` 里 `LmsReplayVideo` 的 `oneDecimalMb` 同一条手写口径）。
- */
+/** 四舍五入保留一位小数，跨端可用（不依赖 JVM 的 `String.format`）。 */
 private fun formatScore1f(value: Double): String {
     val tenths = (value * 10.0).roundToLong()
     return "${tenths / 10}.${tenths % 10}"

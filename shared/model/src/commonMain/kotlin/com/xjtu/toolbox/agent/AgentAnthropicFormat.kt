@@ -91,7 +91,7 @@ object AgentAnthropicFormat {
         if (isEmpty()) JsonObject(mapOf("type" to JsonPrimitive("object"), "properties" to JsonObject(emptyMap()))) else this
 
     private fun systemOf(messages: List<JsonElement>): String? =
-        messages.mapNotNull { it as? JsonObject }.filter { it.str("role") == "system" }
+        messages.mapNotNull { it as? JsonObject }.filter { it.stringField("role") == "system" }
             .joinToString("\n\n") { textOf(it["content"]) }.ifBlank { null }
 
     /** 一个回合：同角色相邻消息合并后的块，以及其中本轮放出的工具。 */
@@ -121,10 +121,10 @@ object AgentAnthropicFormat {
             turns.lastOrNull()?.takeIf { it.role == role } ?: Turn(role).also { turns += it }
         for (el in history) {
             val m = el as? JsonObject ?: continue
-            when (m.str("role")) {
+            when (m.stringField("role")) {
                 "system" -> Unit
                 "tool" -> {
-                    val id = m.str("tool_call_id")
+                    val id = m.stringField("tool_call_id")
                     val released = deck.releasedBy(m)
                     val text = AgentToolDeck.withoutReleasedSchemas(textOf(m["content"]), released).ifBlank { "（空）" }
                     val t = turn("user")
@@ -164,7 +164,7 @@ object AgentAnthropicFormat {
 
     /** 请求里有没有放出延迟工具：有就带 beta 头（DeepSeek 不要求，带上也无妨）。 */
     fun usesToolAddition(body: JsonObject): Boolean =
-        (body["messages"] as? JsonArray)?.any { (it as? JsonObject)?.str("role") == "system" } == true
+        (body["messages"] as? JsonArray)?.any { (it as? JsonObject)?.stringField("role") == "system" } == true
 
     private fun assistantBlocks(m: JsonObject): List<JsonElement> = buildList {
         textOf(m["content"]).takeIf { it.isNotBlank() }?.let { add(text(it)) }
@@ -173,9 +173,9 @@ object AgentAnthropicFormat {
             val fn = call["function"] as? JsonObject
             add(buildJsonObject {
                 put("type", "tool_use")
-                put("id", call.str("id"))
-                put("name", fn?.str("name").orEmpty())
-                put("input", AgentSchemaCheck.parseObject(fn?.str("arguments").orEmpty()) ?: JsonObject(emptyMap()))
+                put("id", call.stringField("id"))
+                put("name", fn?.stringField("name").orEmpty())
+                put("input", AgentSchemaCheck.parseObject(fn?.stringField("arguments").orEmpty()) ?: JsonObject(emptyMap()))
             })
         }
     }
@@ -183,9 +183,9 @@ object AgentAnthropicFormat {
     private fun userBlocks(content: JsonElement?): List<JsonElement> = when (content) {
         is JsonArray -> content.mapNotNull { part ->
             val p = part as? JsonObject ?: return@mapNotNull null
-            when (p.str("type")) {
-                "text" -> p.str("text").takeIf { it.isNotBlank() }?.let(::text)
-                "image_url" -> imageBlock((p["image_url"] as? JsonObject)?.str("url") ?: p.str("image_url"))
+            when (p.stringField("type")) {
+                "text" -> p.stringField("text").takeIf { it.isNotBlank() }?.let(::text)
+                "image_url" -> imageBlock((p["image_url"] as? JsonObject)?.stringField("url") ?: p.stringField("image_url"))
                 else -> null
             }
         }
@@ -209,11 +209,9 @@ object AgentAnthropicFormat {
 
     private fun text(s: String) = buildJsonObject { put("type", "text"); put("text", s) }
 
-    private fun JsonObject.str(key: String): String = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-
     private fun textOf(content: JsonElement?): String = when (content) {
         is JsonPrimitive -> if (content.isString) content.content else ""
-        is JsonArray -> content.joinToString("") { (it as? JsonObject)?.str("text").orEmpty() }
+        is JsonArray -> content.joinToString("") { (it as? JsonObject)?.stringField("text").orEmpty() }
         else -> ""
     }
 }

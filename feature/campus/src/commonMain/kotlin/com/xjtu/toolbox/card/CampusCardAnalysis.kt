@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.card
 
+import com.xjtu.toolbox.util.formatFixed
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -455,16 +456,16 @@ fun runwayText(days: Int): String =
 
 
 /** `"%.2f".format(value)` —— 金额两位小数。 */
-fun money2(value: Double): String = fixed(value, 2)
+fun money2(value: Double): String = formatFixed(value, 2)
 
 /** `"%.1f".format(value)` —— 金额一位小数。 */
-fun money1(value: Double): String = fixed(value, 1)
+fun money1(value: Double): String = formatFixed(value, 1)
 
 /** `"%.0f".format(value)` —— 金额取整。 */
-fun money0(value: Double): String = fixed(value, 0)
+fun money0(value: Double): String = formatFixed(value, 0)
 
 /** `"%.0f%%".format(value)` —— 百分比取整。 */
-fun percent0(value: Double): String = fixed(value, 0) + "%"
+fun percent0(value: Double): String = formatFixed(value, 0) + "%"
 
 // Float 重载：`RollingNumberText` 的 `format` 回调收的是 `Float`（滚动动画在 Float 上跑），
 // 而 `String.format` 那边是先把 Float 提升成 Double 再格式化 —— 同一个结果，所以直接转过去。
@@ -476,18 +477,3 @@ fun money1(value: Float): String = money1(value.toDouble())
 
 /** 见 [money0]。 */
 fun money0(value: Float): String = money0(value.toDouble())
-
-private fun fixed(value: Double, digits: Int): String {
-    if (!value.isFinite()) return value.toString()
-    val factor = when (digits) {
-        1 -> 10L
-        2 -> 100L
-        else -> 1L
-    }
-    val negative = value < 0
-    val scaled = kotlin.math.round(kotlin.math.abs(value) * factor).toLong()
-    if (digits == 0) return if (negative) "-$scaled" else "$scaled"
-    val whole = scaled / factor
-    val frac = (scaled % factor).toString().padStart(digits, '0')
-    return if (negative) "-$whole.$frac" else "$whole.$frac"
-}

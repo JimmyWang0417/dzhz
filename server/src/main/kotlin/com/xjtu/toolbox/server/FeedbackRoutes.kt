@@ -114,7 +114,7 @@ internal data class FeedbackReplyDto(val ticket: String, val text: String, val t
 /** `POST /api/feedback/submit` 的请求体（五格 = `FeedbackSource.submit` 的参数，一个不多）。 */
 @Serializable
 internal data class FeedbackSubmitRequest(
-    /** 工单号（调用方生成：`:core` 的 `FeedbackStore.newTicket()`）。形状不对 ⇒ `400`。 */
+    /** 工单号（调用方生成：`:feature:community` 的 `FeedbackStore.newTicket()`）。形状不对 ⇒ `400`。 */
     val ticket: String = "",
     val category: String = "",
     val content: String = "",

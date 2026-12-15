@@ -316,7 +316,7 @@ internal data class GradeDto(
     val term: String,
 )
 
-/** `GET /api/jwxt/changes` 的 `data`：行直接用 `:core` 的 [ScheduleChangeEvent]（`@Serializable`）。 */
+/** `GET /api/jwxt/changes` 的 `data`：行直接用 `:shared:model` 的 [ScheduleChangeEvent]（`@Serializable`）。 */
 @Serializable
 internal data class ChangesData(
     val term: String,
@@ -347,7 +347,7 @@ internal data class MergedCourseDto(
     val courseType: String,
 )
 
-/** `GET /api/jwxt/exams` 的 `data`：行直接用 `:core` 的 [ExamItem]（`@Serializable`）。 */
+/** `GET /api/jwxt/exams` 的 `data`：行直接用 `:shared:model` 的 [ExamItem]（`@Serializable`）。 */
 @Serializable
 internal data class ExamsData(
     val term: String,

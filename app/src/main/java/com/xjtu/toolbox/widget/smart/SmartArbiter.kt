@@ -6,6 +6,7 @@ import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.XjtuTime
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.widget.WidgetCourse
 
 /**
@@ -226,7 +227,7 @@ internal object SmartArbiter {
         leaving: Boolean,
     ): SmartBlock = SmartBlock(
         module = SmartModule.NEXT_CLASS,
-        label = "下一节 ${clock(course.startMinute)}",
+        label = "下一节 ${minuteOfDayText(course.startMinute)}",
         title = course.name,
         detail = course.location.ifBlank { timeRange(course) },
         status = if (leaving && walk != null) "该出发了 · 步行 $walk 分钟" else null,
@@ -275,7 +276,7 @@ internal object SmartArbiter {
             detail = todo.source.ifBlank { null },
             // 状态已经写了「还有多久」，第二行给「截止时刻」这类补充事实
             detail2 = if (todo.expiresAt > 0L && left < 24 * 60) {
-                "${clock(facts.minuteOf(todo.expiresAt))} 截止"
+                "${minuteOfDayText(facts.minuteOf(todo.expiresAt))} 截止"
             } else {
                 null
             },
@@ -301,7 +302,7 @@ internal object SmartArbiter {
             else -> COLOR_PENDING
         },
         evidence = SmartEvidence.OBSERVED,
-        meta = lib.at.takeIf { it > 0L }?.let { "上次查到 ${clock(facts.minuteOf(it))}" },
+        meta = lib.at.takeIf { it > 0L }?.let { "上次查到 ${minuteOfDayText(facts.minuteOf(it))}" },
         rank = SmartRank.P1,
         anchor = facts.minuteOf(lib.at),
         route = AppRoute.Library,
@@ -594,7 +595,7 @@ internal object SmartArbiter {
         return when {
             left <= 0 -> InboxRules.overdueText(-left * 60_000L)
             left < 60 -> "还有 $left 分钟"
-            left < 24 * 60 -> "${clock(facts.minuteOf(todo.expiresAt))} 截止"
+            left < 24 * 60 -> "${minuteOfDayText(facts.minuteOf(todo.expiresAt))} 截止"
             else -> "${(left / (24 * 60))} 天后截止"
         }
     }
@@ -615,12 +616,10 @@ internal object SmartArbiter {
     }
 
     private fun clockAgo(facts: SmartFacts, ago: Int): String =
-        clock(((facts.nowMinute - ago) % 1440 + 1440) % 1440)
-
-    internal fun clock(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
+        minuteOfDayText(((facts.nowMinute - ago) % 1440 + 1440) % 1440)
 
     private fun timeRange(c: WidgetCourse): String =
-        "${clock(c.startMinute)}–${clock(c.endMinute)}".takeIf { c.startMinute != c.endMinute }.orEmpty()
+        "${minuteOfDayText(c.startMinute)}–${minuteOfDayText(c.endMinute)}".takeIf { c.startMinute != c.endMinute }.orEmpty()
 }
 
 /**

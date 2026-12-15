@@ -167,7 +167,7 @@ internal fun ToolboxDesktopApp(
     ),
     /** 公告取数那一枪（[DesktopBulletins.fetch]）。 */
     bulletinFetch: suspend (String) -> BulletinApi.FetchResult? = { BulletinApi.fetch(it) },
-    /** 小岱的宿主面（`:core` 的 [AgentHost]）。 */
+    /** 小岱的宿主面（`:feature:agent` 的 [AgentHost]）。 */
     agentHost: AgentHost? = null,
     /**
      * 单实例锁没抢到时的原因（见 `:shared:model` 的 `InstanceLock`）：非 `null` 就在顶上映一条横幅，
@@ -858,7 +858,7 @@ private fun DesktopCommunityPage(
         AppRoute.Jiaocai -> DesktopJiaocaiPage(auth, demo, back, onNavigate)
 
         // 阅读器：同一个站点、同一个取数（页面字节与磁盘缓存都在 `AppJiaocai1Source` 里），
-        // 解码与内存 LRU 在 `:core` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
+        // 解码与内存 LRU 在 `:feature:jiaocai` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
         is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
             Jiaocai1ReaderScreen(
                 source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
@@ -1216,7 +1216,7 @@ private fun DesktopJiaocaiPage(
         )
     }
 
-/** 小岱在桌面的宿主壳 —— `:core` 的 [AgentScreen] 自己不带顶栏。 */
+/** 小岱在桌面的宿主壳 —— `:feature:agent` 的 [AgentScreen] 自己不带顶栏。 */
 @Composable
 private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> Unit) {
     // 屏把这三格送上来（见 AgentScreen 的 KDoc）：标题跟着助手名走。

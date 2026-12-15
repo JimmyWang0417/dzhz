@@ -7,6 +7,7 @@ import com.xjtu.toolbox.platform.deflateAvailable
 import com.xjtu.toolbox.platform.deflateBytes
 import com.xjtu.toolbox.platform.inflateBytes
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
 
@@ -85,7 +86,7 @@ object MatchProfile {
     /** 这一端会不会出分享码：要 deflate 与 Base64 两件都在（见两个平台缝的 KDoc）。 */
     val codecAvailable: Boolean get() = deflateAvailable && base64Available
 
-    val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    val DAY_NAMES = WEEKDAY_NAMES_ZH
 
     data class Dimensions(
         val schedule: Boolean = true,

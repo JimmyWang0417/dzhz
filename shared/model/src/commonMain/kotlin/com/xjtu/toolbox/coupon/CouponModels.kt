@@ -1,13 +1,12 @@
 package com.xjtu.toolbox.coupon
 
-import kotlinx.serialization.json.JsonArray
+import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.safeLong
-import kotlinx.serialization.json.JsonElement
+import com.xjtu.toolbox.util.obj
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeString
-import com.xjtu.toolbox.util.safeStringOrNull
 
 private const val COUPON_BASE_URL = "https://egc.xjtu.edu.cn"
 
@@ -64,17 +63,17 @@ data class CouponDetail(
 
 object CouponJsonParser {
     fun parsePage(root: JsonObject): CouponPage {
-        val data = root.safeGet("data")?.asJsonObjectOrNull()
+        val data = root.obj("data")
             ?: return CouponPage(emptyList(), 0)
         val total = data.safeGet("total").safeInt(0)
-        val records = data.safeGet("records")?.asJsonArrayOrNull()
-            ?.mapNotNull { it.asJsonObjectOrNull()?.let(::parseRecord) }
+        val records = data.arr("records")
+            ?.mapNotNull { (it as? JsonObject)?.let(::parseRecord) }
             .orEmpty()
         return CouponPage(records, total)
     }
 
     fun parseDetail(root: JsonObject, showCardId: String): CouponDetail {
-        val data = root.safeGet("data")?.asJsonObjectOrNull()
+        val data = root.obj("data")
             ?: return CouponDetail(
                 showCardId = showCardId,
                 voucherName = "加餐券",
@@ -130,12 +129,3 @@ object CouponJsonParser {
         }
     }
 }
-
-private fun JsonElement?.safeLong(default: Long = 0L): Long {
-    val raw = this.safeStringOrNull() ?: return default
-    return raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong() ?: default
-}
-
-private fun JsonElement.asJsonObjectOrNull(): JsonObject? = this as? JsonObject
-
-private fun JsonElement.asJsonArrayOrNull(): JsonArray? = this as? JsonArray

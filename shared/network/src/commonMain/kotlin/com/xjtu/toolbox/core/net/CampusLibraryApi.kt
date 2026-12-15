@@ -153,7 +153,7 @@ class CampusLibraryApi(
 
     override fun floorOfArea(areaCode: String): String? = areaFloors[areaCode]
 
-    /** 与 `:app` 的 `LibraryApi.isForeignArea` 同一个判据；没学过任何区域就不下结论。 */
+    /** 与 `:shared:data` 的 `LibraryApi.isForeignArea` 同一个判据；没学过任何区域就不下结论。 */
     override fun isForeignArea(areaName: String?): Boolean {
         if (areaName.isNullOrBlank() || areaNames.isEmpty()) return false
         // ⚠️ 比的是**名字**那一侧：:app 的 knownAreaNames() 取的是 values，不是区域码

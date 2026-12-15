@@ -102,7 +102,7 @@ typealias Jiaocai1AskAgent = suspend (pageLabel: String, loadPage: suspend () ->
  *    解码走 `:core` 的图片缝，所以屏上画的是公共类型的位图（`Image(bitmap = …)` 不再需要
  *    `asImageBitmap()`）；
  * 3. `Jiaocai1Prefs` 与使用声明改成不用 `Context` 的版本（键值缝，同名文件同名键）；
- * 4. `LocalAppLoginState.handleAuthExpired` → `:core` 的 [LocalAuthExpiry]（与其余屏同一条缝）。
+ * 4. `LocalAppLoginState.handleAuthExpired` → `:shared:navigation` 的 [LocalAuthExpiry]（与其余屏同一条缝）。
  */
 @Composable
 fun Jiaocai1ReaderScreen(

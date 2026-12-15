@@ -25,6 +25,7 @@ import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.VideoPlayerHost
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.formatTwoDigits
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -785,10 +786,10 @@ internal fun dueLabel(due: kotlin.time.Instant): String {
     val day = when (days) {
         0 -> "今天"
         1 -> "明天"
-        in 2..6 -> "周" + "一二三四五六日"[at.date.dayOfWeek.ordinal]
+        in 2..6 -> com.xjtu.toolbox.util.weekdayZh(at.date.dayOfWeek.ordinal + 1)
         else -> "${at.month.ordinal + 1}/${at.day}"
     }
-    return "$day ${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
+    return "$day ${formatTwoDigits(at.hour)}:${formatTwoDigits(at.minute)}"
 }
 
 fun formatLmsTime(raw: String): String {
@@ -799,8 +800,7 @@ fun formatLmsTime(raw: String): String {
             kotlinx.datetime.LocalDateTime.parse(text.replace(' ', 'T'))
         }.getOrNull()
         ?: return text.take(16).replace('T', ' ')
-    fun pad(value: Int) = value.toString().padStart(2, '0')
-    return "${campus.year}/${pad(campus.month.ordinal + 1)}/${pad(campus.day)} ${pad(campus.hour)}:${pad(campus.minute)}"
+    return "${campus.year}/${formatTwoDigits(campus.month.ordinal + 1)}/${formatTwoDigits(campus.day)} ${formatTwoDigits(campus.hour)}:${formatTwoDigits(campus.minute)}"
 }
 
 /** 思源此刻那一层给小岱看的内容。 */

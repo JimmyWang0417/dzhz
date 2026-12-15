@@ -100,7 +100,7 @@ internal object ReminderNotifier {
         val prefs = demoPrefs(context)
         val owner = prefs.getString(KEY_LIBRARY_WITHDRAWN, null) ?: return
         val applicable = owner == com.xjtu.toolbox.account.AccountStore().activeAccountId() &&
-            ReminderStore.isEnabled(context, ReminderKind.LIBRARY)
+            ReminderStore.isEnabled(ReminderKind.LIBRARY)
         // 先排上恢复任务再删记录：排不上时记录留着，下次退出演示还能补
         if (applicable && runCatching { LibraryReminderScheduler.scheduleRestore(context, owner) }.isFailure) return
         prefs.edit().remove(KEY_LIBRARY_WITHDRAWN).apply()

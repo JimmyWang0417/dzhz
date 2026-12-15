@@ -16,7 +16,7 @@ import com.xjtu.toolbox.schedule.CustomCourseEntity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 
-/** `:app` 侧的导入写入缝：`:core` 的 [ArchiveImportTarget] 在 Android 上的落点。 */
+/** `:app` 侧的导入写入缝：`:feature:settings` 的 [ArchiveImportTarget] 在 Android 上的落点。 */
 class AppArchiveImportTarget(
     /** 写侧：按端内名取已有的那个 prefs 句柄。 */
     private val prefsOf: (String) -> SharedPreferences,

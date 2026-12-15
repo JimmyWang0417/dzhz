@@ -79,7 +79,7 @@ internal fun ChatPanel(
     /** 驱动这一屏的那一份会话状态：Android / 桌面是 [AgentViewModel]，浏览器是 `WebAgentSession` （循环在 serve）。 */
     vm: AgentChatSession,
     config: AgentConfig,
-    /** 端装配与端上资源（见 `:core` 的 [AgentHost]）。 */
+    /** 端装配与端上资源（见 `:feature:agent` 的 [AgentHost]）。 */
     host: AgentHost,
     /** 系统相册挑图（`:app` 实现；没有相册的端那一档不画，见 [AgentCapability.IMAGE_INPUT]）。 */
     imagePicker: AgentImagePicker,

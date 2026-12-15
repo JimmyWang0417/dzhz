@@ -43,38 +43,38 @@ class AnthropicStreamParser {
         if (!line.startsWith("data:")) return null
         val ev = runCatching { AppJson.parseToJsonElement(line.substring(5).trim()).jsonObject }.getOrNull() ?: return null
         val index = (ev["index"] as? JsonPrimitive)?.intOrNull
-        when (ev.str("type")) {
+        when (ev.stringField("type")) {
             "message_start" -> absorbUsage(ev.objOf("message")?.objOf("usage"))
             "content_block_start" -> ev.objOf("content_block")?.let { if (index != null) blocks[index] = Block(it) }
             "content_block_delta" -> return delta(index?.let { blocks[it] }, ev.objOf("delta"))
             "message_delta" -> {
-                ev.objOf("delta")?.str("stop_reason")?.takeIf { it.isNotBlank() }?.let { stopReason = it }
+                ev.objOf("delta")?.stringField("stop_reason")?.takeIf { it.isNotBlank() }?.let { stopReason = it }
                 absorbUsage(ev.objOf("usage"))
             }
             "message_stop" -> completed = true
-            "error" -> throw RuntimeException("LLM 请求失败：${ev.objOf("error")?.str("message")?.ifBlank { null } ?: "未知错误"}")
+            "error" -> throw RuntimeException("LLM 请求失败：${ev.objOf("error")?.stringField("message")?.ifBlank { null } ?: "未知错误"}")
         }
         return null
     }
 
     private fun delta(b: Block?, delta: JsonObject?): Delta? {
         if (b == null || delta == null) return null
-        when (delta.str("type")) {
+        when (delta.stringField("type")) {
             "text_delta" -> {
-                val frag = delta.str("text")
+                val frag = delta.stringField("text")
                 b.text.append(frag)
                 content.append(frag)
                 return Delta(text = frag)
             }
             "thinking_delta" -> {
-                val frag = delta.str("thinking")
+                val frag = delta.stringField("thinking")
                 b.text.append(frag)
                 reasoning.append(frag)
                 return Delta(reasoning = frag)
             }
             "citations_delta" -> delta["citation"]?.let { b.citations += it }
-            "signature_delta" -> b.signature.append(delta.str("signature"))
-            "input_json_delta" -> b.json.append(delta.str("partial_json"))
+            "signature_delta" -> b.signature.append(delta.stringField("signature"))
+            "input_json_delta" -> b.json.append(delta.stringField("partial_json"))
         }
         return null
     }
@@ -94,16 +94,16 @@ class AnthropicStreamParser {
         val calls = mutableListOf<AgentToolCall>()
         val native = blocks.values.map { b ->
             val o = b.obj
-            when (o.str("type")) {
-                "text" -> JsonObject(o + ("text" to JsonPrimitive(o.str("text") + b.text)) +
+            when (o.stringField("type")) {
+                "text" -> JsonObject(o + ("text" to JsonPrimitive(o.stringField("text") + b.text)) +
                     if (b.citations.isEmpty()) emptyMap() else mapOf("citations" to JsonArray((o["citations"] as? JsonArray).orEmpty() + b.citations)))
-                "thinking" -> JsonObject(o + ("thinking" to JsonPrimitive(o.str("thinking") + b.text)) +
-                    ("signature" to JsonPrimitive(o.str("signature") + b.signature)))
+                "thinking" -> JsonObject(o + ("thinking" to JsonPrimitive(o.stringField("thinking") + b.text)) +
+                    ("signature" to JsonPrimitive(o.stringField("signature") + b.signature)))
                 "tool_use", "server_tool_use" -> {
                     val raw = b.json.toString()
                     val parsed = if (raw.isEmpty()) o["input"] ?: JsonObject(emptyMap())
                     else runCatching { AppJson.parseToJsonElement(raw) }.getOrNull()
-                    if (o.str("type") == "tool_use") calls += AgentToolCall(o.str("id"), o.str("name"), parsed?.toString() ?: raw)
+                    if (o.stringField("type") == "tool_use") calls += AgentToolCall(o.stringField("id"), o.stringField("name"), parsed?.toString() ?: raw)
                     JsonObject(o + ("input" to (parsed ?: JsonObject(emptyMap()))))
                 }
                 else -> o
@@ -125,6 +125,5 @@ class AnthropicStreamParser {
         )
     }
 
-    private fun JsonObject.str(key: String): String = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
     private fun JsonObject.objOf(key: String): JsonObject? = this[key] as? JsonObject
 }

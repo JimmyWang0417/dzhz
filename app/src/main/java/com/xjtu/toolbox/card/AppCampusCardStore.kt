@@ -3,7 +3,7 @@ package com.xjtu.toolbox.card
 import android.content.Context
 import kotlinx.datetime.LocalDate
 
-/** `:app` 侧的校园卡落盘装配 —— `:core` 的 [CampusCardStore] 在 Android 上的实现。 */
+/** `:app` 侧的校园卡落盘装配 —— `:shared:model` 的 [CampusCardStore] 在 Android 上的实现。 */
 fun appCampusCardStore(context: Context): CampusCardStore = CampusCardCacheStore(context.applicationContext)
 
 private class CampusCardCacheStore(private val context: Context) : CampusCardStore {

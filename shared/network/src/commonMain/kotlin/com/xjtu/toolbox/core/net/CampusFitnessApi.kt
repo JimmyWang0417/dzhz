@@ -21,7 +21,7 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** 体测的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `FitnessApi`）。 */
+/** 体测的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `FitnessApi`）。 */
 class CampusFitnessApi(
     private val client: HttpClient,
     private val baseUrl: String = "",

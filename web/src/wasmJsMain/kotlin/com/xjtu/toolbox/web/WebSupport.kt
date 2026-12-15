@@ -31,7 +31,7 @@ internal object WebSupport {
 
     /** 本端 `AppPage` 里落到真屏的那些路由（见文件头：加一条屏要同时改哪两处）。 */
     val openableRouteTypes: Set<KClass<out AppRoute>> = setOf(
-        // 首页：`:core` 的 `HomeScreen` + 本端 `WebHomeHost`（就是画这份宫格的那一屏本身）
+        // 首页：`:feature:home` 的 `HomeScreen` + 本端 `WebHomeHost`（就是画这份宫格的那一屏本身）
         AppRoute.Main::class,
         AppRoute.Schedule::class,
         // 下面这几条就是被上一轮关在门后的那批（它们的屏一直在，门没了）

@@ -14,7 +14,7 @@ private const val TAG = "YwtbLogin"
  * 登录后从重定向 URL 中提取 CAS ticket（JWT），解码提取 idToken。
  * 过期后由站点会话层（[SiteSession.executeWithReAuth]）整体重登。
  *
- *  1. `android.util.Log` → `:core` 的 [Log]；
+ *  1. `android.util.Log` → `:shared:model` 的 [Log]；
  *  2. `android.util.Base64.decode(…, URL_SAFE or NO_WRAP)` → `java.util.Base64.getUrlDecoder()`
  *     —— 同一个解码器语义（JWT payload 是 base64url），补齐 padding 那两句照旧；`:data` 只发
  *     JVM / Android 两个目标，所以这里用 JDK 那份（与 `:data` 的 [Jwt] 同一个写法）。

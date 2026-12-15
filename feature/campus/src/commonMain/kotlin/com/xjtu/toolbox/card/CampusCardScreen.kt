@@ -313,9 +313,8 @@ fun CampusCardScreen(
                         topPadding = topContentPadding,
                         // 采样层和页面底色挂在刷新层外面：挂在内容上的话，内容排在刷新头后面、
                         // 底色会把刷新头盖住，只从顶栏下沿露出一截。
-                        // **不要在这里再挂 followTopBar**：正文按 stableTop 排版，
-                        // 「顶栏矮多少往上挪多少」已经由骨架的 glassSource 在布局阶段补过了，
-                        // 这里再补一次就是两倍位移，折叠后内容会顶到顶栏底下。
+                        // 不要在这里再补顶栏位移：骨架的 glassSource 在布局阶段已经补过，
+                        // 再补一次就是两倍，折叠后内容会顶到顶栏底下。
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的

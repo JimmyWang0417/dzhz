@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusClockText
 
 /**
  * 空教室：数据源（实时状态 / CDN 课表 / 直查教务）× 校区 × 楼 × 日期，任一变化就取消旧查询重查。
@@ -237,7 +237,7 @@ internal class EmptyRoomViewModel(
                 val stale = source.readStaleLive(campus)
                 if (stale != null) {
                     liveSnapshot = stale
-                    staleNote = "实时状态没刷出来，下面是 ${hhmm(stale.fetchedAt)} 的状态（${rawError(e)}）"
+                    staleNote = "实时状态没刷出来，下面是 ${campusClockText(stale.fetchedAt)} 的状态（${rawError(e)}）"
                     errorMessage = null
                 } else {
                     liveSnapshot = null
@@ -361,14 +361,8 @@ internal class EmptyRoomViewModel(
             return false
         }
         rooms = stale.first.sortedBy { it.name }
-        staleNote = "数据可能不是最新 · 缓存于今天 ${hhmm(stale.second)} · $reason"
+        staleNote = "数据可能不是最新 · 缓存于今天 ${campusClockText(stale.second)} · $reason"
         return true
-    }
-
-    /** `SimpleDateFormat("HH:mm")` 是 JVM 专属 ⇒ 手写补零（:core 的既有做法）。 */
-    private fun hhmm(millis: Long): String {
-        val at = campusDateTimeOf(millis)
-        return "${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
     }
 
     private companion object {

@@ -32,7 +32,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
-/** 体育场馆的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `AppVenueSource`）。 */
+/** 体育场馆的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `AppVenueSource`）。 */
 class CampusVenueApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
@@ -316,7 +316,7 @@ class CampusVenueApi(
     /**
      * 已收藏的场馆 id。
      *
-     * 落盘交给 [VenueFavorites]（`:shared:model`，`:app` 的 `AppVenueSource` 用的也是它）：同一个 store
+     * 落盘交给 [VenueFavorites]（`:shared:model`，`:shared:data` 的 `AppVenueSource` 用的也是它）：同一个 store
      * （`venue_favorites`）、同一个键（`favorite_venue_ids`），值类型统一是 `getStringSet/putStringSet`。
      * 以前这里自己用 `getString/split(',')` 读，同一个键被两种值类型写过 ⇒ 跨端导入档案时
      * `ClassCastException`。
@@ -346,7 +346,7 @@ class CampusVenueApi(
     }
 
     private companion object {
-        /** 与 `:app` 的 `VenueApi.VENUE_PAGE_SIZE` 同一个页大小（请求数也就一样）。 */
+        /** 与 `:shared:data` 的 `VenueApi.VENUE_PAGE_SIZE` 同一个页大小（请求数也就一样）。 */
         const val VENUE_PAGE_SIZE = 8
 
         /** 与 `:app` 的 `while (page <= 20)` 同一个上限。 */

@@ -82,6 +82,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /**
@@ -972,6 +973,5 @@ private fun lastUsedText(ts: Long): String {
 /** 时间戳→ `MM-dd`。 */
 private fun monthDayText(ts: Long): String {
     val date = campusDateTimeOf(ts).date
-    fun pad(v: Int) = v.toString().padStart(2, '0')
-    return "${pad(date.monthNumber)}-${pad(date.dayOfMonth)}"
+    return "${formatTwoDigits(date.monthNumber)}-${formatTwoDigits(date.dayOfMonth)}"
 }

@@ -24,6 +24,7 @@ import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.formatOnCampus
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
+import com.xjtu.toolbox.util.weekdayZh
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -81,13 +82,12 @@ abstract class CampusAgentTools(
         holidays: Map<LocalDate, String>,
         lms: LmsLinks?,
     ) {
-        val dayNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
         var lastDay = 0
         weekCourses.forEach { c ->
             val day = monday.plusDays((c.dayOfWeek - 1).toLong())
             if (c.dayOfWeek != lastDay) {
                 lastDay = c.dayOfWeek
-                append("${dayNames[c.dayOfWeek]} $day" + (if (day == today) "（今天）" else "") + "\n")
+                append("${weekdayZh(c.dayOfWeek)} $day" + (if (day == today) "（今天）" else "") + "\n")
             }
             append(agentCourseLine(c, XjtuTime.isSummerTime(day.monthValue)))
             if (!c.isUserCreated) holidays[day]?.let { append("｜停课（$it）") }
@@ -327,7 +327,6 @@ abstract class CampusAgentTools(
         val now = LocalDateTime.now(CampusZoneId)
         val today = now.toLocalDate()
         val isSummer = XjtuTime.isSummerTime(today.monthValue)
-        val dayNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
         val nowMinute = now.hour * 60 + now.minute
 
         val currentSection = (1..11).firstOrNull { s ->
@@ -362,7 +361,7 @@ abstract class CampusAgentTools(
         val outOfTerm = weekKnown && weekInfo == null
 
         return buildString {
-            append("当前：${now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}，${dayNames[today.dayOfWeek.value]}")
+            append("当前：${now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}，${weekdayZh(today.dayOfWeek.value)}")
             if (termCode != null) {
                 append("，学期 $termCode")
                 termLabel?.takeIf { it != termCode }?.let { append("（$it）") }
@@ -535,8 +534,6 @@ abstract class CampusAgentTools(
         val courses = cachedCourses + customCourses
         val changeNote = if (demo == null) scheduleChangeNote(termCode, courses) else null
 
-        val dayNames = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
         // 指定历史学期且未指定日期：给整学期总览（"本周"对历史学期无意义）
         if (isHistorical && dateStr == null) {
             if (courses.isEmpty()) return "${termCode}学期没有课程记录。"
@@ -547,7 +544,7 @@ abstract class CampusAgentTools(
                 append("${termCode}学期课表（共${courseCount}门，含手动添加${customCourses.size}）：\n")
                 // 历史学期跨冬夏两套作息，只给节次不给钟点
                 courses.sortedWith(compareBy({ it.dayOfWeek }, { it.startSection })).forEach {
-                    append("${it.courseName}｜${dayNames.getOrElse(it.dayOfWeek) { "" }} ${it.startSection}–${it.endSection}节｜${agentWeekRange(it).trim()}｜${it.location}\n")
+                    append("${it.courseName}｜${weekdayZh(it.dayOfWeek)} ${it.startSection}–${it.endSection}节｜${agentWeekRange(it).trim()}｜${it.location}\n")
                 }
             }.withAgentChangeNote(changeNote)
         }
@@ -572,12 +569,12 @@ abstract class CampusAgentTools(
             val holiday = holidays[targetDate]
             val calendarNote = systemCalendarNote(targetDate, 1, termCode, startDate)
             if (dayCourses.isEmpty()) {
-                return "${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}｜无课" +
+                return "${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.value)}｜无课" +
                     (holiday?.let { "｜法定假日 $it" } ?: "") + calendarNote.ifNotEmpty { "\n$it" }
             }
-            pendingWidgets.emitWidget(ScheduleWidget("${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}", dayCourses))
+            pendingWidgets.emitWidget(ScheduleWidget("${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.value)}", dayCourses))
             return buildString {
-                append("${targetDate} 第${weekNum}周${dayNames[targetDate.dayOfWeek.value]}")
+                append("${targetDate} 第${weekNum}周${weekdayZh(targetDate.dayOfWeek.value)}")
                 holiday?.let { h ->
                     append("｜法定假日 $h")
                     if (dayCourses.any { !it.isUserCreated }) append("，教务课程停课，自建日程照常")
@@ -607,7 +604,7 @@ abstract class CampusAgentTools(
             pendingWidgets.emitWidget(ScheduleWidget("第${weekNum}周课表", weekCourses))
             val lms = lmsLinks()
             return buildString {
-                append("第${weekNum}周（${monday} 至 ${monday.plusDays(6)}，今天 $today ${dayNames[today.dayOfWeek.value]}）：\n")
+                append("第${weekNum}周（${monday} 至 ${monday.plusDays(6)}，今天 $today ${weekdayZh(today.dayOfWeek.value)}）：\n")
                 lms?.asOf?.let { append("lms_due_as_of: $it\n") }
                 appendWeekCourses(weekCourses, monday, today, holidays, lms)
                 append(calendarNote)

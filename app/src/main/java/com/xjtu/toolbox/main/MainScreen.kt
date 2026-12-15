@@ -1275,7 +1275,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
             val balance = cardPrefs.getFloat("card_balance_cache", -1f).takeIf { it >= 0f }?.toDouble()
             val focus = HomeSignals.scheduleReminder
             val minutes = focus?.let { Duration.between(LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId), it.startAt).toMinutes() }
-            val pendingScores = HomeStats.pendingNewScores(context)
+            val pendingScores = HomeStats.pendingNewScores()
             val unseenNotice = HomeStats.unseenNoticeTitle(context)
             val unseenNoticeLink = HomeStats.unseenNoticeLink(context)
             val libraryTodo = HomeSignals.libraryUrgentAction
@@ -1304,7 +1304,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
                 ProactiveRules.markShown(context, msg)
                 // 说过就消费掉，否则冷却一过会重推同一条
                 when (msg.id) {
-                    "grade" -> HomeStats.setPendingNewScores(context, 0)
+                    "grade" -> HomeStats.setPendingNewScores(0)
                     "notice" -> HomeStats.clearUnseenNotice(context)
                     "schedule_change" -> ScheduleDiff.setPending(scheduleDiffStore(), null)
                     "attendance" -> HomeSignals.attendanceAlert = null

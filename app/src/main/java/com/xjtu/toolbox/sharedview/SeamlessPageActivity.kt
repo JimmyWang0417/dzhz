@@ -172,7 +172,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
     val barIds by AppearanceSettings.get(context).bottomTabs.collectAsStateWithLifecycle()
     remember(tabs, barIds) { tabs.bar = BarTab.barOf(barIds) }
     val router = remember(navigator, tabs) {
-        AppRouter(navigator, tabs, loginState, credentialStore, appContext, scope)
+        AppRouter(navigator, tabs, loginState, credentialStore, appContext)
     }
     SideEffect {
         router.offMain = { request ->

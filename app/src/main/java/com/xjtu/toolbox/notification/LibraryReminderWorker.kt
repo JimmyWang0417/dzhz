@@ -41,8 +41,7 @@ class LibraryReminderWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val app = applicationContext
-        if (!ReminderStore.isEnabled(app, ReminderKind.LIBRARY)) return Result.success()
+        if (!ReminderStore.isEnabled(ReminderKind.LIBRARY)) return Result.success()
 
         val action = inputData.getString(KEY_ACTION) ?: return Result.success()
         val attempt = inputData.getInt(KEY_ATTEMPT, 1)
@@ -184,7 +183,7 @@ object LibraryReminderScheduler {
     fun sync(context: Context, booking: MyBookingInfo?, owner: String? = AccountStore().activeAccountId()) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (!ReminderStore.isEnabled(app, ReminderKind.LIBRARY)) {
+        if (!ReminderStore.isEnabled(ReminderKind.LIBRARY)) {
             wm.cancelAllWorkByTag(WORK_TAG)
             wm.cancelUniqueWork(UNIQUE_CHECK_IN)
             wm.cancelUniqueWork(UNIQUE_RETURN)

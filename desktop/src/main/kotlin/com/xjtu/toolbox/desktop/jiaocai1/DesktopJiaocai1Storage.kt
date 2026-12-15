@@ -20,7 +20,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 
-/** 书架的桌面实现（`:core` 的 [Jiaocai1ShelfStore] 在桌面侧的填法）。 */
+/** 书架的桌面实现（`:feature:jiaocai` 的 [Jiaocai1ShelfStore] 在桌面侧的填法）。 */
 class DesktopJiaocai1ShelfStore(
     /** 存储；生产装配给的是那份 0600 的落盘文件（测试可传内存版做隔离）。 */
     private val store: KeyValueStore,

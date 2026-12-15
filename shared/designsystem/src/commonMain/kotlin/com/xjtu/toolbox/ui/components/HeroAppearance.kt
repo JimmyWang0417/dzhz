@@ -149,23 +149,6 @@ object HeroAppearanceRevision {
     }
 }
 
-private fun paletteLabel(key: String): String = when (key) {    "midnight" -> "午夜蓝"
-    "orchid" -> "兰紫"
-    "blossom" -> "樱粉"
-    "lagoon" -> "湖绿"
-    "honey" -> "蜜橙"
-    "custom" -> "自选色"
-    else -> "自动配色"
-}
-
-private fun motionLabel(key: String): String = when (key) {
-    "gentle" -> "轻柔"
-    "flowing" -> "舒缓"
-    "lively" -> "活跃"
-    "still" -> "静止"
-    else -> "自动流速"
-}
-
 /** 设置页入口用的弹窗：自己读 [SettingsStore]，确定即落盘。 */
 @Composable
 fun HomeHeroAppearanceDialog(store: SettingsStore, onDismiss: () -> Unit) {

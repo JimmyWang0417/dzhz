@@ -112,10 +112,10 @@ class DesktopAuth(
         sessionManager.ensureSite(siteKey, userInitiated = true)
     }
 
-    /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:core` 的 `LibraryScreen` 用。 */
+    /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:feature:library` 的 `LibraryScreen` 用。 */
     val librarySource: LibrarySource by lazy { DesktopLibrarySource(librarySite) }
 
-    // ── 登录页的可观察状态（屏只读它，见 :core 的 LoginScreen）────────────────
+    // ── 登录页的可观察状态（屏只读它，见 :feature:account 的 LoginScreen）────────────────
 
     /** 登录页的账号输入。 */
     var username by mutableStateOf("")

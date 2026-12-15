@@ -20,7 +20,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 
-/** 校园卡的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `AppCampusCardSource`）。 */
+/** 校园卡的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `AppCampusCardSource`）。 */
 class CampusCardNetApi(
     private val client: HttpClient,
     private val baseUrl: String = "",

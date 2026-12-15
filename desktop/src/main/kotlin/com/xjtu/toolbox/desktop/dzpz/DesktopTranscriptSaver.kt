@@ -5,7 +5,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.showBriefMessage
 import java.io.File
 
-/** 成绩单 PDF 在桌面端的落盘 —— `:core` 的 [TranscriptSaveSink] 在桌面侧的填法。 */
+/** 成绩单 PDF 在桌面端的落盘 —— `:feature:score` 的 [TranscriptSaveSink] 在桌面侧的填法。 */
 object DesktopTranscriptSaver : TranscriptSaveSink {
 
     override val actionLabel: String = "保存到下载"

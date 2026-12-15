@@ -192,7 +192,7 @@ class ServeP0Group2Test {
         assertEquals(JwxtFakeUpstream.SCORE_1_NAME, spring.optString("courseName"))
         assertEquals(5.0, spring.optString("coursePoint")?.toDouble())
         assertEquals("95", spring.optString("score"))
-        assertEquals(4.3, spring.optString("gpa")?.toDouble(), "95 → 4.3（:core 的 ScoreCalculator）")
+        assertEquals(4.3, spring.optString("gpa")?.toDouble(), "95 → 4.3（:shared:model 的 ScoreCalculator）")
         assertEquals(JwxtFakeUpstream.SCORE_TERM_SPRING, spring.optString("term"))
 
         val excellent = grades[1] as JsonObject

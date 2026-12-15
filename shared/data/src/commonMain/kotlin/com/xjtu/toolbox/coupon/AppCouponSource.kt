@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 
-/** `:core` 的 [CouponSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
+/** `:shared:model` 的 [CouponSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
 class AppCouponSource(private val site: SiteSession) : CouponSource {
 
     private val api = CouponApi(site)

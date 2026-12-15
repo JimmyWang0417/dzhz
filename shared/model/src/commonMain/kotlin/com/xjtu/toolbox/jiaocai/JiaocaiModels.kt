@@ -30,7 +30,7 @@ data class JiaocaiTermTextbook(
     val publisher: String = "",
 )
 
-/** 「本学期我的教材」那一行从教务那份（`:core` 的 [TextbookItem]）过来的映射。 */
+/** 「本学期我的教材」那一行从教务那份（`:shared:model` 的 [TextbookItem]）过来的映射。 */
 fun List<TextbookItem>.toJiaocaiTermTextbooks(): List<JiaocaiTermTextbook> =
     filter { it.hasSubstantiveTextbook }
         .map {

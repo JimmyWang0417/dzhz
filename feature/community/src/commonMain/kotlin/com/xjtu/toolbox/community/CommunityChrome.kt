@@ -61,6 +61,7 @@ import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /**
@@ -341,10 +342,8 @@ internal fun communityTimeOf(iso: String, now: Instant, zone: TimeZone): String 
         minutes < 1 -> "刚刚"
         minutes < 60 -> "$minutes 分钟前"
         time.date.toEpochDays() == today.toEpochDays() -> "${minutes / 60} 小时前"
-        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${pad2(time.hour)}:${pad2(time.minute)}"
-        time.year == today.year -> "${pad2(time.month.ordinal + 1)}-${pad2(time.day)}"
-        else -> "${time.year}-${pad2(time.month.ordinal + 1)}-${pad2(time.day)}"
+        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}"
+        time.year == today.year -> "${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
+        else -> "${time.year}-${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
     }
 }.getOrDefault("")
-
-private fun pad2(value: Int): String = value.toString().padStart(2, '0')
