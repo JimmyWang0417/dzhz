@@ -218,6 +218,8 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         campusDetectTime = 0L
         // 换了网络，旧结论作废：跟随全局模式的站点等这次判定落定再登
         if (networkSwitched) sessionManager?.unsettleAccessMode()
+        // 设置里的实验开关「校外全部经 WebVPN」：改设置也走这里（onNetworkModeChanged → onNetworkChanged）
+        credentialStoreRef?.let { sessionManager?.setAllSitesViaWebVpn(it.allSitesViaWebVpn) }
         try {
             val now = detectCampusNetwork(trustFirst = networkSwitched)
             isOnCampus = now
@@ -472,6 +474,8 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         // 注入会话管家（无需 LaunchedEffect，ViewModel 创建时即完成）
         loginState.sessionManager = sessionManager
         loginState.credentialStoreRef = credentialStore
+        // 注册站点之前先定好：开着「校外全部经 WebVPN」时，钉死直连的站点冷启动也要等校内外判定
+        sessionManager.setAllSitesViaWebVpn(credentialStore.allSitesViaWebVpn)
         // 后台任务复用这一份，别另起一个抢同一批 cookie 文件
         com.xjtu.toolbox.auth.SessionManager.active = sessionManager
         // 注册所有业务子系统

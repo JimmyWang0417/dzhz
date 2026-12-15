@@ -157,6 +157,7 @@ fun SettingsScreen(
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
+    var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
     var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
@@ -440,6 +441,18 @@ fun SettingsScreen(
                             val v = networkValues[idx]
                             networkMode = v
                             store.networkMode = v
+                            host.onNetworkModeChanged?.invoke()
+                        }
+                    )
+                    SwitchPreference(
+                        title = "校外全部经 WebVPN（实验）",
+                        summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
+                            "网关出问题时这些服务也会一起用不了",
+                        checked = allSitesViaWebVpn,
+                        startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
+                        onCheckedChange = {
+                            allSitesViaWebVpn = it
+                            store.allSitesViaWebVpn = it
                             host.onNetworkModeChanged?.invoke()
                         }
                     )

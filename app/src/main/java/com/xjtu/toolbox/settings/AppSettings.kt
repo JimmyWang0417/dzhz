@@ -180,7 +180,11 @@ private class AppSettingsHost(
         UpdateSection(context, scope, credentialStore)
     }
 
-    override val onNetworkModeChanged: () -> Unit = { scope.launch { notifyNetworkModeChanged() } }
+    override val onNetworkModeChanged: () -> Unit = {
+        // 开关值同步落到会话管家：通知协程等互斥锁时设置页可能已退出被取消，不能让它决定新值生不生效
+        com.xjtu.toolbox.auth.SessionManager.active?.setAllSitesViaWebVpn(credentialStore.allSitesViaWebVpn)
+        scope.launch { notifyNetworkModeChanged() }
+    }
 
     /** 打开外链。 */
     override val onOpenUrl: (String) -> Unit = { openUri(it) }

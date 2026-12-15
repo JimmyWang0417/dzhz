@@ -48,6 +48,8 @@ class DesktopAuth(
     private val credentials: JvmCredentialStore = JvmCredentialStore(),
     /** 设置里的连接模式（自动 / 强制直连 / 强制 WebVPN）；每次判校内外时现读。 */
     private val networkMode: () -> String = { desktopSettings.networkMode },
+    /** 实验开关「校外全部经 WebVPN」；同样每次判校内外时现读。 */
+    private val allSitesViaWebVpn: () -> Boolean = { desktopSettings.allSitesViaWebVpn },
 ) {
 
     /** 会话管家：双 backend（直连 / WebVPN）、站点注册中心、MFA 状态机宿主。 */
@@ -190,6 +192,11 @@ class DesktopAuth(
         sessionManager.fpVisitorId = credentials.fpVisitorId
         sessionManager.cachedRsaKey = credentials.rsaPublicKey
         return try {
+            // 已保存的实验开关在首次验证前就生效：开着时验证请求也要等校内外判定落定；关着照旧直连。
+            // （不能等 restore()/prewarmSites()，首次校外登录时它们还没跑）
+            val allViaVpn = allSitesViaWebVpn()
+            sessionManager.setAllSitesViaWebVpn(allViaVpn)
+            if (allViaVpn) detectAccessMode()
             // 用教务 + 一网通办验证账号，与「添加账号」和安卓同一判据：这两个站校外也能直连。
             // 图书馆这类只在校内可达的站不能当判据，否则校外永远登不上。userInitiated 豁免 60 秒冷却。
             VERIFY_SITE_KEYS.forEach { sessionManager.ensureSite(it, userInitiated = true) }
@@ -269,6 +276,8 @@ class DesktopAuth(
         // 旧结论若晚一步写回，会盖掉刚选的连接模式。
         val previous = networkJob
         previous?.cancel()
+        // 先定开关再置未定：开着时钉死直连的站点也要等这次判定落定
+        sessionManager.setAllSitesViaWebVpn(allSitesViaWebVpn())
         sessionManager.unsettleAccessMode()
         val forced = CampusProbe.forcedAccessMode(networkMode())
         networkJob = prewarmScope.launch {

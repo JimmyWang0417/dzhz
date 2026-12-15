@@ -101,6 +101,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString(KEY_NETWORK_MODE) ?: NETWORK_AUTO
         set(value) = store.putString(KEY_NETWORK_MODE, value)
 
+    /**
+     * 实验：校外时原本钉死直连的站点（教务、校园卡、学堂、一网通办……）也经 WebVPN，
+     * 整个 App 只用网关那一份统一认证会话。默认关闭。见 `SessionManager.allSitesViaWebVpn`。
+     */
+    var allSitesViaWebVpn: Boolean
+        get() = store.getBoolean(KEY_ALL_SITES_VIA_WEBVPN, false)
+        set(value) = store.putBoolean(KEY_ALL_SITES_VIA_WEBVPN, value)
+
     var showQuickActions: Boolean
         get() = store.getBoolean(KEY_SHOW_QUICK_ACTIONS, true)
         set(value) = store.putBoolean(KEY_SHOW_QUICK_ACTIONS, value)
@@ -308,6 +316,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_DEFAULT_TAB = "default_tab"
         private const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
         private const val KEY_NETWORK_MODE = "network_mode"
+        private const val KEY_ALL_SITES_VIA_WEBVPN = "network_all_sites_via_webvpn"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
         private const val KEY_SHOW_CHANNEL_BANNER = "show_channel_banner"
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"

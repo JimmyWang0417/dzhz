@@ -176,6 +176,10 @@ class CredentialStore(context: Context) {
         get() = settings.networkMode
         set(value) { settings.networkMode = value }
 
+    /** 实验开关「校外全部经 WebVPN」，见 [SettingsStore.allSitesViaWebVpn]。 */
+    val allSitesViaWebVpn: Boolean
+        get() = settings.allSitesViaWebVpn
+
     var updateChannel: String
         // 存过的 gitee / aliyun 等旧值由 normalizeChannel 落到默认渠道
         get() = AppUpdater.normalizeChannel(appPrefs.getString(KEY_UPDATE_CHANNEL, null))
