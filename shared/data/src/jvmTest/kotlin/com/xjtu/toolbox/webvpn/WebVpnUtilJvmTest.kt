@@ -1,17 +1,14 @@
-package com.xjtu.toolbox.desktop
+package com.xjtu.toolbox.webvpn
 
-import com.xjtu.toolbox.webvpn.WebVpnCodec
-import com.xjtu.toolbox.webvpn.WebVpnUrl
-import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** WebVPN 转换器（`AppRoute.WebVpnConverter`）在桌面端的装配验收。 */
-class DesktopWebVpnCodecJvmTest {
+/** [WebVpnUtil] 作为 [WebVpnCodec] 的转换契约（桌面端 `AppRoute.WebVpnConverter` 注入的就是它）。 */
+class WebVpnUtilJvmTest {
 
-    /** 屏认的那条缝，桌面注入的就是它 —— 顺带证明 `:data` 的对象确实实现了 `:core` 的接口。 */
+    /** 认的那条缝，桌面注入的就是它 —— 顺带证明 [WebVpnUtil] 确实实现了 [WebVpnCodec]。 */
     private val codec: WebVpnCodec = WebVpnUtil
 
     @Test
@@ -64,7 +61,7 @@ class DesktopWebVpnCodecJvmTest {
     }
 
     @Test
-    fun `判据那一半在 core：网关域名认得出来，别的域名不认`() {
+    fun `判据那一半在 `WebVpnUrl`：网关域名认得出来，别的域名不认`() {
         // `:shared:data` 的 `WebVpnUrl`（三端共用的纯判据）与上面那份实现必须指向同一个域名
         assertTrue(WebVpnUrl.isWebVpnUrl(codec.toVpnUrl("https://jwxt.xjtu.edu.cn/")))
         assertTrue(!WebVpnUrl.isWebVpnUrl("https://jwxt.xjtu.edu.cn/"))
