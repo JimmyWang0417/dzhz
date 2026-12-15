@@ -103,7 +103,9 @@ class JsonDownloadTaskStore(private val store: KeyValueStore) : DownloadTaskStor
     }
 
     private fun persist() {
-        store.putString(KEY_ROWS, encode(rows))
+        // 写盘失败（文件被占用等）不往外抛：内存快照照常更新，下次写盘再整份落一次；
+        // 抛出去会让下载进度更新把任务判失败、insert 拿不到 id 却在内存里留一行
+        runCatching { store.putString(KEY_ROWS, encode(rows)) }
     }
 
     private fun read(): List<DownloadTask> {

@@ -76,7 +76,8 @@ class JsonJiaocai1ShelfStore(private val store: KeyValueStore) : Jiaocai1ShelfSt
 
     private fun write(next: List<Jiaocai1ShelfRecord>) {
         val sorted = next.sortedByDescending { it.lastReadAt }
-        store.putString(KEY_ROWS, encode(sorted))
+        // 写盘失败不往外抛（同 JsonDownloadTaskStore）：内存快照照常更新，下次写盘再整份落一次
+        runCatching { store.putString(KEY_ROWS, encode(sorted)) }
         rows.value = sorted
     }
 

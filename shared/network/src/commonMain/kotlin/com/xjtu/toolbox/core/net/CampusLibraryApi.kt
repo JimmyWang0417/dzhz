@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonObject
 
 /** 图书馆座位的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `AppLibrarySource`）。 */
@@ -163,7 +164,7 @@ class CampusLibraryApi(
         return areaName !in areaNames.values
     }
 
-    /** [warmCampusAreas] 成功拉完全校区那一份之后才为 true。 */
+    /** [warmCampusAreas] 拉到了**完整的**全校区区域表之后才为 true（serve 有楼层失败时回 `complete: false`）。 */
     private var campusWarmed = false
 
     override suspend fun warmCampusAreas(campus: LibraryCampus) {
@@ -172,7 +173,8 @@ class CampusLibraryApi(
         data.arr("areas").orEmpty().forEach { element ->
             (element as? JsonObject)?.let { rememberArea(it, null) }
         }
-        campusWarmed = true
+        // campus-api 形状没有这个字段，缺省当完整；serve 形状有楼层没拉到时是 false
+        campusWarmed = (data["complete"] as? JsonPrimitive)?.booleanOrNull ?: true
     }
 
 

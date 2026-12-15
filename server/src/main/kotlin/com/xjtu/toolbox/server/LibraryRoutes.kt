@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.auth.SessionExpiredException
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.library.BookResult
@@ -53,15 +55,28 @@ internal fun Route.libraryRoutes(session: ServeSession) {
             // —— 与 campus-api 同一条限制（见文件头 KDoc）
             try {
                 val api = session.libraryApi()
+                // 有楼层没拉到时为 false：客户端据此知道这份区域表不全，不能拿来判「外校区」
+                var complete = true
                 val codeToName = if (floor != null) {
                     api.getFloorAreas(floor)
                 } else {
                     // 缺省 = 当前校区全部楼层（与 LibrarySource.warmCampusAreas 同一个形状：逐层拉一次）
                     val campus = api.getCurrentCampus() ?: LibraryCampus.XINGQING
                     linkedMapOf<String, String>().apply {
-                        // 逐层各自容错（与直连那边的预热一致）：一层拉不到只少那一层，不让整个请求失败
+                        // 逐层各自容错：一层拉不到只少那一层，不让整个请求失败（并标 complete = false）。
+                        // 会话失效与取消照常抛出：前者走下面的 401，后者不能被吞。
                         campus.floorCodes.forEach { f ->
-                            runCatching { api.getFloorAreas(f) }.getOrNull()?.forEach { (code, name) -> putIfAbsent(code, name) }
+                            val rows = try {
+                                api.getFloorAreas(f)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: SessionExpiredFailure) {
+                                throw e
+                            } catch (e: Exception) {
+                                complete = false
+                                null
+                            }
+                            rows?.forEach { (code, name) -> putIfAbsent(code, name) }
                         }
                     }
                 }
@@ -80,6 +95,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                         LibraryAreasData(
                             floor = floor,
                             areaCount = areas.size,
+                            complete = complete,
                             areas = areas,
                             totals = stats.mapValues { (_, s) -> AreaTotals(s.available, s.total) },
                         ),
@@ -333,6 +349,8 @@ internal data class LibraryCampusDto(val code: String, val name: String)
 internal data class LibraryAreasData(
     val floor: String? = null,
     val areaCount: Int,
+    /** 每一层都拉到了才为 true；有楼层失败时区域表不全，客户端不能据此判「外校区」。 */
+    val complete: Boolean = true,
     val areas: List<AreaRow>,
     /** 区域码 → 空座/总数；只有 `scount` 里**有统计**的区域才在（`:data` 同判据）。 */
     val totals: Map<String, AreaTotals>,
