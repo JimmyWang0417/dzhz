@@ -237,14 +237,16 @@ class ServeReadonlyFourDomainsApiTest {
     fun campusApiModeThrowsInsteadOfFakingEmptyData() = runTest {
         val engine = engineFor("/api/dzpz/transcript" to """{"code":0,"data":{}}""")
         // 注意：不传 mode（默认 = CAMPUS_API）
-        assertFailsWith<UnsupportedOperationException> {
-            CampusTranscriptApi(createToolboxClient(engine = engine), "").loadCreateForm(29)
-        }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusAttendanceApi(createToolboxClient(engine = engine), "").getTermList()
-        }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusCouponApi(createToolboxClient(engine = engine), "").queryCoupons(CouponFilter.USABLE, 1, 20)
+        assertAllServeOnly {
+            row("transcript.loadCreateForm") {
+                CampusTranscriptApi(createToolboxClient(engine = engine), "").loadCreateForm(29)
+            }
+            row("attendance.getTermList") {
+                CampusAttendanceApi(createToolboxClient(engine = engine), "").getTermList()
+            }
+            row("coupon.queryCoupons") {
+                CampusCouponApi(createToolboxClient(engine = engine), "").queryCoupons(CouponFilter.USABLE, 1, 20)
+            }
         }
     }
 }

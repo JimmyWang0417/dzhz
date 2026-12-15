@@ -140,8 +140,10 @@ class ServeJwxtScheduleExtraEndpointsApiTest {
         )
         // 注意：不传 mode（默认 = CAMPUS_API）
         val api = CampusJwxtScheduleApi(createToolboxClient(engine = engine), "")
-        assertFailsWith<UnsupportedOperationException> { api.changes(null) }
-        assertFailsWith<UnsupportedOperationException> { api.examSchedule(null) }
-        assertFailsWith<UnsupportedOperationException> { api.textbooks(null) }
+        assertAllServeOnly {
+            row("jwxt.changes") { api.changes(null) }
+            row("jwxt.examSchedule") { api.examSchedule(null) }
+            row("jwxt.textbooks") { api.textbooks(null) }
+        }
     }
 }
