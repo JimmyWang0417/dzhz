@@ -28,17 +28,19 @@ fun rememberSharedPageWallpaper(): PageWallpaper? {
     }
 }
 
+/** [onBar]：这一页是底栏上的一格，和首页同在 0 层，不按 [wallpaperDepth] 退后。 */
 @Composable
-fun PageWallpaper?.forRoute(route: AppRoute?): PageWallpaper? {
+fun PageWallpaper?.forRoute(route: AppRoute?, onBar: Boolean = false): PageWallpaper? {
     val legacyTouch = LocalLegacyWallpaperTouch.current
     return takeIf {
         route?.usesSharedPageWallpaper() != false &&
             !(legacyTouch && it?.system == true && route == AppRoute.Accounts)
-    }?.let { if (route == null) it else it.copy(depth = route.wallpaperDepth()) }
+    }?.let { if (route == null || onBar) it else it.copy(depth = route.wallpaperDepth()) }
 }
 
 /**
- * 这一页在第几层：壁纸按它逐层退后（更淡、更糊），停下来时一眼看得出自己在哪一层。
+ * 这一页压栈打开时在第几层：壁纸按它逐层退后（更淡、更糊），停下来时一眼看得出自己在哪一层。
+ * 底栏上的页和首页一样是 0 层（见 [forRoute] 的 onBar），这里只管压栈打开的页。
  *
  * 层级是页面自己的属性，不是「点了几次进来的」：独立的功能不管从首页进还是从别的页面抄近道进
  * （校园卡顶栏的加餐券），都是 1；只有离开上一页就不成立的页面（某门课的内容、某条通知的正文）才是 2。

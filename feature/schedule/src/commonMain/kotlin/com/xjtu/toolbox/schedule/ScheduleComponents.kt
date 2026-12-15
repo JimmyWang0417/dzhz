@@ -759,7 +759,8 @@ fun CourseCell(
     val refraction = customWallpaper && wallpaper?.cardRefraction == true && !reducedEffects &&
         frost != null && glass != null && glass.ready && wallpaperGlassSupported
     val glassFill = if (frost != null) wallpaperGlassFill(isDark) else Color.Transparent
-    val courseTint = color.copy(alpha = if (isDark) 0.24f else 0.19f)
+    // 自定义壁纸下课格的课程色（#963：原来 0.19 / 0.24 在玻璃上太淡，认不出是哪门课）
+    val courseTint = color.copy(alpha = if (isDark) 0.34f else 0.30f)
     val fillColor = when {
         wallpaper == null -> color.copy(alpha = 0.85f)
         customWallpaper -> courseTint

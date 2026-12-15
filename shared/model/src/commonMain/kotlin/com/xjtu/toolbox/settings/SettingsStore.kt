@@ -275,8 +275,9 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         const val HERO_IMAGE_BLUR_MAX = 10
 
         /**
-         * 背景图糊到这个半径（dp）及以上，卡片上的**模糊与折射就都看不出差别**了
-         * （2026-11 维护者给的阈值）。
+         * 背景图实际糊到这个半径（dp）及以上，卡片上的**模糊与折射就都看不出差别**了
+         * （2026-11 维护者给的阈值）。「实际」含层级加的那部分：压栈打开的页至少已糊 7dp，
+         * 卡片在那里一律不采样。判定见 `wallpaperGlassHasDetail`。
          *
          * 模糊是真高斯，半径翻倍等于细节对折再对折：到 5dp 时壁纸已经是一片色块，卡片再采它一遍
          * 糊出来的和「薄色底」几乎分不出，折射折的也是同一片色块——但这两层是全页最贵的

@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
-import com.xjtu.toolbox.ui.components.LiquidGlassBlur
+import com.xjtu.toolbox.ui.components.cardFrostRadius
+import com.xjtu.toolbox.ui.components.wallpaperGlassHasDetail
 import com.xjtu.toolbox.tips.HomeTipRow
 import com.xjtu.toolbox.tips.TipsStore
 import com.xjtu.toolbox.bulletin.Bulletin
@@ -399,7 +400,7 @@ private fun rememberCardGroupLook(
      * 那时卡片能折 / 能糊的东西也已经被抹平：再跑一遍模糊与折射，画出来的和「薄色底」几乎
      * 分不出，而这两层是全页最贵的。所以按纯色 / 渐变同一套处理（2026-11 按需求补的这一档）。
      */
-    val wallpaperBlurredOut = hasWallpaper && backgroundBlur >= SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
+    val wallpaperBlurredOut = hasWallpaper && !wallpaperGlassHasDetail(backgroundBlur)
     /**
      * 卡片那层玻璃**还能不能看出模糊 / 折射**：有壁纸、且壁纸还有细节。
      *
@@ -435,7 +436,7 @@ private fun rememberCardGroupLook(
         clearLayer,
         // 卡片不采样（纯色，或壁纸已被糊平）时不抓
         enabled = recordTileLayer,
-        frostRadius = if (material == HomeCardMaterial.Refraction) LiquidGlassBlur else WallpaperGlassBlur,
+        frostRadius = cardFrostRadius(material == HomeCardMaterial.Refraction),
     )
     val clearBackdrop = rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground)
         .also { it.onRecorded = glass::markDirty }

@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -85,8 +84,9 @@ fun PageWallpaperHost(
     backdrop: CouiPageBackdrop? = rememberWallpaperBackdrop(wallpaper),
     content: @Composable () -> Unit,
 ) {
+    // 卡片玻璃与首页同一套规则：按背景实际糊到多少（用户设的 + 层级加的）判断还采不采样
     val sampleCards = frostCards && wallpaper != null && !wallpaper.system &&
-        wallpaper.blur < com.xjtu.toolbox.settings.SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
+        wallpaperGlassHasDetail(depthBlur(wallpaper.blur, wallpaper.depth))
     val frost = if (sampleCards) {
         val radius = with(LocalDensity.current) { WallpaperGlassBlur.toPx() }
         key(wallpaper?.image, wallpaper?.blur, wallpaper?.imageOpacity) {
@@ -95,12 +95,12 @@ fun PageWallpaperHost(
             rememberLayerBackdrop(layer, onDraw = RecordWallpaperCopy)
         }
     } else null
-    val clearLayer = if (frostCards && wallpaper != null && !wallpaper.system) {
-        key(wallpaper.image, wallpaper.blur, wallpaper.imageOpacity) { rememberGraphicsLayer() }
+    val clearLayer = if (sampleCards) {
+        key(wallpaper?.image, wallpaper?.blur, wallpaper?.imageOpacity) { rememberGraphicsLayer() }
     } else null
     val glass = if (clearLayer != null) key(wallpaper?.image, wallpaper?.blur, wallpaper?.imageOpacity) {
         // 抓取失败时，只允许复用同一组壁纸参数的旧快照。
-        rememberWallpaperGlass(clearLayer, enabled = true, frostRadius = if (sampleCards) WallpaperGlassBlur else 0.dp)
+        rememberWallpaperGlass(clearLayer, enabled = true, frostRadius = cardFrostRadius(wallpaper?.cardRefraction == true))
     } else null
     val clear = if (glass != null && clearLayer != null) rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground).also { it.onRecorded = glass::markDirty } else null
     val surface = MiuixTheme.colorScheme.surface
