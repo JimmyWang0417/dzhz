@@ -1,15 +1,15 @@
 package com.xjtu.toolbox.lms
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
 import java.time.Instant
 
 /**
  * LmsDueStore 合并规则的契约单测：新旧覆盖按 fetchedAt，
  * 过期（截止早于「现在减 1 天」）的条目丢弃。
  */
-class LmsDueStoreTest {
+class LmsDueStoreJvmTest {
 
     private val now = Instant.parse("2027-01-10T00:00:00Z")
 

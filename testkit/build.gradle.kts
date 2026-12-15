@@ -13,4 +13,7 @@ dependencies {
     implementation(project(":shared:data"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.okhttp)
+    // 只给 makeWritable 这类辅助函数自己的用例用；JUnit4：kotlin-jvm 上 `kotlin("test")` 要显式给引擎。
+    testImplementation(kotlin("test"))
+    testImplementation(libs.junit)
 }

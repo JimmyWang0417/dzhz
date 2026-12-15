@@ -1,15 +1,12 @@
-package com.xjtu.toolbox.nav
+package com.xjtu.toolbox.util
 
-import com.xjtu.toolbox.util.decodeUrlComponentOrNull
-import com.xjtu.toolbox.util.encodeUrlComponent
 import java.net.URLDecoder
 import java.net.URLEncoder
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 /** 差分测试：[encodeUrlComponent] / [decodeUrlComponentOrNull] 与 `java.net.URLEncoder/URLDecoder` 逐字节对比。 */
-class UrlCodecParityTest {
+class UrlCodecParityJvmTest {
 
     private val samples = listOf(
         "", "plain", "a b", "a+b", "a/b?c=d&e=f#g", "~tilde", "*star", ".dot", "-dash", "_under",
@@ -22,7 +19,7 @@ class UrlCodecParityTest {
     @Test
     fun `编码与 java_net 逐字节一致`() {
         for (s in samples) {
-            assertEquals("encode($s)", URLEncoder.encode(s, "UTF-8"), encodeUrlComponent(s))
+            assertEquals(URLEncoder.encode(s, "UTF-8"), encodeUrlComponent(s), "encode($s)")
         }
     }
 
@@ -35,7 +32,7 @@ class UrlCodecParityTest {
             } catch (_: IllegalArgumentException) {
                 null
             }
-            assertEquals("decode($s)", expected, decodeUrlComponentOrNull(s))
+            assertEquals(expected, decodeUrlComponentOrNull(s), "decode($s)")
         }
     }
 

@@ -76,27 +76,17 @@ class ServeAgentToolsTest {
     // ── 1. 纯逻辑三件（现状共享实现，一行端代码都没有）───────────────────────
 
     @Test
-    fun `纯逻辑三件：算术 功能引导 偏好读写在同一个工具层里`() = withFakeProxy { _ ->
+    fun `纯逻辑三件走 serve 工具层：调度到共享实现，偏好落在 store 上`() = withFakeProxy { _ ->
         wipeToolStores()
         val tools = newTools()
 
+        // 算术 / 功能引导 / 偏好读写本身的断言在 `:feature:agent` 的 `AgentLocalToolsJvmTest`；这里只验工具层调得到、偏好落得进 store。
         runBlocking {
             assertEquals("2*3+4 = 10", tools.execute("calculate", """{"expression":"2*3+4"}"""))
-            assertEquals("error: missing_param; param: expression", tools.execute("calculate", "{}"))
-
-            assertTrue(tools.execute("app_guide", "{}").contains("App 功能与入口"))
-            val canteen = tools.execute("search_campus_guide", """{"query":"兴庆食堂"}""")
-            assertTrue(canteen.contains("梧桐苑"), "校园指南没查到兴庆食堂：$canteen")
-
-            // preference：给 value 是记下，不给是删掉（与 :app 同一条判据）
-            assertEquals("记住了：常在 = 兴庆\n当前偏好：常在 = 兴庆", tools.execute("preference", """{"key":"常在","value":"兴庆"}"""))
-            assertTrue(tools.memoryBlock().contains("- 常在：兴庆"), "偏好没进系统提示：${tools.memoryBlock()}")
-            assertEquals("忘掉了「常在」。\n当前没有记住的偏好。", tools.execute("preference", """{"key":"常在"}"""))
-            assertTrue(tools.memoryBlock().isEmpty(), "删掉之后不该还在：${tools.memoryBlock()}")
+            assertEquals("记住了：校区 = 兴庆\n当前偏好：校区 = 兴庆", tools.execute("preference", """{"key":"校区","value":"兴庆"}"""))
         }
 
         // 记忆是**落在 store 上**的：换一份工具层（新一份 AgentMemory）读得回来
-        runBlocking { tools.execute("preference", """{"key":"校区","value":"兴庆"}""") }
         assertTrue(
             newTools().memoryBlock().contains("- 校区：兴庆"),
             "偏好没落到 store 上：${newTools().memoryBlock()}",
