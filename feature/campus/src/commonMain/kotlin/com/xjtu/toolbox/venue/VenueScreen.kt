@@ -816,8 +816,7 @@ private fun SlotSelectionContent(
             else -> {
                 // 按时段分组（同一时段可能有多个场地）
                 val slotsByTime = remember(availableSlots) {
-                    // `toSortedMap()` 是 JVM 专属（默认导入的扩展，import 判据看不见，只有整包编 wasmJs 才抓得到）
-                    // ⇒ 显式排一次序，键的 `String` 天然可比
+                    // 按时段字符串排序
                     availableSlots.groupBy { it.timeSlot }.toList().sortedBy { it.first }
                 }
 

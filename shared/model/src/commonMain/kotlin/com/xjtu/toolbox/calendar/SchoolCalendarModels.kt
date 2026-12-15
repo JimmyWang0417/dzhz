@@ -84,6 +84,6 @@ interface SchoolCalendarSource {
 /** 学校时区的「今天」：校历按北京时间翻页，不跟运行机器走。 */
 private fun todayInZone(): LocalDate = com.xjtu.toolbox.util.todayOnCampus()
 
-/** 该日期是不是周末 —— 原实现写的是 `dayOfWeek != SATURDAY && dayOfWeek != SUNDAY`。 */
+/** 该日期是不是周末。 */
 internal fun LocalDate.isWeekend(): Boolean =
     dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY

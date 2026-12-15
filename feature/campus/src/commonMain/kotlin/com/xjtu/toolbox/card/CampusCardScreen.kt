@@ -91,8 +91,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 // ==================== 时间范围枚举 ====================
 
-// `DateTimeFormatter.ofPattern("yyyy/M/d")` / `("M/d")` 是 JVM 专属 ⇒ 手写（:core 的既有做法，
-// 见 SchoolCalendarScreen / InboxScreen）。口径逐个对齐：年不补零，月、日**不补零**（是 `M/d` 不是 `MM/dd`）。
+// 年不补零，月、日也**不补零**（`2026/9/1`，不是 `2026/09/01`）。
 private fun slashDate(date: LocalDate): String = "${date.year}/${date.month.number}/${date.day}"
 
 private fun slashMonthDay(date: LocalDate): String = "${date.month.number}/${date.day}"
@@ -812,9 +811,7 @@ private fun TransactionTab(
                 tx.description.contains(searchQuery, ignoreCase = true)
         }
     }
-    // `Map.toSortedMap(compareByDescending { it })` 是 JVM 专属（`kotlin.collections` 里的 JVM 扩展，
-    // 默认导入 ⇒ import 判据看不见）⇒ 换成「按日期倒序排好的 entries 列表」，下面 forEachIndexed
-    // 的 `(date, txList)` 解构照样成立（`Map.Entry` 有 component1/component2）。
+    // 按日期倒序排好的 entries 列表；下面 forEachIndexed 直接解构 `(date, txList)`。
     val grouped = remember(filtered) {
         filtered.groupBy { it.time.substringBefore(" ") }
             .entries

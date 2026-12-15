@@ -15,7 +15,7 @@
  * 映射都是**本机 JDK 的 `Charset` 解码器**逐个字节（双字节集就逐个字节对）枚举出来的 ——
  * 没有拷贝 JDK 的任何文件（JDK 的码表是它自己的实现，我们没有复制它的源码或数据文件），
  * 也没有拷贝 zxing 的那份码表（`com.google.zxing.common.CharacterSetECI` 那一族是 Apache-2.0，
- * 本文件里一行都没有它的东西）。之所以要「从 JDK 生成」，是因为 `:core:jvmTest` 的判据是
+ * 本文件里一行都没有它的东西）。之所以要「从 JDK 生成」，是因为 `:shared:model:jvmTest` 的判据是
  * 「与 zxing 逐字相同」，而 zxing 在 JVM 上就是拿 `java.nio.charset.Charset` 解的 ——
  * 从同一份 JDK 生成，判据才有可能真的成立（`QrCjkCharsetParityJvmTest` 逐字节钉住这件事）。
  *
@@ -27,7 +27,7 @@
  *  - 自检（`verify*`）是**穷举**：单字节全 256、字节对全 65536、三字节全 65536×4、
  *    GB18030 四字节形态全 1587600 —— 每个输入都拿 `new String(bytes, charset)` 对一遍，
  *    对不上就直接抛，不会写出「半对」的码表。
- *    结论：同一个 JDK 上跑两次，`md5sum` 必须一样（汇报里贴了两次生成的 md5）。
+ *    结论：同一个 JDK 上跑两次，`md5sum` 必须一样。
  *
  * ## 数据布局（与 `QrCharset.kt` 里手写的 `QrCharsetTable` 对应）
  *

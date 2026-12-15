@@ -394,7 +394,7 @@ private fun FitnessItemRow(item: FitnessItem) {
     }
 }
 
-// ── `String.format("%.1f"/"%.0f")` 的跨端等价实现（JVM 专属，且是默认导入） ──
+// ── 数字文案（Float 版，舍入口径与 formatFixed 不同，单独留着） ──
 
 private fun int0(value: Float): String = value.roundToInt().toString()
 

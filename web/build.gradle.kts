@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// 跳一跳的 9 张地标图放 :web 而不是 :core：⚠️ AGP 9 KMP 库插件下 CMP 1.12.1 不把 commonMain/composeResources 打进 Android assets。
+// 跳一跳的 9 张地标图放 :web 而不是 :feature:game：⚠️ AGP 9 KMP 库插件下 CMP 1.12.1 不把 commonMain/composeResources 打进 Android assets。
 compose.resources {
     publicResClass = true
     packageOfResClass = "com.xjtu.toolbox.web.res"

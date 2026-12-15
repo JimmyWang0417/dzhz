@@ -61,8 +61,7 @@ android {
             // 小游戏全服榜的服务端地址（服务端在独立仓库 Guochaoo/dzhz-server 的 services/leaderboard）。
             //
             // 新版本直连 Cloudflare Worker（api.dzhz.top/games/*）；老版本里写死的
-            // dzhz.zyxf.top/games 已在源站返回 410 JSON 提示升级——实测客户端 HTTP 栈不跟随 307，
-            // 所以不能靠重定向把老版本迁过去。
+            // dzhz.zyxf.top/games 已整体下线（实测客户端 HTTP 栈不跟随 307，当初没法靠重定向把老版本迁过去）。
             //
             // 默认指向正式环境，这是公开地址、不是密钥，所以直接写在这里而不是塞进
             // 某个 properties 文件——CI 和普通克隆都该开箱即用。本地联调要指到自己的
@@ -197,7 +196,7 @@ android {
 
     packaging {
         // minSdk≥28 时 AGP 默认把 dex 不压缩、按页对齐存进 APK，好让 ART 直接 mmap。
-        // 本应用 dex 约 8.8MB，占 APK 八成，用户却是整包下载（OSS / R2 / GitHub Release），
+        // 本应用 dex 约 8.8MB，占 APK 八成，用户却是整包下载（R2 / GitHub Release），
         // 压缩后下载体积约 10.8→6.4MB。代价是安装时 ART 把 dex 解到 vdex、多占约 9MB
         // 存储；运行时跑的是 AOT/JIT 产物，启动速度不受影响（同机交替 A/B 各 18 次冷启动，
         // 压缩 ~335ms vs 不压缩 ~332ms，差异在噪声内）。
@@ -298,7 +297,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.work.runtime.ktx)
-    // 本应用靠 OSS / R2 / GitHub Release 侧载分发，走不到 Play 的安装期 AOT。
+    // 本应用靠 R2 / GitHub Release 侧载分发，走不到 Play 的安装期 AOT。
     // profileinstaller 在首启时把包里的 baseline-prof.txt 交给 ART 编译，
     // 少了它 profile 等于没打。
     implementation(libs.androidx.profileinstaller)

@@ -120,7 +120,6 @@ object LmsBatchDownload {
                 var done = 0
                 val total = unique.size
                 _state.value = State.Downloading(courseName, 0, total, 0, "")
-                // 并发计数的那把锁：`synchronized` 是 JVM 专属，wasm 编不过 ⇒ 换 Mutex（同一互斥语义）
                 val gate = Semaphore(CONCURRENCY)
                 val lock = Mutex()
                 coroutineScope {
@@ -186,7 +185,6 @@ object LmsBatchDownload {
     }
 
     internal fun dedupe(files: List<LmsDownloadJob>): List<LmsDownloadJob> {
-        // 计数不能用 `HashMap.merge`（Java Map 的 JVM 专属方法，wasm 编不过）⇒ 手写同语义的累加
         val seen = HashMap<String, Int>()
         return files.map { f ->
             val name = sanitize(f.name)

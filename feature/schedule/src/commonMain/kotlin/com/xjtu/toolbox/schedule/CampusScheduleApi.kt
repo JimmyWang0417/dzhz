@@ -10,7 +10,7 @@ import kotlinx.datetime.LocalDate
 class CampusScheduleApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改）。 */
+    /** 见 [ApiMode]：默认 campus-api 形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) {
     /** 学期起始（`/api/jwxt/term-start`）。 */

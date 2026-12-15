@@ -757,7 +757,6 @@ private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
 /** 未读角标的品牌红：icon 与角标共用，别在别处另写一个红。 */
 private val UnreadAccent = Color(0xFFE8453A)
 
-// `DateTimeFormatter.ofPattern("M月d日")` / `("HH:mm")` 是 JVM 专属 ⇒ 手写（:core 的既有做法）
 private fun dayText(date: LocalDate): String = "${date.monthNumber}月${date.dayOfMonth}日"
 
 private fun clockText(dateTime: kotlinx.datetime.LocalDateTime): String {

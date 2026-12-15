@@ -40,8 +40,6 @@
 
 安装后在「设置 → 更新」检查新版本；想提前体验开发中的功能可以开启「接收预览版更新」，预览版与正式版能互相覆盖安装。
 
-<!--TODO: 最新正式版的下载链接需要更新-->
-
 > [!NOTE]
 > 想要在Windows上体验更原生的服务，以及 PyQt + fluent-widgets 风格？快试试 [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)。岱宗盒子的很多抓取逻辑就是从那里借鉴而来，访问各个系统不卡顿！
 >

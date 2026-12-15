@@ -56,10 +56,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 首页的折叠顶栏：左侧「交小西」头像（随上滑淡入放大），功能圆钮全在右上角；
  * 编辑态左边是「编辑主页」，右边齿轮 + 对勾。
  *
- * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变；背景从改造前的
+ * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变。
  * 背景是 COUI 顶栏表面（[CouiHomeTopBarSurface]，底色渐隐），三颗宿主按钮
  * 走 COUI `TopAppBarButton`（采样同一层表面）。首页这条自定义版式（头像 + 上滑出现的小图标）
- * 暂时不换成 COUI AppBar 组件，只换背景。
+ * 不用 COUI AppBar 组件，只用它的背景。
  */
 @Composable
 internal fun HomeTopBar(

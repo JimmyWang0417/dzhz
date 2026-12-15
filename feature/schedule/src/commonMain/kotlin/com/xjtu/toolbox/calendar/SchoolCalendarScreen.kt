@@ -614,13 +614,9 @@ private fun EventTimelineItem(
 }
 
 // ─────────────────────────────────────────────────────────────────────
-//  日期与数字的跨端格式化
-//
-//  原实现用 `DateTimeFormatter.ofPattern(...)` 与 `String.format`，两者都是 JVM 专属
-//  （`String.format` 在 JVM 上还是默认导入，任何基于 import 的判据都看不见它）。
-//  这里手写，口径与原实现逐个对齐：
-//   "yyyy年M月d日 EEEE" → [fullDateCn] ／ "MM/dd" → [monthDaySlash] ／ "M月d日" → [monthDayCn]
-//   "%.0f%%" → [percent0] ／ "%.0f" → [int0]
+//  日期与数字的文案
+//   [fullDateCn]「2026年9月1日 星期二」／ [monthDaySlash]「09/01」／ [monthDayCn]「9月1日」
+//   [percent0]「42%」／ [int0]「42」
 // ─────────────────────────────────────────────────────────────────────
 
 private fun fullDateCn(date: LocalDate): String =

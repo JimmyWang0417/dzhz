@@ -31,9 +31,8 @@ import java.util.concurrent.TimeUnit
 // 那是 jsoup + okhttp，Android 与桌面端（JVM）共用这一份（Web 端的解析在 campus-api 里）。
 //
 // 唯一的类型替换：`Notification.date` 现在是 `kotlinx.datetime.LocalDate`，
-// 所以下面三个构造点要用本文件底下那条 `toKx()` 转一下。它逐字等于 `:app` 的
-// `util/TimeBridge.kt` 里那一条（年/月/日逐个搬、无时区参与），只是那份是 `:app` 的
-// `internal`、跳不过模块边界，而这一个只需要一个方向。
+// 所以下面三个构造点要用本文件底下那条 `toKx()` 转一下（`java.time` → kotlinx，
+// 年/月/日逐个搬、无时区参与）。
 
 // ==================== 反爬虫处理 ====================
 

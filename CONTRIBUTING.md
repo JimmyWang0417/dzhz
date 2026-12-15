@@ -71,10 +71,10 @@
 2. beta 用户必须能升级到对应的正式版。正式版发布时：
    - `versionName` 必须是不带后缀的 `X.Y.Z`；
    - Release 不得标记为 prerelease；
-   - 更新清单中的版本号必须是 `X.Y.Z`，灰度比例 `rollout` 必须为 `100`；
+   - 更新清单中的版本号必须是 `X.Y.Z`；
    - 不得只发布正式版 APK 而不更新客户端使用的更新清单。
 
-预览版不做灰度分桶。用户开启「接收预览版更新」后，所有预览版都会推送；更新清单中的 `rollout` 固定为 `100`，仅为兼容旧客户端保留。新客户端不得再按该字段过滤预览版。
+预览版不做灰度分桶。用户开启「接收预览版更新」后，所有预览版都会推送。更新清单和 Release 说明里不再写 `rollout`：5.2.1 及更早的客户端找不到这个字段时按 100% 处理，新客户端不解析它。
 
 `versionCode` 的要求：
 
@@ -188,7 +188,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 - 功能与修复分支从 `dev` 拉出，默认合回 `dev`；只有发版时才把 `dev` 合入 `main`。
 - 推送到 `main` 后，CI 用签名密钥构建 Release APK，并按 `versionName` 创建或更新对应的 GitHub Release；Release 说明由 `AppChangelog.kt` 自动生成，其中 `issues` 字段写发版时仍存在的问题。
-- 校园系统临时故障或维护公告：对 `announce` 分支的 `bulletin.json` 提 PR，或开一个「校园系统状态」Issue。
+- 校园系统临时故障或维护公告：开一个「校园系统状态」Issue。App 公告只在讨论区「通知公告」分类编辑，`announce` 分支的 `bulletin.json` 由工作流每次重建，手改会被覆盖。
 - 预览版的发与不发由 head commit 的 `[skip preview]` 或手动触发时的 `publish_preview` 输入决定；不要通过删除或修改已有 Release 来模拟跳过。
 - 不得直接向 `main` 推送日常开发提交；紧急热修复也应当通过分支与 PR 完成。
 - 进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
@@ -221,11 +221,12 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - `String.format`、`toSortedMap`、`java.time`、`Dispatchers.IO` 在 JVM 上能编译、在 wasmJs 上不能，只看 import 查不出来。改共享层后应当真编一次 wasmJs，例如 `./gradlew :shared:model:compileKotlinWasmJs :feature:home:compileKotlinWasmJs`。
 - 修改桌面端时运行 `./gradlew :desktop:test`；涉及安装包时确认 `desktopPackageVersion` 已同步。
 
-模块依赖方向（README 有模块总表）：
+模块依赖方向：
 
 - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
 - 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `web/`）；
-- `:core`、`:data` 是拆分后的残留壳，只做聚合转发，不得往里加新代码；
+- `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；
+- `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。
 - 不得提交构建产物、APK/AAB、`build/` 目录、签名文件或本地配置。
 
