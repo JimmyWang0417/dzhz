@@ -32,7 +32,6 @@ backdrop = "2.0.1"
 # 只有 vendored backdrop 的 Lens 用（圆角形状采样），版本跟上游 2.0.1 声明的一致
 kyantShapes = "1.2.1"
 graphicsShapes = "1.1.0"
-ink = "1.0.0"
 kotlinxSerialization = "1.11.0"
 # okhttp 只发布 jvm/android 变体，非 Android 端用 Ktor。
 ktor = "3.6.0"
@@ -118,9 +117,6 @@ kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = 
 kyant-shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "kyantShapes" }
 jb-compose-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }
 jb-compose-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
-androidx-ink-brush = { group = "androidx.ink", name = "ink-brush", version.ref = "ink" }
-androidx-ink-strokes = { group = "androidx.ink", name = "ink-strokes", version.ref = "ink" }
-androidx-ink-rendering = { group = "androidx.ink", name = "ink-rendering", version.ref = "ink" }
 androidx-graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", version.ref = "graphicsShapes" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

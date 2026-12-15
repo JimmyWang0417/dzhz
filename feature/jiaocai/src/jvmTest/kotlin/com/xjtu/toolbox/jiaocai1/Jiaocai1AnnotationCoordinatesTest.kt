@@ -92,6 +92,29 @@ class Jiaocai1AnnotationCoordinatesTest {
     }
 
     @Test
+    fun eraserFollowsTheSmoothedCurveThatIsActuallyDrawn() {
+        // 稀疏的三点笔迹画出来是过 (0.45, 0.6) 的平滑曲线，原拐点 (0.5, 0.9) 那里是空白
+        val points = listOf(Offset(0.1f, 0.1f), Offset(0.5f, 0.9f), Offset(0.9f, 0.1f))
+        val page = Size(1000f, 1000f)
+        val plain = Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, points)
+        val highlighter = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlighter, points)
+        val pressure = plain.copy(pressures = listOf(0.5f, 0.5f, 0.5f))
+
+        for (mark in listOf(plain, highlighter)) {
+            assertTrue(mark.isNear(Offset(0.45f, 0.6f), page), "${mark.kind} on the curve")
+            assertFalse(mark.isNear(Offset(0.5f, 0.9f), page), "${mark.kind} at the blank corner")
+            assertTrue(mark.isNear(Offset(0.9f, 0.1f), page), "${mark.kind} at the end point")
+        }
+        // 压感钢笔画的就是过各点的折线轮廓，拐点上有墨
+        assertTrue(pressure.isNear(Offset(0.5f, 0.9f), page))
+
+        // 无调色板的点按擦除走 1×1 归一化页面，展平精度也得跟上
+        val onCurve = Offset(0.45f, 0.6f)
+        assertEquals(plain.id, legacyEraseTarget(listOf(plain), onCurve, onCurve))
+        assertNull(legacyEraseTarget(listOf(plain), Offset(0.5f, 0.9f), Offset(0.5f, 0.9f)))
+    }
+
+    @Test
     fun legacyEraserRequiresATapOnTheMark() {
         val mark = Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, listOf(Offset(0.5f, 0.5f)))
         val point = mark.points.single()

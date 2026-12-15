@@ -538,7 +538,7 @@ private fun PageSlot(
         passVerticalAtEdge = passVerticalAtEdge,
         onTap = onTap,
         onScaleChange = onScaleChange,
-    ) { zoom ->
+    ) {
         PageImage(
             handle = handle,
             page = page,
@@ -549,7 +549,6 @@ private fun PageSlot(
             onReopen = vm::reopenFresh,
             annotationStore = annotationStore,
             pen = pen,
-            zoom = zoom,
         )
     }
 }
@@ -566,7 +565,6 @@ private fun PageImage(
     onReopen: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
-    zoom: () -> Float,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
@@ -593,7 +591,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen, zoom)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,
