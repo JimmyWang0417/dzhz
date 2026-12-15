@@ -316,7 +316,7 @@ class ServeP0Group2Test {
 
         val a = items[1]
         assertEquals(
-            setOf("key", "responseId", "course", "teacher", "lecturers", "plan", "tag", "status", "finished"),
+            setOf("key", "responseId", "course", "teacher", "lecturers", "plan", "tag", "status", "finished", "deadline"),
             a.keys,
         )
         assertEquals(QmsFakeUpstream.RESPONSE_DRAFT_A, a.optString("key"), "key 就是 responseId（与 JudgeCard.key 同源）")
