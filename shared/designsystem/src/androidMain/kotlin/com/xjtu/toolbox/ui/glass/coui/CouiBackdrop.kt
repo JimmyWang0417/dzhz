@@ -181,6 +181,9 @@ class CouiBackdrop internal constructor(
     /** 顶替源只录了正文，外层铺的页面底色不在里面：采顶替源前先补这层底色。 */
     internal var substituteBase = Color.Transparent
 
+    /** 本层自己的底色：采样时先铺它再画父源和本层（见 `CouiPageBackdrop.setBase`）。 */
+    internal var base = Color.Transparent
+
     internal fun removeSubstitute(source: CouiBackdrop) {
         if (substitutes.remove(source)) source.release()
     }
@@ -195,6 +198,7 @@ class CouiBackdrop internal constructor(
             for (i in substitutes.indices) substitutes[i].draw(scope, target)
             return
         }
+        if (base.alpha > 0f) scope.drawContext.canvas.nativeCanvas.drawColor(base.toArgb())
         parent?.draw(scope, target)
         val source = coordinates ?: return
         if (!recorded || !source.isAttached || !target.isAttached) return

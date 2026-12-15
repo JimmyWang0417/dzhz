@@ -21,6 +21,12 @@ interface CouiPageBackdrop {
 
     /** 静态内容源（如全局壁纸）开启 0.5x 离屏共享快照，避免每个子页重复重放。 */
     fun setStaticSnapshot(enabled: Boolean) {}
+
+    /**
+     * 采样前先铺的底色，只进采样、不上屏。页面底色画在采样层外面、正文自己又不透底时
+     * （如底栏的「我的」页），不补的话顶栏模糊和圆钮采到的是透明像素，按钮发灰、模糊散不开（#980）。
+     */
+    fun setBase(color: Color) {}
 }
 
 /** 每页自己建一份（[rememberPageGlass] 里顺带创建）；非 Android 平台为 null。 */
