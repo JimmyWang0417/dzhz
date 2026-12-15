@@ -222,16 +222,22 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     showBriefMessage("没找到这个学期，暂时无法刷新")
                     return@launch
                 }
+                var pendingFill: List<FillStep>? = null
                 if (pendingSource != null) {
                     val ready = withTimeoutOrNull(2_500L) {
                         // 子页面可能还在写缓存，只等用户刚去加载的这一项。
                         while (!cachedReportHasBlock(env, term, pendingSource, account)) delay(200)
                         true
                     }
-                    if (ready != true || AccountContext.activeAccountId != account) return@launch
+                    if (AccountContext.activeAccountId != account) return@launch
+                    if (ready != true) {
+                        // 体测页只把最新那一条推到首页，往年学期等不到：按这学期去拉一次（刚在体测页登录过）
+                        if (pendingSource != AppRoute.Fitness) return@launch
+                        pendingFill = listOf(FillStep(TermDataFill.FITNESS, "体测"))
+                    }
                 }
-                val filler = if (fillMissing) TermDataFill(env, term) else null
-                val plan = filler?.plan().orEmpty()
+                val filler = if (fillMissing || pendingFill != null) TermDataFill(env, term) else null
+                val plan = pendingFill ?: filler?.plan().orEmpty()
                 if (filler != null && plan.isNotEmpty()) {
                     var steps = plan
                     fillSteps = steps
@@ -249,6 +255,9 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     job.join() // 点了「跳过」只取消这个子任务，这里照常往下生成
                     fillJob = null
                     fillSteps = null
+                    // 回来补拉没成，下面会因为这块还缺着而静默返回：先说一声为什么
+                    if (pendingFill != null) steps.firstOrNull()?.takeIf { it.state != FillState.DONE }
+                        ?.let { showBriefMessage("体测没补上：${it.note.ifBlank { "已跳过" }}") }
                 }
                 runCatching {
                     val r = loadTermReport(env, term, refreshProjectStory = fillMissing)

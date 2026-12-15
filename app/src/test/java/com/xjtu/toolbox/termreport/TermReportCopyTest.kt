@@ -82,11 +82,23 @@ class TermReportCopyTest {
 
     @Test
     fun `体测学年匹配准确`() {
-        assertTrue(matchesAcademicYear("2025-2026学年 · 良好", "2025-2026-1"))
-        assertTrue(matchesAcademicYear("2025-2026学年 · 良好", "2025-2026-2"))
-        assertTrue(matchesAcademicYear("2025 · 优秀", "2025-2026-1"))
-        assertTrue(!matchesAcademicYear("2024-2025学年 · 优秀", "2025-2026-1"))
-        assertTrue(!matchesAcademicYear("2024 · 优秀", "2025-2026-1"))
+        assertTrue(fitnessLabelMatchesTerm("2025-2026学年 · 良好", "2025-2026-1"))
+        assertTrue(fitnessLabelMatchesTerm("2025-2026学年 · 良好", "2025-2026-2"))
+        assertTrue(fitnessLabelMatchesTerm("2025 · 优秀", "2025-2026-1"))
+        assertTrue(fitnessLabelMatchesTerm("2025学年 · 及格", "2025-2026-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2024-2025学年 · 优秀", "2025-2026-1"))
+        assertTrue(!fitnessLabelMatchesTerm("2024 · 优秀", "2025-2026-1"))
+    }
+
+    @Test
+    fun `按学期标的体测只归那个学期`() {
+        assertTrue(fitnessLabelMatchesTerm("2026-2027第一学期 · 不及格", "2026-2027-1"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027第一学期 · 不及格", "2026-2027-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027第一学期 · 不及格", "2025-2026-2"))
+        assertTrue(fitnessLabelMatchesTerm("2026-2027第二学期", "2026-2027-2"))
+        assertTrue(fitnessLabelMatchesTerm("2026-2027-2", "2026-2027-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027-1", "2026-2027-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027学年", "2026-2027-3"))
     }
 
     @Test
