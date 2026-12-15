@@ -167,12 +167,6 @@ object AppUpdater {
         }
     }
 
-    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
-    suspend fun fetchLatest(
-        channel: String,
-        includePreview: Boolean,
-    ): AppUpdateInfo = fetchLatest(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
-
     private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =
         runCatching { fetchGithubLatest(track) }.getOrNull()
 
@@ -277,12 +271,6 @@ object AppUpdater {
         }
     }
 
-    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
-    suspend fun check(
-        channel: String,
-        includePreview: Boolean,
-    ): AppUpdateInfo? = check(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
-
     /**
      * 远端是否比本机新。
      *
@@ -366,17 +354,6 @@ object AppUpdater {
         if (!isDev && track == UpdateTrack.DEV) return null
         return name
     }
-
-    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
-    fun pickRelease(
-        releases: JsonArray,
-        currentVersion: String,
-        includePreview: Boolean = false,
-    ): AppUpdateInfo? = pickRelease(
-        releases = releases,
-        currentVersion = currentVersion,
-        track = if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE,
-    )
 
     fun pickRelease(
         releases: JsonArray,

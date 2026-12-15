@@ -404,11 +404,11 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         )
         val client = createToolboxClient(engine = engine)
         // 注意：不传 mode（默认 = CAMPUS_API）
-        assertFailsWith<UnsupportedOperationException> { CampusLmsApi(client, "").myCourses() }
-        assertFailsWith<UnsupportedOperationException> { CampusJiaocaiApi(client, "").search("高等数学") }
-        assertFailsWith<UnsupportedOperationException> { CampusJwappScoreApi(client, "").getGrade(null) }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusIclassfaceApi(client, "").fetchRecords(LocalDate(2026, 10, 14))
+        assertAllServeOnly {
+            row("lms.myCourses") { CampusLmsApi(client, "").myCourses() }
+            row("jiaocai.search") { CampusJiaocaiApi(client, "").search("高等数学") }
+            row("jwapp.getGrade") { CampusJwappScoreApi(client, "").getGrade(null) }
+            row("iclassface.fetchRecords") { CampusIclassfaceApi(client, "").fetchRecords(LocalDate(2026, 10, 14)) }
         }
     }
 }

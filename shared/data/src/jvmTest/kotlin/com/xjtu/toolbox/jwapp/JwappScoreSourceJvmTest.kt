@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.jwapp
 
-import com.xjtu.toolbox.auth.withJwappLogin
+import com.xjtu.toolbox.auth.JwappSession
+import com.xjtu.toolbox.auth.JwxtSession
+import com.xjtu.toolbox.auth.withSiteLogins
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -13,7 +15,7 @@ class JwappScoreSourceJvmTest {
     fun `登录：开放平台 appId=1370 转统一认证，令牌从回跳 URL 里抠出来当 Authorization`() {
         assertEquals(JwappFakeUpstream.OAUTH_URL, com.xjtu.toolbox.auth.JwappLogin.JWAPP_URL)
 
-        withJwappLogin { jwapp, _, fake ->
+        withSiteLogins(JwappSession(), JwxtSession()) { _, (jwapp, _), fake ->
             assertTrue(jwapp.hasLogin, "真登录应当成功")
             // 真提交过一次凭据（CAS 那半台是图书馆夹具在扮演）
             assertTrue(fake.library.credentialPosts.get() > 0, "应当真提交过一次凭据")
@@ -30,7 +32,7 @@ class JwappScoreSourceJvmTest {
 
     @Test
     fun `学期成绩：termScore 的学期分组与字段口径（粗分、学分、考试属性）`() {
-        withJwappLogin { jwapp, _, fake ->
+        withSiteLogins(JwappSession(), JwxtSession()) { _, (jwapp, _), fake ->
             val source = AppJwappScoreSource(requireNotNull(jwapp.manager) { "站点上应当挂着会话管家" })
             val terms = runBlocking { source.getGrade(null) }
 
@@ -56,7 +58,7 @@ class JwappScoreSourceJvmTest {
 
     @Test
     fun `精确成绩：教务 xscjcx 给精确总评与绩点，按学期 + 课名两条都读得出`() {
-        withJwappLogin { jwapp, _, fake ->
+        withSiteLogins(JwappSession(), JwxtSession()) { _, (jwapp, _), fake ->
             val source = AppJwappScoreSource(requireNotNull(jwapp.manager) { "站点上应当挂着会话管家" })
             val precise = runBlocking { source.preciseScores() }
 
@@ -83,7 +85,7 @@ class JwappScoreSourceJvmTest {
 
     @Test
     fun `分项成绩：itemPercent 是带百分号的字符串，折算成 0 到 1 的小数`() {
-        withJwappLogin { jwapp, _, fake ->
+        withSiteLogins(JwappSession(), JwxtSession()) { _, (jwapp, _), fake ->
             val source = AppJwappScoreSource(requireNotNull(jwapp.manager) { "站点上应当挂着会话管家" })
             val detail = runBlocking { source.getScoreDetail(JwappFakeUpstream.COURSE_ID) }
 

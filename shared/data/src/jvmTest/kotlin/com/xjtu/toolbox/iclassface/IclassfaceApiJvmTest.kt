@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.iclassface
 
+import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.IclassfaceSession
-import com.xjtu.toolbox.auth.withIclassfaceLogin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,7 +24,7 @@ class IclassfaceApiJvmTest {
         assertEquals(IclassfaceFakeUpstream.CHECKIN_URL, IclassfaceLogin.CHECKIN_URL)
         assertEquals(IclassfaceFakeUpstream.FACE_DETECT_URL, IclassfaceLogin.FACE_DETECT_URL)
 
-        withIclassfaceLogin { site, fake ->
+        withSiteLogin(IclassfaceSession()) { site, fake ->
             assertTrue(site.hasLogin, "真登录应当成功")
             assertTrue(fake.library.credentialPosts.get() > 0, "应当真提交过一次凭据")
             assertTrue(fake.iclassface.orgCallbacks.get() > 0, "应当经过开放平台 authorizesw 那一跳")
@@ -35,7 +35,7 @@ class IclassfaceApiJvmTest {
 
     @Test
     fun `记录：POST checkin records 的表格一行六格算一条，残缺行跳过`() {
-        withIclassfaceLogin { site, fake ->
+        withSiteLogin(IclassfaceSession()) { site, fake ->
             val api = IclassfaceApi(site)
             val date = LocalDate(2026, 6, 4)
             val records = runBlocking { api.fetchRecords(date) }
@@ -56,7 +56,7 @@ class IclassfaceApiJvmTest {
 
     @Test
     fun `空表：当天没有任何记录时给空列表，不是错误`() {
-        withIclassfaceLogin { site, fake ->
+        withSiteLogin(IclassfaceSession()) { site, fake ->
             fake.iclassface.emptyRecords = true
             val api = IclassfaceApi(site)
             val records = runBlocking { api.fetchRecords(LocalDate(2026, 6, 5)) }

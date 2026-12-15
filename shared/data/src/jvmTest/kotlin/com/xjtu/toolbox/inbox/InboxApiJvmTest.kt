@@ -1,10 +1,12 @@
 package com.xjtu.toolbox.inbox
 
-import com.xjtu.toolbox.auth.withYwtbLogin
+import com.xjtu.toolbox.auth.YwtbSession
+import com.xjtu.toolbox.auth.withSiteLogins
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.ywtb.YwtbFakeUpstream
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,7 +24,13 @@ class InboxApiJvmTest {
     /** 走的是真登录链：一网通办门户→ 302 到统一认证→ 凭据表单 POST（密码 RSA 加密）→种 TGC → 302 回跳门户（`ticket=` 是一枚 JWT）→门户页 200 → `idToken` 落进站点令牌；然后`AppInboxSource.refresh` 拿它去打那四路。 */
     @Test
     fun `真登录之后：四路取数写进 store，消息与待办都读得出夹具样本`() {
-        withYwtbLogin { manager, fake ->
+        val handedTokens = CopyOnWriteArrayList<String>()
+        withSiteLogins(YwtbSession(), configure = { onYwtbToken = { handedTokens += it } }) { manager, _, fake ->
+            assertEquals(
+                listOf(YwtbFakeUpstream.ID_TOKEN),
+                handedTokens,
+                "CAS 回跳那枚 JWT 里的 idToken 应当经 onYwtbToken 交给宿主",
+            )
             val source = AppInboxSource(manager)
             val now = System.currentTimeMillis()
             runBlocking { source.refresh(account) }
