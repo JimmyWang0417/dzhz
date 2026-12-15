@@ -53,6 +53,9 @@ import kotlin.math.min
 /** 低于这个不透明度就当完全透明：材质、投影和内容都画不出来，不该再录制/绘制。 */
 private const val InvisibleAlpha = 0.001f
 
+/** 宿主变换（GlassHostTransform）缩放的下限。 */
+private const val MinHostScale = 0.01f
+
 data class CouiFloatingMaterial(
     val firstColor: Color,
     val firstBlendMode: BlendMode,
@@ -262,13 +265,17 @@ private fun Modifier.floatingSurfaces(
         }
     }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
-    val hostScale = com.xjtu.toolbox.ui.glass.LocalGlassSurfaceScale.current
+    val host = com.xjtu.toolbox.ui.glass.LocalGlassHostTransform.current
     return onGloballyPositioned { coordinates = it }.drawWithCache {
         val target = coordinates
-        // 外层容器要的缩放在这里乘进每个主体：读的是状态，动画每一帧都当帧重算采样与形变
-        val k = hostScale?.invoke() ?: 1f
+        // 外层容器要的缩放与透明度（见 GlassHostTransform）在这里乘进每个主体：投影、材质、焦散、内容
+        // 都按主体的 alpha 在着色器里画，不经离屏图，投影不会被裁成矩形。读的是状态，动画每一帧都当帧重算
+        // 缩放留个下限：着色器里要除以缩放（u_invScale），让位动画走到 0 时不能真的是 0
+        val k = (host?.scale?.invoke() ?: 1f).coerceAtLeast(MinHostScale)
+        val a = (host?.alpha?.invoke() ?: 1f).coerceIn(0f, 1f)
         val nodes = surfaces().let { list ->
-            if (k == 1f) list else list.map { it.copy(scaleX = it.scaleX * k, scaleY = it.scaleY * k) }
+            if (k == 1f && a == 1f) list
+            else list.map { it.copy(scaleX = it.scaleX * k, scaleY = it.scaleY * k, alpha = it.alpha * a) }
         }
         require(nodes.size == renderer.surfaceCount)
         if (target?.isAttached == true && size.width > 0f && size.height > 0f &&

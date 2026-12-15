@@ -127,6 +127,8 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
+import com.xjtu.toolbox.ui.glass.LocalGlassHostTransform
+import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
 import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
@@ -1008,20 +1010,17 @@ private fun HomeTopActions(
                     val width = if (searching) 0 else (actionFullWidth * (1f - searchProgress)).roundToInt().coerceAtLeast(0)
                     val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
                     layout(width, placeable.height) { placeable.place(0, 0) }
-                }
-                .graphicsLayer {
-                    val f = 1f - searchProgress
-                    alpha = f
-                    scaleX = f
-                    scaleY = f
                 },
         ) {
-            TopAppBarSearchButton(
-                state = searchState,
-                style = searchStyle,
-                onClick = onSearchExpand,
-                contentDescription = "搜索",
-            )
+            // 渐小、渐淡交给圆钮自己画（见 GlassHostTransform）：外面套图层透明度会把投影裁成矩形
+            ProvideGlassHostTransform(scale = { 1f - searchState.progress.coerceIn(0f, 1f) }, alpha = { 1f - searchState.progress.coerceIn(0f, 1f) }) {
+                TopAppBarSearchButton(
+                    state = searchState,
+                    style = searchStyle,
+                    onClick = onSearchExpand,
+                    contentDescription = "搜索",
+                )
+            }
         }
         // 右侧铃铛也给取消胶囊让位：布局宽度当帧交还（同搜索圆钮），
         // 缩放/透明度仍跟融球同一条进度。内容固定按 48dp 量、右边缘钉在动作区末端，
@@ -1031,36 +1030,49 @@ private fun HomeTopActions(
                 .layout { measurable, constraints ->
                     val width = if (searching) 0 else (actionFullWidth * (1f - searchProgress)).roundToInt().coerceAtLeast(0)
                     val placeable = measurable.measure(Constraints.fixed(actionFullWidth, constraints.maxHeight))
-                    layout(width, placeable.height) { placeable.place(width - placeable.width, 0) }
+                    // 渐小交给渲染器画，点击区不再跟着图层缩小：缩没了就不摆，免得看不见的铃铛压在取消胶囊上抢点击
+                    layout(width, placeable.height) { if (searchProgress < 1f) placeable.place(width - placeable.width, 0) }
                 },
         ) {
-            Box(
-                Modifier.graphicsLayer {
-                    // 视觉宽度始终不超过布局宽度，避免和分裂中的取消胶囊重叠
-                    val f = 1f - searchProgress
-                    alpha = f
-                    scaleX = f
-                    scaleY = f
-                },
-            ) {
-                HomeRoundAction(
-                    onClick = { onInbox(inboxSource) },
-                    source = inboxSource,
-                ) {
-                    InboxBell(
-                        {},
-                        clickable = false,
-                        iconSize = 24.dp,
-                        containerSize = HomeTopActionSize,
-                        showBadge = false,
-                    )
+            // 视觉宽度始终不超过布局宽度，避免和分裂中的取消胶囊重叠。
+            // 玻璃圆钮的渐小、渐淡交给它自己画（见 GlassHostTransform）。角标离铃铛中心有段距离，
+            // 要绕铃铛中心缩，所以单独套一层、把外层（编辑态切换）交下来的宿主变换一并乘进去，里面不再重复乘
+            val shrink = { 1f - searchState.progress.coerceIn(0f, 1f) }
+            val outerHost = LocalGlassHostTransform.current
+            Box {
+                ProvideGlassHostTransform(scale = shrink, alpha = shrink) {
+                    HomeRoundAction(
+                        onClick = { onInbox(inboxSource) },
+                        source = inboxSource,
+                    ) {
+                        InboxBell(
+                            {},
+                            clickable = false,
+                            iconSize = 24.dp,
+                            containerSize = HomeTopActionSize,
+                            showBadge = false,
+                        )
+                    }
                 }
-                if (showInboxBadge) com.xjtu.toolbox.inbox.InboxUnreadBadge(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-2).dp, y = 8.dp)
-                        .anchorCompanion(inboxSource.anchor),
-                )
+                if (showInboxBadge) Box(
+                    // 和圆钮同一块大小、同一个缩放中心
+                    Modifier.matchParentSize().graphicsLayer {
+                        val f = shrink()
+                        val k = f * (outerHost?.scale?.invoke() ?: 1f)
+                        alpha = f * (outerHost?.alpha?.invoke() ?: 1f)
+                        scaleX = k
+                        scaleY = k
+                    },
+                ) {
+                    CompositionLocalProvider(LocalGlassHostTransform provides null) {
+                        com.xjtu.toolbox.inbox.InboxUnreadBadge(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-2).dp, y = 8.dp)
+                                .anchorCompanion(inboxSource.anchor),
+                        )
+                    }
+                }
             }
         }
     }

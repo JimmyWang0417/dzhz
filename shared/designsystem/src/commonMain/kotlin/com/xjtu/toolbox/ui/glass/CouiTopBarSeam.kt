@@ -3,9 +3,15 @@ package com.xjtu.toolbox.ui.glass
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -83,13 +89,66 @@ interface CouiTopBarScrollBehavior {
 }
 
 /**
- * 外层容器交给里面玻璃控件的缩放比例，绘制阶段读；null = 不缩放。
+ * 外层容器交给里面玻璃件（COUI 圆钮、浮层、小岱球）的整体变换：缩放与透明度，绘制阶段读（#992）。
  *
- * 玻璃控件画的是「采样到的背景」和屏幕上真实背景的差：套在外层做缩放的图层里，采样位置要等
- * 位置回调才更新，比屏幕晚一帧，差值会在光晕的矩形范围里露出来。缩放由控件自己画就没有这个问题
- * （采样位置和形变同一帧算）。外层只做淡入淡出是安全的。
+ * **规矩：玻璃件的祖先上，比它投影范围小的容器不做透明度、缩放、模糊、裁切；要做就经这里交给玻璃件。**
+ * COUI 玻璃件的投影画在自身边界外 20–30dp，内部还是几层分开合成的（投影、按外扩矩形裁出的
+ * `Src` 材质贴片、焦散），外层做整体效果只有两种结局，都不对：
+ * - 整层离屏（透明度 < 1 的默认合成、`RenderEffect`、混合模式、`clip`）：离屏图只有容器那么大，
+ *   投影被裁成矩形——进出首页编辑态时右上角圆钮、悬浮小岱球贴边都栽过；
+ * - `ModulateAlpha` 逐层乘透明度：不裁了，但投影和贴片分别变淡再叠，贴片边界露出矩形断层（#983）。
+ * 缩放还多一个毛病：采样位置要等位置回调才更新，比屏幕晚一帧，差值在光晕范围里露出来。
+ *
+ * 交给这里以后，渲染器把缩放和透明度乘进每个主体，投影、材质、焦散、内容在着色器里按同一份
+ * 透明度画，不经离屏图；采样位置与形变同一帧算。没有渲染器的兜底件（经典风格、桌面、网页）
+ * 没有画在边界外的投影，用 [glassHostLayer] 整体套图层即可。
+ * 整页大小的离屏（导航转场让底下整页变淡）不受这条限制：投影本来就在屏幕内，裁不到。
  */
-val LocalGlassSurfaceScale = androidx.compose.runtime.compositionLocalOf<(() -> Float)?> { null }
+@Stable
+class GlassHostTransform internal constructor(
+    /** 整体缩放，1 = 原大；以各主体自己的中心为轴。 */
+    val scale: () -> Float,
+    /** 整体不透明度，0..1。 */
+    val alpha: () -> Float,
+)
+
+/** 当前作用域的宿主变换；null = 外层没有要求。嵌套的 [ProvideGlassHostTransform] 逐层相乘。 */
+val LocalGlassHostTransform = androidx.compose.runtime.compositionLocalOf<GlassHostTransform?> { null }
+
+/**
+ * 让 [content] 里的玻璃件整体缩放、变淡，代替在外面套 `graphicsLayer` / `fadeIn` / `Modifier.alpha`。
+ * 和外层已有的宿主变换相乘；两个值都在绘制阶段读，动画每帧变化不触发重组。
+ */
+@Composable
+fun ProvideGlassHostTransform(
+    scale: () -> Float = { 1f },
+    alpha: () -> Float = { 1f },
+    content: @Composable () -> Unit,
+) {
+    val outer = LocalGlassHostTransform.current
+    val currentScale by rememberUpdatedState(scale)
+    val currentAlpha by rememberUpdatedState(alpha)
+    val transform = remember(outer) {
+        GlassHostTransform(
+            scale = { (outer?.scale?.invoke() ?: 1f) * currentScale() },
+            alpha = { (outer?.alpha?.invoke() ?: 1f) * currentAlpha().coerceIn(0f, 1f) },
+        )
+    }
+    CompositionLocalProvider(LocalGlassHostTransform provides transform, content = content)
+}
+
+/**
+ * 没有 COUI 渲染器的兜底件照宿主变换整体缩放、变淡。只给兜底件用：它们没有画在边界外的投影，
+ * 套图层透明度裁不到什么；COUI 玻璃件不要用它，宿主变换由渲染器读。
+ */
+fun Modifier.glassHostLayer(transform: GlassHostTransform?): Modifier =
+    if (transform == null) this
+    else graphicsLayer {
+        val k = transform.scale()
+        scaleX = k
+        scaleY = k
+        alpha = transform.alpha()
+    }
 
 /** 每页（或每个 tab）一份 COUI 折叠状态；与 COUI `CouiTopAppBarDefaults.exitUntilCollapsedScrollBehavior` 等价。 */
 @Composable
