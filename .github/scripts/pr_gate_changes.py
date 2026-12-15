@@ -2,7 +2,9 @@
 """PR Gate 改动路径分析器：决定 app / jvm / wasm 开关及 jvm job 的具体 Gradle 任务。
 
 设计原则：
-1. 只有叶子目录（app/、feature/<known>/、server/、desktop/、web/）的改动才会降级/收窄；
+1. 只有叶子目录（app/、feature/<known>/、server/、desktop/、web/）的改动才会降级/收窄。
+   feature 不是真叶子：`:core` 依赖全部 feature，`:data`、`:desktop`、`:server`、`:web` 又依赖 `:core`，
+   所以改 feature 时连带跑 core、data 的 jvmTest、desktop、server 与 wasm；
    core/、shared/、data/、testkit/、plugin/、build-logic/、gradle/、根构建脚本、
    以及任何不认识的路径或不在 settings.gradle.kts 里的 feature 模块一律退回全量。
 2. 仅文档、模板、.github/scripts/ 以及与 App 构建/测试无关的机器人 workflow 会被忽略。
@@ -28,7 +30,7 @@ IGNORED_REGEX = re.compile(
     r"(^|/)[^/]*\.md$"
     r"|^docs/"
     r"|^\.github/(ISSUE_TEMPLATE|DISCUSSION_TEMPLATE|scripts)/"
-    r"|^\.github/workflows/(announce|sync-announce|discussion-commands|vote-tally)\.yml$"
+    r"|^\.github/workflows/(announce|discussion-commands|vote-tally|beta-sync|main-guard|issue-lifecycle|codeql)\.yml$"
 )
 
 FEATURE_INCLUDE_REGEX = re.compile(r'include\(\s*":feature:([A-Za-z0-9_-]+)"\s*\)')
@@ -130,12 +132,12 @@ def plan_jobs(
             parts = path.split("/")
             # 必须是 feature/<known_module>/<...>；直接改 feature/ 下文件或未知子模块一律退回全量
             if len(parts) >= 3 and parts[1] in known_features:
-                mod = parts[1]
+                feature_modules.add(parts[1])
+                # :core 依赖全部 feature，desktop / server / web 经 :core 也依赖它们
                 app = True
-                feature_modules.add(mod)
-                # :web 的 ArchiveFixture 依赖 feature:settings 的 commonTest
-                if mod == "settings":
-                    wasm = True
+                wasm = True
+                need_server = True
+                need_desktop = True
             else:
                 fallback_files.append(path)
         else:
@@ -153,6 +155,8 @@ def plan_jobs(
         )
 
     tasks: list[str] = [f":feature:{mod}:jvmTest" for mod in sorted(feature_modules)]
+    if feature_modules:
+        tasks += [":core:jvmTest", ":data:jvmTest"]
     if need_server:
         tasks.append(":server:test")
     if need_desktop:
@@ -218,7 +222,7 @@ def self_test() -> None:
             ".github/scripts/discussion_commands.py",
             ".github/workflows/discussion-commands.yml",
             ".github/workflows/announce.yml",
-            ".github/workflows/sync-announce.yml",
+            ".github/workflows/codeql.yml",
             ".github/workflows/vote-tally.yml",
         ],
         known,
@@ -236,11 +240,13 @@ def self_test() -> None:
         p = plan_jobs([wf], known)
         assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (True, True, True, FULL_JVM_TASKS), (wf, p)
 
-    # 3. 单个 feature/* 改动：只跑该模块的 jvmTest + app，不跑 wasm
+    # 3. 单个 feature/* 改动：该模块 + 依赖它的 core、data、server、desktop，以及 app 与 wasm
     p = plan_jobs(["feature/game/src/commonMain/kotlin/Foo.kt"], known)
-    assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (True, True, False, ":feature:game:jvmTest"), p
+    assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (
+        True, True, True, ":feature:game:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
+    ), p
 
-    # 4. 多个 feature/* 且包含 feature/settings：带 wasm，且任务列表去重排序
+    # 4. 多个 feature/*：任务列表去重排序
     p = plan_jobs(
         [
             "feature/settings/src/commonMain/kotlin/A.kt",
@@ -253,7 +259,7 @@ def self_test() -> None:
         True,
         True,
         True,
-        ":feature:game:jvmTest :feature:settings:jvmTest",
+        ":feature:game:jvmTest :feature:settings:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
     ), p
 
     # 5. 仅 server / 仅 desktop / 组合
@@ -267,8 +273,8 @@ def self_test() -> None:
     assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (
         True,
         True,
-        False,
-        ":feature:schedule:jvmTest :server:test",
+        True,
+        ":feature:schedule:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
     ), p
 
     # 6. 仅 app / 仅 web
@@ -323,8 +329,8 @@ def self_test() -> None:
     assert (p.app, p.jvm, p.wasm, p.jvm_tasks) == (
         True,
         True,
-        False,
-        ":feature:game:jvmTest :feature:schedule:jvmTest",
+        True,
+        ":feature:game:jvmTest :feature:schedule:jvmTest :core:jvmTest :data:jvmTest :server:test :desktop:test",
     ), p
 
     print(f"pr_gate_changes self-test ok ({len(known)} features)")
