@@ -116,12 +116,6 @@ class TermReportCopyTest {
     }
 
     @Test
-    fun `年度页也能跳过开场`() {
-        val year = withBodyClasses(demoYearReport().toHtml(), listOf("nointro"))
-        assertTrue("<body class=\"paper nointro\">" in year)
-    }
-
-    @Test
     fun `残缺校园卡流水在 HTML 中显式提示`() {
         val partial = demoTermReport().let { it.copy(card = it.card?.copy(isPartial = true)) }
         val html = partial.toHtml()

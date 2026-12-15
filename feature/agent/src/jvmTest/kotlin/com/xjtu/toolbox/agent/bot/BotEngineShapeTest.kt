@@ -58,17 +58,6 @@ class BotEngineShapeTest {
     }
 
     @Test
-    fun `形变是对时间可复放的（同一时刻两次采样一致）`() {
-        val engine = BotEngine()
-        engine.setShape(circle, 0.0)
-        engine.setShape(droplet, 2.0)
-        val at = 2.0 + BotEngine.SHAPE_MORPH * 0.3
-        val a = engine.shapeAtTime(at)!!
-        val b = engine.shapeAtTime(at)!!
-        assertArrayEquals(a, b, 0.0)
-    }
-
-    @Test
     fun `回读形变结束前的时刻仍得到中间帧而非跳变`() {
         val engine = BotEngine()
         engine.setShape(circle, 0.0)

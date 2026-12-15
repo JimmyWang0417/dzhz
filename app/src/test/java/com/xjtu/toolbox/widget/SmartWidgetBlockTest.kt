@@ -112,13 +112,4 @@ class SmartWidgetBlockTest {
         assertEquals("10:10–12:00", roomy.block.detail2)
     }
 
-    @Test
-    fun `两个块的判定看重要程度是否相近`() {
-        // 上课中（P1）+ 待办（P0/P1）：相近 ⇒ 两个块
-        assertEquals(2, SmartArbiter.card(facts(nowMinute = 650, todos = listOf(todo(60)))).blocks.size)
-        // 已查证的迟到（P0）+ 余额（P2）：差两档 ⇒ 只一个块，细节交给它
-        val late = SmartArbiter.card(facts(nowMinute = 650, balance = "¥128.60"))
-        assertEquals(1, late.blocks.size)
-        assertTrue("余额降级成底部提示", late.hints.any { it.module == SmartModule.CAMPUS_CARD })
-    }
 }

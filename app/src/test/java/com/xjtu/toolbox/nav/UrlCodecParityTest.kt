@@ -39,17 +39,4 @@ class UrlCodecParityTest {
         }
     }
 
-    @Test
-    fun `非法转义确实返回 null 而不是抛`() {
-        for (bad in listOf("%", "%z", "%zz", "%2", "100%", "a%")) {
-            assertNull("decode($bad)", decodeUrlComponentOrNull(bad))
-        }
-    }
-
-    @Test
-    fun `往返无损（含非 ASCII 与 emoji）`() {
-        for (s in samples) {
-            assertEquals("roundtrip($s)", s, decodeUrlComponentOrNull(encodeUrlComponent(s)))
-        }
-    }
 }

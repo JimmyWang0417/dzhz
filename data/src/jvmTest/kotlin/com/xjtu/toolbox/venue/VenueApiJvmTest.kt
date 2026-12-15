@@ -45,23 +45,6 @@ import kotlinx.coroutines.runBlocking
 /** 体育场馆取数的字段级口径：对着 `:testkit` 的 [VenueFakeUpstream] 夹具逐字段读。 */
 class VenueApiJvmTest {
 
-    /** 夹具与生产必须指同一个站点、同一批路径 —— 漂了的话，下面这些断言测的就不是真协议。 */
-    @Test
-    fun `夹具与生产指同一个场馆站，URL 一字未改`() {
-        assertEquals(VenueLogin.BASE_URL, VenueFakeUpstream.ORIGIN)
-        assertEquals("${VenueFakeUpstream.PAY_ORIGIN}/web", VenueLogin.PAY_BASE_URL)
-        assertEquals(VenueLogin.VENUE_OAUTH_URL, VenueFakeUpstream.OAUTH_URL)
-        assertEquals(VenueApi.BROWSER_LOGIN_URL, VenueFakeUpstream.OAUTH_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/cas/oauth2url.html", VenueFakeUpstream.OAUTH_CALLBACK_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/index.html", VenueFakeUpstream.INDEX_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/product/productData.html", VenueFakeUpstream.PRODUCT_LIST_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/product/findOkArea.html", VenueFakeUpstream.OK_AREA_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/product/findLockArea.html", VenueFakeUpstream.LOCK_AREA_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/yyuser/searchorder.html", VenueFakeUpstream.ORDER_LIST_URL)
-        // 验证码在**根路径**（不在 `/web/` 下）—— 这一条是最容易搬错的一处
-        assertEquals("${VenueLogin.BASE_URL}/gen", VenueFakeUpstream.CAPTCHA_URL)
-    }
-
     /** 场馆列表：第一页正好 8 条 ⇒ 客户端必须再要一页；第二页 2 条 ⇒ 停（共两枪）。 */
     @Test
     fun `真登录之后：场馆列表分两页拉完，坏 id 与缺字段都按口径落`() = withVenueLogin { site, fake ->

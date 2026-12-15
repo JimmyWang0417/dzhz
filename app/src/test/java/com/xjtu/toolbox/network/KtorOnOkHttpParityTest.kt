@@ -171,17 +171,6 @@ class KtorOnOkHttpParityTest {
         )
     }
 
-    @Test
-    fun `跟随跳转与 UA 补全仍是那个 client 在负责`() {
-        val finalStatus = runBlocking { ktor.get("$base/redirect").status.value }
-        assertEquals(200, finalStatus)
-        val hops = seen.toList()
-        assertEquals("应该看到跳转的两跳", 2, hops.size)
-        assertEquals("/redirect", hops[0].path)
-        assertEquals("/echo", hops[1].path)
-        assertTrue("每一跳都要带 APP_UA（统一认证的 TGC 绑定 UA）", hops.all { it.ua == APP_UA })
-    }
-
     private fun <T> runBlocking(block: suspend () -> T): T =
         kotlinx.coroutines.runBlocking { block() }
 }

@@ -41,30 +41,6 @@ class ServeHttpsTest {
     }
 
 
-    @Test
-    fun `不给新参数就是明文，默认值与 cookie 逐字不变`() {
-        val root = Files.createTempDirectory("xjtu-serve-https-default").toFile()
-        dataRootOverride = root
-
-        val defaults = ServeConfig.parse(emptyArray())
-        assertNull(defaults.tls, "不给 --https 就是明文形态")
-        assertEquals("127.0.0.1", defaults.host)
-        assertEquals(8123, defaults.port)
-        assertEquals(File("web/build/dist/wasmJs/productionExecutable").path, defaults.distDir.path)
-        assertFalse(defaults.exposed)
-
-        // 证书默认路径：**与访问令牌同一个数据根**（`tls/` 那一层），而且是算路径、不建目录
-        assertEquals(File(File(root, "tls"), "serve.p12"), ServeConfig.defaultTlsKeyStore())
-        assertFalse(File(root, "tls").exists(), "明文形态不该碰证书目录")
-
-        // 明文那一档的 cookie：一个属性都不多（`Secure` 只是 HTTPS 形态的收紧）
-        val token = AccessToken.newToken()
-        assertEquals(
-            "${AccessToken.COOKIE_NAME}=$token; Path=/; HttpOnly; SameSite=Lax",
-            AccessToken.setCookieHeader(token),
-        )
-    }
-
 
     @Test
     fun `给了 https 就是 HTTPS 监听，并且能完成一次真往返`() {

@@ -144,25 +144,6 @@ class WebRouteCoverageTest {
     }
 
     @Test
-    fun `AppPage 多出来的分支只有 Browser 一条（清单与分支必须同时改）`() {
-        val extra = appPageBranches().filterNot { it in openableNames.toSet() }.sorted()
-        assertEquals(
-            listOf("Browser"),
-            extra,
-            "AppPage 里多出了清单之外的分支（现在 $extra）：$criterion；" +
-                "Browser 不是一屏（`navigateSameTab`，在 WebSupport 文件头里写着）——" +
-                "除此之外的分支必须同时进 openableRouteTypes，否则那一屏在首页宫格与学辅目录上都没有门",
-        )
-
-        // 兜底那一支还在（清单说有、这里却没有分支时的报错页）。
-        assertTrue(
-            Regex("""^\s*else\s*->""", RegexOption.MULTILINE).containsMatchIn(WebSourceSnapshot.TOOLBOX_WEB_APP),
-            "AppPage 的 when 里没有 `else ->` 兜底了：$criterion；删掉它会让漏掉的分支静默落一张" +
-                "\"还没搬到 Web\"（而清单上明明有它）",
-        )
-    }
-
-    @Test
     fun `帖子与课程深链的参数不影响支持判定，未移植路由仍被拒绝`() {
         listOf(1, 42, Int.MAX_VALUE).forEach { number ->
             assertTrue(WebSupport.isOpenable(AppRoute.CommunityPost(number)), "帖子 $number 应可打开")

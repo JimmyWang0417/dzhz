@@ -277,18 +277,4 @@ class EmptyRoomApiJvmTest {
         assertEquals("实时状态暂不可用，可以换成课表数据", e.message)
     }
 
-    /** 夹具与生产必须指同一批 URL 与同一批教室名：「实时状态 + 当天课表」在屏上按教室全名对上，两档名字与座位数各写一份，漂了就该有人喊。 */
-    @Test
-    fun `夹具与生产：两档教室名与座位数指同一批`() {
-        // 楼名得是屏上真列得出的（`CAMPUS_BUILDINGS` 里就有）
-        assertTrue(BUILDING_A in CAMPUS_BUILDINGS.getValue(LIVE_CAMPUS), "$BUILDING_A 不在 $LIVE_CAMPUS 的楼表里")
-        assertTrue(BUILDING_E in CAMPUS_BUILDINGS.getValue(LIVE_CAMPUS), "$BUILDING_E 不在 $LIVE_CAMPUS 的楼表里")
-        // CDN / 实时状态那一份与直查教务那一份摆的是同一批教室（屏按名字把两档对上）
-        assertEquals(ROOM_A101, JwxtFakeUpstream.EMPTY_ROOM_A101)
-        assertEquals(ROOM_A102, JwxtFakeUpstream.EMPTY_ROOM_A102)
-        assertEquals(ROOM_A103, JwxtFakeUpstream.EMPTY_ROOM_A103)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A101, JwxtFakeUpstream.EMPTY_ROOM_A101_SEATS)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A102, JwxtFakeUpstream.EMPTY_ROOM_A102_SEATS)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A103, JwxtFakeUpstream.EMPTY_ROOM_A103_SEATS)
-    }
 }

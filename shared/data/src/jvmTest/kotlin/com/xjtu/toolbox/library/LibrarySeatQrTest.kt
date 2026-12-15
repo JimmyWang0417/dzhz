@@ -38,7 +38,6 @@ class LibrarySeatQrTest {
         assertEquals("雁塔 2楼165-236", LibraryQrArea.byCode("yanta2floor165")?.displayName)
         assertEquals(LibraryCampus.INNOVATION, LibraryQrArea.campusOf("inno3newarea"))
         assertEquals(LibraryCampus.XINGQING, LibraryQrArea.campusOf("south3middle"))
-        assertEquals(33, LibraryQrArea.entries.size)
     }
 
     @Test

@@ -33,7 +33,9 @@ import kotlin.test.Test
 class PlanRenderPreviewJvmTest {
     @Test
     fun renderAll() {
-        val dumpPath = System.getenv("LIB_SEATS_DUMP") ?: return
+        val dumpPath = System.getenv("LIB_SEATS_DUMP")
+        org.junit.Assume.assumeTrue("出图工具：设 LIB_SEATS_DUMP 指向座位快照才跑", dumpPath != null)
+        dumpPath!!
         val dump = Json.parseToJsonElement(File(dumpPath).readText()) as JsonObject
         val out = File("build/plan-preview").apply { mkdirs() }
         val only = System.getenv("LIB_PLAN_AREAS")?.split(',')?.map { it.trim() }?.toSet()

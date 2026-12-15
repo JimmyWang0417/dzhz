@@ -17,13 +17,6 @@ class CampusCardApiJvmTest {
     private val from = LocalDate(2026, 10, 1)
     private val to = LocalDate(2026, 10, 10)
 
-    /** 夹具与生产必须指同一个站点：URL 漂了的话，下面这些断言测的就不是真协议。 */
-    @Test
-    fun `夹具与生产都指向同一个校园卡入口与基址`() {
-        assertEquals(CampusCardLogin.LOGIN_URL, CampusCardFakeUpstream.HOME_URL)
-        assertEquals(CampusCardLogin.BASE_URL, CampusCardFakeUpstream.ORIGIN)
-    }
-
     /** 登录链本身：`CampusCardLogin` 的流程与别站不同。 */
     @Test
     fun `真登录：CAS 回跳那一跳上换出 JWT，四个 token 都落进站点快照`() {

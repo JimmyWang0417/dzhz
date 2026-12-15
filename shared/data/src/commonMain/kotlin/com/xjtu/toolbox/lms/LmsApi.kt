@@ -548,83 +548,6 @@ class LmsApi(private val site: SiteSession) {
         }
     }
 
-    private fun extractForumTopic(obj: JsonObject, categoryId: Int): LmsForumTopic {
-        val createdByObj = obj.get("created_by").safeObject()
-        val enrollments = obj.get("enrollments").safeArray()
-        val role = enrollments.firstOrNull()?.safeObject()?.arr("roles")?.firstOrNull()?.safeStringOrNull()
-        val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
-            try { extractUpload(elem.jsonObject, baseUrl) } catch (_: Exception) { null }
-        }
-        val topicId = obj.get("id").safeInt()
-
-        return LmsForumTopic(
-            id = topicId,
-            categoryId = categoryId,
-            title = obj.get("title").safeStringOrNull().orEmpty(),
-            content = obj.get("content").safeStringOrNull().orEmpty(),
-            createdAt = obj.get("created_at").safeStringOrNull().orEmpty(),
-            updatedAt = obj.get("updated_at").safeStringOrNull(),
-            createdBy = LmsForumUser(
-                id = createdByObj?.get("id").safeInt(),
-                name = createdByObj?.get("name").safeStringOrNull().orEmpty(),
-                nickname = createdByObj?.get("nickname").safeStringOrNull(),
-                userNo = createdByObj?.get("user_no").safeStringOrNull(),
-                role = role
-            ),
-            replyCount = obj.get("reply_count").safeInt(),
-            unreadReplyCount = obj.get("unread_reply_count").safeInt(),
-            likeCount = obj.get("like_count").safeInt(),
-            currentUserLiked = obj.get("current_user_liked").safeBoolean(),
-            currentUserRead = obj.get("current_user_read").safeBoolean(),
-            isHotTopic = obj.get("is_hot_topic").safeBoolean(),
-            isTeacherTop = obj.get("is_teacher_top").safeBoolean(),
-            topicToppedSort = obj.get("topic_topped_sort").safeInt(),
-            userVisitsNumber = obj.get("user_visits_number").safeInt(),
-            uploads = uploads
-        )
-    }
-
-    private fun extractForumReply(obj: JsonObject, topicId: Int): LmsForumReply {
-        val createdByObj = obj.get("created_by").safeObject()
-        val comments = obj.arr("comments")?.mapNotNull { elem ->
-            try {
-                val cObj = elem.jsonObject
-                val cCreatedBy = cObj.get("created_by").safeObject()
-                LmsForumComment(
-                    id = cObj.get("id").safeInt(),
-                    content = cObj.get("content").safeStringOrNull().orEmpty(),
-                    createdAt = cObj.get("created_at").safeStringOrNull().orEmpty(),
-                    createdBy = LmsForumUser(
-                        id = cCreatedBy?.get("id").safeInt(),
-                        name = cCreatedBy?.get("name").safeStringOrNull().orEmpty(),
-                        nickname = cCreatedBy?.get("nickname").safeStringOrNull(),
-                        userNo = cCreatedBy?.get("user_no").safeStringOrNull()
-                    ),
-                    likeCount = cObj.get("like_count").safeInt()
-                )
-            } catch (_: Exception) { null }
-        }.orEmpty()
-
-        return LmsForumReply(
-            id = obj.get("id").safeInt(),
-            topicId = topicId,
-            content = obj.get("content").safeStringOrNull().orEmpty(),
-            createdAt = obj.get("created_at").safeStringOrNull().orEmpty(),
-            updatedAt = obj.get("updated_at").safeStringOrNull(),
-            createdBy = LmsForumUser(
-                id = createdByObj?.get("id").safeInt(),
-                name = createdByObj?.get("name").safeStringOrNull().orEmpty(),
-                nickname = createdByObj?.get("nickname").safeStringOrNull(),
-                userNo = createdByObj?.get("user_no").safeStringOrNull()
-            ),
-            likeCount = obj.get("like_count").safeInt(),
-            currentUserLiked = obj.get("current_user_liked").safeBoolean(),
-            replyCount = obj.get("reply_count").safeInt(),
-            userVisitsNumber = obj.get("user_visits_number").safeInt(),
-            comments = comments
-        )
-    }
-
     // ── 内部方法 ──────────────────────
 
     private suspend fun injectMarkedAttachments(sub: LmsSubmissionItem): LmsSubmissionItem {
@@ -1299,4 +1222,84 @@ private class ExpiringCache<K : Any, V : Any>(private val ttlMs: Long) {
     fun remove(key: K) {
         map.remove(key)
     }
+}
+
+
+/** 讨论区一条主题的解析（公开给单测；`LmsApi.getForumTopics` 用它）。 */
+internal fun extractForumTopic(obj: JsonObject, categoryId: Int, baseUrl: String = LmsLogin.BASE_URL): LmsForumTopic {
+    val createdByObj = obj.get("created_by").safeObject()
+    val enrollments = obj.get("enrollments").safeArray()
+    val role = enrollments.firstOrNull()?.safeObject()?.arr("roles")?.firstOrNull()?.safeStringOrNull()
+    val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
+        try { extractUpload(elem.jsonObject, baseUrl) } catch (_: Exception) { null }
+    }
+    val topicId = obj.get("id").safeInt()
+
+    return LmsForumTopic(
+        id = topicId,
+        categoryId = categoryId,
+        title = obj.get("title").safeStringOrNull().orEmpty(),
+        content = obj.get("content").safeStringOrNull().orEmpty(),
+        createdAt = obj.get("created_at").safeStringOrNull().orEmpty(),
+        updatedAt = obj.get("updated_at").safeStringOrNull(),
+        createdBy = LmsForumUser(
+            id = createdByObj?.get("id").safeInt(),
+            name = createdByObj?.get("name").safeStringOrNull().orEmpty(),
+            nickname = createdByObj?.get("nickname").safeStringOrNull(),
+            userNo = createdByObj?.get("user_no").safeStringOrNull(),
+            role = role
+        ),
+        replyCount = obj.get("reply_count").safeInt(),
+        unreadReplyCount = obj.get("unread_reply_count").safeInt(),
+        likeCount = obj.get("like_count").safeInt(),
+        currentUserLiked = obj.get("current_user_liked").safeBoolean(),
+        currentUserRead = obj.get("current_user_read").safeBoolean(),
+        isHotTopic = obj.get("is_hot_topic").safeBoolean(),
+        isTeacherTop = obj.get("is_teacher_top").safeBoolean(),
+        topicToppedSort = obj.get("topic_topped_sort").safeInt(),
+        userVisitsNumber = obj.get("user_visits_number").safeInt(),
+        uploads = uploads
+    )
+}
+
+/** 讨论区一条回复（含楼中楼评论）的解析（公开给单测；`LmsApi.getTopicReplies` 用它）。 */
+internal fun extractForumReply(obj: JsonObject, topicId: Int, baseUrl: String = LmsLogin.BASE_URL): LmsForumReply {
+    val createdByObj = obj.get("created_by").safeObject()
+    val comments = obj.arr("comments")?.mapNotNull { elem ->
+        try {
+            val cObj = elem.jsonObject
+            val cCreatedBy = cObj.get("created_by").safeObject()
+            LmsForumComment(
+                id = cObj.get("id").safeInt(),
+                content = cObj.get("content").safeStringOrNull().orEmpty(),
+                createdAt = cObj.get("created_at").safeStringOrNull().orEmpty(),
+                createdBy = LmsForumUser(
+                    id = cCreatedBy?.get("id").safeInt(),
+                    name = cCreatedBy?.get("name").safeStringOrNull().orEmpty(),
+                    nickname = cCreatedBy?.get("nickname").safeStringOrNull(),
+                    userNo = cCreatedBy?.get("user_no").safeStringOrNull()
+                ),
+                likeCount = cObj.get("like_count").safeInt()
+            )
+        } catch (_: Exception) { null }
+    }.orEmpty()
+
+    return LmsForumReply(
+        id = obj.get("id").safeInt(),
+        topicId = topicId,
+        content = obj.get("content").safeStringOrNull().orEmpty(),
+        createdAt = obj.get("created_at").safeStringOrNull().orEmpty(),
+        updatedAt = obj.get("updated_at").safeStringOrNull(),
+        createdBy = LmsForumUser(
+            id = createdByObj?.get("id").safeInt(),
+            name = createdByObj?.get("name").safeStringOrNull().orEmpty(),
+            nickname = createdByObj?.get("nickname").safeStringOrNull(),
+            userNo = createdByObj?.get("user_no").safeStringOrNull()
+        ),
+        likeCount = obj.get("like_count").safeInt(),
+        currentUserLiked = obj.get("current_user_liked").safeBoolean(),
+        replyCount = obj.get("reply_count").safeInt(),
+        userVisitsNumber = obj.get("user_visits_number").safeInt(),
+        comments = comments
+    )
 }

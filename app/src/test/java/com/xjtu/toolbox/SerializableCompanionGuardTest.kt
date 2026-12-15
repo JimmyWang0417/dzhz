@@ -8,6 +8,9 @@ import java.io.File
  * `@Serializable` 类的伴生对象不能是 private / internal / protected：序列化插件把 serializer() 放进伴生对象，
  * 别的类要跨类读它；正式版经 R8 内联后变成直接读私有字段，运行时 IllegalAccessError（5.0.8 崩过）。
  * 调试版不开 R8 测不出来，所以在这里扫源码拦住。
+ *
+ * 扫的是**全仓**各模块的生产源集（`<模块>/src/<xxx>Main/`），不只 `:app`：正式包里的代码大半在
+ * `shared/`、`feature/` 下各模块与 `data`，5.0.8 出事的 ScheduleChangeEvent 如今就在 `shared/model`。
  */
 class SerializableCompanionGuardTest {
 
@@ -15,11 +18,39 @@ class SerializableCompanionGuardTest {
 
     @Test
     fun `Serializable 类不许有受限的伴生对象`() {
-        val offenders = File("src/main/java").walkTopDown()
-            .filter { it.extension == "kt" }
-            .flatMap { f -> findOffenders(f.readText()).map { "${f.path}:$it" } }
-            .toList()
+        val repoRoot = File("..").canonicalFile
+        val sources = productionSources(repoRoot)
+        assertTrue("没扫到源码，仓库根认错了：$repoRoot", sources.size > 500)
+        val offenders = sources
+            .flatMap { f -> findOffenders(f.readText()).map { "${f.relativeTo(repoRoot).path}:$it" } }
         assertTrue("这些 @Serializable 类的伴生对象不是 public：\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
+    /** 各模块 `src/<xxx>Main/` 下的 .kt（测试源集、构建产物、隐藏目录与 worktree 都跳过）。 */
+    private fun productionSources(root: File): List<File> =
+        root.walkTopDown()
+            .onEnter { dir -> dir == root || !(dir.name == "build" || dir.name.startsWith(".") || dir.name == "node_modules") }
+            .filter { f ->
+                f.isFile && f.extension == "kt" &&
+                    f.relativeTo(root).invariantSeparatorsPath.split('/').let { parts ->
+                        val i = parts.indexOf("src")
+                        i >= 0 && i + 1 < parts.size && parts[i + 1].endsWith("Main")
+                    }
+            }
+            .toList()
+
+    @Test
+    fun `别的类里按类型取序列化器能读回来`() {
+        // 5.0.8 崩在保存调课记录：别的类里 encodeToString<List<ScheduleChangeEvent>>() 读它的伴生对象。
+        // 调试版测不出 R8 内联后的那种崩法，这里只保住「能跨类序列化往返」这一层。
+        val events = listOf(
+            com.xjtu.toolbox.schedule.ScheduleChangeEvent(
+                courseName = "高数", kind = com.xjtu.toolbox.schedule.ScheduleChangeEvent.Kind.CANCELLED,
+                fromDay = 1, fromStartSection = 1, fromEndSection = 2, weeks = listOf(4),
+            ),
+        )
+        val json = com.xjtu.toolbox.util.AppJson.encodeToString(events)
+        org.junit.Assert.assertEquals(events, com.xjtu.toolbox.util.AppJson.decodeFromString<List<com.xjtu.toolbox.schedule.ScheduleChangeEvent>>(json))
     }
 
     /** 返回违规伴生对象所在行号。按花括号建出每个块的「头部文本」，伴生对象的上一层块头带 @Serializable 即违规。 */

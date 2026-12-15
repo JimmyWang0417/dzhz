@@ -20,14 +20,6 @@ data class CommunityActivity(
 fun discussionNumberOf(url: String): Int? =
     Regex("""/discussions/(\d+)""").find(url)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
 
-/**
- * 评论地址里的锚点：`.../discussions/42#discussioncomment-123` → `discussioncomment-123`。
- *
- * 只认 GitHub 评论锚点这一种写法；帖子本身（没有 `#`）返回 null。
- */
-fun discussionCommentAnchor(url: String): String? =
-    Regex("""#(discussioncomment-\d+)""").find(url)?.groupValues?.get(1)
-
 /** [fresh] 要推的新条目；[seen] 每项这一轮看到的全部 id，交给存储记为已见；[baselined] 已建过基线的项。 */
 data class CommunityDelta(
     val fresh: List<CommunityActivity>,

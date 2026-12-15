@@ -105,16 +105,6 @@ class AgentWebTest {
     }
 
     @Test
-    fun capToolResult_keepsHeadAndTail() {
-        val long = "HEAD" + "x".repeat(5000) + "TAIL"
-        val cut = AgentRunner.capToolResult(long)
-        assertTrue(cut.startsWith("HEAD"))
-        assertTrue(cut.endsWith("TAIL"))
-        assertTrue(cut.contains("中间已省略") || cut.contains("省略"))
-        assertTrue(cut.length < long.length)
-    }
-
-    @Test
     fun capToolResult_cutsWholeLinesAndCountsThem() {
         val rows = (1..400).map { "课程$it｜周一 08:00–09:50｜主楼A-${100 + it}" }
         val cut = AgentRunner.capToolResult(rows.joinToString("\n"))

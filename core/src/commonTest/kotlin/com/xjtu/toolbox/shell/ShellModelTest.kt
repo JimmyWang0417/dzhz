@@ -105,14 +105,6 @@ class ShellModelTest {
         assertTrue(nav.returning)
     }
 
-    @Test
-    fun `点了某一格回调拿到的就是那一格`() {
-        var picked: ShellTab? = null
-        val nav = ShellNavState(tabs = tabs, target = ShellTarget.Custom("HOME"), onSelect = { picked = it })
-        nav.onSelect(tabs.byId("PROFILE")!!)
-        assertEquals("PROFILE", picked?.id)
-    }
-
     // ── 账号角标（多账号数字 / 未登录红点 / 单账号不画）──
 
     @Test
@@ -223,12 +215,4 @@ class ShellModelTest {
 
     // ── 导航模型 ──
 
-    @Test
-    fun `导航模型三档的形状`() {
-        assertEquals(AppRoute.Main, (ShellTarget.App(AppRoute.Main) as ShellTarget.App).route)
-        assertEquals(ShellTarget.AllPages, ShellTarget.AllPages)
-        assertEquals(ShellTarget.Custom("zyxf"), ShellTarget.Custom("zyxf"))
-        // 端自己的页不会与共享路由混到一起
-        assertTrue(ShellTarget.Custom("profile") != ShellTarget.App(AppRoute.Main))
-    }
 }

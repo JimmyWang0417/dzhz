@@ -70,8 +70,6 @@ class SportsSelectorRenderingTest {
             val middleX = (card.center.x - rootBounds.left).toInt()
             val middleY = (card.center.y - rootBounds.top).toInt()
             assertNotEquals("The press feedback must actually be active", before.getPixel(middleX, middleY), pressed.getPixel(middleX, middleY))
-            val output = File("build/reports/sports-ui").apply { mkdirs() }
-            File(output, "selector-pressed.png").outputStream().use { pressed.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } finally {
             selector.performTouchInput { up() }
             compose.mainClock.autoAdvance = true

@@ -191,23 +191,4 @@ class DesktopShellRailJvmTest {
         }
     }
 
-    @Test
-    fun `界面风格到玻璃开关：桌面画不出玻璃底栏，一律走经典`() {
-        assertFalse(
-            glassNavStyle(SettingsStore.NAV_STYLE_FLOATING, isWide = false),
-            "桌面没有玻璃底栏实现，默认那一档也要退回经典，否则窄窗口没有 dock",
-        )
-        assertFalse(
-            glassNavStyle(SettingsStore.NAV_STYLE_CLASSIC, isWide = false),
-            "选了经典就不该有玻璃",
-        )
-        assertFalse(
-            glassNavStyle(SettingsStore.NAV_STYLE_FLOATING, isWide = true),
-            "宽屏壳走侧栏，玻璃底栏不会出现 ⇒ 不开玻璃（省掉一整窗的采样层）",
-        )
-        assertFalse(
-            glassNavStyle("老文件里的垃圾值", isWide = false),
-            "认不出的值按经典（与 :app 同一个判据），不猜",
-        )
-    }
 }

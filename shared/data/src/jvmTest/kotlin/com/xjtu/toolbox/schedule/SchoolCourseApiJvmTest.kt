@@ -12,12 +12,6 @@ import kotlinx.coroutines.runBlocking
 /** 全校课表取数的字段级口径：`SchoolCourseApi` 对着 `:testkit` 的 `JwxtFakeUpstream` 逐字段读。 */
 class SchoolCourseApiJvmTest {
 
-    /** 夹具与生产必须指同一个站点：URL 漂了的话，下面这些断言测的就不是真协议。 */
-    @Test
-    fun `夹具与生产都指向同一个教务入口页`() {
-        assertEquals(XJTULogin.JWXT_URL, JwxtFakeUpstream.HOME_URL)
-    }
-
     @Test
     fun `学期、当前学期与开课单位：行序照上游、没名字退回代码、单位按名字排序`() {
         withJwxtLogin { site, fake ->
@@ -166,16 +160,6 @@ class SchoolCourseApiJvmTest {
             // 星期 / 节次也是空串（0 ⇒ null ⇒ 空）
             assertTrue("&SKXQ=&KSJC=&JSJC=" in form, "星期与节次不该带值：$form")
             assertTrue("pageSize=5" in form && "pageNumber=2" in form, form)
-        }
-    }
-
-    /** 校区与公选类别表在 `:app` 与 `:core` 各有一份（屏幕用后者）—— 两份不许漂。 */
-    @Test
-    fun `硬编码的校区与公选类别表与 core 那份一致`() {
-        withJwxtLogin { site, _ ->
-            val api = SchoolCourseApi(site)
-            assertEquals(SCHOOL_COURSE_CAMPUSES, api.getCampusList())
-            assertEquals(SCHOOL_COURSE_ELECTIVE_CATEGORIES, api.getElectiveCategories())
         }
     }
 

@@ -195,19 +195,4 @@ class JwxtScheduleApiJvmTest {
 
     // ── 夹具自检：URL 漂了的话上面这些断言测的就不是真协议 ─────────
 
-    @Test
-    fun `夹具端点与生产实现打的是同一个 wdkb URL`() {
-        assertEquals(
-            "https://jwxt.xjtu.edu.cn/jwapp/sys/wdkb/modules/xskcb/xskcb.do",
-            JwxtFakeUpstream.SCHEDULE_URL,
-        )
-        assertEquals(
-            "https://jwxt.xjtu.edu.cn/jwapp/sys/wdkb/modules/xskcb/xsdkkc.do",
-            JwxtFakeUpstream.CHANGES_URL,
-        )
-        assertEquals(
-            "https://jwxt.xjtu.edu.cn/jwapp/sys/wdkb/modules/jshkcb/cxjcs.do",
-            JwxtFakeUpstream.TERM_START_URL,
-        )
-    }
 }

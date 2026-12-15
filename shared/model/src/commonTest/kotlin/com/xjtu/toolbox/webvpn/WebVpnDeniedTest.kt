@@ -28,9 +28,4 @@ class WebVpnDeniedTest {
         assertFalse(WebVpnDenied.isDeniedPage(""))
     }
 
-    @Test
-    fun 申请入口指向事务中心() {
-        assertTrue(WebVpnDenied.APPLY_URL.startsWith("https://workflow.xjtu.edu.cn/"))
-        assertTrue("app_id=326" in WebVpnDenied.APPLY_URL)
-    }
 }

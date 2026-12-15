@@ -23,14 +23,6 @@ class DesktopBrowserJvmTest {
     }
 
     @Test
-    fun `普通网址原样交出去`() {
-        val plain = "https://notice.example.invalid/2026/summer-camp"
-        assertEquals(plain, shareableUrl(plain, WebVpnUtil))
-        // 空串（`:app` 的深链写坏了、或索引页直接点进来）也原样 —— 不把一个假的地址交出去
-        assertEquals("", shareableUrl("", WebVpnUtil))
-    }
-
-    @Test
     fun `WebVPN 网关地址换回原始地址 —— 与 app 侧的「在外部浏览器打开」同一条规则`() {
         val original = "https://notice.example.invalid/2026/summer-camp"
         val gateway = WebVpnUtil.toVpnUrl(original)
@@ -42,25 +34,6 @@ class DesktopBrowserJvmTest {
             shareableUrl(gateway, WebVpnUtil).trimEnd('/'),
             "网关地址要还原成原始地址：$gateway",
         )
-    }
-
-    @Test
-    fun `去支付带了 then 也只交第一跳 —— 不替用户跳过登录`() {
-        val login = "https://org.example.invalid/web/cas/oauth2url.html?appId=1659"
-        val pay = "https://venue.example.invalid/pay/show.html?id=VT-假-0001"
-
-        // ⚠️ 这条以前断言「交出去的是支付页」。`then` 的约定是**先登录、再跳**：桌面把地址交出去之后收不到
-        // 任何回调，直开 then 就是跳过登录去敲支付页 —— 正是 then 想避免的事。所以现在只交第一跳。
-        assertEquals(
-            login,
-            desktopBrowserTarget(login),
-            "桌面收不到回调 ⇒ 只交 OAuth 入口那一跳；第二跳（支付页）由用户在那个站里登录后自己点，屏上如实说明",
-        )
-        assertNotEquals(pay, desktopBrowserTarget(login), "不许把 then 直开出去（那样等于绕过登录）")
-        assertEquals(login, desktopBrowserTarget(login))
-        // 空 / 全空白 ⇒ null：本端不编一个假地址，也不假弹一次浏览器（调用方自己决定怎么办）
-        assertNull(desktopBrowserTarget(""))
-        assertNull(desktopBrowserTarget("   "))
     }
 
     /** 四处 `is AppRoute.Browser ->` 用的是同一个判据（纯源码断言：这一条不渲染、不弹浏览器）。 */

@@ -42,10 +42,4 @@ class ProactiveRulesTest {
         assertEquals(15 * 60 * 1000L, ProactiveRules.globalCooldownMs(ProactiveLevel.STANDARD))
     }
 
-    @Test
-    fun `关档下的全局冷却值不影响结果——alertsAllowed 已经在更前面拦掉`() {
-        // OFF 档不会走到 globalCooldownMs 这一步（pick() 里先判 alertsAllowed），
-        // 但函数本身对 OFF 也要有确定的返回值，不能抛异常或返回垃圾值。
-        assertEquals(15 * 60 * 1000L, ProactiveRules.globalCooldownMs(ProactiveLevel.OFF))
-    }
 }

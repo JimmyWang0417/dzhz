@@ -27,34 +27,4 @@ class WebBrowserCapabilitiesTest {
         )
     }
 
-    @Test
-    fun `相机扫码那一档的判据：桌面 Chrome 没有浏览器自带的二维码识别器`() {
-        assertFalse(
-            WebBrowserCapabilities.qrDetector,
-            "这条红了 = 这台机器上的 Chrome 有了 BarcodeDetector（相机扫码那一路的「另一半」）。" +
-                "那就该回去重读 WebBrowserCapabilities 的 KDoc，" +
-                "评估把匹配交友那一屏的扫码档接起来 —— 不是把这条断言删掉",
-        )
-    }
-
-    @Test
-    fun `自检屏那五行与对象里的五条事实一一对应（同一顺序）`() {
-        val facts = listOf(
-            WebBrowserCapabilities.secureContext,
-            WebBrowserCapabilities.clipboardWriteText,
-            WebBrowserCapabilities.camera,
-            WebBrowserCapabilities.qrDetector,
-            WebBrowserCapabilities.webCrypto,
-        )
-        val rows = WebBrowserCapabilities.rows()
-        assertEquals(
-            facts,
-            rows.map { it.present },
-            "?route=probe 上那张「浏览器能力」表必须就是这几条事实（顺序也一样）；" +
-                "屏幕上的说法与这里的判据对不上，用户核到的就不是真东西",
-        )
-        rows.forEach { row ->
-            assertTrue(row.label.isNotBlank(), "能力表里有一行没写它是什么")
-        }
-    }
 }

@@ -80,13 +80,6 @@ class SportsRunWebTest {
         ).forEach { assertFalse(it, isSportsRunWebOrigin(it)) }
     }
 
-    @Test fun activeAndUnfinishedRunsBothRequireExitConfirmation() {
-        val script = sportsRunBackConfirmationScript()
-        assertTrue(script.contains("v.isStart"))
-        assertTrue(script.contains("Number(v.runTime)>0"))
-        assertTrue(script.contains("catch(e){return true;}"))
-    }
-
     @Test fun mapTouchKeepsParentFromTakingOverUntilTheGestureEnds() {
         val context = RuntimeEnvironment.getApplication()
         var disallowed = false

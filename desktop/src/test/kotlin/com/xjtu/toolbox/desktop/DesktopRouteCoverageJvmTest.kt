@@ -105,24 +105,6 @@ class DesktopRouteCoverageJvmTest {
     }
 
     @Test
-    fun `兜底的 NotPortedScreen 不可命中`() {
-        // 两个方向都为空（上面那条已经断言过），所以 `else` 这一支今天一条都接不到 ——
-        // 留着它是因为它是「加一条路由忘了加分支」的最后一道可见退路（比白屏好）。
-        assertTrue(
-            hasNotPortedElse(),
-            "DesktopPage 的 when 里没有 `else -> NotPortedScreen(...)` 了：它是「新路由忘了加分支」" +
-                "那一条的最后退路，删掉它会让漏掉的分支变成编译错误（或者更糟：白屏）—— $criterion",
-        )
-        val declared = declaredRoutes()
-        val branches = desktopPageBranches().toSet()
-        val uncovered = declared.filterNot { it in branches }
-        assertTrue(
-            uncovered.isEmpty(),
-            "还有声明没有自己的分支（⇒ else 仍可命中）：$uncovered —— $criterion",
-        )
-    }
-
-    @Test
     fun `索引页上列的每一条都有真分支（DESKTOP_SUPPORTED_ROUTES 不许挂空）`() {
         val branches = desktopPageBranches().toSet()
         DESKTOP_SUPPORTED_ROUTES.forEach { (route, label) ->

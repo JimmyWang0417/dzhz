@@ -351,10 +351,6 @@ class CampusSportsUiTest {
         compose.onNodeWithContentDescription("第12周，A类2次，B类0次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("A 类 2 次 · B 类 0 次 · 2 分").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("记录校对").assertDoesNotExist()
-        val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
-        java.io.File(output, "count-distance-calendar.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -378,10 +374,6 @@ class CampusSportsUiTest {
         compose.onNodeWithText("本周已计入 0 次", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
-        val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
-        java.io.File(output, "unfinished-record-calendar.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
         compose.onNodeWithText("记录校对").performScrollTo().performClick()
         compose.onNode(hasText("记录尚未加载完整") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
@@ -408,10 +400,6 @@ class CampusSportsUiTest {
         compose.onNodeWithText("需核对本周记录").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第1周，已读取A类3次，B类0次").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第14周，记录待同步").performScrollTo().assertIsDisplayed()
-        val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
-        java.io.File(output, "failed-refresh-calendar.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
         compose.onNodeWithText("记录校对").performScrollTo().performClick()
         compose.onNode(hasText("记录尚未更新完整") and hasAnyAncestor(isDialog())).assertIsDisplayed()
     }
@@ -445,10 +433,6 @@ class CampusSportsUiTest {
         compose.onNodeWithContentDescription("第7周，A类0次，B类4次").assertIsDisplayed()
         compose.onNodeWithText("第 1 周周一").assertDoesNotExist()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
-        val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
-        java.io.File(output, "donut-calendar.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -473,10 +457,6 @@ class CampusSportsUiTest {
         compose.onNodeWithText("已读取 A 类 3 次 · B 类 1 次 · 3.5 分").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("第2周，记录待同步").performScrollTo().assertIsDisplayed()
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
-        val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
-        java.io.File(output, "partial-week-calendar.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -499,10 +479,6 @@ class CampusSportsUiTest {
         listOf("A 类 24 次", "B 类 16 次", "32 分", "仍可达标").forEach { text ->
             val bounds = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
             assertTrue(bounds.left >= viewport.left && bounds.right <= viewport.right)
-        }
-        val output = java.io.File("build/reports/sports-ui").apply { mkdirs() }
-        java.io.File(output, "donut-large-font.png").outputStream().use {
-            compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
 

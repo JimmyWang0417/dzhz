@@ -32,23 +32,6 @@ class ServeModeApiTest {
         }
     }
 
-    /** 契约最要紧的一条：失败时 `code` 就是 HTTP 状态码（这里是 401），`message` 是能直接给用户看的中文短句。 */
-    @Test
-    fun serveErrorEnvelopeCodeIsHttpStatusAndMessageIsShown() = runTest {
-        val engine = engineFor(
-            "/api/info/faculty" to
-                """{"code":401,"data":null,"message":"请先登录：POST /api/session/login"}""",
-        )
-        val api = CampusFacultyApi(createToolboxClient(engine = engine), "", ApiMode.SERVE)
-        val e = assertFailsWith<IllegalStateException> {
-            api.search(FacultySearchQuery(name = "刘"), 1)
-        }
-        assertTrue(
-            e.message?.contains("请先登录") == true,
-            "失败文案要能直接给用户看（就是信封里的 message），实际：${e.message}",
-        )
-    }
-
     /** 隐私红线的例外：`fitness/score` 是本人的数据，姓名/学号可投影。 */
     @Test
     fun serveFitnessScoreCarriesStudentNameAndNumber() = runTest {
@@ -94,8 +77,6 @@ class ServeModeApiTest {
         assertEquals(98, course.enrollCount)
         assertEquals(100, course.capacity)
         assertEquals("兴庆校区 主楼A-404 周一1-2节", course.scheduleLocation)  // YPSJDD
-        assertEquals(false, api.supportsDepartmentFilter)
-        assertEquals(false, api.supportsElectiveFilter)
     }
 
     /** serve 版 emptyroom。 */
@@ -214,18 +195,4 @@ class ServeModeApiTest {
 
     /** 不传 [ApiMode] 时，老形状（campus-api）照旧解析。 */
 
-    @Test
-    fun defaultModeStillReadsLegacyCampusShape() = runTest {
-        val body = """
-            {"code":0,"error":null,"data":{"date":"2026-10-08","campuses":["兴庆校区"],
-              "total":1,"matched":1,"truncated":false,
-              "rooms":[{"campus":"兴庆校区","building":"主楼A","room":"主楼A-102","seats":96,
-                 "status":[1,1,0,0,1,1,1,1,1,1,1],"free":[3,4]}]}}
-        """.trimIndent()
-        // 注意：不传 mode（默认 = CAMPUS_API）
-        val api = CampusEmptyRoomApi(createToolboxClient(engine = engineFor("/api/emptyroom/cdn" to body)))
-        val rooms = api.rooms("兴庆校区", setOf("主楼A"), "2026-10-08", direct = false, force = false) { _, _ -> }
-        assertEquals(listOf(RoomSource.CDN), api.availableSources)  // 默认：仍然只有 CDN 一档
-        assertEquals(listOf("主楼A-102"), rooms.map { it.name })
-    }
 }

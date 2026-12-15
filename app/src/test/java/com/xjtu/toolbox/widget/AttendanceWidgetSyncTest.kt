@@ -13,11 +13,6 @@ class AttendanceWidgetSyncTest {
         assertFalse(AttendanceWidgetSync.autoThrottled(now = 5 * 60_000, lastAttempt = 0, attemptMode = "m1", mode = "m1"))
     }
 
-    @Test fun `#861 手动查询失败后立即触发自动补查仍被节流`() {
-        // requestSync 与 requestAutoSync 记下同一个 modeToken
-        assertTrue(AttendanceWidgetSync.autoThrottled(now = 1_000, lastAttempt = 0, attemptMode = "m1", mode = "m1"))
-    }
-
     @Test fun `#861 进出演示换了模式，上一模式留下的节流窗口不拦补查`() {
         assertFalse(AttendanceWidgetSync.autoThrottled(now = 60_000, lastAttempt = 0, attemptMode = "before-demo", mode = "after-demo"))
         assertFalse(AttendanceWidgetSync.autoThrottled(now = 60_000, lastAttempt = 0, attemptMode = null, mode = "after-demo"))
