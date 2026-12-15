@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.fitness
 
+import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.util.toJsonElement
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
@@ -344,7 +345,7 @@ object FitnessProtocol {
 
     private fun md5Hex(source: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(source.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.toHex()
     }
 
     private fun parseQuery(raw: String): Map<String, String> {

@@ -6,11 +6,7 @@ import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.platform.Log
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 /** `:app` 侧的导入/导出入口与通道：SAF 通道 + 导出动作 + 一次性导入触发点。 */
 object AppArchiveUx {
@@ -19,70 +15,9 @@ object AppArchiveUx {
     /** SAF 导出/导入的 MIME：zip 是档案的运输形态。 */
     const val ARCHIVE_MIME = "application/zip"
 
-    /** zip 解压允许的最大条目数（防目录项洪水）。 */
-    const val MAX_ZIP_ENTRIES = 2_000
-
-    /** zip 解压允许的最大总字节数（64 MiB，防高压缩比 zip bomb OOM）。 */
-    const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
-
-    /** 档案字节映射 → zip 字节（运输形态；纯函数，可测）。 */
-    fun zipArchive(archive: Map<String, String>): ByteArray {
-        val bos = ByteArrayOutputStream()
-        ZipOutputStream(bos).use { zos ->
-            archive.forEach { (rel, content) ->
-                zos.putNextEntry(ZipEntry(rel))
-                zos.write(content.toByteArray(Charsets.UTF_8))
-                zos.closeEntry()
-            }
-        }
-        return bos.toByteArray()
-    }
-
-    /**
-     * zip 字节 → 档案字节映射（[zipArchive] 的反向；目录条目跳过，条目名就是档案内相对路径）。
-     *
-     * 带条目数与总解压字节上限，并拒绝非法路径条目（`..`、`.`、`\`、绝对路径、空字节）。
-     */
-    fun unzipArchive(
-        bytes: ByteArray,
-        maxEntries: Int = MAX_ZIP_ENTRIES,
-        maxTotalBytes: Long = MAX_ZIP_TOTAL_BYTES,
-    ): Map<String, String> {
-        val out = linkedMapOf<String, String>()
-        var entryCount = 0
-        var totalBytes = 0L
-        val buffer = ByteArray(8192)
-        ZipInputStream(bytes.inputStream()).use { zis ->
-            while (true) {
-                val entry = zis.nextEntry ?: break
-                entryCount++
-                require(entryCount <= maxEntries) { "压缩包条目数超过上限：$maxEntries" }
-                val entryOut = if (entry.isDirectory) {
-                    null
-                } else {
-                    require(ArchivePaths.isSafeRelativePath(entry.name)) { "压缩包包含非法路径：${entry.name}" }
-                    ByteArrayOutputStream()
-                }
-                // 所有条目（含目录条目）都在总字节预算内读取，防止恶意目录条目携带大体积压缩数据在 closeEntry() 绕过上限。
-                while (true) {
-                    val n = zis.read(buffer)
-                    if (n <= 0) break
-                    totalBytes += n
-                    require(totalBytes <= maxTotalBytes) { "压缩包解压总大小超过上限：$maxTotalBytes 字节" }
-                    entryOut?.write(buffer, 0, n)
-                }
-                if (entryOut != null) {
-                    out[entry.name] = entryOut.toString(Charsets.UTF_8.name())
-                }
-                zis.closeEntry()
-            }
-        }
-        return out
-    }
-
     /** 一份待导入档案 → 档案字节映射。 */
     fun readArchive(path: File): Map<String, String>? = runCatching {
-        if (path.isDirectory) AppArchiveHost.readDirectory(path) else unzipArchive(path.readBytes())
+        if (path.isDirectory) ArchiveIo.readDirectory(path) else ArchiveIo.unzip(path.readBytes())
     }.getOrNull()
 
     /** 端内 → 完整档案字节映射（导出动作的核心；只读端内，不写任何 store / Room 数据）。 */
@@ -104,7 +39,7 @@ object AppArchiveUx {
      * SAF 的 `CreateDocument` 一次只能选一个**文件**（选整棵目录要另一套 `OpenDocumentTree` 与
      * 树形 Uri 权限，本仓库没有那套依赖），所以“也能给出一棵目录”这件事只能落在端内自己的目录里：
      * 用户用数据线 / 文件管理器把整个 `archive_export/` 拷走，它就是一份合法的目录形态档案
-     * （[AppArchiveHost.readDirectory] 能读、桌面端也认）。
+     * （[ArchiveIo.readDirectory] 能读、桌面端也认）。
      *
      * 每次导出**先清空**：否则上一份导出里才有的条目（比如那时还有的课程）会混进这一份里，
      * 而拿到它的人无从分辨哪一条是新的。
@@ -112,7 +47,7 @@ object AppArchiveUx {
     fun exportToDirectory(context: Context, archive: Map<String, String>): File {
         val root = AppArchiveHost.exportRoot(context)
         runCatching { root.deleteRecursively() }
-        AppArchiveHost.writeToDirectory(archive, root)
+        ArchiveIo.writeDirectory(archive, root)
         return root
     }
 
@@ -124,7 +59,7 @@ object AppArchiveUx {
      */
     fun writeExportToUri(context: Context, uri: Uri, archive: Map<String, String>): File {
         val dir = exportToDirectory(context, archive)
-        val bytes = zipArchive(archive)
+        val bytes = ArchiveIo.zip(archive)
         context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
             ?: throw IllegalStateException("无法打开导出目标：$uri")
         return dir

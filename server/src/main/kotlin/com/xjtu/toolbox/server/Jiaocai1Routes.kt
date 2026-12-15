@@ -142,7 +142,7 @@ internal object ServeJiaocai1Runtime {
         if (cached != null && accountId == id && epoch == at) return cached
         cached?.close()
         val fresh = ServeJiaocai1(
-            source = AppJiaocai1Source(session.jiaocaiSite(), jiaocai1CacheRoot()),
+            source = AppJiaocai1Source(session.jiaocaiSite(), serveCacheRoot()),
             shelf = ServeJiaocai1ShelfStore(),
         )
         current = fresh
@@ -160,8 +160,8 @@ internal object ServeJiaocai1Runtime {
     }
 }
 
-/** 教材页图的缓存根目录（与桌面 `jiaocai1CacheRoot()` 同一条：数据根下面的 `cache`）。 */
-internal fun jiaocai1CacheRoot(): File = File(dataRootDir(), "cache")
+/** 教材页图的缓存根目录（与桌面 `desktopCacheRoot()` 同一条：数据根下面的 `cache`）。 */
+internal fun serveCacheRoot(): File = File(dataRootDir(), "cache")
 
 internal fun Route.jiaocai1Routes(session: ServeSession) {
     route(JIAOCAI1_SEGMENT) {

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.archive
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.archive.ArchiveCodec
@@ -123,7 +124,7 @@ class DesktopArchiveImportTarget(
             ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
         val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX))
             ?: throw IllegalArgumentException("非法的会话文件路径：$relPath")
-        DesktopArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
+        ArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
     }
 
     /**

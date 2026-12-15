@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.sports
 
+import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import android.content.SharedPreferences
 import com.xjtu.toolbox.account.AccountContext
@@ -118,7 +119,7 @@ internal class SportsWriteStore(private val journal: SportsWriteJournal = Sports
                 // Bind recovery to these exact bytes, so an old dialog cannot erase a replacement journal.
                 val snapshot = "${journal.coordinationKey}\u0000$text"
                 val fingerprint = MessageDigest.getInstance("SHA-256").digest(snapshot.toByteArray(Charsets.UTF_8))
-                    .joinToString("") { "%02x".format(it) }
+                    .toHex()
                 PendingSportsWrite("unknown", attempt = "corrupt:$fingerprint")
             }
         }

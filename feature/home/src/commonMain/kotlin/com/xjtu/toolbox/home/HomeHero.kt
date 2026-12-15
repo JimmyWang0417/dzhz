@@ -54,6 +54,26 @@ object HomeHero {
     /** 「接下来两周没有安排」。 */
     val EMPTY_ICON: ImageVector get() = Icons.Default.EventAvailable
 
+    /**
+     * 算不出真正的「下一项」时 Hero 上那句话（三端共用一份）：还在读盘、课表没同步、两周内真没课，三种说法。
+     * 「没同步」与「真没课」不是一回事：前者叫人去同步，后者才说「接下来两周没有安排」。点击都进课表页。
+     */
+    fun placeholder(
+        loaded: Boolean,
+        scheduleMissing: Boolean,
+        loadingTitle: String = "正在读取本机课表…",
+        emptyDetail: String = "点这里看整学期",
+    ): HomeNextUp = when {
+        !loaded -> HomeNextUp(icon = LOADING_ICON, title = loadingTitle)
+        scheduleMissing -> HomeNextUp(
+            icon = MISSING_ICON,
+            title = "课表还没同步",
+            detail = "点这里去同步",
+            route = AppRoute.Schedule,
+        )
+        else -> HomeNextUp(icon = EMPTY_ICON, title = NOTHING_TITLE, detail = emptyDetail, route = AppRoute.Schedule)
+    }
+
     /** 待办顶上「下一项」时的图标。 */
     private val DUE_ICON: ImageVector get() = Icons.Default.TaskAlt
 

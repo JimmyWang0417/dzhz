@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.auth.toCoreAccountType
+import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -71,7 +73,6 @@ class DesktopAuth(
         register(CouponSession())
         register(DzpzSession())
 
-
         // 考勤会话有自己的独立登录入口（`AttendanceLogin`），登录页只尽力预热。
         register(AttendanceSession())
 
@@ -132,7 +133,6 @@ class DesktopAuth(
     /** 是否已经「有身份」＝ 已登录（或冷启动从落盘凭据恢复）。屏据此在登录页与主界面之间切。 */
     var loggedIn by mutableStateOf(false)
         private set
-
 
     /** 用户改动了登录页的输入 ⇒ 上一次的失败文案不再适用。 */
     fun onLoginInputChanged() {
@@ -408,9 +408,6 @@ class DesktopAuth(
         /** 电子凭证（`dzpz`）。成绩单那条路由进门时用它（见 `ToolboxDesktopApp` 的 `DesktopSiteGate`）。 */
         const val DZPZ_SITE_KEY = DzpzSession.SITE_KEY
 
-
-
-
         /** 考勤（`new_attendance`）。考勤那条路由进门时用它（见 `ToolboxDesktopApp` 的 `DesktopSiteGate`）。 */
         const val ATTENDANCE_SITE_KEY = AttendanceSession.SITE_KEY
 
@@ -447,7 +444,6 @@ class DesktopAuth(
             DZPZ_SITE_KEY,
             COUPON_SITE_KEY,
 
-
             ATTENDANCE_SITE_KEY,
 
             LMS_SITE_KEY,
@@ -461,14 +457,3 @@ class DesktopAuth(
     }
 }
 
-/** `:core` 的账号身份 → `:data` 的 CAS 账号类型（[toCoreAccountType] 的反向，各端各一份）。 */
-internal fun AccountType.toXjtuLoginAccountType(): XJTULogin.AccountType = when (this) {
-    AccountType.UNDERGRADUATE -> XJTULogin.AccountType.UNDERGRADUATE
-    AccountType.POSTGRADUATE -> XJTULogin.AccountType.POSTGRADUATE
-}
-
-/** `:data` 的 CAS 账号类型 → `:core` 的账号身份（两个枚举同义，各端各有一份，见两侧的 KDoc）。 */
-internal fun XJTULogin.AccountType.toCoreAccountType(): AccountType = when (this) {
-    XJTULogin.AccountType.UNDERGRADUATE -> AccountType.UNDERGRADUATE
-    XJTULogin.AccountType.POSTGRADUATE -> AccountType.POSTGRADUATE
-}

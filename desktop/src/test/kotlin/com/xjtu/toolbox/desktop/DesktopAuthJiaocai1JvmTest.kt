@@ -3,7 +3,7 @@ package com.xjtu.toolbox.desktop
 import com.xjtu.toolbox.FakeCampusProxy
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
-import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
+import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
 import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream
 import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream.Companion.BOOK_TITLE
@@ -88,7 +88,7 @@ class DesktopAuthJiaocai1JvmTest {
         assertEquals("jiaocai", DesktopAuth.JIAOCAI_SITE_KEY, "站点 key 就是教材中心那一个")
 
         // 桌面这份装配：取数 + 页字节（缓存根目录走 XDG，测试里跟着临时数据根）
-        val source = AppJiaocai1Source(site, jiaocai1CacheRoot())
+        val source = AppJiaocai1Source(site, desktopCacheRoot())
         val result = runBlocking { source.search(keyword = "电路", field = com.xjtu.toolbox.jiaocai1.Jiaocai1SearchField.BOOK_NAME, cls = "", page = 1) }
         assertEquals(BOOK_TITLE, result.books.single().title)
 
@@ -97,8 +97,8 @@ class DesktopAuthJiaocai1JvmTest {
         val bytes = assertNotNull(runBlocking { source.pageBytes(handle, handle.pages.first()) })
         assertTrue(bytes.size > 8 && bytes[0] == 0xFF.toByte(), "页字节是 JPEG")
         assertTrue(
-            java.io.File(jiaocai1CacheRoot(), "jiaocai1/$SSNO/cov001.img").isFile,
-            "页图应当落在 `${jiaocai1CacheRoot()}` 下面（不碰用户真实缓存）",
+            java.io.File(desktopCacheRoot(), "jiaocai1/$SSNO/cov001.img").isFile,
+            "页图应当落在 `${desktopCacheRoot()}` 下面（不碰用户真实缓存）",
         )
         source.closePages()
     }
@@ -139,7 +139,7 @@ class DesktopAuthJiaocai1JvmTest {
         runBlocking { auth.ensureSession(DesktopAuth.JIAOCAI_SITE_KEY) }
         val site = assertNotNull(auth.sessionManager.getSiteOrNull(DesktopAuth.JIAOCAI_SITE_KEY))
 
-        val source = AppJiaocai1Source(site, jiaocai1CacheRoot())
+        val source = AppJiaocai1Source(site, desktopCacheRoot())
         val shelf = DesktopJiaocai1ShelfStore(keyValueStore("jiaocai1_shelf_vm_test"))
         // cache = null：与 ToolboxDesktopApp 里那条路由的装配一致
         val vm = Jiaocai1ViewModel(source, shelf, cache = null)

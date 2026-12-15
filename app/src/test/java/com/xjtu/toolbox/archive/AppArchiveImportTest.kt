@@ -284,7 +284,7 @@ class AppArchiveImportTest {
             val self = File(outer, "self").apply { mkdirs() }
             File(self, "manifest.json").writeText(MINIMAL_MANIFEST)
             val zipRoot = File(outer, "zip").apply { mkdirs() }
-            File(zipRoot, "b.zip").writeBytes(AppArchiveUx.zipArchive(mapOf("manifest.json" to MINIMAL_MANIFEST)))
+            File(zipRoot, "b.zip").writeBytes(ArchiveIo.zip(mapOf("manifest.json" to MINIMAL_MANIFEST)))
             val subRoot = File(outer, "sub").apply { mkdirs() }
             File(subRoot, "dropped").apply { mkdirs() }
             File(File(subRoot, "dropped"), "manifest.json").writeText(MINIMAL_MANIFEST)

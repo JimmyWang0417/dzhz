@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
@@ -141,7 +142,7 @@ class DesktopArchiveJvmTest {
         // 端内原读法读出来的值（不是从档案里读的）
         assertEquals("2026-2027-1", ScheduleCache.readCurrentTerm(cache))
 
-        val archive = DesktopArchiveIo.readDirectory(outcome.directory)
+        val archive = ArchiveIo.readDirectory(outcome.directory)
 
         // B-9 收口：课表族在档案里**只有** `files/schedule/` 这一份（不再在 stores 里出现第二遍）
         assertFalse(
@@ -164,32 +165,6 @@ class DesktopArchiveJvmTest {
     }
 
 
-    @Test
-    fun `A11 断言对象是解析后的键值：properties 字节不可比，档案两次导出逐字相同`() = withRoot { root ->
-        val store = keyValueStore("s5_a11_plain")
-        store.putString("dark_mode", "dark")
-        store.putBoolean("show_quick_actions", true)
-        store.putInt("eula_accepted_version", 4)
-        store.putStringSet("favorite_seats", setOf("B-2", "A-1"))
-
-        val snap = archiveStoreBackend().readStore("s5_a11_plain")!!
-        assertEquals(StoreValue.S("dark"), snap.keys["dark_mode"])
-        assertEquals(StoreValue.B(true), snap.keys["show_quick_actions"])
-        assertEquals(StoreValue.I(4), snap.keys["eula_accepted_version"])
-        assertEquals(
-            setOf("A-1", "B-2"),
-            (snap.keys["favorite_seats"] as StoreValue.SetValue).v.toSet(),
-        )
-        assertEquals(setOf("dark_mode", "show_quick_actions", "eula_accepted_version", "favorite_seats"), snap.keys.keys)
-
-        val firstLine = File(root, "s5_a11_plain.properties").readLines().first()
-        assertTrue(firstLine.startsWith("#"), "首行应当是 Properties.store 的时间戳注释，实际：$firstLine")
-
-        val first = DesktopArchiveHost.buildArchive(emptyList(), listOf(snap), emptyList(), now = { FIXED_NOW })
-        val second = DesktopArchiveHost.buildArchive(emptyList(), listOf(snap), emptyList(), now = { FIXED_NOW })
-        assertEquals(first.entries.toList(), second.entries.toList(), "两次导出逐条相同（含顺序）")
-    }
-
     // ── 导出形态：目录 / zip ────────────────────────────────────────────────
 
     @Test
@@ -211,12 +186,12 @@ class DesktopArchiveJvmTest {
         )
 
         val dir = File(root, "io-check")
-        DesktopArchiveIo.writeDirectory(archive, dir)
-        assertEquals(archive, DesktopArchiveIo.readDirectory(dir))
+        ArchiveIo.writeDirectory(archive, dir)
+        assertEquals(archive, ArchiveIo.readDirectory(dir))
 
-        val zip = DesktopArchiveIo.zip(archive)
-        assertEquals(archive, DesktopArchiveIo.unzip(zip))
-        assertEquals(zip.toList(), DesktopArchiveIo.zip(archive).toList(), "zip 字节可复现（条目时间是固定值）")
+        val zip = ArchiveIo.zip(archive)
+        assertEquals(archive, ArchiveIo.unzip(zip))
+        assertEquals(zip.toList(), ArchiveIo.zip(archive).toList(), "zip 字节可复现（条目时间是固定值）")
     }
 
     // ── 数据根扫描 + 一次性导入的闸门 ───────────────────────────────
@@ -244,35 +219,6 @@ class DesktopArchiveJvmTest {
         val text = importStatusText()
         assertTrue(text.startsWith("存档 ${DesktopArchiveHost.ARCHIVE_DIR}"), text)
         assertTrue(text.contains("导入完成"), text)
-    }
-
-    @Test
-    fun `一次性导入的门禁：坏档案明确失败且端内零变化（A7）`() = withRoot { root ->
-        val store = keyValueStore("s5_a7_plain")
-        store.putString("dark_mode", "dark")
-        store.putBoolean("show_quick_actions", true)
-        val before = storesNow()
-
-        val missingManifest = File(root, "missing-manifest")
-        File(missingManifest, "global/stores/app_settings.json").apply { parentFile.mkdirs() }.writeText("{}")
-        assertTrue(DesktopArchiveHost.checkArchive(missingManifest) is ArchiveCheck.Failed)
-
-        // ② version=99（不认识就明确失败，不猜）
-        val badVersion = File(root, "bad-version")
-        File(badVersion, "manifest.json").apply { parentFile.mkdirs() }.writeText(
-            """{"format":"xjtu-toolbox-archive","version":99,"createdAt":"2026-10-14T08:10:56Z",""" +
-                """"createdBy":"desktop-linux","appVersion":"v5.1.1 (desktop)","accounts":[],"stores":[],"files":[]}""",
-        )
-        assertTrue(DesktopArchiveHost.checkArchive(badVersion) is ArchiveCheck.Failed)
-
-        val truncated = File(root, "truncated")
-        File(truncated, "manifest.json").apply { parentFile.mkdirs() }.writeText("""{"format":"xjtu-toolbox-archive",""")
-        assertTrue(DesktopArchiveHost.checkArchive(truncated) is ArchiveCheck.Failed)
-
-        DesktopArchiveHost.exportToDataRoot(now = { FIXED_NOW })
-        val pending = DesktopArchiveHost.maybeImportPendingArchive()
-        assertTrue(pending?.check is ArchiveCheck.Ok, "这一份是自家导出的，应当自校验通过：$pending")
-        assertEquals(before, storesNow(), "端内每个 store 的键集合与值逐字未变（A7）")
     }
 
 

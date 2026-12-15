@@ -181,24 +181,7 @@ internal class DesktopHomeHost(
     override val bulletins: List<Bulletin> get() = if (demo == null) bulletinHost.heroBulletins else emptyList()
 
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: when {
-            !state.isLoaded -> HomeNextUp(
-                icon = HomeHero.LOADING_ICON,
-                title = "正在读取本机课表…",
-            )
-            state.scheduleDataMissing -> HomeNextUp(
-                icon = HomeHero.MISSING_ICON,
-                title = "课表还没同步",
-                detail = "点这里去同步",
-                route = AppRoute.Schedule,
-            )
-            else -> HomeNextUp(
-                icon = HomeHero.EMPTY_ICON,
-                title = HomeHero.NOTHING_TITLE,
-                detail = "点这里看整学期",
-                route = AppRoute.Schedule,
-            )
-        }
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = state.scheduleDataMissing)
 
     override val glances: List<HomeGlanceItem>
         get() = buildList {

@@ -101,7 +101,7 @@ class AppArchiveWiringTest {
 
         val root = newTempDir("xjtu-archive")
         try {
-            AppArchiveHost.writeToDirectory(archive, root)
+            ArchiveIo.writeDirectory(archive, root)
             assertTrue(File(root, "manifest.json").isFile)
             assertTrue(File(root, "global/stores/app_settings.json").isFile)
             assertTrue(File(root, "global/files/media/download_tasks.json").isFile)
@@ -122,24 +122,6 @@ class AppArchiveWiringTest {
     }
 
     // ── SAF 通道：zip 是运输形态 ──
-
-    @Test
-    fun `SAF 通道 zip 是档案字节的运输形态`() {
-        val archive = mapOf(
-            "manifest.json" to """{"format":"xjtu-toolbox-archive","version":1}""",
-            "global/stores/app_settings.json" to """{"store":"app_settings"}""",
-        )
-        val bytes = AppArchiveUx.zipArchive(archive)
-        val unzipped = mutableMapOf<String, String>()
-        ZipInputStream(bytes.inputStream()).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                unzipped[entry.name] = zis.readBytes().toString(Charsets.UTF_8)
-                entry = zis.nextEntry
-            }
-        }
-        assertEquals(archive, unzipped)
-    }
 
     // ── 启动导入队列：处理完挪走，不再重读 ──
 

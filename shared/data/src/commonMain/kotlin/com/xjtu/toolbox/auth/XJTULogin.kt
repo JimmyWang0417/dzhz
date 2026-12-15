@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 import com.xjtu.toolbox.util.requireObj
@@ -1034,7 +1035,7 @@ open class XJTULogin(
             .joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(seed.toByteArray())
-        return hash.joinToString("") { "%02x".format(it) }.take(32)
+        return hash.toHex().take(32)
     }
 
     // ---- HTML 解析辅助函数 ----

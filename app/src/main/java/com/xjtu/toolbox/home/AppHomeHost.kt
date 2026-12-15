@@ -360,23 +360,11 @@ internal fun rememberAppHome(
                         icon = HomeHero.LOGIN_ICON,
                         title = "登录后查看课表和余额",
                     )
-                    !isScheduleReminderLoaded -> HomeNextUp(
-                        icon = HomeHero.LOADING_ICON,
-                        title = "正在读取今日安排…",
-                    )
-                    // 学期代码 / 开学日期缺失或缓存读挂了，和「真没课」不是一回事：
-                    // 这里说「去同步」，真空着才说「接下来两周没有安排」。点击都是进课表页。
-                    scheduleDataMissing -> HomeNextUp(
-                        icon = HomeHero.MISSING_ICON,
-                        title = "课表还没同步",
-                        detail = "点这里去同步",
-                        route = AppRoute.Schedule,
-                    )
-                    else -> HomeNextUp(
-                        icon = HomeHero.EMPTY_ICON,
-                        title = HomeHero.NOTHING_TITLE,
-                        detail = "问问小岱怎么安排",
-                        route = AppRoute.Schedule,
+                    else -> HomeHero.placeholder(
+                        loaded = isScheduleReminderLoaded,
+                        scheduleMissing = scheduleDataMissing,
+                        loadingTitle = "正在读取今日安排…",
+                        emptyDetail = "问问小岱怎么安排",
                     )
                 }
                 return if (demo == null) withHomeHints(context, next, mealHint, freeGap) else next

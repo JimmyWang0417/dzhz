@@ -1,4 +1,4 @@
-package com.xjtu.toolbox.web
+package com.xjtu.toolbox.venue
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,10 +31,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.decodeImageFull
-import com.xjtu.toolbox.venue.CaptchaData
-import com.xjtu.toolbox.venue.SlideCaptchaHost
-import com.xjtu.toolbox.venue.SliderResult
-import com.xjtu.toolbox.venue.TrackPoint
 import kotlin.io.encoding.Base64
 import kotlin.math.roundToInt
 import kotlin.time.Clock
@@ -42,8 +38,12 @@ import kotlin.time.Instant
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 场馆滑块验证码的 Web（Kotlin/Wasm）宿主 —— serve 模式下场馆下单要的就是它。 */
-object WebSlideCaptchaHost : SlideCaptchaHost {
+/**
+ * 场馆滑块验证码（Android、桌面、网页三端共用一份）。
+ *
+ * 协议：260 显示坐标系、down / move / up 轨迹、ISO-8601 时刻；服务端按这个形状验轨迹。
+ */
+object VenueSlideCaptchaHost : SlideCaptchaHost {
 
     @Composable
     override fun CaptchaView(data: CaptchaData, onSolved: (SliderResult) -> Unit) {
@@ -59,7 +59,7 @@ object WebSlideCaptchaHost : SlideCaptchaHost {
     }
 }
 
-/** 浏览器里的滑块面板。 */
+/** 滑块面板。 */
 @Composable
 private fun SliderCaptchaPanel(
     backgroundImageBase64: String,
@@ -109,14 +109,14 @@ private fun SliderCaptchaPanel(
     var isDragging by remember { mutableStateOf(false) }
     val trackPoints = remember { mutableListOf<TrackPoint>() }
     var dragStartTime by remember { mutableLongStateOf(0L) }
-    // 模拟用户看到验证码后到开始拖动的延迟 (800-1500ms) —— 与两端同一个区间
+    // 模拟用户看到验证码后到开始拖动的延迟 (800-1500ms) —— 三端同一个区间
     val captchaViewDelay = remember { (800..1500).random().toLong() }
 
     Column(
         modifier = Modifier.width(displayWidthDp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // 拼图区域：背景 + 滑块（与其余两端同布局）
+        // 拼图区域：背景 + 滑块（三端同布局）
         Box(
             modifier = Modifier
                 .width(displayWidthDp)
@@ -141,7 +141,7 @@ private fun SliderCaptchaPanel(
 
         Spacer(Modifier.height(12.dp))
 
-        // 滑动条：拖动距离 → 260 坐标系里的 x 事件（记成与其余两端同协议的 track）
+        // 滑动条：拖动距离 → 260 坐标系里的 x 事件（记成三端同协议的 track）
         Box(
             modifier = Modifier
                 .width(displayWidthDp)
@@ -191,7 +191,7 @@ private fun SliderCaptchaPanel(
                                 val end = nowMillis()
                                 if (dragStartTime == 0L) dragStartTime = end
                                 currentOnSlideComplete(
-                                    encodeWebSlideResult(
+                                    encodeSlideResult(
                                         serverSliderHeight = serverSliderHeight,
                                         offsetXPx = offsetX,
                                         cumulativeYPx = cumulativeY,
@@ -218,7 +218,7 @@ private fun SliderCaptchaPanel(
 }
 
 /** 把一次手动拖动的原始状态合成服务端 [SliderResult]。 */
-internal fun encodeWebSlideResult(
+fun encodeSlideResult(
     serverSliderHeight: Int,
     offsetXPx: Float,
     cumulativeYPx: Float,
@@ -231,7 +231,7 @@ internal fun encodeWebSlideResult(
     val displayX = (offsetXPx * serverBgWidth / displayWidthPx).roundToInt()
     val displayY = (cumulativeYPx * serverBgWidth / displayWidthPx).roundToInt()
     val points = trackPoints.toMutableList()
-    // up 点时刻与其余两端同一个公式：验证码出现延迟 + 真实拖动时长
+    // up 点时刻三端同一个公式：验证码出现延迟 + 真实拖动时长
     val upT = (points.firstOrNull()?.t ?: 0L) + (dragEndTime - dragStartTime).coerceAtLeast(0L)
     points += TrackPoint(displayX, displayY, "up", upT)
     return SliderResult(
@@ -245,14 +245,14 @@ internal fun encodeWebSlideResult(
     )
 }
 
-/** `java.time.Instant.ofEpochMilli(ms)` → ISO_INSTANT 那个形状（wasm 上没有 `java.time`）。 */
+/** 毫秒 → ISO-8601（与 `java.time` 的 ISO_INSTANT 同形）。 */
 private fun isoInstant(epochMillis: Long): String =
     Instant.fromEpochMilliseconds(epochMillis).toString()
 
-/** 浏览器里的「现在」（与 `:core` 其余地方同一句 `Clock.System.now()`）。 */
+/** 「现在」的毫秒数。 */
 private fun nowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
-/** 解码 data URI 的 base64 图片（wasm 侧 = skiko，走 `:core` 的缝）。 */
+/** 解码 data URI 的 base64 图片。 */
 private fun decodeBase64Image(dataUri: String): ImageBitmap? = runCatching {
     decodeImageFull(Base64.Default.decode(dataUri.substringAfter("base64,")))
 }.getOrNull()

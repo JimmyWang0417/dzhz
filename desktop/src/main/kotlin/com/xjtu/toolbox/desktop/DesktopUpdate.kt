@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.bulletin.BulletinRules
-import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
+import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -122,7 +123,7 @@ internal object DesktopUpdate {
     /** 下载安装程序并校验；校验不过就删掉并抛 [IOException]。已下好的同一个包直接用。 */
     suspend fun download(release: DesktopRelease, onProgress: (Float) -> Unit): File {
         require(release.isVerifiable) { "发布页没有提供校验值" }
-        val dir = File(jiaocai1CacheRoot(), "update").apply { mkdirs() }
+        val dir = File(desktopCacheRoot(), "update").apply { mkdirs() }
         val target = File(dir, "xjtu-dzhz-${release.sha256.take(16)}.exe")
         if (target.isFile && sha256(target) == release.sha256) return target
         dir.listFiles()?.forEach { it.delete() }
@@ -190,7 +191,6 @@ internal object DesktopUpdate {
         return digest.digest().toHex()
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     private fun text(element: JsonElement?): String =
         element?.takeIf { it.isPrimitive }?.stringValue.orEmpty()

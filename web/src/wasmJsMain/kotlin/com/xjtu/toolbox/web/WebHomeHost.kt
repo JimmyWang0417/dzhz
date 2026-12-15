@@ -165,26 +165,9 @@ internal class WebHomeHost(
 
     override val weekNumber: Int get() = state.weekNumber
 
-    /** 「下一项安排」：真算得出就给真的，算不出就给三种说法之一（与桌面那份逐条一致） */
+    /** 「下一项安排」：真算得出就给真的，算不出就给三种说法之一（三端同一份 [HomeHero.placeholder]） */
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: when {
-            !state.isLoaded -> HomeNextUp(
-                icon = HomeHero.LOADING_ICON,
-                title = "正在读取本机课表…",
-            )
-            state.scheduleDataMissing -> HomeNextUp(
-                icon = HomeHero.MISSING_ICON,
-                title = "课表还没同步",
-                detail = "点这里去同步",
-                route = AppRoute.Schedule,
-            )
-            else -> HomeNextUp(
-                icon = HomeHero.EMPTY_ICON,
-                title = HomeHero.NOTHING_TITLE,
-                detail = "点这里看整学期",
-                route = AppRoute.Schedule,
-            )
-        }
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = state.scheduleDataMissing)
 
     override val stats: Map<String, HomeStat> get() = state.stats
 

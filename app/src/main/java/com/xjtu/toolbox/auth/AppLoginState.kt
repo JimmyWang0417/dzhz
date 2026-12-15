@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -554,7 +555,7 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         } catch (_: Exception) { "" }
         val seed = "android|${android.os.Build.MANUFACTURER}|${android.os.Build.MODEL}|$androidId|${active.accountId}"
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(seed.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        val hash = digest.digest(seed.toByteArray()).toHex().take(32)
         accountStore.update(active.accountId) { it.copy(fpVisitorId = hash) }
         // 同步到当前内存态
         if (loginState.accountId == active.accountId) sessionManager.fpVisitorId = hash
