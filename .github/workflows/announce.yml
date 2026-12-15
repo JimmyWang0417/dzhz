@@ -30,9 +30,9 @@ jobs:
     if: >-
       github.event.discussion.category.node_id == 'DIC_kwDORTKuMs4DGBYS' ||
       github.event.action == 'category_changed'
-    uses: xjtu-dzhz/automation/.github/workflows/announce.yml@54064647674fcb0248d8430b39f2e2e3d8a47e3d
+    uses: xjtu-dzhz/automation/.github/workflows/announce.yml@970defbba1bf74f08e5f28a007b9fd2ece8aa1a6
     with:
-      ref: 54064647674fcb0248d8430b39f2e2e3d8a47e3d
+      ref: 970defbba1bf74f08e5f28a007b9fd2ece8aa1a6
       mode: event
       poll: ''
       dry_run: false
