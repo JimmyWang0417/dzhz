@@ -36,6 +36,7 @@ check_reports() {
     compgen -G 'harmony/tests/build/test-results/jvmTest/TEST-*.xml' >/dev/null
     test -s harmony/tests/build/reports/tests/jvmTest/index.html
     test -s harmony/tests/build/test-results/calendar.xml
+    test -s harmony/tests/build/test-results/bridge.xml
 }
 
 setup_tools() {
@@ -64,7 +65,7 @@ setup_tools() {
 
 if "$tests"; then
     start_log test
-    run_phase 'Kotlin/JVM campus and Node calendar regression tests' harmony/tools/test.sh
+    run_phase 'Campus, host bridge and calendar regression tests' harmony/tools/test.sh
     run_phase 'JUnit XML and HTML reports' check_reports
     record 'SUCCESS test'
 fi

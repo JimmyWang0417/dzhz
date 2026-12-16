@@ -1,8 +1,143 @@
 #include <napi/native_api.h>
+#include <cstdint>
+#include <mutex>
+#include <new>
 #include <string>
 #include "libkn_api.h"
 
 namespace {
+struct Subscription {
+    napi_env env;
+    uint64_t token;
+    napi_threadsafe_function function = nullptr;
+    bool queued = false;
+};
+
+// Serialize queueing, release and finalization of TSFN handles. Release may enter
+// the native finalizer, and the ArkTS callback always runs outside this lock.
+std::recursive_mutex wakeupMutex;
+Subscription* active = nullptr;
+uint64_t lastToken = 0;
+constexpr uint64_t maxToken = 9007199254740991ULL; // Number.MAX_SAFE_INTEGER
+
+napi_threadsafe_function detachWakeupLocked() {
+    auto function = active->function;
+    active = nullptr;
+    DzhzSetWakeup(nullptr);
+    return function;
+}
+
+void queueWakeupLocked() {
+    if (!active || active->queued) return;
+
+    // Only one wakeup may be queued. Allow the next one as soon as delivery starts.
+    auto status = napi_call_threadsafe_function(active->function, nullptr, napi_tsfn_nonblocking);
+    if (status == napi_ok) {
+        active->queued = true;
+    } else if (status == napi_closing) {
+        // A closing TSFN is already being torn down by the runtime.
+        detachWakeupLocked();
+    }
+}
+
+void wakeHost() {
+    std::lock_guard lock(wakeupMutex);
+    queueWakeupLocked();
+}
+
+void deliverWakeup(napi_env env, napi_value callback, void* context, void*) {
+    if (!env || !callback) return;
+    {
+        std::lock_guard lock(wakeupMutex);
+        if (active != context) return;
+        active->queued = false;
+    }
+    // The callback may drain the queue, unsubscribe or replace the subscription.
+    napi_value receiver;
+    if (napi_get_undefined(env, &receiver) == napi_ok) {
+        napi_call_function(env, receiver, callback, 0, nullptr, nullptr);
+    }
+}
+
+void finalizeWakeup(napi_env, void* data, void*) {
+    auto subscription = static_cast<Subscription*>(data);
+    {
+        std::lock_guard lock(wakeupMutex);
+        if (active == subscription) detachWakeupLocked();
+    }
+    delete subscription;
+}
+
+void stopWakeup(napi_env env, double token) {
+    std::lock_guard lock(wakeupMutex);
+    if (!active || active->env != env ||
+        (token != 0 && token != static_cast<double>(active->token))) return;
+    auto function = detachWakeupLocked();
+    napi_release_threadsafe_function(function, napi_tsfn_abort);
+}
+
+void cleanupWakeup(void* data) {
+    stopWakeup(static_cast<napi_env>(data), 0);
+}
+
+napi_value subscribe(napi_env env, napi_callback_info info) {
+    napi_value callback;
+    size_t count = 1;
+    napi_valuetype type;
+    if (napi_get_cb_info(env, info, &count, &callback, nullptr, nullptr) != napi_ok ||
+        count == 0 || napi_typeof(env, callback, &type) != napi_ok || type != napi_function) {
+        napi_throw_type_error(env, nullptr, "Expected a host wakeup callback");
+        return nullptr;
+    }
+
+    uint64_t token = 0;
+    {
+        std::lock_guard lock(wakeupMutex);
+        if (lastToken < maxToken) token = ++lastToken;
+    }
+    napi_value result, name;
+    if (token == 0 ||
+        napi_create_double(env, static_cast<double>(token), &result) != napi_ok ||
+        napi_create_string_utf8(env, "DzhzHostWakeup", NAPI_AUTO_LENGTH, &name) != napi_ok) {
+        napi_throw_error(env, nullptr, "Unable to allocate a host wakeup token");
+        return nullptr;
+    }
+
+    auto subscription = new (std::nothrow) Subscription{env, token};
+    if (!subscription ||
+        napi_create_threadsafe_function(env, callback, nullptr, name, 0, 1,
+            subscription, finalizeWakeup, subscription, deliverWakeup, &subscription->function) != napi_ok) {
+        delete subscription;
+        napi_throw_error(env, nullptr, "Unable to create a host wakeup callback");
+        return nullptr;
+    }
+    if (napi_unref_threadsafe_function(env, subscription->function) != napi_ok) {
+        napi_release_threadsafe_function(subscription->function, napi_tsfn_abort);
+        napi_throw_error(env, nullptr, "Unable to unref the host wakeup callback");
+        return nullptr;
+    }
+
+    {
+        std::lock_guard lock(wakeupMutex);
+        auto previous = active ? active->function : nullptr;
+        active = subscription;
+        if (previous) napi_release_threadsafe_function(previous, napi_tsfn_abort);
+        if (DzhzSetWakeup(reinterpret_cast<void*>(wakeHost)) != 0) queueWakeupLocked();
+    }
+    return result;
+}
+
+napi_value unsubscribe(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count = 1;
+    double token;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
+        count != 0 && napi_get_value_double(env, arg, &token) == napi_ok && token > 0) {
+        stopWakeup(env, token);
+    }
+    return nullptr;
+}
+
 std::string utf8(napi_env env, napi_value value) {
     size_t len = 0;
     napi_get_value_string_utf8(env, value, nullptr, 0, &len);
@@ -42,12 +177,18 @@ napi_value receive(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 napi_value init(napi_env env, napi_value exports) {
+    if (napi_add_env_cleanup_hook(env, cleanupWakeup, env) != napi_ok) {
+        napi_throw_error(env, nullptr, "Unable to register host wakeup cleanup");
+        return nullptr;
+    }
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"read", nullptr, readNext, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"receive", nullptr, receive, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"subscribe", nullptr, subscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"unsubscribe", nullptr, unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;

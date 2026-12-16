@@ -8,6 +8,23 @@ interface Launch {
 
 let pending: Launch | undefined
 let sequence: number = 0
+let listener: (() => void) | undefined
+
+export function observeLaunch(callback: () => void): () => void {
+  listener = callback
+  return () => {
+    if (listener === callback) listener = undefined
+  }
+}
+
+export function hasPendingLaunch(): boolean {
+  return pending !== undefined
+}
+
+function publishLaunch(intent: Launch): void {
+  pending = intent
+  listener?.()
+}
 
 export function takeLaunch(): Launch | undefined {
   const result = pending
@@ -25,12 +42,12 @@ export async function acceptLaunch(want: Want): Promise<void> {
       const text = data.getRecords().filter(r => r.utd === 'general.plain-text' || r.utd === 'general.hyperlink')
         .map(r => r.content ?? '').join('\n').trim()
       if (generation === sequence && text.length > 0 && text.length <= 8192 && !text.includes('\0')) {
-        pending = { shared: true, text }
+        publishLaunch({ shared: true, text })
       }
     } catch (_) {
       // Ignore malformed payloads. Do not echo their contents in logs.
     }
   } else if (uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {
-    pending = { shared: false, text: uri }
+    publishLaunch({ shared: false, text: uri })
   }
 }

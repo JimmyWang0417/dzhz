@@ -55,7 +55,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Run campus and calendar regression tests
+      - name: Run campus, host bridge and calendar regression tests
         run: harmony/tools/build.sh test
       - name: Upload JUnit and HTML reports
         if: always()
@@ -67,6 +67,7 @@ jobs:
           path: |
             harmony/tests/build/test-results/jvmTest/*.xml
             harmony/tests/build/test-results/calendar.xml
+            harmony/tests/build/test-results/bridge.xml
             harmony/tests/build/reports/tests/jvmTest/
             harmony/build/logs/test.log
 

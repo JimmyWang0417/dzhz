@@ -1,0 +1,430 @@
+// Node 24+: node harmony/tests/bridge/bridge.test.mjs
+// For the old implementation, set BRIDGE_BASELINE_ETS to its ets directory.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { resolve } from 'node:path'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { test } from 'node:test'
+import { createContext, Script } from 'node:vm'
+
+const baseline = process.env.BRIDGE_BASELINE_ETS
+const ets = baseline ?? new URL('../../host/entry/src/main/ets/', import.meta.url)
+const readSource = path => readFileSync(
+  typeof ets === 'string' ? resolve(ets, path) : new URL(path, ets), 'utf8',
+)
+const withoutImports = source => source.replace(/^import\s+[\s\S]*?\s+from\s+['"][^'"]+['"];?[^\S\n]*$/gm, '')
+const launchSource = withoutImports(readSource('entryability/Launch.ets'))
+const launchExports = Array.from(
+  launchSource.matchAll(/^export\s+(?:async\s+)?(?:function|const|let)\s+(\w+)/gm), match => match[1],
+)
+const launch = new Script(
+  '(function () {\n' + stripTypeScriptTypes(launchSource.replace(/^export\s+/gm, '')) +
+  '\nreturn { ' + launchExports.join(', ') + ' }\n})()',
+  { filename: 'Launch.ets' },
+)
+const indexSource = withoutImports(readSource('pages/Index.ets'))
+  .replace(/^\s*@(Entry|Component)\b/gm, '')
+  .replace(/\bstruct Index\b/, 'class Index')
+  .replace(/@State\s+/g, '')
+  // The only method removed is the ArkUI declarative builder.
+  .replace(/^  build\(\)\s*\{[\s\S]*?^  \}$/m, '')
+const index = new Script(stripTypeScriptTypes(indexSource) + '\nnew Index()', { filename: 'Index.ets' })
+
+function fakeClock() {
+  const timers = new Map()
+  let now = 0
+  let callbacks = 0
+  let nextId = 0
+  function schedule(callback, delay = 0, interval = false) {
+    const id = ++nextId
+    timers.set(id, { callback, due: now + delay, interval, delay })
+    return id
+  }
+  return {
+    get now() { return now },
+    get callbacks() { return callbacks },
+    get pending() { return timers.size },
+    get ready() { return [...timers.values()].some(timer => timer.due <= now) },
+    setTimeout: (callback, delay) => schedule(callback, delay),
+    setInterval: (callback, delay) => schedule(callback, delay, true),
+    clear: id => timers.delete(id),
+    advance(ms) {
+      const until = now + ms
+      let remaining = 10_000
+      while (true) {
+        const ready = [...timers].filter(([, timer]) => timer.due <= until)
+          .sort(([, a], [, b]) => a.due - b.due)[0]
+        if (!ready) break
+        assert.ok(remaining-- > 0, 'virtual timers did not become idle')
+        const [id, timer] = ready
+        now = timer.due
+        if (timer.interval) timer.due += timer.delay
+        else timers.delete(id)
+        callbacks++
+        timer.callback()
+      }
+      now = until
+    },
+  }
+}
+
+function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
+  const clock = fakeClock()
+  const queue = []
+  const subscriptions = new Map()
+  const notifications = new Map()
+  const sessions = []
+  const replies = []
+  const toasts = []
+  let subscribeCalls = 0
+  let reads = 0
+  let wakeups = 0
+  function notify() {
+    // The native event is a wakeup. A burst can yield one callback.
+    for (const [token, callback] of subscriptions) notifications.set(token, callback)
+  }
+  const native = {
+    create: () => ({ onPageShow() {}, onPageHide() {}, onBackPress: () => false }),
+    read() {
+      reads++
+      return queue.shift() ?? ''
+    },
+    receive: (...reply) => replies.push(reply),
+    subscribe(callback) {
+      if (failSubscribe) throw new Error('subscription failed')
+      subscriptions.set(++subscribeCalls, callback)
+      if (wakeOnSubscribe && queue.length) notify()
+      return subscribeCalls
+    },
+    unsubscribe(token) {
+      assert.ok(subscriptions.delete(token), 'unsubscribed an inactive token')
+      notifications.delete(token)
+    },
+  }
+  const context = createContext({
+    native,
+    setInterval: clock.setInterval,
+    clearInterval: clock.clear,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clear,
+    queueMicrotask,
+    Date: class extends Date {
+      static now() { return clock.now }
+    },
+    webview: {
+      WebviewController: class {
+        loadUrl() {}
+        stop() {}
+        clearHistory() {}
+        accessBackward() { return false }
+      },
+      WebCookieManager: { clearAllCookiesSync() {} },
+      WebStorage: { deleteAllData() {} },
+    },
+    rcp: {
+      Request: class {},
+      createSession() {
+        const { promise, resolve, reject } = Promise.withResolvers()
+        const session = {
+          cancellations: 0,
+          closes: 0,
+          fetch: () => promise,
+          finish: value => resolve({
+            statusCode: 200, body: new Uint8Array([1]), toString: () => value,
+          }),
+          cancel() {
+            this.cancellations++
+            reject(new Error('已取消'))
+          },
+          close() { this.closes++ },
+        }
+        sessions.push(session)
+        return session
+      },
+    },
+    systemShare: { getSharedData: want => want.data },
+    deviceOperation: async (_context, _op, value) => value,
+  })
+  const launchModule = launch.runInContext(context)
+  Object.assign(context, launchModule)
+  const page = index.runInContext(context)
+  page.getUIContext = () => ({
+    getHostContext: () => ({ filesDir: '/fixture' }),
+    getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
+  })
+  return {
+    page, clock, replies, toasts, sessions, subscriptions,
+    get subscribeCalls() { return subscribeCalls },
+    get reads() { return reads },
+    get wakeups() { return wakeups },
+    get queued() { return queue.length },
+    show() {
+      page.aboutToAppear()
+      page.onPageShow()
+    },
+    enqueue(...commands) {
+      queue.push(...commands.map(command => JSON.stringify(command)))
+      notify()
+    },
+    acceptView: uri => launchModule.acceptLaunch({ action: 'ohos.want.action.viewData', uri }),
+    acceptShare: data => launchModule.acceptLaunch({ action: 'ohos.want.action.sendData', data }),
+    async flush({ deliverNative = true } = {}) {
+      for (let i = 0; i < 20; i++) {
+        if (deliverNative) {
+          const ready = [...notifications.values()]
+          notifications.clear()
+          wakeups += ready.length
+          for (const callback of ready) callback()
+        }
+        clock.advance(0)
+        await nextTurn()
+        if (!clock.ready && (!deliverNative || !notifications.size)) return
+      }
+      assert.fail('native notifications did not become idle')
+    },
+  }
+}
+
+const toast = value => ({ id: 0, op: 'toast', value })
+const burst = Array.from({ length: 6 }, (_, i) => toast(String(i + 1)))
+
+if (baseline) {
+  test('legacy idle clock calls native.read every 80 ms', t => {
+    const host = setup()
+    host.show()
+    host.clock.advance(10_000)
+    assert.equal(host.clock.callbacks, 125)
+    assert.equal(host.reads, 125)
+    assert.equal(host.subscribeCalls, 0)
+    t.diagnostic('10,000 ms idle: 125 timer callbacks, 125 native.read calls')
+  })
+
+  test('legacy burst drains one queued message every 80 ms', t => {
+    const host = setup()
+    host.show()
+    host.enqueue(...burst)
+    host.clock.advance(79)
+    assert.equal(host.queued, 6)
+    host.clock.advance(1)
+    assert.equal(host.queued, 5)
+    host.clock.advance(400)
+    assert.equal(host.queued, 0)
+    assert.deepEqual(host.toasts, burst.map(({ value }, i) => [(i + 1) * 80, value]))
+    t.diagnostic('6 messages enqueued at 0 ms: first at 80 ms, last at 480 ms')
+  })
+} else {
+  test('an idle foreground page makes zero timer callbacks and native reads', async t => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    const { reads, clock } = host
+    const callbacks = clock.callbacks
+    clock.advance(10_000)
+    assert.equal(clock.pending, 0)
+    assert.equal(clock.callbacks - callbacks, 0)
+    assert.equal(host.reads - reads, 0)
+    t.diagnostic('10,000 ms after showing: 0 timer callbacks, 0 native.read calls')
+  })
+
+  test('registration failure leaves no listener, polling fallback or uncaught exception', async () => {
+    const host = setup({ failSubscribe: true })
+    host.show()
+    assert.ok(host.page.error)
+    await host.acceptView('xjtu://fixture/failed')
+    await host.flush()
+    assert.equal(host.subscriptions.size, 0)
+    assert.equal(host.clock.pending, 0)
+    assert.equal(host.reads, 0)
+    assert.deepEqual(host.replies, [])
+  })
+
+  test('one native wakeup drains the original burst in enqueue order', async t => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    host.enqueue(...burst)
+    await host.flush()
+    assert.equal(host.wakeups, 1)
+    assert.equal(host.queued, 0)
+    assert.deepEqual(host.toasts, burst.map(({ value }) => [0, value]))
+    t.diagnostic('6 messages drained without advancing the virtual clock')
+  })
+
+  test('the first show drains existing backlog and repeated show keeps one subscription', async () => {
+    const host = setup({ wakeOnSubscribe: false })
+    host.enqueue(toast('before show'))
+    await host.acceptView('xjtu://fixture/before-show')
+    host.show()
+    assert.equal(host.subscriptions.size, 1)
+    const { subscribeCalls } = host
+    host.page.onPageShow()
+    host.page.onPageShow()
+    await host.flush()
+    assert.equal(host.subscribeCalls, subscribeCalls)
+    assert.equal(host.subscriptions.size, 1)
+    assert.equal(host.wakeups, 0)
+    assert.equal(host.queued, 0)
+    assert.deepEqual(host.toasts, [[0, 'before show']])
+    assert.deepEqual(host.replies, [[0, 1, 'xjtu://fixture/before-show']])
+  })
+
+  test('a single wakeup drains 512 messages while earlier async requests remain in flight', async () => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    const count = 512
+    const messages = Array.from({ length: count }, (_, i) => toast(String(i)))
+    host.enqueue(http(1), http(2))
+    await Promise.all([
+      Promise.resolve().then(() => host.enqueue(...messages.slice(0, count / 2))),
+      Promise.resolve().then(() => host.enqueue(...messages.slice(count / 2))),
+    ])
+    await host.flush()
+    assert.equal(host.wakeups, 1)
+    assert.equal(host.sessions.length, 2)
+    assert.deepEqual(host.replies, [])
+    assert.equal(host.queued, 0)
+    assert.deepEqual(host.toasts.map(([, message]) => message), messages.map(({ value }) => value))
+    host.sessions[1].finish('second')
+    await host.flush()
+    host.sessions[0].finish('first')
+    await host.flush()
+    assert.deepEqual(host.replies, [[2, 1, 'second'], [1, 1, 'first']])
+    assert.deepEqual(host.sessions.map(session => session.closes), [1, 1])
+    assert.equal(host.clock.pending, 0)
+  })
+
+  test('hide cancels queued work and resume drains native and launch backlog once', async () => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    const [oldWake] = host.subscriptions.values()
+    host.enqueue(toast('before hide'))
+    oldWake() // Simulate a callback that scheduled a drain just before hiding.
+    host.page.onPageHide()
+    assert.equal(host.subscriptions.size, 0)
+    assert.equal(host.clock.pending, 0)
+    const { reads } = host
+    oldWake()
+    host.enqueue(toast('while hidden'))
+    await host.acceptView('xjtu://fixture/while-hidden')
+    await host.flush()
+    assert.equal(host.reads, reads)
+    assert.deepEqual(host.toasts, [])
+    assert.deepEqual(host.replies, [])
+    host.page.onPageShow()
+    await host.flush()
+    assert.equal(host.subscriptions.size, 1)
+    assert.deepEqual(host.toasts, [[0, 'before hide'], [0, 'while hidden']])
+    assert.deepEqual(host.replies, [[0, 1, 'xjtu://fixture/while-hidden']])
+
+    host.enqueue(toast('after resume'))
+    const resumedReads = host.reads
+    oldWake()
+    await host.flush({ deliverNative: false })
+    assert.equal(host.reads, resumedReads)
+    assert.equal(host.queued, 1)
+    await host.flush()
+    assert.equal(host.queued, 0)
+    assert.deepEqual(host.toasts.at(-1), [0, 'after resume'])
+  })
+
+  test('an async share stays pending with Web open and is delivered once on Back', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(web(1))
+    await host.flush()
+    const { promise, resolve } = Promise.withResolvers()
+    const accepted = host.acceptShare(promise)
+    await host.flush()
+    assert.deepEqual(host.replies, [])
+    const reads = host.reads
+    resolve(sharedData(' fixture share '))
+    await accepted
+    await host.flush()
+    host.clock.advance(10_000)
+    assert.equal(host.reads, reads)
+    assert.deepEqual(host.replies, [])
+    assert.equal(host.page.onBackPress(), true)
+    await host.flush()
+    assert.deepEqual(host.replies, [[1, 1, ''], [0, 2, 'fixture share']])
+    assert.equal(host.page.onBackPress(), false)
+    await host.flush()
+    assert.equal(host.replies.length, 2)
+  })
+
+  test('a newer foreground view intent wakes the host and supersedes a slow share', async () => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    const { promise, resolve } = Promise.withResolvers()
+    const older = host.acceptShare(promise)
+    await host.acceptView('xjtu://fixture/newer')
+    await host.flush()
+    assert.deepEqual(host.replies, [[0, 1, 'xjtu://fixture/newer']])
+    resolve(sharedData('older'))
+    await older
+    await host.flush()
+    assert.equal(host.replies.length, 1)
+    assert.equal(host.wakeups, 0)
+  })
+
+  test('cancel targets the selected network session and Web request', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(http(1), http(2), web(3))
+    await host.flush()
+    await host.acceptView('xjtu://fixture/after-cancel')
+    await host.flush()
+    assert.deepEqual(host.replies, [])
+    host.enqueue(cancel(1), cancel(3), cancel(999))
+    await host.flush()
+    assert.deepEqual(host.sessions.map(session => session.cancellations), [1, 0])
+    assert.deepEqual(host.sessions.map(session => session.closes), [1, 0])
+    assert.equal(host.replies.length, 3)
+    assert.deepEqual(host.replies.find(([id]) => id === 1), [1, 0, '已取消'])
+    assert.equal(host.replies.find(([id]) => id === 3)?.[1], 0)
+    assert.deepEqual(host.replies.find(([id]) => id === 0), [0, 1, 'xjtu://fixture/after-cancel'])
+    host.sessions[1].finish('still active')
+    await host.flush()
+    assert.deepEqual(host.replies.at(-1), [2, 1, 'still active'])
+  })
+
+  test('disappear cancels in-flight work, unsubscribes and ignores an old wakeup', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(http(1), web(2))
+    await host.flush()
+    const [oldWake] = host.subscriptions.values()
+    host.page.aboutToDisappear()
+    assert.equal(host.subscriptions.size, 0)
+    host.enqueue(toast('after disappear'))
+    await host.acceptView('xjtu://fixture/after-disappear')
+    const reads = host.reads
+    oldWake()
+    await host.flush()
+    assert.equal(host.sessions[0].cancellations, 1)
+    assert.equal(host.sessions[0].closes, 1)
+    assert.deepEqual(host.replies, [[2, 0, '已取消'], [1, 0, '已取消']])
+    assert.equal(host.reads, reads)
+    assert.deepEqual(host.toasts, [])
+  })
+}
+
+function http(id) {
+  // A string accepted by requestBody's allowlist. Only the RCP double sees it.
+  return { id, op: 'http', value: 'https://zyxf.top/api/search?q=fixture' }
+}
+
+function web(id) {
+  return { id, op: 'web', value: 'https://fixture.xjtu.edu.cn/notice' }
+}
+
+function cancel(id) {
+  return { id: 0, op: 'cancel', value: String(id) }
+}
+
+function sharedData(content) {
+  return { getRecords: () => [{ utd: 'general.plain-text', content }] }
+}

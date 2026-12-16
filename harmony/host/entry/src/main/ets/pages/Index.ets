@@ -6,7 +6,7 @@ import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { calendarOperation } from './Calendar'
 import { deviceOperation } from './Device'
-import { takeLaunch } from '../entryability/Launch'
+import { hasPendingLaunch, observeLaunch, takeLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
 
 interface Command {
@@ -15,6 +15,15 @@ interface Command {
   value: string
   body?: string
 }
+
+interface HostSubscription {
+  token: number
+  timer: number
+  stopLaunch?: () => void
+}
+
+const HOST_BATCH_SIZE = 16
+const HOST_BATCH_MS = 8
 
 function campus(url: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)+xjtu\.edu\.cn\//i.test(url)
@@ -34,7 +43,9 @@ struct Index {
   private controller?: ArkUIViewController
   private web: webview.WebviewController = new webview.WebviewController()
   private request?: Command
-  private timer: number = -1
+  private pageVisible: boolean = false
+  private controllerReady: boolean = false
+  private subscription?: HostSubscription
   private sessions: Map<number, rcp.Session> = new Map()
   @State private webSource: string = 'about:blank'
   @State private webError: string = ''
@@ -52,27 +63,79 @@ struct Index {
   aboutToAppear(): void {
     try {
       this.controller = native.create(this.context().filesDir)
-      this.start()
     } catch (_) {
       this.error = '无法启动界面，请检查应用安装是否完整'
+      return
     }
+    this.controllerReady = true
+    this.start()
   }
 
   private start(): void {
-    if (this.timer !== -1) return
-    this.timer = setInterval(() => {
+    if (!this.pageVisible || !this.controllerReady || this.subscription) return
+    const subscription: HostSubscription = { token: 0, timer: -1 }
+    this.subscription = subscription
+
+    const notify = (): void => this.scheduleDrain(subscription)
+    try {
+      this.controller?.onPageShow()
+      if (this.subscription !== subscription) return
+      subscription.stopLaunch = observeLaunch(() => {
+        if (!this.webOpen) notify()
+      })
+      subscription.token = native.subscribe(notify)
+    } catch (_) {
+      if (this.subscription !== subscription) return
+      this.stop()
+      this.controllerReady = false
+      this.error = '无法启动界面，请检查应用安装是否完整'
+      return
+    }
+    if (this.subscription !== subscription) {
+      native.unsubscribe(subscription.token)
+      return
+    }
+    notify()
+  }
+
+  private stop(): void {
+    const subscription = this.subscription
+    if (!subscription) return
+    this.subscription = undefined
+    if (subscription.timer !== -1) clearTimeout(subscription.timer)
+    subscription.stopLaunch?.()
+    if (subscription.token > 0) native.unsubscribe(subscription.token)
+  }
+
+  private scheduleDrain(subscription: HostSubscription): void {
+    if (this.subscription !== subscription || subscription.timer !== -1) return
+    subscription.timer = setTimeout(() => {
+      subscription.timer = -1
+      this.drain(subscription)
+    }, 0)
+  }
+
+  private drain(subscription: HostSubscription): void {
+    const started = Date.now()
+    for (let count = 0; count < HOST_BATCH_SIZE; count++) {
+      if (this.subscription !== subscription) return
       if (!this.webOpen) {
         const intent = takeLaunch()
         if (intent) native.receive(0, intent.shared ? 2 : 1, intent.text)
       }
+      if (this.subscription !== subscription) return
       const text = native.read()
-      if (text.length > 0) this.handle(JSON.parse(text) as Command)
-    }, 80)
+      if (text.length === 0) return
+      // Start handlers in queue order while letting their asynchronous work overlap.
+      this.handle(JSON.parse(text) as Command)
+      if (Date.now() - started >= HOST_BATCH_MS) break
+    }
+    // A full batch may have more work even if the native wakeups were coalesced.
+    this.scheduleDrain(subscription)
   }
 
-  private stop(): void {
-    clearInterval(this.timer)
-    this.timer = -1
+  private resumeLaunch(): void {
+    if (this.subscription && hasPendingLaunch()) this.scheduleDrain(this.subscription)
   }
 
   private reset(): void {
@@ -85,6 +148,7 @@ struct Index {
     webview.WebCookieManager.clearAllCookiesSync(true)
     webview.WebStorage.deleteAllData(true)
     this.web = new webview.WebviewController()
+    this.resumeLaunch()
   }
 
   private closeWeb(success: boolean): void {
@@ -97,6 +161,7 @@ struct Index {
     this.web.loadUrl(this.webSource)
     this.web.clearHistory()
     native.receive(command.id, success ? 1 : 0, success ? '' : '已取消登录')
+    this.resumeLaunch()
   }
 
   private async requestBody(command: Command): Promise<string> {
@@ -230,7 +295,7 @@ struct Index {
 
   build() {
     Stack() {
-      if (this.controller) {
+      if (this.controller && !this.error) {
         Compose({
           controller: this.controller,
           libraryName: 'entry',
@@ -295,9 +360,24 @@ struct Index {
     }.width('100%').height('100%')
   }
 
-  onPageHide(): void { this.stop(); this.controller?.onPageHide() }
-  onPageShow(): void { this.controller?.onPageShow(); this.start() }
-  aboutToDisappear(): void { this.stop(); this.reset() }
+  onPageHide(): void {
+    if (!this.pageVisible) return
+    this.pageVisible = false
+    this.stop()
+    if (!this.pageVisible && this.controllerReady) this.controller?.onPageHide()
+  }
+
+  onPageShow(): void {
+    this.pageVisible = true
+    this.start()
+  }
+
+  aboutToDisappear(): void {
+    this.pageVisible = false
+    this.controllerReady = false
+    this.stop()
+    this.reset()
+  }
   onBackPress(): boolean {
     if (!this.webOpen) {
       if (!this.controller) return false

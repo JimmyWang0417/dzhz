@@ -1,4 +1,8 @@
-@file:OptIn(kotlin.experimental.ExperimentalNativeApi::class, kotlinx.cinterop.ExperimentalForeignApi::class)
+@file:OptIn(
+    kotlin.experimental.ExperimentalNativeApi::class,
+    kotlinx.cinterop.ExperimentalForeignApi::class,
+    kotlinx.coroutines.InternalCoroutinesApi::class,
+)
 
 package com.xjtu.toolbox.harmony
 
@@ -9,16 +13,19 @@ import com.xjtu.toolbox.platform.LocalPhoneBack
 import com.xjtu.toolbox.platform.PhoneBackDispatcher
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.internal.SynchronizedObject
+import kotlinx.coroutines.internal.synchronized
 import kotlinx.serialization.json.*
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
 import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
 import platform.posix.memcpy
-import com.xjtu.toolbox.platform.synchronizedBlock
 
 // ArkTS owns Web, the picker and all system prompts. Responses are delivered on the UI thread.
 object Host {
     lateinit var directory: String
+    private val outgoingLock = SynchronizedObject()
     private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
+    private var wakeup: CPointer<CFunction<() -> Unit>>? = null
     private val waiting = mutableMapOf<Int, CompletableDeferred<String>>()
     private var nextId = 0
 
@@ -29,8 +36,18 @@ object Host {
             put("value", value)
             body?.let { put("body", it) }
         }.toString().encodeToByteArray()
-        synchronizedBlock(this) { outgoing.addLast(id to bytes) }
+        val signal = synchronized(outgoingLock) {
+            outgoing.addLast(id to bytes)
+            wakeup
+        }
+        // The bridge may hold its own lock when installing the callback.
+        signal?.invoke()
     }
+    fun setWakeup(callback: CPointer<CFunction<() -> Unit>>?): Int = synchronized(outgoingLock) {
+        wakeup = callback
+        if (outgoing.isEmpty()) 0 else 1
+    }
+
     private val intents = kotlinx.coroutines.channels.Channel<Pair<Boolean, String>>(capacity = 8)
     suspend fun nextIntent() = intents.receive()
 
@@ -39,7 +56,7 @@ object Host {
     fun detach() {
         val pending = waiting.values.toList()
         waiting.clear()
-        synchronizedBlock(this) { outgoing.clear() }
+        synchronized(outgoingLock) { outgoing.clear() }
         while (intents.tryReceive().isSuccess) { /* discard unconsumed drafts */ }
         pending.forEach { it.cancel() }
     }
@@ -55,13 +72,13 @@ object Host {
             withTimeout(if (op == "http") 30_000L else 600_000L) { result.await() }
         } finally {
             if (waiting.remove(id) != null) {
-                synchronizedBlock(this@Host) { outgoing.removeAll { it.first == id } }
+                synchronized(outgoingLock) { outgoing.removeAll { it.first == id } }
                 enqueue(0, "cancel", id.toString())
             }
         }
     }
 
-    fun read(out: CPointer<ByteVar>?, capacity: Int): Int = synchronizedBlock(this) {
+    fun read(out: CPointer<ByteVar>?, capacity: Int): Int = synchronized(outgoingLock) {
         val bytes = outgoing.firstOrNull()?.second
         if (bytes == null) 0 else {
             if (capacity >= bytes.size && out != null) {
@@ -86,6 +103,9 @@ object Host {
     }
 }
 
+
+@CName("DzhzSetWakeup")
+fun setHostWakeup(callback: CPointer<CFunction<() -> Unit>>?): Int = Host.setWakeup(callback)
 
 @CName("DzhzRead")
 fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
