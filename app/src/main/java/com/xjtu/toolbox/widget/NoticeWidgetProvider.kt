@@ -66,6 +66,8 @@ object NoticeWidgetUpdater {
             "更新 " + com.xjtu.toolbox.util.campusClockText(updatedAt)
         }
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
+        // 「今天 / 昨天」按日期算，过零点要重画（#1011）
+        WidgetRollover.schedule(context, NoticeWidgetProvider::class.java, RequestCodes.NOTICE_WIDGET_ROLLOVER, WidgetRollover.nextMidnight())
         val noSource = entries.isEmpty() && com.xjtu.toolbox.notification.NoticeWatchStore.sources().isEmpty()
 
         val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Notification.id)
@@ -117,6 +119,15 @@ object NoticeWidgetUpdater {
 }
 
 class NoticeWidgetProvider : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (intent.action == WidgetRollover.ACTION_ROLLOVER) NoticeWidgetUpdater.requestUpdate(context)
+        else super.onReceive(context, intent)
+    }
+
+    override fun onDisabled(context: Context) {
+        WidgetRollover.cancel(context, NoticeWidgetProvider::class.java, RequestCodes.NOTICE_WIDGET_ROLLOVER)
+    }
+
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,
