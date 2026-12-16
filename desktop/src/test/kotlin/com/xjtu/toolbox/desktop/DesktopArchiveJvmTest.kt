@@ -197,15 +197,22 @@ class DesktopArchiveJvmTest {
     // ── 数据根扫描 + 一次性导入的闸门 ───────────────────────────────
 
     @Test
-    fun `数据根扫描：没有档案时静默跳过，导出后能扫到目录形态与 zip 形态`() = withRoot { root ->
+    fun `数据根扫描：没有档案时静默跳过；自己导出的不进待导入，拷进来的才算`() = withRoot { root ->
         assertTrue(DesktopArchiveHost.pendingArchives().isEmpty())
         assertNull(DesktopArchiveHost.maybeImportPendingArchive(), "没档案 ⇒ 静默跳过")
         assertEquals("没有待导入的存档", importStatusText())
 
         DesktopArchiveHost.exportToDataRoot(now = { FIXED_NOW })
+        assertTrue(DesktopArchiveHost.pendingArchives().isEmpty(), "本机导出放在 export/ 下，不该被当成待导入（#1014）")
+
+        // 模拟从别处拷来的存档：目录形态与 zip 形态都放到数据根的扫描位置
+        DesktopArchiveHost.archiveRoot().copyRecursively(root.resolve(DesktopArchiveHost.ARCHIVE_DIR))
+        DesktopArchiveHost.archiveZip().copyTo(root.resolve(DesktopArchiveHost.ARCHIVE_ZIP_NAME))
+        root.resolve(DesktopArchiveHost.ARCHIVE_DIR).setLastModified(FIXED_NOW + 1_000)
+        root.resolve(DesktopArchiveHost.ARCHIVE_ZIP_NAME).setLastModified(FIXED_NOW)
 
         val pending = DesktopArchiveHost.pendingArchives().map { it.name }
-        assertEquals(listOf(DesktopArchiveHost.ARCHIVE_DIR, DesktopArchiveHost.ARCHIVE_ZIP_NAME), pending)
+        assertEquals(listOf(DesktopArchiveHost.ARCHIVE_DIR, DesktopArchiveHost.ARCHIVE_ZIP_NAME), pending, "新拷进来的在前")
 
         // 目录形态与 zip 形态各自都自校验通过（zip 走的是真解包）
         val directory = DesktopArchiveHost.checkArchive(DesktopArchiveHost.archiveRoot())

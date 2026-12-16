@@ -187,6 +187,8 @@ internal class DesktopAccounts(
             keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear()
             secureKeyValueStore(accountScopedStoreName(DesktopDownloadTaskStore.STORE_NAME, accountId)).clear()
             secureKeyValueStore(accountScopedStoreName(DesktopJiaocai1ShelfStore.STORE_NAME, accountId)).clear()
+            // 课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）：之前漏了，删号后还留着（#1014）
+            secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)).clear()
         }
     }
 
