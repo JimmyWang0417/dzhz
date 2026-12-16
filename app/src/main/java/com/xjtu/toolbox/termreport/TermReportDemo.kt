@@ -151,7 +151,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
             Season(
                 SeasonKey.WINTER_START, moment = null,
                 items = listOf(
-                    SeasonItem(d(1, 2), "今年第一笔", "", "07:42，在康桥苑一楼"),
+                    SeasonItem(d(1, 2), "今年第一笔", "", "7:42，在康桥苑"),
                     SeasonItem(d(2, 17), "春节", "", "凌晨 1 点还开着盒子"),
                 ),
                 sections = 58, meals = 74, topPlace = "康桥苑" to 31, away = d(1, 18) to 37,
@@ -161,29 +161,28 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 moment = SeasonMoment(d(3, 28), d(4, 3), "第五届春见樱花节", "兴庆、雁塔、创新港的樱花一起开了", "樱花开的那周", "上了 22 节课"),
                 items = listOf(
                     SeasonItem(d(2, 23), "今年第一节课", "", "「大学物理」"),
-                    SeasonItem(d(4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", "约了图书馆二楼南"),
-                    SeasonItem(d(5, 1), "劳动节", "", "06:58 就刷了第一笔，起得真早"),
+                    SeasonItem(d(4, 8), "交大 130 岁", "建校 130 周年，西迁 70 周年，你在交大赶上了这一年", "约了图书馆二楼南"),
+                    SeasonItem(d(5, 1), "劳动节", "", "06:58 就刷了第一笔，天大概刚亮"),
                 ),
                 sections = 298, meals = 231, topPlace = "梧桐苑" to 64, away = null,
             ),
             Season(
                 SeasonKey.SUMMER, moment = null,
                 items = listOf(
-                    SeasonItem(d(6, 13), "四六级", "上半年大学英语四六级笔试", "上了「线性代数」"),
-                    SeasonItem(d(6, 24), "毕业典礼", "4849 名本科同学在兴庆校区毕业", "和小岱聊了 12 句"),
+                    SeasonItem(d(6, 13), "四六级", "早起去考场的那天，教学楼外排了老长的队", "上了「线性代数」"),
+                    SeasonItem(d(6, 24), "毕业典礼", "4849 名本科同学毕业，往后食堂里熟面孔少一批，天南海北的朋友多一圈", "和小岱聊了 12 句"),
                     SeasonItem(d(7, 5), "春季学期结束", "", "那学期你是「泡馆」", priority = 4),
-                    SeasonItem(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着"),
-                    SeasonItem(d(8, 19), "七夕", "", "22:10 还在康桥苑吃夜宵"),
+                    SeasonItem(d(7, 20), "世界杯决赛", "那晚半个地球都在等凌晨 3 点开球", "凌晨 3 点，你也还没睡"),
                 ),
                 sections = 118, meals = 120, topPlace = "康桥苑" to 42, away = d(7, 12) to 46,
             ),
             Season(
                 SeasonKey.AUTUMN,
-                moment = SeasonMoment(d(11, 23), d(11, 29), "第八届金色梧桐节", "梧桐道一片金黄", "梧桐节那周", "去了 3 趟图书馆"),
+                moment = SeasonMoment(d(11, 23), d(11, 29), "第八届金色梧桐节", "彭康路上的梧桐叶，落了一地", "梧桐节那周", "往图书馆钻了 3 趟"),
                 items = listOf(
-                    SeasonItem(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了「操作系统」等 3 门课"),
+                    SeasonItem(d(9, 13), "开学典礼", "2026 级的 7101 名新同学来了，你的学号又老了一届", "上了「操作系统」等 3 门课"),
                     SeasonItem(d(9, 25), "中秋", "", "去了趟兴华超市"),
-                    SeasonItem(d(10, 21), "今年最满的一天", "", "满课，一天 10 节"),
+                    SeasonItem(d(10, 21), "今年最满的一天", "", "一天 10 节课，从早坐到晚"),
                 ),
                 sections = 302, meals = 228, topPlace = "南洋餐厅" to 51, away = null,
             ),
@@ -191,7 +190,7 @@ fun demoYearReport(year: Int = 2026): YearReport {
                 SeasonKey.WINTER_END,
                 moment = SeasonMoment(d(12, 7), d(12, 8), "今冬第一场雪", "大雪节气前后，西安下了今冬第一场雪", "下雪那两天", "上了 6 节课"),
                 items = listOf(
-                    SeasonItem(d(12, 12), "四六级", "下半年大学英语四六级笔试", "约了图书馆三楼北"),
+                    SeasonItem(d(12, 12), "四六级", "年底这一场，考场外风挺凉", "约了图书馆三楼北"),
                     SeasonItem(d(12, 24), "平安夜", "", "21:30 还在康桥苑吃夜宵"),
                 ),
                 sections = 36, meals = 70, topPlace = "康桥苑" to 22, away = null,
@@ -212,18 +211,22 @@ fun demoYearReport(year: Int = 2026): YearReport {
             madeUp = 1,
         ),
         eventDays = listOf(
-            EventDay(d(4, 8), "交大 130 岁", "西安交通大学建校 130 周年，也是西迁 70 周年", "上了 4 节课，在梧桐苑吃了 2 顿", true),
-            EventDay(d(6, 7), "高考", "全国 1290 万人走进高考考场", "在康桥苑吃了 2 顿", false),
-            EventDay(d(6, 13), "四六级", "上半年大学英语四六级笔试", "在南洋餐厅吃了一顿", false),
-            EventDay(d(7, 20), "世界杯决赛", "北京时间凌晨 3 点开球，全世界一起熬夜", "那晚凌晨 3 点，你也醒着", false),
-            EventDay(d(9, 13), "开学典礼", "7101 名本科新同学在兴庆校区开学", "上了 2 节课，在康桥苑吃了 3 顿", true),
-            EventDay(d(12, 19), "考研", "2027 年研究生考试初试（12 月 19—20 日）", "打开了 6 次盒子", false),
+            EventDay(d(4, 8), "交大 130 岁", "建校 130 周年，西迁 70 周年，你在交大赶上了这一年", "上了 4 节课，在梧桐苑吃了 2 顿", true),
+            EventDay(d(6, 13), "四六级", "早起去考场的那天，教学楼外排了老长的队", "在南洋餐厅吃了一顿", false),
+            EventDay(d(7, 20), "世界杯决赛", "那晚半个地球都在等凌晨 3 点开球", "凌晨 3 点，你也还没睡", false),
+            EventDay(d(9, 13), "开学典礼", "2026 级的 7101 名新同学来了，你的学号又老了一届", "上了 2 节课，在康桥苑吃了 3 顿", true),
+            EventDay(d(12, 19), "考研", "十二月最冷的两天，校园里不少人在奔赴考场", "打开了 6 次盒子", false),
         ),
-        lateNight = LateNight(d(6, 28), "3 点多", null, examWeek = true, nights = 23),
-        stays = listOf(StayDay("中秋", d(9, 25), "18:20，在梧桐苑吃了晚饭")),
+        lateNight = LateNight(d(6, 28), "3 点多", null, examWeek = true, nights = 23, isMeal = false),
+        stays = listOf(StayDay("中秋", d(9, 25), "18:20，在梧桐苑吃了晚饭", ateAtCanteen = true)),
         trips = listOf(
-            Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backMeal = true),
-            Trip("暑假", 46, d(7, 11), "8:15，在兴华超市", d(8, 27), "11:48，在康桥苑", backMeal = true),
+            Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backMeal = true, backPlace = "梧桐苑"),
+            Trip("暑假", 46, d(7, 11), "8:15，在兴华超市", d(8, 27), "11:48，在康桥苑", backMeal = true, backPlace = "康桥苑"),
+        ),
+        rareMoments = listOf(
+            RareMoment(d(4, 18), "最早的清晨", "6:24 在康桥苑刷了今年最早的一笔，那天比平时早起了好久"),
+            RareMoment(d(6, 21), "最贵的一顿", "在南洋餐厅花了 ¥68，是今年最奢侈的一顿，那天在庆祝什么吗？"),
+            RareMoment(d(10, 14), "只去过一次", "12:18 在朗园吃了顿饭，今年只去过这一回，那天是刚好路过，还是去找谁了？"),
         ),
     )
 }

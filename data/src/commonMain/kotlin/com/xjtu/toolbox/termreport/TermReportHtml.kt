@@ -37,7 +37,12 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             raw(weekStrip(weeks))
             small("${start.year} 年 ${start.md()} — ${if (end.year != start.year) "${end.year} 年 " else ""}${end.md()} · $weeks 个教学周")
             raw("<div class=\"tc-with hand\">${esc(companionLine())}</div>")
-            quote("辛苦了，来看看这学期的你")
+            quote(when {
+                term.code.endsWith("-1") -> "忙完这学期，总算能喘口气过个寒假了"
+                term.code.endsWith("-2") && farewell != null -> "这一程走完了，坐下来翻翻最后一学期"
+                term.code.endsWith("-2") -> "忙完这学期，漫长的夏天就来了"
+                else -> "这学期的日子，都收在这几页里"
+            })
         })
 
         if (daily.count { it > 0 } >= 7) add(slide("学期日历", "#101B33", "#1E3563", "#93C5FD", null) {
@@ -50,11 +55,12 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             // 最忙那周要明显高出平常（有动静的周平均的 1.5 倍），不然每周都差不多，硬挑一周就是编
             val usual = byWeek.values.filter { it > 0 }.average().takeIf { !it.isNaN() } ?: 0.0
             byWeek.maxByOrNull { it.value }?.takeIf { it.value >= usual * 1.5 }?.let { (w, _) ->
-                note("flame", "第 ${w + 1} 周最忙，" + "那一周的事一件接一件")
+                note("flame", "第 ${w + 1} 周排得最满，连轴转了一整周")
             }
             var run = 0; var longest = 0
             daily.forEach { if (it > 0) longest = maxOf(longest, ++run) else run = 0 }
-            if (longest >= 7) note("bolt", "最长连着 $longest 天没停过")
+            if (longest >= 7) note("bolt", "最长连着 $longest 天每天都有课或事")
+            quote("这一百多天里最忙的几个星期都已经翻篇了，放假好好歇口气")
         })
 
         major?.let { m ->
@@ -88,10 +94,10 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 }
                 c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".format(-it.amount)) }
                 if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元", noise = 0.15)?.let { t -> note("chart", t) } }
-                quote(when {
-                    c.spend / c.activeDays.coerceAtLeast(1) <= 25 -> "花得有分寸，日子过得有条理"
-                    else -> "吃穿用度，基本都在这张卡上"
-                })
+                quote(
+                    if (c.recharges >= 10) "充了 ${c.recharges} 次卡，在学校把日子过得很踏实"
+                    else "食堂、超市、浴室，这学期的日常都记在这张卡里"
+                )
             })
 
             c.meal?.let { m ->
@@ -116,9 +122,9 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     if (!c.isPartial) previous?.meals?.let { compareNote("每周吃饭", m.meals, it, "顿", noise = 0.15)?.let { t -> note("chart", t) } }
                     quote(when {
                         m.lateNights >= 15 -> "夜里饿了也吃上了热的，记得早点休息"
-                        m.breakfastDays >= 40 -> "早饭很少落下，上午的课更有精神"
-                        m.avgMeal > 0 && m.avgMeal <= 11 -> "吃得实惠，也吃得饱"
-                        else -> "三餐基本都在学校解决"
+                        m.breakfastDays >= 40 -> "吃了 ${m.breakfastDays} 天早饭，早起去食堂总能赶上第一笼热气"
+                        m.avgMeal > 0 && m.avgMeal <= 11 -> "食堂哪家好吃不贵，你心里早有数了"
+                        else -> "一学期 ${m.meals} 顿饭，忙归忙，总算没饿着自己"
                     })
                 })
             }
@@ -147,13 +153,13 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 }
                 when {
                     c.busiestDay.second >= 8 -> note("flame", "单日最多 ${c.busiestDay.second} 节，从早到晚连轴转")
-                    weekend >= 4 -> note("alarm", "周末也上了 $weekend 节，辛苦了")
+                    weekend >= 4 -> note("alarm", "周末也排了 $weekend 节课，连休息日也没闲着")
                 }
                 previous?.sections?.let { compareNote("每周课时", c.totalSections, it, "节")?.let { t -> note("chart", t) } }
                 quote(when {
-                    c.earlyClasses >= 40 -> "早八 ${c.earlyClasses} 次。每一个早起的清晨都算数"
-                    c.earlyClasses > 0 -> "其中早八 ${c.earlyClasses} 次，辛苦了"
-                    else -> "这学期一个早八都没有，可以多睡一会儿"
+                    c.earlyClasses >= 40 -> "赶了 ${c.earlyClasses} 次早八，闹钟一响就爬起来的早晨真不少"
+                    c.earlyClasses > 0 -> "赶过 ${c.earlyClasses} 次早八，好在都坚持下来了"
+                    else -> "这学期一节早八都没有，省下了不少早起的觉"
                 })
             })
 
@@ -170,8 +176,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 }
                 c.topBuilding?.let { (b, n) -> fact("最常待的楼", "$b · $n 节", "building") }
                 c.topTeacher?.let { (t, n) -> fact("见得最多的老师", "$t · $n 节", "user") }
-                if (c.customEvents > 0) note("sparkle", "自己还排了 ${c.customEvents} 条日程，时间管理有一套")
-                c.topBuilding?.let { (b, _) -> quote("这学期去得最多的楼是${b}") }
+                if (c.customEvents > 0) note("sparkle", "课表之外还自己记了 ${c.customEvents} 条安排，事情扎堆的时候也没乱了阵脚")
+                c.topBuilding?.let { (b, n) -> quote("在${b}上了 $n 节课，哪排座位视野好你最清楚") }
             })
         }
 
@@ -193,10 +199,10 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     a.perfectNames.isNotEmpty() -> note("star", a.perfectNames.take(2).joinToString("、") { "「$it」" } + " 一次没落下")
                 }
                 quote(when {
-                    a.late == 0 && a.absent == 0 -> "一次迟到、缺勤都没有，每一节都在"
-                    a.rate >= 0.95f -> "几乎每节课都在"
-                    a.rate >= 0.8f -> "大多数课都在，下学期可以再稳一点"
-                    else -> "下学期先把最重要的几门课上满"
+                    a.late == 0 && a.absent == 0 -> "一整学期零迟到零缺勤，风雨无阻都按时坐在了教室里"
+                    a.rate >= 0.95f -> "不管天冷还是犯困，绝大多数课你都按时坐在了教室里"
+                    a.rate >= 0.8f -> "大部分课都没落下，偶尔赶不及也情有可原"
+                    else -> "这学期有些课没赶上，放假先歇好，下学期调好闹钟重新出发"
                 })
             })
         }
@@ -212,23 +218,30 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 g.best?.let { fact("最高分", scoreLabel(it), "trophy") }
                 stacked(g.bands)
                 when {
-                    g.failed > 0 -> note("heart", "有 ${g.failed} 门暂时没过，补考和重修都还来得及")
+                    g.failed > 0 -> note("heart", "有 ${g.failed} 门课暂时没过，别太往心里去，之后再考回来就是")
                     g.top95 > 0 -> note("sparkle", "${g.top95} 门 95 分或 A+ 以上${g.best?.let { "，最高来自「${it.courseName}」" }.orEmpty()}")
-                    g.best != null -> note("medal", "最高分来自「${g.best.courseName}」")
+                    g.best != null -> {
+                        val high = (equivalentScore(g.best) ?: 0.0) >= 90.0
+                        note(
+                            "medal",
+                            if (high) "「${g.best.courseName}」考了 ${scoreLabel(g.best)}，查到分那刻应该挺开心"
+                            else "最高分是「${g.best.courseName}」，${scoreLabel(g.best)}"
+                        )
+                    }
                 }
                 quote(gpaDelta = g.previousGpa != null, t = g.previousGpa?.let { p ->
                     val d = g.gpa - p
                     when {
                         // 差不到 0.1 不算涨跌：一两门课的分数就能带出这点差
-                        d >= 0.3 -> "比上学期高了 %.2f，这学期的努力看得见".format(d)
-                        d >= 0.1 -> "比上学期高了 %.2f，在一点点变好".format(d)
-                        d <= -0.1 -> "比上学期低了 %.2f，起伏是常事，下学期再找回来".format(-d)
-                        else -> "和上学期差不多，状态很稳"
+                        d >= 0.3 -> "比上学期高了 %.2f，付出的心血都在成绩单上了".format(d)
+                        d >= 0.1 -> "比上学期高了 %.2f，平时多花在书上的那些时间没有白费".format(d)
+                        d <= -0.1 -> "比上学期低了 %.2f，课业有难易，别拿一学期的分数为难自己".format(-d)
+                        else -> "和上学期基本持平，发挥一直很稳"
                     }
                 } ?: when {
-                    g.gpa >= 3.8 -> "这份成绩单，值得为自己高兴一下"
-                    g.gpa >= 3.3 -> "扎实的一学期"
-                    else -> "这只是一个学期，后面还长，下学期挑几门重点用力"
+                    g.gpa >= 3.8 -> "出完分关掉教务系统那刻，应该松了好大一口气"
+                    g.gpa >= 3.3 -> "这 ${g.count} 门课能拿到这个分数并不轻松，去吃顿好的犒劳一下自己吧"
+                    else -> "${g.count} 门课都告一段落了，先好好放个假"
                 })
                 cite(Quotes.GRADES)
             })
@@ -261,7 +274,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         note("star", "学分最重的是「${h.courseName}」（$credits 学分），拿了 ${scoreLabel(h)}")
                     }
                 }
-                quote("这几行数字，是你一门一门考出来的")
+                quote("每一门分数的背后，都是考前翻旧的讲义和草稿纸")
             })
         }
 
@@ -283,9 +296,9 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     t.overdue > 0 -> note("clock", "还有 ${t.overdue} 件过了截止没勾掉，可能早做完只是忘了点")
                 }
                 quote(when {
-                    t.rate >= 0.85f -> "定下的事，几乎都做到了"
-                    t.rate >= 0.5f -> "一大半都完成了"
-                    else -> "想做的事比时间多，下学期挑几件最要紧的先做"
+                    t.rate >= 0.85f -> "列出来的事大多都有了着落，不用总在心里惦记着了"
+                    t.rate >= 0.5f -> "勾掉了 ${t.done} 件事，剩下的慢慢来"
+                    else -> "记下来就已经理清了一半，不必事事都逼自己做完"
                 })
             })
         }
@@ -297,7 +310,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 insights.take(3).forEach { ins ->
                     raw("<div class=\"icard\"><div class=\"ic-h\">${icon(ins.icon)}<span>${esc(ins.title)}</span></div><div class=\"ic-b\">${esc(ins.detail)}</div></div>")
                 }
-                quote("单独看都很平常，放在一起，就是你这学期的样子")
+                quote("几条不相干的记录撞在一起，才看得出你平时的作息")
             })
         }
 
@@ -326,7 +339,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             big(extras[0].first, 40)
             body(extras[0].second)
             extras.drop(1).forEach { (head, text, ic) -> note(ic, "$head：$text") }
-            quote("零零碎碎的小事，也是这学期的一部分")
+            quote("正经课业之外，这些小事也陪你调剂了不少日子")
             cite(Quotes.POETIC)
         })
 
@@ -350,9 +363,9 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 val detail = fit.substringAfter(" · ", "")
                 if (detail.isNotBlank()) body(detail)
                 quote(when {
-                    "优秀" in fit -> "体测优秀，身体是最好的底子"
-                    "良好" in fit -> "体测良好，保持运动的习惯"
-                    else -> "平时抽空去操场走走跑跑，下学年会更轻松"
+                    "优秀" in fit -> "体测拿了优秀，平时没少去操场流汗"
+                    "良好" in fit -> "体测顺利过关了，不用再惦记着补测的事"
+                    else -> "体测总算测完了，平时累了多去操场吹吹风"
                 })
             })
         }
@@ -370,8 +383,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 }
                 g.records.take(2).forEach { note("trophy", it) }
                 quote(when {
-                    g.minutes >= 600 -> "学累了，玩一会儿也很好"
-                    else -> "偶尔玩两把，刚刚好"
+                    g.minutes >= 600 -> "课余玩了 ${g.minutes} 分钟，弦绷紧的时候，总得留点空档喘口气"
+                    else -> "课间偶尔玩上两把，换换脑子刚刚好"
                 })
             } else {
                 g.records.take(3).forEach { note("trophy", it) }
@@ -391,13 +404,16 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 }
                 agentFacts.take(if (agentFacts.size == 3) 2 else 4).forEach { (l, v, ic) -> fact(l, v, ic) }
                 a.peakHour?.let { h ->
-                    hours(a.hourly, "$h 点" + "，是你最常找它的时候")
+                    hours(a.hourly, "$h 点，是你最常找它的时候")
                 }
                 if (a.topTools.isNotEmpty()) {
                     note("sparkle", "最常让它帮忙：" + a.topTools.take(3).joinToString("、") { "${it.first}（${it.second} 次）" })
                 }
-                quote("下学期也请多多关照" +
-                    (a.peakHour?.takeIf { it >= 23 || it < 4 }?.let { "，也记得早点睡呀" } ?: ""))
+                quote(when {
+                    a.lateNight >= 20 -> "有 ${a.lateNight} 句是在深夜发过来的，藏着不少半夜才冒出来的念头"
+                    a.tools > 0 -> "查课表、找空教室，随口问一句就能省不少翻找的工夫"
+                    else -> "有什么突发奇想或拿不准的事，随时来聊两句"
+                })
             })
         }
 
@@ -429,10 +445,14 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val (d, h) = night
                     val clock = if (h == 0) "零点多" else "凌晨 $h 点多"
                     note("moon", "最晚的一次是 ${d.md()}$clock" +
-                        if (u.lateNightCount > 1) "，这学期有 ${u.lateNightCount} 个晚上过了零点还醒着。辛苦了" else "。辛苦了")
+                        if (u.lateNightCount > 1) "，这学期有 ${u.lateNightCount} 个晚上过了零点还没睡" else "")
                 } else if (u.lateLaunches > 0) {
-                    note("moon", "凌晨还打开了 ${u.lateLaunches} 次，记得早点睡")
+                    note("moon", "凌晨还打开了 ${u.lateLaunches} 次，早点休息")
                 }
+                quote(
+                    if (u.payCodeOpens >= 50) "赶早八看教室、食堂排队亮码，平时能替你省点事就好"
+                    else "查课表、看考勤、刷成绩，这学期没少打照面"
+                )
             })
         }
 
@@ -465,8 +485,10 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 val gs = next.goals
                 gs.take(if (gs.size == 3) 2 else 4).forEach { (label, value, icon) -> fact(label, value, icon, sens = "GPA" in label) }
             }
-            // 收尾落在盒子写的一句话上：这学期替你记下的几样，再说下学期见
-            boxNote("假期好好休息，下学期见。")?.let { raw(it) } ?: quote("假期好好休息，下学期见")
+            // 收尾落在盒子写的一句话上：这学期走过的几样，再说下学期见
+            val bye = if (term.code.endsWith("-1")) "冬天冷，放假好好睡几个懒觉，下学期见。"
+            else "夏天长，放假去吹吹风、歇够精神，下学期见。"
+            boxNote(bye)?.let { raw(it) } ?: quote(bye.removeSuffix("。"))
         })
 
         // 先完成个人总结海报的情绪收束，再把「关于岱宗盒子」放尾页致谢
@@ -579,7 +601,7 @@ internal fun creditsSlide(
         .map { (h, l) -> h to l.map { it.name }.filter(::human).distinct() }.filter { it.second.isNotEmpty() }
     val people = groups.flatMap { it.second }.map { it.lowercase() }.distinct().size
     lead("heart", "致谢")
-    body("岱宗盒子是同学们课余一点点写出来的")
+    body("写盒子的同学大多也在交大上课，说不定你们在食堂排过同一队")
     raw("<div class=\"pj-num\"><div><b data-count=\"$people\">0</b><span>位 GitHub 参与者</span></div>" +
         "<div><b data-count=\"${p.commits}\">0</b><span>次提交</span></div>" +
         "<div><b data-count=\"${p.lateCommits}\">0</b><span>次在凌晨</span></div></div>")
@@ -619,7 +641,8 @@ private fun librarySlide(l: LibraryStats): String = slide("图书馆", "#0F2030"
         val max = l.perWeekday.max().coerceAtLeast(1)
         vbars(l.perWeekday.mapIndexed { i, n -> weekdayName(i).drop(1) to n.toFloat() / max }, l.perWeekday.map { it.toString() })
     }
-    if (l.leaves > 0) note("coffee", "中途离开过 ${l.leaves} 次")
+    if (l.leaves > 0) note("coffee", "中途暂离过 ${l.leaves} 次，出去透口气、接杯水再接着看")
+    if (l.days >= 20) quote("在图书馆待过的这 ${l.days} 天，外头再吵，翻开书的那一刻都是属于你自己的")
     cite(Quotes.LIBRARY)
     small("注：仅统计在这台手机上通过盒子保存过的预约记录")
 }
@@ -644,6 +667,11 @@ private fun studySlide(s: StudyStats): String = slide("作业与考试", "#131F3
         } ?: s.examPeak?.let { (d, n) -> add("flame" to "${d.md()} 一天考了 $n 场") }
     }
     stNotes.take(3).forEach { (ic, txt) -> note(ic, txt) }
+    when {
+        s.exams > 0 && s.submitted > 0 -> quote("交完 ${s.submitted} 份作业、考完 ${s.exams} 场试，这学期的担子总算卸下来了")
+        s.exams > 0 -> quote("${s.exams} 场试都考完了，合上笔袋，安心放假")
+        s.submitted > 0 -> quote("${s.submitted} 份作业全部交齐，没有悬着的截止日期了")
+    }
     if (s.submitted + s.zyxfDownloads + s.roomQueries > 0) {
         small("注：作业、学辅与空教室统计基于本机盒子内的使用记录")
     }
@@ -654,7 +682,7 @@ private fun studySlide(s: StudyStats): String = slide("作业与考试", "#131F3
  * 约 3 秒，轻点跳过；App 记着看过的学期，第二次打开时给 body 加 `nointro` 直接进封面。
  */
 /** [countFrom]：数字从几开始滚（年份从 0 滚会闪过「1912」这种不相干的年份）。 */
-internal fun introHtml(termName: String, days: Int, unit: String = "天", sub: String = "这学期，辛苦了", countFrom: Int = 0): String = buildString {
+internal fun introHtml(termName: String, days: Int, unit: String = "天", sub: String = "", countFrom: Int = 0): String = buildString {
     append("<div id=\"intro\" role=\"button\" aria-label=\"跳过开场\"><div class=\"in-dots\">")
     // 光点位置用固定的伪随机（同一份报告每次一样）
     var seed = 7
@@ -994,7 +1022,7 @@ internal fun slide(
  * 不收劝学、励志一类（「三更灯火五更鸡」）：这份总结不该再催人用功。
  */
 /** 封面上的落款。 */
-internal const val BRAND_LINE = "岱宗盒子 · 陪你温暖前行"
+internal const val BRAND_LINE = "岱宗盒子 · 学期手账"
 
 /** 「2025-2026-1」→ 学年小字 +「第一学期」大字（逐字落下）；学期码认不出就用学校给的名字。 */
 private fun TermReport.coverTitle(): String {
@@ -1029,7 +1057,7 @@ private fun TermReport.weekStrip(weeks: Int): String {
 
 /** 盒子陪你的第几个学期；这学期才装的不说第几个（可能只是换了手机）。 */
 private fun TermReport.companionLine(): String = companionTerms?.takeIf { it >= 2 }
-    ?.let { "这是岱宗盒子陪你的第 $it 个学期" } ?: "这学期，岱宗盒子一直在"
+    ?.let { "用盒子的第 $it 个学期" } ?: "西安交通大学"
 
 internal object Quotes {
     val NEW_YEAR = "我们所谓的开始往往就是结束，而结束就是一个新的开始。" to "T.S. 艾略特《小吉丁》"
@@ -1044,32 +1072,36 @@ internal object Quotes {
     val PEOPLE = "无穷的远方，无数的人们，都和我有关。" to "鲁迅《“这也是生活”……》"
     val SUMMER_WITHIN = "在隆冬，我终于知道，我身上有一个不可战胜的夏天。" to "加缪"
 
-    // 年度总结里和学期总结同位置的页（成绩、还有这些、致谢）换一句，两份放一起看不重样
+    // 年度总结里和学期总结同位置的页换一句，两份放一起看不重样；去掉翻译腔重和课本烂大街句
+    val YEAR_WINTER_START = "太阳，它每时每刻都是夕阳也都是旭日。" to "史铁生《我与地坛》"
+    val YEAR_SPRING = "一定要爱着点什么，恰似草木对光阴的钟情。" to "汪曾祺《人间草木》"
+    val YEAR_AUTUMN = "秋风生渭水，落叶满长安。" to "贾岛《忆江上吴处士》"
     val YEAR_GRADES = "我知道什么？" to "蒙田《随笔集》"
     val YEAR_EXTRAS = "我步入丛林，因为我希望生活得有意义。" to "梭罗《瓦尔登湖》"
     val YEAR_PEOPLE = "没有人是一座孤岛。" to "约翰·多恩《沉思录》"
 }
 
-/** 盒子署名的一句收尾：这学期替你记下的几样 + [bye]。能说的不到两样就不写（返回 null，调用处换成普通的一句）。 */
+/** 盒子署名的一句收尾：这学期你走过的几样 + [bye]。能说的不到两样就不写（返回 null，调用处换成普通的一句）。 */
 private fun TermReport.boxNote(bye: String): String? {
     val kept = listOfNotNull(
-        courses?.totalSections?.takeIf { it > 0 }?.let { "$it 节课" },
-        card?.meal?.meals?.takeIf { it > 0 }?.let { "$it 顿饭" },
-        usage?.lateNightCount?.takeIf { it > 0 }?.let { "$it 个过了零点的夜晚" },
+        courses?.totalSections?.takeIf { it > 0 }?.let { "上了 $it 节课" },
+        card?.meal?.meals?.takeIf { it > 0 }?.let { "吃了 $it 顿饭" },
+        usage?.lateNightCount?.takeIf { it > 0 }?.let { "熬过 $it 个过了零点的夜晚" },
     )
     if (kept.size < 2) return null
-    return "<div class=\"tc-note hand\"><p>这学期，我替你记下了 ${esc(kept.joinToString("、"))}。</p>" +
+    return "<div class=\"tc-note hand\"><p>这学期你${esc(kept.joinToString("，"))}。</p>" +
         "<p>${esc(bye)}</p><p class=\"tc-sign\">—— 岱宗盒子</p></div>"
 }
 
 /**
- * 毕业那学期的最后两页：先是「在交大的最后一次」（最后一节课、离校前最后一顿、最后一次刷卡），
- * 再是抛帽——和多少同学一起毕业、哪年一起走进交大，最后盒子说一句毕业快乐。
+ * 毕业那学期的最后两页：先是「本科/读研这一程的最后一次」（最后一节课、离校前最后一顿、最后一次刷卡），
+ * 再是抛帽——和多少同学一起毕业、哪年一起走进交大，最后盒子说一句毕业快乐（不预设离开交大，避免误伤留校深造同学）。
  */
 private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
+    val stage = if (f.postgraduate) "读研" else "本科"
     if (f.lastClass != null || f.lastMeal != null) add(slide("最后一次", "#1C1626", "#40283A", "#FDBA74", null) {
         raw(ReportScene.friends())
-        lead("clock", "在交大的最后一次")
+        lead("clock", "${stage}这一程的最后一次")
         raw(buildString {
             append("<ol class=\"fw-list\">")
             var i = 0
@@ -1083,7 +1115,7 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
             append("</ol>")
         })
         if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿和最后一次刷卡")
-        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天离开的时候，大概还不知道是最后一次")
+        quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一笔")
     })
     add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {
         celebrate = true
@@ -1092,13 +1124,13 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
         val c = f.ceremony
         if (c != null) {
             big("${c.second} 名", 64)
-            body("${c.first.md()}，你和 ${c.second} 名${who}同学一起毕业")
+            body("${c.first.md()}，你和 ${c.second} 名${who}同学一起结束了${stage}这一程")
         } else {
             big("毕业了", 64)
-            body("这学期结束，你就从交大毕业了")
+            body("这学期结束，${stage}这一程就圆满收官了")
         }
-        if (!f.postgraduate) YearEvents.undergradIntake[f.enrollYear]?.let { note("calendar", "${f.enrollYear} 年，你们 ${it.people}同学一起走进交大") }
-        boxNote("毕业快乐。交大的门一直开着，常回来看看。")?.let { raw(it) } ?: quote("毕业快乐，常回来看看")
+        if (!f.postgraduate) YearEvents.undergradIntake[f.enrollYear]?.let { note("calendar", "${f.enrollYear} 年秋天，你们 ${it.people}同学一起走进交大") }
+        boxNote("毕业快乐，愿往后的日子三餐按时，去往想去的地方。")?.let { raw(it) } ?: quote("毕业快乐，愿往后的路越走越宽阔")
     })
 }
 
