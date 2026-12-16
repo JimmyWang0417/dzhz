@@ -35,6 +35,7 @@ trap 'rc=$?; if [[ $rc != 0 && -n $log ]]; then record "FAILED $phase (exit $rc)
 check_reports() {
     compgen -G 'harmony/tests/build/test-results/jvmTest/TEST-*.xml' >/dev/null
     test -s harmony/tests/build/reports/tests/jvmTest/index.html
+    test -s harmony/tests/build/test-results/calendar.xml
 }
 
 setup_tools() {
@@ -51,7 +52,7 @@ setup_tools() {
         mkdir -p "$cache" harmony/.deps
         if ! printf '%s  %s\n' "$sha" "$cache/$file" | sha256sum -c - >/dev/null 2>&1; then
             curl --fail --silent --show-error --location --proto '=https' --connect-timeout 30 \
-                --retry 3 -o "$cache/$file.part" "$url/$file"
+                --retry 5 --retry-all-errors --retry-max-time 900 -o "$cache/$file.part" "$url/$file"
             printf '%s  %s\n' "$sha" "$cache/$file.part" | sha256sum -c -
             mv "$cache/$file.part" "$cache/$file"
         fi
@@ -63,7 +64,7 @@ setup_tools() {
 
 if "$tests"; then
     start_log test
-    run_phase 'Kotlin/JVM campus regression tests' harmony/tools/test.sh
+    run_phase 'Kotlin/JVM campus and Node calendar regression tests' harmony/tools/test.sh
     run_phase 'JUnit XML and HTML reports' check_reports
     record 'SUCCESS test'
 fi

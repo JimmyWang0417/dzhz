@@ -7,17 +7,20 @@ case "$abi" in
     arm64-v8a) target=ohosArm64 ;;
     *) exit 2 ;;
 esac
+publish="$PWD/build/artifacts/$abi"
+mkdir -p "$PWD/build/artifacts"
+rm -rf -- "$publish"
+out="$(mktemp -d "$PWD/build/artifacts/.$abi.XXXXXX")"
+trap 'rm -rf -- "$out"' EXIT
 # Always ask Gradle to resolve the link task. Reusing an arbitrary libkn.so on disk
 # can silently put yesterday's UI inside today's ArkTS package.
-tools/gradle.sh ":client:linkDebugShared${target^}" | sed '/^\[CAdapterGenerator\] No module filtering configured/d'
-out="$PWD/build/artifacts/$abi"
+tools/gradle.sh ":client:linkDebugShared${target^}" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
 stage="$PWD/build/host-$abi"
 entry="$stage/entry"
 native="$PWD/client/build/bin/$target/debugShared"
 # This is a disposable build tree. Do not retain files removed from the host.
 rm -rf -- "$stage"
-mkdir -p "$stage" "$out"
-rm -f "$out"/*.hap "$out"/*.sha256
+mkdir -p "$stage"
 python3 - "$abi" "$stage" <<'PY'
 import json, pathlib, re, shutil, sys
 abi, stage = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -55,3 +58,4 @@ python3 ../../tools/verify.py "$hap" "$abi" "$native/libkn.so" > "$out/verified.
 cat "$out/verified.txt"
 cd "$out"
 sha256sum *.hap > SHA256SUMS.sha256
+mv -T "$out" "$publish"

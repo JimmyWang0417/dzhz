@@ -2,7 +2,11 @@
 
 package com.xjtu.toolbox.harmony
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.window.ComposeArkUIViewController
+import com.xjtu.toolbox.platform.LocalPhoneBack
+import com.xjtu.toolbox.platform.PhoneBackDispatcher
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -64,7 +68,11 @@ object Host {
             return
         }
         val job = waiting.remove(id) ?: return
-        if (success == 1) job.complete(value) else job.completeExceptionally(HostError(value))
+        when (success) {
+            1 -> job.complete(value)
+            3 -> job.completeExceptionally(Expired())
+            else -> job.completeExceptionally(HostError(value))
+        }
     }
 }
 
@@ -76,9 +84,29 @@ fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
 @CName("DzhzReceive")
 fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())
 
+private var currentBack: PhoneBackDispatcher? = null
+
+@CName("DzhzBack")
+fun dispatchPhoneBack(): Int = try {
+    if (currentBack?.dispatch() == true) 1 else 0
+} catch (_: Throwable) {
+    // Never propagate a Kotlin exception through the C ABI.
+    0
+}
+
 @CName("MainArkUIViewController")
 fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
     Host.directory = requireNotNull(directory).toKString()
     initMainHandler(env)
-    return ComposeArkUIViewController(env) { PhoneApp() }
+    val dispatcher = PhoneBackDispatcher()
+    currentBack = dispatcher
+    return ComposeArkUIViewController(env) {
+        DisposableEffect(dispatcher) {
+            onDispose {
+                dispatcher.clear()
+                if (currentBack === dispatcher) currentBack = null
+            }
+        }
+        CompositionLocalProvider(LocalPhoneBack provides dispatcher) { PhoneApp() }
+    }
 }

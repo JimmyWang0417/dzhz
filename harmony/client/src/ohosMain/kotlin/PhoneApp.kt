@@ -60,6 +60,7 @@ private val sites = mapOf(
 internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
     try { block() }
     catch (e: CancellationException) { throw e }
+    catch (e: Expired) { Host.notify("学校登录尚未完成或已过期") }
     catch (e: HostError) { Host.notify(e.message ?: "操作失败") }
     catch (_: Exception) { Host.notify("操作失败，请稍后重试") }
 }
@@ -141,14 +142,17 @@ internal fun PhoneApp() {
         else Host.notify("无法识别该链接")
     }
     LaunchedEffect(Unit) { while (isActive) handleIntent(Host.nextIntent()) }
-    fun reset() {
+    fun reset(expired: Boolean = false) {
         if (busy) return
         busy = true
         AccountContext.activeAccountId = null
         epoch = AccountContext.advanceSwitchEpoch()
-        select(tabs.first)
+        if (!expired) select(tabs.first)
         scope.action {
-            try { Host.call("reset", ""); Host.notify("已清除校园会话") }
+            try {
+                Host.call("reset", "")
+                Host.notify(if (expired) "会话已过期，请重新登录" else "已清除校园会话")
+            }
             finally { busy = false }
         }
     }
@@ -157,12 +161,13 @@ internal fun PhoneApp() {
         busy = true
         scope.action {
             try {
-                Host.call("login", sites.getValue(site))
+                Host.call("login", if (site == AppRoute.Library) LIBRARY_LOGIN else sites.getValue(site))
                 when (site) {
                     AppRoute.Accounts -> {
                         teaching.currentTerm()
                         AccountContext.activeAccountId = "session-$epoch"
                     }
+                    AppRoute.Library -> PhoneLibrary().campus()
                     AppRoute.CampusCard -> PhoneCard(http).card()
                     is AppRoute.Lms -> PhoneLms(http).myCourses()
                     else -> error("Unknown login target")
@@ -177,7 +182,7 @@ internal fun PhoneApp() {
     }
     val site = when (current) {
         AppRoute.Schedule, AppRoute.JwappScore, AppRoute.Accounts -> AppRoute.Accounts
-        AppRoute.CampusCard -> current
+        AppRoute.CampusCard, AppRoute.Library -> current
         is AppRoute.Lms -> AppRoute.Lms()
         else -> null
     }
@@ -191,8 +196,7 @@ internal fun PhoneApp() {
         CompositionLocalProvider(
             LocalViewModelStoreOwner provides owner,
             LocalAuthExpiry provides AuthExpiryHandler { _, _ ->
-                if (site != null) sessions.remove(site)
-                Host.notify("会话已过期，请重新登录")
+                if (site != null && site in sessions) reset(expired = true)
             },
         ) {
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -217,6 +221,13 @@ internal fun PhoneApp() {
                             }
                         },
                         page = { _, insets ->
+                            val chrome = com.xjtu.toolbox.ui.LocalShellChromeHidden.current
+                            if (tabs.tabs.none { it.target == target }) {
+                                DisposableEffect(chrome) {
+                                    chrome?.value = true
+                                    onDispose { chrome?.value = false }
+                                }
+                            }
                             val top = insets.contentTopPadding
                             val bottom = insets.bottomBarReserve
                             when {
@@ -227,14 +238,15 @@ internal fun PhoneApp() {
                                     bottomPadding = bottom, onNavigate = ::open, topPadding = top,
                                 )
                                 site != null && (site !in sessions || current == AppRoute.Accounts) ->
-                                    BrowserSessionContent(site in sessions, sessions.isNotEmpty(), busy,
+                                    BrowserSessionContent(site in sessions, site == AppRoute.Accounts || sessions.isNotEmpty(), busy,
                                         label = when (site) {
+                                            AppRoute.Library -> "图书馆"
                                             AppRoute.CampusCard -> "校园卡"
                                             is AppRoute.Lms -> "思源学堂"
                                             else -> "教务"
                                         },
                                         padding = PaddingValues(top = top, bottom = bottom),
-                                        login = { login(site) }, logout = ::reset, onBack = ::back,
+                                        login = { login(site) }, logout = { reset() }, onBack = ::back,
                                         website = { web(sites.getValue(site)) },
                                     )
                                 current == AppRoute.Main -> HomeScreen(

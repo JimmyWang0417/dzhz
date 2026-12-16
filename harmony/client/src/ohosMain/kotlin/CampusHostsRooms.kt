@@ -10,6 +10,9 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
 import kotlin.time.Clock
 
+private class MissingTimetable(date: String) : Exception("${date} 的公开课表暂未发布，可登录教务网站查询。"),
+    com.xjtu.toolbox.error.UserFacingFailure
+
 /** The shared screen only offers sources declared here. Public timetables don't
  * represent live occupancy. Keep at most two daily snapshots in memory. */
 internal class PhoneRooms : EmptyRoomSource {
@@ -27,7 +30,12 @@ internal class PhoneRooms : EmptyRoomSource {
         val valid = availableDates()
         require(date in valid)
         if (!force) days[date]?.let { return@withLock it }
-        val raw = Host.call("http", "$ROOMS$date.json")
+        val raw = try {
+            Host.call("http", "$ROOMS$date.json")
+        } catch (e: HostError) {
+            if (e.message == "服务返回 HTTP 404") throw MissingTimetable(date)
+            throw e
+        }
         val list = withContext(Dispatchers.Default) { parseRooms(raw) }
         Snapshot(list, Clock.System.now().toEpochMilliseconds()).also { fresh ->
             days = days.filterKeys { it in valid } + (date to fresh)

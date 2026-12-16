@@ -113,7 +113,7 @@ struct Index {
     const headers: rcp.RequestHeaders = {}
     if (privateSite) {
       const cookie = webview.WebCookieManager.fetchCookieSync(url, true)
-      if (!cookie) throw new Error('请先登录对应的学校网站')
+      if (!cookie) throw new Error('SESSION_EXPIRED')
       headers['Cookie'] = cookie
       headers['X-Requested-With'] = 'XMLHttpRequest'
     }
@@ -135,7 +135,7 @@ struct Index {
       const response = await session.fetch(request)
       const code = response.statusCode
       if ((code >= 300 && code < 400) || code === 401 || code === 403) {
-        throw new Error(privateSite ? '会话已失效，请重新登录' : '数据源暂时无法访问')
+        throw new Error(privateSite ? 'SESSION_EXPIRED' : '数据源暂时无法访问')
       }
       if (code !== 200) throw new Error('服务返回 HTTP ' + code.toString())
       if (!response.body || response.body.byteLength > 8388608) throw new Error('数据为空或过大')
@@ -212,6 +212,10 @@ struct Index {
       native.receive(command.id, 1, response)
     } catch (e) {
       const msg = (e as Error).message || ''
+      if (command.op === 'http' && msg === 'SESSION_EXPIRED') {
+        native.receive(command.id, 3, '')
+        return
+      }
       // System errors may contain full request URLs. Show only local messages.
       if (command.id !== 0) native.receive(command.id, 0, /^(日历|请先|会话已|数据源|已取消|服务返回 HTTP|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络或登录状态')
     }
@@ -223,7 +227,7 @@ struct Index {
         Compose({
           controller: this.controller,
           libraryName: 'entry',
-          onBackPressed: () => this.controller!.onBackPress()
+          onBackPressed: () => this.onBackPressed()
         })
       } else {
         Text(this.error)
@@ -287,7 +291,10 @@ struct Index {
   onPageShow(): void { this.controller?.onPageShow(); this.start() }
   aboutToDisappear(): void { this.stop(); this.reset() }
   onBackPressed(): boolean {
-    if (!this.webOpen) return this.controller?.onBackPress() ?? false
+    if (!this.webOpen) {
+      if (!this.controller) return false
+      return this.controller.onBackPress() || native.back()
+    }
     if (!this.login && this.web.accessBackward()) this.web.backward()
     else this.closeWeb(!this.login)
     return true

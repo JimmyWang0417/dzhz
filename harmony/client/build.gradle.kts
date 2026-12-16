@@ -57,7 +57,7 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
         exclude("**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt", "**/JiaoxiaoxiAvatar.jvm.kt",
-            "**/Haptics.jvm.kt", "**/Dialer.jvm.kt", "**/KeepScreenOn.jvm.kt",
+            "**/CouiGlassBarSeam.jvm.kt", "**/Haptics.jvm.kt", "**/Dialer.jvm.kt", "**/KeepScreenOn.jvm.kt",
             "**/SensitiveContent.jvm.kt", "**/PlatformSystemBars.jvm.kt")
     }
     from(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
@@ -81,7 +81,7 @@ kotlin {
             kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
                 "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
             kotlin.srcDir(tasks.named("miuixCommon"))
-            kotlin.exclude( "**/demo/**")
+            kotlin.exclude("**/demo/**", "**/platform/BackHandler.kt")
             kotlin.srcDir(portableSources)
             dependencies {
                 implementation("org.jetbrains.compose.foundation:foundation:$cmp")

@@ -50,13 +50,13 @@ internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute
             LibraryScreen(
                 source = source,
                 onBack = onBack,
-                reAuthenticate = { source.authenticate() },
                 showFirstUseHint = !hints.getBoolean("library", false),
                 onFirstUseHintRead = { hints.putBoolean("library", true) },
             )
         }
         AppRoute.EmptyRoom -> EmptyRoomScreen(
             source = remember { PhoneRooms() },
+            onOpenSchoolQuery = { onNavigate(AppRoute.Browser("$JW/kxjas/*default/index.do")) },
             accountType = null,
             onBack = onBack,
             showCdnTip = !hints.getBoolean("rooms", false),

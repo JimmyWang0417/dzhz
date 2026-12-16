@@ -160,7 +160,8 @@ class TeachingTest {
     fun expiryAndMalformedRowsNeverBecomeEmptySuccess() = runTest {
         for (body in listOf("  <html>login</html>", """{"code":401}""", """{"code":"403"}""")) {
             val source = Teaching { _, _ -> body }
-            assertFailsWith<Expired> { source.currentTerm() }
+            val failure: Throwable = assertFailsWith<Expired> { source.currentTerm() }
+            assertIs<com.xjtu.toolbox.error.SessionExpiredFailure>(failure)
             assertTrue(source.termNames().isEmpty())
         }
         val source = Teaching { _, _ -> response("xskcb", """{"KCM":"未提供节次"}""") }

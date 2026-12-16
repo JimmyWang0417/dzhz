@@ -50,7 +50,7 @@ def nodes(root):
 
 def find(label, wait=22):
     deadline = time.monotonic() + wait
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=args.output) as tmp:
         dest = Path(tmp) / 'ui.json'
         remote = '/data/local/tmp/dzhz-test.json'
         while time.monotonic() < deadline:
@@ -91,7 +91,7 @@ if __name__ == '__main__':
     snapshot('profile')
     print('PASS profile')
     click('设置')
-    find('设置')
+    find('外观')
     snapshot('settings')
     hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
     time.sleep(1)
@@ -101,6 +101,7 @@ if __name__ == '__main__':
         click('日程')
         click('登录教务')
         find('login.xjtu.edu.cn', wait=35)
+        snapshot('cas')
         click('取消')
         find('登录教务')
         print('PASS CAS navigation and cancellation')

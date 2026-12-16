@@ -19,14 +19,14 @@ for group in core extended; do
     fi
     if ! echo "$sha  .deps/$jar" | sha256sum --check --status; then
         path=org/jetbrains/compose/material/material-icons-$group/1.7.3/$jar
-        curl -fsSL --retry 3 "https://repo.maven.apache.org/maven2/$path" -o ".deps/$jar" ||
-            curl -fsSL --retry 3 "https://maven.aliyun.com/repository/public/$path" -o ".deps/$jar"
+        curl -fsSL --retry 5 --retry-all-errors --retry-max-time 900 "https://repo.maven.apache.org/maven2/$path" -o ".deps/$jar" ||
+            curl -fsSL --retry 5 --retry-all-errors --retry-max-time 900 "https://maven.aliyun.com/repository/public/$path" -o ".deps/$jar"
     fi
     echo "$sha  .deps/$jar" | sha256sum --check
 done
 python3 tools/icons.py
 shapes=014405aac8faf374a9ee2fcd27aec7540a15562de3a1cc90c7835b6cca728738
 if ! echo "$shapes  .deps/shapes.jar" | sha256sum --check --status; then
-    curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar -o .deps/shapes.jar
+    curl -fsSL --retry 5 --retry-all-errors --retry-max-time 900 https://repo.maven.apache.org/maven2/io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar -o .deps/shapes.jar
 fi
 echo "$shapes  .deps/shapes.jar" | sha256sum --check

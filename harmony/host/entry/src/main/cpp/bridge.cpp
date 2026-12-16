@@ -17,6 +17,11 @@ napi_value create(napi_env env, napi_callback_info info) {
     auto path = utf8(env, arg);
     return reinterpret_cast<napi_value>(MainArkUIViewController(env, path.data()));
 }
+napi_value back(napi_env env, napi_callback_info) {
+    napi_value handled;
+    napi_get_boolean(env, DzhzBack() != 0, &handled);
+    return handled;
+}
 napi_value readNext(napi_env env, napi_callback_info) {
     auto length = DzhzRead(nullptr, 0);
     std::string result(length, '\0');
@@ -40,10 +45,11 @@ napi_value init(napi_env env, napi_value exports) {
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"read", nullptr, readNext, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"receive", nullptr, receive, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
-    napi_define_properties(env, exports, 3, methods);
+    napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
     return exports;
 }
 napi_module entry = {1, 0, nullptr, init, "entry", nullptr, {nullptr}};

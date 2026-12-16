@@ -63,7 +63,7 @@ if [[ ! -d "$base/command-line-tools" ]]; then
         url="https://github.com/ErBWs/ohos-sdk/releases/download/$version/ohos-sdk-linux-amd64.tar.gz"
         for part in aa ab; do
             curl --fail --silent --show-error --location --proto '=https' \
-                --connect-timeout 30 --retry 3 -o "$stage/$part" "$url.$part"
+                --connect-timeout 30 --retry 5 --retry-all-errors --retry-max-time 900 -o "$stage/$part" "$url.$part"
         done
         (
             cd "$stage"

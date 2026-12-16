@@ -37,10 +37,11 @@ internal class PhoneScheduleHost(
         return source
     }
     override suspend fun reAuthenticate(userInitiated: Boolean): Teaching {
-        if (!userInitiated) throw Expired()
-        Host.call("login", "$JW/homeapp/index.do")
-        source.currentTerm()
-        return ensureLogin()
+        // Recheck the bound session. A new browser login must go through PhoneApp
+        // so credentials cannot change underneath a live schedule cache.
+        val bound = ensureLogin(userInitiated)
+        bound.currentTerm()
+        return ensureLogin(userInitiated)
     }
     override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean): ServedSchedule {
         val result = source.schedule(termCode)

@@ -14,7 +14,7 @@ import kotlinx.serialization.json.*
 // WebVpnUtil.getVpnUrl(LibraryPages.BASE_URL). The phone never sends credentials
 // over HTTP or handles the WebVPN cookie. Login remains in the system WebView.
 private const val LIBRARY = "https://webvpn.xjtu.edu.cn/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
-private const val AUTH_REQUIRED = "请登录学校 WebVPN，在图书馆座位页面完成认证"
+internal const val LIBRARY_LOGIN = "$LIBRARY/seat/"
 private val validFloors = LibraryCampus.entries.flatMap { it.floorCodes }.toSet()
 private val areaCodePattern = Regex("[a-zA-Z0-9]{1,64}")
 
@@ -27,42 +27,29 @@ internal class PhoneLibrary : LibrarySource {
     private var floors = LibraryQrArea.entries.associate { it.code to it.floorCode }
     private val session = Mutex()
 
-    suspend fun authenticate() {
-        Host.call("login", "$LIBRARY/seat/")
-        current = identify()
-    }
-
     private suspend fun request(path: String): String {
         val html = try { Host.call("http", LIBRARY + path) }
         catch (_: TimeoutCancellationException) { error("图书馆连接超时，请稍后重试") }
-        catch (e: HostError) {
-            if (e.message.orEmpty().contains("登录")) error(AUTH_REQUIRED)
-            throw e
-        }
-        if ("id=\"loginForm\"" in html || "name=\"execution\"" in html) error(AUTH_REQUIRED)
+        if ("id=\"loginForm\"" in html || "name=\"execution\"" in html) throw Expired()
         return html
     }
 
     private suspend fun identify(): LibraryCampus? {
         val html = request("/modify")
         val select = Regex("""<select[^>]*\bid=['"]rplace['"][^>]*>([\s\S]*?)</select>""")
-            .find(html)?.groupValues?.get(1) ?: error(AUTH_REQUIRED)
+            .find(html)?.groupValues?.get(1) ?: throw Expired()
         val option = Regex("""<option\b[^>]*\bselected\b[^>]*>""").find(select)?.value ?: return null
         return LibraryCampus.byId(Regex("""\bvalue=['"]([^'"]+)['"]""").find(option)?.groupValues?.get(1))
     }
 
     override suspend fun campus(): LibraryCampus? = session.withLock {
-        try { current = identify() }
-        catch (e: Exception) {
-            if (e.message != AUTH_REQUIRED) throw e
-            authenticate()
-        }
+        current = identify()
         current
     }
 
     private suspend fun json(path: String): JsonObject {
         val body = request(path)
-        if (!body.trimStart().startsWith('{')) error(AUTH_REQUIRED)
+        if (!body.trimStart().startsWith('{')) throw Expired()
         val data = AppJson.parseToJsonElement(body).jsonObject
         val counts = (data["scount"] as? JsonObject)?.mapNotNull { (code, value) ->
             val count = value as? JsonArray ?: return@mapNotNull null
