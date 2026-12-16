@@ -33,6 +33,10 @@ import kotlinx.datetime.toLocalDateTime
 /** 首页 Hero 里那两项本地推算：「第 N 周」与「下一项安排」。 */
 object HomeHero {
 
+    /** 本地昵称优先，其次用刚取到的一网通办姓名，最后才显示当前账号。 */
+    fun mobileGreetingName(nickname: String?, userName: String?, accountId: String?): String =
+        nickname.orEmpty().ifBlank { userName.orEmpty() }.ifBlank { accountId.orEmpty() }
+
     /** 首页 Hero 里「第 N 周」认的周次范围：1..25 之外一律当作算不出来（0）。 */
     private const val WEEK_MIN = 1
     private const val WEEK_MAX = 25

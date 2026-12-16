@@ -211,7 +211,8 @@ def check_guest(ui):
     ui.tap(home['我的'])
     profile = expect_guest(ui, 'guest profile', *GUEST_PROFILE, '设置')
     ui.tap(profile['设置'])
-    expect_guest(ui, 'guest settings', '设置', '外观', absent=('账号管理',))
+    # CPF exposes the navigation button here but not the decorative page title.
+    expect_guest(ui, 'guest settings', '设置' if ui.android else '返回', '外观', absent=('账号管理',))
     ui.back()
     profile = expect_guest(ui, 'return to guest profile', *GUEST_PROFILE, '首页')
     ui.tap(profile['首页'])
@@ -249,6 +250,26 @@ def check_home_actions(ui):
     ui.click('首页')
     ui.find('常用功能')
     print('PASS study and guest schedule tabs')
+
+
+def check_cold_draft(ui):
+    # Run only after verifying a dedicated guest profile. The shared default
+    # tab is Schedule. Back must return to that tab and leave the draft intact.
+    previous = ui.pid()
+    ui.stop()
+    marker = 'GuestTestDraft'
+    ui.start('xjtu://agent?q=' + marker)
+    expect_guest(ui, 'cold draft', marker, '发送', '返回')
+    pid = ui.pid()
+    if pid == previous:
+        raise RuntimeError('Expected a cold start')
+    ui.back()
+    tabs = expect_guest(ui, 'return to configured tabs', '首页', '日程', '小岱助手', absent=(marker, '发送'))
+    ui.tap(tabs['小岱助手'])
+    expect_guest(ui, 'reopened draft', marker, '发送')
+    if ui.pid() != pid:
+        raise RuntimeError('Draft reopened in a different process')
+    print('PASS cold link, Back to tabs and unsent draft on reopen')
 
 
 def extra_checks(ui):
@@ -426,6 +447,7 @@ def main(argv=None):
     if args.extended:
         extra_checks(ui)
         check_home_scroll(ui)
+        check_cold_draft(ui)
 
 
 if __name__ == '__main__':

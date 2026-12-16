@@ -19,6 +19,14 @@ import kotlinx.datetime.toInstant
 
 /** Hero 的两项本地推算（[HomeHero]）。 */
 class HomeHeroTest {
+    @Test
+    fun mobileGreetingUsesCurrentIdentityOnly() {
+        assertEquals("昵称", HomeHero.mobileGreetingName("昵称", "姓名", "id"))
+        assertEquals("姓名", HomeHero.mobileGreetingName("  ", "姓名", "id"))
+        assertEquals("id", HomeHero.mobileGreetingName(null, "", "id"))
+        assertEquals("", HomeHero.mobileGreetingName(null, null, null))
+    }
+
 
     /** 2026 秋季学期开学日：周一（教务下发的 XQKSRQ 就是周一）。 */
     private val termStart = LocalDate(2026, 9, 14)

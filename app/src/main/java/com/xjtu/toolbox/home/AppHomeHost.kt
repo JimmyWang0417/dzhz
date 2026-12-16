@@ -262,9 +262,9 @@ internal fun rememberAppHome(
     val inboxNow = rememberUpdatedState(inboxSummary)
     val audienceNow = rememberUpdatedState(audience)
     val greetingNow = rememberUpdatedState(
-        demo?.student?.name ?: loginState.cachedNickname.orEmpty()
-            .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
-            .ifBlank { loginState.activeUsername },
+        demo?.student?.name ?: HomeHero.mobileGreetingName(
+            loginState.cachedNickname, loginState.ywtbUserInfo?.userName, loginState.activeUsername,
+        ),
     )
     val dateNow = rememberUpdatedState(campusNow.date)
     val statusNow = rememberUpdatedState(heroStatus)

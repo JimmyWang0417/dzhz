@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sites = mapOf(
-    AppRoute.Certificates to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Transcript to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Attendance to "https://kq.xjtu.edu.cn/",
     AppRoute.Judge to "https://qms.xjtu.edu.cn/quality-client/my/tasks",
@@ -69,7 +68,7 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 
 private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
-    AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
+    AppRoute.Certificates, AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
 private val supported = (nativePages + sites.keys + AppRoute.DownloadManager()).mapTo(mutableSetOf()) { it.id }
@@ -134,8 +133,8 @@ internal fun PhoneApp() {
         { scope.action { accounts.restore() } }
     } else null
     val loggedIn = active != null
-    LaunchedEffect(epoch, target == profile, identity.unavailable) {
-        if (loggedIn && target == profile && !identity.unavailable) {
+    LaunchedEffect(epoch, active?.accountId, identity.ready, identity.unavailable) {
+        if (loggedIn && identity.ready && !identity.unavailable) {
             try {
                 accounts.refreshProfile(epoch)
             } catch (_: com.xjtu.toolbox.platform.SecureStoreUnavailable) {
@@ -374,11 +373,24 @@ internal fun PhoneApp() {
                                             service = site.label, failure = LOGIN_REQUIRED_MESSAGE,
                                             onBack = if (tab == null) ::back else null, onRetry = null,
                                         )
+                                        current == AppRoute.Certificates -> com.xjtu.toolbox.profile.CertificatesScreen(
+                                            accountType = accountType, onBack = ::back,
+                                            onNavigate = { item ->
+                                                // Only static destinations selected in the shared directory get this capability.
+                                                if (item is AppRoute.Browser) scope.action {
+                                                    Host.call("web", item.url, "static-link")
+                                                } else open(item)
+                                            },
+                                        )
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
                                         current == AppRoute.Main -> HomeScreen(
-                                            host = PhoneHome(accountType, schedule.takeIf { loggedIn }, announcements, ::external, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
+                                            host = PhoneHome(
+                                                accountType, HomeHero.mobileGreetingName(active?.nickname, null, active?.accountId),
+                                                schedule.takeIf { loggedIn }, announcements, ::external, ::open,
+                                                { select(tabs.tabs.last()) }, { homeSettings = true },
+                                            ),
                                             extraBottomPadding = bottom, contentTopPadding = top,
                                             contentTopShift = insets.contentTopShift,
                                             topBarSearch = { MobileSearchField(search) },
@@ -487,6 +499,7 @@ internal fun PhoneApp() {
 @Composable
 private fun PhoneHome(
     audience: AccountType,
+    greeting: String,
     schedule: PhoneScheduleHost?,
     announcements: PhoneBulletins,
     external: (String) -> Unit,
@@ -516,6 +529,7 @@ private fun PhoneHome(
         )
     }
     val audienceNow = rememberUpdatedState(audience)
+    val greetingNow = rememberUpdatedState(greeting)
     val todayNow = rememberUpdatedState(now.date)
     val weekNow = rememberUpdatedState(HomeHero.weekNumber(term?.start, now.date))
     val nextNow = rememberUpdatedState(next)
@@ -529,6 +543,7 @@ private fun PhoneHome(
         today = { todayNow.value },
     ) {
         override val audience get() = audienceNow.value
+        override val greetingName get() = greetingNow.value
         override val openableRouteIds = supported
         override val weekNumber get() = weekNow.value
         override val nextUp get() = nextNow.value

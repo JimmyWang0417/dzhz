@@ -42,6 +42,13 @@ struct Index {
   @State private origin: string = ''
   @State private error: string = ''
 
+  private allowsNavigation(request: Command, url: string): boolean {
+    if (campus(request.value)) return campus(url)
+    // Static public links have no school session. Restrict main-frame navigation to the initial HTTPS origin.
+    if (request.body !== 'static-link' || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
+    return url.startsWith('https://' + request.value.split('/')[2] + '/') && !/[\s\\]/.test(url)
+  }
+
   private context(): common.UIAbilityContext {
     return this.getUIContext().getHostContext() as common.UIAbilityContext
   }
@@ -167,7 +174,7 @@ struct Index {
           await this.context().openLink(command.value)
           break
         case 'web':
-          if (!campus(command.value)) {
+          if (!this.allowsNavigation(command, command.value)) {
             if (!command.value.startsWith('https://github.com/xjtu-dzhz/dzhz/') &&
                 command.value !== 'https://xjtu-links.com/') throw new Error('无法打开')
             await this.context().openLink(command.value)
@@ -264,12 +271,12 @@ struct Index {
             .onLoadIntercept((event) => {
               const url = event.data.getRequestUrl()
               if (url === 'about:blank' || !event.data.isMainFrame()) return false
-              if (campus(url)) return false
-              this.getUIContext().getPromptAction().showToast({ message: '已阻止跳转到非校园站点或非 HTTPS 地址' })
+              if (this.allowsNavigation(command, url)) return false
+              this.getUIContext().getPromptAction().showToast({ message: '已阻止跳转到未允许的网址' })
               return true
             })
             .onPageBegin((event) => {
-              if (this.webRequests[0]?.id === command.id && event && campus(event.url)) {
+              if (this.webRequests[0]?.id === command.id && event && this.allowsNavigation(command, event.url)) {
                 this.origin = event.url.split('/')[2]
                 this.loading = true
                 this.webError = ''

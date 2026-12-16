@@ -18,7 +18,7 @@ PAGES = {
     'home': ('首页', '我的', '日程', '常用功能'),
     'profile': ('首页', '设置', '登录以使用全部功能', '统一身份认证',
                 '用学号（或手机号）和统一认证密码登录', '学号 / 手机号', '密码', '登录'),
-    'settings': ('设置', '外观'),
+    'settings': ('设置', '外观', '返回'),
     'schedule': ('日程', '首页', '更多', '重试'),
     'accounts': ('账号管理', '当前账号', '未登录', '已保存 0', '还没有保存账号', '新增账号', '添加账号'),
     'add': ('添加账号', '学号 / 手机号', '密码', '登录并添加', '取消'),
@@ -165,6 +165,21 @@ class GuestSmokeTest(unittest.TestCase):
                 self.assertFalse(list(Path(output).iterdir()))
                 self.assertNotIn('PASS', log.getvalue())
         return emulator
+
+    def test_cold_draft_reopens_from_schedule_and_never_sends(self):
+        ui = Mock()
+        ui.pid.side_effect = ['11', '12', '12']
+        draft = {'GuestTestDraft': (3, 4), '发送': (5, 6), '返回': (1, 1)}
+        tabs = {'首页': (2, 2), '日程': (3, 3), '小岱助手': (4, 4), '重试': (5, 5)}
+        ui.controls.side_effect = [draft, tabs, draft]
+        smoke.check_cold_draft(ui)
+        ui.start.assert_called_once_with('xjtu://agent?q=GuestTestDraft')
+        ui.back.assert_called_once_with()
+        ui.tap.assert_called_once_with(tabs['小岱助手'])
+        ui.snapshot.assert_not_called()
+
+    def test_harmony_settings_need_no_decorative_title(self):
+        self.exercise('harmony', {'settings': ('外观', '返回')})
 
     def test_native_guest_sequence(self):
         emulator = self.exercise('harmony')

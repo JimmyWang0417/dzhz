@@ -392,6 +392,28 @@ if (baseline) {
     assert.equal(host.wakeups, 0)
   })
 
+  test('static directory links open in private Web without extending ordinary web destinations', async () => {
+    const host = setup()
+    host.show()
+    const ordinary = { id: 1, op: 'web', value: 'https://directory.example.org/start' }
+    host.enqueue(ordinary)
+    await host.flush()
+    assert.equal(host.page.webRequests.length, 0)
+    const item = { ...ordinary, id: 2, body: 'static-link' }
+    host.enqueue(item)
+    await host.flush()
+    assert.equal(host.page.webRequests[0]?.id, 2)
+    assert.equal(host.page.allowsNavigation(item, 'https://directory.example.org/next'), true)
+    for (const url of ['http://directory.example.org/', 'https://directory.example.org.fake.org/',
+      'https://directory.example.org@fake.org/', 'https://directory.example.org:9999/',
+      'https://fixture.xjtu.edu.cn/notice', 'https://directory.example.org/\\invalid']) {
+      assert.equal(host.page.allowsNavigation(item, url), false)
+    }
+    assert.equal(host.page.allowsNavigation({ ...item, value: 'https://u:p@directory.example.org/' }, item.value), false)
+    assert.equal(host.page.allowsNavigation(web(3), item.value), false)
+    assert.equal(host.page.allowsNavigation(web(3), 'https://other.xjtu.edu.cn/'), true)
+  })
+
   test('legacy login and HTTP commands are rejected by the host', async () => {
     const host = setup()
     host.show()
