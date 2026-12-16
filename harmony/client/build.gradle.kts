@@ -45,6 +45,7 @@ val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
     from(repo.resolve("shared/data/src/commonMain/kotlin")) {
         include("**/lms/LmsParsers.kt")
+        include("**/account/AccountStore.kt", "**/platform/SecureKeyValueStore.kt")
     }
     from(repo.resolve("feature/score/src/commonMain/kotlin")) { exclude("**/degree/**") }
     into(layout.buildDirectory.dir("portable"))

@@ -2,11 +2,17 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.ProtectedKeyValueStore
+import com.xjtu.toolbox.platform.SecretProtectionException
+import com.xjtu.toolbox.platform.SecureStoreUnavailable
+import com.xjtu.toolbox.platform.XorSecretProtector
 import com.xjtu.toolbox.platform.dataRootOverride
+import com.xjtu.toolbox.platform.jvmFileKeyValueStore
 import com.xjtu.toolbox.platform.secureKeyValueStore
 import com.xjtu.toolbox.platform.wipeSecureStore
 import java.io.File
 import java.lang.management.ManagementFactory
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -16,6 +22,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -77,7 +84,7 @@ class AccountStoreJvmTest {
 
         assertEquals(listOf("2210000001", "2210000002"), store.list().map { it.accountId })
         assertEquals("2210000001", store.activeAccountId())
-        assertEquals("p", store.activeAccount()?.password)
+        assertTrue(store.activeAccount()?.password == "p", "激活账号的密码应保持")
 
         // 同一 accountId 再 upsert 是替换而不是追加
         store.upsert(Account(accountId = "2210000001", password = "p2", nickname = "李四"))
@@ -86,8 +93,8 @@ class AccountStoreJvmTest {
 
         val updated = store.update("2210000002") { it.copy(lastUsedAt = 7L) }
         assertEquals(7L, updated?.lastUsedAt)
-        assertEquals("q", store.get("2210000002")?.password)
-        assertNull(store.update("2210999999") { it })
+        assertTrue(store.get("2210000002")?.password == "q", "更新其他字段应保留密码")
+        assertTrue(store.update("2210999999") { it } == null)
     }
 
     @Test
@@ -96,10 +103,15 @@ class AccountStoreJvmTest {
         store.upsert(Account(accountId = "2210000001", password = "p"), setActive = true)
         store.upsert(Account(accountId = "2210000002", password = "q"))
 
+        store.setActive("2210000002")
+        assertEquals("2210000002", AccountStore().activeAccount()?.accountId)
+        store.setActive("2210000001")
+        assertEquals("2210000001", AccountStore().activeAccount()?.accountId)
+
         store.remove("2210000001")
         assertEquals(listOf("2210000002"), store.list().map { it.accountId })
         assertNull(store.activeAccountId())
-        assertNull(store.activeAccount())
+        assertTrue(store.activeAccount() == null)
 
         // 删的不是激活账号时，指针不动
         store.setActive("2210000002")
@@ -124,6 +136,91 @@ class AccountStoreJvmTest {
 
         store.clearActive()
         assertNull(AccountStore().activeAccountId())
+    }
+
+    @Test
+    fun unreadableCiphertextIsPreservedWithoutBlockingAccountDisplay() {
+        val disk = jvmFileKeyValueStore(File(root, "xjtu_accounts.properties"))
+        val protectedPrefs = ProtectedKeyValueStore(disk, XorSecretProtector(), setOf("accounts"))
+        val readable = AccountStore { protectedPrefs }
+        val original = Account(accountId = "fixture-old", password = "synthetic-old")
+        readable.upsert(original, setActive = true)
+        val sealed = disk.getString("accounts")
+        assertTrue(sealed != null && original.password !in sealed, "应保存密文")
+
+        // 默认存储没有测试保护器，读这张表会失败。
+        val unreadable = AccountStore()
+        assertTrue(unreadable.list().isEmpty())
+        assertTrue(unreadable.get(original.accountId) == null)
+        assertTrue(unreadable.activeAccount() == null)
+        assertTrue(unreadable.update(original.accountId) { error("读失败时不能执行更新") } == null)
+        assertFailsWith<SecretProtectionException> {
+            unreadable.upsert(Account(accountId = "fixture-new"), setActive = true)
+        }
+        assertEquals(original.accountId, unreadable.activeAccountId())
+        assertTrue(disk.getString("accounts") == sealed, "新增失败后须保留原密文")
+
+        unreadable.remove(original.accountId)
+        assertNull(unreadable.activeAccountId())
+        assertTrue(disk.getString("accounts") == sealed, "删除时读失败也须保留原密文")
+        assertTrue(readable.get(original.accountId)?.password == original.password, "恢复读取后旧凭据应仍然可用")
+    }
+
+    @Test
+    fun partialOrCorruptTablesCannotBeReplacedByAnEdit() {
+        val store = AccountStore()
+        for (input in listOf("{}", "truncated", """[{"accountId":"a"},{"accountId":{}}]""")) {
+            raw.putString("accounts", input)
+            assertFailsWith<SecureStoreUnavailable> { store.upsert(Account(accountId = "b")) }
+            assertFailsWith<SecureStoreUnavailable> { store.remove("a") }
+            assertFailsWith<SecureStoreUnavailable> { store.update("a") { it } }
+            assertTrue(raw.getString("accounts") == input)
+        }
+    }
+
+    @Test
+    fun accessDenialIsNotAnEmptyAccountTable() {
+        val existing = AccountStore()
+        existing.upsert(Account(accountId = "fixture-present"), setActive = true)
+        val denied = AccountStore {
+            object : KeyValueStore by raw {
+                override fun getString(key: String): String? = throw SecureStoreUnavailable("query", 201)
+            }
+        }
+        assertFailsWith<SecureStoreUnavailable> { denied.list() }
+        assertFailsWith<SecureStoreUnavailable> { denied.isEmpty() }
+        assertFailsWith<SecureStoreUnavailable> { denied.remove("fixture-present") }
+        assertFailsWith<SecureStoreUnavailable> { denied.update("fixture-present") { it } }
+        assertFailsWith<SecureStoreUnavailable> { denied.upsert(Account(accountId = "fixture-replacement")) }
+        assertEquals(listOf("fixture-present"), existing.list().map { it.accountId })
+        assertEquals("fixture-present", existing.activeAccountId())
+    }
+
+    @Test
+    fun rejectedTableWritesPreserveAccountAndActivePointer() {
+        val store = AccountStore()
+        val original = Account(accountId = "fixture-old", password = "synthetic-old")
+        store.upsert(original, setActive = true)
+        val oldValue = raw.getString("accounts")
+        val rejecting = AccountStore {
+            object : KeyValueStore by raw {
+                override fun putString(key: String, value: String?) {
+                    if (key == "accounts") throw AccessDeniedException("synthetic account table")
+                    raw.putString(key, value)
+                }
+            }
+        }
+
+        assertFailsWith<AccessDeniedException> {
+            rejecting.upsert(Account(accountId = "fixture-new"), setActive = true)
+        }
+        assertFailsWith<AccessDeniedException> {
+            rejecting.update(original.accountId) { it.copy(nickname = "fixture-update") }
+        }
+        assertFailsWith<AccessDeniedException> { rejecting.remove(original.accountId) }
+        assertTrue(raw.getString("accounts") == oldValue, "拒绝写入后须保留原表")
+        assertEquals(original.accountId, AccountStore().activeAccountId())
+        assertTrue(store.get(original.accountId)?.password == original.password, "拒绝写入后须保留旧凭据")
     }
 
     @Test

@@ -5,7 +5,7 @@ plugins {
 
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
-    from("../client/src/commonMain/kotlin") { include("Campus.kt", "PhoneSession.kt") }
+    from("../client/src/commonMain/kotlin") { include("AssetChunks.kt", "Campus.kt", "PhoneSession.kt") }
     from("../client/src/ohosMain/kotlin") { include("OaParser.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
     into(layout.buildDirectory.dir("campusSources"))

@@ -2,7 +2,9 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.secureKeyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
@@ -19,55 +21,52 @@ import kotlinx.serialization.json.jsonArray
  *
  * ⚠️ 文件名与键名一个都不能改，改了所有人要重登（与 `secureKeyValueStore` 那条红线同源）。
  */
-class AccountStore {
-    private val prefs: KeyValueStore by lazy { secureKeyValueStore(FILE_NAME) }
-    /** 全部账号。 */
-    fun list(): List<Account> = synchronized(lock) {
-        val raw = try {
-            prefs.getString(KEY_ACCOUNTS)
-        } catch (e: Exception) {
-            // 解不开的密文（换机器、换系统用户）只能重新登录，不能让应用起不来
-            Log.w(TAG, "list: 账号表读不出来，按空表处理", e)
-            null
-        }
-        decodeAccounts(raw ?: return@synchronized emptyList())
+class AccountStore internal constructor(openStore: () -> KeyValueStore) {
+    constructor() : this({ secureKeyValueStore(FILE_NAME) })
+
+    private val prefs by lazy(openStore)
+
+    /** 全部账号。展示时，暂时读不到账号表也能继续。 */
+    fun list(): List<Account> = synchronizedBlock(lock) { readAccountsOrNull().orEmpty() }
+
+    fun get(accountId: String): Account? = list().firstOrNull { it.accountId == accountId }
+
+    fun activeAccountId(): String? = synchronizedBlock(lock) { prefs.getString(KEY_ACTIVE) }
+
+    fun activeAccount(): Account? = synchronizedBlock(lock) {
+        val accountId = prefs.getString(KEY_ACTIVE) ?: return@synchronizedBlock null
+        readAccountsOrNull()?.firstOrNull { it.accountId == accountId }
     }
 
-    fun get(accountId: String): Account? = synchronized(lock) {
-        list().firstOrNull { it.accountId == accountId }
-    }
-
-    fun activeAccountId(): String? = synchronized(lock) { prefs.getString(KEY_ACTIVE) }
-
-    fun activeAccount(): Account? = synchronized(lock) { activeAccountId()?.let { get(it) } }
-
-    /** upsert 一个账号（按 accountId 去重），并可选设为激活。 */
-    fun upsert(account: Account, setActive: Boolean = false): Unit = synchronized(lock) {
-        val list = list().toMutableList()
+    /** upsert 一个账号（按 accountId 去重），并可选设为激活。账号表读失败时原样抛出。 */
+    fun upsert(account: Account, setActive: Boolean = false): Unit = synchronizedBlock(lock) {
+        val list = readAccounts(forWrite = true).toMutableList()
         val idx = list.indexOfFirst { it.accountId == account.accountId }
         if (idx >= 0) list[idx] = account else list.add(account)
         writeAccounts(list)
-        if (setActive) setActive(account.accountId)
+        if (setActive) prefs.putString(KEY_ACTIVE, account.accountId)
     }
 
-    fun setActive(accountId: String) = synchronized(lock) {
+    fun setActive(accountId: String) = synchronizedBlock(lock) {
         prefs.putString(KEY_ACTIVE, accountId)
     }
 
-    fun clearActive() = synchronized(lock) { prefs.remove(KEY_ACTIVE) }
+    fun clearActive() = synchronizedBlock(lock) { prefs.remove(KEY_ACTIVE) }
 
-    fun remove(accountId: String): Unit = synchronized(lock) {
-        val list = list()
-        // 账号表读不出来时这里是空表，不拿它去覆盖
-        if (list.any { it.accountId == accountId }) writeAccounts(list.filterNot { it.accountId == accountId })
-        if (activeAccountId() == accountId) clearActive()
+    fun remove(accountId: String): Unit = synchronizedBlock(lock) {
+        val list = readAccountsOrNull(forWrite = true)
+        if (list != null && list.any { it.accountId == accountId }) {
+            writeAccounts(list.filterNot { it.accountId == accountId })
+        }
+        // 表暂时不可读时仍允许清掉匹配的激活指针。
+        if (prefs.getString(KEY_ACTIVE) == accountId) prefs.remove(KEY_ACTIVE)
     }
 
     /** 更新单个账号的局部字段，返回更新后的账号。 */
-    fun update(accountId: String, block: (Account) -> Account): Account? = synchronized(lock) {
-        val list = list().toMutableList()
+    fun update(accountId: String, block: (Account) -> Account): Account? = synchronizedBlock(lock) {
+        val list = readAccountsOrNull(forWrite = true)?.toMutableList() ?: return@synchronizedBlock null
         val idx = list.indexOfFirst { it.accountId == accountId }
-        if (idx < 0) return@synchronized null
+        if (idx < 0) return@synchronizedBlock null
         val updated = block(list[idx])
         list[idx] = updated
         writeAccounts(list)
@@ -75,10 +74,24 @@ class AccountStore {
     }
 
     var migrationDone: Boolean
-        get() = synchronized(lock) { prefs.getBoolean(KEY_MIGRATION_DONE, false) }
-        set(value) = synchronized(lock) { prefs.putBoolean(KEY_MIGRATION_DONE, value) }
+        get() = synchronizedBlock(lock) { prefs.getBoolean(KEY_MIGRATION_DONE, false) }
+        set(value) = synchronizedBlock(lock) { prefs.putBoolean(KEY_MIGRATION_DONE, value) }
 
     fun isEmpty(): Boolean = list().isEmpty()
+
+    private fun readAccounts(forWrite: Boolean = false): List<Account> {
+        val raw = prefs.getString(KEY_ACCOUNTS) ?: return emptyList()
+        return decodeAccounts(raw, forWrite)
+    }
+
+    private fun readAccountsOrNull(forWrite: Boolean = false): List<Account>? = try {
+        readAccounts(forWrite)
+    } catch (e: SecureStoreUnavailable) {
+        throw e
+    } catch (_: Exception) {
+        Log.w(TAG, "账号表读取失败")
+        null
+    }
 
     private fun writeAccounts(list: List<Account>) {
         prefs.putString(KEY_ACCOUNTS, AppJson.encodeToString(list))
@@ -88,12 +101,15 @@ class AccountStore {
         private val lock = Any()
 
         /** 逐条解码：某一条坏了只丢那一条，缺学号的条目没法用也丢掉。 */
-        internal fun decodeAccounts(raw: String): List<Account> =
-            runCatching { AppJson.parseToJsonElement(raw).jsonArray }
-                .onFailure { Log.w(TAG, "list: parse failed", it) }
-                .getOrNull().orEmpty()
+        internal fun decodeAccounts(raw: String, forWrite: Boolean = false): List<Account> {
+            val rows = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull()
+            val accounts = rows.orEmpty()
                 .mapNotNull { el -> runCatching { AppJson.decodeFromJsonElement<Account>(el) }.getOrNull() }
                 .filter { it.accountId.isNotBlank() }
+            // 展示时可以跳过坏条目，写回会永久丢掉它，须保留原表。
+            if (forWrite && rows?.size != accounts.size) throw SecureStoreUnavailable("decode", -1)
+            return accounts
+        }
 
         private const val TAG = "AccountStore"
         /** 密文存储的文件名。 */
@@ -101,6 +117,10 @@ class AccountStore {
         private const val KEY_ACCOUNTS = "accounts"
         private const val KEY_ACTIVE = "active_account"
         private const val KEY_MIGRATION_DONE = "migration_done"
+
+        // 只有这些固定键名可作为未加密的系统存储别名。账号标识和其他值不得写入别名。
+        internal fun isStorageKey(key: String) =
+            key == KEY_ACCOUNTS || key == KEY_ACTIVE || key == KEY_MIGRATION_DONE
     }
 }
 
