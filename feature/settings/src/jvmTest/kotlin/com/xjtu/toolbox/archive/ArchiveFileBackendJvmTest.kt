@@ -64,8 +64,4 @@ class ArchiveFileBackendJvmTest {
         assertNull(backend.read("_2253415556", "schedule/schedule_2026-2027-1.json"))
     }
 
-    @Test
-    fun `archiveCacheRoot 桌面为 null`() {
-        assertNull(archiveCacheRoot())
-    }
 }

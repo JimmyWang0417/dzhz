@@ -43,6 +43,9 @@ class ThemePaletteTest {
         assertEquals(Color(0xFF2F7CFF), serviceColorOverride(" #2f7cff "))
         assertNull(serviceColorOverride("#xyzxyz"))
         assertNull(serviceColorOverride(""))
+        // toLongOrNull(16) 会放过带符号的写法，插件清单里写错了也不能当成一个颜色
+        assertNull(serviceColorOverride("+12345"))
+        assertNull(serviceColorOverride("-12345"))
     }
 
     private fun surfaces(dark: Boolean): List<Color> =

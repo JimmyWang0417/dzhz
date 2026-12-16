@@ -73,12 +73,12 @@ object ApiErrors {
 
     fun badRequest(message: String): ApiEnvelope<Unit> = ApiEnvelope(BAD_REQUEST, message = message)
 
-    /** [message] 是 `:core` 的 `FriendlyError` 给的中文短句（保证不含学号/姓名）。 */
+    /** [message] 是 `:shared:model` 的 `FriendlyError` 给的中文短句（保证不含学号/姓名）。 */
     fun loginFailed(message: String, retryable: Boolean): ApiEnvelope<Unit> =
         ApiEnvelope(if (retryable) UPSTREAM_FAILED else LOGIN_FAILED, message = message)
 
     fun loginBusy(): ApiEnvelope<Unit> = ApiEnvelope(LOGIN_BUSY, message = LOGIN_BUSY_MESSAGE)
 }
 
-/** 出网用的 JSON：与 `:core` 的 [AppJson] 同一份配置，只多开一个 `explicitNulls`。 */
+/** 出网用的 JSON：与 `:shared:model` 的 [AppJson] 同一份配置，只多开一个 `explicitNulls`。 */
 internal val ApiJson: Json = Json(AppJson) { explicitNulls = true }

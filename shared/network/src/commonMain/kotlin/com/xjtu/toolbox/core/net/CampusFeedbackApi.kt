@@ -43,7 +43,7 @@ class CampusFeedbackApi(
                     val ticket = row["ticket"].safeString().trim()
                     if (ticket.isEmpty()) return@forEach
                     // `text` 是服务端把富文本片段数组合成的那一串；`time` 是上游原文（不是 ISO-8601 的时刻）
-                    put(ticket, FeedbackReply(text = row["text"].safeString(), time = row["time"].safeString()))
+                    put(ticket, FeedbackReply(text = row["text"].safeString(), time = row["time"].safeString(), by = row["by"].safeString()))
                 }
             }
         }
@@ -58,7 +58,7 @@ class CampusFeedbackApi(
             val answer = row["answer"].safeString()
             // 见类 KDoc：少了半边就不显示（与 FeedbackStore.cachedPublicQa 同一条判据）
             if (question.isBlank() || answer.isBlank()) return@mapNotNull null
-            FeedbackPublicQa(question = question, answer = answer, category = row["category"].safeString())
+            FeedbackPublicQa(question = question, answer = answer, category = row["category"].safeString(), by = row["by"].safeString())
         }
     }
 

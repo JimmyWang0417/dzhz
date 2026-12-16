@@ -24,15 +24,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-/** 消息收纳的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `SchoolInbox`）。 */
+/** 消息收纳的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `SchoolInbox`）。 */
 class CampusInboxApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : InboxSource {
 
-    /** 与 `:app` 的 `SchoolInbox.TTL_MS` 同一个值（30 分钟）。 */
+    /** 与 `:shared:data` 的 `SchoolInbox.TTL_MS` 同一个值（30 分钟）。 */
     private val ttlMs: Long = 30L * 60 * 1000
 
     override suspend fun refresh(account: String?) {
@@ -93,7 +93,7 @@ class CampusInboxApi(
             )
         }
 
-    /** 与 `:app` 的 `SchoolInbox.bookingTodo` 同一句话（它也只报数量）。 */
+    /** 与 `:shared:data` 的 `SchoolInbox.bookingTodo` 同一句话（它也只报数量）。 */
     private fun bookingTodo(sources: JsonObject, key: String, name: String, now: Long): InboxItem? {
         val total = ((sources[key] as? JsonObject)?.get("total")).safeInt()
         if (total <= 0) return null

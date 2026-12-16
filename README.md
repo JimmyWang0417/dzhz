@@ -33,14 +33,12 @@
 
 | 平台 | 获取方式 |
 |------|------|
-| Android 12 及以上 | [直接下载最新正式版](https://dzhz.zyxf.top/xjtu-toolbox/apk/latest/app-release.apk)；也可以在 [GitHub Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 下载 `app-release.apk` |
+| Android 12 及以上 | [直接下载最新正式版](https://dl.dzhz.top/apk/latest/app-release.apk)；也可以在 [GitHub Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 下载 `app-release.apk` |
 | Windows | [GitHub Releases](https://github.com/xjtu-dzhz/dzhz/releases/latest) 下载 `xjtu-dzhz-<版本>.exe` |
 | Linux | 同上，Debian / Ubuntu 用 `.deb`，其他发行版用 `linux-x64.tar.gz` |
 | 网页 | 没有公共部署，需要自己运行 serve 模式，见 [`docs/api-contract.md`](docs/api-contract.md) |
 
 安装后在「设置 → 更新」检查新版本；想提前体验开发中的功能可以开启「接收预览版更新」，预览版与正式版能互相覆盖安装。
-
-<!--TODO: 最新正式版的下载链接需要更新-->
 
 > [!NOTE]
 > 想要在Windows上体验更原生的服务，以及 PyQt + fluent-widgets 风格？快试试 [XJTUToolBox](https://github.com/yan-xiaoo/XJTUToolBox)。岱宗盒子的很多抓取逻辑就是从那里借鉴而来，访问各个系统不卡顿！

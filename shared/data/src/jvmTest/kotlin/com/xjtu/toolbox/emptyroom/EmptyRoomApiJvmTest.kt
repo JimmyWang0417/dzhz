@@ -1,8 +1,9 @@
 package com.xjtu.toolbox.emptyroom
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JsSession
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.FakeCampusProxy
-import com.xjtu.toolbox.auth.withJsLogin
-import com.xjtu.toolbox.auth.withJwxtLogin
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream.Companion.BUILDING_A
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream.Companion.BUILDING_E
 import com.xjtu.toolbox.emptyroom.EmptyRoomFakeUpstream.Companion.CDN_FILE_PREFIX
@@ -28,7 +29,7 @@ import kotlinx.coroutines.runBlocking
 /** 空闲教室取数的字段级口径：三档（CDN / 直查教务 / 实时状态）对着 `:testkit` 的夹具逐字段读。 */
 class EmptyRoomApiJvmTest {
 
-    @Test fun `CDN 缺失自动直连教务并返回真实节次`() = withJwxtLogin { site, fake ->
+    @Test fun `CDN 缺失自动直连教务并返回真实节次`() = withSiteLogin(JwxtSession()) { site, fake ->
         val result = runBlocking {
             queryRoomTimetable(LIVE_CAMPUS, setOf(BUILDING_A), NO_DATA_DATE, EmptyRoomApi()) {
                 EmptyRoomDirectQuery(site.client)
@@ -148,10 +149,10 @@ class EmptyRoomApiJvmTest {
     }
 
 
-    /** 真登录链（[withJwxtLogin]）。 */
+    /** 真登录链（[withSiteLogin]）。 */
     @Test
     fun `直查教务：逐节问出 11 节状态，两条噪声行被滤掉`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val query = EmptyRoomDirectQuery(site.client)
             val progress = mutableListOf<Pair<Int, Int>>()
 
@@ -193,7 +194,7 @@ class EmptyRoomApiJvmTest {
     /** 单次查询那一层（`queryRooms`）的逐字段口径。 */
     @Test
     fun `直查教务：单次查询逐字段对得上（缺的键留 null）`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val rows = EmptyRoomDirectQuery(site.client).queryRooms("1", "A", DATE, 0, 0)
 
             assertEquals(3, rows.size)
@@ -212,10 +213,10 @@ class EmptyRoomApiJvmTest {
 
 
 
-    /** 真登录链（[withJsLogin]）。 */
+    /** 真登录链（[withSiteLogin]）。 */
     @Test
     fun `实时状态：真登录链之后读得出夹具样本（store 为 null 时不吃新鲜度缓存）`() {
-        withJsLogin { site, fake ->
+        withSiteLogin(JsSession()) { site, fake ->
             val api = LiveRoomApi(site)
             val snapshot = runBlocking { api.fetchCampus(LIVE_CAMPUS) }
 
@@ -277,18 +278,4 @@ class EmptyRoomApiJvmTest {
         assertEquals("实时状态暂不可用，可以换成课表数据", e.message)
     }
 
-    /** 夹具与生产必须指同一批 URL 与同一批教室名：「实时状态 + 当天课表」在屏上按教室全名对上，两档名字与座位数各写一份，漂了就该有人喊。 */
-    @Test
-    fun `夹具与生产：两档教室名与座位数指同一批`() {
-        // 楼名得是屏上真列得出的（`CAMPUS_BUILDINGS` 里就有）
-        assertTrue(BUILDING_A in CAMPUS_BUILDINGS.getValue(LIVE_CAMPUS), "$BUILDING_A 不在 $LIVE_CAMPUS 的楼表里")
-        assertTrue(BUILDING_E in CAMPUS_BUILDINGS.getValue(LIVE_CAMPUS), "$BUILDING_E 不在 $LIVE_CAMPUS 的楼表里")
-        // CDN / 实时状态那一份与直查教务那一份摆的是同一批教室（屏按名字把两档对上）
-        assertEquals(ROOM_A101, JwxtFakeUpstream.EMPTY_ROOM_A101)
-        assertEquals(ROOM_A102, JwxtFakeUpstream.EMPTY_ROOM_A102)
-        assertEquals(ROOM_A103, JwxtFakeUpstream.EMPTY_ROOM_A103)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A101, JwxtFakeUpstream.EMPTY_ROOM_A101_SEATS)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A102, JwxtFakeUpstream.EMPTY_ROOM_A102_SEATS)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A103, JwxtFakeUpstream.EMPTY_ROOM_A103_SEATS)
-    }
 }

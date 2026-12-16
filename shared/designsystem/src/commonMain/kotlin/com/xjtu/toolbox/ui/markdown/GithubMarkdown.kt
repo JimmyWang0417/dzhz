@@ -150,7 +150,14 @@ fun GithubMarkdown(
     @Composable
     fun TextPart(text: String, textModifier: Modifier) {
         val linked = remember(text, knownRefs) { linkIssues(linkMentions(linkGithubRefs(githubHtmlToMarkdown(text))), knownRefs) }
-        Markdown(linked, markdownColors, typography, textModifier, components = components, imageTransformer = Coil3ImageTransformerImpl, annotator = annotator)
+        // 渲染库默认在后台线程解析：头一帧只有一个空 Box，解析完才出正文；内容一变（`#编号` 查回来换成链接）
+        // 又退回空 Box 再画一遍。帖子页一镜到底时主帖卡头几帧没正文、随后猛地长高，染色时整段闪一下。
+        // 所以首帧当场解析（GitHub 正文上限 64 KB，解析比随后的排版还便宜），之后的更新留着旧结果直到新结果出来
+        Markdown(
+            linked, markdownColors, typography, textModifier,
+            components = components, imageTransformer = Coil3ImageTransformerImpl, annotator = annotator,
+            retainState = true, immediate = true,
+        )
     }
     // 独占一行的图片拆出来自己画（渲染库把图片当行内元素，尺寸一变整段重排）；`<details>` 拆成可折叠的卡片
     val parts = remember(markdown) { splitPostParts(markdown) }
@@ -735,8 +742,8 @@ private fun mapOutsideCodeIn(markdown: String, transform: (text: String, line: S
 private val ISSUE_REF = Regex("""(^|[\s(（，。、：；！？])#(\d{1,7})(?![\w-])""")
 private val GH_REF = Regex("""(^|[\s(（，。、：；！？])GH-(\d{1,7})(?![\w-])""")
 
-/** 正文里出现的 `#编号`、`GH-编号`，代码里的不算。 */
-internal fun issueNumbersIn(markdown: String): Set<Int> {
+/** 正文里出现的 `#编号`、`GH-编号`，代码里的不算。社区列表拿它给 [IssueRefs] 预取。 */
+fun issueNumbersIn(markdown: String): Set<Int> {
     if ('#' !in markdown && "GH-" !in markdown) return emptySet()
     val found = linkedSetOf<Int>()
     mapOutsideCode(markdown) { text ->

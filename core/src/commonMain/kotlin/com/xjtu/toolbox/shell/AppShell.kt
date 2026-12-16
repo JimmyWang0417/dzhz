@@ -76,7 +76,8 @@ fun AppShell(
     // 手机按 Compact 算：窗口宽度会在横屏应用切回、强制旋转、小窗时短暂超过 600dp，
     // 只看窗口宽度会让玻璃底栏一会儿变成不透明的悬浮胶囊、一会儿又变回来
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
-    val form = shellForm(isWide, windowSize, glassStyle)
+    // 没有 AGSL 的手机仍可使用共享的 MIUIX 悬浮底栏。
+    val form = shellForm(isWide, windowSize, glassStyle, com.xjtu.toolbox.ui.glass.couiGlassBarSupported)
     val layout = ShellLayout(form, glassStyle, bottomInset)
     val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
 
@@ -100,7 +101,7 @@ fun AppShell(
     // COUI 材质的页面采样源（只有 Android 有实现，其它平台为 null，底栏自动降级）
     val couiGlassBackdrop = rememberCouiGlassBarBackdrop()
     // 和 ShellTabHost 的 solidBackdrop 底色一致
-    couiGlassBackdrop?.setPageBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)
+    couiGlassBackdrop?.setBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)
     val handles = ShellHandles(glassBarPresent = layout.glassBarPresent)
 
     // 端上那只气泡：底栏版和侧栏版共用同一份，各自只管定位
@@ -223,7 +224,7 @@ fun AppShell(
                                 null
                             },
                             seed = barSeed,
-                            wallpaper = wallpaper.forRoute((p.target as? ShellTarget.App)?.route),
+                            wallpaper = wallpaper.forRoute((p.target as? ShellTarget.App)?.route, onBar = true),
                             frostCards = p.target == ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Schedule),
                             solidBehindPage = systemHome && p.target != ShellTarget.App(com.xjtu.toolbox.nav.AppRoute.Main),
                         ) { contentTop, contentShift ->

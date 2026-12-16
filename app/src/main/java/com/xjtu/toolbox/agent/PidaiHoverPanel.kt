@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -80,7 +81,7 @@ internal fun PidaiHoverPanel(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             val dismissPx = with(density) { 140.dp.toPx() }
-            Column(
+            Box(
                 Modifier
                     .fillMaxWidth()
                     // 上面留出的一截要够放下页面的大标题：再高一点，标题就只露出上半截字
@@ -92,11 +93,16 @@ internal fun PidaiHoverPanel(
                     // 面板顶端离状态栏很远：里面的页面不必再给状态栏留白
                     .consumeWindowInsets(WindowInsets.statusBars),
             ) {
+                // 页面铺满整块面板，把手那一截当成面板自己的顶部安全区交给它（同状态栏之于整页）：
+                // 顶栏的材质一直铺到面板顶边，把手浮在材质上，面板里只有一层表面、没有接缝（#982）
+                CompositionLocalProvider(LocalContainerTopInset provides HandleHeight) {
+                    Box(Modifier.fillMaxSize()) { content() }
+                }
                 // 把手：往下拖收起，速度够快或拖过 140dp 就收，否则弹回
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(22.dp)
+                        .height(HandleHeight)
                         .draggable(
                             orientation = Orientation.Vertical,
                             state = rememberDraggableState { d -> scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) } },
@@ -118,8 +124,10 @@ internal fun PidaiHoverPanel(
                             .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)),
                     )
                 }
-                Box(Modifier.fillMaxWidth().weight(1f)) { content() }
             }
         }
     }
 }
+
+/** 面板顶上把手那一截的高度：页面经 [LocalContainerTopInset] 让开它。 */
+private val HandleHeight = 22.dp

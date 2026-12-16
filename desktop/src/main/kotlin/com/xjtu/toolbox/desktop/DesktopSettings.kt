@@ -1,17 +1,9 @@
 package com.xjtu.toolbox.desktop
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Upload
@@ -21,15 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.archive.ArchiveImportMode
 import com.xjtu.toolbox.archive.ArchiveImportPrompt
 import com.xjtu.toolbox.archive.ArchiveImportDialog
-import com.xjtu.toolbox.archive.StoreArchive
-import com.xjtu.toolbox.desktop.archive.ArchiveCheck
 import com.xjtu.toolbox.desktop.archive.DesktopArchivePlanOutcome
 import com.xjtu.toolbox.desktop.archive.DesktopArchiveHost
 import com.xjtu.toolbox.desktop.archive.DesktopImportOutcome
@@ -59,16 +48,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.system.exitProcess
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -129,42 +112,6 @@ internal class DesktopSettingsHost(
 
     /** 打开外链：桌面用 `Main.kt` 里那个 `openInBrowser`（`java.awt.Desktop.browse`）。 */
     override val onOpenUrl: (String) -> Unit = { openInBrowser(it) }
-}
-
-/** 「账号」组：账号管理 + 退出当前账号（退出前确认，因为会删掉这个账号存的密码与会话）。 */
-@Composable
-private fun DesktopAccountSection(onOpenAccounts: () -> Unit, onLogout: () -> Unit) {
-    var confirming by remember { mutableStateOf(false) }
-    SmallTitle("账号")
-    SettingsCard {
-        ArrowPreference(title = "账号管理", summary = "切换、添加或删除校园账号", onClick = onOpenAccounts)
-        ArrowPreference(
-            title = "退出当前账号",
-            summary = "删除这个账号在本机保存的密码和登录状态",
-            onClick = { confirming = true },
-        )
-    }
-    if (confirming) {
-        OverlayDialog(
-            show = true,
-            title = "退出当前账号？",
-            summary = "本机保存的密码和登录状态会被删除；还有其他账号时会自动切换过去。",
-            onDismissRequest = { confirming = false },
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = "取消", onClick = { confirming = false }, modifier = Modifier.weight(1f))
-                TextButton(
-                    text = "退出",
-                    onClick = {
-                        confirming = false
-                        onLogout()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
-    }
 }
 
 /**

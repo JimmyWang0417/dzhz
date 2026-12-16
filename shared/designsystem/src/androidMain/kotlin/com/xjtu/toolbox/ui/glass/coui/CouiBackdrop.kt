@@ -178,8 +178,12 @@ class CouiBackdrop internal constructor(
         substitutes.add(source)
     }
 
-    /** 顶替源只录了正文，外层铺的页面底色不在里面：采顶替源前先补这层底色。 */
-    internal var substituteBase = Color.Transparent
+    /**
+     * 采样前先铺的底色，只进采样、不上屏（`CouiPageBackdrop.setBase` / `CouiGlassBarBackdrop.setBase`）。
+     * 页面底色常画在采样层外面，正文自己又不透底：不补的话采到透明像素，材质补丁（Src 回填）把采样区刷黑（#878）、
+     * 圆钮发灰、模糊散不开（#980）。顶替源（只录了正文）和本层两条路都先铺它。
+     */
+    internal var base = Color.Transparent
 
     internal fun removeSubstitute(source: CouiBackdrop) {
         if (substitutes.remove(source)) source.release()
@@ -188,10 +192,9 @@ class CouiBackdrop internal constructor(
     /** 目标 DrawScope 原点须对应 target; 扩展采样区由调用方平移。 */
     fun draw(scope: DrawScope, target: LayoutCoordinates) {
         if (CouiRenderDiagnostics.enabled) sampleCount++
+        // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
+        if (base.alpha > 0f) scope.drawContext.canvas.nativeCanvas.drawColor(base.toArgb())
         if (substitutes.isNotEmpty()) {
-            // 无壁纸时正文是透明的，不补底色的话底栏材质补丁（Src 回填）会把整块采样区刷成黑色（#878）
-            // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
-            if (substituteBase.alpha > 0f) scope.drawContext.canvas.nativeCanvas.drawColor(substituteBase.toArgb())
             for (i in substitutes.indices) substitutes[i].draw(scope, target)
             return
         }

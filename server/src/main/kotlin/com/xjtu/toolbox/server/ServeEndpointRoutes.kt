@@ -360,7 +360,7 @@ private fun FitnessScore.toDto() = FitnessScoreDto(
 internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) {
     route(NOTIFICATION_SEGMENT) {
 
-        /** 29 个源的清单 —— 形状照 `:core` 的 [NotificationSource] 枚举（code = 枚举名）。 */
+        /** 29 个源的清单 —— 形状照 `:shared:model` 的 [NotificationSource] 枚举（code = 枚举名）。 */
         get(NOTIFICATION_SOURCES_SEGMENT) {
             val entries = NotificationSource.entries
             call.respond(
@@ -609,7 +609,7 @@ internal fun Route.emptyRoomRoutes(session: ServeSession) {
         call.respondRoomRows(source, session, campus, buildings, date, direct = false, force)
     }
 
-    /** 座位数（`:core` 的 `EmptyRoomSource.seatCount`）：按教室名取一个数字。 */
+    /** 座位数（`:shared:model` 的 `EmptyRoomSource.seatCount`）：按教室名取一个数字。 */
     get(EMPTY_ROOM_SEAT_COUNT_SEGMENT) {
         val room = call.request.queryParameters["room"]?.trim().orEmpty()
         if (room.isEmpty()) return@get call.respondBadRequest("参数 room 必填：教室名，如 主楼A-101")

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,7 +18,7 @@ class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
     val ok: Boolean get() = error == null
 }
 
-/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
+/** 一次站点登录最多跑这么久（等用户输验证码的时间不算）；页面离开后也按它封顶。 */
 private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
 /** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
@@ -65,9 +66,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             val account = accountId
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val key = account to type
+            val mfaWaiting = sessionManager?.awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
             siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
                 // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
-                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) {
+                withTimeoutPausedWhile(LOGIN_RUN_LIMIT_MS, mfaWaiting) {
                     com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
                 }
                     ?: LoginOutcome("${type.label}连接超时")
@@ -218,6 +220,8 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         campusDetectTime = 0L
         // 换了网络，旧结论作废：跟随全局模式的站点等这次判定落定再登
         if (networkSwitched) sessionManager?.unsettleAccessMode()
+        // 设置里的实验开关「校外全部经 WebVPN」：改设置也走这里（onNetworkModeChanged → onNetworkChanged）
+        credentialStoreRef?.let { sessionManager?.setAllSitesViaWebVpn(it.allSitesViaWebVpn) }
         try {
             val now = detectCampusNetwork(trustFirst = networkSwitched)
             isOnCampus = now
@@ -472,6 +476,8 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         // 注入会话管家（无需 LaunchedEffect，ViewModel 创建时即完成）
         loginState.sessionManager = sessionManager
         loginState.credentialStoreRef = credentialStore
+        // 注册站点之前先定好：开着「校外全部经 WebVPN」时，钉死直连的站点冷启动也要等校内外判定
+        sessionManager.setAllSitesViaWebVpn(credentialStore.allSitesViaWebVpn)
         // 后台任务复用这一份，别另起一个抢同一批 cookie 文件
         com.xjtu.toolbox.auth.SessionManager.active = sessionManager
         // 注册所有业务子系统
@@ -550,7 +556,7 @@ class AppLoginStateViewModel(application: android.app.Application) : androidx.li
         } catch (_: Exception) { "" }
         val seed = "android|${android.os.Build.MANUFACTURER}|${android.os.Build.MODEL}|$androidId|${active.accountId}"
         val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(seed.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        val hash = digest.digest(seed.toByteArray()).toHex().take(32)
         accountStore.update(active.accountId) { it.copy(fpVisitorId = hash) }
         // 同步到当前内存态
         if (loginState.accountId == active.accountId) sessionManager.fpVisitorId = hash

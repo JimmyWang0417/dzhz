@@ -50,6 +50,7 @@ import com.xjtu.toolbox.ui.components.SkeletonList
 import com.xjtu.toolbox.ui.components.stableLazyListKeys
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -74,7 +75,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
  *
  *  1. `site`（`SiteSession`）+ `IclassfaceApi(site)` → 注入的 [source] 端口
  *     （`:data` 的 `AppIclassfaceSource` 包住 `IclassfaceApi`）；
- *  2. `LocalAppLoginState.handleAuthExpired(...)` → `:core` 的 [LocalAuthExpiry]
+ *  2. `LocalAppLoginState.handleAuthExpired(...)` → `:shared:navigation` 的 [LocalAuthExpiry]
  *     （见 `auth/AuthExpiry.kt`；`:app` 注入的就是同一个 `handleAuthExpired`，行为不变）；
  *  3. 会话失效由 `:core` 的标记接口 [SessionExpiredFailure] 认领（`:app` 的
  *     `AuthExpiredException` 实现了它）—— `catch` 抓不了接口，先抓 `Exception` 再判；
@@ -175,7 +176,6 @@ fun IclassfaceScreen(
                 item(key = "date_switch") {
                     DateSwitchRow(
                         date = selectedDate,
-                        isToday = isToday,
                         onDateChange = { selectedDate = it; load(it, silent = true) },
                         onPickDate = { showDatePicker = true }
                     )
@@ -221,7 +221,6 @@ fun IclassfaceScreen(
 @Composable
 private fun DateSwitchRow(
     date: LocalDate,
-    @Suppress("UNUSED_PARAMETER") isToday: Boolean,
     onDateChange: (LocalDate) -> Unit,
     onPickDate: () -> Unit,
 ) {
@@ -270,10 +269,7 @@ private fun DateSwitchRow(
 
 @Composable
 private fun DateCell(date: LocalDate, selected: Boolean, isToday: Boolean, onClick: () -> Unit) {
-    val weekday = when (date.dayOfWeek.isoDayNumber) {
-        1 -> "周一"; 2 -> "周二"; 3 -> "周三"; 4 -> "周四"
-        5 -> "周五"; 6 -> "周六"; else -> "周日"
-    }
+    val weekday = weekdayZh(date.dayOfWeek.isoDayNumber)
     val scheme = MiuixTheme.colorScheme
     Column(
         Modifier

@@ -4,7 +4,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:core` 的 [AttendanceSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
+/** `:shared:model` 的 [AttendanceSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
 class AppAttendanceSource(private val site: SiteSession) : AttendanceSource {
 
     private val api = AttendanceApi(site)

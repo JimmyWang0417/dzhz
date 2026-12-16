@@ -126,32 +126,4 @@ object AppArchiveHost {
             ?: return null
         return ArchiveFile(suffix, ArchiveScoreReport.CANONICAL_REL, canonical)
     }
-
-    /** 把档案字节映射落盘到目录（目录即档案本体；每个条目一个文件，父目录按需建）。 */
-    fun writeToDirectory(archive: Map<String, String>, root: File) {
-        root.mkdirs()
-        val rootCanonical = root.canonicalFile
-        val rootPath = rootCanonical.toPath()
-        archive.forEach { (rel, content) ->
-            require(ArchivePaths.isSafeRelativePath(rel)) { "档案包含非法相对路径：$rel" }
-            val target = File(rootCanonical, rel).canonicalFile
-            val targetPath = target.toPath()
-            require(targetPath != rootPath && targetPath.startsWith(rootPath)) { "档案路径超出目标目录：$rel" }
-            target.parentFile?.mkdirs()
-            target.writeText(content)
-        }
-    }
-
-    /** 一个档案目录 → 档案字节映射（[writeToDirectory] 的反向，导入侧读目录形态的那一半）。 */
-    fun readDirectory(root: File): Map<String, String> {
-        if (!root.isDirectory) return emptyMap()
-        val out = linkedMapOf<String, String>()
-        root.walkTopDown()
-            .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".tmp") }
-            .sortedBy { it.relativeTo(root).invariantSeparatorsPath }
-            .forEach { file ->
-                out[file.relativeTo(root).invariantSeparatorsPath] = file.readText()
-            }
-        return out
-    }
 }

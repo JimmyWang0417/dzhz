@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.util.weekdayZh
+
 /**
  * 一条调课/停课/补课记录，来自教务 `xsdkkc.do`（见 [JwxtChanges]），供屁岱回答「最近调了什么课」。
  * 课表本身已经合并过这些记录，这里只是给人看的说明。
@@ -29,7 +31,7 @@ data class ScheduleChangeEvent(
     /** 一句话人话描述，不含课程名（调用方按需拼在课程名后面）。 */
     fun describe(): String {
         fun slot(day: Int, start: Int, end: Int): String? =
-            if (day in 1..7 && start > 0 && end > 0) "${DAY_NAMES[day]}第${start}-${end}节" else null
+            if (day in 1..7 && start > 0 && end > 0) "${weekdayZh(day)}第${start}-${end}节" else null
         val fromWeeks = weekLabel(weeks)
         val targetWeeks = weekLabel(toWeeks)
         val from = slot(fromDay, fromStartSection, fromEndSection)
@@ -66,7 +68,3 @@ data class ScheduleChangeEvent(
         return "第${parts.joinToString("、")}周"
     }
 }
-
-// 不能放进 private companion object：@Serializable 类的伴生对象由插件生成、别的类取序列化器要读它，
-// 自己写成 private 后跨类读它直接 IllegalAccessError（5.0.8 正式版保存调课记录时崩过）
-private val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")

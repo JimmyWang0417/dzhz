@@ -180,7 +180,11 @@ private class AppSettingsHost(
         UpdateSection(context, scope, credentialStore)
     }
 
-    override val onNetworkModeChanged: () -> Unit = { scope.launch { notifyNetworkModeChanged() } }
+    override val onNetworkModeChanged: () -> Unit = {
+        // 开关值同步落到会话管家：通知协程等互斥锁时设置页可能已退出被取消，不能让它决定新值生不生效
+        com.xjtu.toolbox.auth.SessionManager.active?.setAllSitesViaWebVpn(credentialStore.allSitesViaWebVpn)
+        scope.launch { notifyNetworkModeChanged() }
+    }
 
     /** 打开外链。 */
     override val onOpenUrl: (String) -> Unit = { openUri(it) }
@@ -191,37 +195,37 @@ private class AppSettingsHost(
 
 @Composable
 private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
-    var noticeWatchEnabled by remember { mutableStateOf(NoticeWatchStore.isEnabled(context)) }
-    var noticeWatchSummary by remember { mutableStateOf(NoticeWatchStore.sourceSummary(context)) }
+    var noticeWatchEnabled by remember { mutableStateOf(NoticeWatchStore.isEnabled()) }
+    var noticeWatchSummary by remember { mutableStateOf(NoticeWatchStore.sourceSummary()) }
     var showNoticeSources by remember { mutableStateOf(false) }
 
     fun applyNoticeWatch(enabled: Boolean = noticeWatchEnabled) {
-        NoticeWatchStore.setEnabled(context, enabled)
+        NoticeWatchStore.setEnabled(enabled)
         noticeWatchEnabled = enabled
         NoticeWatchScheduler.apply(context)
         if (!enabled) return
         scope.launch(Dispatchers.IO) {
             NoticeWatchSync.sync(context, notify = true, force = true)
             withContext(Dispatchers.Main) {
-                noticeWatchSummary = NoticeWatchStore.sourceSummary(context)
+                noticeWatchSummary = NoticeWatchStore.sourceSummary()
             }
         }
     }
 
-    var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LIBRARY)) }
-    var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.SCHEDULE)) }
-    var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS)) }
-    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS_MESSAGE)) }
-    var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.GRADE)) }
-    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.CAMPUS_CARD)) }
-    var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_REPLY)) }
-    var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_MENTION)) }
+    var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LIBRARY)) }
+    var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SCHEDULE)) }
+    var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS)) }
+    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)) }
+    var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.GRADE)) }
+    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.CAMPUS_CARD)) }
+    var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
+    var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
     /** 打开某类提醒后待补的通知权限申请；授权回调里再落盘排程。 */
     var pendingReminder by remember { mutableStateOf<ReminderKind?>(null) }
 
     fun commitReminder(kind: ReminderKind, enabled: Boolean) {
-        ReminderStore.setEnabled(context, kind, enabled)
+        ReminderStore.setEnabled(kind, enabled)
         when (kind) {
             ReminderKind.LIBRARY -> {
                 reminderLibrary = enabled
@@ -399,7 +403,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         show = showNoticeSources,
         onDismiss = {
             showNoticeSources = false
-            noticeWatchSummary = NoticeWatchStore.sourceSummary(context)
+            noticeWatchSummary = NoticeWatchStore.sourceSummary()
             applyNoticeWatch()
         },
     )
@@ -735,15 +739,14 @@ private fun NoticeSourceSheet(
     show: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var selected by remember(show) { mutableStateOf(NoticeWatchStore.sources(context)) }
-    var keywords by remember(show) { mutableStateOf(NoticeWatchStore.keywordsRaw(context)) }
-    var aiTags by remember(show) { mutableStateOf(NoticeWatchStore.aiTagsEnabled(context)) }
+    var selected by remember(show) { mutableStateOf(NoticeWatchStore.sources()) }
+    var keywords by remember(show) { mutableStateOf(NoticeWatchStore.keywordsRaw()) }
+    var aiTags by remember(show) { mutableStateOf(NoticeWatchStore.aiTagsEnabled()) }
     val agentConfigured = remember(show) { com.xjtu.toolbox.agent.AgentConfigStore().load().isConfigured }
     fun close() {
-        NoticeWatchStore.setSources(context, selected)
-        NoticeWatchStore.setKeywords(context, keywords)
-        NoticeWatchStore.setAiTagsEnabled(context, aiTags)
+        NoticeWatchStore.setSources(selected)
+        NoticeWatchStore.setKeywords(keywords)
+        NoticeWatchStore.setAiTagsEnabled(aiTags)
         onDismiss()
     }
     BackHandler(enabled = show) { close() }

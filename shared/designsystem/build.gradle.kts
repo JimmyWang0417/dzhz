@@ -34,3 +34,20 @@ kotlin {
         }
     }
 }
+
+// GlassHostGuardTest 扫全仓生产源码（#992）。那些源码不是 jvmTest 的声明输入：不声明的话，
+// 源码改了而测试类没变时任务会被当成 UP-TO-DATE、或从构建缓存取旧结果，新写的违规漏过去。
+// 模块目录只有一、两层深（app/、shared/designsystem/），不往隐藏目录（.claude 下的 worktree）里找
+tasks.named<Test>("jvmTest") {
+    inputs.files(
+        rootProject.fileTree(rootProject.projectDir) {
+            include(
+                "*/src/*Main/**/*.kt", "*/*/src/*Main/**/*.kt",
+                // :app 这类安卓模块的生产源集是 src/main
+                "*/src/main/**/*.kt", "*/*/src/main/**/*.kt",
+            )
+            exclude("**/build/**", ".*/**")
+        },
+    ).withPropertyName("glassGuardScannedSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

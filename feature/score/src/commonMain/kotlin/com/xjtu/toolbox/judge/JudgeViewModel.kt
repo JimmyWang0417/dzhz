@@ -61,7 +61,7 @@ class JudgeViewModel<Q>(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // 会话失效判 :core 的标记接口（:app 的 AuthExpiredException 实现了它）——
+                // 会话失效判 :core 的标记接口（:shared:data 的 AuthExpiredException 实现了它）——
                 // `catch` 抓不了接口，所以先抓 Exception 再判。
                 if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
                 else errorMessage = FriendlyError.of(e, "加载")

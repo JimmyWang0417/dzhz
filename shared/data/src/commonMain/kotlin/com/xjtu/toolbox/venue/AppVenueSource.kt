@@ -4,7 +4,7 @@ import com.xjtu.toolbox.auth.SiteSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:core` 的 [VenueSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
+/** `:shared:model` 的 [VenueSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
 class AppVenueSource(
     site: SiteSession,
     /** 见类 KDoc 的 `@param canBook`。 */

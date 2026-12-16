@@ -23,7 +23,7 @@ import com.xjtu.toolbox.util.CampusZoneId
 /**
  * 学校的消息、事务中心待办、预约中心和校车预约。四个服务都只认一网通办的 `x-id-token`，
  * 所以全挂在一网通办站点上发请求，token 失效时由它自动重登。
- * ⚠️ [bookingTodo] 与 `:core` 的 `OwnInbox.todo(...)` 是同一口径的两份写法，改一处要同步另一处。
+ * ⚠️ [bookingTodo] 与 `:feature:notice` 的 `OwnInbox.todo(...)` 是同一口径的两份写法，改一处要同步另一处。
  */
 object SchoolInbox {
     private const val TAG = "SchoolInbox"

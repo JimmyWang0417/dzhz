@@ -74,16 +74,13 @@ jobs:
           cache-read-only: false
           gradle-home-cache-excludes: caches/*/transforms
 
-      - name: Grant execute permission
-        run: chmod +x gradlew
-
       - name: Accept Android SDK licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Install Android SDK 37
         # 与 app/build.gradle.kts 的 compileSdk 37.2 保持一致（miuix AAR 要求的最低 compileSdk）；
-        # 同时保留 36 供 targetSdk 使用
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "platforms;android-36" "build-tools;36.0.0" --channel=3
+        # targetSdk 不需要装对应的 platform 包，pr-gate 只装 37.2 也能出包
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-37.2" "build-tools;37.0.0" --channel=3
 
       - name: Extract version name
         id: version
@@ -377,69 +374,13 @@ jobs:
           BASE: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # dev 上的 versionName 不能已带后缀
-          case "$BASE" in *-*) echo "::error::dev 的 versionName 不应带后缀: $BASE"; exit 1;; esac
-          # 防呆：dev 的核心版本号必须严格大于最新正式 tag。正式版发布后忘记在 dev
-          # 上升号时，下一次预览构建会在这里失败，避免发出号码不大于正式版的预览包。
-          # 按创建时间取最新正式 tag，不能按版本号排序：仓库里有 v4.71 这类旧写法（=4.7.1），
-          # sort -V 会把它排在 4.9.x 前面；同时排除 dev/beta/alpha/rc 等预发布 tag。
-          LATEST=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(dev|beta|alpha|rc)\.' || true; } | head -1 | sed 's/^v//')
-          if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$BASE" | sort -V | tail -1)" = "$LATEST" ]; then
-            echo "::error::dev 的 versionName ($BASE) 必须大于最新正式版 ($LATEST)，请在 dev 上升版本号"
-            exit 1
-          fi
-          # 防呆：AppChangelog 启动时 require 当前版本（预览版按 X.Y.Z 匹配）有条目，
-          # 缺了的话构建照样成功，但每个装上预览版的人一打开就崩。
-          if ! grep -qE "\"${BASE//./\\.}\"[[:space:]]*to[[:space:]]*VersionChangelog" app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt; then
-            echo "::error::AppChangelog.kt 缺少 \"$BASE\" 条目，预览包会启动即崩。升版本号时请同时在 ENTRIES 顶部加一个条目（可先占位）"
-            exit 1
-          fi
           # 两种方式都发预览号：release 方式只是换变体构建，版本号照样补 -beta.N。
           if [ "$PREVIEW_RELEASE_BUILD" = "true" ]; then
-            VARIANT="release"
+            echo "variant=release" >> $GITHUB_OUTPUT
           else
-            VARIANT="preview"
+            echo "variant=preview" >> $GITHUB_OUTPUT
           fi
-          # ── beta 序号 N：同一核心版本内从 1 开始递增 ──
-          # 以 GitHub 上已发布的 pre-release 为准（tag 形如 vX.Y.Z-beta.N）：取最大 N + 1。
-          # 用「已发布的号」而不是 CI 计数器，跳过发布的推送没有 release 也就不占号；
-          # 同一个 run 重跑时按提交 SHA 找回上次已发布的号 —— 重跑是重发同一个 beta，
-          # 不该凭空多占一个序号（发布步骤会更新同名 tag 的 pre-release）。
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.prerelease) | {tag: .tag_name, body: (.body // "")}' > /tmp/preview_releases.jsonl
-          python3 - <<'PY' > /tmp/beta.txt
-          import json, os, re
-          base = re.escape(os.environ["BASE"])
-          sha = os.environ["GITHUB_SHA"]
-          pattern = re.compile(r"^v" + base + r"-beta\.(\d+)$")
-          best = 0
-          reuse = 0
-          for line in open("/tmp/preview_releases.jsonl", encoding="utf-8"):
-              line = line.strip()
-              if not line:
-                  continue
-              release = json.loads(line)
-              match = pattern.match(release["tag"])
-              if not match:
-                  continue
-              number = int(match.group(1))
-              best = max(best, number)
-              if sha and sha in release["body"]:
-                  reuse = max(reuse, number)
-          print(reuse if reuse else best + 1, "reuse" if reuse else "new")
-          PY
-          read -r BETA BETA_MODE < /tmp/beta.txt
-          case "$BETA" in ''|*[!0-9]*) echo "::error::算不出 beta 序号: $BETA"; exit 1;; esac
-          VER="${BASE}-beta.${BETA}"
-          echo "variant=$VARIANT" >> $GITHUB_OUTPUT
-          echo "beta=$BETA" >> $GITHUB_OUTPUT
-          echo "version=$VER" >> $GITHUB_OUTPUT
-          echo "tag=v${VER}" >> $GITHUB_OUTPUT
-          if [ "$BETA_MODE" = "reuse" ]; then
-            echo "::notice::同一提交重跑，沿用已发布的 $VER"
-          else
-            echo "::notice::本次预览版本 $VER"
-          fi
+          bash .github/scripts/prerelease_version.sh beta
 
       - name: Unit tests + preview lint + Build Preview APK
         # 三步合成一次 Gradle 调用：单测 / lint / 打包共用同一份编译产物，
@@ -453,7 +394,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           # 本次算出的 beta 序号，作为 -PpreviewSuffix 传给 Gradle（两条路都用它）
-          BETA: ${{ steps.preview.outputs.beta }}
+          BETA: ${{ steps.preview.outputs.num }}
         run: |
           # 两条路都带同一个预览后缀 -PpreviewSuffix=beta.N：
           # - preview 变体（日常预览）直接把它拼在 versionName 后面；
@@ -544,8 +485,6 @@ jobs:
             这是尚在测试的版本，仅推送给在设置中开启「接收预览版更新」的用户。
 
             ${{ steps.preview.outputs.variant == 'release' && '本包按正式版的方式构建（R8、正式签名，版本号仍带 -beta），用于发版前的真机检查，不是正式版。' || '' }}
-
-            rollout: 100
           files: xjtu-toolbox-${{ steps.preview.outputs.version }}.apk
 
       - name: Prune old previews
@@ -576,52 +515,7 @@ jobs:
         env:
           BASE: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          case "$BASE" in *-*) echo "::error::dev 的 versionName 不应带后缀: $BASE"; exit 1;; esac
-          LATEST=$(git tag -l 'v*' --sort=-creatordate | { grep -vE -- '-(dev|beta|alpha|rc)\.' || true; } | head -1 | sed 's/^v//')
-          if [ -n "$LATEST" ] && [ "$(printf '%s\n%s\n' "$LATEST" "$BASE" | sort -V | tail -1)" = "$LATEST" ]; then
-            echo "::error::dev 的 versionName ($BASE) 必须大于最新正式版 ($LATEST)，请在 dev 上升版本号"
-            exit 1
-          fi
-          if ! grep -qE "\"${BASE//./\\.}\"[[:space:]]*to[[:space:]]*VersionChangelog" app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt; then
-            echo "::error::AppChangelog.kt 缺少 \"$BASE\" 条目，开发包会启动即崩。升版本号时请同时在 ENTRIES 顶部加一个条目"
-            exit 1
-          fi
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq '.[] | select(.prerelease) | {tag: .tag_name, body: (.body // "")}' > /tmp/dev_releases.jsonl
-          python3 - <<'PY' > /tmp/dev_num.txt
-          import json, os, re
-          base = re.escape(os.environ["BASE"])
-          sha = os.environ["GITHUB_SHA"]
-          pattern = re.compile(r"^v" + base + r"-dev\.(\d+)$")
-          best = 0
-          reuse = 0
-          for line in open("/tmp/dev_releases.jsonl", encoding="utf-8"):
-              line = line.strip()
-              if not line:
-                  continue
-              release = json.loads(line)
-              match = pattern.match(release["tag"])
-              if not match:
-                  continue
-              number = int(match.group(1))
-              best = max(best, number)
-              if sha and sha in release["body"]:
-                  reuse = max(reuse, number)
-          print(reuse if reuse else best + 1, "reuse" if reuse else "new")
-          PY
-          read -r DEV_NUM DEV_MODE < /tmp/dev_num.txt
-          case "$DEV_NUM" in ''|*[!0-9]*) echo "::error::算不出 dev 序号: $DEV_NUM"; exit 1;; esac
-          VER="${BASE}-dev.${DEV_NUM}"
-          echo "dev_num=$DEV_NUM" >> $GITHUB_OUTPUT
-          echo "version=$VER" >> $GITHUB_OUTPUT
-          echo "tag=v${VER}" >> $GITHUB_OUTPUT
-          if [ "$DEV_MODE" = "reuse" ]; then
-            echo "::notice::同一提交重跑，沿用已发布的 $VER"
-          else
-            echo "::notice::本次开发版版本 $VER"
-          fi
+        run: bash .github/scripts/prerelease_version.sh dev
 
       - name: Build Dev Debug APK
         if: env.PUBLISH_DEV == 'true'
@@ -630,7 +524,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          DEV_NUM: ${{ steps.dev_build.outputs.dev_num }}
+          DEV_NUM: ${{ steps.dev_build.outputs.num }}
         run: ./gradlew :app:assembleDebug -PpreviewSuffix=dev.${DEV_NUM}
 
       - name: Verify dev APK
@@ -702,3 +596,9 @@ jobs:
     with:
       release_tag: ${{ needs.build.outputs.tag }}
     secrets: inherit
+
+  # 与主线共用提交和版本。产出未签名 HAP，真机分发需要独立的受保护签名流程。
+  harmonyos:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/harmonyos.yml

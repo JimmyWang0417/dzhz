@@ -139,7 +139,6 @@ private fun AppSessionContent(
     val context = LocalContext.current
     val loginState = viewModel.loginState
     val credentialStore = viewModel.credentialStore
-    val scope = rememberCoroutineScope()
 
     // 切号、退出时立即撤掉上一账号的内容，再从持久化激活指针读取新账号。
     LaunchedEffect(loginState.accountId) {
@@ -160,7 +159,7 @@ private fun AppSessionContent(
     val tabs = rememberSessionTabs(credentialStore, demo != null)
 
     val router = remember(navigator, tabs) {
-        AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, scope, demo = demo != null)
+        AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, demo = demo != null)
     }
 
     val restore = rememberSessionRestore(loginState, demo, onReady)

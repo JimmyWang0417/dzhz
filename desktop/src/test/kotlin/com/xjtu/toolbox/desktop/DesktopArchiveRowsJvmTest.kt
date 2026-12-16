@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.archive.ArchiveFile
 import com.xjtu.toolbox.archive.ArchivePaths
@@ -112,7 +113,7 @@ class DesktopArchiveRowsJvmTest {
     /** 写进 `<数据根>/archive/` 再走 `DesktopArchiveImport.run` 那条路。 */
     private fun importArchive(entries: Map<String, String>, root: File): DesktopImportOutcome {
         val dir = File(root, DesktopArchiveHost.ARCHIVE_DIR)
-        DesktopArchiveIo.writeDirectory(entries, dir)
+        ArchiveIo.writeDirectory(entries, dir)
         return DesktopArchiveImport.run(dir, entries)
     }
 
@@ -256,20 +257,6 @@ class DesktopArchiveRowsJvmTest {
         val shelfJson = rowsOf(entries, ArchiveRowFamilies.JIAOCAI_SHELF_REL).single() as JsonObject
         assertEquals(COLUMNS_JIAOCAI_SHELF, shelfJson.keys.toList())
         assertEquals("S-1", shelfJson.str("ssno"))
-    }
-
-    @Test
-    fun `导出 端上没有行的那一族不写 不拿一个空数组声称这一族是空的`() = withRoot { _ ->
-        runBlocking { shelf().upsert(shelfRow(ssno = "S-9", title = "只有书架有行")) }
-
-        val entries = DesktopArchiveHost.exportArchive(now = { FIXED_NOW })
-
-        assertEquals(
-            listOf(ArchivePaths.filePath("", ArchiveRowFamilies.JIAOCAI_SHELF_REL)),
-            familyKeys(entries),
-            "只有书架那一族有行 ⇒ 三族里只写它；另两族一条都不写",
-        )
-        assertEquals(1, rowsOf(entries, ArchiveRowFamilies.JIAOCAI_SHELF_REL).size)
     }
 
     // ── 导入合并 ───────────────────────────────────────────

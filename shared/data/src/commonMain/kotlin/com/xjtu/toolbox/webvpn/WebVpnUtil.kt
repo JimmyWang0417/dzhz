@@ -11,12 +11,12 @@ import javax.crypto.spec.SecretKeySpec
  * 使用 AES-128-CFB 加密域名，将普通 URL 转换为 WebVPN 代理 URL
  * 算法与 XJTUToolBox Python 版本完全一致
  *
- * 两个方向 (`getVpnUrl` / `getOriginalUrl`) 也实现了 `:core` 的 [WebVpnCodec] —— `:core` 的
+ * 两个方向 (`getVpnUrl` / `getOriginalUrl`) 也实现了 `:shared:model` 的 [WebVpnCodec] —— `:core` 的
  * `WebVpnConverterScreen`（本屏）只认那条缝，本对象就是 Android 与桌面两端注入的那一份。
  */
 object WebVpnUtil : WebVpnCodec {
 
-    // —— `:core` 的 WebVpnCodec 缝：两个方向各一行委托，本体就在下面 ——
+    // —— `:shared:model` 的 WebVpnCodec 缝：两个方向各一行委托，本体就在下面 ——
     override fun toVpnUrl(url: String): String = getVpnUrl(url)
     override fun fromVpnUrl(vpnUrl: String): String? = getOriginalUrl(vpnUrl)
 
@@ -129,6 +129,20 @@ object WebVpnUtil : WebVpnCodec {
         return parsed.host == INSTITUTION && parsed.encodedPath.trimEnd('/') == "/login" &&
             parsed.parameters["cas_login"] == null && parsed.parameters["ticket"] == null
     }
+
+    /**
+     * 请求实际落在哪个原站：经网关时解出代理地址里的原主机，直连时就是 [url] 自己的主机。
+     * 拿 `response.request.url.host` 和站点域名比的地方都要过这一层，否则站点经网关时永远对不上。
+     */
+    fun originalHost(url: okhttp3.HttpUrl): String =
+        getOriginalUrl(url.toString())?.let { runCatching { URI(it).host }.getOrNull() } ?: url.host
+
+    /**
+     * 请求实际落在原站的哪个路径：经网关时解出代理地址里的原路径，直连时就是 [url] 自己的路径。
+     * 拿 `response.request.url.encodedPath` 做前缀判断的地方都要过这一层，否则经网关时路径带着代理前缀。
+     */
+    fun originalPath(url: okhttp3.HttpUrl): String =
+        getOriginalUrl(url.toString())?.let { runCatching { URI(it).rawPath }.getOrNull() } ?: url.encodedPath
 
     /**
      * 判断 [finalUrl] 是否表示已成功登录目标站点（[targetHost] 不带 scheme，如 "lms.xjtu.edu.cn"），

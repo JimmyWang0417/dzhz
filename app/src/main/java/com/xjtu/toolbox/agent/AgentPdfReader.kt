@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -176,7 +177,7 @@ internal object AgentPdfReader {
                     if (hits.size < SEARCH_HITS) {
                         val at = text.indexOf(query, ignoreCase = true).takeIf { it >= 0 } ?: matches.first().textStartIndex
                         val snippet = text.substring((at - 40).coerceIn(0, text.length), (at + query.length + 60).coerceIn(0, text.length))
-                        hits += "$page（${matches.size} 处）: ${snippet.replace(Regex("\\s+"), " ").trim()}"
+                        hits += "$page（${matches.size} 处）: ${snippet.collapseWhitespace()}"
                     }
                 }
             }

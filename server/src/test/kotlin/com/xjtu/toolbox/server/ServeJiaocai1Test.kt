@@ -65,7 +65,7 @@ class ServeJiaocai1Test {
 
         assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
 
-        // ── 分类树：节点就是 `:core` 的 `Jiaocai1Category`（零转换），两级 ──
+        // ── 分类树：节点就是 `:shared:model` 的 `Jiaocai1Category`（零转换），两级 ──
         val classify = http.get(CLASSIFY_PATH)
         assertEquals(200, classify.statusCode())
         assertEquals(ApiEnvelope.CODE_OK, envelopeCode(classify))
@@ -77,7 +77,7 @@ class ServeJiaocai1Test {
         assertEquals(
             setOf("id", "name", "level", "parentId", "nodeId", "children"),
             root.keys,
-            "`:core` 的 Jiaocai1Category 原样端出（含 children）",
+            "`:shared:model` 的 Jiaocai1Category 原样端出（含 children）",
         )
         assertEquals(Jiaocai1FakeUpstream.ROOT_CATEGORY_ID, root.optString("id"), "id 就是检索参数 cls")
         assertEquals(Jiaocai1FakeUpstream.ROOT_CATEGORY_NAME, root.optString("name"))
@@ -119,7 +119,7 @@ class ServeJiaocai1Test {
         assertEquals(
             setOf("ssno", "title", "author", "publishDate", "themeWord", "callNo", "classifyPath", "coverUrl"),
             book.keys,
-            "`:core` 的 Jiaocai1Book 那八格",
+            "`:shared:model` 的 Jiaocai1Book 那八格",
         )
         assertEquals(Jiaocai1FakeUpstream.SSNO, book.optString("ssno"))
         assertEquals(Jiaocai1FakeUpstream.BOOK_TITLE, book.optString("title"), "title 已剥掉标签")
@@ -234,7 +234,7 @@ class ServeJiaocai1Test {
         assertEquals(Jiaocai1FakeUpstream.BOOK_TITLE, book.optString("title"))
         assertEquals(Jiaocai1FakeUpstream.BOOK_PAGES, book.optInt("bookPages"), "正文页数原样")
 
-        // 八组 [起, 止] 与 `:core` 的 `Jiaocai1Paging.TYPE_NAMES` 逐位对应
+        // 八组 [起, 止] 与 `:shared:model` 的 `Jiaocai1Paging.TYPE_NAMES` 逐位对应
         val ranges = book.getValue("pageRanges").jsonArray
         assertEquals(8, ranges.size, "页型是 8 种（Jiaocai1Paging.TYPE_COUNT）")
         assertEquals(
@@ -421,7 +421,7 @@ class ServeJiaocai1Test {
         assertEquals(
             setOf("ssno", "title", "author", "coverUrl", "totalPages", "lastReadIndex", "lastReadAt", "addedAt"),
             row.keys,
-            "一行就是 `:core` 的 Jiaocai1ShelfRecord 那八格",
+            "一行就是 `:feature:jiaocai` 的 Jiaocai1ShelfRecord 那八格",
         )
         assertEquals(Jiaocai1FakeUpstream.SSNO, row.optString("ssno"))
         assertEquals(Jiaocai1FakeUpstream.BOOK_TITLE, row.optString("title"))

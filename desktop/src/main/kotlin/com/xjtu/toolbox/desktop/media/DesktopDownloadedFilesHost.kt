@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.media
 
+import com.xjtu.toolbox.desktop.userDownloadsDir
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.DownloadedFilesHost
@@ -44,7 +45,7 @@ object DesktopDownloadedFilesHost : DownloadedFilesHost {
 
     /** 用户的下载目录：`$HOME/Downloads`（与两个 saver 用的是同一个约定值）。 */
     private val saveDirectory: File
-        get() = File(System.getProperty("user.home") ?: ".", "Downloads")
+        get() = userDownloadsDir()
 
     override suspend fun list(): List<DownloadedFile> = withContext(Dispatchers.IO) {
         val root = saveDirectory

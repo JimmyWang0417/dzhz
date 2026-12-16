@@ -21,7 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.withLock
 
-/** 多账号在桌面端的编排那一半 —— `:core` 的 `AccountsController` 缝的实现。 */
+/** 多账号在桌面端的编排那一半 —— `:feature:account` 的 `AccountsController` 缝的实现。 */
 internal class DesktopAccounts(
     private val auth: DesktopAuth,
     private val store: AccountStore = auth.accountStore,
@@ -119,9 +119,13 @@ internal class DesktopAccounts(
     }
 
     override suspend fun updatePassword(accountId: String, newPassword: String) {
-        store.update(accountId) { it.copy(password = newPassword) }
-        if (AccountContext.activeAccountId == accountId) {
-            auth.sessionManager.setCredentials(accountId, newPassword)
+        // 与 `:app` 同一条约束：写存储、确认当前账号、写凭据要在切换锁里一次做完，
+        // 否则切换插在中间会写出「旧账号密码 + 新账号」的错配。
+        switchLock.withLock {
+            store.update(accountId) { it.copy(password = newPassword) }
+            if (AccountContext.activeAccountId == accountId) {
+                auth.sessionManager.setCredentials(accountId, newPassword)
+            }
         }
     }
 

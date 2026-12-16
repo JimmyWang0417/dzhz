@@ -67,7 +67,7 @@ internal data class JiaocaiSearchData(
     val books: List<JiaocaiBookDto>,
 )
 
-/** 一本教材（`:core` 的 [JiaocaiBook] 的线上形状）。 */
+/** 一本教材（`:shared:model` 的 [JiaocaiBook] 的线上形状）。 */
 @Serializable
 internal data class JiaocaiBookDto(
     val id: String,

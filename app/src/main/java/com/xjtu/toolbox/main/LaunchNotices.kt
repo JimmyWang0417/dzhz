@@ -134,7 +134,7 @@ class LaunchNotices(
     }
 
     internal fun dismissBulletinDialog(bulletin: Bulletin) {
-        // 只有「必须升级」那一条要记账（推迟到下次冷启动），判据在 `:core` 的 `BulletinFeed`
+        // 只有「必须升级」那一条要记账（推迟到下次冷启动），判据在 `:feature:home` 的 `BulletinFeed`
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
             BulletinFeed.dismissDialog(bulletinStore, bulletin)
             refreshHero()
@@ -243,7 +243,7 @@ class LaunchNotices(
                     autoUpdate = update
                 }
                 .onFailure {
-                    val page = fallbackUrl ?: AppUpdater.releasesPageUrl(credentialStore.updateChannel)
+                    val page = fallbackUrl ?: AppUpdater.releasesPageUrl()
                     if (!openUrl(page)) {
                         com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                     }

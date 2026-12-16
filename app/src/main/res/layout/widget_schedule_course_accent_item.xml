@@ -9,6 +9,7 @@
   色条由代码设成课程色的纯色背景、轮廓裁出圆角（见 WidgetColorBlock.kt 的 setColorBlock）。
   这里故意不写 src / background：对共用的形状图着色会在桌面里串色（#448），画位图塞进来荣耀上也串（#966）。
   用 ImageView 是因为 RemoteViews 只接受固定的一组控件类型，View 不在其中。课程色和课表页一致，用户改过的也认。
+  clipToOutline 必须开：setViewOutlinePreferredRadius 只给轮廓半径，不开这个色条不会按轮廓裁出圆头（#966）。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_course_item_root"
@@ -23,6 +24,7 @@
         android:layout_height="match_parent"
         android:layout_marginTop="1dp"
         android:layout_marginBottom="1dp"
+        android:clipToOutline="true"
         android:importantForAccessibility="no" />
 
     <LinearLayout

@@ -132,7 +132,6 @@ def publish_stable(client, cfg, args) -> None:
         "notes": notes,
         "releaseUrl": f"https://github.com/{repo}/releases/tag/v{version}",
         "publishedAt": now_utc_iso(),
-        "rollout": 100,
     }
     upload_json(client, bucket, manifest, f"history/stable-{version}.json", CACHE_IMMUTABLE)
     upload_json(client, bucket, manifest, "stable.json", CACHE_NO_CACHE)
@@ -197,7 +196,6 @@ def publish_preview(client, cfg, args) -> None:
         "notes": f"预览版 {version}（提交 {args.commit}）\n\n这是尚在测试的版本，仅推送给在设置中开启「接收预览版更新」的用户。",
         "releaseUrl": f"https://github.com/{repo}/releases/tag/{args.tag}",
         "publishedAt": now_utc_iso(),
-        "rollout": 100,
     }
     upload_json(client, bucket, manifest, "preview.json", CACHE_NO_CACHE)
     verify_manifest(client, bucket, "preview.json", apk_key, version, sha256, size)

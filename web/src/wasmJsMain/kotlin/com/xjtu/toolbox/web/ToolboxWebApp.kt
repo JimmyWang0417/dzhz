@@ -620,9 +620,6 @@ private fun AppPage(
             // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
             deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
             onBack = back,
-            onOpenFeedback = if (mode == ApiMode.SERVE) {
-                { onNavigate(WebTarget.App(AppRoute.Feedback)) }
-            } else null,
         )
         is AppRoute.CommunityPost -> CommunityScreen(
             session = session,

@@ -6,7 +6,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 下载落盘能力在 Android 侧的填法 —— `:core` 的 [DownloadFileSystem] 实现。 */
+/** 下载落盘能力在 Android 侧的填法 —— `:shared:model` 的 [DownloadFileSystem] 实现。 */
 class AppDownloadFileSystem(context: Context) : DownloadFileSystem {
 
     private val appContext = context.applicationContext

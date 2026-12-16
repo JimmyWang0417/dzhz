@@ -539,7 +539,6 @@ fun main(args: Array<String>) {
         )
         ScheduleCache.writeCurrentTerm(homeCache, homeTerm)
         // 开学日期 = 三周前 ⇒ 首页那一行固定是「第 4 周」（与 `DesktopHomeJvmTest` 同一个夹具）。
-        // 日期加减走 `fromEpochDays`：与 `:core` 的 `SchoolCalendarModels.plusDays` 同一个写法。
         val homeStart = LocalDate.fromEpochDays(homeToday.toEpochDays() - 21)
         ScheduleCache.writeStartDate(homeCache, homeTerm, homeStart, weeks = 20)
         ScheduleCache.writeOptimizedCourses(

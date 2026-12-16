@@ -234,13 +234,13 @@ internal object AgentWeb {
 
     fun isWeChatUrl(raw: String): Boolean {
         val host = runCatching { URI(raw.trim()).host.orEmpty().lowercase() }.getOrDefault("")
-        return host.contains("mp.weixin.qq.com")
+        return host == "mp.weixin.qq.com"
     }
 
     fun isSogouJumpUrl(raw: String): Boolean {
         val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return false
         val host = uri.host.orEmpty().lowercase()
-        if (!host.contains("sogou.com")) return false
+        if (host != "sogou.com" && !host.endsWith(".sogou.com")) return false
         val path = uri.path.orEmpty().lowercase()
         val q = uri.query.orEmpty()
         return path.contains("/link") || q.contains("url=")

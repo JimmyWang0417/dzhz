@@ -61,6 +61,7 @@ class YearReportTest {
         assertEquals(list.sortedBy { it.second }, list)
         assertTrue(list.all { it.second.year == 2026 })
         assertEquals(LocalDate(2026, 9, 25), list.first { it.first == "中秋" }.second)
+        assertFalse(list.any { it.first in setOf("情人节", "七夕", "清明") }, "不收情人节、七夕、清明")
     }
 
     @Test
@@ -104,6 +105,6 @@ class YearReportTest {
     fun keywordFallsBackWhenNothingStandsOut() {
         val empty = YearReport(2026, LocalDate(2026, 1, 1), LocalDate(2026, 12, 26),
             null, null, null, null, null, null, null, null, null)
-        assertEquals("平常", empty.keyword())
+        assertEquals("如常", empty.keyword())
     }
 }

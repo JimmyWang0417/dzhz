@@ -100,7 +100,7 @@ private object SignedOutJiaocaiSource : JiaocaiSource {
     override suspend fun fetchSsno(book: JiaocaiBook): String? = null
 }
 
-/** `:core` 的 [JiaocaiTermTextbooks] 在 Android 侧的填法。 */
+/** `:shared:model` 的 [JiaocaiTermTextbooks] 在 Android 侧的填法。 */
 class AppJiaocaiTermTextbooks(context: Context) : JiaocaiTermTextbooks {
 
     private val appContext = context.applicationContext

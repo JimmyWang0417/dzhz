@@ -79,6 +79,9 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
+import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.util.weekdayZh
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.datetime.LocalDate
@@ -231,7 +234,7 @@ fun TodayTimeline(
                 endMinute = 0,
                 title = stripDatePrefix(t.title),
                 place = "",
-                detail = "${formatMinute(minute)} 截止",
+                detail = "${minuteOfDayText(minute)} 截止",
                 kind = EntryKind.TODO,
                 course = null,
                 todo = t,
@@ -255,8 +258,8 @@ fun TodayTimeline(
         dayPlanSnapshot(
             today,
             entries.map { e ->
-                val time = if (e.allDay) "全天" else formatTwoDigits(e.startMinute / 60) + ":" + formatTwoDigits(e.startMinute % 60) +
-                    (if (e.endMinute > 0) "–" + formatTwoDigits(e.endMinute / 60) + ":" + formatTwoDigits(e.endMinute % 60) else "")
+                val time = if (e.allDay) "全天" else minuteOfDayText(e.startMinute) +
+                    (if (e.endMinute > 0) "–" + minuteOfDayText(e.endMinute) else "")
                 val what = when (e.kind) {
                     EntryKind.COURSE -> "上课 ${e.title}"
                     EntryKind.EXAM -> "考试 ${e.title}"
@@ -540,7 +543,7 @@ private fun TimelineRow(
                 when {
                     e.allDay -> "全天"
                     e.startMinute >= 24 * 60 -> "待定"
-                    else -> formatMinute(e.startMinute)
+                    else -> minuteOfDayText(e.startMinute)
                 },
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Bold,
@@ -548,7 +551,7 @@ private fun TimelineRow(
             )
             if (e.endMinute > 0) {
                 Text(
-                    formatMinute(e.endMinute),
+                    minuteOfDayText(e.endMinute),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = alpha),
                 )
@@ -831,8 +834,7 @@ fun buildUpcoming(
             val date = ExamCountdown.parseDate(e.examDate) ?: return@mapNotNull null
             val days = (date.toEpochDays() - today.toEpochDays()).toInt()
             val time = ExamCountdown.startTimeOf(e)
-            val dow = DOW_NAMES.getOrElse(date.dayOfWeek.ordinal + 1) { "" }
-            val whenText = "周$dow" + (time?.let { " ${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" } ?: "")
+            val whenText = weekdayZh(date.dayOfWeek.ordinal + 1) + (time?.let { " ${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" } ?: "")
             val subtitle = listOfNotNull(whenText, e.location.takeIf { it.isNotBlank() }).joinToString(" · ")
             UpcomingItem(
                 kind = UpcomingKind.EXAM,
@@ -867,15 +869,15 @@ fun buildUpcoming(
     val calendarItems = (1..UPCOMING_CALENDAR_DAYS).flatMap { offset ->
         val day = today.plus(offset, DateTimeUnit.DAY)
         val dayStart = day.atStartOfDayIn(zone)
-        val dow = DOW_NAMES.getOrElse(day.dayOfWeek.ordinal + 1) { "" }
+        val dow = weekdayZh(day.dayOfWeek.ordinal + 1)
         calendarSlicesOn(day, calendar, zone).map { slice ->
             val e = slice.event
             val time = when {
                 slice.allDay -> "全天"
-                slice.endMinute > slice.startMinute -> formatMinute(slice.startMinute) + "–" + formatMinute(slice.endMinute)
-                else -> formatMinute(slice.startMinute)
+                slice.endMinute > slice.startMinute -> minuteOfDayText(slice.startMinute) + "–" + minuteOfDayText(slice.endMinute)
+                else -> minuteOfDayText(slice.startMinute)
             }
-            val whenText = "周$dow $time" + (slice.spanLabel()?.let { " · $it" } ?: "")
+            val whenText = "$dow $time" + (slice.spanLabel()?.let { " · $it" } ?: "")
             UpcomingItem(
                 kind = UpcomingKind.CALENDAR,
                 title = stripDatePrefix(e.title),
@@ -1186,8 +1188,6 @@ private fun SectionLabel(text: String) {
 
 private fun LocalTime.toMinuteOfDay() = hour * 60 + minute
 
-internal fun formatMinute(m: Int) = "${formatTwoDigits(m / 60)}:${formatTwoDigits(m % 60)}"
-
 /** 宽屏「今日」栏右边要默认展开的那节课：正在上的，或者今天接下来最近的一节。 */
 internal data class FocusCourse(val course: CourseItem, val ongoing: Boolean)
 
@@ -1217,7 +1217,7 @@ internal fun WeekGlance(courses: List<CourseItem>, today: LocalDate) {
     val perDay = remember(courses) { (1..7).map { d -> courses.count { it.dayOfWeek == d } } }
     val remaining = perDay.withIndex().filter { it.index + 1 > todayDow }.sumOf { it.value }
     val busiest = perDay.withIndex().maxByOrNull { it.value }?.takeIf { it.value > 0 }
-    val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    val dayNames = WEEKDAY_NAMES_ZH
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("本周", style = MiuixTheme.textStyles.subtitle, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))

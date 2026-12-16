@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 首屏那个「屁岱形象 + 问候」—— `:core` 的 `AgentWelcome` 用 `hero` 槽位把它插进来。 */
+/** 首屏那个「屁岱形象 + 问候」—— `:feature:agent` 的 `AgentWelcome` 用 `hero` 槽位把它插进来。 */
 /** 挑一句闲话当问候的第二行；避开推广句和带动作的句子，也避开刚说过的那句。 */
 private fun pickLine(facts: WelcomeFacts, now: LocalDateTime, avoid: String?): String? {
     repeat(6) {

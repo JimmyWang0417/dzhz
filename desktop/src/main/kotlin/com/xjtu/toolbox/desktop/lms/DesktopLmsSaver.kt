@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.desktop.lms
 
+import com.xjtu.toolbox.desktop.userDownloadsDir
+import com.xjtu.toolbox.desktop.reserveUniqueFile
 import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsDownloadSink
 import com.xjtu.toolbox.lms.LmsReplayVideo
@@ -21,9 +23,9 @@ object DesktopLmsSaver : LmsDownloadSink {
     ): LmsDownloadResult = try {
         val dir = dirFor(folder)
         if (!dir.exists() && !dir.mkdirs()) error("下载目录不存在也建不出来：$dir")
-        // 服务端给的文件名里可能有 `/`（理论上），只取最后一段，别把文件写到别处去
-        val fileName = name.substringAfterLast('/').ifBlank { "file" }
-        val target = File(dir, fileName)
+        // 同名不覆盖：先原子占一个「name (1).ext」式的空位（与学辅下载同一份 reserveUniqueFile；
+        // Android 的 MediaStore 也是自动改名）。只取文件名最后一段，别把文件写到别处去。
+        val target = reserveUniqueFile(dir, name.ifBlank { "file" })
         val result = target.outputStream().use { write(it) }
         if (result == LmsDownloadResult.Ok) {
             LmsDownloadResult.Ok
@@ -50,5 +52,5 @@ object DesktopLmsSaver : LmsDownloadSink {
 
     /** 用户下载目录：`$HOME/Downloads`（与系统约定的默认值一致，不额外查 xdg 配置）。 */
     private val saveDirectory: File
-        get() = File(System.getProperty("user.home") ?: ".", "Downloads")
+        get() = userDownloadsDir()
 }

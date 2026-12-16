@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.util.toHex
 import java.io.File
 import java.security.KeyFactory
 import java.security.MessageDigest
@@ -171,7 +172,7 @@ internal object PluginPackages {
     fun sha256Hex(bytes: ByteArray): String = toHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
     /** 单纯把字节转十六进制（别再 hash 一遍——[MessageDigest.digest] 返回的已经是摘要）。 */
-    fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    fun toHex(bytes: ByteArray): String = bytes.toHex()
 
     private fun decodeBase64(text: String, what: String): ByteArray = try {
         Base64.getDecoder().decode(text.trim())

@@ -102,7 +102,7 @@ typealias Jiaocai1AskAgent = suspend (pageLabel: String, loadPage: suspend () ->
  *    解码走 `:core` 的图片缝，所以屏上画的是公共类型的位图（`Image(bitmap = …)` 不再需要
  *    `asImageBitmap()`）；
  * 3. `Jiaocai1Prefs` 与使用声明改成不用 `Context` 的版本（键值缝，同名文件同名键）；
- * 4. `LocalAppLoginState.handleAuthExpired` → `:core` 的 [LocalAuthExpiry]（与其余屏同一条缝）。
+ * 4. `LocalAppLoginState.handleAuthExpired` → `:shared:navigation` 的 [LocalAuthExpiry]（与其余屏同一条缝）。
  */
 @Composable
 fun Jiaocai1ReaderScreen(
@@ -538,7 +538,7 @@ private fun PageSlot(
         passVerticalAtEdge = passVerticalAtEdge,
         onTap = onTap,
         onScaleChange = onScaleChange,
-    ) { zoom ->
+    ) {
         PageImage(
             handle = handle,
             page = page,
@@ -549,7 +549,6 @@ private fun PageSlot(
             onReopen = vm::reopenFresh,
             annotationStore = annotationStore,
             pen = pen,
-            zoom = zoom,
         )
     }
 }
@@ -566,7 +565,6 @@ private fun PageImage(
     onReopen: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
-    zoom: () -> Float,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
@@ -593,7 +591,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen, zoom)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,

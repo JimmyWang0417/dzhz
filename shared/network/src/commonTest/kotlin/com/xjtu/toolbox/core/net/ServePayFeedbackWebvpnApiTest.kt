@@ -246,26 +246,24 @@ class ServePayFeedbackWebvpnApiTest {
         )
         val client = createToolboxClient(engine = engine)
         // 注意：不传 mode（默认 = CAMPUS_API）
-        assertFailsWith<UnsupportedOperationException> { CampusPayApi(client, "").getBarCode() }
-        assertFailsWith<UnsupportedOperationException> { CampusPayApi(client, "").getVouchers() }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusPayApi(client, "").updateVoucherStatus(listOf("SC-1"))
+        assertAllServeOnly {
+            row("pay.getBarCode") { CampusPayApi(client, "").getBarCode() }
+            row("pay.getVouchers") { CampusPayApi(client, "").getVouchers() }
+            row("pay.updateVoucherStatus") { CampusPayApi(client, "").updateVoucherStatus(listOf("SC-1")) }
+            row("feedback.publicQa") { CampusFeedbackApi(client, "").publicQa() }
+            row("feedback.submit") {
+                CampusFeedbackApi(client, "").submit(
+                    ticket = "T1A2B3C4D5",
+                    category = "使用",
+                    content = "内容",
+                    contact = "",
+                    anonId = "a",
+                )
+            }
+            row("feedback.replies") { CampusFeedbackApi(client, "").replies(listOf("T1A2B3C4D5")) }
+            row("webvpn.toVpnUrl") { CampusWebVpnApi(client, "").toVpnUrl("https://a.b/") }
+            row("webvpn.fromVpnUrl") { CampusWebVpnApi(client, "").fromVpnUrl("https://a.b/") }
         }
-        assertFailsWith<UnsupportedOperationException> { CampusFeedbackApi(client, "").publicQa() }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusFeedbackApi(client, "").submit(
-                ticket = "T1A2B3C4D5",
-                category = "使用",
-                content = "内容",
-                contact = "",
-                anonId = "a",
-            )
-        }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusFeedbackApi(client, "").replies(listOf("T1A2B3C4D5"))
-        }
-        assertFailsWith<UnsupportedOperationException> { CampusWebVpnApi(client, "").toVpnUrl("https://a.b/") }
-        assertFailsWith<UnsupportedOperationException> { CampusWebVpnApi(client, "").fromVpnUrl("https://a.b/") }
     }
     /** 反馈提交（写）：请求体就是契约那五格（`ticket` / `category` / `content` / `contact` / `anonId`），`version` 不进请求体（服务端拿自己那份 `Config` 顶）；`data.ticket` 是服务端收下的那个号。 */
     @Test

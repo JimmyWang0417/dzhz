@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -155,15 +156,83 @@ class DiscussionsViewModelTest {
         }
     }
 
+    @Test
+    fun categoryCacheProvidesInitialCategoriesAndRefreshesSilently() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val cached = listOf(
+            GithubDiscussionCategory(DiscussionSection.CHAT.categoryIds.first(), "校园闲聊（旧）", false, slug = "chat"),
+        )
+        val cache = object : DiscussionCategoryCache {
+            var stored: List<GithubDiscussionCategory> = cached
+            override fun load(owner: String, name: String) = stored
+            override fun save(owner: String, name: String, categories: List<GithubDiscussionCategory>) {
+                stored = categories
+            }
+        }
+        val repository = RenamingCategoryRepository().apply {
+            failCategories = true
+        }
+        val viewModel = DiscussionsViewModel("fixture", "community", repository, categoryCache = cache)
+        try {
+            // 第一帧尚未拉网时即有缓存分类可用
+            assertEquals(cached, viewModel.state.value.categories)
+            runCurrent()
+            // 后台静默刷新失败时保留缓存，不标 categoriesError
+            assertEquals(cached, viewModel.state.value.categories)
+            assertFalse(viewModel.state.value.categoriesError)
+
+            // 恢复网络后刷新成功，覆盖状态并写回缓存
+            repository.failCategories = false
+            repository.categoryName = "最新分类"
+            viewModel.loadCategories()
+            runCurrent()
+            assertEquals("最新分类", viewModel.state.value.categories.single().name)
+            assertEquals("最新分类", cache.stored.single().name)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun toggleLikeOptimisticallyUpdatesAndRollsBackOnFailure() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = RenamingCategoryRepository()
+        val target = repository.create("repo", "category", "测试点赞", "正文").getOrThrow().copy(canReact = true)
+        repository.listed = listOf(target)
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        try {
+            runCurrent()
+            viewModel.toggleLike(target.id)
+            assertEquals(1, viewModel.state.value.items.single().reactions.count(LIKE))
+            assertTrue(viewModel.state.value.items.single().reactions.mine(LIKE))
+            runCurrent()
+            assertEquals(listOf(Triple(target.id, LIKE, true)), repository.reactCalls)
+
+            repository.failReact = true
+            viewModel.toggleLike(target.id)
+            assertEquals(0, viewModel.state.value.items.single().reactions.count(LIKE))
+            runCurrent()
+            assertEquals(1, viewModel.state.value.items.single().reactions.count(LIKE))
+            assertTrue(viewModel.state.value.items.single().reactions.mine(LIKE))
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     private class RenamingCategoryRepository : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
     ) {
         var categoryName = "原分类名"
+        var failCategories = false
+        var failReact = false
         var pauseSearch = false
         var cancelledSearch = false
         val requests = mutableListOf<Pair<String?, String?>>()
         val queries = mutableListOf<DiscussionQuery>()
+        val reactCalls = mutableListOf<Triple<String, String, Boolean>>()
         var extra = emptyList<GithubDiscussionCategory>()
         var listed = emptyList<GithubDiscussion>()
 
@@ -178,7 +247,8 @@ class DiscussionsViewModelTest {
             )
 
         override suspend fun categories(owner: String, name: String) =
-            Result.success(listOf(GithubDiscussionCategory("category", categoryName, false)) + extra)
+            if (failCategories) Result.failure(GithubDiscussionException("network down"))
+            else Result.success(listOf(GithubDiscussionCategory("category", categoryName, false)) + extra)
 
         override suspend fun list(owner: String, name: String, cursor: String?, query: DiscussionQuery): Result<GithubDiscussionPage> {
             val searched = query.categoryNames.singleOrNull()
@@ -193,6 +263,11 @@ class DiscussionsViewModelTest {
             }
             val next = searched?.takeIf { cursor == null }?.let { "$it-cursor" }
             return Result.success(GithubDiscussionPage("repo", listed, next))
+        }
+
+        override suspend fun react(subjectId: String, content: String, add: Boolean): Result<Unit> {
+            reactCalls += Triple(subjectId, content, add)
+            return if (failReact) Result.failure(GithubDiscussionException("react failed")) else Result.success(Unit)
         }
     }
 }

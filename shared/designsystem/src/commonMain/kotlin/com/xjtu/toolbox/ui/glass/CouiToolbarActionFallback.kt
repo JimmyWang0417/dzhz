@@ -68,6 +68,8 @@ internal fun CouiToolbarActionButtonFallback(
         Box(
             Modifier
                 .size(FallbackVisualSize)
+                // 外层交来的整体缩放、变淡（见 GlassHostTransform）：兜底圆钮没有边界外的投影，套图层就行
+                .glassHostLayer(LocalGlassHostTransform.current)
                 .clip(CircleShape)
                 // 兜底一律纯白 / 纯黑：不再摆半透明玻璃圆，免得看着像玻璃没生效。
                 .background(if (dark) Color.Black else Color.White)
@@ -118,6 +120,7 @@ internal fun CouiToolbarTextButtonFallback(
             Modifier
                 .widthIn(min = FallbackTextMinWidth)
                 .height(FallbackTextHeight)
+                .glassHostLayer(LocalGlassHostTransform.current)
                 .clip(RoundedCornerShape(percent = 50))
                 // 兜底一律纯白 / 纯黑
                 .background(if (dark) Color.Black else Color.White)

@@ -123,7 +123,7 @@ private suspend fun hasCachedReportBlock(env: TermReportEnv, term: KnownTerm, ro
             AppRoute.Attendance -> attendanceStats(account, code) != null
             AppRoute.JwappScore -> gradeStats(env, account, code) != null
             AppRoute.CampusCard -> cardStats(env, account, code, term.startDate, term.endDate) != null
-            AppRoute.Fitness -> fitnessStats(env, account, code) != null
+            AppRoute.Fitness -> termFitness(env, account, code) != null
             else -> false
         }
     } catch (e: CancellationException) {
@@ -487,7 +487,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         grades = grades,
         todos = todos,
         card = card,
-        fitness = runCatching { fitnessStats(env, account, term.code) }.getOrNull(),
+        fitness = runCatching { termFitness(env, account, term.code) }.getOrNull(),
         games = runCatching { gameStats(start, end) }.getOrNull(),
         agent = runCatching { agentStats(start, end) }.getOrNull(),
         usage = runCatching { usageStats(start, end) }.getOrNull(),
@@ -517,15 +517,6 @@ private suspend fun farewellOf(env: TermReportEnv, account: String?, term: Known
         .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
     val (meal, swipe) = lastSwipesOf(txs, todayOnCampus())
     return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
-}
-
-/** 体测摘要：优先读按学期补齐的缓存，否则仅当首页推送的体测年份匹配本学期学年时才采用。 */
-private fun fitnessStats(env: TermReportEnv, account: String?, code: String): String? {
-    if (code.endsWith("-3")) return null
-    termFitnessSummary(env, account, code)?.let { return it }
-    val stat = env.fitness(account) ?: return null
-    if (!matchesAcademicYear(stat.detail, code)) return null
-    return listOfNotNull(stat.value.ifBlank { null }, stat.detail?.ifBlank { null }).joinToString(" · ").ifBlank { null }
 }
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */

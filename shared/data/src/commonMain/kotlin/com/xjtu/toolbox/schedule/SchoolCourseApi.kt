@@ -121,28 +121,6 @@ class SchoolCourseApi(private val site: SiteSession) {
         }.sortedBy { it.name }
     }
 
-    /** 获取校区列表 */
-    fun getCampusList(): List<CampusOption> {
-        // 硬编码（数据稳定，避免多余请求）
-        return listOf(
-            CampusOption("1", "兴庆校区"),
-            CampusOption("2", "雁塔校区"),
-            CampusOption("3", "曲江校区"),
-            CampusOption("4", "苏州校区"),
-            CampusOption("5", "创新港校区")
-        )
-    }
-
-    /** 获取校公选课类别列表 */
-    fun getElectiveCategories(): List<ElectiveCategoryOption> {
-        // 硬编码（数据稳定）
-        return listOf(
-            ElectiveCategoryOption("06", "基础通识类选修课"),
-            ElectiveCategoryOption("07", "基础通识类核心课"),
-            ElectiveCategoryOption("08", "钱学森学院特色课")
-        )
-    }
-
     // ── 核心查询 ──
 
     /**

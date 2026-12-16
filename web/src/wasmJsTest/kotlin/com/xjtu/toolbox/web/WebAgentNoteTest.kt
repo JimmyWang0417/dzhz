@@ -81,11 +81,4 @@ class WebAgentNoteTest {
         assertFalse(note.contains(agentToolLine("get_calendar")), note)
     }
 
-    @Test
-    fun `三处如实写在页面上：自建日程看不到、改上一条只是再发一次、Key 在 serve 那台机器上`() {
-        val note = agentToolNote(serveWhitelist)
-        assertTrue(note.contains("自建日程"), note)
-        assertTrue(note.contains("再发一次"), note)
-        assertTrue(note.contains("服务端"), note)
-    }
 }

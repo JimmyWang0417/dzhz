@@ -35,7 +35,7 @@ private val JIAOCAI1_UPSTREAM_HOST: String =
  * 服务端给的是干净的标准 JPEG：阅读器网页上那层水印是 reader.js 用 canvas 叠的，
  * 不在图像数据里。
  *
- * 缓存在 `cacheRoot/jiaocai1/<ssno>/` 下的 `.img`（Android 上沿用旧页缓存）；这里只到字节，解码在 `:core` 的 [Jiaocai1PageImages]。
+ * 缓存在 `cacheRoot/jiaocai1/<ssno>/` 下的 `.img`（Android 上沿用旧页缓存）；这里只到字节，解码在 `:feature:jiaocai` 的 [Jiaocai1PageImages]。
  * 令牌失效时上游给 200 + 空体，只能靠图片魔数（`looksLikeImage`）判成败。
  */
 class Jiaocai1PageLoader(

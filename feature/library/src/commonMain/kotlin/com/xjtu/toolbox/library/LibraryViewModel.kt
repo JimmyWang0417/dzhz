@@ -54,7 +54,7 @@ internal sealed interface LibraryEvent {
  *  - 取数从 `LibraryApi(site)` 换成端口 [LibrarySource]（读那几路 + 写那三路 + 收藏，见那个接口的 KDoc）——
  *    屏不再认识 `SiteSession`，也不再自己挑 `Dispatchers.IO`（实现方包）；
  *  - `android.util.Log` 那几行本地排障日志删掉（`:core` 没有 `Log`，它不参与任何可观测行为）；
- *  - 会话失效由 `:core` 的标记接口 [SessionExpiredFailure] 认领（`:app` 的 `AuthExpiredException`
+ *  - 会话失效由 `:core` 的标记接口 [SessionExpiredFailure] 认领（`:shared:data` 的 `AuthExpiredException`
  *    实现了它）——`catch` 抓不了接口，所以先抓 `Exception` 再判，与场馆/评教/成绩同一条缝；
  *  - 离开页面时「把校区切回去」那一枪由 [LibrarySource.restoreCampus] 自己发（它要一个不随页面取消的作用域）。
  *

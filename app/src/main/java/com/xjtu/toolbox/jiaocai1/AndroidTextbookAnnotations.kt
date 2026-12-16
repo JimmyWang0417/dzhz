@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import com.xjtu.toolbox.account.AccountContext
@@ -89,7 +90,7 @@ internal class AndroidTextbookAnnotations(
     private fun pageFile(page: String): File {
         val identity = JSONArray().put(account ?: JSONObject.NULL).put(bookId).put(page).toString()
         val id = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+            .toHex()
         val dir = File(PluginRegistry.dataDir(app, TextbookPluginBridge.ID), "annotations-v3")
         return File(dir, "$id.json")
     }

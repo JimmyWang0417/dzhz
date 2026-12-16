@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.fitness
 
 import com.xjtu.toolbox.schedule.XjtuTime
-import kotlin.math.round
+import com.xjtu.toolbox.util.formatFixed
 
 /** 体测模型 + 学年排序/解析工具。 */
 
@@ -100,10 +100,7 @@ val FITNESS_ITEM_DEFS: List<Pair<String, String>> = listOf(
 fun formatFitnessScore(raw: String): String {
     val trimmed = raw.trim()
     val number = trimmed.toDoubleOrNull() ?: return trimmed
-    val negative = number < 0
-    val scaled = round(kotlin.math.abs(number) * 100).toLong()
-    val body = "${scaled / 100}.${(scaled % 100).toString().padStart(2, '0')}"
-    return if (negative) "-$body" else body
+    return formatFixed(number, 2)
 }
 
 /** 同上，但入参是**已经是数字**的值（campus-api 的 `value` 可能是 number 也可能是 string）。 */

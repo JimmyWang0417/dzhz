@@ -133,7 +133,7 @@ internal val COMPOSER_HINTS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentWelcome(
-    /** 端装配与端上资源（见 `:core` 的 [AgentHost]）：首屏那张快照由它给。 */
+    /** 端装配与端上资源（见 `:feature:agent` 的 [AgentHost]）：首屏那张快照由它给。 */
     host: AgentHost,
     greetingName: String,
     configured: Boolean,

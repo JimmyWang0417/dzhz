@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.desktop.dzpz
 
+import com.xjtu.toolbox.desktop.userDownloadsDir
 import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.platform.showBriefMessage
 import java.io.File
 
-/** 成绩单 PDF 在桌面端的落盘 —— `:core` 的 [TranscriptSaveSink] 在桌面侧的填法。 */
+/** 成绩单 PDF 在桌面端的落盘 —— `:feature:score` 的 [TranscriptSaveSink] 在桌面侧的填法。 */
 object DesktopTranscriptSaver : TranscriptSaveSink {
 
     override val actionLabel: String = "保存到下载"
@@ -16,7 +17,7 @@ object DesktopTranscriptSaver : TranscriptSaveSink {
 
     /** 用户下载目录：`$HOME/Downloads`（与系统约定的默认值一致，不额外查 xdg 配置）。 */
     private val saveDirectory: File
-        get() = File(System.getProperty("user.home") ?: ".", "Downloads")
+        get() = userDownloadsDir()
 
     override fun save(filename: String, bytes: ByteArray) {
         try {

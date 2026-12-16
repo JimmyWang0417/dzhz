@@ -11,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 导入写侧接到 `:core` 的 [StoreArchive.import] 后 `:app` 侧该成立的几条。 */
+/** 导入写侧接到 `:feature:settings` 的 [StoreArchive.import] 后 `:app` 侧该成立的几条。 */
 class AppArchiveImportTest {
 
 
@@ -284,7 +284,7 @@ class AppArchiveImportTest {
             val self = File(outer, "self").apply { mkdirs() }
             File(self, "manifest.json").writeText(MINIMAL_MANIFEST)
             val zipRoot = File(outer, "zip").apply { mkdirs() }
-            File(zipRoot, "b.zip").writeBytes(AppArchiveUx.zipArchive(mapOf("manifest.json" to MINIMAL_MANIFEST)))
+            File(zipRoot, "b.zip").writeBytes(ArchiveIo.zip(mapOf("manifest.json" to MINIMAL_MANIFEST)))
             val subRoot = File(outer, "sub").apply { mkdirs() }
             File(subRoot, "dropped").apply { mkdirs() }
             File(File(subRoot, "dropped"), "manifest.json").writeText(MINIMAL_MANIFEST)

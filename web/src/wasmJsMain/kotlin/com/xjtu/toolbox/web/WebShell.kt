@@ -95,7 +95,7 @@ internal val WEB_SHELL_TABS: ShellTabs = ShellTabs(
             iconSize = 24.dp,
             target = ShellTarget.App(AppRoute.Main),
         ),
-        // 唯一一格里 web 真接上了共享屏的（`:core` 的 ScheduleScreen + 本端 ScheduleHost）。
+        // 唯一一格里 web 真接上了共享屏的（`:feature:schedule` 的 ScheduleScreen + 本端 ScheduleHost）。
         ShellTab(
             id = "COURSES",
             label = "日程",

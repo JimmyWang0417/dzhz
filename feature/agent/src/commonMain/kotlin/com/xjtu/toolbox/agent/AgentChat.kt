@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
@@ -79,7 +80,7 @@ internal fun ChatPanel(
     /** 驱动这一屏的那一份会话状态：Android / 桌面是 [AgentViewModel]，浏览器是 `WebAgentSession` （循环在 serve）。 */
     vm: AgentChatSession,
     config: AgentConfig,
-    /** 端装配与端上资源（见 `:core` 的 [AgentHost]）。 */
+    /** 端装配与端上资源（见 `:feature:agent` 的 [AgentHost]）。 */
     host: AgentHost,
     /** 系统相册挑图（`:app` 实现；没有相册的端那一档不画，见 [AgentCapability.IMAGE_INPUT]）。 */
     imagePicker: AgentImagePicker,
@@ -671,7 +672,7 @@ private fun ReasoningBar(
     var expanded by rememberSaveable { mutableStateOf(false) }
     AgentTraceCard(
         label = "思考",
-        summary = text.take(240).replace(Regex("\\s+"), " ").trim(),
+        summary = text.take(240).collapseWhitespace(),
         accent = MiuixTheme.colorScheme.primary,
         expandable = text.isNotBlank(),
         expanded = expanded,

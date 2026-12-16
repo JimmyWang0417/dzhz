@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.media
 
-/** 下载任务存储的 Android 侧填法 —— `:core` 的 [DownloadTaskStore] 实现。 */
+/** 下载任务存储的 Android 侧填法 —— `:feature:lms` 的 [DownloadTaskStore] 实现。 */
 class AppDownloadTaskStore(private val dao: DownloadTaskDao) : DownloadTaskStore {
 
     override suspend fun insert(task: DownloadTask): Long = dao.insert(task.toEntity())

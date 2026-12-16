@@ -68,7 +68,7 @@ internal fun Route.jwappRoutes(session: ServeSession) {
 
 // ── 数据模型（客户端形状）──────────────────────────────────────────
 
-/** `GET /api/jwapp/scores` 的 `data`。`terms` 直接用 `:core` 的 [TermScore]（`@Serializable`）。 */
+/** `GET /api/jwapp/scores` 的 `data`。`terms` 直接用 `:shared:model` 的 [TermScore]（`@Serializable`）。 */
 @Serializable
 internal data class JwappScoresData(
     /** 请求里那个学期码；`null` = 全部学期（省略了 `?term=`）。 */

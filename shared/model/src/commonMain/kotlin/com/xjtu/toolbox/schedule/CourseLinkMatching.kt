@@ -12,8 +12,8 @@ import kotlinx.datetime.isoDayNumber
 // 放在 `:shared:model` 的 commonMain ⇒ android / jvm / wasm 三端同一份判据（以前这两段和
 // `java.time` + `SessionManager` 缠在一起长在 `:shared:data`，只有 JVM 变体，web 编不出来）。
 //
-// 取数那一侧由各端自己给（见 [CourseLinkSource]）：Android / 桌面直连校园站点，
-// web 走 serve 端点。三端拿到的数据进这里，配对与角标判据逐字一致。
+// 取数那一侧由各端自己给（Android / 桌面是 `:shared:data` 的 `CourseLinks`），
+// 拿到的数据进这里，配对与角标判据各端一致。
 
 /** 考勤流水与课表格子的联合键。 */
 data class AttendanceSlotKey(val week: Int, val dayOfWeek: Int, val startSection: Int)
@@ -119,7 +119,7 @@ private fun AttendanceWaterRecord.sameCourse(courseName: String, courseCode: Str
  * 「大学物理」和「大学物理（实验）」判成同一门 —— 那天同一节课两门都上，
  * 于是讲座的考勤显示在实验课上。宁可认不出，也不能认错。
  */
-private fun String.courseNameKey(): String = trim()
+fun String.courseNameKey(): String = trim()
     .replace(Regex("[\\s　]"), "")
     .replace('（', '(')
     .replace('）', ')')
@@ -165,40 +165,6 @@ fun lmsCourseMatched(all: List<LmsCourseSummary>, course: CourseItem): LmsCourse
     val target = course.courseName.normalizedCourseName()
     if (target.isEmpty()) return null
     return all.firstOrNull { it.name.normalizedCourseName() == target }
-}
-
-/**
- * 「取数」那一侧：本端怎么把思源课程表、一学期考勤流水拿到手。
- *
- * Android / 桌面 = 直连校园站点（`Connection` 那一套）；web = serve 的两个端点。
- * 判据不在这里 —— 拿到什么就交给 [SourceBackedCourseLinkAccess] 去配、去建索引。
- */
-interface CourseLinkSource {
-
-    /** 我正在上的思源课程。拿不到返回 null（界面当作没这一格，不画错的东西）。 */
-    suspend fun lmsCourses(): List<LmsCourseSummary>?
-
-    /** 某个教务学期（`2025-2026-2`）的考勤流水。拿不到返回 null。 */
-    suspend fun attendanceRecords(termCode: String, userInitiated: Boolean): List<AttendanceWaterRecord>?
-}
-
-/**
- * 只差「取数」的 [CourseLinkAccess]：接入方给两个端点，配对与索引全用共享判据。
- *
- * 已经接了这一格的两端（Android / 桌面）在 `:shared:data` 的 `CourseLinks` 里有自己那份
- * （带进程内缓存、学期封存、考勤落盘策略），用的是同一套判据函数；这里的实现是给**还没有**那一层
- * 的端（web）抄近路的：它只做「取数 → 判据」，不缓存也不落盘。
- */
-class SourceBackedCourseLinkAccess(private val source: CourseLinkSource) : CourseLinkAccess {
-
-    override suspend fun attendanceMarks(
-        termCode: String,
-        finishedTerms: Collection<String>,
-        userInitiated: Boolean,
-    ): AttendanceMarks? = source.attendanceRecords(termCode, userInitiated)?.let { attendanceMarksOf(it) }
-
-    override suspend fun lmsCourseFor(course: CourseItem): LmsCourseSummary? =
-        source.lmsCourses()?.let { lmsCourseMatched(it, course) }
 }
 
 /** 考勤状态的轻重：数字越大越「坏」。未识别状态按最坏处理，避免被一条正常记录悄悄盖掉。 */

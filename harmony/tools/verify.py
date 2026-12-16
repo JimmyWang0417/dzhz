@@ -1,0 +1,68 @@
+"""Validate package metadata, Ark bytecode, assets, and actual ELF architecture."""
+import hashlib
+import json
+import struct
+import sys
+import zipfile
+from pathlib import Path
+
+
+def identity(data):
+    # Hvigor strips debug sections. Compare the executable code, constants and
+    # linker-generated note, which must survive packaging unchanged.
+    table = struct.unpack_from("<Q", data, 40)[0]
+    stride, count, index = struct.unpack_from("<HHH", data, 58)
+    if stride != 64 or not 0 < index < count or table + count * stride > len(data):
+        raise ValueError("invalid ELF section header")
+    sections = [struct.unpack_from("<IIQQQQ", data, table + i * stride) for i in range(count)]
+    strings, length = sections[index][4:]
+    names = data[strings:strings + length]
+    result = {}
+    for name, _, _, _, offset, length in sections:
+        key = names[name:names.index(b"\0", name)]
+        if key not in (b".text", b".rodata", b".note.gnu.build-id"):
+            continue
+        if not length or offset + length > len(data):
+            raise ValueError("invalid ELF section bounds")
+        section = data[offset:offset + length]
+        if key == b".note.gnu.build-id":
+            result["build_id"] = section[16:].hex()
+        else:
+            result[key.decode()] = hashlib.sha256(section).hexdigest()
+    if len(result) != 3 or not result["build_id"]:
+        raise ValueError("missing executable identity")
+    return result
+
+
+def verify(path, abi, native=None):
+    machine = {"x86_64": 62, "arm64-v8a": 183}[abi]
+    with zipfile.ZipFile(path) as hap:
+        if hap.testzip() is not None or len(hap.namelist()) != len(set(hap.namelist())):
+            raise ValueError("corrupt or duplicate HAP entries")
+        info = json.loads(hap.read("module.json"))
+        if info["app"]["bundleName"] != "com.xjtu.toolbox.harmony" or info["module"]["mainElement"] != "EntryAbility":
+            raise ValueError("wrong application")
+        pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
+        if "pages/Index" not in pages["src"]:
+            raise ValueError("entry page missing")
+        if {name.split("/")[1] for name in hap.namelist() if name.endswith(".so")} != {abi}:
+            raise ValueError("unexpected ABI")
+        for name in ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"]:
+            with hap.open(f"libs/{abi}/{name}") as stream:
+                header = stream.read(20)
+                if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != machine:
+                    raise ValueError(f"wrong ELF architecture in {name}")
+        actual = identity(hap.read(f"libs/{abi}/libkn.so"))
+        if native is not None and actual != identity(Path(native).read_bytes()):
+            raise ValueError("packaged libkn.so does not match linked Kotlin binary")
+        print(json.dumps(actual, sort_keys=True))
+        for name in ["resources/rawfile/NOTICE/LICENSE", "resources/rawfile/NOTICE/README.txt",
+                     "resources.index", "ets/modules.abc", "resources/base/media/icon.svg",
+                     "resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources/drawable/hero_forest.webp"]:
+            if hap.getinfo(name).file_size < 100:
+                raise ValueError(f"empty resource {name}")
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
+    print("HAP validation passed", sys.argv[2])

@@ -257,7 +257,7 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         assertNull(missing.fetchSsno(book))
     }
 
-    /** 成绩那两发：`scores`（移动教务，`terms` 直接按 `:core` 的 `TermScore` 解码）与`precise-scores`（教务那一站，字段名就是教务列名）。 */
+    /** 成绩那两发：`scores`（移动教务，`terms` 直接按 `:shared:model` 的 `TermScore` 解码）与`precise-scores`（教务那一站，字段名就是教务列名）。 */
     @Test
     fun serveJwappScoresAndPreciseScoresAreTwoEndpoints() = runTest {
         val scoresBody = """
@@ -404,11 +404,11 @@ class ServeLmsJiaocaiJwappIclassfaceApiTest {
         )
         val client = createToolboxClient(engine = engine)
         // 注意：不传 mode（默认 = CAMPUS_API）
-        assertFailsWith<UnsupportedOperationException> { CampusLmsApi(client, "").myCourses() }
-        assertFailsWith<UnsupportedOperationException> { CampusJiaocaiApi(client, "").search("高等数学") }
-        assertFailsWith<UnsupportedOperationException> { CampusJwappScoreApi(client, "").getGrade(null) }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusIclassfaceApi(client, "").fetchRecords(LocalDate(2026, 10, 14))
+        assertAllServeOnly {
+            row("lms.myCourses") { CampusLmsApi(client, "").myCourses() }
+            row("jiaocai.search") { CampusJiaocaiApi(client, "").search("高等数学") }
+            row("jwapp.getGrade") { CampusJwappScoreApi(client, "").getGrade(null) }
+            row("iclassface.fetchRecords") { CampusIclassfaceApi(client, "").fetchRecords(LocalDate(2026, 10, 14)) }
         }
     }
 }

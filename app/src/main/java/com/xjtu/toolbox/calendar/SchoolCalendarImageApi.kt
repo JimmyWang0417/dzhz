@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.calendar
 
+import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import com.xjtu.toolbox.notification.XjtuSiteFetcher
 import org.jsoup.nodes.Document
@@ -105,6 +106,6 @@ class SchoolCalendarImageApi(context: Context) {
         }
 
         private fun sha256(text: String): String =
-            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHex()
     }
 }

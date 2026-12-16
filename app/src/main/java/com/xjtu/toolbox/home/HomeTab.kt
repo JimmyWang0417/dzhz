@@ -7,7 +7,7 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 
-/** 首页在 `:app` 的宿主：画法在 `:core` 的 [HomeScreen]，这里只接 [HomeHost] 并挂主页设置抽屉。 */
+/** 首页在 `:app` 的宿主：画法在 `:feature:home` 的 [HomeScreen]，这里只接 [HomeHost] 并挂主页设置抽屉。 */
 @Composable
 internal fun HomeTab(
     loginState: AppLoginState,

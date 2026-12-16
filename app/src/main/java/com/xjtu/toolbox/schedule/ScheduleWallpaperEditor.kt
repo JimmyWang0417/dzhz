@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.luminance
 import com.xjtu.toolbox.ui.components.ImmersiveDialog
 import com.xjtu.toolbox.ui.components.AppSegmentedTabs
+import com.xjtu.toolbox.util.weekdayXingqiZh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -189,7 +190,7 @@ private fun LockScreenHints(dark: Boolean) {
         Column(Modifier.align(Alignment.TopCenter).padding(top = h * 0.1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("%d:%02d".format(now.hour, now.minute), color = ink, fontSize = (w.value * 0.17f).sp, fontWeight = FontWeight.Light)
             Text(
-                "${now.monthValue}月${now.dayOfMonth}日 星期${"一二三四五六日"[now.dayOfWeek.value - 1]}",
+                "${now.monthValue}月${now.dayOfMonth}日 ${weekdayXingqiZh(now.dayOfWeek.value)}",
                 color = ink,
                 fontSize = (w.value * 0.04f).sp,
             )

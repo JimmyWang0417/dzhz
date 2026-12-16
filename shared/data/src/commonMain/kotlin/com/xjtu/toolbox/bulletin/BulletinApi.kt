@@ -11,7 +11,6 @@ import java.util.concurrent.TimeUnit
  * announce 分支上的文件（公告 `bulletin.json`、大家在问 `feedback-qa.json`）的取数。
  *
  * 都从 GitHub 上的 announce 分支取；分支由 announce.yml 从讨论区「通知公告」生成。
- * （原先还有一份阿里云 OSS 镜像，渠道已下线。）
  */
 object BulletinApi {
     private const val TAG = "BulletinApi"

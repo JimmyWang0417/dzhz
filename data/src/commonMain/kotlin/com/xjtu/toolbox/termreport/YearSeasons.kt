@@ -36,7 +36,7 @@ internal class DayTraces(
         val facts = buildList {
             val n = list.sumOf { sections[it] ?: 0 }
             if (n > 0) add(Fact("course", "上了 $n 节课", 5))
-            list.count { it in library }.takeIf { it > 0 }?.let { add(Fact("library", "去了 $it 趟图书馆", 6)) }
+            list.count { it in library }.takeIf { it > 0 }?.let { add(Fact("library", "往图书馆钻了 $it 趟", 6)) }
             list.count { d -> hours[d].orEmpty().any { it in 0..3 } }.takeIf { it > 0 }?.let { add(Fact("night", "有 $it 个晚上过了零点还没睡", 6)) }
             list.sumOf { agent[it] ?: 0 }.takeIf { it >= 5 }?.let { add(Fact("agent", "和小岱聊了 $it 句", 3)) }
             val meals = list.flatMap { txs[it].orEmpty() }.filter { it.amount < 0 && categoryOf(it) == "餐饮" }
@@ -53,7 +53,7 @@ internal class DayTraces(
         val names = courses[d].orEmpty()
         val n = sections[d] ?: 0
         when {
-            n >= 8 -> add(Fact("course", "满课，一天 $n 节", 6))
+            n >= 8 -> add(Fact("course", "一天 $n 节课，从早坐到晚", 6))
             names.isNotEmpty() -> add(Fact("course", "上了「${names.first()}」" + if (names.size > 1) "等 ${names.size} 门课" else "", 5))
         }
         library[d]?.let { add(Fact("library", "约了图书馆${it.ifBlank { "的座" }}", 6)) }
@@ -64,7 +64,7 @@ internal class DayTraces(
             tx.hm()?.let { hm ->
                 when {
                     hm < "05:00" -> add(Fact("night", "凌晨 ${hm.take(2).trimStart('0').ifEmpty { "0" }} 点还在刷卡", 7))
-                    hm < "07:40" -> add(Fact("early", "$hm 就刷了第一笔，起得真早", 6))
+                    hm < "07:40" -> add(Fact("early", "$hm 就刷了第一笔，天大概刚亮", 6))
                 }
             }
         }
@@ -139,6 +139,12 @@ internal fun seasons(
     termEnds: List<Triple<LocalDate, String, String>> = emptyList(),
     /** 别处算好的特别的一天（世界杯决赛那晚你也醒着）。 */
     extraItems: List<SeasonItem> = emptyList(),
+    /** 考研事件只面向本科毕业年级（明年 6 月毕业的应届生），其余年级和研究生不展示。 */
+    includeKaoyan: Boolean = false,
+    /** 高考事件只面向当年入学的本科大一新生。 */
+    includeGaokao: Boolean = false,
+    /** 当年刚入学的新生（本科或研究生）：开学典礼不说「你的学号又老了一届」。 */
+    isNewIntake: Boolean = false,
 ): List<Season> = SeasonKey.entries.filter { LocalDate(year, it.months.first, 1) <= until }.map { key ->
     fun inSeason(d: LocalDate) = d.year == year && d.monthNumber in key.months && d <= until
     val used = mutableSetOf<String>()
@@ -152,18 +158,30 @@ internal fun seasons(
     val needsYou = mutableSetOf<Pair<LocalDate, String>>()
     val candidates = buildList {
         YearEvents.events(year).filter { inSeason(it.date) && it.kind == YearEvents.Kind.XJTU }.forEach { e ->
-            add(SeasonItem(e.date, e.title, e.line, priority = 5)); needsYou += e.date to e.title
+            val line = when {
+                e.title != "开学典礼" -> e.line
+                includeGaokao -> YearEvents.undergradIntake[year]?.people?.let { "这一天，你也是这 ${it.removeSuffix("名").trim()} 个人里的一个" } ?: "这一天，你也是今年新同学里的一个"
+                isNewIntake -> YearEvents.undergradIntake[year]?.people?.let { "交大迎来了 $it 本科新同学" } ?: e.line
+                else -> e.line
+            }
+            add(SeasonItem(e.date, e.title, line, priority = 5)); needsYou += e.date to e.title
         }
         txs.firstOrNull { it.amount < 0 }?.let { tx ->
             dateOf(tx.time)?.takeIf(::inSeason)?.let { d ->
-                add(SeasonItem(d, "今年第一笔", "", "${tx.time.drop(11).take(5)}，在${tx.displayMerchant}", priority = 4))
+                val clock = tx.time.drop(11).take(5).trimStart('0').let { if (it.startsWith(":")) "0$it" else it }
+                val where = canteenOf(tx.displayMerchant).ifBlank { tx.displayMerchant }
+                add(SeasonItem(d, "今年第一笔", "", "$clock，在$where", priority = 4))
             }
         }
         courses?.firstClass?.takeIf { inSeason(it.first) }?.let { (d, name) -> add(SeasonItem(d, "今年第一节课", "", "「$name」", priority = 4)) }
         termEnds.filter { inSeason(it.first) }.forEach { (d, label, title) ->
             add(SeasonItem(d, "${label}结束", "", "那学期你是「$title」", priority = 4))
         }
-        YearEvents.events(year).filter { inSeason(it.date) && it.kind != YearEvents.Kind.XJTU }.forEach { e ->
+        YearEvents.events(year).filter {
+            inSeason(it.date) && it.kind == YearEvents.Kind.STUDENT &&
+                (includeKaoyan || it.title != "考研") &&
+                (includeGaokao || it.title != "高考")
+        }.forEach { e ->
             add(SeasonItem(e.date, e.title, e.line, priority = 3)); needsYou += e.date to e.title
         }
         addAll(extraItems.filter { inSeason(it.date) }.map { it.copy(priority = 3) })

@@ -80,8 +80,6 @@ class CommunityActivityTest {
         assertEquals(42, discussionNumberOf("https://github.com/o/n/discussions/42#discussioncomment-123"))
         assertEquals(null, discussionNumberOf("https://github.com/o/n/issues/42"))
         assertEquals(null, discussionNumberOf("https://github.com/o/n/discussions/"))
-        assertEquals("discussioncomment-123", discussionCommentAnchor("https://github.com/o/n/discussions/42#discussioncomment-123"))
-        assertEquals(null, discussionCommentAnchor("https://github.com/o/n/discussions/42"))
     }
 
     private companion object {

@@ -38,7 +38,7 @@ import java.io.File
  * 「切换模式」：同一时刻仅一个账号在线，其余账号的 cookies/缓存静默躺在磁盘命名空间里，
  * 切回时由步骤 2 的 cookieJar 实例化直接复用，无需重新登录（除非服务端 session 已过期）。
  *
- * 实现 `:core` 的 `AccountsController`：动作本体要宿主能力（`Context` 清 SharedPreferences / Room /
+ * 实现 `:feature:account` 的 `AccountsController`：动作本体要宿主能力（`Context` 清 SharedPreferences / Room /
  * 头像 / agent 配置、WebView 存储、`AppLoginStateHolder`），所以留在 `:app`。
  */
 class AccountManager(
@@ -76,8 +76,14 @@ class AccountManager(
             } finally {
                 identityChanging = false
                 // 切号、登出、删号后桌面小组件立刻换成新账号的（或清空），不等下一次定时刷新
-                if (changing) runCatching {
-                    com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context)
+                // 待办、校园卡按当前账号后缀读缓存，同样要重画；各自 runCatching，一个失败不拦其他
+                if (changing) {
+                    runCatching { com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context) }
+                    runCatching { com.xjtu.toolbox.widget.TodoWidgetUpdater.requestUpdate(context) }
+                    // 智能卡片已由课表那次带着重画
+                    runCatching {
+                        com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false)
+                    }
                 }
             }
         }
@@ -201,17 +207,21 @@ class AccountManager(
         password: String,
         accountType: AccountType,
     ): Result<Account> {
-        if (username.isBlank() || password.isBlank()) {
+        // 与桌面、serve 同一口径：学号两端的空白不算数（否则带空格的学号会被当成另一个账号）
+        val user = username.trim()
+        if (user.isBlank() || password.isBlank()) {
             return Result.failure(IllegalArgumentException("学号和密码不能为空"))
         }
-        if (accountStore.get(username) != null) {
+        if (accountStore.get(user) != null) {
             return Result.failure(IllegalArgumentException("该账号已存在"))
         }
 
         val previousActiveId = AccountContext.activeAccountId
+        // 删号时可选保留缓存；重新添加失败只清这次新产生的，不能把保留下来的对话、自定义课程一起删掉
+        val retained = existingAccountData(user)
         // 构造临时 Account 用于载入身份（尚未落库）
         val tempAccount = Account(
-            accountId = username,
+            accountId = user,
             password = password,
             accountType = accountType,
             lastUsedAt = System.currentTimeMillis(),
@@ -221,7 +231,7 @@ class AccountManager(
         holder.clearInMemorySessionState()
         // 新增账号同样是身份切换：先发布清理屏障，避免新账号页面读到上一账号的 WebView 数据。
         clearWebViewStorage()
-        sessionManager.reconfigureForAccount(AccountContext.suffixFor(username))
+        sessionManager.reconfigureForAccount(AccountContext.suffixFor(user))
         holder.loadIdentityFromAccount(tempAccount)
         runCatching { holder.ensureCampusDetected() }
             .onFailure { Log.w(TAG, "addAccount campus detect failed: ${it.message}") }
@@ -238,7 +248,7 @@ class AccountManager(
             Log.w(TAG, "addAccount login failed: ${cause.message}")
             withContext(NonCancellable) {
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(username, cookiesOnly = false)
+                wipeAccountFiles(user, cookiesOnly = false, keep = retained)
             }
             if (cause is CancellationException) throw cause
             return Result.failure(cause)
@@ -256,17 +266,17 @@ class AccountManager(
             accountStore.upsert(persisted, setActive = true)
         } catch (e: Exception) {
             withContext(NonCancellable) {
-                runCatching { accountStore.remove(username) }.exceptionOrNull()?.let(e::addSuppressed)
+                runCatching { accountStore.remove(user) }.exceptionOrNull()?.let(e::addSuppressed)
                 rollbackTo(previousActiveId)
-                wipeAccountFiles(username, cookiesOnly = false)
+                wipeAccountFiles(user, cookiesOnly = false, keep = retained)
             }
             if (e is CancellationException) throw e
             return Result.failure(e)
         }
         refreshNotifications(context)
-        Log.i(TAG, "addAccount ok: $username")
+        Log.i(TAG, "addAccount ok: $user")
         withContext(Dispatchers.Main) {
-            holder.switchNotice = "已添加并切换到「${nickname ?: username}」"
+            holder.switchNotice = "已添加并切换到「${nickname ?: user}」"
         }
         return Result.success(persisted)
     }
@@ -440,33 +450,65 @@ class AccountManager(
      * 头像、Agent 配置（含 API Key）与对话、Room 自定义课程一并清。
      * 直接按该账号的后缀清，不去临时改全局 [AccountContext]。
      */
-    private suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean) {
+    private suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String> = emptySet()) {
         val app = context.applicationContext
         val suffix = AccountContext.suffixFor(accountId)
         SessionBackend.wipe(suffix)
         if (cookiesOnly) return
 
-        runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
-        runCatching { File(app.cacheDir, "avatar$suffix.jpg").delete() }
-        runCatching { File(app.cacheDir, "avatar$suffix.url").delete() }
+        if ("cache:data_cache" !in keep) {
+            runCatching { com.xjtu.toolbox.data.DataCache.deleteDirectory(File(app.cacheDir, "data_cache$suffix")) }
+        }
+        for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
+            if ("cache:$name" !in keep) runCatching { File(app.cacheDir, name).delete() }
+        }
         // Removing login/cache data does not establish the outcome of a school request.
-        for (name in listOf("agent_sessions$suffix", "agent_images$suffix", "avatar$suffix.jpg",
-            "avatar$suffix.url", "avatar_custom$suffix.jpg")) {
-            runCatching { File(app.filesDir, name).deleteRecursively() }
+        for (name in accountFileNames(suffix)) {
+            if ("files:$name" !in keep) runCatching { File(app.filesDir, name).deleteRecursively() }
         }
         for (name in ACCOUNT_PREFS) {
-            runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).edit().clear().commit() }
+            if ("prefs:$name" !in keep) {
+                runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).edit().clear().commit() }
+            }
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
         val secureName = "agent_config_secure$suffix"
-        if (File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
+        if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
             runCatching { SecurePrefs.open(app, secureName).edit().clear().commit() }
         }
-        runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+        if ("room:custom_courses" !in keep) {
+            runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
+        }
+    }
+
+    /** [wipeAccountFiles] 会清的各项里，此刻已有内容的那些（键与 keep 参数同一口径）。 */
+    private suspend fun existingAccountData(accountId: String): Set<String> {
+        val app = context.applicationContext
+        val suffix = AccountContext.suffixFor(accountId)
+        return buildSet {
+            if (File(app.cacheDir, "data_cache$suffix").exists()) add("cache:data_cache")
+            for (name in listOf("avatar$suffix.jpg", "avatar$suffix.url")) {
+                if (File(app.cacheDir, name).exists()) add("cache:$name")
+            }
+            for (name in accountFileNames(suffix)) {
+                if (File(app.filesDir, name).exists()) add("files:$name")
+            }
+            for (name in ACCOUNT_PREFS) {
+                if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
+                        .getOrDefault(true)) add("prefs:$name")
+            }
+            if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
+            // 查不到就当有，宁可留下也不误删
+            if (runCatching { AppDatabase.getInstance(app).customCourseDao().getAll(accountId).isNotEmpty() }
+                    .getOrDefault(true)) add("room:custom_courses")
+        }
     }
 
     companion object {
         private const val TAG = "AccountManager"
+
+        private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
+            "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")
 
         /** 按账号后缀存放的普通 SharedPreferences 名。各 Store 自己拼后缀，改名要同步这里。 */
         private val ACCOUNT_PREFS = listOf(

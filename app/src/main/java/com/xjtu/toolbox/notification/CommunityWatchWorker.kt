@@ -29,13 +29,13 @@ class CommunityWatchWorker(context: Context, params: WorkerParameters) : Corouti
 object CommunityWatchScheduler {
     private const val UNIQUE = "community_watch"
 
-    internal fun enabledKinds(context: Context): Set<CommunityActivityKind> =
-        CommunityActivityKind.entries.filterTo(mutableSetOf()) { ReminderStore.isEnabled(context, it.reminder) }
+    internal fun enabledKinds(): Set<CommunityActivityKind> =
+        CommunityActivityKind.entries.filterTo(mutableSetOf()) { ReminderStore.isEnabled(it.reminder) }
 
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (enabledKinds(app).isEmpty()) {
+        if (enabledKinds().isEmpty()) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }

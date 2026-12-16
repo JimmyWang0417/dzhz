@@ -42,7 +42,7 @@ class CampusJwappScoreApi(
             listOfNotNull(termCode?.takeIf { it.isNotBlank() }?.let { TERM_PARAM to it }),
         )
         val terms = data.arr("terms") ?: return emptyList()
-        // `terms` 里那一层就是 `:core` 的 `TermScore`（服务端的 DTO 用的就是它自己，字段名一个不差）
+        // `terms` 里那一层就是 `:shared:model` 的 `TermScore`（服务端的 DTO 用的就是它自己，字段名一个不差）
         // ⇒ 直接按模型解码，不手抄一份会漂的字段表
         return AppJson.decodeFromJsonElement<List<TermScore>>(terms)
     }

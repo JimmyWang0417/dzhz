@@ -1,8 +1,7 @@
 package com.xjtu.toolbox.score
 
+import com.xjtu.toolbox.util.formatFixed
 import kotlinx.serialization.Serializable
-import kotlin.math.abs
-import kotlin.math.round
 
 /** 成绩报表的模型与端口。 */
 @Serializable
@@ -21,19 +20,3 @@ interface ScoreReportSource {
 
 /** `"%.2f".format(value)` 的跨端等价实现。 */
 fun formatTwoDecimals(value: Double): String = formatFixed(value, 2)
-
-/** `"%.1f".format(value)` 的跨端等价实现，见 [formatTwoDecimals]。 */
-fun formatOneDecimal(value: Double): String = formatFixed(value, 1)
-
-private fun formatFixed(value: Double, digits: Int): String {
-    if (!value.isFinite()) return value.toString()
-    val factor = when (digits) {
-        1 -> 10L
-        else -> 100L
-    }
-    val negative = value < 0
-    val scaled = round(abs(value) * factor).toLong()
-    val whole = scaled / factor
-    val frac = (scaled % factor).toString().padStart(digits, '0')
-    return if (negative) "-$whole.$frac" else "$whole.$frac"
-}

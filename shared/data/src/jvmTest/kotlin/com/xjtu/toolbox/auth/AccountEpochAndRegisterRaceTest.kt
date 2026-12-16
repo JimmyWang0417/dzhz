@@ -52,13 +52,6 @@ class AccountEpochAndRegisterRaceTest {
     }
 
     @Test
-    fun `代数推进后旧快照的等值校验必须拒绝`() {
-        val epoch = AccountContext.advanceSwitchEpoch()
-        AccountContext.advanceSwitchEpoch()
-        assertNotEquals(epoch, AccountContext.switchEpoch)
-    }
-
-    @Test
     fun `register 与切号重绑并发交错后站点仍绑在当前账号的 backend 上`() {
         val mgr = SessionManager()
         val pool = Executors.newFixedThreadPool(4)

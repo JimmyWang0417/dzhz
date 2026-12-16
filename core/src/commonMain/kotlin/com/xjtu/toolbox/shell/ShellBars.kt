@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.GlassBottomTabs
 import com.xjtu.toolbox.ui.glass.GlassTab
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
-import com.xjtu.toolbox.ui.glass.couiGlassBarMaterialEnabled
 import com.xjtu.toolbox.ui.glass.couiGlassBarSupported
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
@@ -125,7 +124,7 @@ fun GlassBottomBar(
     // COUI 路径：底栏本体是 COUI NavigationBar 的移植，自带 20dp 外边距与 tappableElement
     // 导航条适配，外层不能再加本机的 20dp 侧距和 bottomPadding；只补 miuix floatingToolbar
     // 槽位私有的 4dp（FloatingToolbarSpacing），让胶囊下沿与 COUI 自己的 Scaffold 栏位同高。
-    val couiBar = couiGlassBarMaterialEnabled && LocalCouiGlassBarBackdrop.current != null && couiGlassBarSupported
+    val couiBar = LocalCouiGlassBarBackdrop.current != null && couiGlassBarSupported
     Column(
         Modifier
             .fillMaxWidth()

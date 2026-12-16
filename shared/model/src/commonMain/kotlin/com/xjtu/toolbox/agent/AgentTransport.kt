@@ -2,6 +2,7 @@ package com.xjtu.toolbox.agent
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** 模型下发的一次工具调用。 */
 class AgentToolCall(
@@ -188,3 +189,7 @@ fun agentHttpErrorText(code: Int, serverMessage: String): String = when (code) {
     500, 502, 503 -> "AI 服务商暂时繁忙（HTTP $code），请稍后再试。"
     else -> "LLM 请求失败：$serverMessage"
 }
+
+/** 协议报文取字符串字段：只认 JSON 字符串；缺失、null、数字、布尔、对象都给空串。 */
+fun JsonObject.stringField(key: String): String =
+    (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()

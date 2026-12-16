@@ -433,8 +433,7 @@ object InboxStore {
 
     private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
 
-    // `@Synchronized` 是 JVM 专属（默认导入，import 判据抓不到）⇒ 换成 :core 的平台缝：
-    // Android/JVM 仍是 `synchronized`（逐字同义），Web 直跑（单线程）。
+    // 平台锁：Android / JVM 上是 `synchronized`，Web 单线程直跑。
     private val lock = Any()
 
     fun load(account: String? = AccountContext.activeAccountId): InboxData =

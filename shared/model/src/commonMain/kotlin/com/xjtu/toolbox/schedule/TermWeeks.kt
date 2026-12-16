@@ -1,7 +1,10 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 
 /**
  * 学期周次计算。
@@ -114,9 +117,7 @@ object TermWeeks {
      * "第几周是哪天"就会对不上，表现为课表整体错位一天或一周。
      */
     fun dateOf(startOfTerm: LocalDate, week: Int, dayOfWeek: Int): LocalDate =
-        civilFromEpochDay(
-            startOfTerm.anchoredToMonday().toEpochDays().toLong() + (week - 1) * 7L + (dayOfWeek - 1)
-        )
+        startOfTerm.anchoredToMonday().plus((week - 1) * 7L + (dayOfWeek - 1), DateTimeUnit.DAY)
 
     /**
      * 把周次压成区间：`[1,2,3,5]` → `1-3,5`。入参不必有序。
@@ -144,7 +145,7 @@ object TermWeeks {
 
 /** 锚到「那一周的周一」。 */
 private fun LocalDate.anchoredToMonday(): LocalDate =
-    civilFromEpochDay(toEpochDays().toLong() - dayOfWeek.ordinal)
+    minus(dayOfWeek.ordinal, DateTimeUnit.DAY)
 
 /** `Math.floorDiv` 的等价物。 */
 private fun floorDiv(a: Long, b: Long): Long {

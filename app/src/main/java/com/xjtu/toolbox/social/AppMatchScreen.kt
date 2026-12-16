@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 匹配交友在 Android 上的装配：给 `:core` 的 [MatchScreen] 交三件端上的东西。 */
+/** 匹配交友在 Android 上的装配：给 `:feature:community` 的 [MatchScreen] 交三件端上的东西。 */
 @Composable
 fun AppMatchScreen(onBack: () -> Unit) {
     val context = LocalContext.current

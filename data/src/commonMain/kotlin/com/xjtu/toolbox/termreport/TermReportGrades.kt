@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.termreport
 
+import com.xjtu.toolbox.schedule.courseNameKey
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.jwapp.TermScore
 import com.xjtu.toolbox.platform.keyValueStore
@@ -80,9 +81,8 @@ object TermReportGrades {
             .map { it.courseCode?.takeIf { c -> c.isNotBlank() } ?: normName(it.courseName) }
             .toSet()
 
-    /** 课名规整：去空白、括号统一成半角（「大学物理（1）」「大学物理(1)」算同一门）。 */
-    internal fun normName(name: String): String =
-        name.replace(Regex("\\s+"), "").replace('（', '(').replace('）', ')')
+    /** 课名规整：去空白（含全角空格）、括号统一成半角（「大学物理（1）」「大学物理(1)」算同一门）。 */
+    internal fun normName(name: String): String = name.courseNameKey()
 
     /**
      * 补查这学期课表里还不知道学分的课（按课程号去全校课程查），写进学分缓存。
@@ -168,11 +168,11 @@ object TermReportGrades {
     internal fun decide(state: Notified, termName: String, complete: Boolean, expectedEmpty: Boolean, missing: Int): Triple<Notified, String, String>? =
         when (state) {
             Notified.NONE -> when {
-                complete -> Triple(Notified.COMPLETE, "学期手账好了", "${termName}的成绩都出了，来看看这学期的你")
-                expectedEmpty -> Triple(Notified.READY, "学期手账好了", "${termName}结束了，来看看这学期的你")
-                else -> Triple(Notified.READY, "学期手账好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再告诉你")
+                complete -> Triple(Notified.COMPLETE, "学期手账写好了", "${termName}的成绩都出齐了，坐下来翻翻这学期吧")
+                expectedEmpty -> Triple(Notified.READY, "学期手账写好了", "${termName}告一段落，坐下来翻翻这学期吧")
+                else -> Triple(Notified.READY, "学期手账写好了", "${termName}结束了，还有 $missing 门成绩没出，出齐了再喊你")
             }
-            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都出了，打开学期手账就是完整的一份") else null
+            Notified.READY -> if (complete) Triple(Notified.COMPLETE, "成绩出齐了", "${termName}的成绩都到齐了，打开学期手账就是完整的一份") else null
             Notified.COMPLETE -> null
         }
 

@@ -87,6 +87,20 @@ class AccountWebStorageFailureTest {
         assertNull(accounts.get("issue804-new"))
     }
 
+    @Test fun failedReAddKeepsCacheRetainedWhenTheAccountWasRemoved() = runTest {
+        val suffix = AccountContext.suffixFor("issue-readd")
+        val todos = context.getSharedPreferences("self_todos$suffix", Context.MODE_PRIVATE)
+        todos.edit().putString("synthetic", "kept").commit()
+        val chats = java.io.File(context.filesDir, "agent_sessions$suffix").apply { mkdirs() }
+        java.io.File(chats, "s.json").writeText("{}")
+
+        assertTrue(manager.addAccount("issue-readd", "synthetic-password", AccountType.UNDERGRADUATE).isFailure)
+
+        assertEquals("kept", todos.getString("synthetic", null))
+        assertTrue(java.io.File(chats, "s.json").exists())
+        assertEquals("issue804-original", AccountContext.activeAccountId)
+    }
+
     @Test fun deletingAndReaddingAnAccountRetainsOnlyItsUnresolvedSportsProtection() = runTest {
         val id = "issue804-original"
         val pending = PendingSportsWrite("course", "synthetic-course", attempt = "synthetic-attempt")

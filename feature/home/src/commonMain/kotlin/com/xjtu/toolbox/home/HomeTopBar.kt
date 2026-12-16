@@ -3,8 +3,10 @@ package com.xjtu.toolbox.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloat
-import com.xjtu.toolbox.ui.glass.LocalGlassSurfaceScale
+import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -56,10 +57,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 首页的折叠顶栏：左侧「交小西」头像（随上滑淡入放大），功能圆钮全在右上角；
  * 编辑态左边是「编辑主页」，右边齿轮 + 对勾。
  *
- * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变；背景从改造前的
+ * **经典分类卡与卡片组共用这一份**，切换「功能区」时顶栏不该跟着变。
  * 背景是 COUI 顶栏表面（[CouiHomeTopBarSurface]，底色渐隐），三颗宿主按钮
  * 走 COUI `TopAppBarButton`（采样同一层表面）。首页这条自定义版式（头像 + 上滑出现的小图标）
- * 暂时不换成 COUI AppBar 组件，只换背景。
+ * 不用 COUI AppBar 组件，只用它的背景。
  */
 @Composable
 internal fun HomeTopBar(
@@ -174,13 +175,20 @@ internal fun HomeTopBar(
                         contentAlignment = Alignment.CenterEnd,
                         label = "barActions",
                     ) { edit ->
+                        // 缩放和透明度都交给按钮自己画（见 GlassHostTransform），节奏同 BarSwap
                         val scale = transition.animateFloat(
                             transitionSpec = {
                                 if (targetState == EnterExitState.Visible) tween(220, delayMillis = 60) else tween(120)
                             },
                             label = "barActionsScale",
                         ) { if (it == EnterExitState.Visible) 1f else SWAP_SCALE }
-                        CompositionLocalProvider(LocalGlassSurfaceScale provides { scale.value }) {
+                        val alpha = transition.animateFloat(
+                            transitionSpec = {
+                                if (targetState == EnterExitState.Visible) tween(200, delayMillis = 60) else tween(120)
+                            },
+                            label = "barActionsAlpha",
+                        ) { if (it == EnterExitState.Visible) 1f else 0f }
+                        ProvideGlassHostTransform(scale = { scale.value }, alpha = { alpha.value }) {
                         if (edit) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -235,12 +243,15 @@ private val BarSwap = ContentTransform(
 )
 
 /**
- * 同一套切换给玻璃按钮用：容器只淡入淡出，缩放由按钮自己画（见 [LocalGlassSurfaceScale]）。
- * 玻璃按钮套在缩放的图层里，采样位置晚一帧，按钮外会露出一块矩形。
+ * 同一套切换给玻璃按钮用：容器只管新旧两组的进出时序，自己不淡也不缩——缩放和透明度
+ * 由按钮按宿主变换自己画（[ProvideGlassHostTransform]）。容器一淡入淡出，半透明的那一两百毫秒
+ * 两颗圆钮就画进一张按容器大小的离屏图，投影被裁出矩形切边（#992）；套缩放则采样位置晚一帧。
+ * 退场那组不会被立刻撤掉：它所在的 Transition 要等挂在上面的子动画（下面 `transition.animateFloat`
+ * 的透明度、缩放）都走完才到 PostExit，到了才移除。
  */
 private val GlassBarSwap = ContentTransform(
-    targetContentEnter = fadeIn(tween(200, delayMillis = 60)),
-    initialContentExit = fadeOut(tween(120)),
+    targetContentEnter = EnterTransition.None,
+    initialContentExit = ExitTransition.None,
     sizeTransform = SizeTransform(clip = false),
 )
 

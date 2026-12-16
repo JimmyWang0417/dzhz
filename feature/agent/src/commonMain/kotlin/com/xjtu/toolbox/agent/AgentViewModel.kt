@@ -565,7 +565,7 @@ class AgentViewModel(private val host: AgentHost) : ViewModel(), AgentChatSessio
             toolsSearchKey = config.webSearchKey
             toolsAccountId = accountNow
         }
-        // 工具层与传输层都是**端装配**（见 `:core` 的 [AgentHost]）：`:app` 交取数那些
+        // 工具层与传输层都是**端装配**（见 `:feature:agent` 的 [AgentHost]）：`:app` 交取数那些
         // `*Api` + Android 能力，桌面交它能取到的那部分。没接的端 `honored` 为空，
         // 那几档就不会画给模型（见 `AgentCapability`）。
         return tools ?: CompositeAgentTools(host.interactiveTools(config),

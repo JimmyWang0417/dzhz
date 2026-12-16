@@ -29,7 +29,7 @@ private const val TAG = "JwappGPA"
 
 // ── 移动教务的 okhttp 取数 ────────────────────────────────────────────
 //
-// `android.util.Log` → `:core` 的 `Log`（tag 与级别不变）。
+// `android.util.Log` → `:shared:model` 的 `Log`（tag 与级别不变）。
 
 class JwappApi(private val site: SiteSession) {
 

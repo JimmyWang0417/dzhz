@@ -2,7 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.auth.SiteSession
 
-/** :core 的 [SchoolCourseSource] 的实现 —— 包住 [SchoolCourseApi]。 */
+/** :shared:model 的 [SchoolCourseSource] 的实现 —— 包住 [SchoolCourseApi]。 */
 class AppSchoolCourseSource(private val api: SchoolCourseApi) : SchoolCourseSource {
 
     constructor(site: SiteSession) : this(SchoolCourseApi(site))

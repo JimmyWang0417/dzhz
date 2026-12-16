@@ -95,7 +95,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
 fun AttendanceScreen(
-    /** 本端的取数（Android / 桌面 = `:data` 的 `AppAttendanceSource`；serve 模式 = `:core` 的 `CampusAttendanceApi`，三栏拿不到）。 */
+    /** 本端的取数（Android / 桌面 = `:data` 的 `AppAttendanceSource`；serve 模式 = `:shared:network` 的 `CampusAttendanceApi`，三栏拿不到）。 */
     source: AttendanceSource,
     onBack: () -> Unit,
     /** 「快速考勤流水」（`AppRoute.Iclassface`）那一屏的入口。 */

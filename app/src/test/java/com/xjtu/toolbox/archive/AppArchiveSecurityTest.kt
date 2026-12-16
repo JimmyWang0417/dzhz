@@ -1,11 +1,7 @@
 package com.xjtu.toolbox.archive
 
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
-import java.util.zip.Deflater
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -89,72 +85,5 @@ class AppArchiveSecurityTest {
 
         assertTrue(outside.exists())
         assertEquals("keep", outside.readText())
-    }
-
-    @Test
-    fun `AppArchiveHost writeToDirectory 拒绝越界相对路径`() {
-        val exportDir = File(sandbox, "export")
-        val outside = File(sandbox, "escaped.txt")
-        assertFailsWith<IllegalArgumentException> {
-            AppArchiveHost.writeToDirectory(mapOf("../escaped.txt" to "pwned"), exportDir)
-        }
-        assertFalse(outside.exists())
-    }
-
-    @Test
-    fun `AppArchiveUx unzipArchive 强制条目数上限、总字节上限与合法路径校验`() {
-        // 正常 zip 往返
-        val normal = mapOf("manifest.json" to "{}", "global/stores/app.json" to "{}")
-        assertEquals(normal, AppArchiveUx.unzipArchive(AppArchiveUx.zipArchive(normal)))
-
-        // 条目数超限
-        val many = (1..10).associate { "global/files/agent_sessions/f$it.json" to "{}" }
-        assertFailsWith<IllegalArgumentException> {
-            AppArchiveUx.unzipArchive(AppArchiveUx.zipArchive(many), maxEntries = 5)
-        }
-
-        // 高压缩比 zip bomb 触发总字节上限
-        val bombZip = buildCompressedZip("global/files/agent_sessions/bomb.json", ByteArray(512 * 1024))
-        assertFailsWith<IllegalArgumentException> {
-            AppArchiveUx.unzipArchive(bombZip, maxTotalBytes = 64 * 1024)
-        }
-
-        // 含路径穿越的 zip 条目被拒绝
-        val traversalZip = buildCompressedZip("../evil.txt", "pwned".toByteArray())
-        assertFailsWith<IllegalArgumentException> {
-            AppArchiveUx.unzipArchive(traversalZip)
-        }
-
-        // 正常空目录项跳过不影响同包文件
-        val withEmptyDir = buildMultiEntryZip(listOf("global/" to ByteArray(0), "manifest.json" to "{}".toByteArray()))
-        assertEquals(mapOf("manifest.json" to "{}"), AppArchiveUx.unzipArchive(withEmptyDir))
-
-        // 空目录项也计入 maxEntries，超限拒绝
-        val manyDirs = buildMultiEntryZip((1..6).map { "dir$it/" to ByteArray(0) })
-        assertFailsWith<IllegalArgumentException> {
-            AppArchiveUx.unzipArchive(manyDirs, maxEntries = 5)
-        }
-
-        // 携带超限压缩数据的恶意目录条目触发总字节上限
-        val dirBombZip = buildCompressedZip("payload/", ByteArray(512 * 1024))
-        assertFailsWith<IllegalArgumentException> {
-            AppArchiveUx.unzipArchive(dirBombZip, maxTotalBytes = 64 * 1024)
-        }
-    }
-
-    private fun buildCompressedZip(entryName: String, payload: ByteArray): ByteArray =
-        buildMultiEntryZip(listOf(entryName to payload))
-
-    private fun buildMultiEntryZip(entries: List<Pair<String, ByteArray>>): ByteArray {
-        val bos = ByteArrayOutputStream()
-        ZipOutputStream(bos).use { zos ->
-            zos.setLevel(Deflater.BEST_COMPRESSION)
-            entries.forEach { (entryName, payload) ->
-                zos.putNextEntry(ZipEntry(entryName))
-                if (payload.isNotEmpty()) zos.write(payload)
-                zos.closeEntry()
-            }
-        }
-        return bos.toByteArray()
     }
 }

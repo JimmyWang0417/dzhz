@@ -16,10 +16,24 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 
 /*
  * 页面内的「一镜到底」（共享元素过渡）：列表里的一块（卡片、色带、封面、头像）飞到详情页里对应的那一块。
@@ -36,6 +50,7 @@ import androidx.compose.ui.layout.ContentScale
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
 val LocalSharedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
+private val LocalSharedViewportSize = compositionLocalOf { IntSize.Zero }
 
 /** 共享过渡时两页之间默认的淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。 */
 fun sharedFade(durationMillis: Int = 320): ContentTransform =
@@ -53,7 +68,8 @@ fun <S> SharedAnimatedContent(
     contentKey: (targetState: S) -> Any? = { it },
     content: @Composable AnimatedContentScope.(targetState: S) -> Unit,
 ) {
-    SharedTransitionLayout(modifier) {
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    SharedTransitionLayout(modifier.onSizeChanged { viewportSize = it }) {
         val shared = this
         AnimatedContent(
             targetState = targetState,
@@ -65,6 +81,7 @@ fun <S> SharedAnimatedContent(
             CompositionLocalProvider(
                 LocalSharedTransitionScope provides shared,
                 LocalSharedVisibilityScope provides this,
+                LocalSharedViewportSize provides viewportSize,
             ) { content(state) }
         }
     }
@@ -73,18 +90,57 @@ fun <S> SharedAnimatedContent(
 /**
  * 容器变形：外框从这一端的位置、大小长到另一端，内容交叉淡化。[shape] 是飞行途中的裁切形状。
  * 两端圆角、内容不同也没关系（卡片 → 详情页的信息卡、课程色带 → 页头大色带）。
+ *
+ * 飞行裁切会同时与页面可见范围（扣除底栏预留 [LocalTabBottomPadding]）求交，防止过高元素越出视口盖住底栏。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun Modifier.sharedContainer(key: Any, shape: Shape): Modifier {
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalSharedVisibilityScope.current ?: return this
+    val viewport = LocalSharedViewportSize.current
+    val bottomReserve = LocalTabBottomPadding.current
+    val overlayClip = remember(shape, viewport, bottomReserve) {
+        ViewportOverlayClip(shape, viewport, bottomReserve)
+    }
     return with(shared) {
         this@sharedContainer.sharedBounds(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = visibility,
-            clipInOverlayDuringTransition = OverlayClip(shape),
+            clipInOverlayDuringTransition = overlayClip,
         )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+private class ViewportOverlayClip(
+    private val shape: Shape,
+    private val viewport: IntSize,
+    private val bottomReserve: Dp,
+) : OverlayClip {
+    private val shapePath = Path()
+    private val viewportPath = Path()
+
+    override fun getClipPath(
+        sharedContentState: SharedTransitionScope.SharedContentState,
+        bounds: Rect,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Path {
+        shapePath.rewind()
+        shapePath.addOutline(shape.createOutline(bounds.size, layoutDirection, density))
+        shapePath.translate(bounds.topLeft)
+        if (viewport.width <= 0 || viewport.height <= 0) return shapePath
+
+        val reservePx = with(density) { bottomReserve.toPx() }.coerceAtLeast(0f)
+        val visibleHeight = (viewport.height.toFloat() - reservePx).coerceAtLeast(0f)
+        // 元素完全在可见范围内时直接按自身形状裁切，省去路径求交
+        if (bounds.left >= 0f && bounds.top >= 0f && bounds.right <= viewport.width && bounds.bottom <= visibleHeight) {
+            return shapePath
+        }
+        viewportPath.rewind()
+        viewportPath.addRect(Rect(0f, 0f, viewport.width.toFloat(), visibleHeight))
+        return Path.combine(PathOperation.Intersect, shapePath, viewportPath)
     }
 }
 

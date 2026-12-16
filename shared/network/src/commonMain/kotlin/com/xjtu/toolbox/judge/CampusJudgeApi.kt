@@ -31,13 +31,15 @@ data class CampusQuestionnaire(
     val responseId: String = "",
     /** serve 端算好的标签（期中 / 期末 / 过程评教）。 */
     val tag: String = "",
+    /** 评教截止日期（serve 形态）；没有就是 null，屏上不画那一行。 */
+    val deadline: kotlinx.datetime.LocalDate? = null,
 )
 
 /** Web 端评教取数：serve 形态走 QMS，campus-api 形态只读。 */
 class CampusJudgeApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
     /** 查哪个学期；null = 上游评教学期 `CSZA`。 */
     private val term: String? = null,
@@ -59,7 +61,7 @@ class CampusJudgeApi(
 
     override fun card(q: CampusQuestionnaire): JudgeCard =
         if (mode == ApiMode.SERVE) {
-            JudgeCard(key = q.responseId, course = q.courseName, teacher = q.teacher, tag = q.tag.ifBlank { "评教" })
+            JudgeCard(key = q.responseId, course = q.courseName, teacher = q.teacher, tag = q.tag.ifBlank { "评教" }, deadline = q.deadline)
         } else {
             JudgeCard(
                 key = "${q.wjdm}_${q.jxbid}",
@@ -106,6 +108,8 @@ class CampusJudgeApi(
                 finished = item["finished"].safeBoolean(),
                 responseId = item["responseId"].safeString().trim(),
                 tag = item["tag"].safeString().trim(),
+                deadline = item["deadline"].safeString().trim().takeIf { it.isNotEmpty() }
+                    ?.let { runCatching { kotlinx.datetime.LocalDate.parse(it) }.getOrNull() },
             )
         } else {
             CampusQuestionnaire(

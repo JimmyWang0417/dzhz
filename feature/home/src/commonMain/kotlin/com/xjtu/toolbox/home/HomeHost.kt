@@ -5,17 +5,19 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
 /** 首页上的每一块：各端声明自己那一份的词汇表。 */
 enum class HomeCard {
-    /** 顶部那条公告堆叠条（`:core` 的 `BulletinNoticePanel`）。 */
+    /** 顶部那条公告堆叠条（`:feature:home` 的 `BulletinNoticePanel`）。 */
     BULLETIN_BAR,
 
     /** 公告条位置的「小贴士」（`HomeTipPanel`），没有公告时才出。 */
     TIPS,
 
-    /** 问候与日期（`:core` 的 `Greeting` + 宿主给的日期文案）。 */
+    /** 问候与日期（`:shared:model` 的 `Greeting` + 宿主给的日期文案）。 */
     GREETING,
 
     /** 「第 N 周」（由开学日期本地推算，要有课表缓存/学期表）。 */
@@ -207,3 +209,7 @@ interface HomeHost {
     /** 是否接了 [onOpenHomeSettings]，没接就不显示那个入口。 */
     val hasHomeSettings: Boolean get() = false
 }
+
+/** 桌面端、Web 端 [HomeHost.dateLabel] 的说法：「10月12日 · 周一」。 */
+fun homeDateLabel(today: LocalDate): String =
+    "${today.month.ordinal + 1}月${today.day}日 · ${WEEKDAY_NAMES_ZH[today.dayOfWeek.ordinal]}"

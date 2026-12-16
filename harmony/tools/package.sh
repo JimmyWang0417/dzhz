@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+abi=${1:?expected x86_64 or arm64-v8a}
+case "$abi" in
+    x86_64) target=ohosX64 ;;
+    arm64-v8a) target=ohosArm64 ;;
+    *) exit 2 ;;
+esac
+publish="$PWD/build/artifacts/$abi"
+mkdir -p "$PWD/build/artifacts"
+rm -rf -- "$publish"
+out="$(mktemp -d "$PWD/build/artifacts/.$abi.XXXXXX")"
+trap 'rm -rf -- "$out"' EXIT
+# Always ask Gradle to resolve the link task. Reusing an arbitrary libkn.so on disk
+# can silently put yesterday's UI inside today's ArkTS package.
+tools/gradle.sh ":client:linkDebugShared${target^}" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
+stage="$PWD/build/host-$abi"
+entry="$stage/entry"
+native="$PWD/client/build/bin/$target/debugShared"
+# This is a disposable build tree. Do not retain files removed from the host.
+rm -rf -- "$stage"
+mkdir -p "$stage"
+python3 - "$abi" "$stage" <<'PY'
+import json, pathlib, re, shutil, sys
+abi, stage = sys.argv[1], pathlib.Path(sys.argv[2])
+shutil.copytree('host', stage, dirs_exist_ok=True,
+    ignore=shutil.ignore_patterns('build', '.hvigor', 'oh_modules', '.cxx', 'local.properties', 'libs', 'include'))
+app = stage / 'AppScope/app.json5'
+info = json.loads(app.read_text())
+gradle = pathlib.Path('../app/build.gradle.kts').read_text()
+info['app']['versionCode'] = int(re.search(r'\bversionCode\s*=\s*(\d+)', gradle)[1])
+info['app']['versionName'] = re.search(r'\bversionName\s*=\s*"([^"]+)"', gradle)[1]
+app.write_text(json.dumps(info))
+profile = stage / 'entry/build-profile.json5'
+config = json.loads(profile.read_text())
+config['buildOption']['externalNativeOptions']['abiFilters'] = [abi]
+other = "arm64-v8a" if abi == "x86_64" else "x86_64"
+config["buildOption"]["nativeLib"] = {"filter":{"excludes":[f"**/{other}/*.so",f"{other}/*.so"]}}
+profile.write_text(json.dumps(config))
+PY
+mkdir -p "$entry/libs/$abi" "$entry/src/main/cpp/include/$abi"
+cp "$native/libkn.so" "$entry/libs/$abi/"
+cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
+resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
+mkdir -p "$resources/drawable"
+cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
+notice="$entry/src/main/resources/rawfile/NOTICE"
+mkdir -p "$notice"
+cp -R NOTICE/. "$notice/"
+cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notice/"
+cd "$stage"
+ohpm install --all
+hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug clean assembleHap --no-daemon
+hap="$out/dzhz-$abi-unsigned.hap"
+cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"
+python3 ../../tools/verify.py "$hap" "$abi" "$native/libkn.so" > "$out/verified.txt"
+cat "$out/verified.txt"
+cd "$out"
+sha256sum *.hap > SHA256SUMS.sha256
+mv -T "$out" "$publish"

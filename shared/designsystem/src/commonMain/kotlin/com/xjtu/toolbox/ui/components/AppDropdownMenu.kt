@@ -64,6 +64,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -235,10 +236,10 @@ fun AppIconMenu(
 ) {
     var menuOnScreen by remember { mutableStateOf(false) }
     Box(modifier) {
-        CouiToolbarActionButton(
-            onClick = { onExpandedChange(true) },
-            modifier = Modifier.graphicsLayer { alpha = if (menuOnScreen) 0f else 1f },
-        ) { icon() }
+        // 藏真按钮也走宿主变换（GlassHostTransform），不在玻璃件外面套图层透明度
+        ProvideGlassHostTransform(alpha = { if (menuOnScreen) 0f else 1f }) {
+            CouiToolbarActionButton(onClick = { onExpandedChange(true) }) { icon() }
+        }
         AppDropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },

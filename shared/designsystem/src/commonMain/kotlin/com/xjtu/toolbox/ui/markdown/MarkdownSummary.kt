@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ui.markdown
 
 // 改编自 JoyinJoester/Etoile（GPL-3.0）：github/feature/discussions/DiscussionSummary.kt
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import org.intellij.markdown.MarkdownElementTypes as Elements
 import org.intellij.markdown.MarkdownTokenTypes as Tokens
 import org.intellij.markdown.ast.ASTNode
@@ -56,7 +57,7 @@ fun markdownSummary(markdown: String): String {
         }
     }
     visit(tree)
-    val text = plain.toString().replace(Regex("\\s+"), " ").trim()
+    val text = plain.toString().collapseWhitespace()
     if (text.length <= 240) return text
     // Do not split a surrogate pair (for example an emoji) at the preview boundary.
     val end = if (text[239].isHighSurrogate()) 239 else 240

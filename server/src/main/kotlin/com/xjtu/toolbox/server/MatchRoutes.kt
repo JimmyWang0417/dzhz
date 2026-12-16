@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
 internal fun Route.matchRoutes(session: ServeSession) {
     route(MATCH_SEGMENT) {
 
-        // ── 消费统计（只读；窗口内现取流水，判据全在 :core 的 DiningHabit）────
+        // ── 消费统计（只读；窗口内现取流水，判据全在 :shared:model 的 DiningHabit）────
         get(MATCH_DINING) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val rawTo = call.request.queryParameters[MATCH_PARAM_TO]?.trim().orEmpty()
@@ -41,7 +41,7 @@ internal fun Route.matchRoutes(session: ServeSession) {
             try {
                 val (rows, truncated) = session.cardSource().transactionsWindow(from, to)
                 val counts = DiningHabit.hourCounts(rows)
-                // 饭点 / 食堂那两维**不在这里重算**：交给 `:core` 的 `MatchProfile.build`
+                // 饭点 / 食堂那两维**不在这里重算**：交给 `:shared:model` 的 `MatchProfile.build`
                 // 那一行判据（该小时 ≥2 笔才置 1、全 0 时给空串、食堂名去过 `clean()`）
                 val profile = MatchProfile.build(
                     MatchData.Local(diningHourCounts = counts, canteens = DiningHabit.canteens(rows)),

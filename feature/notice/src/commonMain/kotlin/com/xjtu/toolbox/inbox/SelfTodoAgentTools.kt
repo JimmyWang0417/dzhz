@@ -5,13 +5,12 @@ import com.xjtu.toolbox.agent.AgentTools
 import com.xjtu.toolbox.agent.ToolReply
 import com.xjtu.toolbox.schedule.CourseColors
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -78,16 +77,13 @@ object SelfTodoAgentTools : AgentTools {
     /** 纯本地，不打学校服务器，不需要限流间隔。 */
     override fun rateLimitKeyOf(toolName: String): String? = null
 
-    private fun JsonObject.str(key: String): String? =
-        runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
-
     override suspend fun execute(name: String, argsJson: String): String {
         val args = runCatching { AppJson.parseToJsonElement(argsJson.ifBlank { "{}" }).jsonObject }.getOrElse { JsonObject(emptyMap()) }
-        val action = if (name == "todo") args.str("action") else name
+        val action = if (name == "todo") args["action"].safeStringOrNull() else name
         return when (action) {
-            "add", "add_todo" -> addTodo(args.str("title"), args.str("due"), args.str("priority"), args.str("note"), args.str("color"))
+            "add", "add_todo" -> addTodo(args["title"].safeStringOrNull(), args["due"].safeStringOrNull(), args["priority"].safeStringOrNull(), args["note"].safeStringOrNull(), args["color"].safeStringOrNull())
             "list", "get_todos" -> getTodos()
-            "done", "complete_todo" -> completeTodo(args.str("title"))
+            "done", "complete_todo" -> completeTodo(args["title"].safeStringOrNull())
             null -> ToolReply.missing("action")
             else -> if (name == "todo") ToolReply.badValue("action", "add/list/done") else ToolReply.notFound("tool", name)
         }

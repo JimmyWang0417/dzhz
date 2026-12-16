@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import com.xjtu.toolbox.ui.glass.LocalContainerTopInset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -56,7 +57,8 @@ internal fun PidaiPanelSheet(
         )
     }
     val surface = MiuixTheme.colorScheme.surface
-    Column(Modifier.fillMaxSize()) {
+    // 没有顶栏：面板把手那一截在滚动内容外面让出，正文不从把手底下滚过（见 LocalContainerTopInset）
+    Column(Modifier.fillMaxSize().padding(top = LocalContainerTopInset.current)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(
                 Modifier

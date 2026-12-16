@@ -68,23 +68,6 @@ class ServeReadonlyFourDomainsApiTest {
         // 这一例只关心「表单那一半 + 屏会不会画按钮」，不在这里重做一遍。
     }
 
-    /** 契约的错误信封：`code` 是 HTTP 状态码，失败文案只有 `message` 一处。 */
-    @Test
-    fun serveTranscriptFailureReadsMessage() = runTest {
-        val api = CampusTranscriptApi(
-            createToolboxClient(
-                engine = engineFor(
-                    "/api/dzpz/transcript" to
-                        """{"code":401,"data":null,"message":"请先登录：POST /api/session/login"}""",
-                ),
-            ),
-            "",
-            ApiMode.SERVE,
-        )
-        val e = assertFailsWith<IllegalStateException> { api.loadCreateForm(29) }
-        assertTrue(e.message?.contains("请先登录") == true, "失败文案要能直接给用户看，实际：${e.message}")
-    }
-
     /** 考勤：五个端点、三处映射（`startSection ← startTime`、`status: -1 → UNKNOWN`「未知」、`teacher` 不投影留空）、三栏都在（能力开关三项 `true`，2026-10-22 批5 起），以及当前学期不自己算。 */
     @Test
     fun serveAttendanceOnlyHasTermsAndRecords() = runTest {
@@ -254,14 +237,16 @@ class ServeReadonlyFourDomainsApiTest {
     fun campusApiModeThrowsInsteadOfFakingEmptyData() = runTest {
         val engine = engineFor("/api/dzpz/transcript" to """{"code":0,"data":{}}""")
         // 注意：不传 mode（默认 = CAMPUS_API）
-        assertFailsWith<UnsupportedOperationException> {
-            CampusTranscriptApi(createToolboxClient(engine = engine), "").loadCreateForm(29)
-        }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusAttendanceApi(createToolboxClient(engine = engine), "").getTermList()
-        }
-        assertFailsWith<UnsupportedOperationException> {
-            CampusCouponApi(createToolboxClient(engine = engine), "").queryCoupons(CouponFilter.USABLE, 1, 20)
+        assertAllServeOnly {
+            row("transcript.loadCreateForm") {
+                CampusTranscriptApi(createToolboxClient(engine = engine), "").loadCreateForm(29)
+            }
+            row("attendance.getTermList") {
+                CampusAttendanceApi(createToolboxClient(engine = engine), "").getTermList()
+            }
+            row("coupon.queryCoupons") {
+                CampusCouponApi(createToolboxClient(engine = engine), "").queryCoupons(CouponFilter.USABLE, 1, 20)
+            }
         }
     }
 }

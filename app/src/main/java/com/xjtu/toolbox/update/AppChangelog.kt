@@ -34,6 +34,11 @@ object AppChangelog {
      * 新增版本只在最前面追加即可。
      */
     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
+        "6.6.6" to VersionChangelog(
+            items = listOf(
+                "🚧" to "开发中的版本，正式发布前补全更新内容",
+            ),
+        ),
         "6.5.0" to VersionChangelog(
             items = listOf(
                 "🪶" to "复，其见天地之心乎！",
@@ -389,7 +394,7 @@ object AppChangelog {
                 "🪟" to "重整各种弹窗和刷新等 UI"
             )
         ),
-        "4.71" to VersionChangelog(
+        "4.7.1" to VersionChangelog(
             items = listOf(
                 "🔔" to "教务通知可在设置里选来源，系统通知和小组件共用",
                 "🧹" to "去掉空教室和问屁岱小组件",
@@ -413,7 +418,7 @@ object AppChangelog {
                 "🧹" to "仲英学辅页去掉多余的下载入口"
             )
         ),
-        "4.61" to VersionChangelog(
+        "4.6.1" to VersionChangelog(
             items = listOf(
                 "🎨" to "设置可开跟随系统取色，主题色跟着壁纸走"
             )

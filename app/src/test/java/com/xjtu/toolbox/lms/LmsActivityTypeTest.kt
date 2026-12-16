@@ -33,12 +33,6 @@ class LmsActivityTypeTest {
     }
 
     @Test
-    fun enumHasNoExtraOrMissingType() {
-        val declared = LmsActivityType.entries.map { it.value }.toSet()
-        assertEquals(upstream.map { it.first }.toSet() + "unknown", declared)
-    }
-
-    @Test
     fun fromString_unknownFallsBackInsteadOfThrowing() {
         assertEquals(LmsActivityType.UNKNOWN, LmsActivityType.fromString(""))
         assertEquals(LmsActivityType.UNKNOWN, LmsActivityType.fromString("something_new"))

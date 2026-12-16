@@ -28,7 +28,6 @@ import com.xjtu.toolbox.ui.components.AppCardColor
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.ui.text.style.TextDecoration
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -51,12 +50,10 @@ fun CommunityScreen(
     onBack: () -> Unit,
     /** 非空时直接打开这一帖，从帖子返回即退出社区。 */
     discussionNumber: Int? = null,
-    /** 不用登录的应用内反馈；null 时不显示入口。 */
-    onOpenFeedback: (() -> Unit)? = null,
 ) {
     // MIUIX 的 OverlayDialog 只在某个 Scaffold 底下才渲染得出来：账号弹窗、删除确认、放弃编辑这些
     // 都写在各页 Scaffold 的外面，这一层外壳给它们兜底，弹窗也就铺满全屏
-    Scaffold { _ -> CommunityContent(session, deviceAuth, onBack, discussionNumber, onOpenFeedback) }
+    Scaffold { _ -> CommunityContent(session, deviceAuth, onBack, discussionNumber) }
 }
 
 @Composable
@@ -65,26 +62,17 @@ private fun CommunityContent(
     deviceAuth: GithubDeviceAuthRepository,
     onBack: () -> Unit,
     discussionNumber: Int?,
-    onOpenFeedback: (() -> Unit)?,
 ) {
     val login by session.login.collectAsStateWithLifecycle()
     // 登录 / 退出时两套界面淡入淡出地换
     Crossfade(targetState = login, animationSpec = tween(300), label = "communityLogin") { signedIn ->
         if (signedIn == null) {
-            CommunityLoginScreen(session, deviceAuth, onBack, onOpenFeedback)
+            CommunityLoginScreen(session, deviceAuth, onBack)
         } else {
-            CommunityForum(session, signedIn, onBack, discussionNumber, onOpenFeedback)
+            CommunityForum(session, signedIn, onBack, discussionNumber)
         }
     }
 }
-
-/** 社区里的「反馈中心」入口：给不想登录 GitHub 的人。 */
-@Composable
-internal fun FeedbackEntry(onClick: () -> Unit) =
-    com.xjtu.toolbox.ui.components.SecondaryEntry(
-        Icons.Default.Info, MiuixTheme.colorScheme.primary,
-        "反馈中心", "不用登录，提反馈、看回复、参与投票", onClick = onClick,
-    )
 
 /** 社区里的三种页面；层级决定转场方向。 */
 private sealed interface ForumPage {
@@ -104,12 +92,16 @@ private fun CommunityForum(
     signedIn: String,
     onBack: () -> Unit,
     discussionNumber: Int?,
-    onOpenFeedback: (() -> Unit)?,
 ) {
     val repo = session.repository
     val vm: DiscussionsViewModel = viewModel(key = "community-$signedIn") {
         // miuix-nav 的页面没有 SavedStateRegistryOwner，不能 createSavedStateHandle()（会直接崩），草稿只放内存
-        DiscussionsViewModel(CommunityRepo.OWNER, CommunityRepo.NAME, repo)
+        DiscussionsViewModel(
+            owner = CommunityRepo.OWNER,
+            name = CommunityRepo.NAME,
+            repository = repo,
+            categoryCache = KeyValueDiscussionCategoryCache(),
+        )
     }
     val state by vm.state.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<GithubDiscussion?>(null) }
@@ -117,6 +109,11 @@ private fun CommunityForum(
     val saved = rememberSaveableStateHolder()
     var accountDialog by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+    // `#编号` 的类型缓存挂在社区这一层：以前建在帖子页里，每开一帖从空查起，正文总是先白字、查回来才变色。
+    // 列表里各帖的正文本来就拉下来了，顺手先查好
+    val refScope = rememberCoroutineScope()
+    val refs = remember(repo) { IssueRefResolver(repo, refScope) }
+    LaunchedEffect(refs, state.items) { refs.prefetch(state.items.map(GithubDiscussion::body)) }
     // 发帖成功直接进新帖
     LaunchedEffect(state.created) {
         state.created?.let { open = it; vm.consumeCreated() }
@@ -158,7 +155,6 @@ private fun CommunityForum(
             is ForumPage.Detail -> {
                 BackHandler(onBack = closeDetail)
                 val linkScope = androidx.compose.runtime.rememberCoroutineScope()
-                val refs = remember(repo) { IssueRefResolver(repo, linkScope) }
                 // 帖子里的 #编号：讨论留在 App 内，issue 和 PR 交给浏览器
                 val discussionUrl = "https://github.com/${CommunityRepo.OWNER}/${CommunityRepo.NAME}/discussions/"
                 val links = remember(uriHandler) {
@@ -207,6 +203,7 @@ private fun CommunityForum(
                 onLoadMore = { vm.load(more = true) },
                 onCreate = { vm.setComposing(true) },
                 onOpen = { open = it },
+                onToggleLike = vm::toggleLike,
                 onFilter = vm::selectFilter,
                 onSections = vm::selectSections,
                 onRetryCategories = vm::loadCategories,
@@ -215,7 +212,6 @@ private fun CommunityForum(
                 onAuthor = vm::selectAuthor,
                 me = signedIn,
                 onAccount = { accountDialog = true },
-                onFeedback = onOpenFeedback,
             )
         }
         }
@@ -255,7 +251,6 @@ private fun CommunityLoginScreen(
     session: GithubSession,
     auth: GithubDeviceAuthRepository,
     onBack: () -> Unit,
-    onOpenFeedback: (() -> Unit)?,
 ) {
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
@@ -403,10 +398,6 @@ private fun CommunityLoginScreen(
                     color = colors.onSurfaceVariantSummary,
                     modifier = Modifier.clickable(onClick = onClick),
                 )
-            }
-            onOpenFeedback?.let {
-                Spacer(Modifier.height(8.dp))
-                FeedbackEntry(it)
             }
         }
     }

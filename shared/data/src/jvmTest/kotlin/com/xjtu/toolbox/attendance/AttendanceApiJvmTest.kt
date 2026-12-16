@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.attendance
 
+import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.COLLEGE
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.COURSE_CODE
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.COURSE_NAME
@@ -11,7 +12,6 @@ import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.TERM_CURRENT
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.TERM_LAST_CODE
 import com.xjtu.toolbox.attendance.AttendanceFakeUpstream.Companion.TOKEN
 import com.xjtu.toolbox.auth.AttendanceSession
-import com.xjtu.toolbox.auth.withAttendanceLogin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -22,7 +22,7 @@ class AttendanceApiJvmTest {
 
     @Test
     fun `登录：直连业务站那条链走完，业务令牌与站点根地址落进会话`() {
-        withAttendanceLogin { site, fake ->
+        withSiteLogin(AttendanceSession()) { site, fake ->
             assertEquals(TOKEN, site.localToken["business_token"], "业务令牌来自换票响应（onLoginSuccess）")
             assertEquals("https://bk-kq.xjtu.edu.cn/sa", site.localToken[AttendanceSession.BASE_URL_KEY], "根地址来自 resolvedBaseUrl（本科那套部署）")
             assertTrue(site.hasLogin, "真登录应当成功")
@@ -37,7 +37,7 @@ class AttendanceApiJvmTest {
 
     @Test
     fun `学期与流水：按夹具字段读出（学期码、起止、状态映射、分页 body 带学期）`() {
-        withAttendanceLogin { site, fake ->
+        withSiteLogin(AttendanceSession()) { site, fake ->
             val api = AttendanceApi(site)
 
             val terms = runBlocking { api.getTermList() }
@@ -72,7 +72,7 @@ class AttendanceApiJvmTest {
 
     @Test
     fun `学生信息与打卡流水：姓名、学院与原始刷卡字段按夹具读出`() {
-        withAttendanceLogin { site, fake ->
+        withSiteLogin(AttendanceSession()) { site, fake ->
             val api = AttendanceApi(site)
             val info = runBlocking { api.getStudentInfo() }
             assertEquals(NAME, info["name"])

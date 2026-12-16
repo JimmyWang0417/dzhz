@@ -100,7 +100,7 @@ class CredentialStore(context: Context) {
             appPrefs.edit().putLong(KEY_LAST_AUTO_UPDATE_CHECK_AT, value).apply()
         }
 
-    // ── 设置页持久化：实现在 `:core` 的 `SettingsStore`（同一个 `app_settings` 文件），这里只留转发 ──
+    // ── 设置页持久化：实现在 `:shared:model` 的 `SettingsStore`（同一个 `app_settings` 文件），这里只留转发 ──
     private val settings by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
 
 
@@ -176,6 +176,10 @@ class CredentialStore(context: Context) {
         get() = settings.networkMode
         set(value) { settings.networkMode = value }
 
+    /** 实验开关「校外全部经 WebVPN」，见 [SettingsStore.allSitesViaWebVpn]。 */
+    val allSitesViaWebVpn: Boolean
+        get() = settings.allSitesViaWebVpn
+
     var updateChannel: String
         // 存过的 gitee / aliyun 等旧值由 normalizeChannel 落到默认渠道
         get() = AppUpdater.normalizeChannel(appPrefs.getString(KEY_UPDATE_CHANNEL, null))
@@ -207,17 +211,6 @@ class CredentialStore(context: Context) {
                 .putString(KEY_UPDATE_TRACK, value.key)
                 .putBoolean(KEY_RECEIVE_PREVIEW, value.includesBeta)
                 .apply()
-        }
-
-    /** 兼容旧调用：等价于 [updateTrack] 是否包含测试版/开发版。 */
-    var receivePreviewUpdates: Boolean
-        get() = updateTrack.includesBeta
-        set(value) {
-            updateTrack = if (value) {
-                com.xjtu.toolbox.update.UpdateTrack.BETA
-            } else {
-                com.xjtu.toolbox.update.UpdateTrack.STABLE
-            }
         }
 
     var accountType: AccountType

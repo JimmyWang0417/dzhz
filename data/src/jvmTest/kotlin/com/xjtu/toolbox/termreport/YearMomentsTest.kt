@@ -75,4 +75,18 @@ class YearMomentsTest {
         assertNull(topWindow(List(9) { tx(d, "12:00", "康桥苑") }), "只有食堂名就没必要再说一遍")
         assertNull(topWindow(List(5) { tx(d, "12:00", "康桥苑二楼麻辣烫") }), "去得太少不算")
     }
+
+    @Test
+    fun rareMomentsPickOnceCanteenPriciestMealAndEarliestSwipe() {
+        val txs = buildList {
+            repeat(6) { i -> add(tx(LocalDate(2026, 3, i + 1), "12:00", "康桥苑一楼", -12.0)) }
+            repeat(5) { i -> add(tx(LocalDate(2026, 4, i + 1), "12:00", "梧桐苑二楼", -14.0)) }
+            add(tx(LocalDate(2026, 4, 18), "06:24", "康桥苑一楼", -6.0))
+            add(tx(LocalDate(2026, 6, 21), "19:10", "南洋餐厅", -68.0))
+            add(tx(LocalDate(2026, 10, 14), "12:18", "朗园餐厅", -15.0))
+        }
+        val moments = rareMoments(txs, emptyMap())
+        assertEquals(listOf("最早的清晨", "最贵的一顿", "只去过一次"), moments.map { it.tag })
+        assertTrue("朗园餐厅" in moments.last().line)
+    }
 }

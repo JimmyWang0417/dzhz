@@ -119,8 +119,7 @@ internal class NotificationViewModel(
 
     /** 按来源组合缓存：切回去时先显示上次的内容。 */
     private val cache = mutableMapOf<String, List<Notification>>()
-    // `toSortedSet()` 是 JVM 专属（默认导入，import 判据抓不到）⇒ 换成 `sorted()`：
-    // 枚举的自然序就是 ordinal 序，键的语义不变（它只是缓存 map 的键）。
+    // 枚举的自然序就是 ordinal 序，只当缓存 map 的键用。
     private val cacheKey: String get() = selectedSources.sorted().joinToString(",")
     val searching get() = searchQuery.isNotBlank()
 

@@ -28,7 +28,7 @@ internal object NoticeAiTagger {
     )
 
     suspend fun tag(context: Context, notices: List<Notification>): Map<String, String> {
-        if (notices.isEmpty() || !NoticeWatchStore.aiTagsEnabled(context)) return emptyMap()
+        if (notices.isEmpty() || !NoticeWatchStore.aiTagsEnabled()) return emptyMap()
         return try {
             AccountContext.restoreIfNeeded()
             val engine = AgentInsightEngine(AndroidAgentHost(context, AppLoginState()))

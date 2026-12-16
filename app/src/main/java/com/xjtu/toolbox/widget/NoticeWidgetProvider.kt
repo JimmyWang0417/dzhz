@@ -66,7 +66,7 @@ object NoticeWidgetUpdater {
             "更新 " + com.xjtu.toolbox.util.campusClockText(updatedAt)
         }
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
-        val noSource = entries.isEmpty() && com.xjtu.toolbox.notification.NoticeWatchStore.sources(context).isEmpty()
+        val noSource = entries.isEmpty() && com.xjtu.toolbox.notification.NoticeWatchStore.sources().isEmpty()
 
         val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Notification.id)
         val pendingIntent = PendingIntent.getActivity(

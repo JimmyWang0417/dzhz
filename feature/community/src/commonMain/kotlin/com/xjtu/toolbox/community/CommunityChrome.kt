@@ -53,6 +53,7 @@ import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
+import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -61,6 +62,7 @@ import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /**
@@ -116,8 +118,8 @@ internal val LocalCommunityBarScroll =
     androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
 
 /**
- * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：整张卡长成主帖卡，
- * 标题、作者头像和名字各自飞到主帖卡里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
+ * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：列表帖子卡长成主帖头部，
+ * 正文随页面淡入；标题、作者头像和名字各自飞到主帖头部里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
  * 头像和名字用外框变形 + 交叉淡化（详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
  */
 internal object PostShared {
@@ -159,7 +161,10 @@ fun CommunityBarAction(icon: ImageVector, description: String, enabled: Boolean 
 
 private const val MAX_REFS_PER_QUERY = 40
 
-/** 一页里各楼层的编号合并成一次查询，查过的不再查。 */
+/**
+ * 正文里 `#编号` 的类型：各处的编号合并成一次查询，查过的不再查。
+ * 整个社区共用一份（不随帖子页销毁），列表加载时就按各帖正文 [prefetch]，点开帖子时编号已经染好色。
+ */
 internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, private val scope: kotlinx.coroutines.CoroutineScope) : IssueRefs {
     override val kinds = androidx.compose.runtime.mutableStateMapOf<Int, GithubRefKind>()
     private val asked = mutableSetOf<Int>()
@@ -175,9 +180,20 @@ internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, p
                 val batch = pending.take(MAX_REFS_PER_QUERY).toSet()
                 pending -= batch
                 asked += batch
-                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch).onSuccess { kinds += it }
+                // 查失败的编号不算查过：缓存跟着整个社区走，不放掉的话断网恢复后这些编号就一直不染色
+                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch)
+                    .onSuccess { kinds += it }
+                    .onFailure { asked -= batch }
             }
         }
+    }
+
+    /** 列表里这些帖子正文提到的编号先查好；扫正文放后台线程，列表翻得多了也不卡主线程。 */
+    suspend fun prefetch(bodies: List<String>) {
+        val numbers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            bodies.flatMapTo(mutableSetOf(), ::issueNumbersIn)
+        }
+        request(numbers)
     }
 }
 
@@ -255,7 +271,11 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
 
 /** 小标签：分类、楼主、已解答。 */
 @Composable
-fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
+fun CommunityTag(
+    text: String,
+    color: Color = MiuixTheme.colorScheme.primary,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp),
+) {
     Text(
         text,
         style = MiuixTheme.textStyles.footnote2,
@@ -264,9 +284,9 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
 
@@ -341,10 +361,8 @@ internal fun communityTimeOf(iso: String, now: Instant, zone: TimeZone): String 
         minutes < 1 -> "刚刚"
         minutes < 60 -> "$minutes 分钟前"
         time.date.toEpochDays() == today.toEpochDays() -> "${minutes / 60} 小时前"
-        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${pad2(time.hour)}:${pad2(time.minute)}"
-        time.year == today.year -> "${pad2(time.month.ordinal + 1)}-${pad2(time.day)}"
-        else -> "${time.year}-${pad2(time.month.ordinal + 1)}-${pad2(time.day)}"
+        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}"
+        time.year == today.year -> "${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
+        else -> "${time.year}-${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
     }
 }.getOrDefault("")
-
-private fun pad2(value: Int): String = value.toString().padStart(2, '0')

@@ -57,6 +57,6 @@ fun GlassBottomTabs(
 ) {
     if (tabs.isEmpty()) return
     val couiBackdrop = LocalCouiGlassBarBackdrop.current ?: return
-    if (!couiGlassBarMaterialEnabled || !couiGlassBarSupported) return
+    if (!couiGlassBarSupported) return
     CouiGlassBottomBar(couiBackdrop, tabs, selectedIndex, onTabSelected, modifier, accessory)
 }

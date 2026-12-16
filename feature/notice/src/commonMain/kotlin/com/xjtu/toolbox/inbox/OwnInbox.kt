@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinRules
 import com.xjtu.toolbox.bulletin.inboxId
@@ -72,7 +73,7 @@ object OwnInbox {
         id = "community:${a.id}", category = InboxCategories.COMMUNITY, source = "社区",
         title = a.title,
         body = a.author + (if (a.kind == CommunityActivityKind.MENTION) " @了你：" else " 回复：") +
-            a.body.replace(Regex("\\s+"), " ").trim().take(80),
+            a.body.collapseWhitespace().take(80),
         time = runCatching { Instant.parse(a.createdAt).toEpochMilliseconds() }.getOrElse { Clock.System.now().toEpochMilliseconds() },
         route = a.number.takeIf { it > 0 }?.let { AppRoute.CommunityPost(it).id } ?: AppRoute.Browser(a.url).id,
     )

@@ -1,0 +1,108 @@
+plugins {
+    kotlin("multiplatform") version "2.4.21-0.1.0"
+    kotlin("plugin.serialization") version "2.4.21-0.1.0"
+    kotlin("plugin.compose") version "2.4.21-0.1.0"
+    id("org.jetbrains.compose") version "1.12.0-0.1.0"
+}
+
+apply(from = rootProject.file("miuix.gradle.kts"))
+apply(from = rootProject.file("tools/lms.gradle.kts"))
+
+val cmp = "1.12.0-0.1.0"
+val repo = rootDir.parentFile
+
+// Compile only dependencies needed by the mobile screens. No generated code is committed.
+val portableSources = tasks.register<Sync>("portableSources") {
+    inputs.file(buildFile)
+    from(tasks.named("lmsParsers"))
+    into(layout.buildDirectory.dir("portable"))
+    from(repo.resolve("app/src/main/java")) { include("**/main/BottomTab.kt") }
+    from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
+    for (feature in listOf("campus", "account", "score")) {
+        from(repo.resolve("feature/$feature/src/commonMain/kotlin")) {
+            exclude("**/AccountManagerScreen.kt", "**/DemoAccounts.kt", "**/degree/**")
+            filesMatching("**/EmptyRoomViewModel.kt") {
+                filter { line: String -> line.replace("source is com.xjtu.toolbox.demo.DemoEmptyRoomSource", "false") }
+            }
+
+        }
+    }
+}
+
+// Resource names must be identical to the existing shared Skiko actuals.
+compose.resources {
+    packageOfResClass = "xjtutoolbox.shared.designsystem.generated.resources"
+    customDirectory(
+        sourceSetName = "commonMain",
+        directoryProvider = provider { repo.resolve("shared/designsystem/src/jvmMain/composeResources") }
+            .let { layout.dir(it) },
+    )
+}
+
+val skikoActuals = tasks.register<Sync>("skikoActuals") {
+    inputs.file(buildFile)
+    into(layout.buildDirectory.dir("skiko-actuals"))
+    from(repo.resolve("data/src/commonMain/kotlin")) {
+        include("**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
+        filesMatching("**/zyxf/ZyxfEntryRows.kt") {
+            filter { line: String ->
+                if (line.startsWith("import java.")) null
+                else line.replace("SimpleDateFormat(\"yyyy-MM-dd HH:mm\", Locale.CHINA).format(Date(it))", "zyxfUploadedAt(it)")
+            }
+        }
+        filesMatching("**/zyxf/ZyxfBrowseViewModel.kt") {
+            filter { line: String -> line.replace("Dispatchers.IO", "Dispatchers.Default") }
+        }
+    }
+
+    from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
+        exclude("**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt", "**/JiaoxiaoxiAvatar.jvm.kt",
+            "**/CouiGlassBarSeam.jvm.kt", "**/Haptics.jvm.kt", "**/Dialer.jvm.kt", "**/KeepScreenOn.jvm.kt",
+            "**/SensitiveContent.jvm.kt", "**/PlatformSystemBars.jvm.kt")
+    }
+    from(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
+}
+
+// Use source roots, never JVM/Android artifacts or the desktop serve implementation.
+kotlin {
+    listOf(ohosArm64(), ohosX64()).forEach { target ->
+        target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
+            baseName = "kn"
+            export("org.jetbrains.compose.export:export:$cmp")
+        }
+    }
+    sourceSets {
+        commonMain {
+            val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
+                "thirdparty/backdrop", "feature/home", "feature/schedule", "feature/agent", "core",
+                "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings")
+            modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
+            kotlin.srcDir(rootProject.file(".deps/icons"))
+            kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
+                "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
+            kotlin.srcDir(tasks.named("miuixCommon"))
+            kotlin.exclude("**/demo/**", "**/platform/BackHandler.kt")
+            kotlin.srcDir(portableSources)
+            dependencies {
+                implementation("org.jetbrains.compose.foundation:foundation:$cmp")
+                implementation("org.jetbrains.compose.material3:material3:$cmp")
+                implementation("org.jetbrains.compose.ui:ui-backhandler:$cmp")
+                implementation("org.jetbrains.compose.components:components-resources:$cmp")
+                implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0-0.1.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0-0.1.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0-0.1.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0-0.1.0")
+                implementation("io.ktor:ktor-client-content-negotiation:3.5.1-0.1.0")
+                implementation("io.ktor:ktor-serialization-kotlinx-json:3.5.1-0.1.0")
+                implementation("io.ktor:ktor-client-curl:3.5.1-0.1.0")
+            }
+        }
+        ohosMain {
+            kotlin.srcDir(skikoActuals)
+            kotlin.srcDir(tasks.named("miuixOhos"))
+            dependencies {
+                api("org.jetbrains.compose.export:export:$cmp")
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "AppDownloads"
 
-/** 「文件类下载」那一半在 Android 侧的填法 —— `:core` 的 [DownloadedFilesHost] 实现。 */
+/** 「文件类下载」那一半在 Android 侧的填法 —— `:feature:lms` 的 [DownloadedFilesHost] 实现。 */
 class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
 
     private val appContext = context.applicationContext

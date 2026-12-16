@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.pay
 
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import com.xjtu.toolbox.util.safeLong
@@ -143,9 +142,4 @@ class PaymentCodeApi(private val site: SiteSession) : PaymentCodeSource {
             .header("synAccessSource", "h5")
             .header("Accept", "application/json, text/plain, */*")
     }
-}
-
-private fun JsonElement?.safeLong(default: Long = 0L): Long {
-    val raw = this.safeString()
-    return raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong() ?: default
 }

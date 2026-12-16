@@ -5,12 +5,22 @@ package com.xjtu.toolbox.community
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.util.AppJson
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 data class DiscussionsUiState(
     val items: List<GithubDiscussion> = emptyList(),
@@ -49,12 +59,60 @@ data class DiscussionsUiState(
     }
 }
 
+/** 讨论分类本地缓存：进页先读缓存立刻可用，后台静默拉取后覆盖（#1018）。 */
+interface DiscussionCategoryCache {
+    fun load(owner: String, name: String): List<GithubDiscussionCategory>
+    fun save(owner: String, name: String, categories: List<GithubDiscussionCategory>)
+}
+
+/** 不落盘的空缓存，测试默认使用。 */
+object NoopDiscussionCategoryCache : DiscussionCategoryCache {
+    override fun load(owner: String, name: String): List<GithubDiscussionCategory> = emptyList()
+    override fun save(owner: String, name: String, categories: List<GithubDiscussionCategory>) = Unit
+}
+
+/** 基于 [KeyValueStore] 的分类缓存实现，按 `owner/name` 分键存为 JSON 数组。 */
+class KeyValueDiscussionCategoryCache(
+    private val store: KeyValueStore = keyValueStore("community_categories"),
+) : DiscussionCategoryCache {
+    override fun load(owner: String, name: String): List<GithubDiscussionCategory> {
+        val raw = store.getString(key(owner, name)) ?: return emptyList()
+        val arr = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj["id"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val title = obj["name"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val acceptsAnswers = obj["acceptsAnswers"]?.jsonPrimitive?.booleanOrNull ?: false
+            val slug = obj["slug"]?.jsonPrimitive?.content.orEmpty()
+            GithubDiscussionCategory(id = id, name = title, acceptsAnswers = acceptsAnswers, slug = slug)
+        }
+    }
+
+    override fun save(owner: String, name: String, categories: List<GithubDiscussionCategory>) {
+        if (categories.isEmpty()) return
+        val arr = buildJsonArray {
+            categories.forEach { category ->
+                add(buildJsonObject {
+                    put("id", category.id)
+                    put("name", category.name)
+                    put("acceptsAnswers", category.acceptsAnswers)
+                    put("slug", category.slug)
+                })
+            }
+        }
+        store.putString(key(owner, name), arr.toString())
+    }
+
+    private fun key(owner: String, name: String) = "categories:$owner/$name"
+}
+
 class DiscussionsViewModel(
     private val owner: String,
     private val name: String,
     private val repository: GithubDiscussionsRepository,
     private val savedState: SavedStateHandle = SavedStateHandle(),
-    accountId: Long? = null
+    accountId: Long? = null,
+    private val categoryCache: DiscussionCategoryCache = NoopDiscussionCategoryCache,
 ) : ViewModel() {
     private val draftScope = "$accountId:$owner/$name"
     private val mutable = MutableStateFlow(restoreDraft())
@@ -62,18 +120,22 @@ class DiscussionsViewModel(
     private var loadJob: Job? = null
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
+    /** 正在提交点赞请求的帖子 ID，避免连点造成并发翻转。 */
+    private val reactingIds = mutableSetOf<String>()
 
     init { load(); loadCategories() }
 
     private fun restoreDraft(): DiscussionsUiState {
+        val cachedCategories = categoryCache.load(owner, name)
         if (savedState.get<String>("discussion.scope") != draftScope) {
             savedState["discussion.draft"] = arrayListOf<String>()
             savedState["discussion.composing"] = false
             savedState["discussion.scope"] = draftScope
-            return DiscussionsUiState()
+            return DiscussionsUiState(categories = cachedCategories)
         }
         val draft = savedState.get<ArrayList<String>>("discussion.draft").orEmpty()
         return DiscussionsUiState(
+            categories = cachedCategories,
             title = draft.getOrNull(0).orEmpty().take(256),
             body = draft.getOrNull(1).orEmpty().take(65536),
             categoryId = draft.getOrNull(2)?.takeIf(String::isNotEmpty),
@@ -193,12 +255,43 @@ class DiscussionsViewModel(
         }
     }
 
+    /** 列表页直接点赞 / 取消赞：先本地乐观更新，请求失败再回滚。 */
+    fun toggleLike(discussionId: String) {
+        if (discussionId in reactingIds) return
+        val target = mutable.value.items.firstOrNull { it.id == discussionId } ?: return
+        if (!target.canReact) return
+        val add = !target.reactions.mine(LIKE)
+        val previous = target.reactions
+        val optimistic = previous.toggled(LIKE)
+        reactingIds += discussionId
+        mutable.update { state ->
+            state.copy(items = state.items.map { item ->
+                if (item.id == discussionId) item.copy(reactions = optimistic) else item
+            })
+        }
+        viewModelScope.launch {
+            try {
+                val result = repository.react(discussionId, LIKE, add)
+                if (result.isFailure) {
+                    mutable.update { state ->
+                        state.copy(items = state.items.map { item ->
+                            if (item.id == discussionId) item.copy(reactions = previous) else item
+                        })
+                    }
+                }
+            } finally {
+                reactingIds -= discussionId
+            }
+        }
+    }
+
     fun loadCategories() {
         if (categoriesJob?.isActive == true) return
         categoriesJob = viewModelScope.launch {
             val result = repository.categories(owner, name)
             if (!isActive) return@launch
             result.fold(onSuccess = { categories ->
+                categoryCache.save(owner, name, categories)
                 val current = mutable.value
                 val filter = current.filter?.takeIf { id -> categories.any { it.id == id } }
                 val available = discussionSections(categories).keys
@@ -206,7 +299,10 @@ class DiscussionsViewModel(
                     categories = categories, categoriesError = false, filter = filter,
                     sections = current.sections.filterTo(linkedSetOf()) { it in available },
                 ))
-            }, onFailure = { mutable.update { it.copy(categoriesError = true) } })
+            }, onFailure = {
+                // 有缓存时后台静默刷新失败不标错，继续使用缓存分类
+                mutable.update { it.copy(categoriesError = it.categories.isEmpty()) }
+            })
         }
     }
 

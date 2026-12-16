@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.archive
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
@@ -192,9 +193,9 @@ object DesktopArchiveHost {
     fun exportToDataRoot(now: () -> Long = { Clock.System.now().toEpochMilliseconds() }): ExportOutcome {
         val archive = exportArchive(now)
         val directory = archiveRoot()
-        DesktopArchiveIo.writeDirectory(archive, directory)
+        ArchiveIo.writeDirectory(archive, directory)
         val zip = archiveZip()
-        DesktopArchiveIo.writeFile(zip, DesktopArchiveIo.zip(archive))
+        ArchiveIo.writeFile(zip, ArchiveIo.zip(archive))
         return ExportOutcome(directory, zip, archive.size)
     }
 
@@ -221,7 +222,7 @@ object DesktopArchiveHost {
      */
     fun planPendingArchive(mode: ArchiveImportMode = ArchiveImportMode.MERGE): PendingArchivePlan? {
         val path = pendingArchives().firstOrNull() ?: return null
-        val entries = runCatching { DesktopArchiveIo.read(path) }.getOrElse {
+        val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
             val reason = "读不出来：${it.message ?: it::class.simpleName}"
             return PendingArchivePlan(path, ArchiveCheck.Failed(reason), DesktopArchivePlanOutcome.Failed(reason))
@@ -243,7 +244,7 @@ object DesktopArchiveHost {
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
     fun maybeImportPendingArchive(): PendingArchive? {
         val path = pendingArchives().firstOrNull() ?: return null
-        val entries = runCatching { DesktopArchiveIo.read(path) }.getOrElse {
+        val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
             val reason = "读不出来：${it.message ?: it::class.simpleName}"
             return PendingArchive(path, ArchiveCheck.Failed(reason), DesktopImportOutcome.Failed(reason))
@@ -261,7 +262,7 @@ object DesktopArchiveHost {
 
     /** 自校验一份档案（纯读） */
     fun checkArchive(path: File): ArchiveCheck {
-        val entries = runCatching { DesktopArchiveIo.read(path) }.getOrElse {
+        val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             return ArchiveCheck.Failed("读不出来：${it.message ?: it::class.simpleName}")
         }
         return checkArchive(entries)

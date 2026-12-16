@@ -1,0 +1,192 @@
+package com.xjtu.toolbox.harmony
+
+import com.xjtu.toolbox.schedule.ScheduleChangeEvent.Kind
+import com.xjtu.toolbox.schedule.ScheduleExport
+import com.xjtu.toolbox.util.decodeUrlComponentOrNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlin.test.*
+
+private const val TERM = "2026-2027-1"
+private const val BASE = "https://jwxt.xjtu.edu.cn/jwapp/sys"
+private const val TIMETABLE = "$BASE/wdkb/modules/xskcb"
+private const val COURSE = """{"JXBID":"A","KCM":"实验课","JASMC":"甲101","SKZC":"111","SKXQ":"1","KSJC":1,"JSJC":2,"KCXZDM_DISPLAY":"必修"}"""
+private const val MOVED = """{"TKLXDM":"01","JXBID":"A","SKZC":"100","SKXQ":1,"KSJC":1,"JSJC":2,"XSKZC":"100","XSKXQ":3,"XKSJC":3,"XJSJC":4,"XJASMC":"乙202"}"""
+private const val CANCELLED = """{"TKLXDM":"02","JXBID":"A","SKZC":"010","SKXQ":1,"KSJC":1,"JSJC":2}"""
+
+private fun response(key: String, vararg rows: String): String =
+    """{"datas":{"$key":{"rows":[${rows.joinToString()}]}}}"""
+
+class TeachingTest {
+    @Test
+    fun termFormsAndCacheAreScopedToOneTeachingSession() = runTest {
+        val other = Teaching { _, _ -> error("second session must remain offline") }
+        val calls = mutableListOf<Pair<String, String?>>()
+        val source = Teaching { url, form ->
+            calls += url to form
+            when (url) {
+                "$BASE/wdkb/modules/jshkcb/dqxnxq.do" ->
+                    response("dqxnxq", """{"DM":"$TERM","MC":"第一学期"}""")
+                "$BASE/wdkb/modules/jshkcb/cxjcs.do" ->
+                    response("cxjcs", """{"XQKSRQ":"2026-09-07 00:00:00","ZZC":"19"}""")
+                "$BASE/kcbcx/*default/index.do" -> "<html></html>"
+                "$BASE/kcbcx/modules/bjkcb/xnxqcx.do" ->
+                    response("xnxqcx", """{"DM":"$TERM","MC":"秋季"}""", """{"DM":"2025-2026-2"}""")
+                else -> error("unexpected teaching route")
+            }
+        }
+        assertEquals(TERM, source.currentTerm())
+        val original = source.termNames()
+        assertEquals("2026-09-07", source.termStart(TERM).startDate)
+        assertEquals(19, source.termWeeksOf(TERM))
+        assertEquals(listOf(TERM, "2025-2026-2"), source.termList())
+        assertEquals(listOf("", "XN=2026-2027&XQ=1", null, "*order=-DM"), calls.map { it.second })
+        assertEquals("第一学期", original[TERM])
+        assertEquals("秋季", source.termNames()[TERM])
+        assertEquals("2025-2026-2", source.termNames()["2025-2026-2"])
+        assertTrue(other.termNames().isEmpty())
+        assertNull(other.termWeeksOf(TERM))
+    }
+
+    @Test
+    fun invalidTermListDoesNotPartiallyOverwriteTheLastGoodSnapshot() = runTest {
+        val source = Teaching { url, _ ->
+            when (url) {
+                "$BASE/wdkb/modules/jshkcb/dqxnxq.do" -> response("dqxnxq", """{"DM":"$TERM","MC":"秋季"}""")
+                "$BASE/kcbcx/*default/index.do" -> ""
+                "$BASE/kcbcx/modules/bjkcb/xnxqcx.do" ->
+                    response("xnxqcx", """{"DM":"$TERM","MC":"意外覆盖"}""", """{"DM":"无效学期"}""")
+                else -> fail("unexpected route")
+            }
+        }
+        source.currentTerm()
+        assertFailsWith<IllegalArgumentException> { source.termList() }
+        assertEquals(mapOf(TERM to "秋季"), source.termNames())
+    }
+
+    @Test
+    fun rejectsUntrustedTermBeforeBuildingFormAndClampsBadWeekCount() = runTest {
+        val offline = Teaching { _, _ -> fail("invalid term must not reach the transport") }
+        assertFailsWith<IllegalArgumentException> { offline.schedule("$TERM&extra=1") }
+        assertFailsWith<IllegalArgumentException> { offline.examSchedule("1") }
+        val invalid = Teaching { _, _ -> response("dqxnxq", """{"DM":"2026-01"}""") }
+        assertFailsWith<IllegalArgumentException> { invalid.currentTerm() }
+        assertTrue(invalid.termNames().isEmpty())
+        val noWeeks = Teaching { _, _ -> response("cxjcs", """{"XQKSRQ":"2026-09-07","ZZC":900}""") }
+        assertEquals(0, noWeeks.termStart(TERM).totalWeeks)
+    }
+
+    @Test
+    fun movementAndCancellationReachTheExportedCalendar() = runTest {
+        val source = Teaching { url, form ->
+            assertEquals("XNXQDM=$TERM", form)
+            when (url) {
+                "$TIMETABLE/xskcb.do" -> response("xskcb", COURSE)
+                "$TIMETABLE/xsdkkc.do" -> response("xsdkkc", MOVED, CANCELLED, """{"TKLXDM":"99"}""")
+                "$TIMETABLE/xswpkc.do" -> response("xswpkc", "{}", """{"KCM":"研讨","JXBID":"B","XF":"2.0"}""")
+                else -> error("unexpected schedule route")
+            }
+        }
+        val schedule = source.schedule(TERM)
+        assertEquals(listOf(Kind.MOVED, Kind.CANCELLED), schedule.changes.map { it.kind })
+        assertEquals(schedule.changes, source.changes(TERM))
+        assertEquals("2", source.unscheduled(TERM).single().credit)
+        assertEquals(2, schedule.courses.size)
+        val original = schedule.courses.single { it.dayOfWeek == 1 }
+        val moved = schedule.courses.single { it.dayOfWeek == 3 }
+        assertEquals("001", original.weekBits)
+        assertEquals("100", moved.weekBits)
+        assertEquals("乙202", moved.location)
+        assertEquals("必修", moved.courseType)
+        val ics = ScheduleExport.generateIcs(schedule.courses, LocalDate(2026, 9, 7), TERM)
+        assertEquals(2, ics.lines().count { it == "BEGIN:VEVENT" })
+        assertContains(ics, "DTSTART;TZID=Asia/Shanghai:20260909T")
+        assertContains(ics, "DTSTART;TZID=Asia/Shanghai:20260921T")
+        assertFalse("20260914T" in ics)
+    }
+
+    @Test
+    fun examRowsSortByDayAndKeepSeatAndAlternateTitle() = runTest {
+        val source = Teaching { url, form ->
+            assertEquals("$BASE/studentWdksapApp/modules/wdksap/wdksap.do", url)
+            assertEquals("XNXQDM=$TERM&*order=-KSRQ%2C-KSSJMS", form)
+            response("wdksap",
+                """{"KCH":"B","KSRQ":"2027-01-08","KSSJMS":"14:00-16:00"}""",
+                """{"KCMC":"课程甲","KSRQ":"2027-01-05 00:00:00","KSSJMS":"2027-01-05 - 08:30-10:30","ZWH":"07"}""")
+        }
+        val exams = source.examSchedule(TERM)
+        assertEquals(listOf("课程甲", "B"), exams.map { it.courseName })
+        assertEquals("2027-01-05", exams.first().examDate)
+        assertEquals("08:30-10:30", exams.first().examTime)
+        assertEquals("07", exams.first().seatNumber)
+    }
+
+    @Test
+    fun scoresPageThroughAnExactHundredAndKeepLetterGrades() = runTest {
+        var calls = 0
+        val source = Teaching { url, form ->
+            calls++
+            if (calls == 1) {
+                assertEquals("$BASE/cjcx/*default/index.do", url)
+                assertNull(form)
+                return@Teaching ""
+            }
+            assertEquals("$BASE/cjcx/modules/cjcx/xscjcx.do", url)
+            val fields = assertNotNull(form).split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
+            assertEquals("100", fields["pageSize"])
+            assertEquals((calls - 1).toString(), fields["pageNumber"])
+            assertContains(assertNotNull(decodeUrlComponentOrNull(fields.getValue("querySetting"))), "\"SFYX\"")
+            val rows = when (calls) {
+                2 -> List(100) { """{"KCM":"甲$it","ZCJ":"87","XF":3,"XFJD":"3.7","XNXQDM":"$TERM"}""" }.joinToString()
+                3 -> """{"KCM":"乙","ZCJ":"93","DJCJMC":"优秀"}"""
+                else -> fail("unnecessary page")
+            }
+            """{"code":0,"datas":{"xscjcx":{"totalSize":101,"rows":[$rows]}}}"""
+        }
+        val result = source.scores()
+        assertEquals(101, result.size)
+        assertContains(result.first().title, "87")
+        assertContains(result.first().detail, "3.7")
+        assertContains(result.last().title, "优秀")
+        assertFalse("93" in result.last().title)
+    }
+
+    @Test
+    fun expiryAndMalformedRowsNeverBecomeEmptySuccess() = runTest {
+        for (body in listOf("  <html>login</html>", """{"code":401}""", """{"code":"403"}""")) {
+            val source = Teaching { _, _ -> body }
+            val failure: Throwable = assertFailsWith<Expired> { source.currentTerm() }
+            assertIs<com.xjtu.toolbox.error.SessionExpiredFailure>(failure)
+            assertTrue(source.termNames().isEmpty())
+        }
+        val source = Teaching { _, _ -> response("xskcb", """{"KCM":"未提供节次"}""") }
+        assertFailsWith<IllegalStateException> { source.schedule(TERM) }
+        val errorPage = Teaching { _, _ -> """{"code":"-1"}""" }
+        assertFailsWith<IllegalStateException> { errorPage.scores() }
+    }
+
+    @Test
+    fun cancellationStopsScheduleBeforeTheChangesRequest() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        var calls = 0
+        val source = Teaching { _, _ ->
+            calls++
+            started.complete(Unit)
+            try { awaitCancellation() } finally { stopped.complete(Unit) }
+        }
+        val job = launch { source.schedule(TERM) }
+        started.await()
+        job.cancelAndJoin()
+        assertTrue(stopped.isCompleted)
+        assertEquals(1, calls)
+        assertFailsWith<CancellationException> {
+            Teaching { _, _ -> throw CancellationException() }.currentTerm()
+        }
+    }
+}

@@ -83,7 +83,8 @@ internal class ServeAccountsHost(
     ): AccountsWriteOutcome = mutex.withLock {
         val id = username.trim()
         if (id.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "学号/手机号不能为空")
-        if (password.isEmpty()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "密码不能为空")
+        // 与 App、桌面同一判据：全是空白的密码也算空
+        if (password.isBlank()) return@withLock AccountsWriteOutcome.Failed(ApiErrors.BAD_REQUEST, "密码不能为空")
         val masked = maskedAccountId(id)
 
         val existing = store.get(id)

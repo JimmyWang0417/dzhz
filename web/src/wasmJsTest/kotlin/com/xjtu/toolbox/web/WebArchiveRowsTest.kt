@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
  *
  * 钉住两件事：
  *  - **导出形状与 Android / 桌面同形**：列名逐字（拿 `:core` 的 [CustomCourse] 编一遍比，不是抄一份字面量）、
- *    `id` 保持原值、排序只调 `:core` 的 `ArchiveFileRows`；
+ *    `id` 保持原值、排序只调 `:feature:settings` 的 `ArchiveFileRows`；
  *  - **导入 = 端内已有主键整行保留、只追加新主键**；另外两族本端没有落点 ⇒ 一条都不假装写。
  */
 class WebArchiveRowsTest {

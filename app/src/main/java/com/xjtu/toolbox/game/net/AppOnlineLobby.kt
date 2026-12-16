@@ -94,7 +94,7 @@ class AppOnlineLobby(private val context: Context) : OnlineLobby {
  *
  * 只走蓝牙：校园网开了 AP 隔离，局域网直连实测连不上。
  *
- * **流程**（开房、等人、连接、失败重试）在 :core 的 [OnlineLobbyState] 里，这里只管界面
+ * **流程**（开房、等人、连接、失败重试）在 :feature:game 的 [OnlineLobbyState] 里，这里只管界面
  * 与三样 Android 专属的交互（权限、扫码控件、二维码图片）。
  */
 @Composable

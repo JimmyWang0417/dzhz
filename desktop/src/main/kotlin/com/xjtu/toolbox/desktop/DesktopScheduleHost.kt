@@ -43,31 +43,21 @@ internal class DesktopScheduleHost(private val auth: DesktopAuth) : ScheduleHost
         ScheduleCapability.SHARE_FILE,
         // 课表落地后给首页发信号：桌面现在有首页了（`AppRoute.Main` → `DesktopHomeScreen`），
         // 它盯的版本号就是 `DesktopHomeSignals.scheduleVersion`（见 onScheduleSynced）。
-        // WIDGET_REFRESH 仍旧不列 —— 这一端没有桌面小组件。原计划里
-        // 「小组件用系统通知替代」现在**有了一半**：通知载体接上了（`notify/DesktopSystemTray`
-        // + `notify/DesktopReminders`，接在 postScheduleChange 那一格），但没有周期排程，
-        // 所以还是替代不了「小组件自己会刷新」这件事（见 `DesktopHomeScreen` 的 TODO #1）。
+        // WIDGET_REFRESH 不列：这一端没有桌面小组件。课表变更走系统通知（`notify/DesktopSystemTray`
+        // + `notify/DesktopReminders`，接在 postScheduleChange 那一格）。
         ScheduleCapability.HOME_SIGNALS,
-        // 今日栏「接下来」的作业截止：B-5 下沉后这一端能直接读 `:data` 的 `LmsDueStore`
-        // （键名逐字不变、旧数据一次性搬迁）⇒ 数据与屏都有了，这一档列进来。
+        // 今日栏「接下来」的作业截止：这一端直接读 `:data` 的 `LmsDueStore`。
         ScheduleCapability.DUE_HOMEWORK,
-        // 课表格子上的考勤角标 + 详情里「本次考勤」那一行：这一端**本来就有考勤域** ——
-        // 同一个考勤站点会话、同一份 `AttendanceRecordStore` 落盘（`DataCourseLinkAccess`
-        // → `attendanceMarks()`），缺的只是把这一档列出来（以前它只挂在 App 上，角标永远不画）。
+        // 课表格子上的考勤角标 + 详情里「本次考勤」那一行：同一个考勤站点会话、同一份
+        // `AttendanceRecordStore` 落盘（`DataCourseLinkAccess` → `attendanceMarks()`）。
         // 开关跟 App 同一个键、同一个默认值（见 attendanceBadgeEnabled）。
         ScheduleCapability.ATTENDANCE,
     )
 
     /**
-     * 桌面没接的那一档一句（见 [ScheduleHost.gapNotes]，共享日程屏把它们画在本该有那一块的位置）。
-     * 每句都说清三件事：桌面没有什么 / 为什么 / 去哪儿能用。不列 WIDGET_REFRESH：日程屏上没有
-     * 「小组件」那一格，说了也无处落点（那件事归桌面外壳那一侧）。
-     * SHARE_FILE 也不列了：这一端已经能把 ICS 存成文件（见 [shareFile]）。
-     * ATTENDANCE 同样不列了：角标与详情里那一行现在都会画（见 honored 里那一条）——「没接」的
-     * 话已经不再是事实，留着就是骗人。
+     * 桌面没接的那一档一句（见 [ScheduleHost.gapNotes]）。日程屏上的各档桌面都接上了；
+     * WIDGET_REFRESH 在日程屏上没有落点，也不列。
      */
-    // DUE_HOMEWORK 已不列：B-5 下沉后桌面能直接读 `:data` 那份落盘缓存（见下面的 [dueHomeworks]）——
-    // 「没接」已经不是事实，留着就是骗人。
     override val gapNotes: Map<ScheduleCapability, String> = emptyMap()
 
     /**

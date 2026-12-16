@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -260,7 +261,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 }.getOrElse { error("PDF 无法打开（可能已损坏或受密码保护）") }
                 if (pageCount <= 0) error("PDF 没有可读页面")
 
-                val hash = digest.digest().take(8).joinToString("") { "%02x".format(it) }
+                val hash = digest.digest().copyOf(8).toHex()
                 val ssno = "$LOCAL_PDF_PREFIX$hash"
                 val dest = File(dir, "$hash.pdf")
                 val displayTitle = queryDisplayName(app, uri)

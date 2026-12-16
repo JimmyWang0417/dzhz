@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.auth.toCoreAccountType
+import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.AccountType
@@ -339,14 +341,3 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     }
 }
 
-/** `:data` 的 CAS 账号类型 → `:core` 的账号身份（两个枚举同义，各端各有一份，见两侧的 KDoc）。 */
-private fun XJTULogin.AccountType.toCoreAccountType(): AccountType = when (this) {
-    XJTULogin.AccountType.UNDERGRADUATE -> AccountType.UNDERGRADUATE
-    XJTULogin.AccountType.POSTGRADUATE -> AccountType.POSTGRADUATE
-}
-
-/** `:core` 的账号身份 → `:data` 的 CAS 账号类型（[toCoreAccountType] 的反向）。 */
-private fun AccountType.toXjtuLoginAccountType(): XJTULogin.AccountType = when (this) {
-    AccountType.UNDERGRADUATE -> XJTULogin.AccountType.UNDERGRADUATE
-    AccountType.POSTGRADUATE -> XJTULogin.AccountType.POSTGRADUATE
-}

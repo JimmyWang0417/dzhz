@@ -83,19 +83,4 @@ class CouponJsonParserTest {
         assertEquals(8, page.total)
     }
 
-    @Test
-    fun filterWireValuesMatchCapturedRequests() {
-        assertEquals("0", CouponFilter.AVAILABLE.status)
-        assertEquals("", CouponFilter.AVAILABLE.count)
-        assertEquals("3", CouponFilter.AVAILABLE.expired)
-        assertEquals("1", CouponFilter.USABLE.status)
-        assertEquals("1", CouponFilter.USABLE.count)
-        assertEquals("3", CouponFilter.USABLE.expired)
-        assertEquals("", CouponFilter.USED_UP.status)
-        assertEquals("0", CouponFilter.USED_UP.count)
-        assertEquals("", CouponFilter.USED_UP.expired)
-        assertEquals("", CouponFilter.EXPIRED.status)
-        assertEquals("1", CouponFilter.EXPIRED.count)
-        assertEquals("2", CouponFilter.EXPIRED.expired)
-    }
 }

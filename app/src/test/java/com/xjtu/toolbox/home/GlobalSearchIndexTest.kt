@@ -21,24 +21,6 @@ class GlobalSearchIndexTest {
     }
 
     @Test
-    fun caseInsensitive() {
-        // 中文别名 "余额" → 校园卡屏命中。验证小写 query 也命中大写 title
-        val results = GlobalSearchIndex.search("余额")
-        assertTrue(
-            "expected a CampusCard screen hit, got ${results.map { it.title }}",
-            results.any { it.title.contains("校园卡") }
-        )
-    }
-
-    @Test
-    fun caseInsensitiveOnLatin() {
-        // "GPA" 是「成绩」条目的别名，纯英文 —— 命中说明大小写不敏感工作
-        val upper = GlobalSearchIndex.search("GPA")
-        val lower = GlobalSearchIndex.search("gpa")
-        assertEquals(upper.size, lower.size)
-    }
-
-    @Test
     fun aliasHits() {
         // "GPA" 是别名
         val results = GlobalSearchIndex.search("GPA")

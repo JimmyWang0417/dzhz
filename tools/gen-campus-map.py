@@ -4,7 +4,7 @@
 #   curl -o osm/yanta.osm         "https://www.openstreetmap.org/api/0.6/map?bbox=108.9280,34.2140,108.9370,34.2235"
 #   curl -o osm/qujiang.osm       "https://www.openstreetmap.org/api/0.6/map?bbox=108.9925,34.2215,108.9995,34.2295"
 #   curl -o osm/chuangxingang.osm "https://www.openstreetmap.org/api/0.6/map?bbox=108.6440,34.2500,108.6600,34.2650"
-# 再运行：python gen_campus_map.py <输出 .kt 路径>
+# 再运行：python tools/gen-campus-map.py <输出 .kt 路径>
 # 数据 © OpenStreetMap contributors，ODbL 1.0。
 import sys, xml.etree.ElementTree as ET, io, math, re
 CAMPUS = [  # (文件, 显示名, 边界：way id 或 rel id)

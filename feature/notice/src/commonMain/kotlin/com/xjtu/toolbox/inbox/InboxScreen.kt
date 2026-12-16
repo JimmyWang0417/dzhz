@@ -80,7 +80,9 @@ import com.xjtu.toolbox.ui.components.SelectionTile
 import com.xjtu.toolbox.ui.components.AppTabPager
 import com.xjtu.toolbox.ui.components.CountBadge
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.EmptyState
 import com.xjtu.toolbox.ui.glass.PageScaffold
@@ -757,7 +759,6 @@ private fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
 /** 未读角标的品牌红：icon 与角标共用，别在别处另写一个红。 */
 private val UnreadAccent = Color(0xFFE8453A)
 
-// `DateTimeFormatter.ofPattern("M月d日")` / `("HH:mm")` 是 JVM 专属 ⇒ 手写（:core 的既有做法）
 private fun dayText(date: LocalDate): String = "${date.monthNumber}月${date.dayOfMonth}日"
 
 private fun clockText(dateTime: kotlinx.datetime.LocalDateTime): String {
@@ -922,7 +923,10 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
         onDismissRequest = onDismiss,
     ) {
         val school = InboxStore.schoolCategories(data).map { InboxCategory(it, InboxCategories.schoolLabel(it)) }
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+        // 小白条留白放进滚动内容末尾，内容才能滚过小白条；读原始 navigationBars，
+        // 外层 PageScaffold 已 consumeWindowInsets，navigationBarsPadding() 在这里会拿到 0（#978）
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             SettingsGroup("待办", InboxCategories.todos, data)
             SettingsGroup("消息", InboxCategories.messages, data)
             if (school.isNotEmpty()) SettingsGroup("学校消息", school, data)
@@ -939,6 +943,7 @@ private fun InboxSettingsSheet(show: Boolean, data: InboxData, onDismiss: () -> 
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 12.dp),
             )
+            Spacer(Modifier.height(navBottom))
         }
     }
 }

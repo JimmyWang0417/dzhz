@@ -8,7 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** `:core` 的 [LibrarySource] 在 Android 侧的实现。 */
+/** `:shared:model` 的 [LibrarySource] 在 Android 侧的实现。 */
 class AppLibrarySource(
     site: SiteSession,
     private val context: Context,

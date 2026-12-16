@@ -3,7 +3,11 @@ package com.xjtu.toolbox.util
 import kotlin.math.abs
 import kotlin.math.round
 
-/** `"%.${digits}f".format(value)` 的跨端等价实现（HALF_UP，小数部分补零）。 */
+/**
+ * `"%.${digits}f".format(value)` 的跨端近似实现，小数部分补零；`digits` 夹在 0..8。
+ * 舍入是 `kotlin.math.round(abs(value) * 10^digits)`，恰好一半时取偶（0.125 → "0.12"），
+ * 不是 `String.format` 的 HALF_UP。NaN / Infinity 原样 `toString()`。
+ */
 fun formatFixed(value: Double, digits: Int): String {
     if (!value.isFinite()) return value.toString()
     val safeDigits = digits.coerceIn(0, 8)

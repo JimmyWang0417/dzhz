@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 import com.xjtu.toolbox.util.requireObj
@@ -684,7 +685,8 @@ open class XJTULogin(
         if (loginResponse.code == 401) {
             // 客户端跟随重定向：只有落在统一认证自己身上的 401 才是密码错；
             // 落在业务站上的 401 是那个站没认这次登录，和密码无关
-            if (loginResponse.request.url.host.equals(CAS_HOST, ignoreCase = true)) {
+            // 经网关时主机是 webvpn，按解出的原地址认（casPath 两种都认）
+            if (casPath(loginResponse.request.url) != null) {
                 failCount++
                 CasGate.recordFailure()
                 submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
@@ -1033,7 +1035,7 @@ open class XJTULogin(
             .joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(seed.toByteArray())
-        return hash.joinToString("") { "%02x".format(it) }.take(32)
+        return hash.toHex().take(32)
     }
 
     // ---- HTML 解析辅助函数 ----

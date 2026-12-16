@@ -11,7 +11,8 @@ import kotlinx.coroutines.delay
 import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Card
@@ -96,7 +97,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
 import com.xjtu.toolbox.util.CampusTimeZone
@@ -894,6 +897,17 @@ private fun ScheduleMainContent(
         SkeletonList(
             Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = "正在加载日程" },
         )
+    } else if (vm.errorMessage != null && host.login.accountId.isEmpty() &&
+        host.session.source == null && !host.login.hasCredentials) {
+        // 新装后没有账号和缓存，反复重试网络也取不到课表。
+        Column(
+            Modifier.fillMaxSize().padding(top = listTopPadding, bottom = contentBottomPadding),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            EmptyState(title = "还没有课表", subtitle = "登录教务后同步课程与考试")
+            TextButton(text = "登录教务", onClick = { onNavigate(AppRoute.Accounts) })
+        }
     } else if (vm.errorMessage != null) {
         ErrorState(
             message = vm.errorMessage!!,
@@ -1682,10 +1696,9 @@ private fun rememberWeekData(
     val weekFriend = remember(friendCourses, weekN) { friendCourses.filter { it.isInWeek(weekN) } }
     val weekDates = remember(startOfTerm, weekN) {
         if (startOfTerm != null && weekN > 0) {
-            // 第 1 周的周一是开学那一周的周一（与 TermWeeks.dateOf 同一个锚点），
-            // kotlinx-datetime 没有 plusWeeks/plusDays，按距 1970 的天数走。
-            val monday = civilFromEpochDay(startOfTerm.toEpochDays().toLong() + (weekN - 1) * 7L)
-            (0..6).map { civilFromEpochDay(monday.toEpochDays().toLong() + it) }
+            // 第 1 周的周一是开学那一周的周一（与 TermWeeks.dateOf 同一个锚点）
+            val monday = startOfTerm.plus((weekN - 1) * 7L, DateTimeUnit.DAY)
+            (0..6).map { monday.plus(it, DateTimeUnit.DAY) }
         } else null
     }
     // 系统日历（#462）：按这一周去读，翻到哪周读哪周；日历库变了（calendarRevision 换了）也重读
@@ -2081,14 +2094,11 @@ private fun CourseDetailMetadata(course: CourseItem, occurrence: Occurrence?, is
 }
 
 private fun courseDetailTime(course: CourseItem, occurrence: Occurrence?, isAgenda: Boolean): String {
-    val dayName = when (course.dayOfWeek) {
-        1 -> "一"; 2 -> "二"; 3 -> "三"; 4 -> "四"
-        5 -> "五"; 6 -> "六"; 7 -> "日"; else -> "?"
-    }
+    val dayName = WEEKDAY_CHARS_ZH.getOrElse(course.dayOfWeek - 1) { "?" }
     return if (isAgenda) {
         val summer = XjtuTime.isSummerTime((occurrence?.date ?: todayOnCampus()).monthNumber)
         val (start, end) = course.clockMinutes(summer)
-        "星期$dayName ${formatTwoDigits(start / 60)}:${formatTwoDigits(start % 60)}-${formatTwoDigits(end / 60)}:${formatTwoDigits(end % 60)}"
+        "星期$dayName ${minuteOfDayText(start)}-${minuteOfDayText(end)}"
     } else {
         "星期$dayName 第${course.startSection}-${course.endSection}节"
     }

@@ -351,15 +351,3 @@ private fun MetaRow(
         )
     }
 }
-
-private val IMG_TAG = Regex("<img\\b[^>]*>", RegexOption.IGNORE_CASE)
-private val SRC_ATTR = Regex("\\bsrc\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOption.IGNORE_CASE)
-
-/** 从 HTML 中提取全部 <img> 的 src 链接（只要 http/https 的；纯 common 实现，各端都能用） */
-internal fun extractImageUrls(html: String): List<String> =
-    IMG_TAG.findAll(html).mapNotNull { tag ->
-        val m = SRC_ATTR.find(tag.value) ?: return@mapNotNull null
-        val src = (m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] })
-            .replace("&amp;", "&").trim()
-        src.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-    }.toList()

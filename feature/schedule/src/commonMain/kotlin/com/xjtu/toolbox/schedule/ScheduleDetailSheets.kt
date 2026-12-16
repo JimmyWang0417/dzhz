@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.overlay.MorphSheet
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.nowOnCampus
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
@@ -176,8 +178,6 @@ private fun FactRow(icon: ImageVector, text: String, selectable: Boolean = false
     }
 }
 
-private val WEEKDAY_NAMES = listOf("一", "二", "三", "四", "五", "六", "日")
-
 private fun dayText(d: LocalDate) = "${d.monthNumber} 月 ${d.dayOfMonth} 日"
 
 /** 「12 月 16 日 周三 · 08:30–10:30」；日期、时间解析不出就原样给出教务的文字，都没有时「日期待定」。 */
@@ -185,10 +185,10 @@ internal fun examWhenText(exam: ExamItem): String {
     val date = ExamCountdown.parseDate(exam.examDate)
     val start = ExamCountdown.startTimeOf(exam)
     val end = ExamCountdown.endTimeOf(exam)
-    val day = date?.let { "${dayText(it)} 周${WEEKDAY_NAMES[it.dayOfWeek.ordinal]}" } ?: exam.examDate.trim()
+    val day = date?.let { "${dayText(it)} ${weekdayZh(it.dayOfWeek.ordinal + 1)}" } ?: exam.examDate.trim()
     val time = when {
-        start != null && end != null -> "${formatMinute(start.hour * 60 + start.minute)}–${formatMinute(end.hour * 60 + end.minute)}"
-        start != null -> formatMinute(start.hour * 60 + start.minute)
+        start != null && end != null -> "${minuteOfDayText(start.hour * 60 + start.minute)}–${minuteOfDayText(end.hour * 60 + end.minute)}"
+        start != null -> minuteOfDayText(start.hour * 60 + start.minute)
         else -> exam.examTime.trim()
     }
     return listOf(day, time).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "日期待定" }
@@ -204,10 +204,10 @@ internal fun calendarEventWhenText(event: SystemCalendarEvent): String {
             val last = (event.end - 1.milliseconds).toLocalDateTime(CampusTimeZone).date
             if (last > from.date) "${dayText(from.date)}–${dayText(last)} 全天" else "${dayText(from.date)} 全天"
         }
-        else -> "${dayText(from.date)} ${formatMinute(from.hour * 60 + from.minute)}" + when {
+        else -> "${dayText(from.date)} ${minuteOfDayText(from.hour * 60 + from.minute)}" + when {
             event.end <= event.begin -> ""
-            to.date == from.date -> "–" + formatMinute(to.hour * 60 + to.minute)
-            else -> " 至 ${dayText(to.date)} ${formatMinute(to.hour * 60 + to.minute)}"
+            to.date == from.date -> "–" + minuteOfDayText(to.hour * 60 + to.minute)
+            else -> " 至 ${dayText(to.date)} ${minuteOfDayText(to.hour * 60 + to.minute)}"
         }
     }
 }

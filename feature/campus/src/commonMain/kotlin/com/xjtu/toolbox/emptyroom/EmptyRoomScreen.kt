@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /** 实时状态的快捷筛选。第一个是默认。 */
@@ -142,12 +142,6 @@ private fun consecutiveFree(status: List<Int>, startPeriod: Int): Int {
     return count
 }
 
-/** `SimpleDateFormat("HH:mm")` 是 JVM 专属 ⇒ 手写补零（:core 的既有做法）。 */
-private fun hhmm(millis: Long): String {
-    val at = campusDateTimeOf(millis)
-    return "${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
-}
-
 /** 分析教室的智能标签 */
 @Composable
 private fun getSmartTags(room: RoomInfo, currentPeriod: Int): List<Pair<String, Color>> {
@@ -187,6 +181,8 @@ fun EmptyRoomScreen(
      */
     showCdnTip: Boolean,
     onCdnTipRead: () -> Unit,
+    /** 只有公开快照的宿主可提供校方查询入口。 */
+    onOpenSchoolQuery: (() -> Unit)? = null,
 ) {
     val vm: EmptyRoomViewModel = viewModel { EmptyRoomViewModel(source, accountType) }
     val rooms = vm.rooms
@@ -650,7 +646,7 @@ fun EmptyRoomScreen(
                                     val snap = vm.liveSnapshot?.takeIf { it.campus == selectedCampus }
                                     Text(
                                         if (snap == null) "实时"
-                                        else "实时 · " + hhmm(snap.fetchedAt),
+                                        else "实时 · " + campusClockText(snap.fetchedAt),
                                         modifier = Modifier
                                             .padding(start = 6.dp)
                                             .clip(RoundedCornerShape(50))
@@ -827,7 +823,11 @@ fun EmptyRoomScreen(
                             visible = true,
                             title = "Cloudflare CDN 查询说明",
                             text = "无需登录，按课表生成，仅反映排课情况而非实时在座人数" +
-                                if (accountType == AccountType.POSTGRADUATE) "。" else "，查不到时可改用「直查教务」。",
+                                when {
+                                    RoomSource.DIRECT in vm.availableSources -> "，查不到时可改用「直查教务」。"
+                                    onOpenSchoolQuery != null -> "，加载失败时可登录教务网站查询。"
+                                    else -> "。"
+                                },
                             onDismiss = {
                                 onCdnTipRead()
                                 cdnTipRead = true
@@ -980,9 +980,9 @@ fun EmptyRoomScreen(
                             secondaryLabel = when (fallback) {
                                 RoomSource.DIRECT -> "改用直查教务"
                                 RoomSource.LIVE -> "改看实时状态"
-                                else -> null
+                                else -> if (sourceKind == RoomSource.CDN && onOpenSchoolQuery != null) "打开教务查询" else null
                             },
-                            onSecondary = { fallback?.let(vm::selectSource) },
+                            onSecondary = { if (fallback != null) vm.selectSource(fallback) else onOpenSchoolQuery?.invoke() },
                         )
                     }
 

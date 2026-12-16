@@ -13,6 +13,7 @@ import com.xjtu.toolbox.core.net.ApiMode
 import com.xjtu.toolbox.core.net.CampusVenueApi
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.venue.VenueScreen
+import com.xjtu.toolbox.venue.VenueSlideCaptchaHost
 import io.ktor.client.HttpClient
 
 /** 体育场馆（`AppRoute.Venue`）在浏览器这一端的宿主。 */
@@ -30,7 +31,7 @@ private const val PAY_HOP_NOTE = "支付将在新标签页打开，请按学校�
 /** 真到了「两个地址都空」那一档才会出现的一句（见 [venuePayTarget]：不许静默什么都不做）。 */
 private const val NO_PAY_TARGET_NOTE = "支付页面暂不可用，请稍后重试。"
 
-/** 场馆那一屏（`:core` 的 [VenueScreen]），宿主面由本文件补。 */
+/** 场馆那一屏（`:feature:campus` 的 [VenueScreen]），宿主面由本文件补。 */
 @Composable
 internal fun WebVenueScreen(
     client: HttpClient,
@@ -58,7 +59,7 @@ internal fun WebVenueScreen(
                     }
                 },
                 // 滑块宿主槽位（serve 模式下下单要它；campus-api 的 canBook=false ⇒ 验证码弹窗不出现）。
-                captchaHost = remember { WebSlideCaptchaHost },
+                captchaHost = remember { VenueSlideCaptchaHost },
                 // 「去支付」是新标签页，不保证直接落成能付款的一页（见 PAY_HOP_NOTE）。
                 payHint = "支付将在新标签页打开",
                 showFirstUseHint = !hintPrefs.getBoolean("venue_hint_shown", false),
