@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,59 +25,51 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** 一张证明材料：去哪开（[route]）、干什么用、收不收费。 */
+/**
+ * 一张证明材料：去哪开（[route]），一行说明（[subtitle]）。
+ * 说明只写用户点之前想知道的那一件事，多半是收不收费；标题看不出用途时才补几个字。
+ */
 internal data class ProofItem(
     val title: String,
-    val note: String,
-    val cost: String,
+    val subtitle: String?,
     val route: AppRoute,
     /** dzpz 那套流程只有本科生有；研究生走学信网，入口等研究生同学确认后再补（#720）。 */
     val undergradOnly: Boolean = false,
 )
 
-internal data class ProofGroup(val title: String, val hint: String, val items: List<ProofItem>)
+/** [external]：要另登校外账号的站点，行尾换成外链图标，不再用文字解释「App 只放链接」。 */
+internal data class ProofGroup(
+    val title: String,
+    val hint: String?,
+    val items: List<ProofItem>,
+    val external: Boolean = false,
+)
 
 /**
- * 证明材料的清单。收费与免费额度的口径来自教务处指引（dzpz 在校生成绩单、在读证明等
- * 各免费 1 套，之后成绩单 ¥10/套、在读证明 ¥5/套）；学信网是外部站点，App 只放链接不代登录。
+ * 证明材料的清单。学校开具的几样不写份数和价格：公开渠道查不到免费额度的口径
+ * （教务处手册只写了「每一类资料当日仅允许申请一次」），写错了比不写更误导，以平台页面为准。
+ * 学信网、四六级是外部站点，App 只放链接不代登录。
  */
 internal val proofGroups = listOf(
-    ProofGroup("学校开具", "电子凭证平台在线申请，带统一认证登录", listOf(
+    ProofGroup("学校开具", null, listOf(
+        ProofItem("成绩单", "官方签章，在线申请", AppRoute.Transcript, undergradOnly = true),
         ProofItem(
-            "成绩单", "升学、求职、留学申请常用", "在校生免费 1 套，之后 ¥10/套", AppRoute.Transcript, undergradOnly = true,
-        ),
-        ProofItem(
-            "在读证明（中文）", "办护照、签证、实习证明常用", "免费 1 套，之后 ¥5/套",
+            "在读证明（中文）", "官方签章，在线申请",
             AppRoute.Browser(EnrollmentCertificate.CHINESE.url), undergradOnly = true,
         ),
         ProofItem(
-            "在读证明（中英文）", "出国交换、签证材料用", "免费 1 套，之后 ¥5/套",
+            "在读证明（中英文）", "出国交换、签证用",
             AppRoute.Browser(EnrollmentCertificate.BILINGUAL.url), undergradOnly = true,
         ),
-        ProofItem(
-            "学籍证明", "证明在读身份，在 dzpz 平台自助选择对应流程", "在校生免费 1 套",
-            AppRoute.Browser("https://dzpz.xjtu.edu.cn/"), undergradOnly = true,
-        ),
+        ProofItem("学籍证明", "官方签章，在线申请", AppRoute.Browser("https://dzpz.xjtu.edu.cn/"), undergradOnly = true),
     )),
-    ProofGroup("学信网", "教育部平台，需单独注册学信网账号，App 只放链接", listOf(
-        ProofItem(
-            "学籍在线验证报告", "考试报名、就业等场景验证学籍状态", "免费，在线申请实时生成",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action"),
-        ),
-        ProofItem(
-            "学历证书电子注册备案表", "毕业后验证学历信息", "免费，在线申请实时生成",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/rzbg/index.action"),
-        ),
-        ProofItem(
-            "学信档案", "学籍、学历、学位一站式查询", "免费",
-            AppRoute.Browser("https://my.chsi.com.cn/archive/index.jsp"),
-        ),
+    ProofGroup("学信网", "需学信网账号", external = true, items = listOf(
+        ProofItem("学籍在线验证报告", "免费，即时生成", AppRoute.Browser("https://my.chsi.com.cn/archive/bab/xj/show.action")),
+        ProofItem("学历证书电子注册备案表", "毕业后可用，免费", AppRoute.Browser("https://my.chsi.com.cn/archive/rzbg/index.action")),
+        ProofItem("学信档案", "学籍、学历、学位查询", AppRoute.Browser("https://my.chsi.com.cn/archive/index.jsp")),
     )),
-    ProofGroup("其他", "校外机构的官方入口", listOf(
-        ProofItem(
-            "四六级电子成绩单", "历次四六级成绩报告，考研复试、求职用", "免费，成绩发布后可查询下载",
-            AppRoute.Browser("https://cjcx.neea.edu.cn/"),
-        ),
+    ProofGroup("其他", null, external = true, items = listOf(
+        ProofItem("四六级电子成绩单", "免费，可下载历次成绩", AppRoute.Browser("https://cjcx.neea.edu.cn/")),
     )),
 )
 
@@ -99,8 +93,9 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
                 val items = group.items.filter { !it.undergradOnly || accountType == AccountType.UNDERGRADUATE }
                 if (items.isEmpty()) return@forEach
                 item(key = "${group.title}-hint") {
+                    // 分组名就是标题；需要额外条件的（学信网要另注册账号）跟一个短词
                     Text(
-                        group.hint,
+                        listOfNotNull(group.title, group.hint).joinToString(" · "),
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -113,9 +108,10 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
                                 Icons.Default.Description,
                                 MiuixTheme.colorScheme.primary,
                                 item.title,
-                                subtitle = "${item.note} · ${item.cost}",
+                                subtitle = item.subtitle,
                                 onClick = { onNavigate(item.route) },
-                                subtitleMaxLines = 2,
+                                trailingIcon = if (group.external) Icons.AutoMirrored.Filled.OpenInNew
+                                else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             )
                         }
                     }
@@ -124,7 +120,7 @@ fun CertificatesScreen(accountType: AccountType, onBack: () -> Unit, onNavigate:
             item(key = "grad-note") {
                 if (accountType == AccountType.POSTGRADUATE) {
                     Text(
-                        "学校开具的在读证明、学籍证明目前只对本科生开放；研究生院入口待确认后补上（#720）",
+                        "在读证明、学籍证明暂只支持本科生",
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
