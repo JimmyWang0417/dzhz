@@ -119,6 +119,8 @@ internal class NotificationViewModel(
 
     /** 按来源组合缓存：切回去时先显示上次的内容。 */
     private val cache = mutableMapOf<String, List<Notification>>()
+    /** 与 [cache] 同步：缓存里那份列表翻到了第几页。一条都没拉到、退回缓存时页码跟着退回，翻页才接得上。 */
+    private val cachedPages = mutableMapOf<String, Int>()
     // 枚举的自然序就是 ordinal 序，只当缓存 map 的键用。
     private val cacheKey: String get() = selectedSources.sorted().joinToString(",")
     val searching get() = searchQuery.isNotBlank()
@@ -147,19 +149,20 @@ internal class NotificationViewModel(
         }
     }
 
-    /** 下拉刷新：丢掉这个组合的缓存重拉。 */
-    fun refresh() {
-        cache.remove(cacheKey)
-        reload()
-    }
+    /**
+     * 下拉刷新：照样显示加载态重拉。缓存不先丢——这一轮一条都没拉到（多半断网）时，要靠它把列表留住。
+     */
+    fun refresh() = restart(showLoading = true)
 
-    fun reload() {
+    fun reload() = restart(showLoading = false)
+
+    private fun restart(showLoading: Boolean) {
         page = 1
         hasMorePages = true
         isLoadingMore = false
         cache[cacheKey]?.let { notifications = it }
         requests.restart {
-            load(page = 1, append = false)
+            load(page = 1, append = false, showLoading = showLoading)
             if (isCurrent) reloadGeneration++
         }
     }
@@ -171,9 +174,9 @@ internal class NotificationViewModel(
         requests.current.launch { load(page = page + 1, append = true) }
     }
 
-    private suspend fun LatestRequest.Round.load(page: Int, append: Boolean) {
+    private suspend fun LatestRequest.Round.load(page: Int, append: Boolean, showLoading: Boolean = false) {
         val key = cacheKey
-        if (!append && cache[key] == null) isLoading = true
+        if (!append && (showLoading || cache[key] == null)) isLoading = true
         errorMessage = null
         // Compose 状态在主线程取好再进 IO：init 里就会走到这里，那时状态还在组合的快照里没提交
         val sources = selectedSources.toList()
@@ -193,11 +196,23 @@ internal class NotificationViewModel(
                     hasMorePages = fetched.hasMore
                     if (fresh.any(::visibleInList)) tagPagesLoaded = 0
                 }
+            } else if (fetched.nothingFetched()) {
+                // 一条都没拉到、又有来源失败（多半断网）：别拿空页把列表和缓存冲掉，有上次的就留着
+                val kept = cache[key]
+                notifications = kept.orEmpty()
+                if (kept == null) {
+                    errorMessage = skippedSourceNotice ?: "通知暂时拉不到，可能是网络问题或站点维护"
+                } else {
+                    this@NotificationViewModel.page = cachedPages[key] ?: 1
+                }
+                hasMorePages = kept != null
+                return
             } else {
                 notifications = fetched.items
                 hasMorePages = fetched.hasMore
             }
             cache[key] = notifications
+            cachedPages[key] = page
             this@NotificationViewModel.page = page
         } catch (e: CancellationException) {
             throw e

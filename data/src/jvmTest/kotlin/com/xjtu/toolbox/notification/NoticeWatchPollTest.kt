@@ -47,4 +47,13 @@ class NoticeWatchPollTest {
         assertEquals(before, state.latestDates()[NotificationSource.JWC])
         assertEquals(emptySet(), state.baselinedSources())
     }
+
+    @Test fun `已见链接截断时留够本轮看到的那些`() {
+        val state = NoticeWatchState(MemoryStore())
+        val links = (1..400).map { "https://example.invalid/$it" }
+        state.setSeenLinks(links)
+        assertEquals(links.takeLast(300), state.seenLinks())
+        state.setSeenLinks(links, keepAtLeast = 350)
+        assertEquals(links.takeLast(350), state.seenLinks())
+    }
 }
