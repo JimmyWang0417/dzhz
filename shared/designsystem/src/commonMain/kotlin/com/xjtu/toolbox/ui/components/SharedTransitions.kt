@@ -10,15 +10,18 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.OverlayClip
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +30,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
@@ -34,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 
 /*
@@ -70,20 +78,34 @@ fun <S> SharedAnimatedContent(
     content: @Composable AnimatedContentScope.(targetState: S) -> Unit,
 ) {
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    SharedTransitionLayout(modifier.onSizeChanged { viewportSize = it }) {
-        val shared = this
-        AnimatedContent(
-            targetState = targetState,
-            transitionSpec = transitionSpec,
-            contentAlignment = contentAlignment,
-            label = label,
-            contentKey = contentKey,
-        ) { state ->
-            CompositionLocalProvider(
-                LocalSharedTransitionScope provides shared,
-                LocalSharedVisibilityScope provides this,
-                LocalSharedViewportSize provides viewportSize,
-            ) { content(state) }
+    val transition = updateTransition(targetState, label = label)
+    // 换页期间（约 300ms，一镜到底或横滑）吃掉子列表的滚动与甩动：飞的那几块按目标在布局里的位置落地，这时滚动让落点一路漂、
+    // 滚出屏幕被回收落点就没了；下拉刷新与回弹拿的是列表剩下的量，吃光了也不触发（返回社区列表途中快速滑动时的错位）。
+    // 只拦滚动、不拦触摸：点击、长按照常立刻响应，飞行中再点会打断这次转场、从当前位置飞向新目标
+    val moving by rememberUpdatedState(contentKey(transition.currentState) != contentKey(transition.targetState))
+    val holdScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                if (moving) available else Offset.Zero
+            override suspend fun onPreFling(available: Velocity): Velocity =
+                if (moving) available else Velocity.Zero
+        }
+    }
+    // 外层 Box 承接原先给 SharedTransitionLayout 的修饰符；propagateMinConstraints 让里面照旧撑满
+    Box(modifier.onSizeChanged { viewportSize = it }.nestedScroll(holdScroll), propagateMinConstraints = true) {
+        SharedTransitionLayout {
+            val shared = this
+            transition.AnimatedContent(
+                transitionSpec = transitionSpec,
+                contentAlignment = contentAlignment,
+                contentKey = contentKey,
+            ) { state ->
+                CompositionLocalProvider(
+                    LocalSharedTransitionScope provides shared,
+                    LocalSharedVisibilityScope provides this,
+                    LocalSharedViewportSize provides viewportSize,
+                ) { content(state) }
+            }
         }
     }
 }
