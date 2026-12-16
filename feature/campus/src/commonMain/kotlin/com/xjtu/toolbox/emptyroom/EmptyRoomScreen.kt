@@ -181,6 +181,8 @@ fun EmptyRoomScreen(
      */
     showCdnTip: Boolean,
     onCdnTipRead: () -> Unit,
+    /** 只有公开快照的宿主可提供校方查询入口。 */
+    onOpenSchoolQuery: (() -> Unit)? = null,
 ) {
     val vm: EmptyRoomViewModel = viewModel { EmptyRoomViewModel(source, accountType) }
     val rooms = vm.rooms
@@ -821,7 +823,11 @@ fun EmptyRoomScreen(
                             visible = true,
                             title = "Cloudflare CDN 查询说明",
                             text = "无需登录，按课表生成，仅反映排课情况而非实时在座人数" +
-                                if (accountType == AccountType.POSTGRADUATE) "。" else "，查不到时可改用「直查教务」。",
+                                when {
+                                    RoomSource.DIRECT in vm.availableSources -> "，查不到时可改用「直查教务」。"
+                                    onOpenSchoolQuery != null -> "，加载失败时可登录教务网站查询。"
+                                    else -> "。"
+                                },
                             onDismiss = {
                                 onCdnTipRead()
                                 cdnTipRead = true
@@ -974,9 +980,9 @@ fun EmptyRoomScreen(
                             secondaryLabel = when (fallback) {
                                 RoomSource.DIRECT -> "改用直查教务"
                                 RoomSource.LIVE -> "改看实时状态"
-                                else -> null
+                                else -> if (sourceKind == RoomSource.CDN && onOpenSchoolQuery != null) "打开教务查询" else null
                             },
-                            onSecondary = { fallback?.let(vm::selectSource) },
+                            onSecondary = { if (fallback != null) vm.selectSource(fallback) else onOpenSchoolQuery?.invoke() },
                         )
                     }
 

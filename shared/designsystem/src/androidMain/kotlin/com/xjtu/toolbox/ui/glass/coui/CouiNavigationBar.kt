@@ -14,10 +14,6 @@
 package com.xjtu.toolbox.ui.glass.coui
 
 import android.graphics.BlendMode
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,23 +31,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -60,22 +50,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -90,13 +68,6 @@ private val AccessoryGap = 12.dp
 
 /** 附件朝胶囊靠到头走多远：靠到头时两块几乎贴上，液桥最粗。 */
 private val AccessoryPull = 9.dp
-
-/** 格子离胶囊边的内距，也是选中药丸离胶囊边的距离（上下左右一样，药丸和胶囊同心）。 */
-private val ItemInset = 8.dp
-private val ItemGap = 4.dp
-
-/** 选中格比别的格宽出多少倍：腾出来放文字。 */
-private const val SelectedGrow = 1.2f
 
 /** 只负责底栏装配，页面状态和导航提交仍由宿主持有。 */
 @Composable
@@ -131,10 +102,6 @@ fun NavigationBar(
     val menuPress = rememberCouiPressMotion()
     var rowCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
-    var previewSelection by remember { mutableIntStateOf(selectedIndex) }
-    val currentSelection by rememberUpdatedState(selectedIndex)
-    val onSelect by rememberUpdatedState(onSelection)
-    LaunchedEffect(selectedIndex) { previewSelection = selectedIndex }
     val bottomMargin = if (WindowInsets.tappableElement.getBottom(density) > 0) 0.dp else 8.dp
     // 附件主体：贴着胶囊右边、和胶囊等高的一个圆。位置不跟胶囊的跟手位移走，胶囊被拖过来时两块会自己融上
     fun orbSurface(): CouiFloatingSurface {
@@ -178,118 +145,11 @@ fun NavigationBar(
                     contentLayer = contentLayer,
                     onBounds = { node -> rowCoordinates?.let { menuBounds = it.localBoundingBoxOf(node, false) } },
                 ) {
-                    val itemBounds = remember(itemCount) { mutableMapOf<Int, Rect>() }
-                    var menuCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    // 每格的选中进度 0..1：格宽、药丸位置都按它算，换格时药丸从旧格滑到新格
-                    val selection = key(itemCount) {
-                        List(itemCount) { index ->
-                            animateFloatAsState(if (previewSelection == index) 1f else 0f,
-                                spring(dampingRatio = 0.9f, stiffness = 460f), label = "navSelection")
-                        }
-                    }
-                    val pill = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)
-                    Row(
-                        Modifier.fillMaxSize().selectableGroup().onGloballyPositioned { menuCoordinates = it }
-                            .pointerInput(itemCount) {
-                                var active: PointerId? = null
-                                var pending: Int? = null
-                                var downItem: Int? = null
-                                fun hit(position: Offset): Int? = itemBounds.entries.firstOrNull { it.value.contains(position) }?.key
-                                fun finish(cancelled: Boolean, position: Offset?) {
-                                    val target = couiNavigationReleaseTarget(
-                                        previewSelection, pending, downItem, position?.let(::hit), cancelled,
-                                    )
-                                    if (target != null) {
-                                        previewSelection = target
-                                        onSelect(target)
-                                    }
-                                    active = null
-                                    pending = null
-                                    downItem = null
-                                }
-                                try {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            val event = awaitPointerEvent(PointerEventPass.Main)
-                                            if (event.isCouiTouchCancelled()) {
-                                                finish(true, null)
-                                                continue
-                                            }
-                                            val tracked = event.changes.firstOrNull { it.id == active }
-                                            val pointer = tracked?.takeIf { it.pressed }
-                                                ?: event.changes.firstOrNull { it.pressed }
-                                                ?: tracked ?: continue
-                                            if (active == null) {
-                                                downItem = hit(pointer.position)
-                                            } else if (pointer.pressed && pointer.position != pointer.previousPosition) {
-                                                hit(pointer.position)?.let { index ->
-                                                    if (previewSelection != index) {
-                                                        previewSelection = index
-                                                        pending = index
-                                                    }
-                                                }
-                                            }
-                                            active = pointer.id
-                                            if (!pointer.pressed) finish(false, pointer.position)
-                                            event.changes.forEach { it.consume() }
-                                        }
-                                    }
-                                } finally {
-                                    // 节点移除不等于原厂 ACTION_CANCEL, 不能在离开页面时触发导航。
-                                    previewSelection = currentSelection
-                                }
-                            }.drawBehind {
-                                val total = selection.sumOf { it.value.coerceAtLeast(0f).toDouble() }.toFloat()
-                                if (total < 0.01f) return@drawBehind
-                                val inset = ItemInset.toPx()
-                                val unit = (size.width - 2 * inset - ItemGap.toPx() * (itemCount - 1)) / (itemCount + SelectedGrow * total)
-                                // 药丸 = 各格位置按选中进度加权：两格都在半路时它正好在两格之间
-                                var x = inset
-                                var left = 0f
-                                var right = 0f
-                                selection.forEach { state ->
-                                    val f = state.value.coerceAtLeast(0f)
-                                    val width = unit * (1f + SelectedGrow * f)
-                                    left += f * x
-                                    right += f * (x + width)
-                                    x += width + ItemGap.toPx()
-                                }
-                                val height = size.height - 2 * inset
-                                drawRoundRect(pill, Offset(left / total, inset), Size((right - left) / total, height),
-                                    CornerRadius(height / 2), alpha = total.coerceAtMost(1f))
-                            }.padding(horizontal = ItemInset),
-                        horizontalArrangement = Arrangement.spacedBy(ItemGap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        repeat(itemCount) { index ->
-                            val isSelected = previewSelection == index
-                            val interactionSource = remember { MutableInteractionSource() }
-                            Box(
-                                Modifier.weight(1f + SelectedGrow * selection[index].value.coerceAtLeast(0f)).height(48.dp)
-                                    .onGloballyPositioned { node -> menuCoordinates?.let { itemBounds[index] = it.localBoundingBoxOf(node, false) } }
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Tab
-                                        selected = isSelected
-                                        onClick {
-                                            if (index != currentSelection) onSelect(index)
-                                            true
-                                        }
-                                    }.onKeyEvent {
-                                        if (it.type == KeyEventType.KeyUp && (it.key == Key.Enter || it.key == Key.Spacebar)) {
-                                            if (index != currentSelection) onSelect(index)
-                                            true
-                                        } else false
-                                    }.focusable(interactionSource = interactionSource),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Row(
-                                    Modifier.fillMaxSize().couiNavigationFeedback(dark, interactionSource),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) { itemContent(index, isSelected) }
-                            }
-                        }
-                    }
+                    NavigationItems(
+                        itemCount, selectedIndex, dark, itemContent, onSelection,
+                        isCancelled = { it.isCouiTouchCancelled() },
+                        feedback = { couiNavigationFeedback(dark, it) },
+                    )
                 }
                 // 附件主体的占位：内容层是空的（内容盖在外面，不裁进圆里），录一次空层给管线用
                 if (paired) Spacer(Modifier.size(56.dp).drawWithContent { orbLayer.record { } })
