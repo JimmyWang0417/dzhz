@@ -80,9 +80,9 @@ object CasGate {
      * 最小间隔仅约束两次**独立登录流程**之间的节奏。
      */
     @Throws(ThrottledException::class)
-    fun <T> withCredentialPost(credential: Pair<String, String>?, sameFlow: Boolean = false, block: () -> T): T {
-        checkAllowed(credential)
-        lock.lock()
+    fun <T> withCredentialPost(credential: Pair<String, String>?, sameFlow: Boolean = false, client: CasClient? = null, block: () -> T): T {
+        checkAllowed(credential, client)
+        lock.lock(client)
         try {
             checkAllowedLocked(credential) // 等锁期间状态可能已变化（他人失败触发退避）
             val minInterval = if (consecutiveFailures == 0) MIN_INTERVAL_OK_MS else MIN_INTERVAL_FAIL_MS
@@ -90,7 +90,7 @@ object CasGate {
             if (!sameFlow && sinceLast in 0 until minInterval) {
                 val wait = minInterval - sinceLast
                 Log.d(TAG, "spacing credential post by ${wait}ms")
-                casPause(wait)
+                casPause(wait, client)
             }
             lastPostAt = elapsedRealtimeMs()
             return block()
@@ -117,8 +117,8 @@ object CasGate {
         return null
     }
 
-    private fun checkAllowed(credential: Pair<String, String>?) {
-        lock.lock()
+    private fun checkAllowed(credential: Pair<String, String>?, client: CasClient?) {
+        lock.lock(client)
         try {
             checkAllowedLocked(credential)
         } finally {

@@ -1,0 +1,355 @@
+package com.xjtu.toolbox.auth
+
+import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.lms.LmsLogin
+import io.ktor.client.engine.mock.*
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.*
+import io.ktor.http.content.OutgoingContent
+import java.net.URLDecoder
+import java.security.KeyPairGenerator
+import java.util.Base64
+import kotlin.test.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.io.IOException
+
+class CampusSessionTest {
+    @Test
+    fun getReauthenticatesAfterACasRedirect() = runBlocking {
+        var signIns = 0
+        var requests = 0
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> {
+                    signIns++
+                    respond("synthetic site")
+                }
+                Url(JWXT_QUERY) -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    if (++requests == 1) redirect(CAS_LOGIN) else respond("renewed")
+                }
+                Url(CAS_LOGIN) -> respond("synthetic CAS response without a form")
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertEquals("renewed", session.request(JWXT_QUERY, null, false))
+            assertEquals(2, signIns)
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test
+    fun aSecondExpiredResponseEvictsTheSiteWithoutAnotherReplay() = runBlocking {
+        var signIns = 0
+        var requests = 0
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> {
+                    signIns++
+                    respond("synthetic site")
+                }
+                Url(JWXT_QUERY) -> {
+                    if (++requests <= 2) respond(CAS_FORM) else respond("renewed")
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertFailsWith<AuthExpiredException> { session.request(JWXT_QUERY, null, false) }
+            assertEquals(2, requests)
+            assertEquals(2, signIns)
+            assertEquals("renewed", session.request(JWXT_QUERY, null, false))
+            assertEquals(3, signIns)
+        }
+    }
+
+    @Test
+    fun expiredFormPostIsNeverReplayedAndPreservesSpacesAndLiteralPluses() = runBlocking {
+        var signIns = 0
+        var posts = 0
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> {
+                    signIns++
+                    respond("synthetic site")
+                }
+                Url(JWXT_QUERY) -> if (request.method == HttpMethod.Post) {
+                    posts++
+                    val fields = request.bodyText().split('&').map { field ->
+                        URLDecoder.decode(field.substringBefore('='), Charsets.UTF_8) to
+                            URLDecoder.decode(field.substringAfter('='), Charsets.UTF_8)
+                    }
+                    assertEquals(listOf("name" to " a b ", "name" to "a+b", "empty" to ""), fields)
+                    respond("", HttpStatusCode.Unauthorized)
+                } else respond("renewed")
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertFailsWith<AuthExpiredException> {
+                session.request(JWXT_QUERY, "name=+a+b+&name=a%2Bb&empty=", false)
+            }
+            assertEquals(1, posts)
+            assertEquals(1, signIns)
+            assertEquals("renewed", session.request(JWXT_QUERY, null, false))
+            assertEquals(2, signIns)
+        }
+    }
+
+    @Test
+    fun unrelatedRedirectAndForbiddenDoNotReauthenticate() = runBlocking {
+        var signIns = 0
+        var requests = 0
+        val unrelated = "https://fixture.xjtu.edu.cn/other"
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> {
+                    signIns++
+                    respond("synthetic site")
+                }
+                Url(JWXT_QUERY) -> if (++requests == 1) redirect(unrelated)
+                    else respond("synthetic denial", HttpStatusCode.Forbidden)
+                Url(unrelated) -> respond("", HttpStatusCode.Unauthorized)
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertEquals("校园请求跳转到非预期站点",
+                assertFailsWith<IOException> { session.request(JWXT_QUERY, null, false) }.message)
+            assertEquals("服务返回 HTTP 403",
+                assertFailsWith<IOException> { session.request(JWXT_QUERY, null, false) }.message)
+            assertEquals(1, signIns)
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test
+    fun campusCardRebuildsBearerHeaderOnlyForConfirmedJsonExpiry() = runBlocking {
+        var tokens = 0
+        var requests = 0
+        val businessError = """{"code":4010,"data":{"code":401,"message":"Unauthorized"}}"""
+        withSession(handler = { request ->
+            when (request.url.encodedPath) {
+                "/berserker-base/redirect" -> redirect(CARD_ORIGIN + "/plat/?ticket=synthetic")
+                "/plat/" -> respond("synthetic card landing")
+                "/berserker-auth/oauth/token" -> respond("""{"access_token":"synthetic-${++tokens}"}""")
+                "/berserker-base/user" -> respond(
+                    """{"code":200,"data":{"cardAccount":"fixture","name":"fixture","sno":"fixture"}}""",
+                )
+                "/fixture/card" -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals("bearer synthetic-$tokens", request.headers["Synjones-Auth"])
+                    when (++requests) {
+                        1 -> respond(businessError)
+                        2 -> respond("""{"code":"401"}""")
+                        4 -> respond("""{"message":"synthetic token 已过期"}""")
+                        else -> respond("""{"code":200}""")
+                    }
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertEquals(businessError, session.request(CARD_ORIGIN + "/fixture/card", null, false))
+            assertEquals(1, tokens)
+            assertEquals("""{"code":200}""", session.request(CARD_ORIGIN + "/fixture/card", null, false))
+            assertEquals(2, tokens)
+            assertEquals("""{"code":200}""", session.request(CARD_ORIGIN + "/fixture/card", null, false))
+            assertEquals(3, tokens)
+            assertEquals(5, requests)
+        }
+    }
+
+    @Test
+    fun libraryRenewsTheGatewayAfterSameHostLoginLanding() = runBlocking {
+        var seatLogins = 0
+        var gatewayLogins = 0
+        var requests = 0
+        val library = CampusSession.LIBRARY_GATEWAY
+        val query = "$library/seat/fixture"
+        withSession(handler = { request ->
+            when (request.url) {
+                Url("$library/seat/") -> {
+                    seatLogins++
+                    respond("synthetic seat page")
+                }
+                Url(query) -> if (++requests == 1) redirect("/login/") else respond("renewed")
+                Url("$WEBVPN_ORIGIN/login/") -> respond("synthetic gateway before login")
+                Url("$WEBVPN_ORIGIN/login?cas_login=true") -> {
+                    gatewayLogins++
+                    redirect("$library/seat/previous")
+                }
+                Url("$library/seat/previous") -> respond("synthetic seat denial", HttpStatusCode.Forbidden)
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertEquals("renewed", session.request(query, null, false))
+            assertEquals(1, gatewayLogins)
+            assertEquals(2, seatLogins)
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test
+    fun emptyLmsPostSendsValidJsonAndBusinessForbiddenKeepsTheSite() = runBlocking {
+        var signIns = 0
+        val query = LmsLogin.BASE_URL + "/api/fixture"
+        withSession(handler = { request ->
+            when {
+                request.url.toString().substringBefore('?') == LmsLogin.AUTH_URL -> {
+                    signIns++
+                    val state = assertNotNull(request.url.parameters["state"])
+                    redirect(LmsLogin.REDIRECT_URI + "?code=synthetic&state=$state")
+                }
+                request.url.encodedPath == "/auth/callback" -> respond("synthetic LMS callback")
+                request.url == Url(LmsLogin.TOKEN_URL) -> respond("""{"access_token":"synthetic"}""")
+                request.url.encodedPath == "/next/api/login" ->
+                    respond("", headers = headersOf(LmsLogin.SESSION_HEADER, "synthetic-session"))
+                request.url == Url(query) && request.method == HttpMethod.Post -> {
+                    assertEquals(ContentType.Application.Json, request.body.contentType?.withoutParameters())
+                    assertEquals("{}", request.bodyText())
+                    respond("没有权限", HttpStatusCode.Forbidden)
+                }
+                request.url == Url(query) -> respond("synthetic data")
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            assertEquals("服务返回 HTTP 403",
+                assertFailsWith<IOException> { session.request(query, "", false) }.message)
+            assertEquals("synthetic data", session.request(query, null, false))
+            assertEquals(1, signIns)
+        }
+    }
+
+    @Test
+    fun closeCancelsMfaInputAndTheOperationWaitingForItsLock() = runBlocking {
+        val mfa = MfaCoordinator()
+        val detach = mfa.attachMfaHost()
+        try {
+            withSession(mfa, handler = { request ->
+                when (request.url) {
+                    Url(JWXT_URL) -> redirect(CAS_LOGIN)
+                    Url(CAS_LOGIN) -> respond(SAFETY_FORM)
+                    else -> error("Unexpected fixture request")
+                }
+            }) { session ->
+                withContext(Dispatchers.IO) {
+                    withTimeout(5_000) {
+                        val verifying = async { session.verify(includeYwtb = false) }
+                        mfa.awaitingMfaInput.first { it }
+                        // The same dispatcher lets this operation enter the mutex before async returns.
+                        val waiting = async(start = CoroutineStart.UNDISPATCHED) {
+                            session.request(JWXT_QUERY, null, false)
+                        }
+                        assertFalse(waiting.isCompleted)
+                        session.close()
+                        assertFailsWith<CancellationException> { verifying.await() }
+                        assertFailsWith<CancellationException> { waiting.await() }
+                        assertNull(mfa.activeMfaRequest.value)
+                        assertFalse(mfa.awaitingMfaInput.value)
+                        assertFailsWith<CancellationException> { session.request(JWXT_QUERY, null, false) }
+                    }
+                }
+            }
+        } finally {
+            detach()
+        }
+    }
+
+    @Test
+    fun closeCancelsAnInFlightBusinessRequest() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> respond("synthetic site")
+                Url(JWXT_QUERY) -> try {
+                    started.complete(Unit)
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            withTimeout(5_000) {
+                val request = async { session.request(JWXT_QUERY, null, false) }
+                started.await()
+                session.close()
+                assertFailsWith<CancellationException> { request.await() }
+                stopped.await()
+            }
+        }
+    }
+
+    @Test
+    fun callerCancellationKeepsItsCauseAndDoesNotCloseTheSession() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        var requests = 0
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> respond("synthetic site")
+                Url(JWXT_QUERY) -> if (++requests == 1) {
+                    try {
+                        started.complete(Unit)
+                        awaitCancellation()
+                    } finally {
+                        stopped.complete(Unit)
+                    }
+                } else respond("still available")
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            withTimeout(5_000) {
+                val request = async { session.request(JWXT_QUERY, null, false) }
+                started.await()
+                request.cancel(CancellationException("synthetic caller cancellation"))
+                assertEquals("synthetic caller cancellation",
+                    assertFailsWith<CancellationException> { request.await() }.message)
+                stopped.await()
+                assertEquals("still available", session.request(JWXT_QUERY, null, false))
+            }
+        }
+    }
+
+    private suspend fun withSession(
+        mfa: MfaCoordinator = MfaCoordinator(),
+        handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
+        test: suspend (CampusSession) -> Unit,
+    ) {
+        val client = CasClient.create(engine = MockEngine { request ->
+            if (request.url == Url(PUBLIC_KEY_URL)) respond(publicKey) else handler(request)
+        })
+        val session = CampusSession(Account("synthetic-account", "synthetic-password", fpVisitorId = "synthetic-visitor"), mfa, client)
+        try {
+            test(session)
+        } finally {
+            session.close()
+        }
+    }
+
+    private fun HttpRequestData.bodyText(): String =
+        assertIs<OutgoingContent.ByteArrayContent>(body).bytes().decodeToString()
+
+    private fun MockRequestHandleScope.redirect(url: String) =
+        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, url))
+
+    private companion object {
+        const val JWXT_URL = XJTULogin.JWXT_URL
+        const val JWXT_QUERY = "https://jwxt.xjtu.edu.cn/jwapp/fixture"
+        const val CAS_LOGIN = "https://login.xjtu.edu.cn/cas/login?service=synthetic"
+        const val PUBLIC_KEY_URL = "https://login.xjtu.edu.cn/cas/jwt/publicKey"
+        const val CARD_ORIGIN = CampusCardLogin.BASE_URL
+        const val WEBVPN_ORIGIN = "https://webvpn.xjtu.edu.cn"
+        const val CAS_FORM = """<form id="fm1" action="/cas/login"><input name="execution" value="synthetic"></form>"""
+        const val SAFETY_FORM = """<title>Safety Verify</title><form id="fm1">
+            <input name="execution" value="synthetic">
+            <input name="secState" value="synthetic">
+            <input name="_eventId" value="submit">
+            </form>"""
+
+        val publicKey by lazy {
+            val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            Base64.getEncoder().encodeToString(key.public.encoded)
+        }
+    }
+}

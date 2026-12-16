@@ -17,6 +17,9 @@ import io.ktor.util.reflect.TypeInfo
 import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -53,11 +56,24 @@ internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest {
 /** CAS calls are synchronous in the shared site clients. Call only from an I/O worker. */
 internal class CasLock(@Suppress("UNUSED_PARAMETER") fair: Boolean) {
     private val gate = Mutex()
-    fun lock() = runBlocking { gate.lock() }
+    fun lock(client: CasClient? = null) {
+        // A cancelled runBlocking may throw after lock() has already returned.
+        var acquired = false
+        try {
+            runBlocking(client?.callContext ?: kotlin.coroutines.EmptyCoroutineContext) {
+                gate.lock()
+                acquired = true
+            }
+        } catch (failure: Throwable) {
+            if (acquired) gate.unlock()
+            throw failure
+        }
+    }
     fun unlock() = gate.unlock()
 }
 
-internal fun casPause(millis: Long) = runBlocking { delay(millis) }
+internal fun casPause(millis: Long, client: CasClient?) =
+    runBlocking(client?.callContext ?: kotlin.coroutines.EmptyCoroutineContext) { delay(millis) }
 internal fun casArchitecture() = ""
 
 class CasResponse internal constructor(
@@ -104,17 +120,39 @@ class CasClient internal constructor(
     private val lifetime: Job,
     private val cookies: CookiesStorage,
     private val landing: (CasUrl) -> Boolean = { false },
+    private val caller: MutableStateFlow<Job?> = MutableStateFlow(null),
 ) {
-    internal fun forSite(isLanding: (CasUrl) -> Boolean) = CasClient(http, lifetime, cookies, isLanding)
+    internal fun forSite(isLanding: (CasUrl) -> Boolean) = CasClient(http, lifetime, cookies, isLanding, caller)
+
+    internal val callContext: Job get() = caller.value ?: lifetime
+
+    // CampusSession serializes authentication. All site views share this binding, including
+    // MFA callbacks on other workers. A failed request must not cancel the surrounding screen.
+    internal suspend fun <T> withCasCaller(block: suspend () -> T): T {
+        val operation = SupervisorJob(currentCoroutineContext().job)
+        if (!caller.compareAndSet(null, operation)) {
+            operation.cancel()
+            error("Overlapping authentication on the same session")
+        }
+        val closed = lifetime.invokeOnCompletion { operation.cancel() }
+        try {
+            return block()
+        } finally {
+            closed.dispose()
+            caller.compareAndSet(operation, null)
+            operation.cancel()
+        }
+    }
+
     internal fun close() {
         lifetime.cancel()
         http.close()
     }
 
-    internal fun casCall(request: CasRequest): CasResponse = runBlocking(lifetime) { exchange(request) }
+    internal fun casCall(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request) }
     fun casCall(request: CasAuthRequest): CasResponse = casCall(request.request)
 
-    internal fun casSaveSessionCookie(baseUrl: String, value: String) = runBlocking(lifetime) {
+    internal fun casSaveSessionCookie(baseUrl: String, value: String) = runBlocking(callContext) {
         val url = casUrlOrNull(baseUrl)?.takeIf { it.isCasOrigin() } ?: throw IOException("认证会话地址无效")
         cookies.addCookie(
             url,

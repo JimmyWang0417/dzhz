@@ -202,7 +202,7 @@ struct Index {
           if (command.id !== 0) native.receive(command.id, 0, '未知请求')
           return
       }
-      native.receive(command.id, 1, response)
+      if (command.id !== 0) native.receive(command.id, 1, response)
     } catch (e) {
       const msg = (e as Error).message || ''
       // System errors may contain full request URLs. Show only local messages.

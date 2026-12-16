@@ -126,7 +126,19 @@ internal fun PhoneApp() {
     val epoch = identity.epoch
     var busy by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
+    val retryStorage: (() -> Unit)? = if (identity.unavailable) {
+        { scope.action { accounts.restore() } }
+    } else null
     val loggedIn = active != null
+    LaunchedEffect(epoch, target == profile, identity.unavailable) {
+        if (loggedIn && target == profile && !identity.unavailable) {
+            try {
+                accounts.refreshProfile(epoch)
+            } catch (_: com.xjtu.toolbox.platform.SecureStoreUnavailable) {
+                // The shared account notice exposes the retry.
+            }
+        }
+    }
     val http = remember(epoch) { campusTransport(epoch, interactive = false) }
     val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
     val announcements = remember { PhoneBulletins() }
@@ -186,7 +198,7 @@ internal fun PhoneApp() {
     }
     LaunchedEffect(Unit) { while (isActive) handleIntent(Host.nextIntent()) }
     fun login(username: String, password: String) {
-        if (busy) return
+        if (busy || !identity.ready || identity.unavailable) return
         busy = true
         loginError = null
         scope.launch {
@@ -299,7 +311,7 @@ internal fun PhoneApp() {
                                             },
                                             busy || !identity.ready, ::open, ::login,
                                             { scope.action { accounts.logout() } }, scrollBehavior, top, bottom,
-                                            loginError, { loginError = it },
+                                            loginError, { loginError = it }, retryStorage,
                                         )
                                         current == AppRoute.Accounts -> AccountManagerScreen(
                                             accountManager = accounts, activeAccountId = active?.accountId,
@@ -307,8 +319,8 @@ internal fun PhoneApp() {
                                             canManageRealAccounts = identity.ready && !identity.unavailable,
                                             accountsRevision = identity,
                                             onOpenSettings = if (!loggedIn) { { open(AppRoute.Settings) } } else null,
-                                            notice = if (identity.unavailable) "安全存储暂时不可用，请解锁设备后重试" else null,
-                                            onRetryNotice = if (identity.unavailable) { { scope.action { accounts.restore() } } } else null,
+                                            notice = if (identity.unavailable) ACCOUNT_STORAGE_UNAVAILABLE else null,
+                                            onRetryNotice = retryStorage,
                                             onBack = ::back,
                                         )
                                         !loggedIn && site != null && !current.usableWithoutAccount &&
@@ -321,7 +333,7 @@ internal fun PhoneApp() {
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
                                         current == AppRoute.Main -> HomeScreen(
-                                            host = PhoneHome(schedule.takeIf { loggedIn }, announcements, ::external, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
+                                            host = PhoneHome(accountType, schedule.takeIf { loggedIn }, announcements, ::external, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
                                             extraBottomPadding = bottom, contentTopPadding = top,
                                             contentTopShift = insets.contentTopShift,
                                             topBarSearch = { MobileSearchField(search) },
@@ -419,6 +431,7 @@ internal fun PhoneApp() {
 
 @Composable
 private fun PhoneHome(
+    audience: AccountType,
     schedule: PhoneScheduleHost?,
     announcements: PhoneBulletins,
     external: (String) -> Unit,
@@ -447,6 +460,7 @@ private fun PhoneHome(
             loggedIn = schedule != null, loaded = true, scheduleMissing = term?.start == null,
         )
     }
+    val audienceNow = rememberUpdatedState(audience)
     val todayNow = rememberUpdatedState(now.date)
     val weekNow = rememberUpdatedState(HomeHero.weekNumber(term?.start, now.date))
     val nextNow = rememberUpdatedState(next)
@@ -459,7 +473,7 @@ private fun PhoneHome(
     return remember(schedule) { object : MobileHomeHost(
         today = { todayNow.value },
     ) {
-        override val audience = AccountType.UNDERGRADUATE
+        override val audience get() = audienceNow.value
         override val openableRouteIds = supported
         override val weekNumber get() = weekNow.value
         override val nextUp get() = nextNow.value

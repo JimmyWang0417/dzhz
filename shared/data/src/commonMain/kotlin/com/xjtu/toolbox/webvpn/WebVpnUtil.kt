@@ -20,7 +20,7 @@ object WebVpnUtil : WebVpnCodec {
     override fun toVpnUrl(url: String): String = getVpnUrl(url)
     override fun fromVpnUrl(vpnUrl: String): String? = getOriginalUrl(vpnUrl)
 
-    private const val INSTITUTION = "webvpn.xjtu.edu.cn"
+    private const val INSTITUTION = WebVpnUrl.INSTITUTION
 
     /** 网关自身的 origin。WEBVPN 模式下所有请求在网关看来都来自这里。 */
     const val GATEWAY_ORIGIN = "https://$INSTITUTION"
@@ -28,7 +28,7 @@ object WebVpnUtil : WebVpnCodec {
     private val IV = "wrdvpnisthebest!".toByteArray(Charsets.UTF_8)
     private val IV_HEX = IV.joinToString("") { "%02x".format(it) }
 
-    const val WEBVPN_LOGIN_URL = "https://webvpn.xjtu.edu.cn/login?cas_login=true"
+    const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
 
     /**
      * AES-128-CFB 加密（segment_size=128）
@@ -120,14 +120,12 @@ object WebVpnUtil : WebVpnCodec {
 
     /** 网关的登录前页 `/login`（不带 cas_login、ticket）：没有网关会话时访问任何代理地址都会被 302 到这里。 */
     fun isLoginLanding(url: okhttp3.HttpUrl): Boolean =
-        url.host == INSTITUTION && url.encodedPath.trimEnd('/') == "/login" &&
-            url.queryParameter("cas_login") == null && url.queryParameter("ticket") == null
+        WebVpnUrl.isLoginLanding(url.host, url.encodedPath, url.queryParameter("cas_login"), url.queryParameter("ticket"))
 
     /** 上面那条的字符串/Ktor 版本——给 Ktor 形状的出口（`SiteSession.sendWithReAuth`）用。 */
     fun isLoginLanding(url: String): Boolean {
         val parsed = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return false
-        return parsed.host == INSTITUTION && parsed.encodedPath.trimEnd('/') == "/login" &&
-            parsed.parameters["cas_login"] == null && parsed.parameters["ticket"] == null
+        return WebVpnUrl.isLoginLanding(parsed)
     }
 
     /**

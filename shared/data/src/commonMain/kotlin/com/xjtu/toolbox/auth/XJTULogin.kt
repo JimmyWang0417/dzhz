@@ -496,7 +496,7 @@ open class XJTULogin(
             val request = CasRequest("https://login.xjtu.edu.cn/cas/mfa/detect", headers = mapOf("Referer" to postUrl), form = formBody)
 
             // mfa/detect 携带密码，同样计入风控闸门
-            val response = CasGate.withCredentialPost(submittedCredential()) { client.casCall(request) }
+            val response = CasGate.withCredentialPost(submittedCredential(), client = client) { client.casCall(request) }
             val responseStr = response.casText()
             val data = try {
                 responseStr.safeParseJsonObject()
@@ -541,7 +541,7 @@ open class XJTULogin(
 
         // 使用原始 client（自动重定向）。凭据 POST 经 CasGate 全局串行 + 限频，防风控。
         // 刚在本次 login() 内做过 mfa/detect 时，登录 POST 属于同一流程，免去重复间隔平滑。
-        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow) { client.casCall(request) }
+        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow, client = client) { client.casCall(request) }
         val loginBody = loginResponse.casText()
 
         return processLoginResponse(loginResponse, loginBody)
@@ -742,7 +742,7 @@ open class XJTULogin(
             "geolocation" to "",
         )
         val loginResp = try {
-            CasGate.withCredentialPost(submittedCredential()) {
+            CasGate.withCredentialPost(submittedCredential(), client = client) {
                 client.casCall(CasRequest(casResp.casUrl.toString(), form = formBody))
             }
         } catch (e: CasGate.ThrottledException) {

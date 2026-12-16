@@ -19,7 +19,8 @@ typealias CasResponse = Response
 typealias CasUrl = HttpUrl
 internal typealias CasLock = java.util.concurrent.locks.ReentrantLock
 
-internal fun casPause(millis: Long) {
+internal fun CasLock.lock(@Suppress("UNUSED_PARAMETER") client: CasClient?) = lock()
+internal fun casPause(millis: Long, @Suppress("UNUSED_PARAMETER") client: CasClient?) {
     try {
         Thread.sleep(millis)
     } catch (e: InterruptedException) {

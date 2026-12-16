@@ -182,6 +182,55 @@ class CasAuthenticationTest {
         }
 
     @Test
+    fun leavingThePageCancelsOnlyTheInFlightCasCall() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        withMockCas({
+            get(LOGIN_URL) {
+                started.complete(Unit)
+                try { awaitCancellation() } finally { stopped.complete(Unit) }
+            }
+            get(LOGIN_URL) { respond("next request") }
+        }) { client ->
+            val attempt = async(Dispatchers.IO) {
+                client.withCasCaller { client.forSite { false }.casCall(CasRequest(LOGIN_URL)) }
+            }
+            started.await()
+            attempt.cancel()
+            stopped.await()
+            assertFailsWith<CancellationException> { attempt.await() }
+            client.withCasCaller {
+                assertEquals("next request", client.casCall(CasRequest(LOGIN_URL)).casText())
+            }
+        }
+    }
+
+    @Test
+    fun cancellingAQueuedLoginDoesNotStrandTheCredentialGate() = runTest {
+        val gate = CasLock(true)
+        val waiting = CompletableDeferred<Unit>()
+        withMockCas({}) { client ->
+            gate.lock()
+            try {
+                val attempt = async(Dispatchers.IO) {
+                    client.withCasCaller {
+                        waiting.complete(Unit)
+                        gate.lock(client)
+                        try { error("cancelled waiter entered gate") } finally { gate.unlock() }
+                    }
+                }
+                waiting.await()
+                attempt.cancel()
+                assertFailsWith<CancellationException> { attempt.await() }
+            } finally {
+                gate.unlock()
+            }
+            gate.lock(client)
+            gate.unlock()
+        }
+    }
+
+    @Test
     fun closingTheSessionPropagatesCancellationWhileSendingAnMfaCode() = runTest {
         val mfa = MfaCoordinator()
         val detach = mfa.attachMfaHost()

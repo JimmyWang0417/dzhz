@@ -3,7 +3,11 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountVerification
 import com.xjtu.toolbox.account.freshRsaPublicKey
+import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.lms.LmsLogin
+import com.xjtu.toolbox.ywtb.YwtbProfile
+import com.xjtu.toolbox.webvpn.WebVpnUrl
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.xjtu.toolbox.platform.secureRandomInt
 import com.xjtu.toolbox.util.toHex
 import io.ktor.http.*
@@ -11,6 +15,10 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlin.time.Clock
 
 /** A session has one owner, one cookie jar and a serial CAS login gate. */
@@ -20,9 +28,27 @@ internal class CampusSession(
     private val client: CasClient,
 ) {
     private val lock = Mutex()
+    private val identityType = MutableStateFlow(account.accountType)
+
+    fun applyIdentityType(type: AccountType) { identityType.value = type }
+
+    suspend fun fetchProfile() = inSession {
+        val auth = ensure(LoginType.YWTB, interactive = false) as YwtbLogin
+        val token = auth.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
+        val response = client.exchange(CasRequest(
+            YwtbProfile.URL, YwtbProfile.headers + ("x-id-token" to token),
+        ))
+        if (response.casUrl != Url(YwtbProfile.URL) || response.code == 401) {
+            lock.withLock { if (sites[LoginType.YWTB] === auth) sites.remove(LoginType.YWTB) }
+            throw AuthExpiredException()
+        }
+        YwtbProfile.parse(response.code, response.casText())
+    }
+
     private val sites = mutableMapOf<LoginType, XJTULogin>()
     private val visitor = account.fpVisitorId ?: ByteArray(16) { secureRandomInt(256).toByte() }.toHex()
     private var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
+    private var webVpnExpired = false
     private val lifetime = Job()
 
     fun close() {
@@ -30,18 +56,58 @@ internal class CampusSession(
         client.close()
     }
 
-    suspend fun verify(includeYwtb: Boolean): AccountVerification {
+    private suspend fun <T> inSession(block: suspend () -> T): T = coroutineScope {
+        // Keep the caller as parent and let closing the session cancel this operation as well.
+        val operation = coroutineContext.job
+        val registration = lifetime.invokeOnCompletion { operation.cancel() }
+        try {
+            operation.ensureActive()
+            block()
+        } finally {
+            registration.dispose()
+        }
+    }
+
+    suspend fun verify(includeYwtb: Boolean): AccountVerification = inSession {
         ensure(LoginType.JWXT, interactive = true, fresh = true)
         if (includeYwtb) ensure(LoginType.YWTB, interactive = true)
-        return AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
+        AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
     }
 
     private suspend fun ensure(type: LoginType, interactive: Boolean, fresh: Boolean = false) =
         withContext(Dispatchers.IO) {
-            val caller = currentCoroutineContext()
             lock.withLock {
+                currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 sites[type]?.let { return@withLock it }
+
+                suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String) {
+                    client.withCasCaller {
+                        auth.authenticateSite(account.accountId, account.password, siteKey, siteLabel,
+                            identityType.value.toXjtuLoginAccountType(), !interactive, mfa) {
+                            currentCoroutineContext().ensureActive()
+                            lifetime.ensureActive()
+                        }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    key = auth.getRsaPublicKey() ?: key
+                }
+
+                if (type == LoginType.LIBRARY && webVpnExpired) {
+                    // As in the APK, the gateway can resume yet land on a business page with a non-2xx status.
+                    val resumed = client.exchange(CasRequest(WEBVPN_LOGIN_URL))
+                    if (needsWebVpnLogin(resumed.casUrl)) {
+                        val gateway = object : XJTULogin(WEBVPN_LOGIN_URL, client, visitor, key) {
+                            override fun postLogin(response: CasResponse) {
+                                if (needsWebVpnLogin(response.casUrl)) {
+                                    throw IOException("WebVPN 登录没有完成，请重新登录")
+                                }
+                            }
+                        }
+                        authenticate(gateway, "webvpn", "WebVPN")
+                    }
+                    webVpnExpired = false
+                }
                 val auth = when (type) {
                     LoginType.JWXT -> JwxtLogin(client, visitor, key, allowExistingSession = !fresh)
                     LoginType.YWTB -> YwtbLogin(client, visitor, key)
@@ -50,19 +116,13 @@ internal class CampusSession(
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
                     else -> throw IllegalArgumentException("不支持的认证类型")
                 }
-                auth.authenticateSite(account.accountId, account.password, type.name, type.label,
-                    account.accountType.toXjtuLoginAccountType(), !interactive, mfa) {
-                    caller.ensureActive()
-                    lifetime.ensureActive()
-                }
-                key = auth.getRsaPublicKey() ?: key
+                authenticate(auth, type.name, type.label)
                 sites[type] = auth
                 auth
             }
         }
 
-    suspend fun request(url: String, body: String?, interactive: Boolean): String {
-        val target = Url(url)
+    suspend fun request(url: String, body: String?, interactive: Boolean): String = inSession {
         val type = when {
             url.startsWith(LIBRARY_GATEWAY + "/") -> LoginType.LIBRARY
             url.startsWith(LmsLogin.BASE_URL + "/") -> LoginType.LMS
@@ -70,6 +130,17 @@ internal class CampusSession(
             url.startsWith(XJTULogin.JWXT_URL.substringBefore("/jwapp/") + "/jwapp/") -> LoginType.JWXT
             else -> throw IOException("校园请求地址无效")
         }
+        requestSite(type, url, body, interactive)
+    }
+
+    private suspend fun requestSite(
+        type: LoginType,
+        url: String,
+        body: String?,
+        interactive: Boolean,
+        retried: Boolean = false,
+    ): String {
+        val target = Url(url)
         val site = ensure(type, interactive)
         val request = if (site is CampusCardLogin) {
             require(body == null)
@@ -79,25 +150,58 @@ internal class CampusSession(
             if (type == LoginType.LMS) headers["Referer"] = LmsLogin.BASE_URL + "/user/courses"
             CasRequest(url, headers,
                 form = body?.takeUnless { type == LoginType.LMS }?.let { raw ->
-                    parseQueryString(raw).entries().flatMap { (k, values) -> values.map { k to it } }
+                    // Decode form spaces before query parsing. Encoded literal plus signs stay intact.
+                    parseQueryString(raw.replace("+", "%20")).entries().flatMap { (k, values) -> values.map { k to it } }
                 },
-                json = body?.takeIf { type == LoginType.LMS },
+                json = body?.takeIf { type == LoginType.LMS }?.ifEmpty { "{}" },
             )
         }
+        lifetime.ensureActive()
         val response = client.exchange(request)
+        currentCoroutineContext().ensureActive()
         lifetime.ensureActive()
         val text = response.casText()
-        if (response.casUrl.host != target.host || response.code == 401 || response.code == 403 ||
-            (text.trimStart().startsWith("<") && CasLoginPages.isAuthFailureResponse(text))) {
-            lock.withLock { if (sites[type] === site) sites.remove(type) }
+        val sameHost = response.casUrl.host.equals(target.host, ignoreCase = true)
+        val gatewayLogin = WebVpnUrl.isLoginLanding(response.casUrl)
+        if (gatewayLogin || XJTULogin.isCasLoginUrl(response.casUrl) ||
+            (text.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(text)) ||
+            (sameHost && (response.code == 401 || type == LoginType.CAMPUS_CARD && isCampusCardAuthFailure(text)))
+        ) {
+            lock.withLock {
+                if (sites[type] === site) {
+                    sites.remove(type)
+                    if (type == LoginType.LIBRARY && gatewayLogin) webVpnExpired = true
+                }
+            }
+            // A non-null body is a POST, including the empty-body convention.
+            if (body == null && !retried) return requestSite(type, url, body, interactive, retried = true)
             throw AuthExpiredException(type.label)
         }
+        if (!sameHost) throw IOException("校园请求跳转到非预期站点")
         if (response.code !in 200..299) throw IOException("服务返回 HTTP " + response.code)
         return text
     }
 
+    private fun isCampusCardAuthFailure(text: String): Boolean {
+        if (!text.trimStart().startsWith('{')) return false
+        val root = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: return false
+        // The APK's card API checks the top-level business code exactly.
+        return when (CampusCardContract.businessCode(root)) {
+            "401" -> true
+            "200" -> false
+            else -> (root["message"] as? JsonPrimitive)?.contentOrNull
+                ?.let(CampusCardContract::isAuthFailureBody) == true
+        }
+    }
+
     companion object {
+        private const val WEBVPN_HOST = WebVpnUrl.INSTITUTION
+        private const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
+
         // HTTPS gateway for the university's HTTP-only library service.
-        const val LIBRARY_GATEWAY = "https://webvpn.xjtu.edu.cn/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
+        const val LIBRARY_GATEWAY = "https://$WEBVPN_HOST/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
+
+        private fun needsWebVpnLogin(url: Url): Boolean =
+            WebVpnUrl.isLoginLanding(url) || XJTULogin.casPath(url) != null
     }
 }

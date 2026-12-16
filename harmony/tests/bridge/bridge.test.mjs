@@ -407,6 +407,18 @@ if (baseline) {
     assert.equal(host.page.webRequests.length, 0)
   })
 
+  test('account reset posted without a reply does not inject a launch intent', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue({ id: 0, op: 'reset', value: '' })
+    await host.flush()
+    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true]])
+    assert.deepEqual(host.replies, [])
+    await host.acceptView('xjtu://fixture/real-link')
+    await host.flush()
+    assert.deepEqual(host.replies, [[0, 1, 'xjtu://fixture/real-link']])
+  })
+
   test('explicit reset cancels the open Web request and clears incognito data', async () => {
     const host = setup()
     host.show()

@@ -31,6 +31,7 @@ internal fun PhoneProfile(
     extraBottomPadding: Dp,
     loginError: String?,
     onLoginErrorChange: (String?) -> Unit,
+    onRetryStorage: (() -> Unit)?,
     loginStage: String = "认证中…",
     loginProgress: Float = 0.1f,
     privacyNote: String = PROFILE_LOGIN_PRIVACY_NOTE,
@@ -60,6 +61,7 @@ internal fun PhoneProfile(
             onLoginErrorChange = onLoginErrorChange,
             onLogin = onLogin,
             privacyNote = privacyNote,
+            onRetryStorage = onRetryStorage,
         )
     }
 }

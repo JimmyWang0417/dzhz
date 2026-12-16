@@ -250,6 +250,8 @@ class ProfileLoginFields {
     internal var password by mutableStateOf("")
 }
 
+const val ACCOUNT_STORAGE_UNAVAILABLE = "安全存储暂时不可用，请解锁设备后重试"
+
 /** “我的”统一认证表单。宿主执行登录并回传进度和错误。 */
 @Composable
 fun ProfileLoginCard(
@@ -262,7 +264,12 @@ fun ProfileLoginCard(
     onLogin: (String, String) -> Unit,
     modifier: Modifier = Modifier,
     privacyNote: String = PROFILE_LOGIN_PRIVACY_NOTE,
+    onRetryStorage: (() -> Unit)? = null,
 ) {
+    if (onRetryStorage != null) {
+        StatusNotice(ACCOUNT_STORAGE_UNAVAILABLE, onRetryStorage)
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()

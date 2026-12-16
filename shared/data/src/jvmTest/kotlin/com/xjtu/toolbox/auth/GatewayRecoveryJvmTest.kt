@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
  */
 class GatewayRecoveryJvmTest {
 
+    // SessionManager and XJTULogin can initialize the process-wide client before site fixtures run.
+    init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
+
     private class AlwaysFailSite : SiteSession("gateway-test", "网关测试站") {
         override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
         override fun isAuthFailureResponse(response: okhttp3.Response, bodyPreview: String?) = true

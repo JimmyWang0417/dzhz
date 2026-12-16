@@ -1,29 +1,54 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import io.ktor.client.engine.mock.*
 import io.ktor.http.*
 import java.security.KeyPairGenerator
 import java.util.Base64
 import kotlin.test.*
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 
 /** The real controller, transaction layer, CAS and vault schema with only the OS and server replaced. */
 class KtorAccountsTest {
     private val original = AccountContext.activeAccountId
     private val originalType = AccountContext.activeAccountType
-    private val vault = Vault()
+    private val originalEpoch = AccountContext.switchEpoch
+    private val vault = SyntheticAccountVault()
     private val store = AccountStore { vault }
     private val erased = mutableListOf<String>()
+    private var browserResets = 0
+    private var memoryResets = 0
     private var calls = 0
     private var rejectLanding = false
     private var landings = 0
-    private val accounts = KtorAccounts(store, {}, {}, erased::add) {
+    private var userInfo = """{"data":{"attributes":{"identityTypeName":"硕士研究生","userName":"synthetic"}}}"""
+    private var ywtbChecks = 0
+    private var rejectYwtb = false
+    private var handleRequest: suspend () -> Unit = {}
+    private var afterErase: () -> Unit = {}
+    private val accounts = KtorAccounts(store, { browserResets++ }, { memoryResets++ }, {
+        erased.add(it)
+        afterErase()
+    }) {
         CasClient.create(engine = MockEngine { req ->
             calls++
             when {
+                req.url.toString() == com.xjtu.toolbox.ywtb.YwtbProfile.URL -> {
+                    assertTrue(req.headers["x-id-token"] == "fixture")
+                    assertEquals("PC", req.headers["x-device-info"])
+                    respond(userInfo)
+                }
+                req.url.toString() == fixtureRequest -> {
+                    handleRequest()
+                    respond("fixture", HttpStatusCode.OK)
+                }
+                req.url.parameters["service"]?.startsWith("https://ywtb.xjtu.edu.cn/") == true -> {
+                    ywtbChecks++
+                    if (rejectYwtb) respond("fixture", HttpStatusCode.ServiceUnavailable)
+                    else respondRedirect("https://ywtb.xjtu.edu.cn/?ticket=fixture.eyJpZFRva2VuIjoiZml4dHVyZSJ9")
+                }
+                req.url.host == "ywtb.xjtu.edu.cn" -> respond("fixture", HttpStatusCode.OK)
                 req.url.parameters["ticket"] == "synthetic" -> {
                     landings++
                     assertEquals(HttpMethod.Get, req.method)
@@ -44,6 +69,25 @@ class KtorAccountsTest {
     @AfterTest fun cleanup() {
         AccountContext.activeAccountId = original
         AccountContext.activeAccountType = originalType
+        AccountContext.switchEpoch = originalEpoch
+    }
+
+    @Test fun profileRefreshUsesTheSharedIdentityAndCannotOverwriteItWithUnknownOrStaleData() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        accounts.refreshProfile(epoch)
+        assertEquals(AccountType.POSTGRADUATE, accounts.state.value.active?.accountType)
+        assertTrue(store.activeAccount()?.nickname == "synthetic")
+        assertEquals(AccountType.POSTGRADUATE, AccountContext.activeAccountType)
+        userInfo = """{"data":{"attributes":{"identityTypeName":"未知"}}}"""
+        accounts.refreshProfile(epoch)
+        assertEquals(AccountType.POSTGRADUATE, store.activeAccount()?.accountType)
+        assertTrue(store.activeAccount()?.nickname == "synthetic")
+        accounts.logout()
+        val before = calls
+        accounts.refreshProfile(epoch)
+        assertEquals(before, calls)
+        assertNull(store.activeAccount())
     }
 
     @Test fun profileCommitsOnlyAfterCasAndLogoutKeepsTheRecord() = runBlocking {
@@ -51,6 +95,7 @@ class KtorAccountsTest {
         assertEquals(0, calls)
         accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
         assertTrue(calls >= 5)
+        assertEquals(0, ywtbChecks)
         assertTrue(store.activeAccount()?.password == "fixture-value")
         val identity = accounts.state.value
         assertTrue(identity.active?.accountId == "synthetic-a")
@@ -99,29 +144,185 @@ class KtorAccountsTest {
         accounts.logout()
     }
 
-    private class Vault : KeyValueStore {
-        var locked = false
-        private val values = mutableMapOf<String, String?>()
-        override fun getString(key: String): String? {
-            if (locked) throw SecureStoreUnavailable("query", -1)
-            return values[key]
+    @Test fun profileReusesTheSavedTypeAndRestoresBeforeSubmitting() = runBlocking {
+        val saved = Account("fixture-postgrad", "synthetic", AccountType.POSTGRADUATE)
+        store.upsert(saved, setActive = true)
+        vault.locked = true
+        accounts.restore()
+        assertFailsWith<SecureStoreUnavailable> {
+            accounts.loginFromProfile("fixture-other", "synthetic", AccountType.UNDERGRADUATE)
         }
-        override fun putString(key: String, value: String?) {
-            if (locked) throw SecureStoreUnavailable("write", -1)
-            values[key] = value
+        assertTrue(accounts.state.value.unavailable)
+        assertEquals(0, calls)
+
+        vault.locked = false
+        assertFailsWith<IllegalStateException> {
+            accounts.loginFromProfile("fixture-other", "synthetic", AccountType.UNDERGRADUATE)
         }
-        override fun remove(key: String) { values.remove(key) }
-        override fun contains(key: String) = key in values
-        override fun clear() = values.clear()
-        override fun getBoolean(key: String, default: Boolean) = default
-        override fun putBoolean(key: String, value: Boolean) = error("unexpected")
-        override fun getInt(key: String, default: Int) = default
-        override fun putInt(key: String, value: Int) = error("unexpected")
-        override fun getStringSet(key: String): Set<String>? = null
-        override fun putStringSet(key: String, value: Set<String>) = error("unexpected")
+        assertEquals(0, calls)
+        assertEquals(saved.accountId, store.activeAccountId())
+        assertEquals(saved.accountId, accounts.state.value.active?.accountId)
+        accounts.loginFromProfile("  ${saved.accountId} ", "synthetic-new", AccountType.UNDERGRADUATE)
+        assertEquals(AccountType.POSTGRADUATE, store.activeAccount()?.accountType)
+        assertEquals(AccountType.POSTGRADUATE, accounts.state.value.active?.accountType)
+        assertEquals(AccountType.POSTGRADUATE, AccountContext.activeAccountType)
     }
 
+    @Test fun failedRemovalAndLogoutKeepTheAuthenticatedSessionUsableAfterRestore() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        val resets = browserResets to memoryResets
+        val before = calls
+        vault.rejectTableWrite = true
+        assertFailsWith<SecureStoreUnavailable> { accounts.removeAccount(firstId, deleteCache = true) }
+        vault.rejectTableWrite = false
+        assertTrue(erased.isEmpty())
+        assertEquals(firstId, accounts.state.value.active?.accountId)
+        assertTrue(accounts.state.value.unavailable)
+        accounts.restore()
+        assertFalse(accounts.state.value.unavailable)
+        assertEquals(epoch, accounts.state.value.epoch)
+        assertEquals("fixture", accounts.request(epoch, fixtureRequest, null, false))
+
+        vault.rejectActivationRemoval = true
+        assertFailsWith<SecureStoreUnavailable> { accounts.logout() }
+        assertTrue(accounts.state.value.unavailable)
+        assertEquals(firstId, AccountContext.activeAccountId)
+        assertEquals(firstId, accounts.state.value.active?.accountId)
+        assertEquals(firstId, store.activeAccountId())
+        vault.rejectActivationRemoval = false
+        accounts.restore()
+        assertEquals(epoch, accounts.state.value.epoch)
+        assertEquals(resets, browserResets to memoryResets)
+        assertEquals("fixture", accounts.request(epoch, fixtureRequest, null, false))
+        assertEquals(before + 2, calls)
+    }
+
+    @Test fun vaultLockAfterCommittedRemovalCannotRepublishTheDeletedSession() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        afterErase = { vault.locked = true }
+        assertFailsWith<SecureStoreUnavailable> { accounts.removeAccount(firstId, deleteCache = true) }
+        assertTrue(accounts.state.value.unavailable)
+        assertNull(accounts.state.value.active)
+        assertNull(AccountContext.activeAccountId)
+        assertEquals(listOf(firstId), erased)
+        vault.locked = false
+        accounts.restore()
+        assertFalse(accounts.state.value.unavailable)
+        assertNull(accounts.state.value.active)
+        assertTrue(store.isEmpty())
+        assertFailsWith<AccountSwitchedException> { accounts.request(epoch, fixtureRequest, null, false) }
+        Unit
+    }
+
+    @Test fun addRequiresYwtbAndPreservesTheCurrentSessionOnVerificationOrWriteFailure() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        val resets = browserResets to memoryResets
+        rejectYwtb = true
+        assertTrue(addSecond().isFailure)
+        assertEquals(1, ywtbChecks)
+        assertEquals(firstId, store.activeAccountId())
+        assertNull(store.get(secondId))
+        assertEquals(epoch, accounts.state.value.epoch)
+
+        rejectYwtb = false
+        vault.rejectActivationWrite = true
+        assertFailsWith<SecureStoreUnavailable> { addSecond() }
+        vault.rejectActivationWrite = false
+        assertTrue(accounts.state.value.unavailable)
+        assertEquals(firstId, store.activeAccountId())
+        assertNull(store.get(secondId))
+        accounts.restore()
+        assertFalse(accounts.state.value.unavailable)
+        assertEquals(epoch, accounts.state.value.epoch)
+        assertEquals(resets, browserResets to memoryResets)
+        val before = calls
+        assertEquals("fixture", accounts.request(epoch, fixtureRequest, null, false))
+        assertEquals(before + 1, calls)
+        assertTrue(erased.isEmpty())
+
+        addSecond().getOrThrow()
+        assertEquals(3, ywtbChecks)
+        assertEquals(secondId, store.activeAccountId())
+        assertEquals(secondId, accounts.state.value.active?.accountId)
+        assertEquals(epoch + 1, accounts.state.value.epoch)
+        assertEquals(resets.first + 1 to resets.second + 1, browserResets to memoryResets)
+        val after = calls
+        assertEquals("fixture", accounts.request(accounts.state.value.epoch, fixtureRequest, null, false))
+        assertEquals(after + 1, calls)
+    }
+
+    @Test fun successfulInactivePasswordUpdateClearsOnlyItsRejection() = runBlocking {
+        store.upsert(Account(firstId), setActive = true)
+        store.upsert(Account(secondId, "synthetic"))
+        accounts.restore()
+        val epoch = accounts.state.value.epoch
+        val first = firstId to "synthetic"
+        val second = secondId to "synthetic"
+        CasGate.markRejected(first.first, first.second)
+        CasGate.markRejected(second.first, second.second)
+        try {
+            vault.rejectTableWrite = true
+            assertFailsWith<SecureStoreUnavailable> { accounts.updatePassword(second.first, second.second) }
+            assertNotNull(CasGate.blockedReason(second))
+            vault.rejectTableWrite = false
+            accounts.updatePassword(second.first, second.second)
+            assertNull(CasGate.blockedReason(second))
+            assertNotNull(CasGate.blockedReason(first))
+            assertEquals(epoch, accounts.state.value.epoch)
+        } finally {
+            CasGate.forgetRejected(first.first)
+            CasGate.forgetRejected(second.first)
+        }
+    }
+
+    @Test fun inFlightFailureAfterSwitchMapsToAccountSwitched() = runBlocking {
+        loginFirst()
+        store.upsert(Account(secondId, "synthetic"))
+        val epoch = accounts.state.value.epoch
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        handleRequest = {
+            started.complete(Unit)
+            finish.await()
+            throw kotlinx.io.IOException("synthetic transport failure")
+        }
+        val result = async { runCatching { accounts.request(epoch, fixtureRequest, null, false) } }
+        try {
+            withTimeout(5_000) { started.await() }
+            accounts.switchTo(secondId)
+        } finally {
+            finish.complete(Unit)
+        }
+        assertTrue(withTimeout(5_000) { result.await() }.exceptionOrNull() is AccountSwitchedException)
+    }
+
+    @Test fun callerCancellationTakesPrecedenceOverAStaleEpoch() = runBlocking {
+        store.upsert(Account(firstId), setActive = true)
+        accounts.restore()
+        val epoch = accounts.state.value.epoch
+        accounts.logout()
+        assertFailsWith<AccountSwitchedException> { accounts.request(epoch, fixtureRequest, null, false) }
+        val failure = CompletableDeferred<Throwable?>()
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            currentCoroutineContext().cancel()
+            failure.complete(runCatching { accounts.request(epoch, fixtureRequest, null, false) }.exceptionOrNull())
+        }.join()
+        assertTrue(failure.await() is CancellationException)
+    }
+
+    private suspend fun loginFirst() {
+        accounts.loginFromProfile(firstId, "synthetic", AccountType.UNDERGRADUATE)
+    }
+
+    private suspend fun addSecond() = accounts.addAccount(secondId, "synthetic", AccountType.UNDERGRADUATE)
+
     companion object {
+        private const val firstId = "synthetic-a"
+        private const val secondId = "synthetic-b"
+        private const val fixtureRequest = "https://jwxt.xjtu.edu.cn/jwapp/fixture"
         private val publicKey by lazy {
             val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
             Base64.getEncoder().encodeToString(key.public.encoded)

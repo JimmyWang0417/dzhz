@@ -718,7 +718,7 @@ private fun AccountIconAction(
 }
 
 @Composable
-private fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
+internal fun StatusNotice(text: String, onRetry: (() -> Unit)? = null) {
     Card(
         modifier = Modifier
             .fillMaxWidth()

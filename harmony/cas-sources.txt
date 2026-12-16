@@ -17,3 +17,5 @@
 **/auth/CampusCardLogin.kt
 **/auth/LmsLogin.kt
 **/network/CampusUserAgent.kt
+**/ywtb/YwtbProfile.kt
+**/webvpn/WebVpnUrl.kt

@@ -31,17 +31,24 @@ internal class KtorAccounts(
     private var session: CampusSession? = null
     private val committed = MutableStateFlow<CampusSession?>(null)
 
-    private fun detach() {
+    private fun closeSession() {
         committed.value = null
-        session?.close()
+        val previous = session
         session = null
+        previous?.close()
+    }
+
+    private fun detach() {
+        closeSession()
         AccountContext.advanceSwitchEpoch()
         clearMemory()
     }
 
     private fun newSession(account: Account) = CampusSession(account, mfa, clientFactory())
 
-    private val host = object : AccountTransactionHost {
+    private val host = object : IsolatedAccountVerificationHost {
+        private var pending: CampusSession? = null
+
         override val loadedAccountId get() = session?.account?.accountId
         override fun clearInMemorySessionState() = detach()
         override fun clearWebStorage() = clearBrowser()
@@ -49,59 +56,85 @@ internal class KtorAccounts(
         override fun reconfigureForAnonymous() { AccountContext.activeAccountType = AccountType.UNDERGRADUATE }
         override fun loadIdentityFromAccount(account: Account) {
             if (session?.account?.accountId != account.accountId) {
-                session?.close()
+                closeSession()
                 session = newSession(account)
             }
         }
-        override fun clearCurrentAuth() { session?.close() }
+        override fun clearCurrentAuth() = closeSession()
         override fun updateActivePassword(accountId: String, newPassword: String) {
             val previous = checkNotNull(session).account
             check(previous.accountId == accountId)
-            CasGate.forgetRejected(accountId)
             detach()
             session = newSession(previous.copy(password = newPassword))
         }
         override suspend fun verifyAccount(account: Account): AccountVerification {
             CasGate.forgetRejected(account.accountId)
-            return checkNotNull(session).verify(includeYwtb = true)
+            // Like APK account management, adding an account requires both JWXT and YWTB.
+            return newSession(account).also { pending = it }.verify(includeYwtb = true)
+        }
+        override fun adoptPreparedAccount() {
+            session = checkNotNull(pending)
+            pending = null
+        }
+        override fun discardPreparedAccount() {
+            val discarded = pending
+            pending = null
+            discarded?.close()
         }
 
-        // Verification writes no files. Never erase retained data on a failed re-add.
-        override suspend fun existingAccountData(accountId: String) = setOf(accountId)
+        override suspend fun existingAccountData(accountId: String) = emptySet<String>()
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
             if (!cookiesOnly && accountId !in keep) deleteData(accountId)
         }
     }
     private val transactions = AccountTransactions(store, host)
 
+    private fun Account.redacted() = copy(password = "", rsaPublicKey = null, fpVisitorId = null)
+
+    private fun liveSession() = session?.takeIf { it.account.accountId == AccountContext.activeAccountId }
+
     private fun publish() {
-        val rows = store.list().map { it.copy(password = "", rsaPublicKey = null, fpVisitorId = null) }
-        val current = session
+        val rows = store.list().map { it.redacted() }
+        val current = liveSession()
         val active = rows.firstOrNull { it.accountId == current?.account?.accountId }
         committed.value = current.takeIf { active != null }
         updates.value = AccountSnapshot(active, rows, ready = true)
     }
 
+    private fun publishUnavailable() {
+        val current = liveSession()
+        committed.value = current
+        updates.value = AccountSnapshot(current?.account?.redacted(), state.value.accounts, ready = true, unavailable = true)
+    }
+
     private suspend fun <T> change(block: suspend () -> T): T = withContext(Dispatchers.IO) {
         lock.withLock {
+            var operationFailure: Throwable? = null
             try {
-                try { block() } finally { publish() }
-            } catch (failure: SecureStoreUnavailable) {
-                updates.value = AccountSnapshot(state.value.active, state.value.accounts, ready = true, unavailable = true)
+                if (!state.value.ready || state.value.unavailable) transactions.restoreActive()
+                block()
+            } catch (failure: Throwable) {
+                operationFailure = failure
                 throw failure
+            } finally {
+                if (operationFailure is SecureStoreUnavailable) {
+                    publishUnavailable()
+                } else {
+                    try {
+                        publish()
+                    } catch (failure: SecureStoreUnavailable) {
+                        publishUnavailable()
+                        if (operationFailure == null) throw failure
+                        operationFailure.addSuppressed(failure)
+                    }
+                }
             }
         }
     }
 
     suspend fun restore() {
         try {
-            change {
-                if (state.value.ready && !state.value.unavailable) return@change
-                val active = store.activeAccount()
-                if (active != null && session?.account?.accountId != active.accountId) {
-                    transactions.switchTo(active.accountId)
-                }
-            }
+            change {}
         } catch (_: SecureStoreUnavailable) {
             // The shared screen exposes an explicit retry. Never replace the vault with an empty table.
         }
@@ -111,12 +144,13 @@ internal class KtorAccounts(
 
     suspend fun loginFromProfile(user: String, password: String, type: AccountType) = change {
         val id = user.trim()
+        val saved = store.get(id)
+        val accountType = saved?.accountType ?: type
         var pending: CampusSession? = null
-        transactions.loginFromProfile(id, password, type,
+        transactions.loginFromProfile(id, password, accountType,
             verify = {
                 CasGate.forgetRejected(id)
-                val saved = store.get(id)
-                val candidate = (saved ?: Account(id)).copy(password = password, accountType = type)
+                val candidate = (saved ?: Account(id, accountType = accountType)).copy(password = password)
                 newSession(candidate).also { pending = it }.verify(includeYwtb = false)
             },
             adoptAnonymousSession = {
@@ -138,16 +172,48 @@ internal class KtorAccounts(
     override suspend fun addAccount(username: String, password: String, accountType: AccountType) =
         change { transactions.addAccount(username, password, accountType) }
     override suspend fun updatePassword(accountId: String, newPassword: String) =
-        change { transactions.updatePassword(accountId, newPassword) }
+        change { transactions.updatePassword(accountId, newPassword) { CasGate.forgetRejected(accountId) } }
     override suspend fun removeAccount(accountId: String, deleteCache: Boolean) =
         change { transactions.removeAccount(accountId, deleteCache) }
     suspend fun logout() = change { transactions.logoutCurrent() }
 
+    // The profile refresh is optional. Never hold the account transaction lock during network I/O.
+    suspend fun refreshProfile(epoch: Long) {
+        val owner = committed.value ?: return
+        if (epoch != AccountContext.switchEpoch || state.value.unavailable) return
+        val info = try {
+            owner.fetchProfile()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        change {
+            if (committed.value !== owner || epoch != AccountContext.switchEpoch) return@change
+            val type = AccountType.fromIdentityName(info.identityTypeName)
+            val current = store.get(owner.account.accountId) ?: return@change
+            val updated = current.copy(
+                accountType = type ?: current.accountType,
+                nickname = info.userName.takeIf { it.isNotBlank() } ?: current.nickname,
+            )
+            if (current != updated) store.update(current.accountId) { updated } ?: return@change
+            owner.applyIdentityType(updated.accountType)
+            AccountContext.activeAccountType = updated.accountType
+        }
+    }
+
     suspend fun request(epoch: Long, url: String, body: String?, interactive: Boolean): String {
-        val owner = committed.value ?: throw AuthExpiredException()
-        if (AccountContext.switchEpoch != epoch) throw AccountSwitchedException("")
-        val result = owner.request(url, body, interactive)
-        if (committed.value !== owner || AccountContext.switchEpoch != epoch) throw AccountSwitchedException("")
-        return result
+        val caller = currentCoroutineContext()
+        val owner = committed.value
+        fun ensureCurrent() {
+            caller.ensureActive()
+            if (AccountContext.switchEpoch != epoch || committed.value !== owner) throw AccountSwitchedException("")
+        }
+        ensureCurrent()
+        try {
+            return (owner ?: throw AuthExpiredException()).request(url, body, interactive)
+        } finally {
+            ensureCurrent()
+        }
     }
 }

@@ -13,6 +13,9 @@ import org.junit.Test
  */
 class AllSitesViaWebVpnTest {
 
+    // SessionManager and XJTULogin can initialize the process-wide client before site fixtures run.
+    init { com.xjtu.toolbox.FakeCampusProxy.installFakeUpstreams() }
+
     private class Site(key: String, mustUseWebVpn: Boolean) : SiteSession(key, key, mustUseWebVpn) {
         override suspend fun runLogin(username: String, password: String, backendHint: SessionBackend?) = Unit
     }
