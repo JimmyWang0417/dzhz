@@ -2,7 +2,6 @@ package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -38,6 +38,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -218,7 +222,19 @@ internal fun AnnotatedTextbookPage(
     val editor = remember(controls, pageId) { controls.editorFor(pageId) }
     var noteEditor by remember(editor) { mutableStateOf<NoteEditor?>(null) }
     val draft = remember(editor) { TextbookStrokeDraft() }
+    val predictor = rememberTextbookStrokePredictor()
+    var pageCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     LaunchedEffect(editor) { editor.load() }
+    if (predictor != null) {
+        LaunchedEffect(draft) {
+            snapshotFlow { draft.prediction }.collectLatest { prediction ->
+                if (prediction != null) {
+                    delay(32)
+                    if (draft.prediction === prediction) draft.prediction = null
+                }
+            }
+        }
+    }
 
     val acceptPen by rememberUpdatedState(editor.marks != null && noteEditor == null)
     val finishPen by rememberUpdatedState<(TextbookStrokeDraft) -> Unit> { stroke ->
@@ -262,8 +278,8 @@ internal fun AnnotatedTextbookPage(
         draft = draft,
         freehandHighlight = controls.palette != null,
         error = editor.error,
-        pen = Modifier.textbookPenInput(
-            draft, controls, { acceptPen }, { editor.marks.orEmpty() },
+        pen = Modifier.onGloballyPositioned { pageCoordinates = it }.textbookPenInput(
+            draft, controls, predictor, { pageCoordinates }, { acceptPen }, { editor.marks.orEmpty() },
             startPen = { controls.selectPage(pageId, label) },
             finishPen = { finishPen(it) },
         ),
@@ -319,8 +335,15 @@ private fun TextbookAnnotationCanvas(
                         else -> null
                     }
                     if (preview != null && draft.points.isNotEmpty()) {
+                        val prediction = draft.prediction?.point
+                        val points = if (prediction == null) draft.points else draft.points + prediction
+                        val pressures = when {
+                            !freehandHighlight -> emptyList()
+                            prediction == null -> draft.pressures
+                            else -> draft.pressures + draft.pressures.last()
+                        }
                         drawAnnotation(
-                            preview, draft.points, draft.argb, if (freehandHighlight) draft.pressures else emptyList(), draft.strokeWidthPercent,
+                            preview, points, draft.argb, pressures, draft.strokeWidthPercent,
                         )
                     }
                 }
@@ -347,10 +370,15 @@ private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave
     }
 }
 
+// 每次预测都有独立的生命周期，即使页面裁剪后坐标与上一帧相同。
+private class TextbookStrokePreview(val point: Offset)
+
 private class TextbookStrokeDraft {
     val points = mutableStateListOf<Offset>()
     val pressures = mutableStateListOf<Float>()
     val erased = mutableStateMapOf<String, Unit>()
+    // 预测只参与这一帧的预览。保存和擦除始终使用真实采样点。
+    var prediction by mutableStateOf<TextbookStrokePreview?>(null)
     var activeTool by mutableStateOf<TextbookPenTool?>(null)
         private set
     var argb: Int? = null
@@ -401,6 +429,7 @@ private class TextbookStrokeDraft {
     }
 
     fun clear() {
+        prediction = null
         activeTool = null
         points.clear()
         pressures.clear()
@@ -412,16 +441,19 @@ private class TextbookStrokeDraft {
 private fun Modifier.textbookPenInput(
     draft: TextbookStrokeDraft,
     controls: TextbookPenControls,
+    predictor: TextbookStrokePredictor?,
+    coordinates: () -> LayoutCoordinates?,
     acceptPen: () -> Boolean,
     marks: () -> List<Jiaocai1Annotation>,
     startPen: () -> Unit,
     finishPen: (TextbookStrokeDraft) -> Unit,
-): Modifier = pointerInput(draft, controls, controls.tool) {
+): Modifier = pointerInput(draft, controls, controls.tool, predictor) {
     val penMode = controls.tool ?: return@pointerInput
-    awaitEachGesture {
+    // 一笔结束就重新等笔尖按下。手掌或另一根手指可能一直没离开屏幕。
+    awaitPointerEventScope {
         var pen: PointerId? = null
         try {
-            do {
+            while (true) {
                 val event = awaitPointerEvent()
                 val activePen = pen
                 val change = when {
@@ -430,11 +462,12 @@ private fun Modifier.textbookPenInput(
                     else -> null
                 }
                 if (change != null) {
-                    // 系统收走了这次触摸（边缘返回手势、弹窗抢焦点、父视图拦截）：Compose 补发一个「全部抬起」，
-                    // 和真抬笔的区别是它一来就已被消费、时间戳没往前走。这半笔不算数，不落盘
-                    if (activePen != null && !change.pressed && change.isConsumed &&
-                        change.uptimeMillis == change.previousUptimeMillis
-                    ) break
+                    if (activePen != null && !change.pressed && event.isTextbookStrokeCancelled(change)) {
+                        draft.clear()
+                        predictor?.reset()
+                        pen = null
+                        continue
+                    }
                     if (activePen == null) {
                         pen = change.id
                         val tool = if (change.type == PointerType.Eraser) TextbookPenTool.Erase else penMode
@@ -456,11 +489,20 @@ private fun Modifier.textbookPenInput(
                     draft.add(normalizedPagePoint(change.position, size), pressure, size)
                     if (!change.pressed) {
                         finishPen(draft)
-                        break
+                        draft.clear()
+                        predictor?.reset()
+                        pen = null
+                    } else if (draft.activeTool == TextbookPenTool.Ink ||
+                        (draft.activeTool == TextbookPenTool.Highlight && controls.palette != null)
+                    ) {
+                        draft.prediction = predictor?.predict(event, change, coordinates())?.let {
+                            TextbookStrokePreview(normalizedPagePoint(it, size))
+                        }
                     }
                 }
-            } while (event.changes.any { it.pressed })
+            }
         } finally {
+            predictor?.reset()
             draft.clear()
         }
     }
