@@ -223,7 +223,11 @@ internal fun PhoneApp() {
                 if ((site != null && site in sessions) || (current == AppRoute.Schedule && loggedIn)) reset(expired = true)
             },
         ) {
-            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding()) {
+            // Keep sheets and menus above the entire shell, outside its glass sampling layer.
+            com.xjtu.toolbox.ui.overlay.OverlayHost(
+                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding(),
+                predictiveBack = false,
+            ) {
                 key(epoch, target) {
                     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
                     var leading by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }

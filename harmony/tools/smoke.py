@@ -138,6 +138,16 @@ def extra_checks():
     start('xjtu://schedule')
     find('登录教务')
     snapshot('schedule')
+    click('更多')
+    click('系统日历与导入')
+    find('从 ICS 文件导入')
+    find('查看或清理已同步课表')
+    time.sleep(1)
+    snapshot('calendar-panel')
+    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
+    find('从 ICS 文件导入', absent=True)
+    find('登录教务')
+    print('PASS calendar panel and Back to schedule')
     click('首页')
     find('常用功能')
     print('PASS guest schedule and return home')
@@ -161,7 +171,6 @@ def check_home_scroll():
     if abs(restored - initial) > bottom // 20:
         raise RuntimeError('Home did not scroll back to its original position')
     print('PASS home scroll under glass navigation and return')
-
 
 
 if __name__ == '__main__':
