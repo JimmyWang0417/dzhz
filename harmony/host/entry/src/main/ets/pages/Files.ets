@@ -125,10 +125,10 @@ async function exportFile(context: common.UIAbilityContext, token: string, name:
       await fs.copyFile(source.fd, dest.fd)
       await fs.fsync(dest.fd)
       if ((await fs.stat(dest.fd)).size !== expected) throw new Error('文件写入不完整')
-    } catch (e) {
+    } catch (_) {
       // Never delete a selected document. A failed copy must not look complete.
       try { await fs.truncate(dest.fd, 0) } catch (_) {}
-      throw e
+      throw new Error('文件写入失败')
     } finally {
       await fs.close(dest)
     }

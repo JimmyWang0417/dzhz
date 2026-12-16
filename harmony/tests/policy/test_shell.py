@@ -75,3 +75,14 @@ class ShellChecks(unittest.TestCase):
         self.assertNotIn('object ZyxfApi', study)
         for old in ('RemoteCommunicationKit', 'studyDownload', 'defaultFilePathUri', 'zyxf.top'):
             self.assertNotIn(old, files + study)
+
+    def test_course_and_faculty_use_the_same_native_screens_as_the_apk(self):
+        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        app = (kotlin / 'PhoneApp.kt').read_text()
+        pages = (kotlin / 'MorePages.kt').read_text()
+        self.assertIn('SchoolCourseScreen(', app)
+        self.assertIn('FacultyScreen(', pages)
+        self.assertIn('FacultyPhotoContent(', pages)
+        self.assertNotRegex(app + pages, r'AppRoute[.](?:SchoolCourse|Faculty)\s+to\s+"')
+        self.assertNotIn('CampusFacultyApi(', app + pages)
+        self.assertNotIn('CampusSchoolCourseApi(', app + pages)

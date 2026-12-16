@@ -17,6 +17,44 @@ import kotlinx.io.IOException
 
 class CampusSessionTest {
     @Test
+    fun sharedTeachingRequestsKeepOriginalHeadersAndNeverReplayAnEmptyPost() = runBlocking {
+        var queries = 0
+        val referer = JWXT_QUERY + "/index.do"
+        val headers = mapOf("Referer" to referer, "X-Requested-With" to "XMLHttpRequest", "Accept" to "application/json")
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(JWXT_URL) -> respond("synthetic site")
+                Url(JWXT_QUERY) -> {
+                    ++queries
+                    assertEquals(HttpMethod.Post, request.method)
+                    headers.forEach { (key, value) -> assertEquals(value, request.headers[key]) }
+                    if (queries == 1) {
+                        assertEquals("course=abc+%2B+def", request.bodyText())
+                        respond("ok")
+                    } else {
+                        assertEquals("", request.bodyText())
+                        respond("", HttpStatusCode.Unauthorized)
+                    }
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            for (request in listOf(
+                CasRequest(CAS_LOGIN),
+                CasRequest(JWXT_QUERY, mapOf("Cookie" to "fixture")),
+                CasRequest(JWXT_QUERY, mapOf("Referer" to CAS_LOGIN)),
+            )) {
+                assertFailsWith<IllegalArgumentException> { session.requestJwxt(request, false) }
+            }
+            assertEquals("ok", session.requestJwxt(CasRequest(JWXT_QUERY, headers, listOf("course" to "abc + def")), false))
+            assertFailsWith<AuthExpiredException> {
+                session.requestJwxt(CasRequest(JWXT_QUERY, headers, emptyList()), false)
+            }
+            assertEquals(2, queries)
+        }
+    }
+
+    @Test
     fun getReauthenticatesAfterACasRedirect() = runBlocking {
         var signIns = 0
         var requests = 0

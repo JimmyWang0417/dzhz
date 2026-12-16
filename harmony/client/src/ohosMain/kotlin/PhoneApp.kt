@@ -44,11 +44,9 @@ import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sites = mapOf(
-    AppRoute.SchoolCourse to "$JW/kcbcx/*default/index.do",
     AppRoute.Certificates to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Transcript to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Attendance to "https://kq.xjtu.edu.cn/",
-    AppRoute.Faculty to "https://faculty.xjtu.edu.cn/",
     AppRoute.Judge to "https://qms.xjtu.edu.cn/quality-client/my/tasks",
     AppRoute.Jiaocai to "https://jiaocai.lib.xjtu.edu.cn/entry/login",
     AppRoute.Jiaocai1 to "https://jiaocai1.lib.xjtu.edu.cn/",
@@ -70,7 +68,7 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 }
 
 private val nativePages = setOf(
-    AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar,
+    AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
@@ -445,6 +443,10 @@ internal fun PhoneApp() {
                                         }
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open, supported)
+                                        current == AppRoute.SchoolCourse -> SchoolCourseScreen(
+                                            source = remember(epoch) { accounts.schoolCourses(epoch) },
+                                            onBack = ::back,
+                                        )
                                         current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
                                             remember { CalendarSource(Transport(::publicRequest), keyValueStore("phone")) }, ::back)
                                         current == AppRoute.JwappScore -> JwappScoreScreen(remember { PhoneScores(foreground) }, ::back,

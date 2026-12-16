@@ -278,6 +278,16 @@ class KtorAccountsTest {
         }
     }
 
+    @Test fun oldCourseSourceCannotInitializeOrQueryWithTheNextAccount() = runBlocking {
+        loginFirst()
+        val previous = accounts.schoolCourses(accounts.state.value.epoch)
+        store.upsert(Account(secondId, "synthetic"))
+        accounts.switchTo(secondId)
+        val before = calls
+        assertFailsWith<AccountSwitchedException> { previous.terms() }
+        assertEquals(before, calls)
+    }
+
     @Test fun inFlightFailureAfterSwitchMapsToAccountSwitched() = runBlocking {
         loginFirst()
         store.upsert(Account(secondId, "synthetic"))

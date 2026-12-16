@@ -130,32 +130,42 @@ internal class CampusSession(
             url.startsWith(XJTULogin.JWXT_URL.substringBefore("/jwapp/") + "/jwapp/") -> LoginType.JWXT
             else -> throw IOException("校园请求地址无效")
         }
-        requestSite(type, url, body, interactive)
+        val headers = mutableMapOf("X-Requested-With" to "XMLHttpRequest")
+        if (type == LoginType.LMS) headers["Referer"] = LmsLogin.BASE_URL + "/user/courses"
+        val request = CasRequest(url, headers,
+            form = body?.takeUnless { type == LoginType.LMS }?.let { raw ->
+                // Decode form spaces before query parsing. Encoded literal plus signs stay intact.
+                parseQueryString(raw.replace("+", "%20")).entries().flatMap { (k, values) -> values.map { k to it } }
+            },
+            json = body?.takeIf { type == LoginType.LMS }?.ifEmpty { "{}" },
+        )
+        requestSite(type, request, interactive)
+    }
+
+    /** Preserve the APK's original headers and unencoded fields, including empty POSTs. */
+    suspend fun requestJwxt(request: CasRequest, interactive: Boolean): String = inSession {
+        val prefix = XJTULogin.JWXT_URL.substringBefore("/jwapp/") + "/jwapp/"
+        require(request.url.startsWith(prefix) && request.json == null)
+        for ((key, value) in request.headers) {
+            require(key == "Accept" || key == "X-Requested-With" || (key == "Referer" && value.startsWith(prefix)))
+            require(value.none { it.isISOControl() })
+        }
+        requestSite(LoginType.JWXT, request, interactive)
     }
 
     private suspend fun requestSite(
         type: LoginType,
-        url: String,
-        body: String?,
+        original: CasRequest,
         interactive: Boolean,
         retried: Boolean = false,
     ): String {
-        val target = Url(url)
+        val target = Url(original.url)
         val site = ensure(type, interactive)
+        val isGet = original.form == null && original.json == null
         val request = if (site is CampusCardLogin) {
-            require(body == null)
-            site.makeAuthRequest(url).request
-        } else {
-            val headers = mutableMapOf("X-Requested-With" to "XMLHttpRequest")
-            if (type == LoginType.LMS) headers["Referer"] = LmsLogin.BASE_URL + "/user/courses"
-            CasRequest(url, headers,
-                form = body?.takeUnless { type == LoginType.LMS }?.let { raw ->
-                    // Decode form spaces before query parsing. Encoded literal plus signs stay intact.
-                    parseQueryString(raw.replace("+", "%20")).entries().flatMap { (k, values) -> values.map { k to it } }
-                },
-                json = body?.takeIf { type == LoginType.LMS }?.ifEmpty { "{}" },
-            )
-        }
+            require(isGet)
+            site.makeAuthRequest(original.url).request
+        } else original
         lifetime.ensureActive()
         val response = client.exchange(request)
         currentCoroutineContext().ensureActive()
@@ -174,7 +184,7 @@ internal class CampusSession(
                 }
             }
             // A non-null body is a POST, including the empty-body convention.
-            if (body == null && !retried) return requestSite(type, url, body, interactive, retried = true)
+            if (isGet && !retried) return requestSite(type, original, interactive, retried = true)
             throw AuthExpiredException(type.label)
         }
         if (!sameHost) throw IOException("校园请求跳转到非预期站点")

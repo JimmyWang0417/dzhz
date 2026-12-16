@@ -92,7 +92,8 @@ test('cancel, denied grant, missing stage, partial copy or disk full never repor
   for (const options of [{ picked: ['file://app/secret'] }, { expired: true },
                          { incomplete: true }, { diskFull: true }]) {
     const host = setup(options)
-    await assert.rejects(host.dispatch('exportFile', token, name))
+    await assert.rejects(host.dispatch('exportFile', token, name),
+      options.incomplete || options.diskFull ? /文件写入失败/ : undefined)
     assert.equal(host.opened.size, 0)
     assert.equal(host.records.length + host.actions.length, 0)
     assert.deepEqual(host.truncated, options.incomplete || options.diskFull ? [uri] : [])

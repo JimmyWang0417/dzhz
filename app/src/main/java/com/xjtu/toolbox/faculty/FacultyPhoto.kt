@@ -4,36 +4,14 @@ import com.xjtu.toolbox.network.HttpClients
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.concurrent.TimeUnit
 
 /**
@@ -108,22 +86,9 @@ object FacultyPhotoLoader {
 @Composable
 fun FacultyPhoto(member: FacultyMember, modifier: Modifier) {
     val url = remember(member.picUrl) { FacultyApi.absoluteUrl(member.picUrl) }
-    // 先拿内存缓存：不然每次新组合（列表滚回来、进详情）都要先画一帧首字再换成照片
-    var bitmap by remember(url) { mutableStateOf(FacultyPhotoLoader.cached(url)) }
-    LaunchedEffect(url) {
-        if (url.isNotBlank() && bitmap == null) bitmap = FacultyPhotoLoader.load(url)
-    }
-    val photo = bitmap
-    if (photo == null) {
-        InitialsFacultyPhoto(member, modifier)
-        return
-    }
-    Image(
-        bitmap = photo.asImageBitmap(),
-        contentDescription = null,
-        modifier = modifier.background(MiuixTheme.colorScheme.surfaceContainer),
-        contentScale = ContentScale.Crop,
-        // 证件照的脸在上半：裁剪时对齐顶部，不把头顶裁掉
-        alignment = Alignment.TopCenter,
+    FacultyPhotoContent(
+        member, modifier, url,
+        cached = { FacultyPhotoLoader.cached(it)?.asImageBitmap() },
+        load = { FacultyPhotoLoader.load(it)?.asImageBitmap() },
     )
 }

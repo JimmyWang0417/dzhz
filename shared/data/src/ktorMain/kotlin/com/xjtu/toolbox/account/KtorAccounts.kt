@@ -2,6 +2,9 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
+import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
+import com.xjtu.toolbox.schedule.SchoolCourseApiCore
+import com.xjtu.toolbox.schedule.SchoolCourseSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -202,7 +205,16 @@ internal class KtorAccounts(
         }
     }
 
-    suspend fun request(epoch: Long, url: String, body: String?, interactive: Boolean): String {
+    suspend fun request(epoch: Long, url: String, body: String?, interactive: Boolean): String =
+        withAccount(epoch) { it.request(url, body, interactive) }
+
+    fun schoolCourses(epoch: Long): SchoolCourseSource = AppSchoolCourseSourceCore(
+        SchoolCourseApiCore { url, form, headers ->
+            withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = true) }
+        }
+    )
+
+    private suspend fun withAccount(epoch: Long, call: suspend (CampusSession) -> String): String {
         val caller = currentCoroutineContext()
         val owner = committed.value
         fun ensureCurrent() {
@@ -211,7 +223,7 @@ internal class KtorAccounts(
         }
         ensureCurrent()
         try {
-            return (owner ?: throw AuthExpiredException()).request(url, body, interactive)
+            return call(owner ?: throw AuthExpiredException())
         } finally {
             ensureCurrent()
         }
