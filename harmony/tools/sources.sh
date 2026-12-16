@@ -10,6 +10,29 @@ test "$(git -C "$dir" rev-parse HEAD)" = "$rev"
 git -C "$dir" diff --exit-code HEAD
 # Reuse the exact upstream generator, including the control points, without applying its AGP plugins.
 sed -n '1,2p;5,6p;23,171p' "$dir/miuix-squircle/build.gradle.kts" > .deps/bake.gradle.kts
+# Only promote a verified source archive. A throttled runner may need another
+# Maven Central mirror. Never feed a mirror error page or partial ZIP to Gradle.
+fetch_source() (
+    local path=$1 dest=$2 sha=$3 base tmp
+    if [[ -f "$dest" ]] && printf '%s  %s\n' "$sha" "$dest" | sha256sum -c --status; then
+        return 0
+    fi
+    tmp=$(mktemp "$dest.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    for base in https://repo.maven.apache.org/maven2 \
+        https://maven-central.storage-download.googleapis.com/maven2 \
+        https://repo.huaweicloud.com/repository/maven \
+        https://maven.aliyun.com/repository/public; do
+        if curl -fsSL --proto '=https' --connect-timeout 20 --max-time 180 \
+            --retry 2 --retry-all-errors --retry-max-time 240 "$base/$path" -o "$tmp" &&
+            printf '%s  %s\n' "$sha" "$tmp" | sha256sum -c --status; then
+            mv -f -- "$tmp" "$dest"
+            return 0
+        fi
+        echo "Could not verify $base/$path" >&2
+    done
+    return 1
+)
 for group in core extended; do
     jar=material-icons-$group-1.7.3-sources.jar
     if [[ "$group" == core ]]; then
@@ -17,16 +40,8 @@ for group in core extended; do
     else
         sha=4e23237644f7da35c391cc4c0263b95248605f499ab46f6d2c92d4fe48793d5a
     fi
-    if ! echo "$sha  .deps/$jar" | sha256sum --check --status; then
-        path=org/jetbrains/compose/material/material-icons-$group/1.7.3/$jar
-        curl -fsSL --retry 5 --retry-all-errors --retry-max-time 900 "https://repo.maven.apache.org/maven2/$path" -o ".deps/$jar" ||
-            curl -fsSL --retry 5 --retry-all-errors --retry-max-time 900 "https://maven.aliyun.com/repository/public/$path" -o ".deps/$jar"
-    fi
-    echo "$sha  .deps/$jar" | sha256sum --check
+    fetch_source "org/jetbrains/compose/material/material-icons-$group/1.7.3/$jar" ".deps/$jar" "$sha"
 done
 python3 tools/icons.py
 shapes=014405aac8faf374a9ee2fcd27aec7540a15562de3a1cc90c7835b6cca728738
-if ! echo "$shapes  .deps/shapes.jar" | sha256sum --check --status; then
-    curl -fsSL --retry 5 --retry-all-errors --retry-max-time 900 https://repo.maven.apache.org/maven2/io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar -o .deps/shapes.jar
-fi
-echo "$shapes  .deps/shapes.jar" | sha256sum --check
+fetch_source io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar .deps/shapes.jar "$shapes"
