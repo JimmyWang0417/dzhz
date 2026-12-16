@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /** Authenticated requests go only to the mobile host's LMS origin. The parsers
- * come from shared/data's LmsApi via harmony/tools/lms.gradle.kts. */
+ * are shared with LmsApi in shared/data/LmsParsers.kt. */
 internal class PhoneLms(private val http: Transport, private val identity: LmsIdentity) : LmsSource {
     private suspend fun request(path: String, body: String? = null): JsonObject {
         val version = identity.verify { profileId() }

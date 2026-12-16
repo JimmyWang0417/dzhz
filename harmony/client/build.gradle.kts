@@ -6,7 +6,6 @@ plugins {
 }
 
 apply(from = rootProject.file("miuix.gradle.kts"))
-apply(from = rootProject.file("tools/lms.gradle.kts"))
 
 val cmp = "1.12.0-0.1.0"
 val repo = rootDir.parentFile
@@ -44,18 +43,12 @@ val phoneVersion = tasks.register("phoneVersion") {
 // Compile only dependencies needed by the mobile screens. No generated code is committed.
 val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
-    from(tasks.named("lmsParsers"))
+    from(repo.resolve("shared/data/src/commonMain/kotlin")) {
+        include("**/lms/LmsParsers.kt")
+    }
+    from(repo.resolve("feature/score/src/commonMain/kotlin")) { exclude("**/degree/**") }
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
-    for (feature in listOf("campus", "account", "score")) {
-        from(repo.resolve("feature/$feature/src/commonMain/kotlin")) {
-            exclude("**/DemoAccounts.kt", "**/degree/**")
-            filesMatching("**/EmptyRoomViewModel.kt") {
-                filter { line: String -> line.replace("source is com.xjtu.toolbox.demo.DemoEmptyRoomSource", "false") }
-            }
-
-        }
-    }
 }
 
 // Resource names must be identical to the existing shared Skiko actuals.
@@ -74,15 +67,6 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     into(layout.buildDirectory.dir("skiko-actuals"))
     from(repo.resolve("data/src/commonMain/kotlin")) {
         include("**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
-        filesMatching("**/zyxf/ZyxfEntryRows.kt") {
-            filter { line: String ->
-                if (line.startsWith("import java.")) null
-                else line.replace("SimpleDateFormat(\"yyyy-MM-dd HH:mm\", Locale.CHINA).format(Date(it))", "zyxfUploadedAt(it)")
-            }
-        }
-        filesMatching("**/zyxf/ZyxfBrowseViewModel.kt") {
-            filter { line: String -> line.replace("Dispatchers.IO", "Dispatchers.Default") }
-        }
     }
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
@@ -109,13 +93,14 @@ kotlin {
         commonMain {
             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
                 "thirdparty/backdrop", "thirdparty/pinyin", "feature/home", "feature/schedule", "feature/agent", "core",
+                "feature/campus", "feature/account",
                 "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings")
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
                 "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
             kotlin.srcDir(tasks.named("miuixCommon"))
-            kotlin.exclude("**/demo/**", "**/platform/BackHandler.kt")
+            kotlin.exclude("**/demo/**", "**/DemoAccounts.kt", "**/platform/BackHandler.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             dependencies {

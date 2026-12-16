@@ -3,6 +3,9 @@ package com.xjtu.toolbox.emptyroom
 /** 空闲教室的取数端口：屏与 ViewModel 都在 `:core`，三档数据源由各端自己实现。 */
 interface EmptyRoomSource {
 
+    /** 演示环境和真实账号的偏好分开保存。 */
+    val isDemo: Boolean get() = false
+
     /** 本端能提供的档位，也决定页面能选择哪些查询方式。 */
     val availableSources: List<RoomSource>
 

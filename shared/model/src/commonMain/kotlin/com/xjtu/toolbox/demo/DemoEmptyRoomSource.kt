@@ -18,6 +18,7 @@ class DemoEmptyRoomSource(private val clock: Clock) : EmptyRoomSource {
         Room("创新港校区", "1号巨构", "1-2050", 72),
     )
 
+    override val isDemo = true
     override val availableSources = listOf(RoomSource.LIVE, RoomSource.CDN)
     override fun availableDates() = List(2) { todayOnCampus(clock).plus(it, DateTimeUnit.DAY).toString() }
 

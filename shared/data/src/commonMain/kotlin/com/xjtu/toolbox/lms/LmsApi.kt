@@ -1,20 +1,15 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeLong
 import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.safeBoolean
-import com.xjtu.toolbox.util.longValue
 import com.xjtu.toolbox.util.doubleValue
 import com.xjtu.toolbox.util.isNull
-import com.xjtu.toolbox.util.isObject
-import com.xjtu.toolbox.util.isArray
 import com.xjtu.toolbox.util.arr
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonArray
 import com.xjtu.toolbox.platform.Log
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -23,8 +18,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-
-private const val TAG = "LmsApi"
 
 /** 新站分页接口一页取多少条、最多取几页（防接口异常时死循环）。 */
 private const val PAGE_SIZE = 100
@@ -35,103 +28,6 @@ private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"k
 
 /** 学生能收到的学堂消息类型（消息接口要客户端点名），分组见 [LmsNotificationGroups]。 */
 private val NOTIFICATION_TYPES = LmsNotificationGroups.ALL.flatMap { it.types }
-
-// ════════════════════════════════════════
-//  JSON 安全扩展
-// ════════════════════════════════════════
-
-private fun JsonElement?.safeArray(): JsonArray =
-    if (this == null || this.isNull || !this.isArray) JsonArray(emptyList()) else this.jsonArray
-
-private fun JsonElement?.safeObject(): JsonObject? =
-    if (this == null || this.isNull || !this.isObject) null else this.jsonObject
-
-/**
- * 把列表级的字段并进详情：只补详情缺的，不覆盖详情已有的。
- *
- * `deadline` 上游只在列表里给（详情 79 个键里没有），只能这样拿。合并不到时才退回
- * [LmsActivity.endTime]——它和真截止最多差 20 天，但总比显示"未设置截止时间"强。
- */
-fun LmsActivity.mergeBrief(brief: LmsActivity?): LmsActivity {
-    val start = startTime?.takeIf { it.isNotBlank() } ?: brief?.startTime?.takeIf { it.isNotBlank() }
-    val visibleStart = visibleStartAt?.takeIf { it.isNotBlank() } ?: brief?.visibleStartAt?.takeIf { it.isNotBlank() }
-    val end = endTime?.takeIf { it.isNotBlank() } ?: brief?.endTime?.takeIf { it.isNotBlank() }
-    // 截止时间只对作业有意义；课堂、页面的 end_time 是"结束"，别把它存成"截止"
-    val due = if (type != LmsActivityType.HOMEWORK) {
-        deadline?.takeIf { it.isNotBlank() } ?: brief?.deadline?.takeIf { it.isNotBlank() }
-    } else {
-        deadline?.takeIf { it.isNotBlank() }
-            ?: brief?.deadline?.takeIf { it.isNotBlank() }
-            ?: end
-    }
-    val catId = topicCategoryId ?: brief?.topicCategoryId
-    val count = if (topicCount > 0) topicCount else (brief?.topicCount ?: 0)
-    return copy(
-        startTime = start,
-        visibleStartAt = visibleStart,
-        endTime = end,
-        deadline = due,
-        topicCategoryId = catId,
-        topicCount = count
-    )
-}
-
-/**
- * 活动正文：作业/课件在 `data.description`，页面型（课程简介、教学进度、课程考核构成、
- * 平时成绩细则）在 `data.content`。两处都试一次——实测页面型的 description 长度是 0，
- * 正文只在 content 里；讨论区的说明则在 description 里。
- */
-fun lmsActivityBody(data: JsonObject?): String? =
-    data?.get("description").safeStringOrNull()?.takeIf { it.isNotBlank() }
-        ?: data?.get("content").safeStringOrNull()?.takeIf { it.isNotBlank() }
-
-internal fun extractUpload(obj: JsonObject, baseUrl: String = LmsLogin.BASE_URL): LmsUpload {
-    val uploadId = obj.get("id").safeInt()
-    val refId = obj.get("reference_id").safeInt()
-    return LmsUpload(
-        id = uploadId,
-        name = obj.get("name").safeStringOrNull() ?: "",
-        type = obj.get("type").safeStringOrNull() ?: "",
-        size = obj.get("size").safeLong(),
-        referenceId = refId,
-        status = obj.get("status").safeStringOrNull() ?: "",
-        createdAt = obj.get("created_at").safeStringOrNull() ?: "",
-        updatedAt = obj.get("updated_at").safeStringOrNull() ?: "",
-        downloadUrl = if (uploadId > 0) "$baseUrl/api/uploads/$uploadId/blob" else "",
-        previewUrl = if (refId > 0) "$baseUrl/api/uploads/reference/document/$refId/url?preview=true" else ""
-    )
-}
-
-internal fun extractBulletin(obj: JsonObject, courseId: Int, baseUrl: String = LmsLogin.BASE_URL): LmsBulletin {
-    val createdByObj = obj.get("created_by").safeObject()
-    val updatedByObj = obj.get("updated_by").safeObject()
-    val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
-        try { extractUpload(elem.jsonObject, baseUrl).copy(courseId = courseId) } catch (_: Exception) { null }
-    }
-    return LmsBulletin(
-        id = obj.get("id").safeInt(),
-        courseId = courseId,
-        title = obj.get("title").safeStringOrNull() ?: "",
-        content = obj.get("content").safeStringOrNull() ?: "",
-        createdAt = obj.get("created_at").safeStringOrNull() ?: "",
-        updatedAt = obj.get("updated_at").safeStringOrNull(),
-        createdBy = LmsBulletinAuthor(
-            id = createdByObj?.get("id").safeInt(),
-            name = createdByObj?.get("name").safeStringOrNull() ?: ""
-        ),
-        updatedBy = updatedByObj?.let {
-            LmsBulletinAuthor(
-                id = it.get("id").safeInt(),
-                name = it.get("name").safeStringOrNull() ?: ""
-            )
-        },
-        startTime = obj.get("start_time").safeStringOrNull(),
-        endTime = obj.get("end_time").safeStringOrNull(),
-        targets = obj.get("targets").safeArray().mapNotNull { it.safeStringOrNull() },
-        targetsName = obj.get("targets_name").safeArray().mapNotNull { it.safeStringOrNull() },
-        uploads = uploads
-    )
-}
 
 // ════════════════════════════════════════
 //  LmsApi — 思源学堂 API 封装
@@ -381,32 +277,6 @@ class LmsApi(private val site: SiteSession) {
         val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/read".toHttpUrl().newBuilder()
         types.forEach { builder.addQueryParameter("types", it) }
         return postStatus(builder.build().toString()) in 200..299
-    }
-
-    private fun extractNotification(o: JsonObject): LmsNotification {
-        val p = o.get("payload").safeObject()
-        val type = o.get("type").safeStringOrNull().orEmpty()
-        val (activityId, activityType) = when {
-            p?.get("homework_id")?.safeInt()?.takeIf { it > 0 } != null -> p.get("homework_id").safeInt() to LmsActivityType.HOMEWORK
-            p?.get("exam_id")?.safeInt()?.takeIf { it > 0 } != null -> lmsExamActivityId(p.get("exam_id").safeInt()) to LmsActivityType.EXAM
-            else -> p?.get("activity_id")?.safeInt()?.takeIf { it > 0 } to
-                LmsActivityType.fromString(p?.get("activity_type").safeStringOrNull().orEmpty())
-        }
-        return LmsNotification(
-            id = o.get("id").safeStringOrNull().orEmpty(),
-            type = type,
-            unread = o.get("unread").safeBoolean(),
-            timestamp = o.get("timestamp")?.let { runCatching { it.longValue }.getOrNull() } ?: 0,
-            courseId = p?.get("course_id").safeInt(),
-            courseName = p?.get("course_name").safeStringOrNull().orEmpty(),
-            activityId = activityId,
-            activityType = activityType,
-            bulletinId = p?.get("bulletin_id")?.safeInt()?.takeIf { it > 0 },
-            title = (p?.get("homework_title").safeStringOrNull() ?: p?.get("exam_title").safeStringOrNull()
-                ?: p?.get("activity_title").safeStringOrNull() ?: p?.get("bulletin_title").safeStringOrNull()).orEmpty(),
-            deadline = p?.get("submit_closed_time").safeStringOrNull() ?: p?.get("deadline").safeStringOrNull() ?: p?.get("end_time").safeStringOrNull(),
-            score = p?.get("score")?.takeUnless { it.isNull }?.let { it.safeStringOrNull() },
-        )
     }
 
     /** 新站分页接口的一页。 */
@@ -727,7 +597,7 @@ class LmsApi(private val site: SiteSession) {
         }
 
         val data = getJson(url) ?: throw RuntimeException("获取提交列表失败")
-        return extractSubmissionList(data)
+        return extractSubmissionList(data, baseUrl)
     }
 
     // ── 课堂回放视频 ──────────────────────
@@ -862,72 +732,6 @@ class LmsApi(private val site: SiteSession) {
     }
 
     // ── 数据提取 ──────────────────────────
-
-    private fun extractCourseSummary(obj: JsonObject): LmsCourseSummary {
-        val instructors = obj.get("instructors").safeArray().mapNotNull { elem ->
-            elem.safeObject()?.let { LmsInstructor(it.get("id").safeInt(), it.get("name").safeStringOrNull() ?: "") }
-        }
-        val ay = obj.get("academic_year").safeObject()
-        val sem = obj.get("semester").safeObject()
-        val dept = obj.get("department").safeObject()
-        val attrs = obj.get("course_attributes").safeObject()
-
-        return LmsCourseSummary(
-            id = obj.get("id").safeInt(),
-            name = obj.get("name").safeStringOrNull() ?: "",
-            courseCode = obj.get("course_code").safeStringOrNull() ?: "",
-            courseType = obj.get("course_type").safeInt(),
-            credit = obj.get("credit").safeStringOrNull() ?: "",
-            compulsory = obj.get("compulsory").safeBoolean(),
-            startDate = obj.get("start_date").safeStringOrNull(),
-            endDate = obj.get("end_date").safeStringOrNull(),
-            academicYear = LmsAcademicYear(
-                id = ay?.get("id").safeInt() ?: 0,
-                code = ay?.get("code").safeStringOrNull() ?: "",
-                name = ay?.get("name").safeStringOrNull() ?: "",
-                sort = ay?.get("sort").safeInt() ?: 0
-            ),
-            semester = LmsSemester(
-                id = sem?.get("id").safeInt() ?: 0,
-                code = sem?.get("code").safeStringOrNull() ?: "",
-                name = sem?.get("name").safeStringOrNull(),
-                realName = sem?.get("real_name").safeStringOrNull(),
-                sort = sem?.get("sort").safeInt() ?: 0
-            ),
-            department = LmsDepartment(
-                id = dept?.get("id").safeInt() ?: 0,
-                name = dept?.get("name").safeStringOrNull() ?: ""
-            ),
-            instructors = instructors,
-            courseAttributes = LmsCourseAttributes(
-                published = attrs?.get("published").safeBoolean() ?: false,
-                studentCount = attrs?.get("student_count").safeInt() ?: 0,
-                teachingClassName = attrs?.get("teaching_class_name").safeStringOrNull() ?: ""
-            )
-        )
-    }
-
-    private fun extractActivityBrief(obj: JsonObject): LmsActivity {
-        return LmsActivity(
-            id = obj.get("id").safeInt(),
-            courseId = obj.get("course_id").safeInt(),
-            type = LmsActivityType.fromString(obj.get("type").safeStringOrNull() ?: ""),
-            typeValue = obj.get("type").safeStringOrNull().orEmpty(),
-            title = obj.get("title").safeStringOrNull() ?: "",
-            moduleId = obj.get("module_id")?.let { if (it.isNull) null else it.safeInt() },
-            startTime = obj.get("start_time").safeStringOrNull(),
-            visibleStartAt = obj.get("visible_start_at").safeStringOrNull(),
-            endTime = obj.get("end_time").safeStringOrNull(),
-            deadline = obj.get("deadline").safeStringOrNull(),
-            submitByGroup = obj.get("submit_by_group").safeBoolean(),
-            published = obj.get("published").safeBoolean(),
-            createdAt = obj.get("created_at").safeStringOrNull() ?: "",
-            updatedAt = obj.get("updated_at").safeStringOrNull() ?: "",
-            isClosed = obj.get("is_closed").safeBoolean(),
-            topicCategoryId = obj.get("topic_category_id")?.safeInt() ?: obj.get("category_id")?.safeInt(),
-            topicCount = obj.get("topic_count")?.safeInt() ?: obj.get("forum_count")?.safeInt() ?: 0,
-        )
-    }
 
     private suspend fun extractActivityDetail(obj: JsonObject): LmsActivity {
         val typeStr = obj.get("type").safeStringOrNull() ?: ""
@@ -1108,69 +912,6 @@ class LmsApi(private val site: SiteSession) {
         }
     }
 
-    private fun extractSubmissionList(data: JsonObject): LmsSubmissionListResponse {
-        val items = data.get("list").safeArray().mapNotNull { elem ->
-            try {
-                val obj = elem.jsonObject
-                val uploads = obj.get("uploads").safeArray().mapNotNull { u ->
-                    try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
-                }
-                val createdBy = obj.get("created_by").safeObject()
-                val sc = obj.get("submission_correct").safeObject()
-                val scUploads = sc?.get("uploads").safeArray()?.mapNotNull { u ->
-                    try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
-                } ?: emptyList()
-
-                LmsSubmissionItem(
-                    id = obj.get("id").safeInt(),
-                    activityId = obj.get("activity_id").safeInt(),
-                    studentId = obj.get("student_id").safeInt(),
-                    groupId = obj.get("group_id").safeInt(),
-                    canRetract = obj.get("can_retract").safeBoolean(),
-                    comment = obj.get("comment").safeStringOrNull() ?: "",
-                    createdAt = obj.get("created_at").safeStringOrNull(),
-                    createdBy = LmsSubmissionCreator(
-                        id = createdBy?.get("id").safeInt() ?: 0,
-                        name = createdBy?.get("name").safeStringOrNull() ?: "",
-                        userNo = (createdBy?.get("user_no").safeStringOrNull() ?: createdBy?.get("userNo").safeStringOrNull()) ?: ""
-                    ),
-                    instructorComment = obj.get("instructor_comment").safeStringOrNull() ?: "",
-                    isLatestVersion = obj.get("is_latest_version").safeBoolean(),
-                    isResubmitted = obj.get("is_resubmitted").safeBoolean(),
-                    isRedo = obj.get("is_redo").safeBoolean(),
-                    mode = obj.get("mode").safeStringOrNull() ?: "",
-                    status = obj.get("status").safeStringOrNull() ?: "",
-                    isDraft = obj.get("is_draft").safeBoolean(),
-                    score = obj.get("score").safeStringOrNull(),
-                    finalScore = obj.get("final_score").safeStringOrNull(),
-                    scoreAt = obj.get("score_at").safeStringOrNull(),
-                    submittedAt = obj.get("submitted_at").safeStringOrNull(),
-                    submitByInstructor = obj.get("submit_by_instructor").safeBoolean(),
-                    submissionCorrect = LmsSubmissionCorrect(
-                        id = sc?.get("id").safeInt() ?: 0,
-                        comment = sc?.get("comment").safeStringOrNull() ?: "",
-                        instructorScore = sc?.get("instructor_score").safeStringOrNull(),
-                        score = sc?.get("score").safeStringOrNull(),
-                        updatedAt = sc?.get("updated_at").safeStringOrNull() ?: "",
-                        uploads = scUploads
-                    ),
-                    updatedAt = obj.get("updated_at").safeStringOrNull(),
-                    content = obj.get("content").safeStringOrNull() ?: "",
-                    uploads = uploads
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "extractSubmissionList: skip bad item", e)
-                null
-            }
-        }
-
-        val topUploads = data.get("uploads").safeArray().mapNotNull { u ->
-            try { extractUpload(u.jsonObject, baseUrl) } catch (_: Exception) { null }
-        }
-
-        return LmsSubmissionListResponse(list = items, uploads = topUploads)
-    }
-
     // ── JavaScript 解析工具 ──────────────
 
     /**
@@ -1233,84 +974,4 @@ private class ExpiringCache<K : Any, V : Any>(private val ttlMs: Long) {
     fun remove(key: K) {
         map.remove(key)
     }
-}
-
-
-/** 讨论区一条主题的解析（公开给单测；`LmsApi.getForumTopics` 用它）。 */
-internal fun extractForumTopic(obj: JsonObject, categoryId: Int, baseUrl: String = LmsLogin.BASE_URL): LmsForumTopic {
-    val createdByObj = obj.get("created_by").safeObject()
-    val enrollments = obj.get("enrollments").safeArray()
-    val role = enrollments.firstOrNull()?.safeObject()?.arr("roles")?.firstOrNull()?.safeStringOrNull()
-    val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
-        try { extractUpload(elem.jsonObject, baseUrl) } catch (_: Exception) { null }
-    }
-    val topicId = obj.get("id").safeInt()
-
-    return LmsForumTopic(
-        id = topicId,
-        categoryId = categoryId,
-        title = obj.get("title").safeStringOrNull().orEmpty(),
-        content = obj.get("content").safeStringOrNull().orEmpty(),
-        createdAt = obj.get("created_at").safeStringOrNull().orEmpty(),
-        updatedAt = obj.get("updated_at").safeStringOrNull(),
-        createdBy = LmsForumUser(
-            id = createdByObj?.get("id").safeInt(),
-            name = createdByObj?.get("name").safeStringOrNull().orEmpty(),
-            nickname = createdByObj?.get("nickname").safeStringOrNull(),
-            userNo = createdByObj?.get("user_no").safeStringOrNull(),
-            role = role
-        ),
-        replyCount = obj.get("reply_count").safeInt(),
-        unreadReplyCount = obj.get("unread_reply_count").safeInt(),
-        likeCount = obj.get("like_count").safeInt(),
-        currentUserLiked = obj.get("current_user_liked").safeBoolean(),
-        currentUserRead = obj.get("current_user_read").safeBoolean(),
-        isHotTopic = obj.get("is_hot_topic").safeBoolean(),
-        isTeacherTop = obj.get("is_teacher_top").safeBoolean(),
-        topicToppedSort = obj.get("topic_topped_sort").safeInt(),
-        userVisitsNumber = obj.get("user_visits_number").safeInt(),
-        uploads = uploads
-    )
-}
-
-/** 讨论区一条回复（含楼中楼评论）的解析（公开给单测；`LmsApi.getTopicReplies` 用它）。 */
-internal fun extractForumReply(obj: JsonObject, topicId: Int, baseUrl: String = LmsLogin.BASE_URL): LmsForumReply {
-    val createdByObj = obj.get("created_by").safeObject()
-    val comments = obj.arr("comments")?.mapNotNull { elem ->
-        try {
-            val cObj = elem.jsonObject
-            val cCreatedBy = cObj.get("created_by").safeObject()
-            LmsForumComment(
-                id = cObj.get("id").safeInt(),
-                content = cObj.get("content").safeStringOrNull().orEmpty(),
-                createdAt = cObj.get("created_at").safeStringOrNull().orEmpty(),
-                createdBy = LmsForumUser(
-                    id = cCreatedBy?.get("id").safeInt(),
-                    name = cCreatedBy?.get("name").safeStringOrNull().orEmpty(),
-                    nickname = cCreatedBy?.get("nickname").safeStringOrNull(),
-                    userNo = cCreatedBy?.get("user_no").safeStringOrNull()
-                ),
-                likeCount = cObj.get("like_count").safeInt()
-            )
-        } catch (_: Exception) { null }
-    }.orEmpty()
-
-    return LmsForumReply(
-        id = obj.get("id").safeInt(),
-        topicId = topicId,
-        content = obj.get("content").safeStringOrNull().orEmpty(),
-        createdAt = obj.get("created_at").safeStringOrNull().orEmpty(),
-        updatedAt = obj.get("updated_at").safeStringOrNull(),
-        createdBy = LmsForumUser(
-            id = createdByObj?.get("id").safeInt(),
-            name = createdByObj?.get("name").safeStringOrNull().orEmpty(),
-            nickname = createdByObj?.get("nickname").safeStringOrNull(),
-            userNo = createdByObj?.get("user_no").safeStringOrNull()
-        ),
-        likeCount = obj.get("like_count").safeInt(),
-        currentUserLiked = obj.get("current_user_liked").safeBoolean(),
-        replyCount = obj.get("reply_count").safeInt(),
-        userVisitsNumber = obj.get("user_visits_number").safeInt(),
-        comments = comments
-    )
 }

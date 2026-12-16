@@ -3,16 +3,9 @@ package com.xjtu.toolbox.zyxf
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.util.*
 import kotlinx.coroutines.*
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
-import kotlin.time.Instant
-
-internal fun zyxfUploadedAt(millis: Long): String {
-    val date = Instant.fromEpochMilliseconds(millis).toLocalDateTime(CampusTimeZone)
-    return "${date.date} ${date.time.toString().take(5)}"
-}
 
 // The shared ZyxfBrowseScreen and ViewModel expect these transport contracts. The JVM
 // implementations require OkHttp, java.io.OutputStream and Android storage access.
