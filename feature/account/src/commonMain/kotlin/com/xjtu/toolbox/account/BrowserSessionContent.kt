@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.runtime.Composable
@@ -29,6 +30,9 @@ fun BrowserSessionContent(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        com.xjtu.toolbox.ui.glass.CouiToolbarActionButton(onBack) {
+            top.yukonga.miuix.kmp.basic.Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+        }
         ProfileHeroCard(
             isLoggedIn = active,
             name = if (active) "$label 已登录" else "登录$label",

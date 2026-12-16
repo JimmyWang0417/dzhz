@@ -9,12 +9,14 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.*
 
 internal class PhoneScheduleHost(
-    override val source: Teaching, private val transport: Transport
+    override val source: Teaching?, private val transport: Transport
 ) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
     private val epoch = AccountContext.switchEpoch
-    override val accountId = requireNotNull(AccountContext.activeAccountId)
+    override val accountId = AccountContext.activeAccountId.orEmpty()
     override val studentId = ""
     override val hasCredentials = false
+    override val rememberCourseNames = false
+    override val friendTimetables = null
     override val session get() = this
     override val login get() = this
     override val holidays get() = this
@@ -26,15 +28,15 @@ internal class PhoneScheduleHost(
     override val customCourses = KeyValueCustomCourseStore(FileStore())
     private val memory = KeyValueScheduleCacheStore(FileStore())
     override fun captureSession(): () -> Boolean = { AccountContext.switchEpoch == epoch }
-    override val isLoggedIn get() = captureSession()()
+    override val isLoggedIn get() = source != null && accountId.isNotEmpty() && captureSession()()
     override fun cache(accountId: String?): ScheduleCacheStore {
-        check(isLoggedIn && accountId == this.accountId)
+        check(captureSession()() && accountId.orEmpty() == this.accountId)
         return memory
     }
 
     override suspend fun ensureLogin(userInitiated: Boolean): Teaching {
         if (!isLoggedIn) throw Expired()
-        return source
+        return source ?: throw Expired()
     }
     override suspend fun reAuthenticate(userInitiated: Boolean): Teaching {
         // Recheck the bound session. A new browser login must go through PhoneApp
