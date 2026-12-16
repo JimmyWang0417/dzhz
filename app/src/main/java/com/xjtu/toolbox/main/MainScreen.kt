@@ -405,13 +405,7 @@ internal fun MainScreen(
         restoreStep = restoreStep,
         page = { shellPage, insets ->
             androidx.compose.runtime.SideEffect { BriefMessageDock.clearance = insets.messageClearance }
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                // 扫一扫覆盖层放大时，底下的页面慢慢往后退（搜索页只做淡入，不后退）
-                val reveal = qr.progress.value
-                val s = androidx.compose.ui.util.lerp(1f, com.xjtu.toolbox.nav.ButtonZoom.RECEDE_SCALE, reveal)
-                scaleX = s
-                scaleY = s
-            }.pointerInput(Unit) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -493,17 +487,27 @@ internal fun MainScreen(
                         onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) },
                     )
 
-                    BottomTab.PROFILE.name -> ProfileTab(
-                        loginState,
-                        credentialStore,
-                        accountManager,
-                        onNavigate = router::open,
-                        demo = demo?.student,
-                        scrollBehavior = profileScrollBehavior,
-                        extraBottomPadding = insets.bottomBarReserve,
-                        onWarmupRequest = onWarmupRequest,
-                        contentTopPadding = insets.contentTopPadding,
-                    )
+                    // 扫一扫只从「我的」顶栏打开。仅缩放它下方的正文，首页等其他页的
+                    // 玻璃按钮和投影必须留在未缩放的坐标空间内。
+                    BottomTab.PROFILE.name -> Box(Modifier.fillMaxSize().graphicsLayer {
+                        val scale = androidx.compose.ui.util.lerp(
+                            1f, com.xjtu.toolbox.nav.ButtonZoom.RECEDE_SCALE, qr.progress.value,
+                        )
+                        scaleX = scale
+                        scaleY = scale
+                    }) {
+                        ProfileTab(
+                            loginState,
+                            credentialStore,
+                            accountManager,
+                            onNavigate = router::open,
+                            demo = demo?.student,
+                            scrollBehavior = profileScrollBehavior,
+                            extraBottomPadding = insets.bottomBarReserve,
+                            onWarmupRequest = onWarmupRequest,
+                            contentTopPadding = insets.contentTopPadding,
+                        )
+                    }
 
                     else -> bar.firstOrNull { it.id == shellPage.tab?.id && (demo == null || isDemoTabAvailable(it)) }?.route?.let { route ->
                         RouteTabPage(route, insets, loginState, demo = demo != null) {
