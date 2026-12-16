@@ -113,12 +113,10 @@ internal fun PhoneApp() {
         // No launch intent, model service or campus request before the first-run screen.
         XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
             settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
-            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding()) {
-                com.xjtu.toolbox.legal.EulaScreen {
-                    settings.eulaAccepted = true
-                    onboard = true
-                    accepted = true
-                }
+            com.xjtu.toolbox.legal.EulaScreen {
+                settings.eulaAccepted = true
+                onboard = true
+                accepted = true
             }
         }
         return
@@ -249,7 +247,7 @@ internal fun PhoneApp() {
         CompositionLocalProvider(LocalGlassStyle provides glass) {
             // Keep sheets and menus above the entire shell, outside its glass sampling layer.
             com.xjtu.toolbox.ui.overlay.OverlayHost(
-                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding(),
+                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
                 predictiveBack = false,
             ) {
                 key(epoch, AccountContext.activeAccountId, loggedIn) {
@@ -269,12 +267,14 @@ internal fun PhoneApp() {
                     var agentActions by remember(detail) { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
                     var leading by remember(detail) { mutableStateOf<(@Composable () -> Unit)?>(null) }
                     var agentTitle by remember(detail) { mutableStateOf("") }
+                    val shellInsets = mobileShellWindowInsets()
                     AppShell(
                         nav = nav,
                         pageHost = ShellPageHost.VISITED_TABS,
                         showNavigation = nav.selected != null,
-                        contentWindowInsets = WindowInsets(0),
-                        bottomInset = 0.dp,
+                        // 独立页由自己的 Scaffold 处理窗口边距。
+                        contentWindowInsets = if (detail == null) shellInsets.content else WindowInsets(0),
+                        bottomInset = shellInsets.bottomBar,
                         glassStyle = glass,
                         barAccessory = { form ->
                             val diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp

@@ -87,13 +87,10 @@ async function updateWindow(context: common.UIAbilityContext, op: string, value:
     const win = context.windowStage.getMainWindowSync()
     if (op === 'deviceBars') {
       const ink = value === 'dark' ? '#FFFFFFFF' : '#FF000000'
-      // The app can override the OS theme. Paint behind both gesture regions
-      // even while the Compose surface is being resized or recreated.
-      const surface = value === 'dark' ? '#FF000000' : '#FFF0F1F3'
-      win.setWindowBackgroundColor(surface)
+      const transparent = '#00000000'
       await win.setWindowSystemBarProperties({
-        statusBarColor: surface,
-        navigationBarColor: surface,
+        statusBarColor: transparent,
+        navigationBarColor: transparent,
         statusBarContentColor: ink,
         navigationBarContentColor: ink
       })

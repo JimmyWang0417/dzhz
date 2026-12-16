@@ -16,19 +16,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -116,6 +107,7 @@ import com.xjtu.toolbox.shell.ShellAccountBadge
 import com.xjtu.toolbox.shell.ShellHandles
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
+import com.xjtu.toolbox.shell.mobileShellWindowInsets
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
 import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
@@ -130,7 +122,6 @@ import com.xjtu.toolbox.ui.glass.coui.rememberCouiSearchBarState
 import com.xjtu.toolbox.ui.glass.coui.rememberCouiTopAppBarSearchState
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
-import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.ZyxfTabContent
@@ -231,8 +222,6 @@ internal fun MainScreen(
     val profileScrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val agentScrollBehavior = rememberCouiTopAppBarScrollBehavior()
 
-    val isWide = isWideLayout()
-
     // 界面风格：玻璃（默认）或经典；经典下所有玻璃效果一起关掉，兼作性能模式
     val glassStyle = navBarStyle == CredentialStore.NAV_STYLE_FLOATING
 
@@ -304,6 +293,7 @@ internal fun MainScreen(
         }
     }
 
+    val shellInsets = mobileShellWindowInsets()
     // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
     CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep) {
     AppShell(
@@ -311,19 +301,8 @@ internal fun MainScreen(
         rootModifier = Modifier
             .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
         glassStyle = glassStyle,
-        // 系统导航条那一格：玻璃底栏的空隙与浮空占位都按它算（见 ShellLayout）
-        bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-        // 窗口 chrome 是各端自己的事：宽屏时起始侧 inset 已被侧栏吃掉，手机则把内容铺到屏幕底边
-        contentWindowInsets = if (isWide) {
-            WindowInsets.systemBars.union(
-                WindowInsets.displayCutout.exclude(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
-            )
-        } else {
-            // 手机：内容铺到屏幕底边，从小白条和玻璃底栏下面滚过；末尾净空由各 tab 自己补
-            WindowInsets.systemBars
-                .union(WindowInsets.displayCutout)
-                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        },
+        bottomInset = shellInsets.bottomBar,
+        contentWindowInsets = shellInsets.content,
         tabArt = tabArt,
         // 小岱球：玻璃胶囊右边一块玻璃、悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
         barAccessory = { form ->
