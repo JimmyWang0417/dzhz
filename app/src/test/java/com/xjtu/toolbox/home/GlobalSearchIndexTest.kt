@@ -31,6 +31,23 @@ class GlobalSearchIndexTest {
     }
 
     @Test
+    fun pinyinAndInitialsHit() {
+        fun hitsEmptyRoom(q: String) = GlobalSearchIndex.search(q).any { it is SearchEntry.Screen && it.route == AppRoute.EmptyRoom }
+        assertTrue("全拼搜空教室", hitsEmptyRoom("kongjiaoshi"))
+        assertTrue("首字母搜空教室", hitsEmptyRoom("kjs"))
+        assertTrue("拼音汉字混打", hitsEmptyRoom("kong教室"))
+    }
+
+    @Test
+    fun literalHitsRankBeforePinyinHits() {
+        // 目录末尾追加一个英文名入口：它是原文命中，得排到「课表」「考勤」这类拼音命中前面
+        val kebab = AppService(AppRoute.Browser("https://example.com/"), "Kebab", "", ServiceCategory.TOOL)
+        val results = GlobalSearchIndex.search("ke", extra = listOf(kebab))
+        assertEquals("Kebab", results.first().title)
+        assertTrue("拼音命中仍在结果里", results.any { it is SearchEntry.Screen && it.route == AppRoute.Schedule })
+    }
+
+    @Test
     fun noMatch_returnsEmpty() {
         val results = GlobalSearchIndex.search("完全不可能匹配的字符串xyz123")
         assertEquals(0, results.size)

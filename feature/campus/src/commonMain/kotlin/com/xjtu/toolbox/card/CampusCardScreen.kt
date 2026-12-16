@@ -2,6 +2,7 @@ package com.xjtu.toolbox.card
 
 
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -806,8 +807,8 @@ private fun TransactionTab(
     val filtered = remember(transactions, searchQuery) {
         if (searchQuery.isBlank()) transactions
         else transactions.filter { tx ->
-            tx.displayMerchant.contains(searchQuery, ignoreCase = true) ||
-                tx.type.contains(searchQuery, ignoreCase = true) ||
+            tx.displayMerchant.matchesSearch(searchQuery) ||
+                tx.type.matchesSearch(searchQuery) ||
                 tx.description.contains(searchQuery, ignoreCase = true)
         }
     }

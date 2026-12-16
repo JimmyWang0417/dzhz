@@ -73,6 +73,7 @@ import com.xjtu.toolbox.ui.components.appTonalButtonColors
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.util.toDialableTel
 import com.xjtu.toolbox.util.withXianAreaCode
 import com.xjtu.toolbox.webvpn.WebVpnUtil
@@ -146,7 +147,7 @@ fun OfficialServicesScreen(
         categories.flatMap { c -> c.services.flatMap { listOf(it) + it.children } }
             .distinctBy { Triple(it.name, it.url.ifEmpty { it.id }, it.campusOnly) }
     }
-    val results = remember(everything, query) { if (query.isBlank()) emptyList() else everything.filter { it.matches(query) } }
+    val results = remember(everything, query) { everything.searchRanked(query, OfficialService::searchFields) }
     // 收藏（#959）：只存本机，按收藏先后排；清单里已经没有的服务不显示
     val favorites = remember { ServiceFavorites() }
     val favoriteServices = remember(everything, favorites.keys) {

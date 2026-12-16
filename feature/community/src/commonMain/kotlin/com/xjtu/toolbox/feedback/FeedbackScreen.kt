@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.feedback
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -743,7 +744,7 @@ private fun QaGroups(items: List<FeedbackPublicQa>, query: String) {
     val shown = remember(items, terms, picked) {
         items.filter { qa ->
             (picked == null || FeedbackStore.normalizeCategory(qa.category) == picked) &&
-                terms.all { t -> qa.question.contains(t, ignoreCase = true) || qa.answer.contains(t, ignoreCase = true) }
+                terms.all { t -> qa.question.matchesSearch(t) || qa.answer.contains(t, ignoreCase = true) }
         }
     }
     if (shown.isEmpty()) {

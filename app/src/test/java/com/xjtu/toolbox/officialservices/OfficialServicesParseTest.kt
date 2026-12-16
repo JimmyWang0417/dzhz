@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.officialservices
 
+import com.xjtu.toolbox.util.searchRanked
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -70,10 +71,12 @@ class OfficialServicesParseTest {
 
     @Test fun searchMatchesNamePinyinAndDepartment() {
         val cert = OfficialServicesApi.parse(raw)[0].services.single()
-        assertTrue(cert.matches("在读证明"))
-        assertTrue(cert.matches("zaidu zheng"))
-        assertTrue(cert.matches("教务"))
-        assertFalse(cert.matches("网费"))
+        fun hits(q: String) = listOf(cert).searchRanked(q, OfficialService::searchFields).isNotEmpty()
+        assertTrue(hits("在读证明"))
+        assertTrue(hits("zaidu zheng"))
+        assertTrue(hits("zdzm"))
+        assertTrue(hits("教务"))
+        assertFalse(hits("网费"))
     }
 
     @Test fun flagsEntriesTheBuiltInBrowserCannotOpen() {
