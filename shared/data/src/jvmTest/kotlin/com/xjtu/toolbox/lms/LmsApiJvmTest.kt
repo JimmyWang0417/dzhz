@@ -23,6 +23,7 @@ import com.xjtu.toolbox.lms.LmsFakeUpstream.Companion.USER_ID
 import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -121,8 +122,8 @@ class LmsApiJvmTest {
             val broken = runBlocking { api.getCourseOutline(COURSE_ID) }
             assertEquals(false, broken.homeworkComplete, "空的活动列表不能当成「没有待交作业」")
             assertTrue(broken.activities.isEmpty())
-            // 对外的活动列表口径不变：坏响应仍是空表
-            assertTrue(runBlocking { api.getCourseActivities(COURSE_ID) }.isEmpty())
+            // 对外的活动列表：坏响应抛错，不能显示成「这门课没有活动」（#1008）
+            assertFailsWith<java.io.IOException> { runBlocking { api.getCourseActivities(COURSE_ID) } }
         }
     }
 
