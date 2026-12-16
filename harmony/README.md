@@ -70,17 +70,19 @@ Emulator -create HarmonyPhone -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0
 Emulator -start HarmonyPhone -bootMode coldboot -hdcPort 15555 -noWindow
 ```
 
-已有实例无需重复创建。下方 `--install` 使用 `harmony/tools/build.sh x86_64` 的本地产物。若已通过 hdc 安装云端模拟器包，运行脚本时去掉 `--install`，保留已安装的版本。等系统启动，在另一个终端连接调试端口。只在无个人数据和校园会话的专用模拟器运行下列测试。脚本会终止进程、切换页面并在本地保存截图。两端执行同一条空账号验收，打开添加表单后只点取消。旧版网页账号管理会使验收失败。
+已有实例无需重复创建。用上文下载的 Actions 模拟器包实装，确认是没有个人数据的专用实例。APK 行为基准取自未加入迁移改动的上游源码。设备验收只运行鸿蒙。
 
 ```bash
 hdc tconn 127.0.0.1:15555
 hdc list targets -v
-# 仅新装时检查协议页。由测试者自行阅读决定是否同意，脚本不代为确认。
-python3 harmony/tools/smoke.py --install --first-launch
-# 完成首启后运行。请使用无账号的专用模拟器，并保持默认设置。
+hdc -t 127.0.0.1:15555 install -r "harmony/build/actions/$RUN_ID/x86_64/dzhz-x86_64-unsigned.hap"
+# 仅新装时检查协议页。脚本不代为确认。
+python3 harmony/tools/smoke.py --first-launch
+# 本人同意后在首次打开的账号页运行，不重启应用。
+python3 harmony/tools/smoke.py --onboarding
+# 返回主页后可单独复测日程，再运行完整访客检查。
+python3 harmony/tools/smoke.py --schedule-only
 python3 harmony/tools/smoke.py --extended
-# Android 专用模拟器已安装同版本访客 APK。使用实际序列号。
-python3 harmony/tools/smoke.py --platform android --device emulator-5554
 ```
 
 本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。可为脚本指定 `--hdc 'harmony hdc'`，用 `--output` 为每个包指定不同的截图目录，默认目录为 `harmony/build/smoke/`。
@@ -88,11 +90,11 @@ python3 harmony/tools/smoke.py --platform android --device emulator-5554
 | 检查 | 预期行为 |
 | --- | --- |
 | 首次启动 | `--first-launch` 只检查并截图协议页，随后退出 |
-| 未登录主页 | 我的显示原生学号、密码表单，访客设置没有账号管理入口。日程 → 登录教务 → 账号管理，显示「已保存 0」 |
-| `--login-page` | 为兼容历史命令保留。默认访客检查已包含打开、取消原生添加账号表单。不会输入凭据或进入校方认证页面 |
+| 未登录主页 | 我的显示原生学号、密码表单，访客设置没有账号管理入口。未登录且无缓存的日程沿用上游重试状态，不额外开登录入口 |
+| `--login-page` | 等价于 `--onboarding`。只在首次账号页检查「已保存 0」并打开、取消原生添加账号表单。不会输入凭据或进入校方认证页面 |
 | `--extended` | 检查搜索与系统返回、铃铛进入收纳、学辅搜索和排序控件、日程空态、日历弹层与返回、首页双向滚动、小岱按钮和未发送草稿、前后台恢复、冷启动与热启动深链、各服务认证入口、空闲教室和通知页 |
 
-**截图验收需绑定构建来源。** 检查 Actions 产物的 `source.txt`、`verified.txt`、SHA-256 和 ABI，或核对本地构建输入、链接日志与包内 `libkn.so`。安装该包后冷启动，使用相同提交、账号状态、主题、默认布局和相近逻辑宽度的 APK 对照。旧包截图、网页成功打开、脚本找到文字都不能单独证明页面一致。还需检查切换标签后状态保留、从底栏移除日程或学辅后再打开、键盘避让、末项可见性、玻璃效果、横屏及系统返回。
+**截图验收需绑定构建来源。** 检查 Actions 产物的 `source.txt`、`verified.txt`、SHA-256 和 ABI，或核对本地构建输入、链接日志与包内 `libkn.so`。安装该包后冷启动，按上游原始源码核对控件、布局和交互。旧包截图、网页成功打开、脚本找到文字都不能单独证明页面一致。还需检查切换标签后状态保留、从底栏移除日程或学辅后再打开、键盘避让、末项可见性、玻璃效果、横屏及系统返回。
 
 脚本不代为接受协议或授权，不提交草稿，不录入学校账号。截图不上传 Actions。真实账号验收需由本人在校方页面完成认证和可能的二次验证，再核对课表、考试、成绩、思源消息、会话过期和退出。不要将 Cookie、网页转储或个人账号截图附到日志里。
 

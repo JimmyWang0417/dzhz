@@ -897,17 +897,6 @@ private fun ScheduleMainContent(
         SkeletonList(
             Modifier.fillMaxSize().padding(top = listTopPadding).semantics { contentDescription = "正在加载日程" },
         )
-    } else if (vm.errorMessage != null && host.login.accountId.isEmpty() &&
-        host.session.source == null && !host.login.hasCredentials) {
-        // 新装后没有账号和缓存，反复重试网络也取不到课表。
-        Column(
-            Modifier.fillMaxSize().padding(top = listTopPadding, bottom = contentBottomPadding),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            EmptyState(title = "还没有课表", subtitle = "登录教务后同步课程与考试")
-            TextButton(text = "登录教务", onClick = { onNavigate(AppRoute.Accounts) })
-        }
     } else if (vm.errorMessage != null) {
         ErrorState(
             message = vm.errorMessage!!,

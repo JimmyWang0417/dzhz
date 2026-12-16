@@ -421,8 +421,7 @@ internal fun PhoneApp() {
                                                 contentTopPadding = inset, onActionsChange = { agentActions = it }, onNavIconChange = { leading = it },
                                             )
                                         }
-                                        current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back,
-                                            onOpenAccounts = { open(AppRoute.Accounts) })
+                                        current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open, supported)
                                         current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
                                             remember { CalendarSource(http, keyValueStore("phone")) }, ::back)
@@ -503,7 +502,6 @@ private fun PhoneHome(
     val settingsNow = rememberUpdatedState(settings)
     return remember(schedule) { object : MobileHomeHost(
         today = { todayNow.value },
-        extraCards = setOf(HomeCard.BULLETIN_BAR),
     ) {
         override val audience = AccountType.UNDERGRADUATE
         override val openableRouteIds = supported

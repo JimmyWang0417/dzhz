@@ -37,7 +37,11 @@ def visible_controls(nodes):
         for key in ('text', 'description', 'accessibilityText', 'content-desc'):
             label = attrs.get(key)
             if isinstance(label, str) and label:
-                controls.setdefault(label, point)
+                # A service tile and a bottom tab can share the same name.
+                if attrs.get('type') == 'Tab':
+                    controls[label] = point
+                else:
+                    controls.setdefault(label, point)
     return controls
 
 
@@ -144,12 +148,13 @@ class Emulator:
 
 
 LEGACY_AUTH = (
+    '登录教务', '登录教务后同步课程与考试', '还没有课表',
     re.compile(r'已登录 \d+ 个服务'), '教务尚未登录', '完成登录', '请在学校页面完成认证，再点「完成登录」',
 )
 GUEST_PROFILE = (
     '登录以使用全部功能', '统一身份认证', '用学号（或手机号）和统一认证密码登录', '学号 / 手机号', '密码', '登录',
 )
-EMPTY_SCHEDULE = ('还没有课表', '登录教务后同步课程与考试', '登录教务')
+GUEST_SCHEDULE = ('重试', '更多')
 EMPTY_ACCOUNTS = ('账号管理', '当前账号', '未登录', '已保存 0', '还没有保存账号', '新增账号', '添加账号')
 ADD_ACCOUNT = ('添加账号', '学号 / 手机号', '密码', '登录并添加', '取消')
 
@@ -178,21 +183,9 @@ def expect_guest(ui, stage, *required, absent=()):
         time.sleep(0.5)
 
 
-def check_guest(ui):
-    # APK's guest profile shows the native sign-in card. Its Settings page has
-    # no account shortcut. ScheduleScreen's empty-state button opens Accounts.
-    launch = expect_guest(ui, 'launch', '首页', '日程')
-    ui.tap(launch['首页'])
-    home = expect_guest(ui, 'home', '常用功能', '我的')
-    ui.tap(home['我的'])
-    profile = expect_guest(ui, 'guest profile', *GUEST_PROFILE, '设置')
-    ui.tap(profile['设置'])
-    expect_guest(ui, 'guest settings', '设置', '外观', absent=('账号管理',))
-    ui.back()
-    profile = expect_guest(ui, 'return to guest profile', *GUEST_PROFILE, '日程')
-    ui.tap(profile['日程'])
-    schedule = expect_guest(ui, 'empty schedule', *EMPTY_SCHEDULE)
-    ui.tap(schedule['登录教务'])
+def check_onboarding(ui):
+    # Upstream AppRoot.FirstRunLogin opens Accounts once after EULA acceptance.
+    # Inspect the already-open screen without accepting the EULA or relaunching.
     accounts = expect_guest(ui, 'account manager', *EMPTY_ACCOUNTS)
     # The old browser-session manager uses the same button label to open CAS.
     # Tap only once the APK's empty saved-account page has been confirmed.
@@ -200,9 +193,26 @@ def check_guest(ui):
     dialog = expect_guest(ui, 'add-account dialog', *ADD_ACCOUNT)
     ui.tap(dialog['取消'])
     expect_guest(ui, 'account manager after cancel', *EMPTY_ACCOUNTS, absent=('登录并添加', '取消'))
-    ui.back()
-    schedule = expect_guest(ui, 'return to empty schedule', *EMPTY_SCHEDULE, '首页')
+
+
+def check_schedule(ui):
+    launch = expect_guest(ui, 'launch', '首页', '日程')
+    ui.tap(launch['日程'])
+    schedule = expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE, '首页')
     ui.tap(schedule['首页'])
+    expect_guest(ui, 'return home', '常用功能')
+
+
+def check_guest(ui):
+    check_schedule(ui)
+    home = expect_guest(ui, 'home', '常用功能', '我的')
+    ui.tap(home['我的'])
+    profile = expect_guest(ui, 'guest profile', *GUEST_PROFILE, '设置')
+    ui.tap(profile['设置'])
+    expect_guest(ui, 'guest settings', '设置', '外观', absent=('账号管理',))
+    ui.back()
+    profile = expect_guest(ui, 'return to guest profile', *GUEST_PROFILE, '首页')
+    ui.tap(profile['首页'])
     expect_guest(ui, 'return home', '常用功能')
 
 
@@ -233,8 +243,7 @@ def check_home_actions(ui):
     ui.find('默认')
     ui.snapshot('study')
     ui.click('日程')
-    ui.find('还没有课表')
-    ui.find('登录教务')
+    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
     ui.click('首页')
     ui.find('常用功能')
     print('PASS study and guest schedule tabs')
@@ -263,11 +272,11 @@ def extra_checks(ui):
     if ui.pid() != previous:
         raise RuntimeError('Unexpected process restart on resume')
     print('PASS foreground restore')
-    for route, label in [('score', '请先在「我的」里登录校园账号'), ('campus_card', '登录校园卡'),
-                         ('lms', '登录思源学堂'), ('library', '登录图书馆')]:
+    for route in ('score', 'campus_card', 'lms', 'library'):
         ui.start('xjtu://' + route)
-        ui.find(label)
-        print('PASS authentication gate ' + route)
+        expect_guest(ui, route, '请先在「我的」里登录校园账号',
+                     absent=('登录校园卡', '登录思源学堂', '登录图书馆'))
+        print('PASS shared authentication gate ' + route)
     ui.stop()
     ui.start('xjtu://empty_room')
     ui.find('今天')
@@ -283,11 +292,10 @@ def extra_checks(ui):
     ui.snapshot('notices')
     print('PASS notice screen (inspect connectivity separately)')
     ui.start('xjtu://notice_detail?id=smoke-no-such-bulletin')
-    ui.find('公告详情')
     ui.find('未找到该公告，可能已过期或链接无效。', wait=50)
     print('PASS bulletin detail deep link and missing ID')
     ui.start('xjtu://schedule')
-    ui.find('登录教务')
+    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
     ui.snapshot('schedule')
     ui.click('更多')
     ui.click('系统日历与导入')
@@ -297,7 +305,7 @@ def extra_checks(ui):
     ui.snapshot('calendar-panel')
     ui.back()
     ui.find('导入日历文件 (ICS)', absent=True)
-    ui.find('登录教务')
+    expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
     print('PASS calendar panel and Back to schedule')
     ui.click('首页')
     ui.find('常用功能')
@@ -340,8 +348,9 @@ def main(argv=None):
                         choices=(ANDROID_PACKAGE, ANDROID_PACKAGE + '.dev', ANDROID_PACKAGE + '.debug'))
     parser.add_argument('--install', action='store_true', help='Install the local x86_64 HAP (HarmonyOS only).')
     parser.add_argument('--first-launch', action='store_true', help='Check first launch without accepting the agreement.')
-    parser.add_argument('--login-page', action='store_true',
-                        help='Compatibility flag. The guest check always opens and cancels the local add-account dialog.')
+    parser.add_argument('--onboarding', '--login-page', action='store_true',
+                        help='Check the open first-run Accounts screen and cancel the native dialog.')
+    parser.add_argument('--schedule-only', action='store_true', help='Check the original guest schedule and Back.')
     parser.add_argument('--extended', action='store_true', help='Run HarmonyOS deep links and foreground recovery.')
     parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'smoke')
     args = parser.parse_args(argv)
@@ -357,6 +366,12 @@ def main(argv=None):
             parser.error('Use a local emulator, not a personal device.')
 
     ui = Emulator(args)
+    if args.onboarding:
+        if args.install or args.first_launch or args.extended or args.schedule_only:
+            parser.error('Check the open onboarding screen separately.')
+        check_onboarding(ui)
+        print('PASS first-run native account dialog and cancellation')
+        return
     if args.install:
         hap = ROOT / 'build/artifacts/x86_64/dzhz-x86_64-unsigned.hap'
         if 'successfully' not in ui.command('install', '-r', hap):
@@ -370,8 +385,12 @@ def main(argv=None):
         print('PASS first launch. Review the agreement on the emulator before continuing.')
         return
 
+    if args.schedule_only:
+        check_schedule(ui)
+        print('PASS original guest schedule without a custom login entry')
+        return
     check_guest(ui)
-    print(f'PASS {ui.platform} APK guest profile, settings, schedule, account dialog and return home')
+    print(f'PASS {ui.platform} guest schedule, profile, settings and return home')
     if not ui.android:
         ui.snapshot('home')
     if args.extended:

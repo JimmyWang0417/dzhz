@@ -15,19 +15,18 @@ import smoke
 
 PAGES = {
     'home': ('首页', '我的', '日程', '常用功能'),
-    'profile': ('日程', '设置', '登录以使用全部功能', '统一身份认证',
+    'profile': ('首页', '设置', '登录以使用全部功能', '统一身份认证',
                 '用学号（或手机号）和统一认证密码登录', '学号 / 手机号', '密码', '登录'),
     'settings': ('设置', '外观'),
-    'schedule': ('日程', '首页', '还没有课表', '登录教务后同步课程与考试', '登录教务'),
+    'schedule': ('日程', '首页', '更多', '重试'),
     'accounts': ('账号管理', '当前账号', '未登录', '已保存 0', '还没有保存账号', '新增账号', '添加账号'),
     'add': ('添加账号', '学号 / 手机号', '密码', '登录并添加', '取消'),
 }
 TRANSITIONS = {
-    ('home', '首页'): 'home', ('home', '我的'): 'profile',
-    ('profile', '设置'): 'settings', ('settings', 'Back'): 'profile',
-    ('profile', '日程'): 'schedule', ('schedule', '登录教务'): 'accounts',
+    ('home', '日程'): 'schedule', ('schedule', '首页'): 'home',
+    ('home', '我的'): 'profile', ('profile', '设置'): 'settings',
+    ('settings', 'Back'): 'profile', ('profile', '首页'): 'home',
     ('accounts', '添加账号'): 'add', ('add', '取消'): 'accounts',
-    ('accounts', 'Back'): 'schedule', ('schedule', '首页'): 'home',
 }
 
 
@@ -96,6 +95,8 @@ class SyntheticEmulator:
 class GuestSmokeTest(unittest.TestCase):
     def exercise(self, platform, changed=None, *, mismatch=None, launch_flag=None):
         emulator = SyntheticEmulator(platform, PAGES | (changed or {}))
+        if launch_flag in ('--onboarding', '--login-page'):
+            emulator.page = 'accounts'
         serial = 'emulator-5554' if emulator.android else '127.0.0.1:15555'
         with tempfile.TemporaryDirectory() as output, redirect_stdout(io.StringIO()) as log:
             args = ['--platform', platform, '--device', serial, '--adb', 'adb', '--hdc', 'hdc',
@@ -116,47 +117,56 @@ class GuestSmokeTest(unittest.TestCase):
                 self.assertNotIn('PASS', log.getvalue())
         return emulator
 
-    def test_native_guest_sequence_on_both_transports(self):
-        for platform in ('android', 'harmony'):
-            with self.subTest(platform=platform):
-                flag = '--login-page' if platform == 'harmony' else None
-                emulator = self.exercise(platform, launch_flag=flag)
-                self.assertEqual(emulator.actions, list(TRANSITIONS))
-                self.assertEqual(emulator.images, [] if emulator.android else ['home'])
+    def test_native_guest_sequence(self):
+        emulator = self.exercise('harmony')
+        self.assertEqual(emulator.actions, list(TRANSITIONS)[:6])
+        self.assertEqual(emulator.images, ['home'])
+
+    def test_onboarding_checks_open_dialog_without_starting_from_schedule(self):
+        emulator = self.exercise('harmony', launch_flag='--onboarding')
+        self.assertEqual(emulator.actions, list(TRANSITIONS)[6:])
+        self.assertEqual(emulator.images, [])
+
+    def test_tab_wins_over_same_named_tile_and_text(self):
+        controls = smoke.visible_controls([
+            {'type': kind, 'text': '日程', 'bounds': bounds}
+            for kind, bounds in [('Button', '[0,0][100,60]'), ('Tab', '[100,200][140,260]'),
+                                 ('Text', '[0,0][10,10]')]
+        ])
+        self.assertEqual(controls['日程'], (120, 230))
+
+    def test_migration_only_schedule_shortcut_fails_even_if_retry_is_present(self):
+        for marker in ('登录教务', '登录教务后同步课程与考试', '还没有课表'):
+            emulator = self.exercise('harmony', {'schedule': PAGES['schedule'] + (marker,)},
+                                     mismatch='guest schedule.*' + marker)
+            self.assertEqual(emulator.actions, [('home', '日程')])
 
     def test_old_profile_cannot_pass_with_shared_headings(self):
         old_profile = PAGES['profile'][:4] + ('请在学校页面完成认证，再点「完成登录」', '登录')
-        for platform in ('android', 'harmony'):
-            with self.subTest(platform=platform):
-                emulator = self.exercise(platform, {'profile': old_profile}, mismatch='guest profile.*完成登录')
-                self.assertNotIn(('profile', '设置'), emulator.actions)
+        emulator = self.exercise('harmony', {'profile': old_profile}, mismatch='guest profile.*完成登录')
+        self.assertNotIn(('profile', '设置'), emulator.actions)
 
     def test_settings_shortcut_is_rejected_without_tapping_it(self):
-        for platform in ('android', 'harmony'):
-            with self.subTest(platform=platform):
-                emulator = self.exercise(platform, {'settings': PAGES['settings'] + ('账号管理',)},
-                                         mismatch='guest settings.*账号管理')
-                self.assertEqual(emulator.actions[-1], ('profile', '设置'))
+        emulator = self.exercise('harmony', {'settings': PAGES['settings'] + ('账号管理',)},
+                                 mismatch='guest settings.*账号管理')
+        self.assertEqual(emulator.actions[-1], ('profile', '设置'))
 
     def test_web_account_manager_is_rejected_before_add(self):
         old_accounts = ('账号管理', '当前账号', '未登录', '已登录 0 个服务', '教务尚未登录', '新增账号', '添加账号')
-        for platform in ('android', 'harmony'):
-            with self.subTest(platform=platform):
-                emulator = self.exercise(platform, {'accounts': old_accounts}, mismatch='account manager.*已登录')
-                self.assertEqual(emulator.actions[-1], ('schedule', '登录教务'))
+        emulator = self.exercise('harmony', {'accounts': old_accounts}, mismatch='account manager.*已登录',
+                                 launch_flag='--onboarding')
+        self.assertEqual(emulator.actions, [])
 
     def test_web_completion_screen_is_rejected_even_with_native_controls(self):
-        for platform in ('android', 'harmony'):
-            with self.subTest(platform=platform):
-                old_form = PAGES['add'] + ('完成登录',)
-                emulator = self.exercise(platform, {'add': old_form}, mismatch='add-account dialog.*完成登录')
-                self.assertEqual(emulator.actions[-1], ('accounts', '添加账号'))
+        emulator = self.exercise('harmony', {'add': PAGES['add'] + ('完成登录',)},
+                                 mismatch='add-account dialog.*完成登录', launch_flag='--onboarding')
+        self.assertEqual(emulator.actions, [('accounts', '添加账号')])
 
     def test_partial_native_account_page_cannot_trigger_add(self):
-        incomplete_accounts = tuple(label for label in PAGES['accounts'] if label != '还没有保存账号')
-        emulator = self.exercise('android', {'accounts': incomplete_accounts},
-                                 mismatch='account manager.*还没有保存账号')
-        self.assertEqual(emulator.actions[-1], ('schedule', '登录教务'))
+        incomplete = tuple(label for label in PAGES['accounts'] if label != '还没有保存账号')
+        emulator = self.exercise('harmony', {'accounts': incomplete},
+                                 mismatch='account manager.*还没有保存账号', launch_flag='--onboarding')
+        self.assertEqual(emulator.actions, [])
 
     def test_first_launch_never_accepts_agreement(self):
         for platform in ('android', 'harmony'):

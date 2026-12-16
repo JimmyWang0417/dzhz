@@ -1,8 +1,13 @@
 import unittest
-from check_shell import findings
+from check_shell import ROOT, findings
 
 
 class ShellChecks(unittest.TestCase):
+    def test_shared_schedule_has_no_migration_only_login_button(self):
+        source = ROOT.parent / 'feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt'
+        for label in ('"登录教务"', '"登录教务后同步课程与考试"', '"还没有课表"'):
+            self.assertNotIn(label, source.read_text())
+
     def test_new_login_is_flagged_even_inside_existing_host(self):
         self.assertEqual(list(findings('PhoneApp.kt', '@Composable\nprivate fun LoginPage() {}')),
                          ['Compose LoginPage'])
