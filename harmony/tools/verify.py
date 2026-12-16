@@ -1,6 +1,7 @@
 """Validate package metadata, Ark bytecode, assets, and actual ELF architecture."""
 import hashlib
 import json
+import os
 import struct
 import sys
 import zipfile
@@ -34,6 +35,34 @@ def identity(data):
     return result
 
 
+def verify_artwork(hap, info, check_source):
+    app = info["app"]
+    entry = next(a for a in info["module"]["abilities"] if a["name"] == "EntryAbility")
+    if (not app.get("iconId") or app["iconId"] != entry.get("iconId")
+            or app["iconId"] != entry.get("startWindowIconId") or app["icon"] != "$media:icon"):
+        raise ValueError("launcher and starting window must use the same icon")
+    icon = "resources/base/media/icon."
+    avatar = ("resources/rawfile/composeResources/"
+              "xjtutoolbox.shared.designsystem.generated.resources/drawable/daizong_avatar.webp")
+    branded = icon + "png" in hap.namelist()
+    if branded == (icon + "svg" in hap.namelist()) or branded != (avatar in hap.namelist()):
+        raise ValueError("missing or mixed launcher and avatar resources")
+    image = hap.read(icon + ("png" if branded else "svg"))
+    if len(image) < 100 or (branded and hap.getinfo(avatar).file_size < 100):
+        raise ValueError("empty artwork")
+    # Download verification also works from a checkout at a different revision.
+    if check_source:
+        if branded != (os.environ.get("DZHZ_ARTWORK_AUTHORIZED") == "true"):
+            raise ValueError("unexpected artwork selection")
+        if branded:
+            repo = Path(__file__).resolve().parents[2]
+            if image != (repo / "web/src/wasmJsMain/resources/icons/icon-512.png").read_bytes():
+                raise ValueError("launcher icon differs from the project icon")
+            source = repo / "shared/designsystem/src/jvmMain/composeResources/drawable/daizong_avatar.webp"
+            if hap.read(avatar) != source.read_bytes():
+                raise ValueError("avatar differs from the shared resource")
+
+
 def verify(path, abi, native=None):
     machine = {"x86_64": 62, "arm64-v8a": 183}[abi]
     with zipfile.ZipFile(path) as hap:
@@ -42,6 +71,7 @@ def verify(path, abi, native=None):
         info = json.loads(hap.read("module.json"))
         if info["app"]["bundleName"] != "com.xjtu.toolbox.harmony" or info["module"]["mainElement"] != "EntryAbility":
             raise ValueError("wrong application")
+        verify_artwork(hap, info, native is not None)
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")
@@ -57,7 +87,7 @@ def verify(path, abi, native=None):
             raise ValueError("packaged libkn.so does not match linked Kotlin binary")
         print(json.dumps(actual, sort_keys=True))
         for name in ["resources/rawfile/NOTICE/LICENSE", "resources/rawfile/NOTICE/README.txt",
-                     "resources.index", "ets/modules.abc", "resources/base/media/icon.svg",
+                     "resources.index", "ets/modules.abc",
                      "resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources/drawable/hero_forest.webp"]:
             if hap.getinfo(name).file_size < 100:
                 raise ValueError(f"empty resource {name}")

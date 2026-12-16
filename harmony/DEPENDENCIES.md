@@ -31,7 +31,7 @@
 - [鸿蒙平台实现](client/src/ohosMain/kotlin/Miuix.ohos.kt)返回新加的 `Platform.HarmonyOS`。保留触屏手势，复用移动端无 UIKit 依赖的分页滚轮和触控板逻辑。Skiko 使用共享宿主窗口。系统返回、边缘手势和软键盘仍需设备回归。
 - Skiko 0.150 缺少 `localClipBounds`。模糊滤镜只跳过空块，交由 Skia 裁剪其余内容，部分不可见区域可能增加绘制开销。平台声明与通用声明的 `RestrictTo` 注解保持一致。
 - [MaterialKolor 6.1.0](https://github.com/jordond/MaterialKolor) 从 `com.materialkolor:material-color-utilities` 源码包编译。保留 Google 的调色算法，用 Kotlin 数据类替代 Poko 编译器插件，保留数组按内容比较，处理复制方法重名和私有构造函数可见性。MaterialKolor 使用 MIT，内含的 Material Color Utilities 使用 Apache-2.0。
-- [图标提取脚本](tools/icons.py)从 JetBrains 发布的 AndroidX Material Icons Core 和 Extended 1.7.3（Apache-2.0）提取引用到的 Kotlin 源码。它匹配静态导入和 `Icons.*` 引用。新增别名或动态选择图标时检查生成结果。MIUIX Symbol 是独立图标集。宿主[启动图标](host/AppScope/resources/base/media/icon.svg)与这两套图标分开维护。
+- [图标提取脚本](tools/icons.py)从 JetBrains 发布的 AndroidX Material Icons Core 和 Extended 1.7.3（Apache-2.0）提取引用到的 Kotlin 源码。它匹配静态导入和 `Icons.*` 引用。新增别名或动态选择图标时检查生成结果。MIUIX Symbol 是独立图标集。宿主[启动图标与头像](README.md#图标与授权)按独立的素材授权选择，与这两套图标分开管理。
 - [Kyant Shapes 1.2.1](https://github.com/Kyant0/Shapes) 使用 Maven 源码包的 `commonMain`。Backdrop 2.0.1 使用[仓库已修改的版本](../thirdparty/backdrop/README.md)的 `commonMain` 和 `skikoMain`。两者使用 Apache-2.0。核验时 `git rev-parse HEAD:thirdparty/backdrop` 为 `f50a3bd36721958859056216752cdacb8b8744f9`，此值为目录 Git tree，和上游原始源码包的摘要用途不同。
 
 ## HTTP 与原生库
