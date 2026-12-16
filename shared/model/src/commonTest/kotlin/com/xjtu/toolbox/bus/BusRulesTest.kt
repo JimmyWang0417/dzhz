@@ -45,6 +45,10 @@ class BusRulesTest {
         assertEquals(listOf(toPort), BusRules.search(all, "sy cxg"))
         assertEquals(listOf(toPort), BusRules.search(all, "xq chuangxingang"))
         assertEquals(listOf(toPort, toCity), BusRules.search(all, "bct"))
+        // 按音节打空格的全拼是一个词，不是起终点
+        assertEquals(all, BusRules.search(all, "si yuan"))
+        assertEquals(listOf(toPort, toCity), BusRules.search(all, "xin gang"))
+        assertEquals(listOf(toPort, toCity, yanta), BusRules.search(all, "xingqingxiaoqu"))
     }
 
     @Test fun seatsLeftAndTightness() {

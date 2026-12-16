@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.yellowpage
 
-import io.github.xjtudzhz.pinyin.matchesSearch
+import com.xjtu.toolbox.util.searchRanked
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -104,10 +104,7 @@ fun YellowPageScreen(
     val shown = remember(data, query, selectedCategory) {
         val all = data?.departments.orEmpty()
         if (query.isNotBlank()) {
-            all.filter {
-                it.name.matchesSearch(query) ||
-                    it.phone.contains(query, ignoreCase = true)
-            }
+            all.searchRanked(query) { listOf(it.name, it.phone) }
         } else {
             all.filter { it.categoryId == selectedCategory }
         }

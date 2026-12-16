@@ -18,7 +18,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.Base64
-import io.github.xjtudzhz.pinyin.matchesSearch
 
 /**
  * 官方服务的一项服务。[url] 为空的是「专区」，点开看 [children]。
@@ -42,8 +41,8 @@ data class OfficialService(
     /** 内置浏览器打不开时的原因（点开前先在详情里给用户看）；能打开为 null。见 [officialOpenIssue]。 */
     val openIssue: String? get() = if (isZone) null else officialOpenIssue(url)
 
-    fun matches(query: String): Boolean =
-        query.isBlank() || name.matchesSearch(query) || department.matchesSearch(query)
+    /** 搜索框按这几段匹配（拼音、首字母都能搜），见 [com.xjtu.toolbox.util.searchRanked]。 */
+    val searchFields: List<String> get() = listOf(name, department)
 }
 
 data class OfficialCategory(val name: String, val services: List<OfficialService>)

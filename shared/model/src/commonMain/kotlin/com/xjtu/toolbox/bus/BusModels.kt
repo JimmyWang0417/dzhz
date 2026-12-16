@@ -45,7 +45,8 @@ object BusRules {
     private val ROUTE_SEPARATOR = Regex("""\s*(?:到|至|→|->|-|\s)\s*""")
 
     private fun terms(query: String): List<String> {
-        val q = query.trim().removeSuffix("校区")
+        val whole = query.trim()
+        val q = whole.removeSuffix("校区").removeSuffix("xiaoqu").trimEnd().ifEmpty { whole }
         return listOf(q) + ALIASES.entries.filter { q.startsWith(it.key) || it.key.matchesSearch(q) }.flatMap { it.value }
     }
 
@@ -60,16 +61,19 @@ object BusRules {
         return first < last
     }
 
-    /** 搜索框：「创新港 思源」「创新港到思源」按方向找；单个词匹配线路名、车牌或站点。 */
+    /**
+     * 搜索框：整句先当一个词匹配线路名、车牌或站点；对不上再看能不能拆成起终点，
+     * 「创新港 思源」「创新港到思源」按方向找。先整句再拆，按音节打空格的拼音（`si yuan`）才不会被拆开。
+     */
     fun search(runs: List<BusRun>, query: String): List<BusRun> {
         val q = query.trim()
         if (q.isEmpty()) return runs
-        val parts = q.split(ROUTE_SEPARATOR).filter { it.isNotBlank() }
-        if (parts.size == 2) return runs.filter { runsBetween(it, parts[0], parts[1]) }
-        return runs.filter { run ->
+        val single = runs.filter { run ->
             run.lineName.matchesSearch(q) || run.plate.contains(q, ignoreCase = true) ||
                 run.stops.any { stopMatches(it, q) }
         }
+        val parts = q.split(ROUTE_SEPARATOR).filter { it.isNotBlank() }
+        return if (single.isEmpty() && parts.size == 2) runs.filter { runsBetween(it, parts[0], parts[1]) } else single
     }
 
     /** 「1号线(三村西门-创新港)」→「1号线」：起终点卡片上另有一行，不用再说一遍。 */

@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.material.icons.Icons
-import io.github.xjtudzhz.pinyin.PinyinSearch
+import com.xjtu.toolbox.util.searchRanked
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -115,12 +115,8 @@ internal object GlobalSearchIndex {
         accountType: AccountType? = null,
         extra: List<AppService> = emptyList(),
     ): List<SearchEntry> {
-        if (query.isBlank()) return emptyList()
         // 原文包含排最前，其次全拼，最后首字母；同一档里保持目录顺序
-        return entries(accountType, extra)
-            .mapNotNull { e -> PinyinSearch.bestMatch(listOf(e.title, e.subtitle) + e.aliases, query)?.let { e to it } }
-            .sortedBy { (_, kind) -> kind }
-            .map { (e, _) -> e }
+        return entries(accountType, extra).searchRanked(query) { e -> listOf(e.title, e.subtitle) + e.aliases }
     }
 }
 

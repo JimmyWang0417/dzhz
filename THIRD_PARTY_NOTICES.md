@@ -418,7 +418,31 @@ SOFTWARE.
 
 `thirdparty/pinyin` 是 vendor 进来的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)（本项目维护者另开的库，MIT），
 搜索框的拼音匹配（`String.matchesSearch`）来自它；还没发布到 Maven Central，根 `build.gradle.kts` 用 `dependencySubstitution`
-把 `io.github.xjtu-dzhz:kmp-pinyin` 顶替成该模块。许可证全文见 `thirdparty/pinyin/LICENSE`。
+把 `io.github.xjtu-dzhz:kmp-pinyin` 顶替成该模块。
+
+```
+MIT License
+
+Copyright (c) 2026 xjtu-dzhz contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ### mozillazg/pinyin-data 0.16.2 —— MIT License
 
