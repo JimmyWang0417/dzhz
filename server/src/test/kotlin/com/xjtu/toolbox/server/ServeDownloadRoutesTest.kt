@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import com.xjtu.toolbox.media.DownloadEngine
 import com.xjtu.toolbox.media.DownloadFileSystem
@@ -437,6 +438,61 @@ class ServeDownloadRoutesTest {
         assertEquals(409, http.postJson("$DOWNLOAD_PATH/$id/$DOWNLOAD_PAUSE", "").statusCode())
     }
 
+    // ── 按账号取任务表（#1012）─────────────────────────────────────────
+
+    @Test
+    fun `任务表按当前账号取：切号看不到上一个账号的任务，切回来还是原来那一份`() = withFakeProxy {
+        val token = AccessToken.newToken()
+        val session = ServeSession()
+        val root = Files.createTempDirectory("serve-download-accounts").toFile()
+        val engines = mutableListOf<GatedEngine>()
+        val built = mutableListOf<String?>()
+        val managers = ServeDownloadManagers { accountId ->
+            built += accountId
+            newManager(root, GatedEngine().also { engines += it })
+        }
+        val (server, http) = startEndpointServer(token) {
+            sessionRoutes(session, token)
+            // 与生产装配同一形状：每个请求进门时按当前账号取
+            downloadRoutes(session) { managers.managerFor() }
+        }
+        started = server
+        try {
+            // 未登录时先被问到的是匿名那一份（进程起来、还没登录）
+            AccountContext.activeAccountId = null
+            val anonymous = managers.managerFor()
+
+            assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+            val first = AccountContext.activeAccountId
+            assertEquals(LibraryFakeUpstream.USERNAME, first)
+
+            // 登录后下的任务落在本账号那一份，不落进匿名那一份（重启后按真账号取不会变空表）
+            val created = http.postJson(DOWNLOAD_PATH, """{"url":"https://lms.example.com/replay/9.mp4"}""")
+            assertEquals(200, created.statusCode())
+            assertEquals(1, envelopeData(http.get(DOWNLOAD_PATH)).optInt("count"))
+            assertTrue(runBlocking { anonymous.getAllTasks() }.isEmpty(), "未登录那一份不该收到登录后的任务")
+            assertEquals(listOf(null, first), built, "登录后第一次请求才为本账号建表")
+
+            // 切到另一个账号：看到的是它自己的（空）表
+            AccountContext.activeAccountId = OTHER_ACCOUNT
+            val other = envelopeData(http.get(DOWNLOAD_PATH))
+            assertEquals(0, other.optInt("count"), "切号后不得看到上一个账号的任务")
+            assertEquals(0, envelopeData(http.get("$DOWNLOAD_PATH/$DOWNLOAD_PROGRESS")).optInt("active"))
+            // 动作动词也只作用在当前账号的表上：上一个账号那一条在这里就是「不在表里」
+            assertEquals(409, http.postJson("$DOWNLOAD_PATH/1/$DOWNLOAD_PAUSE", "").statusCode())
+
+            // 切回原账号：还是那一份（同一个实例，任务还在）
+            AccountContext.activeAccountId = first
+            assertEquals(1, envelopeData(http.get(DOWNLOAD_PATH)).optInt("count"))
+            assertEquals(listOf(null, first, OTHER_ACCOUNT), built, "每个账号只建一次（切回来不新建）")
+            assertTrue(managers.managerFor(first) === managers.managerFor(first))
+            assertTrue(managers.managerFor(first) !== managers.managerFor(OTHER_ACCOUNT))
+        } finally {
+            engines.forEach { it.release.complete(Unit) }
+            AccountContext.activeAccountId = null
+        }
+    }
+
     // ── 脚手架 ─────────────────────────────────────────────────────────
 
     /** 列表里那一条（不在就是断言失败 —— 调用方都刚建过它）。 */
@@ -467,6 +523,9 @@ class ServeDownloadRoutesTest {
             """{"username":"${LibraryFakeUpstream.USERNAME}","password":"${LibraryFakeUpstream.PASSWORD}"}"""
 
         val IDENTITY = listOf("username", "studentId", "学号", "姓名", LibraryFakeUpstream.USERNAME)
+
+        /** 切号用的第二个账号（只用来分表，不打任何站点）。 */
+        const val OTHER_ACCOUNT = "test-other-account"
     }
 }
 

@@ -46,4 +46,13 @@ class NoticeDeltaTest {
         assertEquals(listOf("new"), delta.fresh.map { it.title })
         assertTrue(NotificationSource.GS.name !in delta.baselined)
     }
+
+    @Test
+    fun linksSeenAgainMoveToTheEndSoTruncationDropsTheStalestFirst() {
+        val current = item("current", 21)
+        val delta = noticeDelta(listOf(current), setOf(source), listOf(current.link, "https://example.invalid/stale"),
+            setOf(source.name), mapOf(source to today), today)
+        assertTrue(delta.fresh.isEmpty())
+        assertEquals(listOf("https://example.invalid/stale", current.link), delta.seen)
+    }
 }

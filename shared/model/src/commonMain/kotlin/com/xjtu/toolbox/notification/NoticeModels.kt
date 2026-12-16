@@ -30,7 +30,10 @@ data class MergedNotificationPage(
     val items: List<Notification>,
     val skipped: Set<NotificationSource>,
     val hasMore: Boolean,
-)
+) {
+    /** 一条都没拉到、又有来源失败：多半是断网，不能当成「这些来源都没有通知」。 */
+    fun nothingFetched(): Boolean = items.isEmpty() && skipped.isNotEmpty()
+}
 
 // ==================== 来源分类 ====================
 

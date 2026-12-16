@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.util.toHex
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -173,6 +174,12 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         pendingRetry = PendingRetry(route, retrySession(), window)
     }
 
+    private val autoReopenGuard = AutoReopenGuard()
+
+    /** 登录失效后这一页该不该自动重开（见 [AutoReopenGuard]）；按账号会话分开记，切号后重新算。 */
+    internal fun autoReopenDecision(route: com.xjtu.toolbox.nav.AppRoute): AutoReopenGuard.Decision =
+        autoReopenGuard.decide("${route.id}|${retrySession()}", System.currentTimeMillis())
+
     /**
      * 等着重新打开的页面，由 [PendingRetry.window] 那个窗口消费（主界面在 [com.xjtu.toolbox.main.AppRoot]，
      * 一镜到底的独立页在它自己的宿主里）；[session] 不是当前会话（切号、进出演示）就丢弃。
@@ -318,7 +325,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             it.setCredentials(account.accountId, account.password)
             it.accountType = selectedCasAccountType()
             it.fpVisitorId = account.fpVisitorId
-            it.cachedRsaKey = account.rsaPublicKey
+            it.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         }
     }
 

@@ -1,11 +1,13 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.media.DownloadItem
 import com.xjtu.toolbox.media.DownloadManager
 import com.xjtu.toolbox.media.DownloadStatus
 import com.xjtu.toolbox.media.DownloadTask
 import com.xjtu.toolbox.media.HttpDownloadEngine
 import com.xjtu.toolbox.media.JvmDownloadFileSystem
+import com.xjtu.toolbox.platform.secureKeyValueStore
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
 import io.ktor.server.application.ApplicationCall
@@ -87,17 +89,45 @@ internal const val DOWNLOAD_PATH = "$API_PREFIX/$DOWNLOAD_SEGMENT"
 /** 只回进度的那一条（屏上轮询）。 */
 internal const val DOWNLOAD_PROGRESS = "progress"
 
-/** serve 侧的下载装配（与桌面的 `DesktopDownloads` 对位；进程级一份）。 */
+/**
+ * 按账号各持一份 [DownloadManager]（与桌面的 `DesktopDownloads` 同一取法，#1012）。
+ *
+ * ⚠️ [DownloadManager] 构造时把登记表读成内存快照、之后不再重读 ⇒ 全进程一份（原先的 `by lazy`）
+ * 会把表**钉死在第一次用到时的账号**：切号后看到的仍是上一个账号的任务；未登录时建出来的那份
+ * 落在 `serve_download_tasksdefault`，登录后下的任务都写进去，重启后按真账号取就成了空表。
+ *
+ * 为什么每个账号的实例都留着、不在切号时丢掉：正在跑的任务挂在旧实例的作用域里，跑完要
+ * **落回原账号**的登记表；丢掉再切回来又新建一份，就会有两份内存快照互相覆盖落盘（丢记录）。
+ * 实例数 = 用过的账号数，不是任务数。
+ */
+internal class ServeDownloadManagers(
+    private val factory: (accountId: String?) -> DownloadManager,
+) {
+    /** 账号 ID（`null` 归一成空串 = 匿名空间）→ 那个账号的那一份管理器。 */
+    private val managers = mutableMapOf<String, DownloadManager>()
+
+    /** 某个账号的那一份；同一个账号反复问拿到的始终是同一个实例。 */
+    fun managerFor(accountId: String? = AccountContext.activeAccountId): DownloadManager =
+        synchronized(managers) {
+            managers.getOrPut(accountId.orEmpty()) { factory(accountId) }
+        }
+}
+
+/** serve 侧的下载装配（与桌面的 `DesktopDownloads` 对位；进程级一份，内部按账号分）。 */
 internal object ServeDownloads {
 
-    val manager: DownloadManager by lazy {
+    private val managers = ServeDownloadManagers { accountId ->
         DownloadManager(
-            store = ServeDownloadTaskStore(),
+            // 账号在建这一份时**定死**（显式传入，不跟着「建实例那一刻」的 activeAccountId 漂）
+            store = ServeDownloadTaskStore(secureKeyValueStore(ServeDownloadTaskStore.storeName(accountId))),
             engine = HttpDownloadEngine(),
             fileSystem = JvmDownloadFileSystem(),
             scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
         )
     }
+
+    /** 当前账号的那一份（每次读都按当前账号取：切号、未登录启动后再登录都拿到对应账号的表）。 */
+    val manager: DownloadManager get() = managers.managerFor()
 
     /** 下载目录信息（屏上那一格）。与桌面同一套措辞，但说清是**哪台机器**的目录。 */
     fun dirInfo(manager: DownloadManager = this.manager): DownloadDirData =
@@ -111,9 +141,17 @@ internal object ServeDownloads {
     )
 }
 
+/** 测试注入一份固定的管理器用（不分账号）。 */
+internal fun Route.downloadRoutes(session: ServeSession, manager: DownloadManager) =
+    downloadRoutes(session) { manager }
+
+/**
+ * [managerOf] 每个请求进门时取一次 —— 取的是**当前账号**那一份（#1012：原先是路由装配时取一次、
+ * 之后整个进程都用那一份）。
+ */
 internal fun Route.downloadRoutes(
     session: ServeSession,
-    manager: DownloadManager = ServeDownloads.manager,
+    managerOf: () -> DownloadManager = { ServeDownloads.manager },
 ) {
     // 相对段而不是绝对路径：这棵子树已经挂在 `route("/api")` 之下（先例见 SessionRoutes / AccountRoutes）。
     // ⚠️ 2026-10-21：这里原本写的是绝对路径 [DOWNLOAD_PATH] ⇒ 实际注册成 `/api/api/downloads`，
@@ -122,6 +160,7 @@ internal fun Route.downloadRoutes(
 
         get {
             if (!session.authenticated) return@get call.respondLoginRequired()
+            val manager = managerOf()
             runCatching {
                 val tasks = manager.getAllTasks()
                 val stats = manager.getDownloadStats()
@@ -139,6 +178,7 @@ internal fun Route.downloadRoutes(
 
         post {
             if (!session.authenticated) return@post call.respondLoginRequired()
+            val manager = managerOf()
             val body = call.receiveOrNull<DownloadEnqueueBody>()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_BODY_MESSAGE)
             val url = body.url.trim()
@@ -160,6 +200,7 @@ internal fun Route.downloadRoutes(
 
         get(DOWNLOAD_PROGRESS) {
             if (!session.authenticated) return@get call.respondLoginRequired()
+            val manager = managerOf()
             runCatching {
                 val tasks = manager.getAllTasks()
                 DownloadProgressData(
@@ -185,6 +226,7 @@ internal fun Route.downloadRoutes(
 
         delete("{id}") {
             if (!session.authenticated) return@delete call.respondLoginRequired()
+            val manager = managerOf()
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@delete call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             val deleteFile = call.request.queryParameters["deleteFile"]?.trim() != "false"
@@ -209,6 +251,7 @@ internal fun Route.downloadRoutes(
         // 所以**目标不在表里、或状态不允许时一律 409 + 中文短句**（不谎报成功）。
         post("{id}/$DOWNLOAD_PAUSE") {
             if (!session.authenticated) return@post call.respondLoginRequired()
+            val manager = managerOf()
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             runCatching {
@@ -233,6 +276,7 @@ internal fun Route.downloadRoutes(
 
         post("{id}/$DOWNLOAD_RESUME") {
             if (!session.authenticated) return@post call.respondLoginRequired()
+            val manager = managerOf()
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             runCatching {
@@ -255,6 +299,7 @@ internal fun Route.downloadRoutes(
 
         post("{id}/$DOWNLOAD_CANCEL") {
             if (!session.authenticated) return@post call.respondLoginRequired()
+            val manager = managerOf()
             val id = call.parameters["id"]?.trim()?.toLongOrNull()
                 ?: return@post call.respondBadRequestMessage(DOWNLOAD_ID_MESSAGE)
             runCatching {

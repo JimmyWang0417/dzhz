@@ -1030,8 +1030,18 @@ class AgentToolRegistry(
         // 切走前先记下原校区：中途被杀，下次（这里或图书馆页）照记录切回
         val away = current != null && campus != current
         if (away) home.remember(current)
-        val switched = away && withContext(Dispatchers.IO) { runCatching { api.switchCampus(campus) }.getOrDefault(false) }
-        if (away && !switched) home.remember(null)
+        // null = 结果不明（提交那一发出错，学校可能已经切了）：切回记录得留着，下次照记录切回
+        val switchOutcome: Boolean? = if (!away) false else withContext(Dispatchers.IO) {
+            try {
+                api.switchCampus(campus)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val switched = switchOutcome == true
+        if (away && switchOutcome == false) home.remember(null)
         if (current != null && campus != current && !switched) {
             return ToolReply.failed("get_library.campus", "切到${campus.displayName}查询失败")
         }
