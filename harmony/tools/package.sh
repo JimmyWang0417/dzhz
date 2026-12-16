@@ -45,6 +45,13 @@ cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
 mkdir -p "$resources/drawable"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
+if [[ ${DZHZ_ARTWORK_AUTHORIZED:-false} == true ]]; then
+    # Both desktop launch and the starting window reference $media:icon.
+    media="$stage/AppScope/resources/base/media"
+    rm -- "$media/icon.svg"
+    cp ../web/src/wasmJsMain/resources/icons/icon-512.png "$media/icon.png"
+    cp ../shared/designsystem/src/jvmMain/composeResources/drawable/daizong_avatar.webp "$resources/drawable/"
+fi
 notice="$entry/src/main/resources/rawfile/NOTICE"
 mkdir -p "$notice"
 cp -R NOTICE/. "$notice/"

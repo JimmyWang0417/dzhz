@@ -19,6 +19,7 @@ on:
       - 'core/**'
       - 'data/**'
       - 'app/build.gradle.kts'
+      - 'web/src/wasmJsMain/resources/icons/icon-512.png'
       - 'app/src/main/java/com/xjtu/toolbox/main/BottomTab.kt'
       - 'thirdparty/**'
       - 'build-logic/**'
@@ -80,6 +81,8 @@ jobs:
     timeout-minutes: 90
     env:
       ABI: ${{ matrix.abi }}
+      # The mascot has its own license. Forks opt in with a repository variable.
+      DZHZ_ARTWORK_AUTHORIZED: ${{ github.repository == 'xjtu-dzhz/dzhz' || vars.DZHZ_ARTWORK_AUTHORIZED == 'true' }}
     steps:
       - name: Free space for LLVM, SDK and native linking on the hosted runner
         run: |
@@ -113,7 +116,7 @@ jobs:
           cd "harmony/build/artifacts/$ABI"
           printf '%s\n' "source=$GITHUB_REPOSITORY@$GITHUB_SHA" "abi=$ABI" "signing=unsigned" \
             "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            "attempt=$GITHUB_RUN_ATTEMPT" > source.txt
+            "attempt=$GITHUB_RUN_ATTEMPT" "project_artwork=$DZHZ_ARTWORK_AUTHORIZED" > source.txt
           sha256sum source.txt verified.txt >> SHA256SUMS.sha256
           sha256sum -c SHA256SUMS.sha256
       - name: Upload verified HAP and SHA-256

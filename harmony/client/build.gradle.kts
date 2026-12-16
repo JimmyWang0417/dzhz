@@ -10,6 +10,7 @@ apply(from = rootProject.file("tools/lms.gradle.kts"))
 
 val cmp = "1.12.0-0.1.0"
 val repo = rootDir.parentFile
+val projectArtwork = providers.environmentVariable("DZHZ_ARTWORK_AUTHORIZED").orNull == "true"
 
 // Compile only dependencies needed by the mobile screens. No generated code is committed.
 val portableSources = tasks.register<Sync>("portableSources") {
@@ -41,6 +42,7 @@ compose.resources {
 
 val skikoActuals = tasks.register<Sync>("skikoActuals") {
     inputs.file(buildFile)
+    inputs.property("projectArtwork", projectArtwork)
     into(layout.buildDirectory.dir("skiko-actuals"))
     from(repo.resolve("data/src/commonMain/kotlin")) {
         include("**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
@@ -56,7 +58,8 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     }
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
-        exclude("**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt", "**/JiaoxiaoxiAvatar.jvm.kt",
+        if (!projectArtwork) exclude("**/JiaoxiaoxiAvatar.jvm.kt")
+        exclude("**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt",
             "**/CouiGlassBarSeam.jvm.kt", "**/Haptics.jvm.kt", "**/Dialer.jvm.kt", "**/KeepScreenOn.jvm.kt",
             "**/SensitiveContent.jvm.kt", "**/PlatformSystemBars.jvm.kt")
     }
@@ -99,6 +102,7 @@ kotlin {
         }
         ohosMain {
             kotlin.srcDir(skikoActuals)
+            if (projectArtwork) kotlin.exclude("**/Avatar.ohos.kt")
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
                 api("org.jetbrains.compose.export:export:$cmp")
