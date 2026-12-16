@@ -150,6 +150,13 @@ class LibraryApi(private val session: LibrarySession) {
     private var warmedCampus: LibraryCampus? = null
 
     /**
+     * [warmedCampus] 那个校区预热时实际拿到的区域名。判外校区只比它（兴庆再并上静态表）：
+     * [knownAreaNames] 恒含兴庆那张静态表，拿它比的话兴庆的区域在哪个校区都不算「外」。
+     */
+    @Volatile
+    private var warmedAreaNames: Set<String> = emptySet()
+
+    /**
      * 把一个校区所有楼层的区域名一次学完。
      *
      * 代价是每校区 2~4 个 JSON 请求，只在切校区后跑一次；顺带让翻楼层时区域标签
@@ -157,9 +164,26 @@ class LibraryApi(private val session: LibrarySession) {
      */
     suspend fun warmCampusAreas(campus: LibraryCampus) {
         if (warmedCampus == campus) return
-        campus.floorCodes.forEach { runCatching { getFloorAreas(it) } }
+        // 换校区预热：上一个校区的结论先作废，这次没学全就保持「不知道」
+        warmedCampus = null
+        warmedAreaNames = emptySet()
+        val names = mutableSetOf<String>()
+        var complete = true
+        for (floor in campus.floorCodes) {
+            try {
+                names += getFloorAreas(floor).values
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 有一层没拉到就不算预热完：拿缺了一层的名单判外校区，会把本校区那层的换座误拦下
+                complete = false
+                Log.w(TAG, "warmCampusAreas(${campus.displayName}): floor $floor failed", e)
+            }
+        }
+        if (!complete) return
+        warmedAreaNames = names
         warmedCampus = campus
-        Log.d(TAG, "warmCampusAreas(${campus.displayName}): ${learnedAreaNames.size} areas")
+        Log.d(TAG, "warmCampusAreas(${campus.displayName}): ${names.size} areas")
     }
 
     /**
@@ -170,8 +194,10 @@ class LibraryApi(private val session: LibrarySession) {
      * 不会照办，只会把请求晾在那儿直到超时。
      */
     fun isForeignArea(areaName: String?): Boolean {
-        if (areaName.isNullOrBlank() || warmedCampus == null) return false
-        return areaName !in knownAreaNames()
+        val campus = warmedCampus
+        if (areaName.isNullOrBlank() || campus == null) return false
+        val own = if (campus == LibraryCampus.XINGQING) warmedAreaNames + AREA_MAP.keys else warmedAreaNames
+        return areaName !in own
     }
 
     /** 已知区域码：学到的 + 兴庆静态表。 */
@@ -243,15 +269,25 @@ class LibraryApi(private val session: LibrarySession) {
      * **这会改用户在图书馆系统里的个人资料**（`rplace` 是账号级字段，不是一次查询的参数），
      * 所以只能由用户在校区选择器里主动触发，不要在后台自动切。表单要把邮箱、电话原样回填
      * 再提交，少一个字段服务端会把它清空——切个校区顺手抹掉联系方式，用户是不会想到的。
+     *
+     * 返回 false 是**确定没切**（表单没拿到、学校明确拒绝）；提交那一发出错（超时、断网）时请求可能已经生效，
+     * 抛异常交给调用方按「结果不明」处理（以学校实际校区为准）。
      */
-    suspend fun switchCampus(campus: LibraryCampus): Boolean = try {
-        val (formResp, formHtml) = executeWithReAuth(buildRequest("$BASE_URL/modify"))
+    suspend fun switchCampus(campus: LibraryCampus): Boolean {
+        val (formResp, formHtml) = try {
+            executeWithReAuth(buildRequest("$BASE_URL/modify"))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "switchCampus: load /modify failed", e)
+            return false
+        }
         formResp.close()
         val doc = Jsoup.parse(formHtml)
         val csrf = doc.select("input[name=csrf_token]").firstOrNull()?.attr("value").orEmpty()
         val email = doc.select("#email").firstOrNull()?.attr("value").orEmpty()
         val tel = doc.select("#tel").firstOrNull()?.attr("value").orEmpty()
-        if (csrf.isBlank()) {
+        return if (csrf.isBlank()) {
             Log.w(TAG, "switchCampus: no csrf_token in /modify")
             false
         } else {
@@ -266,22 +302,31 @@ class LibraryApi(private val session: LibrarySession) {
                 .header("Referer", "$BASE_URL/modify")
                 .post(form)
                 .build()
-            val resp = session.fetch(req)
+            val resp = try {
+                session.fetch(req)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 提交已经发出去了：学校可能已经切了。学到的区域不能再信，结果交给调用方去核实
+                forgetCampusAreas()
+                Log.w(TAG, "switchCampus: submit failed, outcome unknown", e)
+                throw e
+            }
             val ok = resp.isSuccessful
             resp.close()
             // 提交完清掉学到的区域：换校区后区域码整套都变了，留着会把上个校区的
             // 区域混进列表。
-            if (ok) {
-                learnedAreaNames.clear()
-                learnedAreaFloors.clear()
-                cachedAreaStats = emptyMap()
-                warmedCampus = null
-            }
+            if (ok) forgetCampusAreas()
             ok
         }
-    } catch (e: Exception) {
-        Log.w(TAG, "switchCampus failed", e)
-        false
+    }
+
+    private fun forgetCampusAreas() {
+        learnedAreaNames.clear()
+        learnedAreaFloors.clear()
+        cachedAreaStats = emptyMap()
+        warmedCampus = null
+        warmedAreaNames = emptySet()
     }
 
     /**
@@ -567,8 +612,12 @@ class LibraryApi(private val session: LibrarySession) {
             resp.close()
             val finalUrl = resp.request.url.toString()
             // 实测：换座后查询「我的预约」，座位号变成目标即真成功
-            val after = runCatching { getMyBooking() }.getOrNull()
-            val booked = after?.seatId
+            val checked = fetchMyBooking()
+            if (checked.isFailure) {
+                // 复核没查到 ≠ 换座没成：请求已经发出去了，不能报成失败让人以为还在原座
+                return BookResult(false, "换座请求已发出，但没能确认结果，请以「我的预约」为准", finalUrl)
+            }
+            val booked = checked.getOrNull()?.seatId
             // 严格相等：以前用 contains 双向比，A01 和 A011 会被当成同一个座位，换座没成也报成功。
             if (booked != null && LibraryPages.sameSeat(booked, seatId)) BookResult(true, "✓ 已换座到 ${booked}！", finalUrl)
             else BookResult(false, "换座未生效${booked?.let { "（当前仍为 $it）" } ?: ""}：${parseBookingFailure(html)}", finalUrl)

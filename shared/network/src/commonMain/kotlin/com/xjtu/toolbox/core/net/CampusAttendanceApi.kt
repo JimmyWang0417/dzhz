@@ -28,6 +28,14 @@ class CampusAttendanceApi(
     /** 服务端定下来的当前学期号（`/records` 响应里的 `term`），问到过才记。 */
     private var currentTermBh: String? = null
 
+    /**
+     * 最近一次拉流水用的学期号：统计、打卡跟着它走。用户切到别的学期后要跟着换，
+     * 不能一直用第一次记下的那个（#1013）。
+     */
+    private var selectedTermBh: String? = null
+
+    private val viewedTermBh: String? get() = selectedTermBh ?: currentTermBh
+
     override suspend fun getStudentInfo(): Map<String, Any> {
         requireServe()
         return emptyMap()
@@ -77,8 +85,11 @@ class CampusAttendanceApi(
                 "to" to endDate,
             ),
         )
-        if (currentTermBh == null) {
-            data["term"].safeString().trim().takeIf { it.isNotEmpty() }?.let { currentTermBh = it }
+        val usedTerm = data["term"].safeString().trim().ifEmpty { termBh?.trim().orEmpty() }.takeIf { it.isNotEmpty() }
+        if (usedTerm != null) {
+            selectedTermBh = usedTerm
+            // 没指定学期时服务端回的就是当前学期
+            if (termBh.isNullOrBlank() && currentTermBh == null) currentTermBh = usedTerm
         }
         return data.arr("records").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
@@ -105,13 +116,13 @@ class CampusAttendanceApi(
 
     // ── 统计 / 打卡流水（两条端点都只认学期号）────────────────
 
-    override suspend fun getKqtjCurrentWeek(): List<CourseAttendanceStat> = statsOf(currentTermBh)
+    override suspend fun getKqtjCurrentWeek(): List<CourseAttendanceStat> = statsOf(viewedTermBh)
 
     /**
      * 端点只认学期号（不认一对日期）—— 这两个参数是屏上用来算学期窗口的，同一个学期算出来的是同一份统计。
      */
     override suspend fun getKqtjByTime(startDate: String, endDate: String): List<CourseAttendanceStat> =
-        statsOf(currentTermBh)
+        statsOf(viewedTermBh)
 
     /**
      * 按课程统计那一栏。
@@ -122,12 +133,12 @@ class CampusAttendanceApi(
      * 所以这里不会再发一次学期发现请求。
      */
     override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>): List<CourseAttendanceStat> =
-        statsOf(currentTermBh)
+        statsOf(viewedTermBh)
 
     override suspend fun getStreams(startDate: String, endDate: String): List<AttendanceStream> {
         requireServe()
         // 同样只认学期号：日期窗由服务端按该学期的起止推。
-        val term = currentTermBh ?: getTermBh()
+        val term = viewedTermBh ?: getTermBh()
         val data = client.serveData("加载打卡流水", baseUrl, STREAMS_PATH, listOf("term" to term))
         return data.arr("streams").orEmpty().mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null

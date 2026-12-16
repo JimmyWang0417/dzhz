@@ -163,6 +163,13 @@ struct Index {
           this.sessions.get(id)?.cancel()
           if (this.request?.id === id) this.closeWeb(false)
           return
+        case 'external':
+          // A direct URL chosen in search is never loaded into the campus authentication view.
+          if (!/^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?([/?#][^\s\\]*)?$/i.test(command.value)) {
+            throw new Error('网址无效')
+          }
+          await this.context().openLink(command.value)
+          break
         case 'web':
         case 'login':
           if (!campus(command.value)) {

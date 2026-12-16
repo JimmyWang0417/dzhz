@@ -235,6 +235,7 @@ def self_test() -> None:
         ".github/workflows/build.yml",
         ".github/workflows/desktop-windows.yml",
         ".github/workflows/desktop-linux.yml",
+        ".github/workflows/desktop-macos.yml",
         ".github/scripts/pr_gate_changes.py",
     ):
         p = plan_jobs([wf], known)

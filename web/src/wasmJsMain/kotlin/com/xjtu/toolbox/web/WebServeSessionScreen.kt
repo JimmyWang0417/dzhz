@@ -97,6 +97,8 @@ fun WebServeSessionScreen(
             }
             login.await().fold(
                 onSuccess = {
+                    // 登上来的可能是另一个人：浏览器里那份不分账号的缓存先丢掉
+                    clearServeAccountCaches()
                     onAuthorizationChanged(true)
                     authenticated = true
                     mfa = null
@@ -116,7 +118,11 @@ fun WebServeSessionScreen(
         busy = true
         scope.launch {
             session.logout().fold(
-                onSuccess = { authenticated = false },
+                onSuccess = {
+                    // 登出了就别把这个人的消息、课表留在浏览器里给下一个人看
+                    clearServeAccountCaches()
+                    authenticated = false
+                },
                 onFailure = { error = it.message ?: it.toString() },
             )
             busy = false

@@ -114,6 +114,8 @@ data class DegreeRaw(
     /** 方案所属年级，如 `2023`。 */
     val grade: String? = null,
     val currentCourses: List<DegreeCurrentCourse> = emptyList(),
+    /** 成绩这次没取到（[grades] 是空表不代表一门没修）：首页别显示「0/160」，进度页要提示（#1026）。 */
+    val gradesMissing: Boolean = false,
 )
 
 /** 全校方案列表里的一条。 */
@@ -196,6 +198,7 @@ object DegreeBuilder {
      */
     fun build(raw: DegreeRaw, confirmed: Map<String, String> = emptyMap()): DegreeProgress {
         val warnings = ArrayList<String>()
+        if (raw.gradesMissing) warnings += "成绩没取到，已修学分和各课组的完成情况可能不全，稍后下拉刷新再看"
         val drafts = LinkedHashMap<String, Draft>()
         raw.groups.forEach { g ->
             val id = g.text("KZH") ?: return@forEach

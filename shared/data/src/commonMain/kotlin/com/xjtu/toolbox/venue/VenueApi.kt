@@ -256,8 +256,9 @@ class VenueApi(private val site: SiteSession) {
         val referer = "$BASE/product/show.html?id=$serviceid"
         val epoch = site.loginEpoch
 
-        var lastMessage = "预订失败"
-        repeat(3) { attempt ->
+        // 下单只发一次（#1028）：5xx 多是网关超时，后端可能已经成单，原样重发可能下出两单；
+        // 验证码一般只能用一次，重发多半又报「验证码有误」。结果说不准就让用户去「我的订单」确认
+        run {
             val form = FormBody.Builder()
                 .add("param", pendingOrder.rawParamJson)
                 .add("yzm", yzm)
@@ -273,8 +274,8 @@ class VenueApi(private val site: SiteSession) {
             response.close()
 
             if (code !in 200..299) {
-                Log.w(TAG, "submitBooking: 第 ${attempt + 1} 次 HTTP $code，重试")
-                return@repeat
+                Log.w(TAG, "submitBooking: HTTP $code，结果未知")
+                return BookingResult(false, message = "学校那边没有正常回应（HTTP $code），可能已经下单成功，请到「我的订单」确认后再决定要不要重订")
             }
             if (XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("体育场馆")
 
@@ -295,15 +296,13 @@ class VenueApi(private val site: SiteSession) {
             }
             // 提交途中重登过：验证码属于旧会话，服务端只会报错，让用户重来一次
             if (site.loginEpoch != epoch) return BookingResult(false, message = "登录刚过期，已自动重新登录，请再订一次")
-            lastMessage = message.ifBlank { "预订失败（$result）" }
-            Log.i(TAG, "submitBooking: 第 ${attempt + 1} 次 result=$result message=$message")
+            Log.i(TAG, "submitBooking: result=$result message=$message")
             if (result == "100" && message.contains("验证码")) {
-                Log.w(TAG, "submitBooking: 第 ${attempt + 1} 次被判验证码有误，原样重试")
-                return@repeat
+                // 保留学校原话，再告诉人该怎么做：验证码一次性，原样重发没用
+                return BookingResult(false, message = "${message.trimEnd('。', '！', '!')}，请重新拖一次滑块")
             }
-            return BookingResult(false, message = lastMessage)
+            return BookingResult(false, message = message.ifBlank { "预订失败（$result）" })
         }
-        return BookingResult(false, message = lastMessage)
     }
 
     // ─── 订单 ─────────────────────────────────────────────────────────

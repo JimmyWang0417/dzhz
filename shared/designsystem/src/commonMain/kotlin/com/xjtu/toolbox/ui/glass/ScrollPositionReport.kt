@@ -103,6 +103,11 @@ fun rememberReportedScrollState(behavior: CouiTopBarScrollBehavior? = LocalCouiS
 fun rememberReportedLazyListState(behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current): LazyListState =
     androidx.compose.foundation.lazy.rememberLazyListState().also { ReportScrollPosition(it, behavior) }
 
+/** 同 [rememberReportedScrollState]，给 `LazyVerticalGrid` 用。 */
+@Composable
+fun rememberReportedLazyGridState(behavior: CouiTopBarScrollBehavior? = LocalCouiScrollReporter.current): LazyGridState =
+    androidx.compose.foundation.lazy.grid.rememberLazyGridState().also { ReportScrollPosition(it, behavior) }
+
 /**
  * 把 `verticalScroll` 的滚动量转给折叠顶栏，**只在内容真的能滚时才转**。
  *

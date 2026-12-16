@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.pay.PaymentCodeApi
 import com.xjtu.toolbox.pay.PaymentVoucher
 import io.ktor.server.response.respond
@@ -17,7 +18,7 @@ internal fun Route.payRoutes(session: ServeSession) {
         get(PAY_CODE) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             try {
-                val source = session.paySource()
+                val source = session.readyPaySource()
                 // `:core` 那条端口的「进门第一枪」：本地判据（会话里有没有那张 JWT），不发请求
                 source.authenticate()
                 call.respond(ApiEnvelope.ok(PayCodeData(barCode = source.getBarCode())))
@@ -30,7 +31,7 @@ internal fun Route.payRoutes(session: ServeSession) {
         get(PAY_VOUCHERS) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             try {
-                val vouchers = session.paySource().getVouchers()
+                val vouchers = session.readyPaySource().getVouchers()
                 call.respond(
                     ApiEnvelope.ok(
                         PayVouchersData(count = vouchers.size, vouchers = vouchers.map { it.toDto() }),
@@ -49,7 +50,7 @@ internal fun Route.payRoutes(session: ServeSession) {
             // 空表照发（取消全部勾选就是空表）；⚠️ 夹具把空表当 400，这条没有夹具用例。
             val ids = body.showCardIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             try {
-                session.paySource().updateVoucherStatus(ids)
+                session.readyPaySource().updateVoucherStatus(ids)
             } catch (e: Exception) {
                 return@post call.respondUpstreamFailure(e, "同步加餐券勾选")
             }
@@ -99,6 +100,15 @@ private fun PaymentVoucher.toDto() = PayVoucherDto(
 
 /** 付款码取数实例：每次请求现建。 */
 internal fun ServeSession.paySource(): PaymentCodeApi = PaymentCodeApi(cardSite())
+
+/**
+ * 先把校园卡站点登好再取付款码：付款码认的是会话里那张 JWT，serve 重启后内存是空的，
+ * 不补登录就直接报错（#1013）。后台不弹短信验证（silent）。
+ */
+internal suspend fun ServeSession.readyPaySource(): PaymentCodeApi {
+    sessionManager.ensureSite(ServeSession.CAMPUS_CARD_SITE_KEY, userInitiated = true, silent = true)
+    return paySource()
+}
 
 /** `POST /api/pay/vouchers/select` 的请求体（一格 = `updateVoucherStatus(selectedIds)` 的参数）。 */
 @Serializable

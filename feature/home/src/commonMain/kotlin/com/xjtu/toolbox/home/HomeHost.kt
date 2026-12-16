@@ -1,11 +1,19 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
+import kotlin.time.Clock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
@@ -208,6 +216,44 @@ interface HomeHost {
 
     /** 是否接了 [onOpenHomeSettings]，没接就不显示那个入口。 */
     val hasHomeSettings: Boolean get() = false
+}
+
+/** 首页和收纳页共用同一个账号的本地数据，空收纳不占位置。 */
+@Composable
+fun rememberMobileInboxSummary(account: String?): HomeInboxSummary? =
+    remember(account, InboxStore.version) {
+        HomeCards.inboxSummary(InboxStore.load(account), Clock.System.now().toEpochMilliseconds())
+            .takeUnless { it.isEmpty }
+    }
+
+/** 手机首页的共同能力。宿主只补自己有数据的卡片、真实姓名和使用记录。 */
+abstract class MobileHomeHost(
+    private val today: () -> LocalDate,
+    extraCards: Set<HomeCard> = emptySet(),
+    private val preferences: SettingsStore = SettingsStore(),
+) : HomeHost {
+    final override val honoredCards = setOf(
+        HomeCard.GREETING, HomeCard.WEEK_NUMBER, HomeCard.NEXT_UP, HomeCard.TIPS,
+        HomeCard.QUICK_ACTIONS, HomeCard.SERVICE_GRID, HomeCard.INBOX, HomeCard.CATEGORY_STATS,
+    ) + extraCards
+    override val greetingName: String get() = ""
+    final override val dateLabel get() = HomeHero.mobileDateLabel(today())
+
+    private var pinnedQuick by mutableStateOf(preferences.pinnedQuickRoutes)
+    protected open val suggestedQuickRoutes: List<String> get() = HomeQuickRoutes.defaults(openableRouteIds)
+    override val quickEditable get() = preferences.showQuickActions
+    final override val quickRoutes: List<AppRoute>
+        get() {
+            if (!quickEditable) return emptyList()
+            val available = openableRouteIds
+            val keys = pinnedQuick ?: suggestedQuickRoutes
+            return HomeQuickRoutes.resolve(if (available == null) keys else keys.filter { it in available }, audience)
+        }
+
+    final override fun onQuickRoutesChange(routes: List<AppRoute>) {
+        pinnedQuick = routes.map { it.id }
+        preferences.pinnedQuickRoutes = pinnedQuick
+    }
 }
 
 /** 桌面端、Web 端 [HomeHost.dateLabel] 的说法：「10月12日 · 周一」。 */

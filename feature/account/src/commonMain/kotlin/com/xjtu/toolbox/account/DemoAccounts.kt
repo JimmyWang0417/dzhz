@@ -3,9 +3,6 @@ package com.xjtu.toolbox.account
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.error.UserFacingFailure
 
-/** A local row handle. It is never written to the campus account store or sent to a server. */
-val Account.isDemoAccount: Boolean get() = accountId == DEMO_ACCOUNT_ID
-
 class DemoAccountsController(
     private val real: AccountsController?,
     private val isAdded: () -> Boolean,

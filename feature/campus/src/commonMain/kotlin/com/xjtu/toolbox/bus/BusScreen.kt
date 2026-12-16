@@ -92,7 +92,16 @@ fun BusScreen(source: BusSource, onBack: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeparted by rememberSaveable { mutableStateOf(false) }
     val today = vm.dates.first()
-    val nowHhmm = remember(vm.isLoading) { Clock.System.now().toLocalDateTime(CampusTimeZone).time.toString().take(5) }
+    // 「下一班 / 已发车」跟着钟走：每半分钟重取一次当前时刻，过了零点顺带把日期往后挪（#1028）
+    val nowHhmm by androidx.compose.runtime.produceState(
+        Clock.System.now().toLocalDateTime(CampusTimeZone).time.toString().take(5),
+    ) {
+        while (true) {
+            value = Clock.System.now().toLocalDateTime(CampusTimeZone).time.toString().take(5)
+            vm.rollToToday()
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
 
     LaunchedEffect(vm.date) {
         showDeparted = false

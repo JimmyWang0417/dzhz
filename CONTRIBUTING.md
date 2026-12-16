@@ -49,7 +49,7 @@
 
 ### 1.4 版本顺序与升级路径
 
-版本比较以 `versionName` 为准，遵循 SemVer 预发布优先级：
+客户端判断更新先比 `versionCode`：本机与候选都有 `versionCode` 且不相等时，只按它的大小判断；相等或候选缺失（历史 Release）时，再按 `versionName` 比较，遵循 SemVer 预发布优先级：
 
 ```text
 5.1.2-beta.1 < 5.1.2-beta.2 < ... < 5.1.2 < 5.1.3-beta.1 < ...
@@ -80,7 +80,8 @@
 
 - 必须单调不减。任何新安装包的 `versionCode` 不得小于它要覆盖的线上版本。
 - 同一核心版本的正式版 `versionCode` 不得低于该版本所有 beta 包；建议在正式版发布前递增一次，确保严格大于 beta。
-- `versionCode` 只用于 Android 安装与覆盖判断，不参与版本号语义比较。不得用增大 `versionCode` 的方式替代 `versionName` 递增。
+- 客户端检查更新优先比较 `versionCode`（#1021）：`versionName` 万一给高了，可以在 `versionCode` 继续递增的前提下改回去，客户端照样收得到。这不是跳过 `versionName` 递增的理由，上面的升级路径仍以 `versionName` 为准（同一核心版本内的预发布共用一个 `versionCode`，靠它排序）。
+- 发版流程在 GitHub Release 正文里写一行 `<!-- versionCode: N -->`，客户端从这里读；R2 清单自带 `versionCode` 字段。不要删这行注释。
 
 ### 1.5 版本号写在哪里
 
@@ -176,6 +177,13 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - APK 的 `versionName`、`preview.json`、Release 的 `name` 都是 `X.Y.Z-beta.N`，tag 是 `vX.Y.Z-beta.N`。
 - `6.0.1` 之前的预览包是 `X.Y.Z-dev.<运行号>`，已停用；`beta` 在同一核心版本内小于 `dev`，所以迁移时一并抬了核心版本号。
 
+### 1.9 开发版独立应用
+
+- `dev` 每次推送构建的开发版是独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`，#926），与正式版 / beta 并存，数据和登录各自独立；Dev 应用只接收开发版，主应用只在正式版与测试版之间切换，设置里另有「安装开发版（独立应用）」。
+- 开发版 APK 的 `versionName` 是 `X.Y.Z-dev.N`，tag 是 `vX.Y.Z-dev.N`，Release 的 `name` 是 `Dev-X.Y.Z-dev.N`。`Dev-` 前缀不能去掉：客户端靠它认出 Dev 应用的包，旧客户端（开发版还和正式版同包名时）也靠它不把 Dev 包当成更新。
+- 固定 tag `legacy-dev-transition` 的预发布是给同包名旧开发版的过渡版，装上后自动切回 beta。不要删除它，也不要让它被清理步骤匹配。
+- 本地构建 Dev 应用：`./gradlew :app:assembleDebug -PdevApp`。
+
 ---
 
 ## 2. 分支与发布
@@ -225,6 +233,7 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 
 - `:feature:*` 只依赖 `:shared:{model,navigation,designsystem,network}`，功能模块之间不得互相依赖；
 - 功能模块要的数据接口（`*Source`、`AgentTransport` 等）放 `:shared:model`，因为 `:shared:data` 没有 wasmJs 目标；实现由各平台壳注入（Android、桌面用 `:shared:data`，Web 用 `web/`）；
+- 搜索框做本地过滤时用 `String.matchesSearch`（`io.github.xjtudzhz.pinyin`，拼音、首字母都能搜），不再各写 `contains(query, ignoreCase = true)`；只用在名称、标题这类短字段上，正文、描述仍用 `contains`（长文里拼音前缀几乎处处命中）。要按匹配程度排序的列表用 `:shared:model` 的 `searchRanked`（原文 < 全拼 < 首字母）。注意空查询两者都算搜不到，空查询显示什么由调用方先判断。它来自另开的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)，暂时 vendor 在 `:thirdparty:pinyin`、经 `:shared:model` 的 `api` 带给各模块；要改匹配规则先改上游再同步过来（见 `thirdparty/pinyin/README.md`）；
 - `:core` 只放三端共用的应用壳（`shell/`）与演示模式（`demo/`），不放功能代码；
 - `:data` 放 Android、桌面与 serve 服务端共用、需要直连学校（经 `:shared:data` 的 OkHttp）的功能代码，例如学期手账、后台提醒检查、小岱工具、学辅资料。它只有 jvm 与 android 两个目标，网页端用不到；能做成纯 common 的代码仍应放进 `:feature:*` 或 `:shared:*`；
 - `:thirdparty:backdrop` 是 vendor 的 kyant backdrop（加了 `sampling` 开关），根 `build.gradle.kts` 用 `dependencySubstitution` 顶替 Maven 坐标。

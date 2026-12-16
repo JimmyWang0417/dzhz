@@ -84,7 +84,8 @@ internal fun WebHomeScreen(
     } else null
 
     // 见文件头第 1 条：只在「该刷了」时发一发，而且失败**不算错**（那一格不画就是了）。
-    if (demo == null) LaunchedEffect(mode) {
+    // 换了人（serveIdentityGeneration 变了）也立刻重拉：缓存刚被清空，isDue 必然成立
+    if (demo == null) LaunchedEffect(mode, serveIdentityGeneration) {
         val account = AccountContext.activeAccountId
         val source = CampusInboxApi(client, API_BASE, mode)
         val now = Clock.System.now().toEpochMilliseconds()

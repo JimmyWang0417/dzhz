@@ -60,6 +60,8 @@ include(":core")
 // vendor 进来的 kyant backdrop（见 thirdparty/backdrop/README.md）；根 build.gradle.kts 用
 // dependencySubstitution 把 io.github.kyant0:backdrop 顶替成它，调用点不用改。
 include(":thirdparty:backdrop")
+// vendor 进来的 xjtu-dzhz/kmp-pinyin（见 thirdparty/pinyin/README.md）；同样由根 build.gradle.kts 顶替 Maven 坐标。
+include(":thirdparty:pinyin")
 include(":web")
 include(":data")
 

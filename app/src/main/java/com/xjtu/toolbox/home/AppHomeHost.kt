@@ -49,9 +49,6 @@ import com.xjtu.toolbox.notification.todayScheduleItems
 import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
-import java.util.Locale
-import com.xjtu.toolbox.util.todayOnCampus
 
 /** 首页在 `:app` 这一端：宿主面（[host]）+ 主页设置抽屉的开关。 */
 @Stable
@@ -236,8 +233,6 @@ internal fun rememberAppHome(
     val showSettingsSheet = remember { mutableStateOf(false) }
 
     // 常用入口：用户置顶过就按置顶的来，否则按使用频率取 4 个。它是**额外**的入口，分类里照常保留。
-    val settings = remember { com.xjtu.toolbox.settings.SettingsStore() }
-    var pinnedQuick by remember { mutableStateOf(settings.pinnedQuickRoutes) }
     val quickCandidateKeys = HomeQuickRoutes.CANDIDATE_KEYS
     val usageQuick = if (demo != null) HomeQuickRoutes.FALLBACK_KEYS else remember {
         ServiceUsageTracker.topKeys(
@@ -246,11 +241,6 @@ internal fun rememberAppHome(
             n = HomeQuickRoutes.MAX,
             fallback = HomeQuickRoutes.FALLBACK_KEYS,
         ).filter { it in quickCandidateKeys }.distinct().take(HomeQuickRoutes.MAX)
-    }
-    val quickRoutes = if (showQuickActions) {
-        HomeQuickRoutes.resolve(pinnedQuick ?: usageQuick, audience)
-    } else {
-        emptyList()
     }
 
     // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
@@ -275,15 +265,8 @@ internal fun rememberAppHome(
         )
     } else null
 
-    val today = campusNow.date.toJavaTime()
-    val weekDay = today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.CHINESE)
-
     // 待办与消息摘要放进首页头卡。
-    val inboxVersion = com.xjtu.toolbox.inbox.InboxStore.version
-    val inboxSummary = if (demo == null) remember(inboxVersion, loginState.accountId) {
-        HomeCards.inboxSummary(com.xjtu.toolbox.inbox.InboxStore.load(), System.currentTimeMillis())
-            .takeUnless { it.isEmpty }
-    } else null
+    val inboxSummary = if (demo == null) rememberMobileInboxSummary(AccountContext.activeAccountId) else null
 
     // 宿主对象只建一次：每次重组都新建的话，HomeScreen 拿到的总是新对象，整页（几十张卡）跟着重组。
     // 组合里算出的值经 rememberUpdatedState 交进去，读到它的地方各自跟着更新。
@@ -294,12 +277,12 @@ internal fun rememberAppHome(
             .ifBlank { loginState.ywtbUserInfo?.userName.orEmpty() }
             .ifBlank { loginState.activeUsername },
     )
-    val dateNow = rememberUpdatedState("${today.monthOfMonth()} $weekDay")
+    val dateNow = rememberUpdatedState(campusNow.date)
     val statusNow = rememberUpdatedState(heroStatus)
     val bulletinsNow = rememberUpdatedState(bulletinItems)
     val channelBadgeNow = rememberUpdatedState(showChannelBadge)
     val statsNow = rememberUpdatedState(homeStats)
-    val quickNow = rememberUpdatedState(quickRoutes)
+    val suggestedNow = rememberUpdatedState(usageQuick)
     val editableNow = rememberUpdatedState(showQuickActions)
     // 插件公开页：装/卸、启用/停用会让 records 变，首页目录跟着重组
     val pluginExtrasNow = rememberUpdatedState(rememberPluginServices())
@@ -311,25 +294,15 @@ internal fun rememberAppHome(
     val bulletinTapNow = rememberUpdatedState(onBulletinTap)
     val bulletinDismissNow = rememberUpdatedState(onBulletinDismiss)
 
-    val host = remember(context, loginState) { object : HomeHost {
-        override val honoredCards: Set<HomeCard> = buildSet {
-            add(HomeCard.BULLETIN_BAR)
-            add(HomeCard.TIPS)
-            add(HomeCard.GREETING)
-            add(HomeCard.WEEK_NUMBER)
-            add(HomeCard.NEXT_UP)
-            add(HomeCard.GLANCE)
-            add(HomeCard.QUICK_ACTIONS)
-            add(HomeCard.CATEGORY_STATS)
-            add(HomeCard.SERVICE_GRID)
-            add(HomeCard.INBOX)
-        }
+    val host = remember(context, loginState) { object : MobileHomeHost(
+        today = { dateNow.value },
+        extraCards = setOf(HomeCard.BULLETIN_BAR, HomeCard.GLANCE),
+    ) {
         override val inbox: HomeInboxSummary? get() = inboxNow.value
         override val extraServices: List<AppService> get() = pluginExtrasNow.value
 
         override val audience get() = audienceNow.value
         override val greetingName: String get() = greetingNow.value
-        override val dateLabel: String get() = dateNow.value
         override val weekNumber: Int get() = currentWeekNumber
         override val statusLine: HomeStatusLine? get() = statusNow.value
         // 演示账号没有刷新循环（MainSessionRefresh 只在真实账号下挂），不给下拉
@@ -346,27 +319,16 @@ internal fun rememberAppHome(
             get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
-        override val quickRoutes: List<AppRoute> get() = quickNow.value
+        override val suggestedQuickRoutes: List<String> get() = suggestedNow.value
         override val quickEditable get() = editableNow.value
-        override fun onQuickRoutesChange(routes: List<AppRoute>) {
-            pinnedQuick = routes.map { it.id }
-            settings.pinnedQuickRoutes = pinnedQuick
-        }
 
         override val nextUp: HomeNextUp?
             get() {
-                val next = scheduleReminder ?: when {
-                    !loggedInNow.value -> HomeNextUp(
-                        icon = HomeHero.LOGIN_ICON,
-                        title = "登录后查看课表和余额",
-                    )
-                    else -> HomeHero.placeholder(
-                        loaded = isScheduleReminderLoaded,
-                        scheduleMissing = scheduleDataMissing,
-                        loadingTitle = "正在读取今日安排…",
-                        emptyDetail = "问问小岱怎么安排",
-                    )
-                }
+                val next = scheduleReminder ?: HomeHero.mobilePlaceholder(
+                    loggedIn = loggedInNow.value,
+                    loaded = isScheduleReminderLoaded,
+                    scheduleMissing = scheduleDataMissing,
+                )
                 return if (demo == null) withHomeHints(context, next, mealHint, freeGap) else next
             }
 
@@ -466,6 +428,3 @@ internal fun rememberAppHome(
 
     return AppHome(host, showSettingsSheet)
 }
-
-/** 「10月12日」那一段。`:app` 这一端读的是 `java.time` 的月份与日。 */
-private fun LocalDate.monthOfMonth(): String = "${monthValue}月${dayOfMonth}日"

@@ -1,0 +1,136 @@
+name: Desktop macOS Packaging
+
+# 出 .dmg（Apple Silicon / arm64；jpackage 不能交叉构建，只能在 macOS 上打）。PR 上在打包配置、图标、版本目录、
+# JVM 平台存储 / 通知或桌面端代码变动时跑：桌面端有不少「默认值跟本机系统走」的分支（更新包后缀、数据目录、通知通道），
+# 在 Linux 的 pr-gate 上测不到 macOS 那一支，所以这里在真 macOS 上再跑一遍桌面测试，并验钥匙串凭据保护；正式发版时由 build.yml 在安卓 Release 发完后调用，
+# 把产物挂到同一个 Release。包没有签名与公证（需要 Apple Developer 账号，暂不做），见 docs/desktop.md。
+
+on:
+  pull_request:
+    paths:
+      - 'desktop/build.gradle.kts'
+      - 'desktop/icons/**'
+      - 'gradle/libs.versions.toml'
+      - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
+      - 'shared/data/src/jvmTest/kotlin/com/xjtu/toolbox/platform/**'
+      - 'shared/data/src/jvmMain/kotlin/com/xjtu/toolbox/notify/**'
+      - 'shared/model/src/jvmMain/kotlin/com/xjtu/toolbox/platform/**'
+      - 'shared/model/src/jvmTest/kotlin/com/xjtu/toolbox/platform/**'
+      - 'desktop/src/**'
+      - '.github/workflows/desktop-macos.yml'
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-macos-${{ github.ref }}-${{ inputs.release_tag }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# 显式声明权限消掉 missing-workflow-permissions 告警（#734）。
+# 打包校验只读；只有发布 job 需要写 Release 的 write——PR 校验与发版上传拆成两个 job，权限互不沾染。
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # macos-latest 是 Apple Silicon（arm64）；仓库公开，免费可用
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # 真钥匙串：runner 的登录钥匙串是解锁的。测试用随机服务名建条目、用完即删，不碰真实条目。
+      # 桌面测试在 macOS 上再跑一遍：os.name 决定默认值的那些分支只有在这里才走得到
+      - name: 平台测试与桌面测试
+        if: inputs.release_tag == ''
+        run: >-
+          XJTU_KEYCHAIN_LIVE=1 ./gradlew --continue
+          :shared:model:jvmTest --tests 'com.xjtu.toolbox.platform.*'
+          :shared:data:jvmTest --tests 'com.xjtu.toolbox.platform.*'
+          :desktop:test
+
+      - name: 打 .dmg
+        run: ./gradlew :desktop:packageDmg --stacktrace
+
+      # 图标、bundle id、`xjtu://` 协议、版本与架构配错不会报错，只会静默变成默认值，所以把 dmg 挂载后逐项核对；
+      # 再从挂载的包里直接起一次启动器（`--quit` 在没有实例时立即退出，不碰窗口），确认内嵌运行时能跑起来
+      - name: 核对 .dmg 内容
+        run: |
+          set -eux
+          dmg=$(ls desktop/build/compose/binaries/main/dmg/*.dmg)
+          echo "$dmg"
+          [ "$(basename "$dmg")" = "xjtu-dzhz-$(sed -n 's/^val desktopPackageVersion = "\(.*\)"$/\1/p' desktop/build.gradle.kts).dmg" ]
+
+          mnt=$(mktemp -d)
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mnt"
+          trap 'hdiutil detach "$mnt" -force || true' EXIT
+          app=$(ls -d "$mnt"/*.app)
+          plist="$app/Contents/Info.plist"
+          plutil -p "$plist"
+
+          [ "$(plutil -extract CFBundleIdentifier raw "$plist")" = "com.xjtu.toolbox" ]
+          [ "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$plist")" = "xjtu" ]
+          [ "$(plutil -extract CFBundleDisplayName raw "$plist")" = "岱宗盒子" ]
+          [ "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$(sed -n 's/^val desktopPackageVersion = "\(.*\)"$/\1/p' desktop/build.gradle.kts)" ]
+
+          # iconFile 指错不会报错，只会换成默认图标，所以比对包里那张与仓库里的 md5
+          [ "$(md5 -q "$app/Contents/Resources/xjtu-dzhz.icns")" = "$(md5 -q desktop/icons/macos.icns)" ]
+
+          # 只出 arm64
+          [ "$(lipo -archs "$app/Contents/MacOS/xjtu-dzhz")" = "arm64" ]
+
+          "$app/Contents/MacOS/xjtu-dzhz" --quit
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xjtu-dzhz-macos
+          path: desktop/build/compose/binaries/main/dmg/*.dmg
+          # Compose 对宿主不支持的格式会静默 SKIPPED，没产物就当失败
+          if-no-files-found: error
+
+      - name: 失败时保留诊断报告
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-failure-reports
+          retention-days: 7
+          if-no-files-found: warn
+          path: |
+            shared/model/build/reports/tests/**
+            shared/data/build/reports/tests/**
+            desktop/build/reports/tests/**
+            desktop/build/compose/logs/**
+            desktop/build/compose/tmp/*.args.txt
+
+  # 只有真正发版才提权：从 package 的 artifact 取产物挂 Release（别让打包校验的 job 带着写权限跑）
+  publish:
+    needs: package
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xjtu-dzhz-macos
+          path: artifacts
+
+      - name: 挂到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release upload "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --clobber
+          artifacts/*.dmg

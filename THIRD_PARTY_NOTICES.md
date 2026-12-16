@@ -412,6 +412,69 @@ SOFTWARE.
 
 项目主页：<https://katex.org/>，仓库：<https://github.com/KaTeX/KaTeX>。
 
+## 拼音搜索
+
+### xjtu-dzhz/kmp-pinyin 0.1.0 —— MIT License
+
+`thirdparty/pinyin` 是 vendor 进来的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)（本项目维护者另开的库，MIT），
+搜索框的拼音匹配（`String.matchesSearch`）来自它；还没发布到 Maven Central，根 `build.gradle.kts` 用 `dependencySubstitution`
+把 `io.github.xjtu-dzhz:kmp-pinyin` 顶替成该模块。
+
+```
+MIT License
+
+Copyright (c) 2026 xjtu-dzhz contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### mozillazg/pinyin-data 0.16.2 —— MIT License
+
+kmp-pinyin 的读音表（`PinyinTable.kt`）由它的 `tools/gen-pinyin-table.py` 从 pinyin-data 的 `pinyin.txt` 生成：只取基本区 U+4E00–U+9FFF，
+去掉声调、ü 记作 v、同音去重，重新编码；匹配算法为自写，思路参考 Towdium/PinIn（MIT，未并入代码）。
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2016 mozillazg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+仓库：<https://github.com/mozillazg/pinyin-data>。
+
 ## 附录：COUI-Kit（MPL 2.0）许可证全文
 
 以下为 COUI-Kit 仓库 `LICENSE` 文件的全文，适用于上文并入的 MPL-2.0 源码。

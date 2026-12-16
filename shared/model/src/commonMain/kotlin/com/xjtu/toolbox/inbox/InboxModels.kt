@@ -463,8 +463,8 @@ object InboxStore {
         if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
     }
 
-    /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。 */
-    fun clearAccount(account: String) = synchronizedBlock(lock) {
+    /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。[account] 为 null 是不分账号的那一份（网页端）。 */
+    fun clearAccount(account: String?) = synchronizedBlock(lock) {
         prefs(account).putStringDurably("data", null)
         if (cached?.first == AccountContext.suffixFor(account)) cached = null
         version++

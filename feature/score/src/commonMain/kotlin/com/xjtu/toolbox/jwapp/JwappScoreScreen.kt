@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jwapp
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
@@ -164,7 +165,7 @@ fun JwappScoreScreen(
     val filteredScores = remember(currentTermScores, searchQuery, selectedGroups) {
         currentTermScores.filter { score ->
             val group = score.courseGroup
-            (searchQuery.isBlank() || score.courseName.contains(searchQuery, ignoreCase = true)) &&
+            (searchQuery.isBlank() || score.courseName.matchesSearch(searchQuery)) &&
             (selectedGroups.isEmpty() || group in selectedGroups)
         }
     }

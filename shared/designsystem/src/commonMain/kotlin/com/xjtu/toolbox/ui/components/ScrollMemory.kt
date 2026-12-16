@@ -50,6 +50,8 @@ fun rememberRetainedLazyListState(key: String): LazyListState {
         initialFirstVisibleItemIndex = initial.first,
         initialFirstVisibleItemScrollOffset = initial.second,
     )
+    // 顺手把真实位置报给当前页顶栏，用带记忆列表的页面不必再单独调用 ReportScrollPosition
+    com.xjtu.toolbox.ui.glass.ReportScrollPosition(state)
     LaunchedEffect(state, key) {
         snapshotFlow { state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset }
             .collect { (index, offset) -> ScrollMemory.put(key, index, offset) }

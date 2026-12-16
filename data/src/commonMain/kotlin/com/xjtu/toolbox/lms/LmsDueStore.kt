@@ -35,8 +35,11 @@ object LmsDueStore {
     /** 键名。已落盘的数据按它读，别改。 */
     const val KEY = "lms_due_items"
 
-    /** 过期太久的条目没有意义留着——截止时间早于「现在减 1 天」的直接丢掉。 */
-    private val EXPIRE_MARGIN: Duration = Duration.ofDays(1)
+    /**
+     * 截止早于「现在减 8 天」的条目丢掉。周报要数「本周截止 N 份、交了几份」（往回 7 天），
+     * 只留 1 天的话周报永远只数到最近一天（#1008）。日程页只看最近的，自己再按 1 天筛。
+     */
+    private val EXPIRE_MARGIN: Duration = Duration.ofDays(8)
 
     private fun store(account: String): KeyValueStore =
         keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))

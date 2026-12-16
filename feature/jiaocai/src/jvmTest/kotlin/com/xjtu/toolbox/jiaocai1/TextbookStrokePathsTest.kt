@@ -78,6 +78,16 @@ class TextbookStrokePathsTest {
     }
 
     @Test
+    fun pressureOutlineClosesTheGapAtGentleJoints() {
+        val path = pressureStrokeOutline(
+            listOf(Offset(10f, 20f), Offset(40f, 20f), Offset(70f, 26f)),
+            listOf(4f, 4f, 4f),
+        )
+        assertTrue(path.covers(40.39f, 16.025f), "the round join covers the gap between the two strips")
+        assertFalse(path.covers(40.39f, 15.5f))
+    }
+
+    @Test
     fun degenerateStrokesStillDrawADot() {
         val same = Offset(20f, 20f)
         val path = pressureStrokeOutline(listOf(same, same, same), listOf(4f, 4f, 4f))

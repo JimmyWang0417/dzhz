@@ -10,6 +10,9 @@ import com.xjtu.toolbox.nav.AppRoute
  * [window] 是哪个窗口来重开（[AppLoginState.PendingRetry.window]）：页面不用管，由窗口提供的
  * `LocalAuthExpiry` 填。
  *
+ * 同一页在 [AutoReopenGuard.WINDOW_MS] 内只自动重开一次：重登后仍失效（登录能成、页面接口却一直拒绝）
+ * 就只退回、不再重开，并提示用户，免得一直「退出 → 重登 → 重开」。
+ *
  * 页面内典型用法：
  * ```
  * try { ... }
@@ -23,6 +26,15 @@ fun AppLoginState.handleAuthExpired(
     onBack: () -> Unit,
     window: String = AppLoginState.PendingRetry.MAIN_WINDOW,
 ) {
-    markStaleAndRetry(route, window)
+    when (autoReopenDecision(route)) {
+        AutoReopenGuard.Decision.REOPEN -> markStaleAndRetry(route, window)
+        // 同一次失效的其它请求：已经在等重开了，别再清登录（重开那边可能已经重登上了）
+        AutoReopenGuard.Decision.DUPLICATE -> Unit
+        AutoReopenGuard.Decision.GIVE_UP -> {
+            android.util.Log.w("AppLoginState", "handleAuthExpired(${route.id}): 刚自动重开过仍失效，不再重开")
+            route.loginType?.let(this::clearLogin)
+            com.xjtu.toolbox.platform.showBriefMessage("重新登录后仍然无法访问，请稍后再试")
+        }
+    }
     onBack()
 }

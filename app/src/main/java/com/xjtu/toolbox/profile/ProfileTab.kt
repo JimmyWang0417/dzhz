@@ -8,82 +8,53 @@ import com.xjtu.toolbox.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.xjtu.toolbox.ui.sensitive
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
-import com.xjtu.toolbox.ui.components.AppCardColor
-import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
-import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.error.FriendlyError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
-import com.xjtu.toolbox.account.PROFILE_GAP
-import com.xjtu.toolbox.account.PROFILE_RADIUS
-import com.xjtu.toolbox.account.ProfileAccountsRow
-import com.xjtu.toolbox.account.ProfileDownloadsRow
-import com.xjtu.toolbox.account.ProfileFeedbackRow
-import com.xjtu.toolbox.account.ProfileHeroCard
-import com.xjtu.toolbox.account.ProfileMenuGroup
-import com.xjtu.toolbox.account.ProfileMenuRow
-import com.xjtu.toolbox.account.ProfileTipsRow
 import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
-import com.xjtu.toolbox.account.profilePressOverlay
+import com.xjtu.toolbox.account.ProfileLoginCard
+import com.xjtu.toolbox.account.ProfileMenuColors
+import com.xjtu.toolbox.account.ProfileTabAccount
+import com.xjtu.toolbox.account.ProfileTabContent
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.SettingsColors
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
 
-/** 同一组菜单行之间的细线：直接用设置页那条共享的实现（1px、从文字起点开始）。 */
-@Composable
-private fun MenuDivider() = com.xjtu.toolbox.ui.components.CouiSectionDivider()
-
-// 图标配色与设置页同一套固定色板，不跟主题色走：主题色可能被设成黑色这类极端色，
-// 跟着它走时有的图标底块看得见、有的看不见，一页里就不齐了
-private val TINT_TEAL = com.xjtu.toolbox.settings.SettingsColors.Teal
-private val TINT_BLUE = com.xjtu.toolbox.settings.SettingsColors.Blue
-private val TINT_INDIGO = com.xjtu.toolbox.settings.SettingsColors.Indigo
-private val TINT_ORANGE = com.xjtu.toolbox.settings.SettingsColors.Orange
+private val profileMenuColors = ProfileMenuColors(
+    teal = SettingsColors.Teal, blue = SettingsColors.Blue,
+    indigo = SettingsColors.Indigo, orange = SettingsColors.Orange,
+)
 
 @Composable
 internal fun ProfileTab(
@@ -359,257 +330,88 @@ internal fun ProfileTab(
         }
     }
 
-    // ── UI ──
-    val scroll = com.xjtu.toolbox.ui.glass.rememberReportedScrollState(scrollBehavior)
-    Column(
-        Modifier
-            .fillMaxSize()
-            // 顶栏的连接挂在回弹里面（#958）：下拉的余量先给顶栏展开大标题，剩下的才给回弹。
-            // 挂在外面时余量先被回弹吃光——这一页内容只比一屏长一点，上滑全被折叠吃掉、正文从没滚过，
-            // 「回到顶部」的位置上报也就不会把标题拉回来，大标题收起后再也展不开
-            .overScrollVertical()
-            .then(if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier)
-            .verticalScroll(scroll)
-    ) {
-        // 玻璃顶栏：内容铺到顶栏下面，留白放在滚动内容里
-        Spacer(Modifier.height(contentTopPadding))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 8.dp),
-        ) {
-            ProfileHeroCard(
-                isLoggedIn = isLoggedIn,
-                name = displayName,
-                // 学号和专业各占一行；专业太长时自己吃省略号
-                subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
-                    .joinToString("\n"),
-                // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
-                tags = listOfNotNull(
-                    helloProfile?.academyName?.takeIf { it.isNotBlank() },
-                    helloProfile?.className?.takeIf { it.isNotBlank() },
-                ),
-                avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
-                avatarVersion = avatarVersion,
-                onAvatarClick = {
-                    if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
-                    else if (hasCustomAvatar) showAvatarSheet = true
-                    else avatarPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                onClick = { onNavigate(AppRoute.Accounts) },
-                modifier = Modifier.enterOnce(0),
+    ProfileTabContent(
+        account = if (isLoggedIn) ProfileTabAccount(
+            name = displayName,
+            // 学号和专业各占一行；专业太长时自己吃省略号
+            subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
+                .joinToString("\n"),
+            // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
+            tags = listOfNotNull(
+                helloProfile?.academyName?.takeIf { it.isNotBlank() },
+                helloProfile?.className?.takeIf { it.isNotBlank() },
+            ),
+            avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
+            avatarVersion = avatarVersion,
+            accountCount = accountCount,
+            downloadSummary = downloadSummary,
+        ) else null,
+        colors = profileMenuColors,
+        onNavigate = onNavigate,
+        onAvatarClick = {
+            if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
+            else if (hasCustomAvatar) showAvatarSheet = true
+            else avatarPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
-            Spacer(Modifier.height(PROFILE_GAP))
-
-            if (!isLoggedIn) {
-                // ━━ 未登录 → 登录表单 ━━
-                Column(
-                    Modifier
-                        .enterOnce(1)
-                        .fillMaxWidth()
-                        .squircleClip(PROFILE_RADIUS)
-                        .background(AppCardColor)
-                        .padding(20.dp)
-                ) {
-                    Text("统一身份认证", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
-                    Text(
-                        "用学号（或手机号）和统一认证密码登录",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    TextField(
-                        value = username,
-                        onValueChange = { username = it; loginError = null },
-                        label = "学号 / 手机号",
-                        singleLine = true,
-                        enabled = !isLoggingIn,
-                        modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    var passwordVisible by remember { mutableStateOf(false) }
-                    TextField(
-                        value = password,
-                        onValueChange = { password = it; loginError = null },
-                        label = "密码",
-                        singleLine = true,
-                        enabled = !isLoggingIn,
-                        modifier = Modifier.fillMaxWidth().sensitive(),
-                        visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                                Icon(
-                                    if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
-                                )
-                            }
-                        }
-                    )
-                    if (loginError != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(loginError!!, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = {
-                            if (username.isBlank() || password.isBlank()) {
-                                loginError = "请输入学号和密码"
-                                return@Button
-                            }
-                            loginAllSystems(username, password)
-                        },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        enabled = !isLoggingIn,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        if (isLoggingIn) {
-                            CircularProgressIndicator(
-                                size = 20.dp,
-                                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                                    foregroundColor = MiuixTheme.colorScheme.onPrimary
-                                ),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(loginStage, color = MiuixTheme.colorScheme.onPrimary)
-                        } else {
-                            Text("登录", style = MiuixTheme.textStyles.subtitle, color = MiuixTheme.colorScheme.onPrimary)
-                        }
-                    }
-                    if (isLoggingIn) {
-                        Spacer(Modifier.height(14.dp))
-                        val animatedProgress by animateFloatAsState(
-                            targetValue = loginProgress,
-                            animationSpec = tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                            label = "loginProgress"
-                        )
-                        LinearProgressIndicator(
-                            progress = animatedProgress,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                                backgroundColor = MiuixTheme.colorScheme.surfaceVariant
-                            )
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "密码加密保存在本机，只发往学校统一认证",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-                            textAlign = TextAlign.Center,
+        },
+        onLogout = {
+            if (demo == null) scope.launch { accountManager.logoutCurrent() }
+            else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
+        },
+        logoutSummary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
+        scrollBehavior = scrollBehavior,
+        contentTopPadding = contentTopPadding,
+        extraBottomPadding = extraBottomPadding,
+    ) { modifier ->
+        ProfileLoginCard(
+            modifier = modifier,
+            hint = "用学号（或手机号）和统一认证密码登录",
+            privacyNote = "密码加密保存在本机，只发往学校统一认证",
+            isLoggingIn = isLoggingIn,
+            loginStage = loginStage,
+            loginProgress = loginProgress,
+            onLogin = {
+                if (username.isBlank() || password.isBlank()) {
+                    loginError = "请输入学号和密码"
+                } else {
+                    loginAllSystems(username, password)
+                }
+            },
+        ) {
+            TextField(
+                value = username,
+                onValueChange = { username = it; loginError = null },
+                label = "学号 / 手机号",
+                singleLine = true,
+                enabled = !isLoggingIn,
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
+            )
+            Spacer(Modifier.height(12.dp))
+            var passwordVisible by remember { mutableStateOf(false) }
+            TextField(
+                value = password,
+                onValueChange = { password = it; loginError = null },
+                label = "密码",
+                singleLine = true,
+                enabled = !isLoggingIn,
+                modifier = Modifier.fillMaxWidth().sensitive(),
+                visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                trailingIcon = {
+                    IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
+                        Icon(
+                            if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
                         )
                     }
                 }
-                Spacer(Modifier.height(PROFILE_GAP))
-                // 没登录的多半是新人：小贴士单独一组放在最前
-                ProfileMenuGroup(Modifier.enterOnce(2)) { ProfileTipsRow(TINT_ORANGE, onNavigate) }
-
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce(2)) {
-                    ProfileFeedbackRow(TINT_BLUE, onNavigate)
-                }
-            } else {
-                // ━━ 已登录 ━━
-                // #857：个人档案是独立功能页，这里只留入口
-                ProfileMenuGroup(Modifier.enterOnce(1)) {
-                    ProfileMenuRow(
-                        Icons.Default.School, TINT_BLUE, "个人档案",
-                        onClick = { onNavigate(AppRoute.StudentInfo) },
-                        subtitle = "学籍、老师与联系方式",
-                        route = AppRoute.StudentInfo,
-                    )
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-
-                // #720：在读证明收进首页「证明材料」，这里不再单列
-
-                ProfileMenuGroup(Modifier.enterOnce(3)) {
-                    ProfileAccountsRow(TINT_INDIGO, accountCount, onNavigate)
-                    MenuDivider()
-                    ProfileDownloadsRow(TINT_ORANGE, downloadSummary, onNavigate)
-                    MenuDivider()
-                    ProfileMenuRow(
-                        Icons.Default.Extension, TINT_TEAL, "插件",
-                        onClick = { onNavigate(AppRoute.Plugins) },
-                        subtitle = "安装与管理功能扩展",
-                        route = AppRoute.Plugins,
-                    )
-                    MenuDivider()
-                    ProfileTipsRow(TINT_ORANGE, onNavigate)
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-                ProfileMenuGroup(Modifier.enterOnce(4)) {
-                    ProfileFeedbackRow(TINT_BLUE, onNavigate)
-                }
-                Spacer(Modifier.height(PROFILE_GAP))
-
-                // 退出登录单独一张：危险操作不和日常入口挤在一组里
-                val showLogoutDialog = remember { mutableStateOf(false) }
-                ProfileMenuGroup(Modifier.enterOnce(5)) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = CouiPreferenceSpec.rowMinHeight)
-                            .profilePressOverlay { showLogoutDialog.value = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Logout,
-                                null,
-                                Modifier.size(CouiPreferenceSpec.iconSize),
-                                tint = MiuixTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.width(CouiPreferenceSpec.iconSpacing))
-                            Text(
-                                "退出登录",
-                                fontSize = CouiPreferenceSpec.titleSize,
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
-
-                if (showLogoutDialog.value) {
-                    BackHandler { showLogoutDialog.value = false }
-                    OverlayDialog(
-                        show = showLogoutDialog.value,
-                        title = "确认退出",
-                        summary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
-                        onDismissRequest = { showLogoutDialog.value = false }
-                    ) {
-                        Row(Modifier.fillMaxWidth()) {
-                            TextButton(
-                                text = "取消",
-                                onClick = { showLogoutDialog.value = false },
-                                modifier = Modifier.weight(1f)
-                            )
-                            Spacer(Modifier.width(20.dp))
-                            TextButton(
-                                text = "退出登录",
-                                onClick = {
-                                    showLogoutDialog.value = false
-                                    if (demo == null) scope.launch { accountManager.logoutCurrent() }
-                                    else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors()
-                            )
-                        }
-                    }
-                }
+            )
+            if (loginError != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(loginError!!, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
             }
         }
-
-        Spacer(Modifier.height(PROFILE_GAP + extraBottomPadding))
     }
 }

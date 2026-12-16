@@ -3,6 +3,7 @@ package com.xjtu.toolbox.notification
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusProbe
@@ -80,7 +81,7 @@ internal object HeadlessSessions {
                 XJTULogin.AccountType.UNDERGRADUATE
             }
             manager.fpVisitorId = account.fpVisitorId
-            manager.cachedRsaKey = account.rsaPublicKey
+            manager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
             AccountContext.activeAccountId = account.accountId
             // 后台临时会话也算「当前账号」：路由表（:core 的 nav/AppRoute）读这个身份
             AccountContext.activeAccountType = account.accountType

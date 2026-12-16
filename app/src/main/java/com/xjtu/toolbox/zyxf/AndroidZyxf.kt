@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.LocalWallpaperBackdrop
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
@@ -112,16 +110,20 @@ fun CouiZyxfSearchHeader(query: String, onQueryChange: (String) -> Unit, onSearc
 
 /**
  * 学辅 tab 顶栏里的 COUI 搜索栏：和标题画在同一块 COUI 表面里，收起时是标题下一条全宽搜索胶囊。
- * 联动所需的状态由宿主创建，这里只把 ViewModel 的查询接到组件上。
+ * 联动所需的状态由宿主创建，搜索和排序的处理由 ZyxfTabHeader 统一提供。
  */
 @Composable
-fun ZyxfTopBarSearch(vm: ZyxfBrowseViewModel, searchState: CouiSearchBarState, shadowProgress: Float) {
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
+fun ZyxfTopBarSearch(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    searchState: CouiSearchBarState,
+    shadowProgress: Float,
+) {
     SearchBar(
         state = searchState,
-        query = vm.query,
-        onQueryChange = vm::updateQuery,
+        query = query,
+        onQueryChange = onQueryChange,
         onExpandedChange = {},
         showCancel = false,
         requestFocusOnExpand = false,
@@ -129,11 +131,7 @@ fun ZyxfTopBarSearch(vm: ZyxfBrowseViewModel, searchState: CouiSearchBarState, s
         cancelText = "取消",
         clearDescription = "清空搜索",
         dark = LocalIsDarkTheme.current,
-        onSearch = {
-            vm.runSearch()
-            focus.clearFocus(force = true)
-            keyboard?.hide()
-        },
+        onSearch = onSearch,
         shadowProgress = shadowProgress,
     )
 }

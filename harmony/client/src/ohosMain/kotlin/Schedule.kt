@@ -12,7 +12,7 @@ internal class PhoneScheduleHost(
     override val source: Teaching?, private val transport: Transport
 ) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
     private val epoch = AccountContext.switchEpoch
-    override val accountId = AccountContext.activeAccountId.orEmpty()
+    override val accountId = if (source == null) "" else AccountContext.activeAccountId.orEmpty()
     override val studentId = ""
     override val hasCredentials = false
     override val rememberCourseNames = false

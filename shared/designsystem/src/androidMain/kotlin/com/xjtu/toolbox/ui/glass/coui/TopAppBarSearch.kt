@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.ui.glass.coui
 
+import com.xjtu.toolbox.ui.glass.MobileSearchInput
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import androidx.compose.animation.animateBounds
@@ -7,40 +8,32 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import com.xjtu.toolbox.ui.glass.coui.CouiIcon as Icon
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiContentColor as LocalContentColor
 import com.xjtu.toolbox.ui.glass.coui.CouiText as Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -56,12 +49,10 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -143,10 +134,16 @@ fun TopAppBarSearch(
                         Layout(
                             content = {
                                 val input: @Composable (Float) -> Unit = { inputWidth ->
-                                    SearchInput(query, onQueryChange, onSearch, placeholder, requester,
+                                    MobileSearchInput(query, onQueryChange, onSearch, placeholder, requester = requester,
                                         enabled = enabled, active = visible && state.motion.expanded,
                                         progress = progress, fullWidth = inputWidth, rtl = rtl,
                                         focusPending = focusPending, onFocused = onFocused,
+                                        textStyle = LocalCouiTextStyle.current.copy(color = LocalContentColor.current, fontSize = 15.sp),
+                                        cursorColor = LocalCouiToolbarStyle.current.cursorColor,
+                                        searchIcon = { Icon(modifier = Modifier.size(CouiSearchBarDefaults.iconSize), imageVector = CouiSearchIcon.imageVector, contentDescription = null) },
+                                        hint = { Text(text = placeholder,
+                                            color = LocalContentColor.current.copy(alpha = LocalContentColor.current.alpha * 0.6f),
+                                            fontSize = 15.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                                         trailingIcon = trailingIcon)
                                 }
                                 val active = visible && state.motion.expanded
@@ -292,64 +289,6 @@ fun TopAppBarSearchAction(
                     this.outsets = outsets
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun SearchInput(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    placeholder: String,
-    requester: FocusRequester,
-    enabled: Boolean,
-    active: Boolean,
-    progress: Float,
-    fullWidth: Float,
-    rtl: Boolean,
-    focusPending: Boolean,
-    onFocused: () -> Unit,
-    trailingIcon: @Composable () -> Unit,
-) {
-    val keyboard = LocalSoftwareKeyboardController.current
-    // 与输入节点同批组合，确保自定义动作的分阶段测量不会早于焦点节点请求焦点。
-    LaunchedEffect(focusPending, enabled, active) {
-        if (focusPending && enabled && active) {
-            if (requester.requestFocus()) keyboard?.show()
-            onFocused()
-        }
-    }
-    // 最终宽度排版，当前宽度裁剪；满幅输入节点阻止融合重叠区穿透到下层按钮。
-    Layout(content = {
-        BasicTextField(value = query, onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxSize().focusRequester(requester)
-                .semantics { contentDescription = placeholder }
-                .then(if (!active) Modifier.clearAndSetSemantics {} else Modifier),
-            enabled = enabled && active, singleLine = true,
-            textStyle = LocalCouiTextStyle.current.copy(color = LocalContentColor.current, fontSize = 15.sp),
-            cursorBrush = SolidColor(LocalCouiToolbarStyle.current.cursorColor),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            decorationBox = { input ->
-                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.padding(start = 2.dp).size(36.dp), contentAlignment = Alignment.Center) {
-                        Icon(modifier = Modifier.size(CouiSearchBarDefaults.iconSize), imageVector = CouiSearchIcon.imageVector, contentDescription = null)
-                    }
-                    Box(Modifier.weight(1f).graphicsLayer { alpha = progress.coerceIn(0f, 1f) },
-                        contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Text(text = placeholder,
-                            color = LocalContentColor.current.copy(alpha = LocalContentColor.current.alpha * 0.6f),
-                            fontSize = 15.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        input()
-                    }
-                    Box(Modifier.graphicsLayer { alpha = progress.coerceIn(0f, 1f) }) { trailingIcon() }
-                }
-            })
-    }) { measurables, constraints ->
-        val child = measurables.single().measure(Constraints.fixed(fullWidth.roundToInt(), constraints.maxHeight))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            child.place(if (rtl) constraints.maxWidth - child.width else 0, 0)
         }
     }
 }

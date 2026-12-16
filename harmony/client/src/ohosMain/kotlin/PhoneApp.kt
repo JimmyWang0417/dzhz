@@ -1,15 +1,11 @@
 package com.xjtu.toolbox.harmony
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -18,6 +14,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.home.*
@@ -34,9 +32,8 @@ import com.xjtu.toolbox.tips.TipsScreen
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.theme.*
-import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.zyxf.*
 import kotlinx.coroutines.*
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sites = mapOf(
@@ -75,10 +72,10 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar,
     AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
-    AppRoute.Settings, AppRoute.Tips,
+    AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
 private val supported = (nativePages + sites.keys).mapTo(mutableSetOf()) { it.id }
-private val rules = BottomBarRules(openableRouteIds = supported, agentTab = false)
+private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val http = Transport { url, body -> Host.call("http", url, body) }
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
@@ -91,6 +88,20 @@ private fun ShellTarget.route() = when (this) {
 // Give each route its own ViewModel lifetime, including a fresh store on account switches.
 private class PageOwner : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
+}
+
+private fun loginSite(current: AppRoute) = when (current) {
+    AppRoute.JwappScore, AppRoute.Accounts -> AppRoute.Accounts
+    AppRoute.CampusCard, AppRoute.Library -> current
+    is AppRoute.Lms -> AppRoute.Lms()
+    else -> null
+}
+
+@Composable
+private fun rememberPageOwner(): PageOwner {
+    val owner = remember { PageOwner() }
+    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    return owner
 }
 
 @Composable
@@ -122,32 +133,43 @@ internal fun PhoneApp() {
         else if (start != null && start != firstPage) add(start)
     } }
     val target = stack.last()
-    val current = target.route()
     val scope = rememberCoroutineScope()
     var epoch by remember { mutableLongStateOf(AccountContext.switchEpoch) }
     var busy by remember { mutableStateOf(false) }
     val sessions = remember(epoch) { mutableStateListOf<AppRoute>() }
     val loggedIn = AppRoute.Accounts in sessions
+    val announcements = remember { PhoneBulletins() }
+    LaunchedEffect(announcements) { announcements.load() }
     val teaching = remember(epoch) { Teaching(http) }
     val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, http) }
     val agent = remember(epoch) { PhoneAgent() }
     val agentOwner = remember(epoch) { PageOwner() }
     DisposableEffect(agentOwner) { onDispose { agentOwner.viewModelStore.clear() } }
+    val studyOwner = remember(epoch) { PageOwner() }
+    DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
+    val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
+        ZyxfBrowseViewModel(HarmonyStudyHost)
+    }
     var homeSettings by remember { mutableStateOf(false) }
-    var search by remember { mutableStateOf(false) }
+    val search = key(epoch) { rememberMobileHomeSearch() }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun select(tab: ShellTab) {
+        if (tab.target != firstPage) {
+            search.expanded = false
+            search.keyboard?.hide()
+        }
         stack.clear()
         stack.add(firstPage)
         if (tab.target != firstPage) stack.add(tab.target)
     }
+    fun external(url: String) { scope.action { Host.call("external", url) } }
     fun web(url: String) { scope.action { Host.call("web", url) } }
     fun open(route: AppRoute) {
-        search = false
+        search.keyboard?.hide()
         val tab = tabs.tabs.firstOrNull { it.target != profile && it.target.route() == route }
         when {
             tab != null -> select(tab)
-            route in nativePages || route is AppRoute.Lms -> {
+            route in nativePages || route is AppRoute.Lms || route is AppRoute.NoticeDetail -> {
                 val next = ShellTarget.App(route)
                 if (next != target) stack.add(next)
             }
@@ -169,12 +191,13 @@ internal fun PhoneApp() {
     fun reset(expired: Boolean = false) {
         if (busy) return
         busy = true
-        AccountContext.activeAccountId = null
-        epoch = AccountContext.advanceSwitchEpoch()
-        if (!expired) select(tabs.first)
         scope.action {
             try {
                 Host.call("reset", "")
+                clearPhoneInbox(AccountContext.activeAccountId)
+                AccountContext.activeAccountId = null
+                epoch = AccountContext.advanceSwitchEpoch()
+                if (!expired) select(tabs.first)
                 Host.notify(if (expired) "会话已过期，请重新登录" else "已清除校园会话")
             }
             finally { busy = false }
@@ -187,15 +210,13 @@ internal fun PhoneApp() {
             try {
                 Host.call("login", if (site == AppRoute.Library) LIBRARY_LOGIN else sites.getValue(site))
                 when (site) {
-                    AppRoute.Accounts -> {
-                        teaching.currentTerm()
-                        AccountContext.activeAccountId = "session-$epoch"
-                    }
+                    AppRoute.Accounts -> teaching.currentTerm()
                     AppRoute.Library -> PhoneLibrary().campus()
                     AppRoute.CampusCard -> PhoneCard(http).card()
                     is AppRoute.Lms -> PhoneLms(http).myCourses()
                     else -> error("Unknown login target")
                 }
+                AccountContext.activeAccountId = "session-$epoch"
                 sessions.add(site)
                 Host.notify("登录成功")
             } catch (error: Exception) {
@@ -204,189 +225,288 @@ internal fun PhoneApp() {
             } finally { busy = false }
         }
     }
-    val site = when (current) {
-        AppRoute.JwappScore, AppRoute.Accounts -> AppRoute.Accounts
-        AppRoute.CampusCard, AppRoute.Library -> current
-        is AppRoute.Lms -> AppRoute.Lms()
-        else -> null
-    }
     val host = remember(agent) { PhoneSettings(agent, ::web) { appearance++ } }
-    val nav = ShellNavState(tabs, { target }, ::select)
-    BackHandler(stack.size > 1 || search) { if (search) search = false else back() }
+    val nav = ShellNavState(tabs, { target }, ::select,
+        accountBadge = ShellAccountBadge.of(if (loggedIn) 1 else 0, loggedIn))
+    val searchingHome = target == firstPage && search.expanded
+    BackHandler(stack.size > 1 || searchingHome) { if (searchingHome) search.expanded = false else back() }
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
         settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
-        val owner = remember(epoch, target, loggedIn) { PageOwner() }
-        DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
-        CompositionLocalProvider(
-            LocalViewModelStoreOwner provides owner,
-            LocalAuthExpiry provides AuthExpiryHandler { _, _ ->
-                if ((site != null && site in sessions) || (current == AppRoute.Schedule && loggedIn)) reset(expired = true)
-            },
-        ) {
+        val glass = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING
+        CompositionLocalProvider(LocalGlassStyle provides glass) {
             // Keep sheets and menus above the entire shell, outside its glass sampling layer.
             com.xjtu.toolbox.ui.overlay.OverlayHost(
                 modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding(),
                 predictiveBack = false,
             ) {
-                key(epoch, target) {
-                    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-                    var leading by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+                key(epoch, loggedIn) {
+                    // The shared shell keeps visited tabs composed. Detail routes temporarily
+                    // replace that host, so keep each tab's store and saveable state above it.
+                    val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                    val owners = tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberPageOwner() } }
+                    val detail = target.takeIf { nav.selected == null }
+                    val detailOwner = key(detail) { rememberPageOwner() }
+                    val scrolls = tabs.tabs.associate { tab ->
+                        tab.id to key(tab.id) { rememberCouiTopAppBarScrollBehavior() }
+                    }
+                    val detailScroll = key(detail) { rememberCouiTopAppBarScrollBehavior() }
+                    fun scrollFor(tab: ShellTab?) = scrolls[tab?.id] ?: detailScroll
+                    var scheduleActions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
                     var below by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-                    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+                    var agentActions by remember(detail) { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
+                    var leading by remember(detail) { mutableStateOf<(@Composable () -> Unit)?>(null) }
+                    var agentTitle by remember(detail) { mutableStateOf("") }
                     AppShell(
                         nav = nav,
-                        pageHost = ShellPageHost.CURRENT_ONLY,
+                        pageHost = ShellPageHost.VISITED_TABS,
+                        showNavigation = nav.selected != null,
                         contentWindowInsets = WindowInsets(0),
                         bottomInset = 0.dp,
-                        glassStyle = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING,
+                        glassStyle = glass,
                         barAccessory = { form ->
-                            // Use the same shared animated glyph and accessory slot as Android.
                             val diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp
-                            val label = PIDAI_TAB.label
-                            // As in Android's PidaiNavButton, constrain the drawing to the
-                            // inner diameter while keeping the whole accessory tappable.
-                            Box(
-                                Modifier.size(diameter * 1.5f)
-                                    .semantics { contentDescription = label }
-                                    .clickable(role = Role.Button) { open(AppRoute.Agent) },
-                                contentAlignment = androidx.compose.ui.Alignment.Center,
-                            ) {
-                                BloubBotIcon(
-                                    beat = PidaiBeat.REST,
-                                    ink = MiuixTheme.colorScheme.onSurface,
-                                    paper = MiuixTheme.colorScheme.surface,
-                                    modifier = Modifier.size(diameter),
-                                )
+                            // Keep the accessory slot in place while searching, as on Android.
+                            val shown = androidx.compose.animation.core.animateFloatAsState(
+                                if (searchingHome) 0f else 1f, label = "orbShown",
+                            )
+                            val slot = Modifier.size(diameter * 1.5f).graphicsLayer {
+                                alpha = shown.value
+                                scaleX = 0.6f + shown.value * 0.4f
+                                scaleY = scaleX
                             }
+                            if (searchingHome) Spacer(slot.clearAndSetSemantics {})
+                            else MobilePidaiNavButton(
+                                onClick = { open(AppRoute.Agent) }, modifier = slot, diameter = diameter,
+                            )
                         },
-                        topBar = { selected, _ ->
-                            val tab = if (current == AppRoute.Agent) PIDAI_TAB else selected
-                            if (tab != null && !tab.drawsOwnTopBar && current != AppRoute.Zyxf) {
-                                CouiPageTopAppBar(
-                                    title = tab.label,
-                                    scrollBehavior = scrollBehavior,
-                                    navigationIcon = {
-                                        if (current == AppRoute.Agent && leading == null) {
-                                            BackButton(::back)
-                                        } else leading?.invoke()
-                                    },
-                                    actions = {
-                                        if (target == profile) {
-                                            CouiToolbarActionButton({ open(AppRoute.Settings) }) { Icon(Icons.Default.Settings, "设置") }
-                                        }
-                                        actions?.invoke(this)
-                                    },
-                                    bottomContent = { below?.invoke() },
-                                )
-                            }
+                        topBar = if (nav.selected == null) null else { selected, _ ->
+                            MainTopBar(
+                                selectedTab = BottomTab.of(selected?.id),
+                                glassStyle = glass,
+                                couiScrollBehavior = scrollFor(selected),
+                                agentTitle = agentTitle,
+                                agentNavIcon = leading ?: { BackButton(::back) },
+                                agentActions = agentActions,
+                                courseActions = scheduleActions,
+                                courseBottomContent = below,
+                                toolsSearchBar = { ZyxfTabHeader(study) },
+                                onScan = null,
+                                onSettings = { open(AppRoute.Settings) },
+                            )
                         },
-                        page = { _, insets ->
-                            val chrome = com.xjtu.toolbox.ui.LocalShellChromeHidden.current
-                            if (tabs.tabs.none { it.target == target }) {
-                                DisposableEffect(chrome) {
-                                    chrome?.value = true
-                                    onDispose { chrome?.value = false }
-                                }
-                            }
+                        page = { page, insets ->
+                            val target = page.target
+                            val current = target.route()
+                            val tab = page.tab
+                            val site = loginSite(current)
+                            val scrollBehavior = scrollFor(tab)
                             val top = insets.contentTopPadding
                             val bottom = insets.bottomBarReserve
-                            when {
-                                target == profile -> AccountProfileContent(
-                                    name = if (loggedIn) "交大人" else "未登录",
-                                    accountId = if (loggedIn) "教务已登录" else "",
-                                    subtitle = null, accountCount = if (loggedIn) 1 else 0,
-                                    bottomPadding = bottom, onNavigate = ::open, topPadding = top,
-                                )
-                                site != null && (site !in sessions || current == AppRoute.Accounts) ->
-                                    BrowserSessionContent(site in sessions, site == AppRoute.Accounts || sessions.isNotEmpty(), busy,
-                                        label = when (site) {
-                                            AppRoute.Library -> "图书馆"
-                                            AppRoute.CampusCard -> "校园卡"
-                                            is AppRoute.Lms -> "思源学堂"
-                                            else -> "教务"
-                                        },
-                                        padding = PaddingValues(top = top, bottom = bottom),
-                                        login = { login(site) }, logout = { reset() }, onBack = ::back,
-                                        website = { web(sites.getValue(site)) },
-                                    )
-                                // HomeTopBar collapses from HomeScreen's own scroll state.
-                                // Without a measured MIUIX TopAppBar its nested connection
-                                // has no collapse limit and consumes every upward drag.
-                                current == AppRoute.Main -> HomeScreen(
-                                    host = PhoneHome(schedule.takeIf { loggedIn }, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
-                                    extraBottomPadding = bottom, contentTopPadding = top,
-                                    contentTopShift = insets.contentTopShift,
-                                    topActions = {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            CouiToolbarActionButton({ search = true }) { Icon(Icons.Default.Search, "搜索") }
-                                            CouiToolbarActionButton({ open(AppRoute.Notification) }) {
-                                                Icon(Icons.Default.Notifications, "通知公告")
-                                            }
-                                        }
+                            val routeTab = tab?.drawsOwnTopBar == true && target != firstPage
+                            val render: @Composable () -> Unit = {
+                                CompositionLocalProvider(
+                                    LocalViewModelStoreOwner provides (owners[tab?.id] ?: detailOwner),
+                                    LocalAuthExpiry provides AuthExpiryHandler { _, _ ->
+                                        if ((site != null && site in sessions) || (current == AppRoute.Schedule && loggedIn) ||
+                                            (current == AppRoute.Inbox && AppRoute.Lms() in sessions)) reset(expired = true)
                                     },
-                                )
-                                current == AppRoute.Schedule -> {
-                                    Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-                                        ScheduleScreen(
-                                            host = schedule, onBack = ::back, onNavigate = ::open,
-                                            contentTopPadding = top, contentBottomPadding = bottom,
-                                            topAppBarScrollBehavior = scrollBehavior,
-                                            onActionsChange = { actions = it }, onBottomContentChange = { below = it },
-                                            systemCalendarPanel = { load, dismiss -> schedule.calendar.Panel(load, dismiss) },
+                                    LocalTabRoot provides routeTab,
+                                    LocalTabBottomPadding provides if (routeTab && bottom > 0.dp) bottom + 12.dp else 0.dp,
+                                ) {
+                                    when {
+                                        target == profile -> PhoneProfile(
+                                            loggedIn, busy, ::open, { login(AppRoute.Accounts) }, { reset() },
+                                            scrollBehavior, top, bottom,
                                         )
-                                        schedule.calendar.ExportSheet()
+                                        site != null && current == AppRoute.Accounts -> PhoneAccounts(
+                                            site, sessions, busy, login = { login(site) }, logout = { reset() },
+                                            onBack = ::back, onSettings = { open(AppRoute.Settings) },
+                                            website = { web(sites.getValue(site)) },
+                                        )
+                                        site != null && site !in sessions -> SiteLoginGate(
+                                            title = BottomBarTabs.label(current),
+                                            service = accountService(site),
+                                            failure = when {
+                                                busy -> null
+                                                site == AppRoute.Accounts -> "请先在「我的」里登录校园账号"
+                                                else -> "请在校方页面完成认证"
+                                            },
+                                            onBack = if (tab == null) ::back else null,
+                                            onRetry = if (site == AppRoute.Accounts) null else { { login(site) } },
+                                            buttonLabel = "登录" + accountService(site), waiting = busy,
+                                        )
+                                        // HomeTopBar collapses from HomeScreen's own scroll state.
+                                        // Without a measured MIUIX TopAppBar its nested connection
+                                        // has no collapse limit and consumes every upward drag.
+                                        current == AppRoute.Main -> HomeScreen(
+                                            host = PhoneHome(schedule.takeIf { loggedIn }, announcements, ::external, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
+                                            extraBottomPadding = bottom, contentTopPadding = top,
+                                            contentTopShift = insets.contentTopShift,
+                                            topBarSearch = { MobileSearchField(search) },
+                                            searching = search.expanded,
+                                            searchContent = { inset ->
+                                                ServiceSearchContent(
+                                                    query = search.query, onQueryChange = { search.query = it },
+                                                    topPadding = inset, openable = supported, onRoute = ::open,
+                                                    onOpenUrl = ::external,
+                                                    accountType = AccountType.UNDERGRADUATE,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    onAskAgent = {
+                                                        search.expanded = false
+                                                        AgentPendingPrompt.set(it, draftOnly = true)
+                                                        open(AppRoute.Agent)
+                                                    },
+                                                )
+                                            },
+                                            topActions = {
+                                                val progress by androidx.compose.animation.core.animateFloatAsState(
+                                                    if (search.expanded) 1f else 0f, label = "homeSearch",
+                                                )
+                                                HomeTopActions(
+                                                    onInbox = { open(AppRoute.Inbox) },
+                                                    progress = { progress },
+                                                    searchButton = { MobileSearchButton(search) },
+                                                    searching = search.expanded,
+                                                    showInboxBadge = true,
+                                                )
+                                            },
+                                        )
+                                        current is AppRoute.NoticeDetail -> NoticeDetailScreen(
+                                            current, ::back, ::external, resolveBulletin = announcements::resolve,
+                                        )
+                                        current == AppRoute.Inbox -> PhoneInbox(sessions, ::back, ::open)
+                                        current == AppRoute.Schedule -> {
+                                            val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
+                                                Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+                                                    ScheduleScreen(
+                                                        host = schedule, onBack = ::back, onNavigate = ::open,
+                                                        contentTopPadding = inset, contentBottomPadding = bottom,
+                                                        topAppBarScrollBehavior = scrollBehavior,
+                                                        onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
+                                                        systemCalendarPanel = { load, dismiss -> schedule.calendar.Panel(load, dismiss) },
+                                                    )
+                                                    schedule.calendar.ExportSheet()
+                                                }
+                                            }
+                                            if (tab == null) StandaloneSchedule(scheduleActions, below, scrollBehavior, ::back, content)
+                                            else content(top)
+                                        }
+                                        current == AppRoute.Agent -> StandaloneAgent(
+                                            agentTitle, leading, agentActions, scrollBehavior, ::back,
+                                        ) { inset ->
+                                            AgentScreen(
+                                                host = agent, onNavigate = ::open, extraBottomPadding = bottom,
+                                                onTitleChange = { agentTitle = it }, scrollBehavior = scrollBehavior,
+                                                session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
+                                                contentTopPadding = inset, onActionsChange = { agentActions = it }, onNavIconChange = { leading = it },
+                                            )
+                                        }
+                                        current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back,
+                                            onOpenAccounts = { open(AppRoute.Accounts) })
+                                        current == AppRoute.Tips -> TipsScreen(::back, ::open, supported)
+                                        current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
+                                            remember { CalendarSource(http, keyValueStore("phone")) }, ::back)
+                                        current == AppRoute.JwappScore -> JwappScoreScreen(remember { PhoneScores(http) }, ::back,
+                                            onOpenTranscript = { open(AppRoute.Transcript) })
+                                        current == AppRoute.CampusCard -> CampusCardScreen(remember { PhoneCard(http) }, ::back)
+                                        current is AppRoute.Lms -> CompositionLocalProvider(
+                                            com.xjtu.toolbox.lms.LocalLmsRoute provides current,
+                                        ) {
+                                            LmsScreen(
+                                                remember { PhoneLms(http) }, ::back, onOpenUrl = ::web,
+                                                initialCourseId = current.courseId, initialActivityId = current.activityId,
+                                            )
+                                        }
+                                        current == AppRoute.Zyxf && tab != null ->
+                                            ZyxfTabContent(study, scrollBehavior, top, bottom)
+                                        current == AppRoute.Zyxf -> ZyxfStandalonePage(study, ::back)
+                                        current in moreRoutes -> MorePage(current, ::back, ::open)
                                     }
                                 }
-                                current == AppRoute.Agent -> AgentScreen(
-                                    host = agent, onNavigate = ::open, extraBottomPadding = bottom,
-                                    session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
-                                    contentTopPadding = top, onActionsChange = { actions = it }, onNavIconChange = { leading = it },
-                                )
-                                current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back,
-                                    onOpenAccounts = { open(AppRoute.Accounts) })
-                                current == AppRoute.Tips -> TipsScreen(::back, ::open, supported)
-                                current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-                                    remember { CalendarSource(http, keyValueStore("phone")) }, ::back)
-                                current == AppRoute.JwappScore -> JwappScoreScreen(remember { PhoneScores(http) }, ::back,
-                                    onOpenTranscript = { open(AppRoute.Transcript) })
-                                current == AppRoute.CampusCard -> CampusCardScreen(remember { PhoneCard(http) }, ::back)
-                                current is AppRoute.Lms -> LmsScreen(remember { PhoneLms(http) }, ::back, onOpenUrl = ::web)
-                                current in moreRoutes -> MorePage(current, ::back, ::open)
                             }
+                            if (tab == null) key(target) { render() }
+                            else savedTabs.SaveableStateProvider(tab.id, render)
                         },
                     )
                 }
                 HomeSettingsSheet(homeSettings, { homeSettings = false }, showTips = true)
-                if (search) ServiceSearchContent(supported, ::open) { search = false }
             }
         }
     }
 }
 
-private class PhoneHome(
+@Composable
+private fun PhoneHome(
     schedule: PhoneScheduleHost?,
-    private val open: (AppRoute) -> Unit,
-    private val profile: () -> Unit,
-    private val settings: () -> Unit,
-) : HomeHost {
-    override val honoredCards = setOf(HomeCard.GREETING, HomeCard.WEEK_NUMBER, HomeCard.NEXT_UP,
-        HomeCard.QUICK_ACTIONS, HomeCard.SERVICE_GRID, HomeCard.CATEGORY_STATS, HomeCard.TIPS)
-    override val audience = AccountType.UNDERGRADUATE
-    override val greetingName = ""
-    override val dateLabel = homeDateLabel(todayOnCampus())
-    override val openableRouteIds = supported
-    override val quickRoutes = HomeQuickRoutes.resolve(HomeQuickRoutes.defaults(supported), audience)
-    private val cache = schedule?.cache(schedule.accountId)
-    private val term = cache?.let(ScheduleCache::readCurrentTerm)
-    private val start = if (cache != null && term != null) ScheduleCache.readStartDate(cache, term) else null
-    private val courses = if (cache != null && term != null) ScheduleCache.readCourses(cache, term) else null
-    override val weekNumber = HomeHero.weekNumber(start)
-    override val nextUp = HomeHero.find(courses.orEmpty(), start, route = AppRoute.Schedule)
-        ?: HomeHero.placeholder(loaded = true, scheduleMissing = courses == null)
-    override val hasHomeSettings = true
-    override fun onOpenHomeSettings() = settings()
-    override fun onProfile() = profile()
-    override fun onRoute(route: AppRoute) = open(route)
+    announcements: PhoneBulletins,
+    external: (String) -> Unit,
+    open: (AppRoute) -> Unit,
+    profile: () -> Unit,
+    settings: () -> Unit,
+): HomeHost {
+    val now = com.xjtu.toolbox.ui.rememberCampusNow()
+    val visible = LocalPageVisible.current.value
+    // 只读当前教务会话的内存缓存。回到首页时重读，不为首页额外请求教务。
+    val term = remember(schedule, visible, now) {
+        schedule?.takeIf { it.isLoggedIn }?.let {
+            ScheduleCache.readCurrentTermSchedule(it.cache(it.accountId), rememberCourseNames = false)
+        }
+    }
+    val custom = if (schedule != null && term != null) {
+        remember(schedule, term.code) {
+            schedule.customCourses.observeByTerm(schedule.accountId, term.code)
+        }.collectAsState(initial = emptyList()).value
+    } else emptyList()
+    val next = remember(now, schedule, term, custom) {
+        HomeHero.find(
+            courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() },
+            startOfTerm = term?.start, now = now, route = AppRoute.Schedule,
+        ) ?: HomeHero.mobilePlaceholder(
+            loggedIn = schedule != null, loaded = true, scheduleMissing = term?.start == null,
+        )
+    }
+    val todayNow = rememberUpdatedState(now.date)
+    val weekNow = rememberUpdatedState(HomeHero.weekNumber(term?.start, now.date))
+    val nextNow = rememberUpdatedState(next)
+    val inboxNow = rememberUpdatedState(rememberMobileInboxSummary(AccountContext.activeAccountId))
+    val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
+    val externalNow = rememberUpdatedState(external)
+    val openNow = rememberUpdatedState(open)
+    val profileNow = rememberUpdatedState(profile)
+    val settingsNow = rememberUpdatedState(settings)
+    return remember(schedule) { object : MobileHomeHost(
+        today = { todayNow.value },
+        extraCards = setOf(HomeCard.BULLETIN_BAR),
+    ) {
+        override val audience = AccountType.UNDERGRADUATE
+        override val openableRouteIds = supported
+        override val weekNumber get() = weekNow.value
+        override val nextUp get() = nextNow.value
+        override val inbox get() = inboxNow.value
+        override val bulletins get() = announcements.visible
+        override fun onBulletinDismiss(bulletin: Bulletin) = announcements.dismiss(bulletin)
+        override fun onBulletinTap(bulletin: Bulletin) {
+            val url = bulletin.url
+            if (url.isNullOrBlank()) onRoute(AppRoute.NoticeDetail.of(bulletin)) else externalNow.value(url)
+        }
+        override fun onBulletinDetail(bulletin: Bulletin, source: com.xjtu.toolbox.nav.SeamlessCardSource?) =
+            onRoute(AppRoute.NoticeDetail.of(bulletin))
+        override val hasHomeSettings = true
+        override fun onOpenHomeSettings() = settingsNow.value()
+        override fun onProfile() = profileNow.value()
+        override fun onRoute(route: AppRoute) = openNow.value(route)
+        override fun onOpenLink(link: String) {
+            when {
+                link.startsWith("app:") -> com.xjtu.toolbox.nav.appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
+                link.startsWith("agent:") -> {
+                    AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
+                    onRoute(AppRoute.Agent)
+                }
+                link.startsWith("tel:") -> dial(link.removePrefix("tel:"))
+                else -> externalNow.value(link)
+            }
+        }
+    } }
 }
 
 private class PhoneSettings(
@@ -394,9 +514,9 @@ private class PhoneSettings(
     override val onOpenUrl: (String) -> Unit,
     private val refresh: () -> Unit,
 ) : SettingsHost {
-    override val versionText = "HarmonyOS"
+    override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
-        SettingsRow.HOME_TIPS, SettingsRow.NAV_STYLE, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
+        SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
     override val bottomBarRules = rules
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()

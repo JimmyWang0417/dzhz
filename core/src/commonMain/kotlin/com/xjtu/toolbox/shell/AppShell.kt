@@ -63,6 +63,8 @@ fun AppShell(
     sheets: (@Composable () -> Unit)? = null,
     restoring: Boolean = false,
     restoreStep: String = "",
+    /** A detail route replacing the tab host should not flash the navigation bar on its first frame. */
+    showNavigation: Boolean = true,
 ) {
     val wallpaper = rememberSharedPageWallpaper()
     val settings = remember { com.xjtu.toolbox.settings.SettingsStore() }
@@ -72,7 +74,7 @@ fun AppShell(
     }
     val isWide = isWideLayout()
     val chromeHidden = remember { mutableStateOf(false) }
-    val hideBottomBar = !isWide && chromeHidden.value
+    val hideBottomBar = !showNavigation || (!isWide && chromeHidden.value)
     // 手机按 Compact 算：窗口宽度会在横屏应用切回、强制旋转、小窗时短暂超过 600dp，
     // 只看窗口宽度会让玻璃底栏一会儿变成不透明的悬浮胶囊、一会儿又变回来
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
@@ -98,8 +100,8 @@ fun AppShell(
     // 底栏与页面容器在窗口里的位置：只在绘制阶段读，不用 state
     val barGeometry = remember { BarGeometry() }
 
-    // COUI 材质的页面采样源（只有 Android 有实现，其它平台为 null，底栏自动降级）
-    val couiGlassBackdrop = rememberCouiGlassBarBackdrop()
+    // 隐藏导航的独立页面使用自己的顶栏采样源，避免再录一层整页。
+    val couiGlassBackdrop = if (showNavigation) rememberCouiGlassBarBackdrop() else null
     // 和 ShellTabHost 的 solidBackdrop 底色一致
     couiGlassBackdrop?.setBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)
     val handles = ShellHandles(glassBarPresent = layout.glassBarPresent)
@@ -125,7 +127,7 @@ fun AppShell(
         )
         // Row 包 Scaffold：侧栏放在 Scaffold 外面，才不会随各 tab 顶栏高度变化上下跳
         Row(Modifier.fillMaxSize()) {
-            if (isWide) {
+            if (isWide && showNavigation) {
                 ShellNavigationRail(nav, railState, tabArt, barAccessory)
             }
             Scaffold(

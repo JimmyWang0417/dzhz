@@ -221,12 +221,9 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                         return@post call.respondUpstreamFailure(e, "切换校区")
                     }
                     if (!switched) {
-                        // `:data` 的 switchCampus 把「没提交上 / 上游没确认」都吞成 false ⇒ 只能算上游那一层
-                        // 出了问题（502 的含义正是「稍后重试可能就成」）。
-                        return@post call.respondUpstreamFailure(
-                            IllegalStateException("图书馆没有确认这次校区切换"),
-                            "切换校区",
-                        )
+                        // false 是确定没切（表单没拿到、学校拒绝）⇒ 409；提交那一发出错（结果不明）走上面的 502，
+                        // 客户端据此区分「没切」与「不知道切没切」
+                        return@post call.respondActionRejected("图书馆没有接受这次校区切换，请稍后再试")
                     }
                     call.respond(
                         ApiEnvelope.ok(LibraryActionResult(ok = true, message = "✓ 已切换到${campus.displayName}校区")),

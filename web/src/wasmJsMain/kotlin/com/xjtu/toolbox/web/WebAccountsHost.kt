@@ -21,6 +21,8 @@ import com.xjtu.toolbox.core.net.ServeAccountsWrite
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.inbox.InboxStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,7 +61,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         try {
             val previous = activeAccountId
             applySnapshot(api.accounts())
-            if (previous != null && previous != activeAccountId) clearServeScheduleCache()
+            if (previous != null && previous != activeAccountId) clearServeAccountCaches()
             loggedOutAfterDelete = false
         } catch (e: CancellationException) {
             throw e
@@ -80,7 +82,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         val previous = activeAccountId
         if (readOnly) {
             applySnapshot(api.accounts())
-            if (previous == null || activeAccountId != previous) clearServeScheduleCache()
+            if (previous == null || activeAccountId != previous) clearServeAccountCaches()
             if (readOnly) {
                 // 明文 Serve 只能回到服务端当前账号，必须先确认它仍是目标。
                 if (accountId != activeAccountId) ensureWritable()
@@ -90,10 +92,10 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         val result = requireOk(api.switchAccount(accountId), "切换账号")
         val snapshot = result.snapshot
         // 写操作已经成功。缺少快照时先清缓存，补读失败也不会留下旧课表。
-        if (result.changed || previous != accountId || snapshot == null) clearServeScheduleCache()
+        if (result.changed || previous != accountId || snapshot == null) clearServeAccountCaches()
         applySnapshot(snapshot ?: api.accounts())
         if (activeAccountId != accountId) {
-            clearServeScheduleCache()
+            clearServeAccountCaches()
             throw WebAccountsNotWritable("当前账号已变化，请重试切换")
         }
         rows.firstOrNull { it.accountId == accountId }
@@ -113,7 +115,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         // activate=true：与安卓 / 桌面「添加后切过去」一致。serve 不探活。
         val result = requireOk(api.addAccount(username, password, accountType, activate = true), "添加账号")
         result.snapshot?.let(::applySnapshot)
-        clearServeScheduleCache()
+        clearServeAccountCaches()
         // 投影里没有密码：返回的 Account.password 保持空串，避免进入 UI 状态或 toString。
         val added = rows.firstOrNull { it.accountId == activeAccountId } ?: rows.lastOrNull()
             ?: Account(accountId = "", accountType = accountType)
@@ -138,7 +140,7 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         result.snapshot?.let(::applySnapshot)
         // 与 serve 一致：删的是当前账号 ⇒ 退出登录，不自动切到下一条，页顶请用户再切。
         loggedOutAfterDelete = wasActive && activeAccountId == null
-        if (wasActive) clearServeScheduleCache()
+        if (wasActive) clearServeAccountCaches()
         true
     }
 
@@ -180,9 +182,20 @@ internal class WebAccountsController(private val api: CampusAccountsApi) : Accou
         else WebAccountsNotWritable(FriendlyError.of(this, action))
 }
 
-/** Serve 课表缓存跨账号共用。自建日程使用独立存储。 */
-internal fun clearServeScheduleCache() {
+/**
+ * serve 那边换了人（登录、登出、切号、换后端）就加一：首页据此立刻重拉收纳，不等到期。
+ */
+internal var serveIdentityGeneration by mutableIntStateOf(0)
+    private set
+
+/**
+ * 网页端的课表缓存与收纳都不分账号（浏览器里只有一份），换人时整份丢掉，免得下一个人先看到上一个人的。
+ * 自建日程用独立存储，不在此列。
+ */
+internal fun clearServeAccountCaches() {
     runCatching { keyValueStore(WebScheduleHost.SCHEDULE_CACHE_STORE).clear() }
+    runCatching { InboxStore.clearAccount(AccountContext.activeAccountId) }
+    serveIdentityGeneration++
 }
 
 /** 「这一端这次写动作做不到」：实现 [UserFacingFailure] 让 `FriendlyError` 把文案原样交给 toast。 */

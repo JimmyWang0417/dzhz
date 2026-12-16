@@ -7,9 +7,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -19,15 +22,63 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 actual fun couiGlassBarPlatformSupported(): Boolean = true
 
-private class SkiaBarBackdrop(val layer: LayerBackdrop) : CouiGlassBarBackdrop {
+private class SkiaPageBackdrop(
+    private val layer: LayerBackdrop,
+    val source: Backdrop,
+) : SkikoPageBackdrop {
+    var sampleBase by mutableStateOf(Color.Transparent)
+        private set
+
+    override fun setBase(color: Color) { sampleBase = color }
     override fun recordInto(modifier: Modifier) = modifier.layerBackdrop(layer)
-    override fun asPageBackdrop(): CouiPageBackdrop? = null
+
+    // Match the Android reference radius and max tint. Only the sampled strip
+    // is downscaled and blurred. Text and buttons stay at native resolution.
+    override fun topBarBackground(modifier: Modifier, surface: Color) = modifier.drawBackdrop(
+        backdrop = source,
+        shape = { RectangleShape },
+        effects = { blur(10.8.dp.toPx() / 2f) },
+        sampleDownscale = 2,
+        shadow = null,
+        highlight = null,
+        onDrawBehind = { drawRect(surface) },
+        onDrawSurface = { drawRect(surface.copy(alpha = 0.46f)) },
+    )
+}
+
+@Composable
+private fun rememberSkiaPage(parent: CouiPageBackdrop? = null): SkiaPageBackdrop {
+    val layer = rememberLayerBackdrop(cache = true)
+    val source = if (parent is SkiaPageBackdrop) rememberCombinedBackdrop(parent.source, layer) else layer
+    return remember(layer, source) { SkiaPageBackdrop(layer, source) }
+}
+
+@Composable
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? = rememberSkiaPage(parent)
+
+private class SkiaBarBackdrop(private val shell: SkiaPageBackdrop) : CouiGlassBarBackdrop {
+    // SampleForGlassBar registers only visible pages. Fall back to the whole
+    // host during transitions or a home drag, when content spans several layers.
+    private val pages = mutableStateListOf<SkiaPageBackdrop>()
+    val current get() = pages.singleOrNull() ?: shell
+
+    override fun samplePage(page: CouiPageBackdrop) {
+        if (page is SkiaPageBackdrop && page !== shell && page !in pages) pages.add(page)
+    }
+    override fun stopSamplingPage(page: CouiPageBackdrop) {
+        if (page is SkiaPageBackdrop) pages.remove(page)
+    }
+    override fun setBase(color: Color) = shell.setBase(color)
+    override fun recordInto(modifier: Modifier) =
+        if (current === shell) shell.recordInto(modifier) else modifier
+    override fun asPageBackdrop(): CouiPageBackdrop = current
 }
 
 @Composable
 actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
-    val layer = rememberLayerBackdrop(cache = true)
-    return remember(layer) { SkiaBarBackdrop(layer) }
+    if (!LocalGlassStyle.current) return null
+    val shell = rememberSkiaPage()
+    return remember(shell) { SkiaBarBackdrop(shell) }
 }
 
 @Composable
@@ -42,8 +93,10 @@ actual fun CouiGlassBottomBar(
     val dark = LocalIsDarkTheme.current
     // Same two material tints as the Android COUI renderer. Skiko samples
     // the actual scrolling page via the vendored multiplatform Backdrop.
+    val page = (backdrop as SkiaBarBackdrop).current
     val glass = Modifier.drawBackdrop(
-        backdrop = (backdrop as SkiaBarBackdrop).layer,
+        backdrop = page.source,
+        onDrawBehind = { drawRect(page.sampleBase) },
         shape = { CircleShape },
         effects = {
             blur(13.dp.toPx())

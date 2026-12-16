@@ -1,12 +1,10 @@
 package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
-import kotlin.math.PI
 import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /*
@@ -20,13 +18,6 @@ import kotlin.math.sqrt
  * 缩放由外层 graphicsLayer 整体放大，矢量会按放大后的分辨率重画，不需要另外知道缩放倍数。
  */
 
-private const val DOT_SIDES = 16
-private val dotCos = FloatArray(DOT_SIDES) { cos(2 * PI * it / DOT_SIDES).toFloat() }
-private val dotSin = FloatArray(DOT_SIDES) { sin(2 * PI * it / DOT_SIDES).toFloat() }
-
-/** 拐角小于约 30° 时两段梯形之间的缝不到半径的 4%，看不出来，省掉那颗圆。 */
-private const val JOINT_COS = 0.866f
-
 /** 压感钢笔的轮廓（渲染坐标）。[radii] 与 [points] 一一对应，是该点的半笔宽。 */
 internal fun pressureStrokeOutline(points: List<Offset>, radii: List<Float>): Path {
     require(points.size == radii.size)
@@ -34,8 +25,6 @@ internal fun pressureStrokeOutline(points: List<Offset>, radii: List<Float>): Pa
     if (points.isEmpty()) return path
     path.addDot(points[0], radii[0])
     var previous = 0
-    var lastDx = 0f
-    var lastDy = 0f
     for (index in 1 until points.size) {
         val a = points[previous]
         val b = points[index]
@@ -45,7 +34,6 @@ internal fun pressureStrokeOutline(points: List<Offset>, radii: List<Float>): Pa
         if (length < 0.01f) continue
         val ux = dx / length
         val uy = dy / length
-        if (previous > 0 && ux * lastDx + uy * lastDy < JOINT_COS) path.addDot(a, radii[previous])
         // 法线 (-uy, ux)；顶点顺序与 addDot 的绕向一致（有向面积同号）
         val ra = radii[previous]
         val rb = radii[index]
@@ -54,19 +42,15 @@ internal fun pressureStrokeOutline(points: List<Offset>, radii: List<Float>): Pa
         path.lineTo(b.x - uy * rb, b.y + ux * rb)
         path.lineTo(a.x - uy * ra, a.y + ux * ra)
         path.close()
-        lastDx = ux
-        lastDy = uy
+        // 每个接点都让圆头覆盖两边：仅沿同一条边拼接时，抗锯齿可能留下可见接缝。
+        path.addDot(b, rb)
         previous = index
     }
-    if (previous > 0) path.addDot(points[previous], radii[previous])
     return path
 }
 
-/** 正多边形近似的圆，角度递增方向，和梯形同绕向，NonZero 下才是并集。 */
 private fun Path.addDot(center: Offset, radius: Float) {
-    moveTo(center.x + radius * dotCos[0], center.y + radius * dotSin[0])
-    for (side in 1 until DOT_SIDES) lineTo(center.x + radius * dotCos[side], center.y + radius * dotSin[side])
-    close()
+    addOval(Rect(center, radius), Path.Direction.Clockwise)
 }
 
 /**

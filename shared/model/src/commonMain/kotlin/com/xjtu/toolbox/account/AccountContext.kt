@@ -7,6 +7,10 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.Volatile
 
 const val DEMO_ACCOUNT_ID = "local:demo-student"
+const val DEMO_STUDENT_ID = "8073686573"
+
+/** A local row handle. It is never written to the campus account store or sent to a server. */
+val Account.isDemoAccount: Boolean get() = accountId == DEMO_ACCOUNT_ID
 
 /** 进程级账号上下文。 */
 @OptIn(ExperimentalAtomicApi::class)

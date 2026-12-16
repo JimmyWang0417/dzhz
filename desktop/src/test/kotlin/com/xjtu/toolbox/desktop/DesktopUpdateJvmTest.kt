@@ -24,7 +24,9 @@ class DesktopUpdateJvmTest {
          {"name": "app-release.apk", "browser_download_url": "https://example.invalid/app-release.apk"},
          {"name": "xjtu-dzhz-5.1.2.exe", "digest": "sha256:${sha.uppercase()}",
           "browser_download_url": "https://github.com/xjtu-dzhz/dzhz/releases/download/v5.1.2/xjtu-dzhz-5.1.2.exe"},
-         {"name": "xjtu-dzhz_5.1.2_amd64.deb", "browser_download_url": "https://example.invalid/5.1.2.deb"}
+         {"name": "xjtu-dzhz_5.1.2_amd64.deb", "browser_download_url": "https://example.invalid/5.1.2.deb"},
+         {"name": "xjtu-dzhz-5.1.2.dmg", "digest": "sha256:${sha.uppercase()}",
+          "browser_download_url": "https://github.com/xjtu-dzhz/dzhz/releases/download/v5.1.2/xjtu-dzhz-5.1.2.dmg"}
        ]},
       {"tag_name": "v5.1.1", "draft": false, "prerelease": false,
        "assets": [{"name": "old.exe", "browser_download_url": "https://example.invalid/old.exe"}]}
@@ -32,7 +34,7 @@ class DesktopUpdateJvmTest {
     """.trimIndent()
 
     private fun compare(current: String, windows: Boolean = true, body: String = fixture) =
-        DesktopUpdate.compare(body, current, windows)
+        DesktopUpdate.compare(body, current, windows, mac = false) // 显式给 mac：默认值跟本机走，在 Mac 上会取到 .dmg
 
     @Test
     fun `取本平台安装包的最新正式版，草稿与预览不算`() {
@@ -44,6 +46,21 @@ class DesktopUpdateJvmTest {
 
         val linux = assertIs<DesktopUpdate.CheckResult.Available>(compare("5.1.1", windows = false)).release
         assertTrue(linux.packageUrl.endsWith(".deb"))
+    }
+
+    @Test
+    fun `macOS 认 dmg 资产，Windows 与 Linux 不会误取它`() {
+        val mac = assertIs<DesktopUpdate.CheckResult.Available>(DesktopUpdate.compare(fixture, "5.1.1", windows = false, mac = true)).release
+        assertTrue(mac.packageUrl.endsWith("xjtu-dzhz-5.1.2.dmg"))
+        assertTrue(mac.releaseUrl.endsWith("/v5.1.2"), "未签名的包只打开发布页，由用户自己下载安装")
+
+        assertEquals(".dmg", DesktopUpdate.packageExtension(windows = false, mac = true))
+        assertEquals(".exe", DesktopUpdate.packageExtension(windows = true, mac = false))
+        assertEquals(".deb", DesktopUpdate.packageExtension(windows = false, mac = false))
+
+        // 发布里没有 dmg（macOS 包是正式版发布后补传的）⇒ 不是「已是最新」，而是没有适用的包
+        val withoutDmg = fixture.replace(".dmg", ".dmg.sig")
+        assertIs<DesktopUpdate.CheckResult.Failed>(DesktopUpdate.compare(withoutDmg, "5.1.1", windows = false, mac = true))
     }
 
     @Test

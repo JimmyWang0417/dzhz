@@ -9,6 +9,10 @@ actual fun couiGlassBarPlatformSupported(): Boolean = false
 @Composable
 actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? = null
 
+// 桌面端没有 COUI 的 AGSL 渐变模糊：不提供页面采样源，顶栏走原来的 MIUIX 实现。
+@Composable
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? = null
+
 @Composable
 actual fun CouiGlassBottomBar(
     backdrop: CouiGlassBarBackdrop,

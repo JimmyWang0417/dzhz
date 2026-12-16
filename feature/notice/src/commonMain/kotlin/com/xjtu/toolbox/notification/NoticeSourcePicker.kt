@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.AppSearchBar
@@ -72,7 +73,7 @@ internal fun NoticeSourceSheet(
                 var anyMatch = false
                 SourceCategory.entries.forEach { category ->
                     val matching = NotificationSource.byCategory(category)
-                        .filter { keyword.isEmpty() || it.displayName.contains(keyword, ignoreCase = true) }
+                        .filter { keyword.isEmpty() || it.displayName.matchesSearch(keyword) }
                     if (matching.isNotEmpty()) {
                         anyMatch = true
                         val allOn = selected.containsAll(matching)

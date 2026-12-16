@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusCardSession
 import com.xjtu.toolbox.auth.CouponSession
@@ -353,7 +354,7 @@ class DesktopAuth(
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
-        sessionManager.cachedRsaKey = account.rsaPublicKey
+        sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         detectAccessMode()
         if (publishLogin) publishAccountLogin()
     }

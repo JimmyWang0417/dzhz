@@ -148,6 +148,8 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val account = AccountContext.activeAccountId
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
     val viewing = viewer.viewing
+    // 首次打开先过隐私授权；不同意就退出手账
+    com.xjtu.toolbox.ui.components.ReportPrivacyNotice(onDecline = onBack)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     /** 结果读到后才清掉待补项，返回较早或重算被打断时仍可重试。 */
@@ -821,18 +823,18 @@ private fun ReportViewer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
-    // 背景音乐默认关；第一次打开才去取直链，带加载态与失败回弹提示
-    var musicOn by remember { mutableStateOf(false) }
-    var musicUsed by remember { mutableStateOf(false) }
+    // 背景音乐默认开；进页自动取直链播放，自动加载失败时静默回退到关闭态，手动点开失败才弹提示
+    var musicOn by remember { mutableStateOf(true) }
+    var musicManual by remember { mutableStateOf(false) }
     var musicState by remember { mutableStateOf(MusicState.OFF) }
-    if (musicUsed) key(v.year != null) {
+    key(v.year != null) {
         // 学期、年度各一首；换了一份看，播放器跟着换
         BackgroundMusic(
             songId = if (v.year != null) YEAR_SONG_ID else TERM_SONG_ID,
             playing = musicOn,
             onStateChange = { musicState = it },
             onFailed = {
-                if (musicOn) showBriefMessage("背景音乐加载失败，请稍后重试")
+                if (musicOn && musicManual) showBriefMessage("背景音乐加载失败，请稍后重试")
                 musicOn = false
                 musicState = MusicState.OFF
             },
@@ -951,7 +953,7 @@ private fun ReportViewer(
                         label = if (musicOn) "关闭背景音乐" else "打开背景音乐",
                         tint = if (musicState == MusicState.PLAYING) Color(0xFFFDE68A) else Color.White,
                     ) {
-                        musicUsed = true
+                        musicManual = true
                         musicOn = !musicOn
                     }
                     // 章节目录（页面上不再常驻页码胶囊）

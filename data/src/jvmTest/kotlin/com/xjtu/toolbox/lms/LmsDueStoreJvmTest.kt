@@ -56,9 +56,9 @@ class LmsDueStoreJvmTest {
     }
 
     @Test
-    fun 截止早于现在减一天的被丢弃() {
-        val expired = due(deadline = "2027-01-08T00:00:00Z") // 早于 now-1day (01-09)
-        val stillValid = due(activityId = 2, deadline = "2027-01-09T12:00:00Z") // 晚于 cutoff
+    fun 截止早于现在减八天的被丢弃_周报要往回看一周() {
+        val expired = due(deadline = "2027-01-01T00:00:00Z") // 早于 now-8day (01-02)
+        val stillValid = due(activityId = 2, deadline = "2027-01-03T12:00:00Z") // 晚于 cutoff：一周内截止的周报还要数
         val merged = LmsDueStore.mergeDue(emptyList(), listOf(expired, stillValid), now)
         assertEquals(listOf(2), merged.map { it.activityId })
     }

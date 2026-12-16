@@ -303,11 +303,11 @@ fun ProfileMenuGroup(modifier: Modifier = Modifier, content: @Composable ColumnS
 
 /** 账号管理那一行；[accountCount] 为 0 时说明退回「切换或添加账号」。 */
 @Composable
-fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) -> Unit) =
+fun ProfileAccountsRow(tint: Color, accountCount: Int, onNavigate: (AppRoute) -> Unit, summary: String? = null) =
     ProfileMenuRow(
         Icons.Default.ManageAccounts, tint, "账号管理",
         onClick = { onNavigate(AppRoute.Accounts) },
-        subtitle = if (accountCount > 0) "已保存 $accountCount 个账号" else "切换或添加账号",
+        subtitle = summary ?: if (accountCount > 0) "已保存 $accountCount 个账号" else "切换或添加账号",
         route = AppRoute.Accounts,
     )
 
@@ -328,9 +328,9 @@ fun ProfileTipsRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
     )
 
 @Composable
-fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit) =
+fun ProfileFeedbackRow(tint: Color, onNavigate: (AppRoute) -> Unit, summary: String? = null) =
     ProfileMenuRow(
-        Icons.Default.Feedback, tint, "反馈中心", subtitle = "不用登录，提反馈、看回复、参与投票",
+        Icons.Default.Feedback, tint, "反馈中心", subtitle = summary ?: "不用登录，提反馈、看回复、参与投票",
         onClick = { onNavigate(AppRoute.Feedback) }, route = AppRoute.Feedback,
     )
 

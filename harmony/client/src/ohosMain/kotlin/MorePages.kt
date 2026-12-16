@@ -2,7 +2,6 @@ package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.bus.BusApi
 import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.core.net.toolboxEngine
@@ -14,15 +13,12 @@ import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.yellowpage.YellowPageApi
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
-import com.xjtu.toolbox.zyxf.HarmonyStudyHost
-import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
-import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 
 internal val moreRoutes: Set<AppRoute> = setOf(
     AppRoute.Notification, AppRoute.Library, AppRoute.YellowPage,
-    AppRoute.CampusBus, AppRoute.Zyxf, AppRoute.EmptyRoom,
+    AppRoute.CampusBus, AppRoute.EmptyRoom,
 )
 
 // No cookie storage or redirects. Authenticated requests stay in ArkWeb/RCP.
@@ -62,10 +58,6 @@ internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute
             showCdnTip = !hints.getBoolean("rooms", false),
             onCdnTipRead = { hints.putBoolean("rooms", true) },
         )
-        AppRoute.Zyxf -> {
-            val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(HarmonyStudyHost) }
-            ZyxfBrowseScreen(vm, onBack = onBack)
-        }
         else -> error("Unknown campus service")
     }
 }

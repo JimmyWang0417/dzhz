@@ -45,6 +45,10 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         rareMomentsSlide(),
         extrasSlide(),
         usageSlide(),
+        *starSlides(
+            zodiac, proofMetrics(taste), monthWheel(), true,
+            luckyMonth()?.let { (m, what) -> "${zodiac?.let { "${it}的" } ?: ""}幸运月：$m 月 · $what" }, starLots(), "明年",
+        ).toTypedArray(),
         nextYearSlide(),
         letterSlide(),
         posterSlide(logoDataUri),
@@ -204,7 +208,7 @@ private fun YearReport.gradesSlide(): String? = grades?.let { g ->
             note(
                 "medal",
                 if (high) "「${it.courseName}」拿了 ${scoreLabel(it)}，查到这门的时候，嘴角压不住了吧"
-                else "今年最高分是「${it.courseName}」，${scoreLabel(it)}"
+                else "今年最拿手的是「${it.courseName}」，${scoreLabel(it)}"
             )
         }
         quote(
@@ -222,7 +226,7 @@ private fun YearReport.spendSlide(): String? = card?.let { c ->
         raw(monthCurve(c.monthly, until.monthNumber))
         c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".format(v)) }
         c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
-        if (c.meals > 0) quote("一年 ${c.meals} 顿饭，不管哪天多忙，至少没饿着自己")
+        if (c.meals >= 100) quote("一年 ${c.meals} 顿饭，不管哪天多忙，至少没饿着自己")
     }
 }
 
@@ -239,7 +243,7 @@ private fun YearReport.bestsSlide(): String? {
     }
     if (bests.size < 2) return null
     val closing = card?.topWindow?.let { (name, n) -> "${name}你去了 $n 次，窗口的阿姨大概都眼熟你了" }
-        ?: card?.topCanteen?.let { (name, n) -> "${name}去了 $n 次，闭着眼都能找到空位" }
+        ?: card?.topCanteen?.takeIf { it.second >= 10 }?.let { (name, n) -> "${name}去了 $n 次，不知道吃什么的时候，脚步多半往那儿拐" }
         ?: (library?.topSeat ?: library?.topArea)?.takeIf { it.second >= 15 }?.let { (name, n) -> "${name}你去了 $n 次，心里乱的时候，坐到那儿就踏实了" }
         ?: "这些地方和这些人，今年跟你打照面最多"
     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
@@ -272,7 +276,11 @@ private fun YearReport.extrasSlide(): String? {
         todos?.takeIf { it.created > 0 }?.let { add(Triple("待办", "完成 ${it.done}/${it.created} 件", "check")) }
         games?.takeIf { it.minutes > 0 }?.let { add(Triple("小游戏", "${it.minutes} 分钟", "game")) }
         agent?.let { add(Triple("和小岱", "聊了 ${it.messages} 句", "chat")) }
-        fitness?.let { add(Triple("体测", it, "run")) }
+        // 只给等级不给分数；没测过的说清楚补测，不和图书馆、小游戏并排轻描淡写
+        fitness?.let { fit ->
+            val grade = fit.split(" · ").lastOrNull { it in FITNESS_GRADES }
+            add(Triple("体测", if (fitnessFailed(fit)) "这次没测过，补测还有机会" else grade ?: fit, "run"))
+        }
     }
     if (extras.size < 2) return null
     val closing = when {
@@ -399,7 +407,7 @@ private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这�
     if (rise >= 0.3) note("chart", "从${j.terms.first().first}到${j.terms.last().first}，GPA 涨了 %.2f".format(rise))
     if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
     j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
-    if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，你都考回来了，重新坐回那间教室挺需要勇气的")
+    if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，后来一门一门都补回来了，成绩单上没留下欠账")
     if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期读下来一直很稳，把每一学期的课都照顾得很周全")
     quote("从${j.terms.first().first}到现在，${j.courses} 门课，好些老师和同桌的名字，现在还能想起来吧")
 }
@@ -609,7 +617,7 @@ private fun YearReport.letterSlide(): String? {
         when {
             madeUp == 1 -> add("挂过的那门课后来也过了，总算把这茬翻篇了。")
             madeUp > 1 -> add("挂过的那 $madeUp 门课后来都过了，总算把这茬翻篇了。")
-            failed > 0 -> add("今年有 $failed 门课暂时没过，别太往心里去，回头再考回来就是。")
+            failed > 0 -> add("今年有 $failed 门课这次没过，补考时再把它们拿下就好。")
             stay != null -> add("那个安静的${stay.name}，食堂的灯也替你留着。")
             lateNight != null -> {
                 val at = if (lateNight.clock == "零点多") "零点多" else "凌晨 ${lateNight.clock}"
@@ -708,12 +716,17 @@ private fun YearReport.posterSlide(logo: String?): String {
     val c2 = monthColor((busiest + 5) % 12 + 1)
     val kw = keyword()
     val why = when (kw) {
-        "好好吃饭" -> "三餐按时，比什么都强"
+        "三餐" -> "三餐按时，比什么都强"
+        "寻味" -> "把校园里的食堂逛了个遍，胃口和日子一样热腾"
         "满课" -> "课表排满的一年，教学楼之间没少奔波"
+        "早起" -> "赶了那么多趟早八，清晨的风你没少吹"
+        "丰收" -> "一年的功课都落在了纸面上，没有白费"
         "自习" -> "在图书馆坐得住的人，心里都有数"
-        "夜猫子" -> "熬过不少夜，新的一年早点睡"
+        "守夜" -> "熬过不少夜，新的一年早点睡"
+        "长伴" -> "这一年几乎每天都在这里打照面"
         "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
         "计划" -> "再繁杂的日常，落在你手里也被耐心地捋出了头绪"
+        "手谈" -> "课余摆开几盘棋，忙里偷闲也是本事"
         else -> "按照自己的步子把寻常日子过好，就是很难得的一年"
     }
     val lines = buildList {
@@ -732,7 +745,7 @@ private fun YearReport.posterSlide(logo: String?): String {
             append("<div class=\"pz-kw\" aria-hidden=\"true\">${esc(kw)}</div>")
             append("<div class=\"yr-stripe\">${(1..12).joinToString("") { "<i style=\"background:${monthColor(it)}\"></i>" }}</div>")
             append("<div class=\"pz-top\"><span>岱宗盒子 · 致 $year</span><span>我的 $year</span></div>")
-            append("<div class=\"pz-title\" style=\"${fontSize(84)}\"><i class=\"pz-wave\"></i><span>$year</span></div>")
+            append("<div class=\"yr-head\"><div class=\"pz-title\" style=\"${fontSize(84)}\"><i class=\"pz-wave\"></i><span>$year</span></div><span class=\"yr-seal\">${esc(kw)}</span></div>")
             append("<div class=\"pz-why\">${esc(why)}</div>")
             if (lines.isNotEmpty()) {
                 append("<ol class=\"pz-hl\">")
@@ -854,7 +867,15 @@ body.paper .pz-hl li{color:rgba(43,38,34,.88);border-bottom-color:rgba(43,38,34,
 body.paper .pz-foot>div:first-child{color:rgba(43,38,34,.5)}body.paper .pz-foot b{color:#2B2622}
 body.paper .pz-qr{color:rgba(43,38,34,.6)}body.paper .pz-qr svg{border:1px solid rgba(43,38,34,.1)}
 body.paper .pz-holo{mix-blend-mode:multiply;opacity:.35}
+body.paper .pz-kw{font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;font-weight:700;color:var(--c1);-webkit-text-stroke:0;letter-spacing:.08em;-webkit-mask-image:linear-gradient(180deg,#000 38%,transparent 100%);mask-image:linear-gradient(180deg,#000 38%,transparent 100%)}
+body.paper section.on .pz-kw{opacity:.13}
+.yr-head{display:flex;align-items:baseline;gap:12px}
+.yr-seal{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;border:1px solid color-mix(in srgb,var(--c1) 52%,transparent);background:color-mix(in srgb,var(--c1) 8%,transparent);color:var(--c1);font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;font-size:15px;font-weight:700;letter-spacing:.16em;line-height:1.25}
+body.paper .cta{background:rgba(43,38,34,.04);color:#2B2622;border-color:rgba(43,38,34,.22)}
 body.paper .pj-num span{color:rgba(43,38,34,.55)}
 body.paper .credits li{color:rgba(43,38,34,.85)}
 .yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
 """
+
+/** 体测摘要里的等级字样（摘要格式「总分 · 学年 · 等级」）。 */
+private val FITNESS_GRADES = setOf("优秀", "良好", "及格", "不及格", "合格", "不合格")
