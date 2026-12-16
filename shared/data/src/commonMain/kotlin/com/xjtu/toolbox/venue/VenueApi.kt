@@ -298,7 +298,8 @@ class VenueApi(private val site: SiteSession) {
             if (site.loginEpoch != epoch) return BookingResult(false, message = "登录刚过期，已自动重新登录，请再订一次")
             Log.i(TAG, "submitBooking: result=$result message=$message")
             if (result == "100" && message.contains("验证码")) {
-                return BookingResult(false, message = "验证码没通过，请重新拖一次滑块")
+                // 保留学校原话，再告诉人该怎么做：验证码一次性，原样重发没用
+                return BookingResult(false, message = "${message.trimEnd('。', '！', '!')}，请重新拖一次滑块")
             }
             return BookingResult(false, message = message.ifBlank { "预订失败（$result）" })
         }

@@ -73,7 +73,8 @@ internal class CouponViewModel(
         errorMessage = null
         loadMoreError = null
         val filter = filter
-        job = viewModelScope.launch {
+        // 先建后启动：协程同步跑完时 job 也已经指向它，收尾的「是不是当前请求」判断才可靠
+        val current = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val data = source.queryCoupons(filter = filter, page = page, pageSize = 20)
                 total = data.total
@@ -99,6 +100,8 @@ internal class CouponViewModel(
                 }
             }
         }
+        job = current
+        current.start()
     }
 
     /** 把摘要留给首页：只记「可领取 / 可使用」。 */
