@@ -53,7 +53,8 @@ private class ScheduleWidgetCourseFactory(
             }
         }.getOrDefault(emptyList())
         scale = WidgetScale.smallest(context, AppWidgetManager.getInstance(context), widgetId)
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
+        // 不拿 DemoOptions 的锁：这里可能正被持锁的 updateAppWidget 同步等着（#1033）。rows 带着代数，读的时候再核对
+        if (generation == com.xjtu.toolbox.dev.DemoOptions.generation) rows = Rows(generation, courses)
     }
 
     override fun onDestroy() {

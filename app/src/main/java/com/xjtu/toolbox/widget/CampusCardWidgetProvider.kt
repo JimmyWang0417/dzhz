@@ -57,7 +57,11 @@ object CampusCardWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+        // 小组件一律锁外发布（#1033）
+        com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(
+            generation,
+            onStale = { requestUpdate(context, refreshSmartWidget = false) },
+        ) {
             for (id in appWidgetIds) {
                 // 多尺寸合成的 RemoteViews 不能再改，每个尺寸都要填完整
                 val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->

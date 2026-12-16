@@ -85,7 +85,8 @@ object TodoWidgetUpdater {
         val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Inbox.id)
         val pendingIntent = PendingIntent.getActivity(context, RequestCodes.TODO_WIDGET,launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+        // 小组件一律锁外发布（#1033）
+        com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context) }) {
             for (id in appWidgetIds) {
                 runCatching {
                     val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->

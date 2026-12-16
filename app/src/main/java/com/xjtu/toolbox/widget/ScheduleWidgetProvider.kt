@@ -249,7 +249,11 @@ object ScheduleWidgetUpdater {
                     .also { WidgetScale.apply(context, it, R.layout.widget_schedule_4x2, scale) }
             }
         }
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+        // 锁外发布：updateAppWidget 可能同步回调本进程的 RemoteViewsService（#1033）
+        com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(
+            generation,
+            onStale = { requestUpdate(context, resetToToday = false, refreshSmartWidget = false) },
+        ) {
             appWidgetIds.forEachIndexed { index, widgetId ->
                 appWidgetManager.updateAppWidget(widgetId, views[index])
             }
