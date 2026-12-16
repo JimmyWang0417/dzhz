@@ -19,6 +19,7 @@
 **/network/CampusUserAgent.kt
 **/ywtb/YwtbProfile.kt
 **/webvpn/WebVpnUrl.kt
+**/schedule/JwxtScheduleParser.kt
 **/schedule/SchoolCourseApiCore.kt
 **/schedule/AppSchoolCourseSourceCore.kt
 **/faculty/FacultyDirectSource.kt

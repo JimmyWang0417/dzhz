@@ -10,18 +10,13 @@ import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.redactBody
 import com.xjtu.toolbox.util.redactUrl
-import com.xjtu.toolbox.util.requireArr
-import com.xjtu.toolbox.util.requireObj
-import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
-import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.FormBody
 import okhttp3.Request
@@ -33,14 +28,11 @@ private const val TAG = "JwxtScheduleApi"
 private const val MAX_CREDIT_PAGES = 5
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
-/** 学期号形状：`YYYY-YYYY-N`（教务的学期起点查询要把它切成 `XN` + `XQ` 两格）。 */
-private val TERM_CODE = Regex("""\d{4}-\d{4}-\d""")
-
 /** 学期切换里最多列多少个学期：每学年四个（秋、春、夏季小学期、暑假），约五年。 */
 private const val MAX_TERMS = 20
 
 /** [term] 是不是一个学期号（`2026-2027-1`）。 */
-fun isTermCode(term: String): Boolean = TERM_CODE.matches(term)
+fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
 
 /**
  * **学生课表**（`wdkb` 应用）的取数与学期起点 —— 三端共用的一份（[JwxtScheduleSource] 的实现）。
@@ -79,11 +71,6 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
     /** [termStart] 顺带拿到的学期总周数（教务 `ZZC`，含考试周），没查过为 null。 */
     override fun termWeeksOf(term: String): Int? = termWeeksCache[term]
 
-    private fun rememberTermName(code: String, row: JsonObject) {
-        val mc = ScheduleTermStore.usableName(code, row.get("MC")?.stringValue)
-        if (mc != null) termNameCache[code] = mc
-    }
-
     /** 取数（`executeWithReAuth`：会话过期时站点层会先重认一次，与 `:app` 同一条缝）。 */
     private suspend fun execute(request: Request): String =
         site.executeWithReAuth(request).use { response ->
@@ -104,44 +91,19 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         if (trimmed.startsWith("<") || XJTULogin.isAuthFailureResponse(responseBody)) {
             throw AuthExpiredException("教务系统")
         }
-        val json = responseBody.safeParseJsonObject()
         // 假期里教务可能没配「当前学期」，rows 是空数组：按日期推算，不缓存（开学配好后再问一次）
-        val row = json.requireObj("datas")
-            .requireObj("dqxnxq")
-            .requireArr("rows").firstOrNull()?.jsonObject
+        val term = JwxtScheduleParser.currentTerm(responseBody.safeParseJsonObject())
             ?: return currentTermFromDate().also { Log.w(TAG, "教务未配置当前学期，按日期推算为 $it") }
-        val code = row.get("DM").safeString().trim()
-        if (code.isEmpty()) throw IllegalStateException("教务未返回当前学期代码")
-        rememberTermName(code, row)
-        cachedTermCode = code
-        return code
+        ScheduleTermStore.usableName(term.code, term.name)?.let { termNameCache[term.code] = it }
+        cachedTermCode = term.code
+        return term.code
     }
 
     /** 整学期课表，调课、停课、补课已合进去（见 [JwxtChanges]）。 */
     override suspend fun schedule(term: String?): SourceSchedule = coroutineScope {
         val termCode = term ?: currentTerm()
         val changes = async { rawChanges(termCode) }
-        val rows = wdkbRows("xskcb/xskcb.do", "xskcb", termCode).map { obj ->
-            val courseType = obj.get("KCXZMC").safeString().ifEmpty {
-                obj.get("KCXZDM_DISPLAY").safeString().ifEmpty {
-                    obj.get("KCFLMC").safeString()
-                }
-            }
-            JwxtRow(
-                jxbid = obj.get("JXBID").safeString(),
-                course = CourseItem(
-                    courseName = obj.get("KCM").safeString(),
-                    teacher = obj.get("SKJS").safeString(),
-                    location = obj.get("JASMC").safeString(),
-                    weekBits = obj.get("SKZC").safeString(),
-                    dayOfWeek = obj.get("SKXQ").safeInt(1),
-                    startSection = obj.get("KSJC").safeInt(1),
-                    endSection = obj.get("JSJC").safeInt(1),
-                    courseCode = obj.get("KCH").safeString(),
-                    courseType = courseType,
-                ),
-            )
-        }
+        val rows = JwxtScheduleParser.scheduleRows(wdkbResponse("xskcb/xskcb.do", termCode))
         JwxtChanges.apply(rows, changes.await())
     }
 
@@ -150,7 +112,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         JwxtChanges.apply(emptyList(), rawChanges(term)).changes
 
     override suspend fun unscheduled(term: String): List<UnscheduledCourse> =
-        wdkbRows("xskcb/xswpkc.do", "xswpkc", term).mapNotNull(UnscheduledCourse::of)
+        JwxtScheduleParser.unscheduled(wdkbResponse("xskcb/xswpkc.do", term))
 
     /**
      * 学分：课表接口（`xskcb.do`）的行里没有 `XF`，按课程号逐门去全校课程（`kcbcx` 的 `qxfbkccx.do`）查。
@@ -189,7 +151,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
     /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
     private suspend fun rawChanges(term: String): List<JwxtChange> = try {
-        wdkbRows("xskcb/xsdkkc.do", "xsdkkc", term).mapNotNull(JwxtChange::of)
+        JwxtScheduleParser.rawChanges(wdkbResponse("xskcb/xsdkkc.do", term))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -237,8 +199,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      * 抛错条件全部冻结。
      */
     override suspend fun termStart(term: String): TermStartData {
-        if (!isTermCode(term)) throw IllegalStateException("学期号形状不对：$term")
-        val parts = term.split("-")
+        val parts = JwxtScheduleParser.requireTermCode(term).split("-")
         val request = Request.Builder()
             .url("$BASE_URL/jwapp/sys/wdkb/modules/jshkcb/cxjcs.do")
             .post(
@@ -248,16 +209,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
                     .build(),
             )
             .build()
-        val row = execute(request).safeParseJsonObject()
-            .obj("datas")?.obj("cxjcs")?.arr("rows")?.firstOrNull()?.jsonObject
-            ?: throw IllegalStateException("教务未返回学期起点（$term）")
-        val date = row["XQKSRQ"].safeString().trim().substringBefore(' ')
-        if (date.isEmpty()) throw IllegalStateException("教务未返回学期开始日期（$term）")
-        val totalWeeks = (row["ZZC"] as? JsonPrimitive)?.content?.toIntOrNull()
-            ?.takeIf { it in 1..TermWeeks.MAX_REASONABLE }
-            ?: 0
-        if (totalWeeks > 0) termWeeksCache[term] = totalWeeks
-        return TermStartData(term = term, startDate = date, totalWeeks = totalWeeks)
+        val start = JwxtScheduleParser.termStart(execute(request).safeParseJsonObject(), term)
+        if (start.totalWeeks > 0) termWeeksCache[term] = start.totalWeeks
+        return start
     }
 
     override suspend fun examSchedule(term: String?): List<ExamItem> {
@@ -272,44 +226,13 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .post(formBody)
             .build()
 
-        val responseBody = execute(request)
-        val json = responseBody.safeParseJsonObject()
-        // 没有 datas 是业务错误（{"code":"-1",...}），不是「没有考试」：当成空表会清掉考试缓存和小组件（#1025）
-        val rows = json.requireObj("datas")
-            .obj("wdksap")
-            ?.arr("rows") ?: return emptyList()
-
-        return rows.map { item ->
-            val obj = item.jsonObject
-            val rawDate = obj.get("KSRQ").safeString()
-            val rawTimeDesc = obj.get("KSSJMS").safeString()
-            // 从 KSRQ 提取日期部分（去掉时间 "2025-01-15 00:00:00" → "2025-01-15"）
-            val examDate = rawDate.split(" ").firstOrNull() ?: rawDate
-            // KSSJMS 可能包含日期，去除与 examDate 重复的部分
-            val examTime = rawTimeDesc
-                .replace(examDate, "")   // 去除日期
-                .replace(rawDate, "")    // 去除完整日期（含时间）
-                .trim()
-                .trimStart('-', ' ')
-            ExamItem(
-                courseName = obj.get("KCM").safeString().ifEmpty {
-                    obj.get("KCMC").safeString().ifEmpty {
-                        obj.get("KCH").safeString()  // 最后 fallback 到课程代码
-                    }
-                },
-                courseCode = obj.get("KCH").safeString(),
-                examDate = examDate,
-                examTime = examTime.ifEmpty { rawTimeDesc },  // fallback 到原始描述
-                location = obj.get("JASMC").safeString(),
-                seatNumber = obj.get("ZWH").safeString()
-            )
-        }
+        return JwxtScheduleParser.exams(execute(request).safeParseJsonObject())
     }
 
     /** 可选学期，新的在前，如 ["2025-2026-2", "2025-2026-1", ...]。 */
     override suspend fun termList(): List<String> = try {
         val terms = SchoolCourseApi(site).getTermList()
-            .filter { TERM_CODE.matches(it.code) }
+            .filter { isTermCode(it.code) }
             .take(MAX_TERMS)
         terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { termNameCache[t.code] = it } }
         terms.map { it.code }.ifEmpty { generateRecentTerms() }
@@ -343,8 +266,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      */
     private fun currentTermFromDate(): String {
         val today = todayOnCampus()
-        val year = XjtuTime.currentAcademicYear(today)
-        return XjtuTime.expectedTermCode(today) ?: "$year-${year + 1}-2"
+        return JwxtScheduleParser.termFromDate(today)
     }
 
     /**
@@ -734,15 +656,13 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         return textbooks
     }
 
-    /** `wdkb` 应用下某个模型的整学期行（`xskcb.do` / `xsdkkc.do` 共用）。 */
-    private suspend fun wdkbRows(path: String, model: String, term: String): List<JsonObject> {
+    /** `wdkb` 应用下某个模型的整学期响应。 */
+    private suspend fun wdkbResponse(path: String, term: String): JsonObject {
         val request = Request.Builder()
             .url("$BASE_URL/jwapp/sys/wdkb/modules/$path")
             .post(FormBody.Builder().add("XNXQDM", term).build())
             .build()
-        // 同上：没有 datas 就抛，别存下一份空课表（#1025）
-        val rows = execute(request).safeParseJsonObject().requireObj("datas").obj(model)?.arr("rows") ?: return emptyList()
-        return rows.map { it.jsonObject }
+        return execute(request).safeParseJsonObject()
     }
 
 }

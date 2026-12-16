@@ -98,8 +98,7 @@ class SchoolCourseApiCore internal constructor(
         // 假期里教务可能没配「当前学期」（rows 是空数组）：按日期推算，与 JwxtScheduleApi.currentTerm 同一口径。
         // 之前对空数组 get(0) 越界，serve 的 /api/jwxt/term 和省略 term 的接口在假期全挂（#1025）
         val today = today()
-        val year = XjtuTime.currentAcademicYear(today)
-        return (XjtuTime.expectedTermCode(today) ?: "$year-${year + 1}-2")
+        return JwxtScheduleParser.termFromDate(today)
             .also { Log.w("SchoolCourseApi", "教务未配置当前学期，按日期推算为 $it") }
     }
 
@@ -111,19 +110,7 @@ class SchoolCourseApiCore internal constructor(
             mapOf("*order" to "-DM"),
         )
 
-        val json = body.safeParseJsonObject()
-        val rows = json.obj("datas")
-            ?.obj("xnxqcx")
-            ?.arr("rows")
-            ?: return emptyList()
-
-        return rows.map { row ->
-            val obj = row.jsonObject
-            TermOption(
-                code = obj.get("DM").stringValue,
-                name = obj.get("MC")?.stringValue ?: obj.get("DM").stringValue
-            )
-        }
+        return JwxtScheduleParser.termList(body.safeParseJsonObject())
     }
 
     /** 获取开课单位列表 */

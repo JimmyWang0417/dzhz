@@ -111,7 +111,7 @@ class TeachingTest {
     }
 
     @Test
-    fun examRowsSortByDayAndKeepSeatAndAlternateTitle() = runTest {
+    fun examRowsKeepApkResponseOrderSeatAndAlternateTitle() = runTest {
         val source = Teaching { url, form ->
             assertEquals("$BASE/studentWdksapApp/modules/wdksap/wdksap.do", url)
             assertEquals("XNXQDM=$TERM&*order=-KSRQ%2C-KSSJMS", form)
@@ -120,10 +120,10 @@ class TeachingTest {
                 """{"KCMC":"课程甲","KSRQ":"2027-01-05 00:00:00","KSSJMS":"2027-01-05 - 08:30-10:30","ZWH":"07"}""")
         }
         val exams = source.examSchedule(TERM)
-        assertEquals(listOf("课程甲", "B"), exams.map { it.courseName })
-        assertEquals("2027-01-05", exams.first().examDate)
-        assertEquals("08:30-10:30", exams.first().examTime)
-        assertEquals("07", exams.first().seatNumber)
+        assertEquals(listOf("B", "课程甲"), exams.map { it.courseName })
+        assertEquals("2027-01-05", exams.last().examDate)
+        assertEquals("08:30-10:30", exams.last().examTime)
+        assertEquals("07", exams.last().seatNumber)
     }
 
     @Test
@@ -164,7 +164,10 @@ class TeachingTest {
             assertIs<com.xjtu.toolbox.error.SessionExpiredFailure>(failure)
             assertTrue(source.termNames().isEmpty())
         }
-        val source = Teaching { _, _ -> response("xskcb", """{"KCM":"未提供节次"}""") }
+        val source = Teaching { url, _ ->
+            assertEquals("$TIMETABLE/xskcb.do", url)
+            response("xskcb", """{"SKZC":"1","KCM":"未提供节次"}""")
+        }
         assertFailsWith<IllegalStateException> { source.schedule(TERM) }
         val errorPage = Teaching { _, _ -> """{"code":"-1"}""" }
         assertFailsWith<IllegalStateException> { errorPage.scores() }

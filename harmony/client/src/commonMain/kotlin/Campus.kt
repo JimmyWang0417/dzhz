@@ -7,7 +7,7 @@ import com.xjtu.toolbox.emptyroom.RoomInfo
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.*
-import kotlinx.datetime.LocalDate
+import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.*
 
 const val JW = "https://jwxt.xjtu.edu.cn/jwapp/sys"
@@ -36,73 +36,69 @@ private fun JsonObject.rows(key: String) =
     getValue("datas").jsonObject.getValue(key).jsonObject.getValue("rows").jsonArray.map { it.jsonObject }
 
 private fun termCode(input: String): String {
-    require(input.matches(Regex("""\d{4}-\d{4}-\d{1,2}""")))
+    require(JwxtScheduleParser.isTermCode(input))
     return input
 }
 
 class Teaching(private val http: Transport) : JwxtScheduleSource {
+    private val cacheLock = Any()
     private val names = mutableMapOf<String, String>()
     private val weeks = mutableMapOf<String, Int>()
     private suspend fun post(path: String, form: String = "") = http.request("$JW/$path.do", form).asObject()
 
-    override fun termNames() = names.toMap()
-    override fun termWeeksOf(term: String) = weeks[term]
+    override fun termNames() = synchronizedBlock(cacheLock) { names.toMap() }
+    override fun termWeeksOf(term: String) = synchronizedBlock(cacheLock) { weeks[term] }
 
     override suspend fun currentTerm(): String {
-        val row = post("wdkb/modules/jshkcb/dqxnxq").rows("dqxnxq").firstOrNull()
-            ?: error("尚未配置学期")
-        return termCode(row.str("DM")).also { names[it] = row.str("MC").ifBlank { it } }
+        val term = JwxtScheduleParser.currentTerm(post("wdkb/modules/jshkcb/dqxnxq"))
+            ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
+        val code = termCode(term.code)
+        synchronizedBlock(cacheLock) { names[code] = term.name }
+        return code
     }
 
     override suspend fun termList(): List<String> {
         http.request("$JW/kcbcx/*default/index.do", null)
-        val terms = post("kcbcx/modules/bjkcb/xnxqcx", "*order=-DM").rows("xnxqcx").associate { row ->
-            val code = termCode(row.str("DM"))
-            code to row.str("MC").ifBlank { code }
-        }
-        names.putAll(terms)
+        val terms = JwxtScheduleParser.termList(post("kcbcx/modules/bjkcb/xnxqcx", "*order=-DM"))
+            .associate { termCode(it.code) to it.name }
+        synchronizedBlock(cacheLock) { names.putAll(terms) }
         return terms.keys.toList()
     }
 
     override suspend fun termStart(term: String): TermStartData {
         val code = termCode(term)
-        val row = post("wdkb/modules/jshkcb/cxjcs", "XN=" + code.substringBeforeLast('-') +
-            "&XQ=" + code.substringAfterLast('-')).rows("cxjcs").first()
-        val start = LocalDate.parse(row.str("XQKSRQ").take(10))
-        val n = row.str("ZZC").toIntOrNull()?.takeIf { it in 1..TermWeeks.MAX_REASONABLE } ?: 0
-        weeks[code] = n
-        return TermStartData(code, start.toString(), n)
+        val response = post("wdkb/modules/jshkcb/cxjcs", "XN=" + code.substringBeforeLast('-') +
+            "&XQ=" + code.substringAfterLast('-'))
+        val start = JwxtScheduleParser.termStart(response, code)
+        if (start.totalWeeks > 0) synchronizedBlock(cacheLock) { weeks[code] = start.totalWeeks }
+        return start
     }
 
-    private suspend fun courseRows(model: String, term: String) =
-        post("wdkb/modules/xskcb/$model", "XNXQDM=" + termCode(term)).rows(model)
+    private suspend fun courseResponse(model: String, term: String): JsonObject {
+        val root = post("wdkb/modules/xskcb/$model", "XNXQDM=" + termCode(term))
+        root.requireObj("datas").requireObj(model).requireArr("rows")
+        return root
+    }
 
-    private suspend fun changesFor(term: String) = courseRows("xsdkkc", term).mapNotNull(JwxtChange::of)
+    private suspend fun changesFor(term: String) =
+        JwxtScheduleParser.rawChanges(courseResponse("xsdkkc", term))
+
     override suspend fun changes(term: String) = JwxtChanges.apply(emptyList(), changesFor(term)).changes
-    override suspend fun unscheduled(term: String) = courseRows("xswpkc", term).mapNotNull(UnscheduledCourse::of)
+    override suspend fun unscheduled(term: String) =
+        JwxtScheduleParser.unscheduled(courseResponse("xswpkc", term))
 
     override suspend fun schedule(term: String?): SourceSchedule {
         val code = term ?: currentTerm()
-        val base = courseRows("xskcb", code).map { row ->
-            JwxtRow(row.str("JXBID"), CourseItem(
-                courseName = row.str("KCM"), teacher = row.str("SKJS"), location = row.str("JASMC"),
-                weekBits = row.str("SKZC"), dayOfWeek = row.num("SKXQ"), startSection = row.num("KSJC"),
-                endSection = row.num("JSJC"), courseCode = row.str("KCH"),
-                courseType = row.str("KCXZMC").ifEmpty { row.str("KCXZDM_DISPLAY") },
-            ))
-        }
+        val base = JwxtScheduleParser.scheduleRows(courseResponse("xskcb", code))
         return JwxtChanges.apply(base, changesFor(code))
     }
 
-    override suspend fun examSchedule(term: String?): List<ExamItem> =
-        post("studentWdksapApp/modules/wdksap/wdksap", "XNXQDM=" + termCode(term ?: currentTerm()) +
-            "&*order=-KSRQ%2C-KSSJMS").rows("wdksap").map { row ->
-            val date = row.str("KSRQ").take(10)
-            ExamItem(
-                row.str("KCM").ifBlank { row.str("KCMC").ifBlank { row.str("KCH") } }, row.str("KCH"),
-                date, row.str("KSSJMS").removePrefix(date).trimStart(' ', '-'), row.str("JASMC"), row.str("ZWH")
-            )
-        }.sortedBy { it.examDate + it.examTime }
+    override suspend fun examSchedule(term: String?): List<ExamItem> {
+        val root = post("studentWdksapApp/modules/wdksap/wdksap", "XNXQDM=" + termCode(term ?: currentTerm()) +
+            "&*order=-KSRQ%2C-KSSJMS")
+        root.requireObj("datas").requireObj("wdksap").requireArr("rows")
+        return JwxtScheduleParser.exams(root)
+    }
 
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> =
         throw UnsupportedOperationException("请在教材中心查询教材")
