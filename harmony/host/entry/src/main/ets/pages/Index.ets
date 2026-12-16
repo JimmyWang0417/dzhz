@@ -1,7 +1,6 @@
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { common } from '@kit.AbilityKit'
 import { webview } from '@kit.ArkWeb'
-import { rcp } from '@kit.RemoteCommunicationKit'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { calendarOperation } from './Calendar'
@@ -29,31 +28,18 @@ function campus(url: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)+xjtu\.edu\.cn\//i.test(url)
 }
 
-function authenticated(url: string): boolean {
-  return url.startsWith('https://jwxt.xjtu.edu.cn/jwapp/sys/') ||
-    url.startsWith('https://lms-new.xjtu.edu.cn/api/') ||
-    url.startsWith('https://lms-new.xjtu.edu.cn/ntf/users/') ||
-    /^https:\/\/webvpn\.xjtu\.edu\.cn\/http-8086\/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38\/(modify|my\/|qspace\?lang=zh&floor=[a-z0-9]+|qseatuist\?sp=[a-zA-Z0-9]+|qseat\?sp=[a-zA-Z0-9]+)$/.test(url) ||
-    url.startsWith('https://ncard.xjtu.edu.cn/berserker-')
-}
-
 @Entry
 @Component
 struct Index {
   private controller?: ArkUIViewController
   private web: webview.WebviewController = new webview.WebviewController()
-  private request?: Command
   private pageVisible: boolean = false
   private controllerReady: boolean = false
   private subscription?: HostSubscription
-  private sessions: Map<number, rcp.Session> = new Map()
-  @State private webSource: string = 'about:blank'
+  @State private webRequests: Command[] = []
   @State private webError: string = ''
   @State private loading: boolean = false
-  @State private webOpen: boolean = false
-  @State private mounted: boolean = false
   @State private origin: string = ''
-  @State private login: boolean = false
   @State private error: string = ''
 
   private context(): common.UIAbilityContext {
@@ -81,7 +67,7 @@ struct Index {
       this.controller?.onPageShow()
       if (this.subscription !== subscription) return
       subscription.stopLaunch = observeLaunch(() => {
-        if (!this.webOpen) notify()
+        if (this.webRequests.length === 0) notify()
       })
       subscription.token = native.subscribe(notify)
     } catch (_) {
@@ -119,7 +105,7 @@ struct Index {
     const started = Date.now()
     for (let count = 0; count < HOST_BATCH_SIZE; count++) {
       if (this.subscription !== subscription) return
-      if (!this.webOpen) {
+      if (this.webRequests.length === 0) {
         const intent = takeLaunch()
         if (intent) native.receive(0, intent.shared ? 2 : 1, intent.text)
       }
@@ -139,76 +125,23 @@ struct Index {
   }
 
   private reset(): void {
-    this.sessions.forEach((s: rcp.Session) => s.cancel())
-    this.webOpen = false
-    this.webSource = 'about:blank'
-    this.mounted = false
-    if (this.request) native.receive(this.request.id, 0, '已取消')
-    this.request = undefined
+    this.closeWeb(false)
     webview.WebCookieManager.clearAllCookiesSync(true)
     webview.WebStorage.deleteAllData(true)
-    this.web = new webview.WebviewController()
-    this.resumeLaunch()
   }
 
   private closeWeb(success: boolean): void {
-    const command = this.request
+    const command = this.webRequests[0]
     if (!command) return
-    this.request = undefined
-    this.webOpen = false
-    this.web.stop()
-    this.webSource = 'about:blank'
-    this.web.loadUrl(this.webSource)
-    this.web.clearHistory()
-    native.receive(command.id, success ? 1 : 0, success ? '' : '已取消登录')
-    this.resumeLaunch()
-  }
-
-  private async requestBody(command: Command): Promise<string> {
-    const url = command.value
-    const privateSite = authenticated(url)
-    if (!privateSite && !/^https:\/\/oa\.xjtu\.edu\.cn\/zxgg_index\.jsp(\?strPageNo=\d{1,4})?$/.test(url) &&
-        !/^https:\/\/zyxf\.top\/api\/folders\/\d+\/contents\?sort=(manual|name|created_at|size)&order=(asc|desc)$/.test(url) &&
-        !/^https:\/\/zyxf\.top\/api\/search\?q=[a-zA-Z0-9%+._*-]+$/.test(url) &&
-        url !== 'https://workflow.xjtu.edu.cn/selectpage/site/calendar/getData' &&
-        !/^https:\/\/gh-release\.xjtutoolbox\.com\/\?file=static\/empty_room\/\d{4}-\d{2}-\d{2}\.json$/.test(url) &&
-        !/^https:\/\/cdn\.jsdelivr\.net\/gh\/NateScarlet\/holiday-cn@master\/\d{4}\.json$/.test(url)) {
-      throw new Error('请求地址不受支持')
-    }
-    const headers: rcp.RequestHeaders = {}
-    if (privateSite) {
-      const cookie = webview.WebCookieManager.fetchCookieSync(url, true)
-      if (!cookie) throw new Error('SESSION_EXPIRED')
-      headers['Cookie'] = cookie
-      headers['X-Requested-With'] = 'XMLHttpRequest'
-    }
-    if (command.body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
-    if (url.startsWith('https://lms-new.xjtu.edu.cn/')) {
-      headers['Referer'] = 'https://lms-new.xjtu.edu.cn/user/courses'
-      if (command.body !== undefined) headers['Content-Type'] = 'application/json'
-    }
-    if (url.startsWith('https://ncard.xjtu.edu.cn/')) headers['synAccessSource'] = 'h5'
-    const session = rcp.createSession()
-    this.sessions.set(command.id, session)
+    this.webRequests = []
     try {
-      // Never forward a campus cookie through a redirect or reuse it for a public feed.
-      const config: rcp.Configuration = {
-        transfer: { autoRedirect: false, timeout: { connectMs: 10000, transferMs: 20000 } }
-      }
-      const request = new rcp.Request(url, command.body === undefined ? 'GET' : 'POST',
-        headers, command.body, undefined, undefined, config)
-      const response = await session.fetch(request)
-      const code = response.statusCode
-      if ((code >= 300 && code < 400) || code === 401 || code === 403) {
-        throw new Error(privateSite ? 'SESSION_EXPIRED' : '数据源暂时无法访问')
-      }
-      if (code !== 200) throw new Error('服务返回 HTTP ' + code.toString())
-      if (!response.body || response.body.byteLength > 8388608) throw new Error('数据为空或过大')
-      return response.toString() ?? ''
-    } finally {
-      this.sessions.delete(command.id)
-      session.close()
+      this.web.stop()
+    } catch (_) {
+      // The command can be cancelled before the Web component attaches.
     }
+    this.web = new webview.WebviewController()
+    native.receive(command.id, success ? 1 : 0, success ? '' : '已取消')
+    this.resumeLaunch()
   }
 
   private async handle(command: Command): Promise<void> {
@@ -225,40 +158,29 @@ struct Index {
           return
         case 'cancel':
           const id = Number(command.value)
-          this.sessions.get(id)?.cancel()
-          if (this.request?.id === id) this.closeWeb(false)
+          if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
         case 'external':
-          // A direct URL chosen in search is never loaded into the campus authentication view.
           if (!/^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?([/?#][^\s\\]*)?$/i.test(command.value)) {
             throw new Error('网址无效')
           }
           await this.context().openLink(command.value)
           break
         case 'web':
-        case 'login':
           if (!campus(command.value)) {
             if (!command.value.startsWith('https://github.com/xjtu-dzhz/dzhz/') &&
                 command.value !== 'https://xjtu-links.com/') throw new Error('无法打开')
             await this.context().openLink(command.value)
             break
           }
-          if (this.request) throw new Error('请先关闭已经打开的页面')
-          this.request = command
-          this.login = command.op === 'login'
+          if (this.webRequests.length !== 0) throw new Error('请先关闭已经打开的页面')
           this.origin = command.value.split('/')[2]
           this.loading = true
           this.webError = ''
-          this.webSource = command.value
-          this.webOpen = true
-          if (this.mounted) this.web.loadUrl(command.value)
-          this.mounted = true
+          this.webRequests = [command]
           return
         case 'reset':
           this.reset()
-          break
-        case 'http':
-          response = await this.requestBody(command)
           break
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
@@ -277,17 +199,14 @@ struct Index {
           await new systemShare.ShareController(data).show(this.context(), {})
           break
         default:
-          throw new Error('未知请求')
+          if (command.id !== 0) native.receive(command.id, 0, '未知请求')
+          return
       }
       native.receive(command.id, 1, response)
     } catch (e) {
       const msg = (e as Error).message || ''
-      if (command.op === 'http' && msg === 'SESSION_EXPIRED') {
-        native.receive(command.id, 3, '')
-        return
-      }
       // System errors may contain full request URLs. Show only local messages.
-      if (command.id !== 0) native.receive(command.id, 0, /^(日历|请先|会话已|数据源|已取消|服务返回 HTTP|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络或登录状态')
+      if (command.id !== 0) native.receive(command.id, 0, /^(日历|请先|已取消|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络')
     }
   }
 
@@ -303,12 +222,14 @@ struct Index {
       } else {
         Text(this.error)
       }
-      if (this.mounted) {
+      // Each command gets its own Web component, even if close and open share a frame.
+      ForEach(this.webRequests, (command: Command) => {
         Column() {
           Row({ space: 8 }) {
-            Button(this.login ? '取消' : '关闭').onClick(() => this.closeWeb(!this.login))
+            Button('关闭').onClick(() => {
+              if (this.webRequests[0]?.id === command.id) this.closeWeb(true)
+            })
             Text(this.origin).layoutWeight(1).maxLines(2).fontSize(14)
-            Button(this.login ? '完成登录' : '完成').onClick(() => this.closeWeb(true))
           }.width('100%').padding(8)
           if (this.loading) {
             LoadingProgress().width(24).height(24)
@@ -317,22 +238,25 @@ struct Index {
             Row({ space: 8 }) {
               Text(this.webError).fontSize(14).layoutWeight(1)
               Button('重试').onClick(() => {
+                if (this.webRequests[0]?.id !== command.id) return
                 this.webError = ''
-                if (this.request) this.web.loadUrl(this.request.value)
+                this.web.loadUrl(command.value)
               })
             }.padding(12)
           }
-          Web({ src: this.webSource, controller: this.web, incognitoMode: true })
+          Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
             .javaScriptAccess(true).domStorageAccess(true).fileAccess(false)
             .mixedMode(MixedMode.None)
             .onErrorReceive((event) => {
-              if (event.request.isMainFrame() && this.webOpen) {
+              if (this.webRequests[0]?.id === command.id && event.request.isMainFrame()) {
                 this.loading = false
                 this.webError = '加载失败，请检查网络连接'
               }
             })
-            .onPageEnd(() => { this.loading = false })
+            .onPageEnd(() => {
+              if (this.webRequests[0]?.id === command.id) this.loading = false
+            })
             .onLoadIntercept((event) => {
               const url = event.data.getRequestUrl()
               if (url === 'about:blank' || !event.data.isMainFrame()) return false
@@ -341,7 +265,7 @@ struct Index {
               return true
             })
             .onPageBegin((event) => {
-              if (event && campus(event.url)) {
+              if (this.webRequests[0]?.id === command.id && event && campus(event.url)) {
                 this.origin = event.url.split('/')[2]
                 this.loading = true
                 this.webError = ''
@@ -349,12 +273,13 @@ struct Index {
             })
             .onSslErrorEventReceive((event) => {
               event.handler.handleCancel()
-              this.loading = false
-              this.webError = '学校网站的证书验证未通过'
+              if (this.webRequests[0]?.id === command.id) {
+                this.loading = false
+                this.webError = '学校网站的证书验证未通过'
+              }
             })
         }.width('100%').height('100%').backgroundColor($r('sys.color.ohos_id_color_background'))
-          .visibility(this.webOpen ? Visibility.Visible : Visibility.None)
-      }
+      }, (command: Command) => command.id.toString())
     }.width('100%').height('100%')
   }
 
@@ -374,15 +299,21 @@ struct Index {
     this.pageVisible = false
     this.controllerReady = false
     this.stop()
-    this.reset()
   }
   onBackPress(): boolean {
-    if (!this.webOpen) {
+    if (this.webRequests.length === 0) {
       if (!this.controller) return false
       return this.controller.onBackPress()
     }
-    if (!this.login && this.web.accessBackward()) this.web.backward()
-    else this.closeWeb(!this.login)
+    try {
+      if (this.web.accessBackward()) {
+        this.web.backward()
+        return true
+      }
+    } catch (_) {
+      // The Web controller can still be attaching when Back is pressed.
+    }
+    this.closeWeb(true)
     return true
   }
 }

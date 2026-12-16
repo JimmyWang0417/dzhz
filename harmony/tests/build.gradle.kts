@@ -8,7 +8,19 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../client/src/commonMain/kotlin") { include("AssetChunks.kt", "Campus.kt", "PhoneSession.kt") }
     from("../client/src/ohosMain/kotlin") { include("OaParser.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
+    from("../../shared/data/src/commonMain/kotlin") {
+        include(file("../cas-sources.txt").readLines())
+        include("**/auth/CasJvmCrypto.kt")
+    }
+    from("../../shared/data/src/ktorMain/kotlin")
     into(layout.buildDirectory.dir("campusSources"))
+}
+
+val sharedTests = tasks.register<Sync>("sharedTests") {
+    from("../../shared/data/src/jvmTest/kotlin") {
+        include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
+    }
+    into(layout.buildDirectory.dir("sharedTests"))
 }
 
 kotlin {
@@ -16,22 +28,26 @@ kotlin {
     jvm()
     sourceSets {
         commonMain {
+            kotlin.srcDir(campusSources)
             kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
             kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
             kotlin.exclude("**/demo/**")
-            kotlin.srcDir(campusSources)
             dependencies {
                 implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.datetime)
+                implementation(libs.ktor.client.core)
             }
         }
         jvmMain {
             kotlin.srcDir("../../shared/model/src/jvmMain/kotlin")
             dependencies { implementation(libs.zxing.core) }
         }
+        jvmTest { kotlin.srcDir(sharedTests) }
         jvmTest.dependencies {
+            implementation(libs.jsoup)
+            implementation(libs.ktor.client.mock)
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }

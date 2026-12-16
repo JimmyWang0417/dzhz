@@ -74,7 +74,8 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
   const queue = []
   const subscriptions = new Map()
   const notifications = new Map()
-  const sessions = []
+  const deviceRequests = []
+  const privacyResets = []
   const replies = []
   const toasts = []
   let subscribeCalls = 0
@@ -114,37 +115,21 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
     },
     webview: {
       WebviewController: class {
-        loadUrl() {}
-        stop() {}
-        clearHistory() {}
-        accessBackward() { return false }
+        historyDepth = 0
+        stopped = false
+        stop() { this.stopped = true }
+        accessBackward() { return this.historyDepth > 0 }
+        backward() { this.historyDepth-- }
       },
-      WebCookieManager: { clearAllCookiesSync() {} },
-      WebStorage: { deleteAllData() {} },
-    },
-    rcp: {
-      Request: class {},
-      createSession() {
-        const { promise, resolve, reject } = Promise.withResolvers()
-        const session = {
-          cancellations: 0,
-          closes: 0,
-          fetch: () => promise,
-          finish: value => resolve({
-            statusCode: 200, body: new Uint8Array([1]), toString: () => value,
-          }),
-          cancel() {
-            this.cancellations++
-            reject(new Error('已取消'))
-          },
-          close() { this.closes++ },
-        }
-        sessions.push(session)
-        return session
-      },
+      WebCookieManager: { clearAllCookiesSync: incognito => privacyResets.push(['cookies', incognito]) },
+      WebStorage: { deleteAllData: incognito => privacyResets.push(['storage', incognito]) },
     },
     systemShare: { getSharedData: want => want.data },
-    deviceOperation: async (_context, _op, value) => value,
+    deviceOperation: () => {
+      const { promise, resolve } = Promise.withResolvers()
+      deviceRequests.push(resolve)
+      return promise
+    },
   })
   const launchModule = launch.runInContext(context)
   Object.assign(context, launchModule)
@@ -154,7 +139,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {
-    page, clock, replies, toasts, sessions, subscriptions,
+    page, clock, replies, toasts, deviceRequests, privacyResets, subscriptions,
     get subscribeCalls() { return subscribeCalls },
     get reads() { return reads },
     get wakeups() { return wakeups },
@@ -275,23 +260,22 @@ if (baseline) {
     await host.flush()
     const count = 512
     const messages = Array.from({ length: count }, (_, i) => toast(String(i)))
-    host.enqueue(http(1), http(2))
+    host.enqueue(haptic(1), haptic(2))
     await Promise.all([
       Promise.resolve().then(() => host.enqueue(...messages.slice(0, count / 2))),
       Promise.resolve().then(() => host.enqueue(...messages.slice(count / 2))),
     ])
     await host.flush()
     assert.equal(host.wakeups, 1)
-    assert.equal(host.sessions.length, 2)
+    assert.equal(host.deviceRequests.length, 2)
     assert.deepEqual(host.replies, [])
     assert.equal(host.queued, 0)
     assert.deepEqual(host.toasts.map(([, message]) => message), messages.map(({ value }) => value))
-    host.sessions[1].finish('second')
+    host.deviceRequests[1]('second')
     await host.flush()
-    host.sessions[0].finish('first')
+    host.deviceRequests[0]('first')
     await host.flush()
     assert.deepEqual(host.replies, [[2, 1, 'second'], [1, 1, 'first']])
-    assert.deepEqual(host.sessions.map(session => session.closes), [1, 1])
     assert.equal(host.clock.pending, 0)
   })
 
@@ -346,6 +330,11 @@ if (baseline) {
     host.clock.advance(10_000)
     assert.equal(host.reads, reads)
     assert.deepEqual(host.replies, [])
+    host.page.web.historyDepth = 1
+    assert.equal(host.page.onBackPress(), true)
+    assert.equal(host.page.web.historyDepth, 0)
+    await host.flush()
+    assert.deepEqual(host.replies, [])
     assert.equal(host.page.onBackPress(), true)
     await host.flush()
     assert.deepEqual(host.replies, [[1, 1, ''], [0, 2, 'fixture share']])
@@ -370,51 +359,93 @@ if (baseline) {
     assert.equal(host.wakeups, 0)
   })
 
-  test('cancel targets the selected network session and Web request', async () => {
+  test('legacy login and HTTP commands are rejected by the host', async () => {
     const host = setup()
     host.show()
-    host.enqueue(http(1), http(2), web(3))
+    host.enqueue(
+      { ...web(1), op: 'login' },
+      { id: 2, op: 'http', value: 'https://fixture.invalid/api' },
+      toast('after rejected commands'),
+    )
     await host.flush()
+    assert.deepEqual(host.replies, [[1, 0, '未知请求'], [2, 0, '未知请求']])
+    assert.equal(host.page.webRequests.length, 0)
+    assert.deepEqual(host.toasts, [[0, 'after rejected commands']])
+  })
+
+  test('cancel closes only the matching Web request and the next page has a fresh controller', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(web(1), cancel(999))
+    await host.flush()
+    assert.equal(host.page.webRequests[0]?.id, 1)
+    const previousWeb = host.page.web
     await host.acceptView('xjtu://fixture/after-cancel')
     await host.flush()
     assert.deepEqual(host.replies, [])
-    host.enqueue(cancel(1), cancel(3), cancel(999))
+    host.enqueue(cancel(1), cancel(1), web(2))
     await host.flush()
-    assert.deepEqual(host.sessions.map(session => session.cancellations), [1, 0])
-    assert.deepEqual(host.sessions.map(session => session.closes), [1, 0])
-    assert.equal(host.replies.length, 3)
-    assert.deepEqual(host.replies.find(([id]) => id === 1), [1, 0, '已取消'])
-    assert.equal(host.replies.find(([id]) => id === 3)?.[1], 0)
-    assert.deepEqual(host.replies.find(([id]) => id === 0), [0, 1, 'xjtu://fixture/after-cancel'])
-    host.sessions[1].finish('still active')
-    await host.flush()
-    assert.deepEqual(host.replies.at(-1), [2, 1, 'still active'])
+    assert.deepEqual(host.replies, [[1, 0, '已取消'], [0, 1, 'xjtu://fixture/after-cancel']])
+    assert.deepEqual(host.privacyResets, [])
+    assert.equal(host.page.webRequests[0]?.id, 2)
+    assert.equal(previousWeb.stopped, true)
+    assert.notEqual(host.page.web, previousWeb)
+    host.page.closeWeb(true)
+    assert.deepEqual(host.replies.at(-1), [2, 1, ''])
+    assert.equal(host.page.webRequests.length, 0)
   })
 
-  test('disappear cancels in-flight work, unsubscribes and ignores an old wakeup', async () => {
+  test('Back closes Web before its controller attaches', async () => {
     const host = setup()
     host.show()
-    host.enqueue(http(1), web(2))
+    host.enqueue(web(1))
     await host.flush()
+    host.page.web.accessBackward = () => { throw new Error('Web controller is not attached') }
+    host.page.web.stop = host.page.web.accessBackward
+    assert.equal(host.page.onBackPress(), true)
+    assert.deepEqual(host.replies, [[1, 1, '']])
+    assert.equal(host.page.webRequests.length, 0)
+  })
+
+  test('explicit reset cancels the open Web request and clears incognito data', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(web(1))
+    await host.flush()
+    await host.acceptView('xjtu://fixture/after-reset')
+    host.enqueue({ id: 2, op: 'reset', value: '' })
+    await host.flush()
+    assert.equal(host.page.webRequests.length, 0)
+    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true]])
+    assert.deepEqual(host.replies, [[1, 0, '已取消'], [2, 1, ''], [0, 1, 'xjtu://fixture/after-reset']])
+  })
+
+  test('disappear only unbinds the host and ignores an old wakeup', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(web(1))
+    await host.flush()
+    const webController = host.page.web
     const [oldWake] = host.subscriptions.values()
+    oldWake()
     host.page.aboutToDisappear()
     assert.equal(host.subscriptions.size, 0)
+    assert.equal(host.clock.pending, 0)
     host.enqueue(toast('after disappear'))
     await host.acceptView('xjtu://fixture/after-disappear')
     const reads = host.reads
     oldWake()
     await host.flush()
-    assert.equal(host.sessions[0].cancellations, 1)
-    assert.equal(host.sessions[0].closes, 1)
-    assert.deepEqual(host.replies, [[2, 0, '已取消'], [1, 0, '已取消']])
+    assert.deepEqual(host.privacyResets, [])
+    assert.deepEqual(host.replies, [])
+    assert.equal(webController.stopped, false)
     assert.equal(host.reads, reads)
     assert.deepEqual(host.toasts, [])
   })
 }
 
-function http(id) {
-  // A string accepted by requestBody's allowlist. Only the RCP double sees it.
-  return { id, op: 'http', value: 'https://zyxf.top/api/search?q=fixture' }
+function haptic(id) {
+  return { id, op: 'deviceHaptic', value: 'TICK' }
 }
 
 function web(id) {

@@ -19,6 +19,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+const val LOGIN_REQUIRED_MESSAGE = "请先在「我的」里登录校园账号"
+
 /** A service requests authentication inside its own route, without replacing account management. */
 @Composable
 fun SiteLoginGate(

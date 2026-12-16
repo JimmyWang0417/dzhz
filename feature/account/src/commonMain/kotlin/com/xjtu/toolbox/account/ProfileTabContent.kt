@@ -4,12 +4,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -28,14 +34,17 @@ import com.xjtu.toolbox.ui.components.CouiSectionDivider
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
+import com.xjtu.toolbox.ui.sensitive
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -56,7 +65,10 @@ data class ProfileTabAccount(
     val downloadSummary: String? = null,
 )
 
-/** “我的”共用同一套滚动、入场动画、菜单和退出确认。认证方式由宿主选择。 */
+const val PROFILE_LOGOUT_SUMMARY = "账号和缓存会保留，之后可在「账号管理」一键切回。"
+const val PROFILE_LOGIN_PRIVACY_NOTE = "密码加密保存在本机，只发往学校统一认证"
+
+/** “我的”共用同一套滚动、入场动画、菜单和退出确认。 */
 @Composable
 fun ProfileTabContent(
     account: ProfileTabAccount?,
@@ -231,17 +243,25 @@ internal fun AccountLogoutDialog(
     }
 }
 
-/** 使用学校网页认证的宿主省略 [fields]，输入框和校验只在需要时组成登录卡。 */
+/** 跟随“我的”页的组合存活。输入内容只用 remember，不写入可恢复的页面状态。 */
+@Stable
+class ProfileLoginFields {
+    internal var username by mutableStateOf("")
+    internal var password by mutableStateOf("")
+}
+
+/** “我的”统一认证表单。宿主执行登录并回传进度和错误。 */
 @Composable
 fun ProfileLoginCard(
-    hint: String,
-    privacyNote: String,
+    fields: ProfileLoginFields,
     isLoggingIn: Boolean,
     loginStage: String,
-    onLogin: () -> Unit,
+    loginProgress: Float,
+    loginError: String?,
+    onLoginErrorChange: (String?) -> Unit,
+    onLogin: (String, String) -> Unit,
     modifier: Modifier = Modifier,
-    loginProgress: Float? = null,
-    fields: (@Composable ColumnScope.() -> Unit)? = null,
+    privacyNote: String = PROFILE_LOGIN_PRIVACY_NOTE,
 ) {
     Column(
         modifier
@@ -252,17 +272,53 @@ fun ProfileLoginCard(
     ) {
         Text("统一身份认证", style = MiuixTheme.textStyles.title4, fontWeight = FontWeight.Bold)
         Text(
-            hint,
+            "用学号（或手机号）和统一认证密码登录",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
-        if (fields != null) {
-            Spacer(Modifier.height(18.dp))
-            fields()
+        Spacer(Modifier.height(18.dp))
+        TextField(
+            value = fields.username,
+            onValueChange = { fields.username = it; onLoginErrorChange(null) },
+            label = "学号 / 手机号",
+            singleLine = true,
+            enabled = !isLoggingIn,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
+        )
+        Spacer(Modifier.height(12.dp))
+        var passwordVisible by remember { mutableStateOf(false) }
+        TextField(
+            value = fields.password,
+            onValueChange = { fields.password = it; onLoginErrorChange(null) },
+            label = "密码",
+            singleLine = true,
+            enabled = !isLoggingIn,
+            modifier = Modifier.fillMaxWidth().sensitive(),
+            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
+                    Icon(
+                        if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                    )
+                }
+            }
+        )
+        if (loginError != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(loginError, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
         }
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = onLogin,
+            onClick = {
+                if (fields.username.isBlank() || fields.password.isBlank()) {
+                    onLoginErrorChange("请输入学号和密码")
+                } else {
+                    onLogin(fields.username.trim(), fields.password)
+                }
+            },
             modifier = Modifier.fillMaxWidth().height(50.dp),
             enabled = !isLoggingIn,
             colors = ButtonDefaults.buttonColorsPrimary(),
@@ -281,7 +337,7 @@ fun ProfileLoginCard(
                 Text("登录", style = MiuixTheme.textStyles.subtitle, color = MiuixTheme.colorScheme.onPrimary)
             }
         }
-        if (isLoggingIn && loginProgress != null) {
+        if (isLoggingIn) {
             Spacer(Modifier.height(14.dp))
             val animatedProgress by animateFloatAsState(
                 targetValue = loginProgress,

@@ -37,13 +37,7 @@ import kotlinx.coroutines.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sites = mapOf(
-    AppRoute.Accounts to "$JW/homeapp/index.do",
-    AppRoute.Schedule to "$JW/wdkb/*default/index.do",
-    AppRoute.JwappScore to "$JW/cjcx/*default/index.do",
     AppRoute.SchoolCourse to "$JW/kcbcx/*default/index.do",
-    AppRoute.CampusCard to "$CARD/berserker-base/redirect?type=login&loginFrom=h5&synAccessSource=h5",
-    AppRoute.Lms() to "$LMS/",
-    AppRoute.Library to "https://www.lib.xjtu.edu.cn/",
     AppRoute.Notification to "https://oa.xjtu.edu.cn/zxgg_index.jsp",
     AppRoute.Certificates to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Transcript to "https://dzpz.xjtu.edu.cn/",
@@ -76,7 +70,6 @@ private val nativePages = setOf(
 ) + moreRoutes
 private val supported = (nativePages + sites.keys).mapTo(mutableSetOf()) { it.id }
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
-private val http = Transport { url, body -> Host.call("http", url, body) }
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
 private fun ShellTarget.route() = when (this) {
@@ -88,13 +81,6 @@ private fun ShellTarget.route() = when (this) {
 // Give each route its own ViewModel lifetime, including a fresh store on account switches.
 private class PageOwner : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
-}
-
-private fun loginSite(current: AppRoute) = when (current) {
-    AppRoute.JwappScore, AppRoute.Accounts -> AppRoute.Accounts
-    AppRoute.CampusCard, AppRoute.Library -> current
-    is AppRoute.Lms -> AppRoute.Lms()
-    else -> null
 }
 
 @Composable
@@ -121,9 +107,14 @@ internal fun PhoneApp() {
         }
         return
     }
+    val accounts = mobileAccounts
+    val identity by accounts.state.collectAsState()
+    LaunchedEffect(accounts) { accounts.restore() }
+    val active = identity.active
+    val accountType = active?.accountType ?: AccountType.UNDERGRADUATE
     var appearance by remember { mutableIntStateOf(0) }
-    val tabs = remember(appearance) {
-        androidShellTabs(BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, AccountType.UNDERGRADUATE, rules)))
+    val tabs = remember(appearance, accountType) {
+        androidShellTabs(BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType, rules)))
     }
     val stack = remember { mutableStateListOf<ShellTarget>(firstPage).apply {
         val start = tabs.byId(BottomBarTabs.defaultTab(settings.defaultTab, tabs.ids))?.target
@@ -132,18 +123,18 @@ internal fun PhoneApp() {
     } }
     val target = stack.last()
     val scope = rememberCoroutineScope()
-    var epoch by remember { mutableLongStateOf(AccountContext.switchEpoch) }
+    val epoch = identity.epoch
     var busy by remember { mutableStateOf(false) }
-    val session = remember(epoch) { PhoneSession<AppRoute>(epoch) }
-    val sessions = session.sites.toList()
-    var confirmReset by remember(epoch) { mutableStateOf(false) }
-    val loggedIn = AppRoute.Accounts in sessions
+    var loginError by remember { mutableStateOf<String?>(null) }
+    val loggedIn = active != null
+    val http = remember(epoch) { campusTransport(epoch, interactive = false) }
+    val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
     val announcements = remember { PhoneBulletins() }
     LaunchedEffect(announcements) { announcements.load() }
     val lmsIdentity = remember(epoch) { LmsIdentity() }
     val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
     val teaching = remember(epoch) { Teaching(http) }
-    val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, http, scope) }
+    val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope) }
     val agent = remember(epoch) { PhoneAgent() }
     val agentOwner = remember(epoch) { PageOwner() }
     DisposableEffect(agentOwner) { onDispose { agentOwner.viewModelStore.clear() } }
@@ -194,51 +185,26 @@ internal fun PhoneApp() {
         else Host.notify("无法识别该链接")
     }
     LaunchedEffect(Unit) { while (isActive) handleIntent(Host.nextIntent()) }
-    fun reset() {
-        if (busy || !session.current) return
+    fun login(username: String, password: String) {
+        if (busy) return
         busy = true
-        scope.action {
+        loginError = null
+        scope.launch {
             try {
-                Host.call("reset", "")
-                if (!session.current) return@action
-                epoch = resetPhoneAccount()
-                select(tabs.first)
-                Host.notify("已清除校园会话")
-            } finally { busy = false }
-        }
-    }
-    fun login(site: AppRoute) {
-        if (busy || !session.current) return
-        // Without a stable school identity, a fresh CAS login could belong to someone else.
-        // Let the user keep local tasks until they explicitly clear the prior session.
-        if (session.needsReset) {
-            confirmReset = true
-            return
-        }
-        busy = true
-        scope.action {
-            try {
-                browse("login", if (site == AppRoute.Library) LIBRARY_LOGIN else sites.getValue(site))
-                if (!session.current) return@action
-                when (site) {
-                    AppRoute.Accounts -> teaching.currentTerm()
-                    AppRoute.Library -> PhoneLibrary().campus()
-                    AppRoute.CampusCard -> PhoneCard(http).card()
-                    is AppRoute.Lms -> lms.myCourses()
-                    else -> error("Unknown login target")
-                }
-                if (session.verified(site)) Host.notify("登录成功")
+                accounts.loginFromProfile(username, password, accountType)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
-                if (session.current && !session.needsReset && sessions.isEmpty()) {
-                    withContext(NonCancellable) { Host.call("reset", "") }
+                loginError = when (error) {
+                    is PasswordInvalidatedException -> "学号或密码错误，请检查后再试"
+                    else -> com.xjtu.toolbox.error.FriendlyError.of(error, "登录")
                 }
-                throw error
             } finally { busy = false }
         }
     }
     val host = remember(agent) { PhoneSettings(agent, ::web) { appearance++ } }
     val nav = ShellNavState(tabs, { target }, ::select,
-        accountBadge = ShellAccountBadge.of(if (loggedIn) 1 else 0, loggedIn))
+        accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn))
     val searchingHome = target == firstPage && search.expanded
     BackHandler(stack.size > 1 || searchingHome) { if (searchingHome) search.expanded = false else back() }
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
@@ -250,7 +216,8 @@ internal fun PhoneApp() {
                 modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
                 predictiveBack = false,
             ) {
-                key(epoch, AccountContext.activeAccountId, loggedIn) {
+                MfaDialogHost(accounts.mfa)
+                key(epoch, active?.accountId) {
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
                     // replace that host, so keep each tab's store and saveable state above it.
                     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -311,7 +278,7 @@ internal fun PhoneApp() {
                             val target = page.target
                             val current = target.route()
                             val tab = page.tab
-                            val site = loginSite(current)
+                            val site = current.loginType
                             val scrollBehavior = scrollFor(tab)
                             val top = insets.contentTopPadding
                             val bottom = insets.bottomBarReserve
@@ -319,40 +286,36 @@ internal fun PhoneApp() {
                             val render: @Composable () -> Unit = {
                                 CompositionLocalProvider(
                                     LocalViewModelStoreOwner provides (owners[tab?.id] ?: detailOwner),
-                                    LocalAuthExpiry provides AuthExpiryHandler { _, _ ->
-                                        val expired = when (current) {
-                                            AppRoute.Schedule -> AppRoute.Accounts
-                                            AppRoute.Inbox -> AppRoute.Lms()
-                                            else -> site
-                                        }
-                                        if (expired != null && session.expire(expired)) {
-                                            Host.notify(accountService(expired) + "登录已过期，本次待办仍保留")
-                                        }
-                                    },
                                     LocalTabRoot provides routeTab,
                                     LocalTabBottomPadding provides if (routeTab && bottom > 0.dp) bottom + 12.dp else 0.dp,
                                 ) {
                                     when {
                                         target == profile -> PhoneProfile(
-                                            loggedIn, busy, ::open, { login(AppRoute.Accounts) }, { reset() },
-                                            scrollBehavior, top, bottom,
-                                        )
-                                        site != null && current == AppRoute.Accounts -> PhoneAccounts(
-                                            site, sessions, busy, login = { login(site) }, logout = { reset() },
-                                            onBack = ::back, onSettings = { open(AppRoute.Settings) },
-                                            website = { web(sites.getValue(site)) },
-                                        )
-                                        site != null && site !in sessions -> SiteLoginGate(
-                                            title = BottomBarTabs.label(current),
-                                            service = accountService(site),
-                                            failure = when {
-                                                busy -> null
-                                                site == AppRoute.Accounts -> "请先在「我的」里登录校园账号"
-                                                else -> "请在校方页面完成认证"
+                                            active?.let {
+                                                ProfileTabAccount(
+                                                    name = it.nickname ?: it.accountId, subtitle = it.accountId,
+                                                    accountCount = identity.accounts.size,
+                                                )
                                             },
-                                            onBack = if (tab == null) ::back else null,
-                                            onRetry = if (site == AppRoute.Accounts) null else { { login(site) } },
-                                            buttonLabel = "登录" + accountService(site), waiting = busy,
+                                            busy || !identity.ready, ::open, ::login,
+                                            { scope.action { accounts.logout() } }, scrollBehavior, top, bottom,
+                                            loginError, { loginError = it },
+                                        )
+                                        current == AppRoute.Accounts -> AccountManagerScreen(
+                                            accountManager = accounts, activeAccountId = active?.accountId,
+                                            canAddAccount = identity.ready && !identity.unavailable,
+                                            canManageRealAccounts = identity.ready && !identity.unavailable,
+                                            accountsRevision = identity,
+                                            onOpenSettings = if (!loggedIn) { { open(AppRoute.Settings) } } else null,
+                                            notice = if (identity.unavailable) "安全存储暂时不可用，请解锁设备后重试" else null,
+                                            onRetryNotice = if (identity.unavailable) { { scope.action { accounts.restore() } } } else null,
+                                            onBack = ::back,
+                                        )
+                                        !loggedIn && site != null && !current.usableWithoutAccount &&
+                                            !(current == AppRoute.Schedule && tab != null) && current !is AppRoute.Lms -> SiteLoginGate(
+                                            title = AppServices.all.firstOrNull { it.route == current }?.title ?: site.label,
+                                            service = site.label, failure = LOGIN_REQUIRED_MESSAGE,
+                                            onBack = if (tab == null) ::back else null, onRetry = null,
                                         )
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
                                         // Without a measured MIUIX TopAppBar its nested connection
@@ -368,7 +331,7 @@ internal fun PhoneApp() {
                                                     query = search.query, onQueryChange = { search.query = it },
                                                     topPadding = inset, openable = supported, onRoute = ::open,
                                                     onOpenUrl = ::external,
-                                                    accountType = AccountType.UNDERGRADUATE,
+                                                    accountType = accountType,
                                                     modifier = Modifier.fillMaxSize(),
                                                     onAskAgent = {
                                                         search.expanded = false
@@ -393,7 +356,7 @@ internal fun PhoneApp() {
                                         current is AppRoute.NoticeDetail -> NoticeDetailScreen(
                                             current, ::back, ::external, resolveBulletin = announcements::resolve,
                                         )
-                                        current == AppRoute.Inbox -> PhoneInbox(lms.takeIf { AppRoute.Lms() in sessions }, ::back, ::open)
+                                        current == AppRoute.Inbox -> PhoneInbox(lms.takeIf { loggedIn }, ::back, ::open)
                                         current == AppRoute.Schedule -> {
                                             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
                                                 Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
@@ -424,15 +387,15 @@ internal fun PhoneApp() {
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open, supported)
                                         current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-                                            remember { CalendarSource(http, keyValueStore("phone")) }, ::back)
-                                        current == AppRoute.JwappScore -> JwappScoreScreen(remember { PhoneScores(http) }, ::back,
+                                            remember { CalendarSource(Transport(::publicRequest), keyValueStore("phone")) }, ::back)
+                                        current == AppRoute.JwappScore -> JwappScoreScreen(remember { PhoneScores(foreground) }, ::back,
                                             onOpenTranscript = { open(AppRoute.Transcript) })
-                                        current == AppRoute.CampusCard -> CampusCardScreen(remember { PhoneCard(http) }, ::back)
+                                        current == AppRoute.CampusCard -> CampusCardScreen(remember { PhoneCard(foreground) }, ::back)
                                         current is AppRoute.Lms -> CompositionLocalProvider(
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {
                                             LmsScreen(
-                                                lms, ::back, onOpenUrl = ::web,
+                                                remember(epoch) { PhoneLms(foreground, lmsIdentity) }, ::back, onOpenUrl = ::web,
                                                 initialCourseId = current.courseId, initialActivityId = current.activityId,
                                             )
                                         }
@@ -448,13 +411,6 @@ internal fun PhoneApp() {
                         },
                     )
                 }
-                if (confirmReset) AccountLogoutDialog(
-                    title = "清除原会话后再登录？",
-                    summary = "部分服务登录已过期。为避免混用账号，重新登录前需要清除原会话。" + PHONE_LOGOUT_SUMMARY,
-                    confirmLabel = "清除会话",
-                    onDismiss = { confirmReset = false },
-                    onConfirm = { confirmReset = false; reset() },
-                )
                 HomeSettingsSheet(homeSettings, { homeSettings = false }, showTips = true)
             }
         }

@@ -1,0 +1,196 @@
+package com.xjtu.toolbox.auth
+
+import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.network.APP_UA
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
+import io.ktor.client.plugins.cookies.CookiesStorage
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.*
+import io.ktor.util.reflect.TypeInfo
+import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.io.IOException
+import kotlinx.io.readByteArray
+
+typealias CasUrl = Url
+typealias CasCookieJar = CookiesStorage
+
+private val universityHost = Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*xjtu\.edu\.cn""", RegexOption.IGNORE_CASE)
+
+private fun CasUrl.isCasOrigin(): Boolean =
+    isHttps && port == 443 && user == null && password == null &&
+        host.length <= 253 && host.all { it.code < 128 } && universityHost.matches(host)
+
+internal val CasUrl.isHttps get() = protocol == URLProtocol.HTTPS
+internal val CasUrl.casEncodedPath: String get() = encodedPath
+internal fun CasUrl.casParameter(key: String): String? = parameters[key]
+internal fun CasUrl.casLastParameter(key: String): String? = parameters.getAll(key)?.lastOrNull()
+internal fun casService(url: String) = Url(url).parameters["service"].orEmpty()
+internal fun casUrlEncoded(value: String) = value.encodeURLParameter(spaceToPlus = true)
+internal fun casUrlOrNull(url: String) = runCatching { Url(url) }.getOrNull()
+internal fun casPlainUrl(url: CasUrl): CasUrl = url
+internal fun casAtSite(url: String, host: String): Boolean =
+    casUrlOrNull(url)?.let { it.isCasOrigin() && it.host.equals(host, ignoreCase = true) } == true
+
+class CasAuthRequest internal constructor(internal val request: CasRequest)
+
+internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest {
+    require(casAtSite(request.url, host)) { "鉴权请求地址无效" }
+    return CasAuthRequest(request)
+}
+
+/** CAS calls are synchronous in the shared site clients. Call only from an I/O worker. */
+internal class CasLock(@Suppress("UNUSED_PARAMETER") fair: Boolean) {
+    private val gate = Mutex()
+    fun lock() = runBlocking { gate.lock() }
+    fun unlock() = gate.unlock()
+}
+
+internal fun casPause(millis: Long) = runBlocking { delay(millis) }
+internal fun casArchitecture() = ""
+
+class CasResponse internal constructor(
+    val casUrl: CasUrl,
+    val code: Int,
+    private val content: String,
+    val headers: Headers,
+) {
+    internal fun casText() = content
+    internal fun casHeader(name: String): String? = headers[name]
+}
+
+internal inline fun <T> CasResponse.casUse(block: (CasResponse) -> T): T = block(this)
+
+/** Preserve host-only cookies in Ktor stores that match their default domain against subdomains. */
+private class CasCookies(private val storage: CookiesStorage) : CookiesStorage {
+    override suspend fun addCookie(requestUrl: Url, cookie: Cookie) {
+        val host = requestUrl.host.lowercase()
+        val domain = cookie.domain?.removePrefix(".")?.lowercase()
+        if (!domain.isNullOrEmpty() && host != domain && !host.endsWith(".$domain")) return
+        val extensions = cookie.extensions - HOST_ONLY
+        storage.addCookie(
+            requestUrl,
+            if (domain.isNullOrEmpty()) cookie.copy(extensions = extensions + (HOST_ONLY to host))
+            else cookie.copy(extensions = extensions),
+        )
+    }
+
+    override suspend fun get(requestUrl: Url): List<Cookie> = storage.get(requestUrl).filter {
+        val host = it.extensions[HOST_ONLY]
+        host == null || requestUrl.host.equals(host, ignoreCase = true)
+    }
+
+    override fun close() = storage.close()
+
+    companion object {
+        private const val HOST_ONLY = "CasHostOnly"
+    }
+}
+
+/** An account owns one engine, cookie store and lifetime. Never share it across an identity switch. */
+class CasClient internal constructor(
+    private val http: HttpClient,
+    private val lifetime: Job,
+    private val cookies: CookiesStorage,
+    private val landing: (CasUrl) -> Boolean = { false },
+) {
+    internal fun forSite(isLanding: (CasUrl) -> Boolean) = CasClient(http, lifetime, cookies, isLanding)
+    internal fun close() {
+        lifetime.cancel()
+        http.close()
+    }
+
+    internal fun casCall(request: CasRequest): CasResponse = runBlocking(lifetime) { exchange(request) }
+    fun casCall(request: CasAuthRequest): CasResponse = casCall(request.request)
+
+    internal fun casSaveSessionCookie(baseUrl: String, value: String) = runBlocking(lifetime) {
+        val url = casUrlOrNull(baseUrl)?.takeIf { it.isCasOrigin() } ?: throw IOException("认证会话地址无效")
+        cookies.addCookie(
+            url,
+            Cookie(name = "session", value = value, encoding = CookieEncoding.RAW, path = "/", secure = true, httpOnly = true),
+        )
+    }
+
+    internal suspend fun exchange(request: CasRequest): CasResponse {
+        var current = casUrlOrNull(request.url) ?: throw IOException("认证请求地址无效")
+        var forwardBody = request.form != null || request.json != null
+        var forwardHeaders = true
+        repeat(20) {
+            if (!current.isCasOrigin()) throw IOException("认证跳转地址无效")
+            if (landing(current)) return CasResponse(current, 200, "", Headers.Empty)
+            val response = http.prepareRequest(current) {
+                headers.append(HttpHeaders.UserAgent, APP_UA)
+                if (forwardHeaders) request.headers.forEach { (k, v) -> headers.append(k, v) }
+                if (forwardBody) {
+                    method = HttpMethod.Post
+                    request.form?.let { fields ->
+                        val form = FormDataContent(Parameters.build { fields.forEach { (k, v) -> append(k, v) } })
+                        setBody(form, TypeInfo(FormDataContent::class))
+                    }
+                    request.json?.let {
+                        contentType(ContentType.Application.Json)
+                        setBody(it, TypeInfo(String::class))
+                    }
+                }
+            }.execute { raw ->
+                val bytes = raw.bodyAsChannel().readRemaining(8L * 1024 * 1024 + 1).readByteArray()
+                if (bytes.size > 8 * 1024 * 1024) throw IOException("认证响应过大")
+                CasResponse(current, raw.status.value, bytes.decodeToString(), raw.headers)
+            }
+            if (response.code !in REDIRECTS) return response
+            val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
+            // takeFrom on a populated builder appends the previous query to the redirect.
+            // CAS tickets, state and service arguments must never follow a later Location.
+            val next = runCatching {
+                val base = URLBuilder(current).apply {
+                    if (!location.startsWith("#")) parameters.clear()
+                    fragment = ""
+                }
+                base.takeFrom(location).build()
+            }
+                .getOrNull()?.takeIf { it.isCasOrigin() } ?: throw IOException("认证跳转地址无效")
+            val sameOrigin = current.host.equals(next.host, ignoreCase = true)
+            if (response.code != 307 && response.code != 308) forwardBody = false
+            if (!sameOrigin && forwardBody) throw IOException("认证请求不能跨站重发")
+            forwardHeaders = forwardHeaders && sameOrigin
+            current = next
+        }
+        throw IOException("认证跳转过多")
+    }
+
+    companion object {
+        private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+        internal fun create(
+            cookies: CookiesStorage = AcceptAllCookiesStorage(),
+            engine: HttpClientEngine = toolboxEngine(),
+        ): CasClient {
+            val scopedCookies = CasCookies(cookies)
+            val client = HttpClient(engine) {
+                expectSuccess = false
+                followRedirects = false
+                install(HttpTimeout) { requestTimeoutMillis = 30_000 }
+                install(HttpCookies) { storage = scopedCookies }
+            }
+            client.coroutineContext[Job]?.invokeOnCompletion { engine.close() }
+            return CasClient(client, SupervisorJob(), scopedCookies)
+        }
+    }
+}
+
+internal fun casClient(
+    existingClient: CasClient?,
+    cookieJar: CasCookieJar?,
+    @Suppress("UNUSED_PARAMETER") requireHttpsCredentials: Boolean,
+    isLanding: (CasUrl) -> Boolean,
+): CasClient = (existingClient ?: CasClient.create(cookieJar ?: AcceptAllCookiesStorage())).forSite(isLanding)

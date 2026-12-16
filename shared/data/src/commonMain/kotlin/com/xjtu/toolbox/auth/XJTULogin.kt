@@ -8,26 +8,14 @@ import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.booleanValue
 import com.xjtu.toolbox.util.obj
-import com.xjtu.toolbox.network.HttpClients
-import com.xjtu.toolbox.util.redactBody
-import com.xjtu.toolbox.util.redactUrl
-import java.util.Base64
-import okhttp3.*
-import okhttp3.ResponseBody.Companion.toResponseBody
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.brotli.BrotliInterceptor
-import okhttp3.java.net.cookiejar.JavaNetCookieJar
-import org.jsoup.Jsoup
-import java.security.KeyFactory
-import java.security.spec.X509EncodedKeySpec
-import javax.crypto.Cipher
 import com.xjtu.toolbox.util.safeParseJsonObject
-import java.net.CookieManager
-import java.net.CookiePolicy
-import java.io.IOException
-import java.security.MessageDigest
+import com.xjtu.toolbox.auth.CasForm.extractAccountChoices
+import com.xjtu.toolbox.auth.CasForm.extractAlertMessage
+import com.xjtu.toolbox.auth.CasForm.extractExecutionValue
+import com.xjtu.toolbox.auth.CasForm.extractHiddenInput
+import com.xjtu.toolbox.auth.CasForm.extractMfaEnabled
+import kotlin.jvm.JvmStatic
+import kotlinx.io.IOException
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.stableDeviceFingerprintFields
 import com.xjtu.toolbox.error.SessionExpiredFailure
@@ -39,7 +27,7 @@ import com.xjtu.toolbox.error.UserFacingFailure
  * 调用方需捕获此异常，调用 `AppLoginState.handleAuthExpired(...)` 静默触发
  * 重新登录（含 MFA）；不要直接将 message 展示给用户。
  *
- * 父类型仍是 `java.io.IOException`（经 `:data` 的 `SessionExpiredException`）：站点层是按 IOException
+ * 父类型仍是 `IOException`（经 `:data` 的 `SessionExpiredException`）：站点层是按 IOException
  * 记「本次登录失败、进冷却」的，换父类型会改掉重认证的走向。`SessionExpiredFailure` 只用来认领文案
  * （见 :core 的 `error/FriendlyError.kt`）。
  */
@@ -60,7 +48,7 @@ class AuthExpiredException(
  * [UserFacingFailure]：它的 message 就是给用户看的中文短句，界面原样显示。
  */
 class MfaRequiredException(val siteName: String) :
-    java.io.IOException("$siteName 需要短信验证码"), UserFacingFailure
+    IOException("$siteName 需要短信验证码"), UserFacingFailure
 
 /**
  * postLogin/SSO 路径上遇到 CAS 「Safety Verify」二次安全验证页面时抛出。
@@ -72,11 +60,11 @@ class MfaRequiredException(val siteName: String) :
  *
  * 调用方约定：`XJTULogin` 状态机会在 `init` SSO 与 `processLoginResponse → postLogin`
  * 调用上 try-catch 该异常，转 `LoginState.REQUIRE_MFA` 让 UI 弹出验证码对话框，
- * 用户输入后 `MFAContext.verifyCode()` 自动 POST 隐藏表单回 `response.request.url`，
+ * 用户输入后 `MFAContext.verifyCode()` 自动 POST 隐藏表单回 `response.casUrl`，
  * 完成 CAS 二次校验。**业务子类禁止吞掉此异常。**
  */
 class SafetyVerifyRequiredException(
-    val response: okhttp3.Response,
+    val response: CasResponse,
     val responseBody: String,
 ) : RuntimeException("CAS Safety Verify required")
 
@@ -108,7 +96,7 @@ enum class MFAFlow(val pathSegment: String) {
 data class LoginResult(
     val state: LoginState,
     val message: String = "",
-    val session: OkHttpClient? = null,
+    val session: CasClient? = null,
     val mfaContext: MFAContext? = null,
     val accountChoices: List<AccountChoice>? = null,
     /**
@@ -165,10 +153,10 @@ class MFAContext(
 
         val queryState = secState ?: state
         val url = "https://login.xjtu.edu.cn/cas/${flow.pathSegment}/initByType/securephone?state=$queryState"
-        val request = Request.Builder().url(url).get().build()
+        val request = CasRequest(url)
 
-        val response = login.client.newCall(request).execute()
-        val json = response.body.string().safeParseJsonObject()
+        val response = login.client.casCall(request)
+        val json = response.casText().safeParseJsonObject()
         if (json.get("code").intValue == 0) {
             val data = json.requireObj("data")
             gid = data.get("gid").stringValue
@@ -183,14 +171,10 @@ class MFAContext(
     fun sendVerifyCode(): String {
         val phone = getPhoneNumber()
         val json = buildJsonObject { put("gid", gid) }.toString()
-        val body = json.toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-            .url("https://login.xjtu.edu.cn/attest/api/guard/securephone/send")
-            .post(body)
-            .build()
+        val request = CasRequest("https://login.xjtu.edu.cn/attest/api/guard/securephone/send", json = json)
 
-        val response = login.client.newCall(request).execute()
-        val result = response.body.string().safeParseJsonObject()
+        val response = login.client.casCall(request)
+        val result = response.casText().safeParseJsonObject()
         if (result.get("code").intValue == 0) {
             return phone
         } else {
@@ -207,14 +191,10 @@ class MFAContext(
         if (gid == null) throw RuntimeException("必须先发送验证码")
 
         val json = buildJsonObject { put("gid", gid); put("code", code) }.toString()
-        val body = json.toRequestBody("application/json".toMediaType())
-        val request = Request.Builder()
-            .url("https://login.xjtu.edu.cn/attest/api/guard/securephone/valid")
-            .post(body)
-            .build()
+        val request = CasRequest("https://login.xjtu.edu.cn/attest/api/guard/securephone/valid", json = json)
 
-        val response = login.client.newCall(request).execute()
-        val result = response.body.string().safeParseJsonObject()
+        val response = login.client.casCall(request)
+        val result = response.casText().safeParseJsonObject()
         if (result.get("code").intValue != 0) {
             throw RuntimeException(result.get("message").stringValue)
         }
@@ -232,29 +212,25 @@ class MFAContext(
             val triggerUrl = safetyTriggerUrl
                 ?: run {
                     // 兜底（不应走到这里）：构造 cas/login?service=...
-                    val encodedService = java.net.URLEncoder.encode(
-                        login.serviceUrl.ifEmpty { "https://webvpn.xjtu.edu.cn" }, "UTF-8"
-                    )
+                    val encodedService = casUrlEncoded(login.serviceUrl.ifEmpty { "https://webvpn.xjtu.edu.cn" })
                     "https://login.xjtu.edu.cn/cas/login?service=$encodedService"
                 }
 
-            val formBody = FormBody.Builder()
-                .add("secState", secStateVal)
-                .add("execution", mfaExec)
-                .add("_eventId", safetyEventId)
-                .add("geolocation", "")
-                .add("fpVisitorId", login.fpVisitorId)
-                .add("submit", safetySubmitValue)
-                .build()
+            val formBody = listOf(
+                "secState" to secStateVal,
+                "execution" to mfaExec,
+                "_eventId" to safetyEventId,
+                "geolocation" to "",
+                "fpVisitorId" to login.fpVisitorId,
+                "submit" to safetySubmitValue,
+            )
 
-            val secRequest = Request.Builder()
-                .url(triggerUrl)
-                .header("Referer", triggerUrl)
-                .post(formBody)
-                .build()
+            if (casUrlOrNull(triggerUrl)?.let(XJTULogin::casPath) == null) {
+                throw IOException("二次认证地址无效")
+            }
+            val secRequest = CasRequest(triggerUrl, headers = mapOf("Referer" to triggerUrl), form = formBody)
 
-            val secResponse = login.client.newCall(secRequest).execute()
-            Log.d("XJTULogin", "Safety verify final submit → ${secResponse.code} ${secResponse.request.url.redactUrl()}")
+            val secResponse = login.client.casCall(secRequest)
             // 缓存最终响应，供 XJTULogin.consumeSafetyVerifyFinalResponse() 读取
             login.lastSafetyVerifyResponse = secResponse
         }
@@ -267,81 +243,22 @@ class MFAContext(
  */
 open class XJTULogin(
     loginUrl: String,
-    existingClient: OkHttpClient? = null,
+    existingClient: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
-    cookieJar: okhttp3.CookieJar? = null,
+    cookieJar: CasCookieJar? = null,
     /** 密码提交落点是否强制 https（CodeRabbit 六轮）：插件站点入口可由清单指定，开启后降级重定向 fail-closed。 */
     private val requireHttpsCredentials: Boolean = false,
+    private val allowExistingSession: Boolean = true,
 ) {
-    // Cookie 管理器（internal 供应用内浏览器同步 cookies 到 WebView）
-    // 如果提供了自定义 CookieJar（如 PersistentCookieJar），则 cookieManager 仅作为兼容保留
-    internal val cookieManager = CookieManager().apply {
-        setCookiePolicy(CookiePolicy.ACCEPT_ALL)
-    }
-
-    // OkHttp 客户端（带 Cookie 管理和重定向）
-    val client: OkHttpClient = run {
-        val base = existingClient ?: HttpClients.base.newBuilder()
-            .addInterceptor(BrotliInterceptor)
-            .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-            .build()
-        if (!requireHttpsCredentials) base else
-            // requireHttpsCredentials 时不只校验落点：凭据 POST 自身的 307/308 降级跳转会保留请求体，
-            // 落到 http 就是明文。网络拦截器逐跳生效，任何明文跳转在发送前直接失败（CodeRabbit 七轮）。
-            base.newBuilder()
-                .addNetworkInterceptor { chain ->
-                    val url = chain.request().url
-                    if (!url.isHttps) {
-                        Log.w("XJTULogin", "blocked cleartext hop in credentials flow: ${url.host}")
-                        throw java.io.IOException("credentials flow refuses cleartext hop: ${url.host}")
-                    }
-                    chain.proceed(chain.request())
-                }
-                .build()
-    }.let { c ->
-        // 落地页短路：子类认得出「凭证已经在这一跳的网址里」（[isLanding]）时不再真的去加载那一页，
-        // 当作一个空白的 200 交回，response.request.url 就是这条带凭证的网址，postLogin 照常从里面读。
-        // 网络拦截器逐跳检查、抛出；外层应用拦截器接住转成响应（网络拦截器自己不能不调 proceed）。
-        // 抛的是 ProtocolException 子类：OkHttp 不会把它当可恢复的错去换路由重试。
-        c.newBuilder()
-            .addInterceptor { chain ->
-                try {
-                    chain.proceed(chain.request())
-                } catch (e: LandingReached) {
-                    Response.Builder()
-                        .request(chain.request().newBuilder().url(e.url).build())
-                        .protocol(okhttp3.Protocol.HTTP_1_1)
-                        .code(200)
-                        .message("OK")
-                        .body("".toResponseBody(null))
-                        .build()
-                }
-            }
-            .addNetworkInterceptor { chain ->
-                val url = chain.request().url
-                if (isLanding(url)) {
-                    Log.d("XJTULogin", "landing reached, skip loading: ${url.host}${url.encodedPath}")
-                    throw LandingReached(url)
-                }
-                chain.proceed(chain.request())
-            }
-            .build()
-    }
+    val client: CasClient = casClient(existingClient, cookieJar, requireHttpsCredentials, ::isLanding)
 
     /**
      * 这一跳是不是登录的落地页、而且凭证已经在网址里（默认都不是）。是的话登录停在这里，不去加载那一页：
      * 移动教务的落地页 `app/index` 会整页卡住几十秒，凭证（`token=`）却早在跳过去的网址里了。
      * 在构造客户端时就会被拦截器引用，子类实现里不能用自己的字段。
      */
-    protected open fun isLanding(url: okhttp3.HttpUrl): Boolean = false
-
-    private class LandingReached(val url: okhttp3.HttpUrl) : java.net.ProtocolException("login landing reached")
+    protected open fun isLanding(url: CasUrl): Boolean = false
 
     // 登录提交的 URL
     private var postUrl: String = ""
@@ -412,55 +329,24 @@ open class XJTULogin(
      * SAFETY_VERIFY 流程在 verifyCode() 提交 secState 表单后缓存的最终响应。
      * 下一次 login() 调用会消费该响应代替 loginResponse 走后续验证/账户选择/成功判定。
      */
-    internal var lastSafetyVerifyResponse: okhttp3.Response? = null
+    internal var lastSafetyVerifyResponse: CasResponse? = null
 
     /**
      * 打开入口页：TGC 还在就免密走完并调 [postLogin]，否则停在登录表单上等 [login] 提交。
      * 由第一次 [login] 触发而不放在构造里：postLogin 是子类的，构造期间子类字段都还没初始化。
      */
-    private fun open(loginUrl: String, existingClient: OkHttpClient?) {
+    private fun open(loginUrl: String, existingClient: CasClient?) {
         val TAG = "XJTULogin"
-        Log.d(TAG, "init: loginUrl=${loginUrl.redactUrl()}, hasExistingClient=${existingClient != null}")
 
         // 访问登录页面，获取 postUrl 和 execution
-        val request = Request.Builder()
-            .url(loginUrl)
-            .get()
-            .build()
+        val request = CasRequest(loginUrl)
 
-        val response = client.newCall(request).execute()
-        val responseBody = response.body.string()
-        postUrl = response.request.url.toString()
-        serviceUrl = try {
-            java.net.URLDecoder.decode(
-                java.net.URI(loginUrl).query?.split("&")?.find { it.startsWith("service=") }?.substringAfter("service=") ?: "",
-                "UTF-8"
-            )
-        } catch (_: Exception) { "" }
+        val response = client.casCall(request)
+        val responseBody = response.casText()
+        postUrl = response.casUrl.toString()
+        serviceUrl = runCatching { casService(loginUrl) }.getOrDefault("")
 
-        Log.d(TAG, "init: responseCode=${response.code}, postUrl=${postUrl.redactUrl()}")
         Log.d(TAG, "init: responseBodyLen=${responseBody.length}")
-
-        // 走 WebVPN 时 postUrl 的域名段是 AES 加密的十六进制，光看日志根本不知道 404 的是
-        // 哪个站——iclassface 那次就是卡在这（ISSUES.md 第 12 项）。出错时把整条重定向链
-        // 的原始地址还原出来打印，下次一眼定位，不必再靠事后手工解密猜。
-        if (response.code >= 400) {
-            val chain = generateSequence(response) { it.priorResponse }.toList().reversed()
-            Log.w(TAG, "init: HTTP ${response.code} for loginUrl=${loginUrl.redactUrl()}")
-            chain.forEachIndexed { i, r ->
-                val raw = r.request.url.toString()
-                val plain = com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(raw) ?: raw
-                Log.w(TAG, "  hop$i ${r.code} $plain")
-                // Location 原文是判断"谁把我们打回根路径"的唯一证据：是目标站自己 302 到 /，
-                // 还是网关改写 Location 时丢了 /https/{hex} 前缀。二者修法完全不同。
-                r.header("Location")?.let { Log.w(TAG, "  hop$i Location: ${it.redactTicket()}") }
-                // 只记 cookie 名：值里就是 TGC/JSESSIONID 本体，Log.w 在 release 不会被裁掉
-                r.headers("Set-Cookie").takeIf { it.isNotEmpty() }?.let { list ->
-                    Log.w(TAG, "  hop$i Set-Cookie names: ${list.joinToString { it.substringBefore('=') }}")
-                }
-                if (i == chain.lastIndex) Log.w(TAG, "  hop$i rawUrl: ${raw.redactTicket()}")
-            }
-        }
 
         // 提取 execution value（如果页面是登录表单）
         executionInput = extractExecutionValue(responseBody)
@@ -503,11 +389,9 @@ open class XJTULogin(
         } else if (executionInput.isEmpty() && existingClient != null && response.code >= 400) {
             // 无登录表单但状态码异常（如目标服务 404/5xx）：不能判定为 SSO 成功，
             // 也不应走"正常登录"流程（那是给账密表单场景用的，与此处无关）。
-            Log.w(TAG, "init: SSO attempt got error status ${response.code}, not treating as success. Body preview: ${responseBody.redactBody(500)}")
             ssoErrorMessage = "目标服务返回错误，可能暂时不可用"
         } else if (executionInput.isEmpty() && existingClient == null) {
             // 无 existingClient 但页面不是登录表单 → 可能是错误页面
-            Log.w(TAG, "init: No execution found and no existingClient! Body preview: ${responseBody.redactBody(500)}")
         } else {
             // 正常登录页面，需要用户输入凭据
             mfaEnabled = extractMfaEnabled(responseBody)
@@ -532,7 +416,7 @@ open class XJTULogin(
     ): LoginResult {
         if (!opened) {
             opened = true
-            open(entryUrl, sharedClient)
+            open(entryUrl, sharedClient.takeIf { allowExistingSession })
         }
 
         // 如果需要选择账户
@@ -588,15 +472,14 @@ open class XJTULogin(
         // 这里直接拿这份响应走成功/账户选择/错误处理流程，避免重复 POST 登录。
         lastSafetyVerifyResponse?.let { safetyResp ->
             lastSafetyVerifyResponse = null
-            val body = try { safetyResp.body.string() } catch (_: Exception) { "" }
+            val body = try { safetyResp.casText() } catch (_: Exception) { "" }
             return processLoginResponse(safetyResp, body)
         }
 
         // 密码只交给统一认证。postUrl 是 init 跟完跳转的落点，不在统一认证上就说明没有登录表单。
         // requireHttpsCredentials 时只认 https 的 CAS（CodeRabbit 六轮）：强制凭据提交路径全程 HTTPS。
-        val postTarget = postUrl.toHttpUrlOrNull()?.takeIf { !requireHttpsCredentials || it.isHttps }
+        val postTarget = casUrlOrNull(postUrl)?.takeIf { !requireHttpsCredentials || it.isHttps }
         if (postTarget?.let(::casPath) == null) {
-            Log.w("XJTULogin", "login: landing is not CAS${if (requireHttpsCredentials) " over HTTPS" else ""}, refusing to post credentials: ${postUrl.redactUrl()}")
             return LoginResult(LoginState.FAIL, "没有打开统一认证登录页，请稍后重试")
         }
 
@@ -604,22 +487,17 @@ open class XJTULogin(
         var detectedInThisFlow = false
         if (mfaEnabled && !hasLogin && (mfaContext == null || !mfaContext!!.required)) {
             Log.d("XJTULogin", "login: MFA detect starting")
-            val formBody = FormBody.Builder()
-                .add("username", this.username!!)
-                .add("password", this.encryptedPassword!!)
-                .add("fpVisitorId", fpVisitorId)
-                .build()
+            val formBody = listOf(
+                "username" to this.username!!,
+                "password" to this.encryptedPassword!!,
+                "fpVisitorId" to fpVisitorId,
+            )
 
-            val request = Request.Builder()
-                .url("https://login.xjtu.edu.cn/cas/mfa/detect")
-                .header("Referer", postUrl)
-                .post(formBody)
-                .build()
+            val request = CasRequest("https://login.xjtu.edu.cn/cas/mfa/detect", headers = mapOf("Referer" to postUrl), form = formBody)
 
             // mfa/detect 携带密码，同样计入风控闸门
-            val response = CasGate.withCredentialPost(submittedCredential()) { client.newCall(request).execute() }
-            val responseStr = response.body.string()
-            Log.d("XJTULogin", "login: MFA detect response code=${response.code}, body=${responseStr.redactBody(160)}")
+            val response = CasGate.withCredentialPost(submittedCredential()) { client.casCall(request) }
+            val responseStr = response.casText()
             val data = try {
                 responseStr.safeParseJsonObject()
                     .requireObj("data")
@@ -644,32 +522,27 @@ open class XJTULogin(
             if (trustAgent) "true" else "false"
         } else ""
 
-        val formBody = FormBody.Builder()
-            .add("username", this.username!!)
-            .add("password", this.encryptedPassword!!)
-            .add("execution", executionInput)
-            .add("_eventId", "submit")
-            .add("submit1", "Login1")
-            .add("fpVisitorId", fpVisitorId)
-            .add("captcha", this.jcaptcha)
-            .add("currentMenu", "1")
-            .add("failN", failCount.toString())
-            .add("mfaState", mfaState)
-            .add("geolocation", "")
-            .add("trustAgent", trustAgentStr)
-            .build()
+        val formBody = listOf(
+            "username" to this.username!!,
+            "password" to this.encryptedPassword!!,
+            "execution" to executionInput,
+            "_eventId" to "submit",
+            "submit1" to "Login1",
+            "fpVisitorId" to fpVisitorId,
+            "captcha" to this.jcaptcha,
+            "currentMenu" to "1",
+            "failN" to failCount.toString(),
+            "mfaState" to mfaState,
+            "geolocation" to "",
+            "trustAgent" to trustAgentStr,
+        )
 
-        val request = Request.Builder()
-            .url(postUrl)
-            .post(formBody)
-            .build()
+        val request = CasRequest(postUrl, form = formBody)
 
         // 使用原始 client（自动重定向）。凭据 POST 经 CasGate 全局串行 + 限频，防风控。
         // 刚在本次 login() 内做过 mfa/detect 时，登录 POST 属于同一流程，免去重复间隔平滑。
-        Log.d("XJTULogin", "login: POST to ${postUrl.redactUrl()}")
-        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow) { client.newCall(request).execute() }
-        val loginBody = loginResponse.body.string()
-        Log.d("XJTULogin", "login: POST response code=${loginResponse.code}, finalUrl=${loginResponse.request.url.redactUrl()}, bodyLen=${loginBody.length}")
+        val loginResponse = CasGate.withCredentialPost(submittedCredential(), sameFlow = detectedInThisFlow) { client.casCall(request) }
+        val loginBody = loginResponse.casText()
 
         return processLoginResponse(loginResponse, loginBody)
     }
@@ -679,14 +552,14 @@ open class XJTULogin(
      * 根据响应 HTML/HTTP code 识别错误提示、Safety Verify 页面、账户选择页面与成功。
      */
     private fun processLoginResponse(
-        loginResponse: Response,
+        loginResponse: CasResponse,
         loginBody: String,
     ): LoginResult {
         if (loginResponse.code == 401) {
             // 客户端跟随重定向：只有落在统一认证自己身上的 401 才是密码错；
             // 落在业务站上的 401 是那个站没认这次登录，和密码无关
             // 经网关时主机是 webvpn，按解出的原地址认（casPath 两种都认）
-            if (casPath(loginResponse.request.url) != null) {
+            if (casPath(loginResponse.casUrl) != null) {
                 failCount++
                 CasGate.recordFailure()
                 submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
@@ -744,7 +617,7 @@ open class XJTULogin(
      *
      * 副作用：mfaContext 写入 SAFETY_VERIFY 上下文；hasLogin 置 false。
      */
-    private fun captureSafetyVerify(response: Response, body: String): LoginResult? {
+    private fun captureSafetyVerify(response: CasResponse, body: String): LoginResult? {
         if (response.code != 200 || !isSafetyVerifyPage(body)) return null
         val secStateValue = extractHiddenInput(body, "secState")
         val mfaExecValue = extractHiddenInput(body, "execution")
@@ -752,10 +625,9 @@ open class XJTULogin(
             Log.w("XJTULogin", "captureSafetyVerify: 页面缺 secState/execution，跳过")
             return null
         }
-        val triggerUrl = response.request.url.toString()
+        val triggerUrl = response.casUrl.toString()
         val eventIdValue = extractHiddenInput(body, "_eventId").ifEmpty { "submit" }
         val submitValue = extractHiddenInput(body, "submit").ifEmpty { "Login1" }
-        Log.d("XJTULogin", "captureSafetyVerify: SAFETY_VERIFY captured, triggerUrl=${triggerUrl.redactUrl()}")
         mfaContext = MFAContext(this, secStateValue, required = true, flow = MFAFlow.SAFETY_VERIFY).also {
             it.secState = secStateValue
             it.mfaExecution = mfaExecValue
@@ -788,23 +660,20 @@ open class XJTULogin(
 
         val execution = extractExecutionValue(body)
 
-        val formBody = FormBody.Builder()
-            .add("execution", execution)
-            .add("_eventId", "submit")
-            .add("geolocation", "")
-            .add("fpVisitorId", fpVisitorId)
-            .add("trustAgent", trustAgentStr)
-            .add("username", selectedLabel)
-            .add("useDefault", "false")
-            .build()
+        val formBody = listOf(
+            "execution" to execution,
+            "_eventId" to "submit",
+            "geolocation" to "",
+            "fpVisitorId" to fpVisitorId,
+            "trustAgent" to trustAgentStr,
+            "username" to selectedLabel,
+            "useDefault" to "false",
+        )
 
-        val request = Request.Builder()
-            .url("https://login.xjtu.edu.cn/cas/login")
-            .post(formBody)
-            .build()
+        val request = CasRequest("https://login.xjtu.edu.cn/cas/login", form = formBody)
 
-        val response = client.newCall(request).execute()
-        val responseBody = response.body.string()
+        val response = client.casCall(request)
+        val responseBody = response.casText()
         chooseAccountBody = null
         // 选完身份的响应和首次登录一样要验：报错提示 / Safety Verify 二验 / 非 2xx 都不能当成功。
         // 非 2xx（含跳转到业务站后的 401）是选身份这一步没成，不是密码错，不置 credentialRejected。
@@ -825,7 +694,7 @@ open class XJTULogin(
     /**
      * 登录后钩子，子类可重写以注入自定义 Token/Header
      */
-    open fun postLogin(response: Response) {
+    open fun postLogin(response: CasResponse) {
         // 默认不做任何处理，子类可重写
     }
 
@@ -839,15 +708,14 @@ open class XJTULogin(
         // 凭据只在 TGC 过期、要重新提交密码时才用得上：免密（init 阶段 SSO）走到子类 postLogin 时
         // 凭据还没存下（见 [login]），这时 TGC 有效，照样能跳到 service，不能一上来就判无凭据
         val casUrl = "https://login.xjtu.edu.cn/cas/login?service=${
-            java.net.URLEncoder.encode(serviceUrl, "UTF-8")
+            casUrlEncoded(serviceUrl)
         }"
-        val casResp = client.newCall(Request.Builder().url(casUrl).get().build()).execute()
-        val casBody = casResp.body.string()
-        val casFinalUrl = casResp.request.url.toString()
-        Log.d("XJTULogin", "casAuthenticate: GET ${casUrl.redactUrl()} → code=${casResp.code}, finalUrl=${casFinalUrl.redactUrl()}")
+        val casResp = client.casCall(CasRequest(casUrl))
+        val casBody = casResp.casText()
+        val casFinalUrl = casResp.casUrl.toString()
 
         val execution = extractExecutionValue(casBody)
-        if (execution.isEmpty() || casPath(casResp.request.url) == null) {
+        if (execution.isEmpty() || casPath(casResp.casUrl) == null) {
             // 没停在统一认证的登录页 → SSO 可能已直接成功（重定向到了 service）；
             // 业务站页面碰巧有 execution 字段也不能往那里交密码
             Log.d("XJTULogin", "casAuthenticate: no execution → SSO redirect OK")
@@ -861,31 +729,28 @@ open class XJTULogin(
         // CAS 显示了登录页（TGC 过期），用存储凭据重新认证。
         // 经 CasGate：密码熔断中 / 退避期内直接拒绝，避免后台保活反复撞认证接口。
         Log.d("XJTULogin", "casAuthenticate: TGC expired, re-posting credentials")
-        val formBody = FormBody.Builder()
-            .add("username", username!!)
-            .add("password", encryptedPassword!!)
-            .add("execution", execution)
-            .add("_eventId", "submit")
-            .add("submit1", "Login1")
-            .add("fpVisitorId", fpVisitorId)
-            .add("currentMenu", "1")
-            .add("failN", "0")
-            .add("mfaState", "")
-            .add("geolocation", "")
-            .build()
+        val formBody = listOf(
+            "username" to username!!,
+            "password" to encryptedPassword!!,
+            "execution" to execution,
+            "_eventId" to "submit",
+            "submit1" to "Login1",
+            "fpVisitorId" to fpVisitorId,
+            "currentMenu" to "1",
+            "failN" to "0",
+            "mfaState" to "",
+            "geolocation" to "",
+        )
         val loginResp = try {
             CasGate.withCredentialPost(submittedCredential()) {
-                client.newCall(
-                    Request.Builder().url(casResp.request.url.toString()).post(formBody).build()
-                ).execute()
+                client.casCall(CasRequest(casResp.casUrl.toString(), form = formBody))
             }
         } catch (e: CasGate.ThrottledException) {
             Log.w("XJTULogin", "casAuthenticate: throttled by CasGate: ${e.message}")
             return null
         }
-        val loginBody = loginResp.body.string()
-        val loginFinalUrl = loginResp.request.url.toString()
-        Log.d("XJTULogin", "casAuthenticate: POST → code=${loginResp.code}, finalUrl=${loginFinalUrl.redactUrl()}")
+        val loginBody = loginResp.casText()
+        val loginFinalUrl = loginResp.casUrl.toString()
         // 检测 MFA 页面：若返回含 secState 则说明 TGC 过期后重新登录触发了 MFA，
         // 静默重认证无法处理 MFA，返回 null 让调用方回退到完整登录流程
         if (loginBody.contains("name=\"secState\"")) {
@@ -894,7 +759,7 @@ open class XJTULogin(
         }
         // 仍停留在 CAS 登录页 → 凭据被拒，计入失败退避；否则视为成功
         // 用 casPath 认：经 WebVPN 网关时地址是 webvpn.xjtu.edu.cn/…，明文主机名认不出，会把被拒记成成功
-        if (extractExecutionValue(loginBody).isNotEmpty() && casPath(loginResp.request.url) != null) {
+        if (extractExecutionValue(loginBody).isNotEmpty() && casPath(loginResp.casUrl) != null) {
             CasGate.recordFailure()
         } else {
             CasGate.recordSuccess()
@@ -909,116 +774,27 @@ open class XJTULogin(
      * 从服务器获取 RSA 公钥
      */
     private fun fetchRsaPublicKeyFromServer(): String {
-        val request = Request.Builder()
-            .url("https://login.xjtu.edu.cn/cas/jwt/publicKey")
-            .header("Referer", postUrl)
-            .get()
-            .build()
-        val response = client.newCall(request).execute()
-        val body = response.body.string()
+        val request = CasRequest("https://login.xjtu.edu.cn/cas/jwt/publicKey", headers = mapOf("Referer" to postUrl))
+        val response = client.casCall(request)
+        val body = response.casText()
         // 检测 HTML 错误页面 / 非 PEM 响应
         if (body.contains("<html", ignoreCase = true) || body.contains("<HTML", ignoreCase = true)) {
             throw IOException("RSA 公钥接口返回 HTML 错误页面，可能是网络代理拦截")
         }
-        Log.d("XJTULogin", "fetchRsaPublicKey: ${body.redactBody(80)}...")
         return body
     }
 
-    /**
-     * 将 PEM/原始 Base64 字符串解析为 RSA PublicKey
-     */
-    private fun parseRsaPublicKey(pemStr: String): java.security.PublicKey {
-        // 去除 PEM 头尾和空白
-        val keyStr = pemStr
-            .replace("-----BEGIN PUBLIC KEY-----", "")
-            .replace("-----END PUBLIC KEY-----", "")
-            .replace("-----BEGIN RSA PUBLIC KEY-----", "")
-            .replace("-----END RSA PUBLIC KEY-----", "")
-            .replace("\\s".toRegex(), "")
-
-        if (keyStr.isEmpty()) {
-            throw java.security.spec.InvalidKeySpecException("公钥内容为空")
-        }
-
-        val keyBytes = Base64.getMimeDecoder().decode(keyStr)
-        val keyFactory = KeyFactory.getInstance("RSA")
-
-        // 优先尝试 X.509 (PKCS#8) 格式
-        return try {
-            keyFactory.generatePublic(X509EncodedKeySpec(keyBytes))
-        } catch (e: java.security.spec.InvalidKeySpecException) {
-            // 回退：尝试 PKCS#1 格式 → 手动包装为 X.509
-            Log.w("XJTULogin", "X.509 解析失败，尝试 PKCS#1 包装: ${e.message}")
-            try {
-                val pkcs1Header = byteArrayOf(
-                    0x30.toByte(), 0x82.toByte(), 0x00.toByte(), 0x00.toByte(), // SEQUENCE (placeholder)
-                    0x30.toByte(), 0x0D.toByte(),                               // SEQUENCE
-                    0x06.toByte(), 0x09.toByte(),                               // OID
-                    0x2A.toByte(), 0x86.toByte(), 0x48.toByte(), 0x86.toByte(), // 1.2.840.113549.1.1.1 (rsaEncryption)
-                    0xF7.toByte(), 0x0D.toByte(), 0x01.toByte(), 0x01.toByte(),
-                    0x01.toByte(),
-                    0x05.toByte(), 0x00.toByte(),                               // NULL
-                    0x03.toByte(), 0x82.toByte(), 0x00.toByte(), 0x00.toByte()  // BIT STRING (placeholder)
-                )
-                val bitStringContent = byteArrayOf(0x00.toByte()) + keyBytes // prepend unused-bits byte
-                val bitStringLen = bitStringContent.size
-                // BIT STRING length (2 bytes)
-                pkcs1Header[pkcs1Header.size - 2] = ((bitStringLen shr 8) and 0xFF).toByte()
-                pkcs1Header[pkcs1Header.size - 1] = (bitStringLen and 0xFF).toByte()
-                val inner = pkcs1Header.sliceArray(4 until pkcs1Header.size) + bitStringContent
-                val totalLen = inner.size
-                val x509Bytes = byteArrayOf(
-                    0x30.toByte(), 0x82.toByte(),
-                    ((totalLen shr 8) and 0xFF).toByte(),
-                    (totalLen and 0xFF).toByte()
-                ) + inner
-                keyFactory.generatePublic(X509EncodedKeySpec(x509Bytes))
-            } catch (e2: Exception) {
-                Log.e("XJTULogin", "PKCS#1 包装也失败: ${e2.message}")
-                throw java.security.spec.InvalidKeySpecException(
-                    "无法解析 RSA 公钥（X.509 和 PKCS#1 均失败）。密钥前 60 字符: ${keyStr.take(60)}", e
-                )
-            }
-        }
-    }
-
-    /**
-     * RSA 加密密码
-     * 如果缓存的公钥解析失败，自动清除缓存并重新获取
-     */
+    /** 只在缓存公钥不可用时刷新一次，外部指定的公钥不替换。 */
     fun encryptPassword(password: String, publicKeyStr: String? = null): String {
-        // 1. 确定公钥字符串
-        val pubKey = publicKeyStr ?: run {
-            if (rsaPublicKey == null) {
-                rsaPublicKey = fetchRsaPublicKeyFromServer()
-            }
-            rsaPublicKey!!
+        val key = publicKeyStr ?: rsaPublicKey ?: fetchRsaPublicKeyFromServer().also { rsaPublicKey = it }
+        return try {
+            casEncryptPassword(key, password)
+        } catch (invalid: CasKeyException) {
+            if (publicKeyStr != null) throw invalid
+            rsaPublicKey = null
+            val newKey = fetchRsaPublicKeyFromServer().also { rsaPublicKey = it }
+            casEncryptPassword(newKey, password)
         }
-
-        // 2. 尝试解析公钥，如果缓存的失败则重新获取
-        val publicKey = try {
-            parseRsaPublicKey(pubKey)
-        } catch (e: Exception) {
-            if (publicKeyStr != null) throw e // 外部传入的 key，不可重试
-            Log.w("XJTULogin", "缓存的 RSA 公钥解析失败，重新获取: ${e.message}")
-            rsaPublicKey = null // 清除坏缓存
-            val freshKey = fetchRsaPublicKeyFromServer()
-            rsaPublicKey = freshKey
-            try {
-                parseRsaPublicKey(freshKey)
-            } catch (e2: Exception) {
-                Log.e("XJTULogin", "重新获取的 RSA 公钥仍然解析失败", e2)
-                throw RuntimeException("RSA 公钥解析失败，请检查网络或稍后重试", e2)
-            }
-        }
-
-        // 3. RSA PKCS1 加密
-        val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
-        cipher.init(Cipher.ENCRYPT_MODE, publicKey)
-        val encrypted = cipher.doFinal(password.toByteArray())
-        val base64 = Base64.getEncoder().encodeToString(encrypted)
-
-        return "__RSA__$base64"
     }
 
     /**
@@ -1034,42 +810,10 @@ open class XJTULogin(
      * 但保证「同设备同值」，足以避免兜底路径自造新设备。
      */
     private fun generateFpVisitorId(): String {
-        val seed = (stableDeviceFingerprintFields() + (System.getProperty("os.arch") ?: ""))
+        val seed = (stableDeviceFingerprintFields() + casArchitecture())
             .joinToString("|")
-        val digest = MessageDigest.getInstance("SHA-256")
-        val hash = digest.digest(seed.toByteArray())
+        val hash = casSha256(seed.encodeToByteArray())
         return hash.toHex().take(32)
-    }
-
-    // ---- HTML 解析辅助函数 ----
-
-    private fun extractExecutionValue(html: String): String {
-        val doc = Jsoup.parse(html)
-        val input = doc.select("input[name=execution]").first()
-        return input?.attr("value") ?: ""
-    }
-
-    private fun extractHiddenInput(html: String, name: String): String {
-        val doc = Jsoup.parse(html)
-        val input = doc.select("input[name=$name]").first()
-        return input?.attr("value") ?: ""
-    }
-
-
-    private fun extractMfaEnabled(html: String): Boolean {
-        // 方式1: 从 globalConfig 中提取 mfaEnabled（支持 eval 和直接赋值格式）
-        // 不尝试解析整个 JSON（可能含有难以转义的嵌套内容），直接用正则提取字段
-        val mfaRegex = """["']?mfaEnabled["']?\s*[:=]\s*["']?(true|false)["']?""".toRegex()
-        val mfaMatch = mfaRegex.find(html)
-        if (mfaMatch != null) {
-            val value = mfaMatch.groupValues[1]
-            Log.d("XJTULogin", "extractMfaEnabled: found $value in HTML")
-            return value == "true"
-        }
-
-        // 默认启用 MFA（安全兜底）
-        Log.w("XJTULogin", "extractMfaEnabled: no mfaEnabled found, defaulting to true")
-        return true
     }
 
     /** 这次提交的账号和明文密码（交给 [CasGate] 认「拒过的密码」）；还没拿到凭据时为 null。 */
@@ -1082,46 +826,6 @@ open class XJTULogin(
     /** 统一认证页面上的提示是不是在说账号密码不对（别的提示如「验证码错误」「账号被锁」不算）。 */
     private fun isCredentialAlert(alert: String): Boolean =
         CREDENTIAL_ALERT_PHRASES.any { alert.contains(it, ignoreCase = true) }
-
-    private fun extractAlertMessage(html: String): String? {
-        val doc = Jsoup.parse(html)
-        // 新版 CAS 使用 Vue <el-alert> 组件
-        val elAlert = doc.select("el-alert").first()
-        if (elAlert != null) {
-            val title = elAlert.attr("title")
-            if (title.isNotBlank()) return title
-            val text = elAlert.text().takeIf { it.isNotBlank() }
-            if (text != null) return text
-        }
-        // 旧版 CAS 使用 Bootstrap 错误样式
-        val alert = doc.select(".alert-danger, .errors, #errorMessage").first()
-        return alert?.text()?.takeIf { it.isNotBlank() }
-    }
-
-    private fun extractAccountChoices(html: String): List<AccountChoice> {
-        val doc = Jsoup.parse(html)
-        val choices = mutableListOf<AccountChoice>()
-
-        // 新版: account-wrap div + el-radio 组件 (与 Python extract_account_choices 一致)
-        doc.select("div.account-wrap").forEach { wrap ->
-            val name = wrap.select("div.name").first()?.text()?.trim() ?: ""
-            val label = wrap.select("el-radio.checkbox-radio").first()?.attr("label") ?: ""
-            if (label.isNotBlank()) {
-                choices.add(AccountChoice(name.ifEmpty { label }, label))
-            }
-        }
-        if (choices.isNotEmpty()) return choices
-
-        // 旧版: input radio 方式
-        doc.select("input[name=username][type=radio], input[name=username][type=hidden]").forEach { input ->
-            val label = input.attr("value")
-            val name = input.parent()?.text() ?: label
-            if (label.isNotBlank()) {
-                choices.add(AccountChoice(name, label))
-            }
-        }
-        return choices
-    }
 
     enum class AccountType {
         UNDERGRADUATE,
@@ -1158,19 +862,16 @@ open class XJTULogin(
          * 比看正文可靠——桌面版登录页的表单在 19KB 之后，预读一小段看不到。
          */
         @JvmStatic
-        fun isCasLoginUrl(url: HttpUrl): Boolean =
+        fun isCasLoginUrl(url: CasUrl): Boolean =
             casPath(url)?.trimEnd('/') == "/cas/login"
 
         /** 停在统一认证的任意页面上（登录、短信验证、报错页…），直连或经网关；不是则返回 null，是则返回路径。 */
         @JvmStatic
-        fun casPath(url: HttpUrl): String? {
-            val plain = com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(url.toString())?.toHttpUrlOrNull() ?: url
+        fun casPath(url: CasUrl): String? {
+            val plain = casPlainUrl(url)
             return plain.encodedPath.takeIf { plain.host == "login.xjtu.edu.cn" }
         }
 
         const val JWXT_URL = "https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"
     }
 }
-
-/** CAS 重定向 URL 里的一次性票据（ticket=ST-…）不进 release 日志。 */
-private fun String.redactTicket(): String = replace(Regex("""(ticket=)[^&#\s]+"""), "$1…")

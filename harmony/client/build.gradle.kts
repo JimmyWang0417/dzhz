@@ -45,8 +45,10 @@ val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
     from(repo.resolve("shared/data/src/commonMain/kotlin")) {
         include("**/lms/LmsParsers.kt")
-        include("**/account/AccountStore.kt", "**/platform/SecureKeyValueStore.kt")
+        include(rootProject.file("cas-sources.txt").readLines())
     }
+    from(repo.resolve("shared/data/src/ktorMain/kotlin"))
+    from(repo.resolve("app/src/main/java")) { include("**/auth/MfaDialogHost.kt") }
     from(repo.resolve("feature/score/src/commonMain/kotlin")) { exclude("**/degree/**") }
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
@@ -101,7 +103,7 @@ kotlin {
             kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
                 "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
             kotlin.srcDir(tasks.named("miuixCommon"))
-            kotlin.exclude("**/demo/**", "**/DemoAccounts.kt", "**/platform/BackHandler.kt")
+            kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt", "**/platform/BackHandler.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             dependencies {

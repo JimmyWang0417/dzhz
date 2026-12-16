@@ -26,6 +26,7 @@ on:
       - 'core/**'
       - 'data/**'
       - 'app/build.gradle.kts'
+      - 'app/src/main/java/com/xjtu/toolbox/auth/MfaDialogHost.kt'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
       - 'web/src/wasmJsMain/resources/icons/icon-512.png'

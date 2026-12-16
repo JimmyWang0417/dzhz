@@ -13,8 +13,8 @@ internal class PhoneScheduleHost(
 ) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
     private val epoch = AccountContext.switchEpoch
     override val accountId = if (source == null) "" else AccountContext.activeAccountId.orEmpty()
-    override val studentId = ""
-    override val hasCredentials = false
+    override val studentId = accountId
+    override val hasCredentials get() = isLoggedIn
     override val rememberCourseNames = false
     override val friendTimetables = null
     override val session get() = this
@@ -41,11 +41,9 @@ internal class PhoneScheduleHost(
 
     override suspend fun ensureLogin(userInitiated: Boolean): Teaching {
         if (!isLoggedIn) throw Expired()
-        return source ?: throw Expired()
+        return if (userInitiated) Teaching(campusTransport(epoch, interactive = true)) else source ?: throw Expired()
     }
     override suspend fun reAuthenticate(userInitiated: Boolean): Teaching {
-        // Recheck the bound session. A new browser login must go through PhoneApp
-        // so credentials cannot change underneath a live schedule cache.
         val bound = ensureLogin(userInitiated)
         bound.currentTerm()
         return ensureLogin(userInitiated)

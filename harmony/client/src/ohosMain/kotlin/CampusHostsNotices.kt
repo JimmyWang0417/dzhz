@@ -69,8 +69,8 @@ internal class PhoneNotices : NoticeSource {
             try {
                 if (source == NotificationSource.OA) {
                     val base = source.baseUrl
-                    val body = if (keyword == null) Host.call("http", if (page == 1) base else "$base?strPageNo=$page")
-                    else Host.call("http", base, "_ggzt=" + encodeUrlComponent(keyword) + "&_fromdeptname=&strPageNo=$page")
+                    val body = if (keyword == null) com.xjtu.toolbox.harmony.publicRequest(if (page == 1) base else "$base?strPageNo=$page")
+                    else com.xjtu.toolbox.harmony.publicRequest(base, "_ggzt=" + encodeUrlComponent(keyword) + "&_fromdeptname=&strPageNo=$page")
                     parseOaPage(body, page, searching = keyword != null)
                 } else {
                     val list = loadSite(source, page)

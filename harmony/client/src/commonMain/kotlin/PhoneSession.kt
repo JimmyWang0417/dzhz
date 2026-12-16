@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.harmony
 
-import androidx.compose.runtime.mutableStateListOf
-import com.xjtu.toolbox.account.AccountContext
 
 class HostError(message: String) : Exception(message)
 
@@ -16,37 +14,6 @@ internal fun obsoletePhoneCache(name: String): Boolean =
     privateSuffix.containsMatchIn(name) && name.substringBeforeLast("_session_") in setOf(
         "schedule_diff", "schedule_unscheduled", "course_colors_seen", "library_log", "lms_submit_log",
     )
-
-/** One ArkWeb controller owns a set of independently verified sites. */
-internal class PhoneSession<T>(val epoch: Long = AccountContext.switchEpoch) {
-    private val verified = mutableStateListOf<T>()
-    val sites: List<T> get() = verified
-    val current: Boolean get() = AccountContext.switchEpoch == epoch
-    var needsReset = false
-        private set
-
-    fun verified(site: T): Boolean {
-        if (!current || needsReset) return false
-        AccountContext.activeAccountId = "session-$epoch"
-        if (site !in verified) verified.add(site)
-        return true
-    }
-
-    // Revoking access is not consent to discard local data or to log out unrelated sites.
-    fun expire(site: T): Boolean {
-        if (!current || !verified.remove(site)) return false
-        needsReset = true
-        return true
-    }
-}
-
-internal fun endPhoneSession(clear: (String?) -> Unit): Long {
-    val previous = AccountContext.activeAccountId
-    val epoch = AccountContext.advanceSwitchEpoch()
-    AccountContext.activeAccountId = null
-    clear(previous)
-    return epoch
-}
 
 /** A web login or logout can change ArkWeb even when the user cancels the page.
  * Reject earlier responses, then verify the LMS account on the next request. */

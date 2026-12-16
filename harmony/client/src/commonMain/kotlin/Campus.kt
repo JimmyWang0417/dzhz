@@ -21,7 +21,7 @@ fun interface Transport {
     suspend fun request(url: String, form: String?): String
 }
 
-class Expired : Exception("请在学校页面完成登录后重试"), com.xjtu.toolbox.error.SessionExpiredFailure
+class Expired : Exception("登录态已失效"), com.xjtu.toolbox.error.SessionExpiredFailure
 
 private fun String.asObject(): JsonObject {
     if (trimStart().startsWith("<")) throw Expired()

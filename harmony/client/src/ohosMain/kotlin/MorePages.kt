@@ -21,7 +21,7 @@ internal val moreRoutes: Set<AppRoute> = setOf(
     AppRoute.CampusBus, AppRoute.EmptyRoom,
 )
 
-// No cookie storage or redirects. Authenticated requests stay in ArkWeb/RCP.
+// No cookie storage or redirects. Account requests use an isolated CAS client.
 internal val campusPublicClient by lazy {
     HttpClient(toolboxEngine()) {
         followRedirects = false

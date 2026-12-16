@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.*
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -48,7 +48,7 @@ import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
  * 验证码被拒时弹窗保留并提示，由用户重输。
  */
 @Composable
-fun MfaDialogHost(sessionManager: SessionManager?) {
+fun MfaDialogHost(sessionManager: MfaCoordinator?) {
     DisposableEffect(sessionManager) {
         val detach = sessionManager?.attachMfaHost()
         onDispose { detach?.invoke() }

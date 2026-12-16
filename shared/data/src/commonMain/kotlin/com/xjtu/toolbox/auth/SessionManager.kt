@@ -6,35 +6,13 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-
-/**
- * MFA 询问上下文。UI 层观察 [SessionManager.activeMfaRequest] 弹窗，
- * 用户输入验证码后调用 [submit]，取消则调用 [cancel]。验证码被服务端拒绝时 [rejections] 递增，弹窗保留让用户重输。
- */
-class MfaRequest(
-    val siteKey: String,
-    val siteName: String,
-    val mfaContext: MFAContext,
-) {
-    private val codes = Channel<String?>(Channel.CONFLATED)
-    private val _rejections = MutableStateFlow(0)
-    val rejections: StateFlow<Int> = _rejections
-
-    fun submit(code: String): Boolean = codes.trySend(code).isSuccess
-    fun cancel(): Boolean = codes.trySend(null).isSuccess
-    internal suspend fun awaitCode(): String? = codes.receive()
-    internal fun reject() { _rejections.value++ }
-}
 
 /**
  * 顶层会话管家。维护两个 [SessionBackend]、注册所有 [SiteSession]，
@@ -468,69 +446,14 @@ class SessionManager {
     }
 
     // ── MFA 状态机宿主 ──────────────────────────────────
-    private val _activeMfaRequest = MutableStateFlow<MfaRequest?>(null)
-    val activeMfaRequest: StateFlow<MfaRequest?> = _activeMfaRequest
+    val mfaCoordinator = MfaCoordinator()
+    val activeMfaRequest get() = mfaCoordinator.activeMfaRequest
+    val awaitingMfaInput get() = mfaCoordinator.awaitingMfaInput
+    fun attachMfaHost() = mfaCoordinator.attachMfaHost()
 
-    private val mfaMutex = Mutex()
-
-    private val _awaitingMfaInput = MutableStateFlow(false)
-    /** 正在等用户输验证码（不含校验验证码那次请求）；登录的总时限在这段时间里暂停。 */
-    val awaitingMfaInput: StateFlow<Boolean> = _awaitingMfaInput
-
-    /** 当前挂着的 [MfaDialogHost] 数，0 表示没有 UI 能接住 MFA 询问。 */
-    private val mfaHosts = java.util.concurrent.atomic.AtomicInteger(0)
-
-    /** [MfaDialogHost] 挂载时登记，返回的函数在卸载时调用。 */
-    fun attachMfaHost(): () -> Unit {
-        mfaHosts.incrementAndGet()
-        val detached = java.util.concurrent.atomic.AtomicBoolean(false)
-        return { if (detached.compareAndSet(false, true)) mfaHosts.decrementAndGet() }
-    }
-
-    /**
-     * [LoginState.REQUIRE_MFA] 时调用：弹窗向用户要短信验证码并当场校验，验证码不对就留在弹窗里
-     * 让用户重输（最多 [MFA_MAX_ATTEMPTS] 次）。同一时刻仅一个 MFA 询问在挂起。
-     *
-     * 每次等待都有超时：没有弹窗宿主的页面发起的询问永远等不到输入，而登录占着这一边的
-     * [LoginGate]，无限期挂起会把同一边其余站点的登录一起锁死。
-     *
-     * @return true 验证通过；false 用户取消或等待超时。
-     * @throws IOException 没有能弹窗的界面、网络失败，或验证码错得太多次。
-     */
     @Throws(IOException::class)
-    suspend fun verifyMfaWithUser(siteKey: String, siteName: String, ctx: MFAContext): Boolean {
-        if (mfaHosts.get() == 0) {
-            Log.w(TAG, "verifyMfaWithUser($siteKey): no MFA host mounted")
-            throw IOException("现在没有可以输入验证码的界面，请回到应用里再试一次")
-        }
-        return mfaMutex.withLock {
-            val req = MfaRequest(siteKey, siteName, ctx)
-            _activeMfaRequest.value = req
-            try {
-                repeat(MFA_MAX_ATTEMPTS) {
-                    _awaitingMfaInput.value = true
-                    val code = (try {
-                        kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
-                    } finally {
-                        _awaitingMfaInput.value = false
-                    }) ?: return@withLock false
-                    try {
-                        withContext(Dispatchers.IO) { ctx.verifyCode(code) }
-                        return@withLock true
-                    } catch (e: IOException) {
-                        throw e
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        req.reject() // 服务端明确拒绝了这个验证码，弹窗留着让用户重输
-                    }
-                }
-                throw IOException("验证码输错次数太多，请稍后再试")
-            } finally {
-                _activeMfaRequest.value = null
-            }
-        }
-    }
+    suspend fun verifyMfaWithUser(siteKey: String, siteName: String, ctx: MFAContext): Boolean =
+        mfaCoordinator.verifyMfaWithUser(siteKey, siteName, ctx)
 
     // ── 跨站点共享缓存 ──────────────────────────────────
     /** 设备指纹 ID。首个完成登录的 site 写入后，其余 site 复用以避免重复触发 MFA。 */
@@ -562,7 +485,7 @@ class SessionManager {
         if (backendSuffix != null && backendSuffix != accountSuffix) onAccountSwitched?.invoke()
         backendSuffix = accountSuffix
         // 挂着的 MFA 是旧账号的：验证码发到了旧账号手机上，填了也只会登进旧账号
-        _activeMfaRequest.value?.cancel()
+        activeMfaRequest.value?.cancel()
         synchronized(backendsLock) {
             // 旧 backends 的 cookieJar 不主动 clear——其磁盘文件保留以便切回该账号时复用；
             // 但主动驱逐其连接池里的空闲连接，避免频繁切账号累积 socket fd。
@@ -659,8 +582,5 @@ class SessionManager {
         /** 等校内外判定的上限。判定一般 1 秒内落定；卡住时按当前模式继续，交给失败自愈。 */
         private const val ACCESS_MODE_WAIT_MS = 15_000L
 
-        /** [verifyMfaWithUser] 每次等输入的最长时间，留够用户看到弹窗、收短信、输入。 */
-        private const val MFA_WAIT_TIMEOUT_MS = 150_000L
-        private const val MFA_MAX_ATTEMPTS = 3
     }
 }

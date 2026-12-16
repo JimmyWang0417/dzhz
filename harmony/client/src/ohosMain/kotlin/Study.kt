@@ -59,7 +59,7 @@ object ZyxfApi {
     }
 
     private suspend fun fetch(url: String): SearchResult {
-        val json = try { Host.call("http", url).safeParseJsonObject() }
+        val json = try { com.xjtu.toolbox.harmony.publicRequest(url).safeParseJsonObject() }
         catch (_: TimeoutCancellationException) { throw ServerError("资料站连接超时，请稍后重试") }
         fun entries(key: String, directory: Boolean): List<Entry> {
             val rows = json[key] as? JsonArray ?: throw ServerError("未能识别资料列表")

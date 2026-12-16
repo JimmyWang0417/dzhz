@@ -67,8 +67,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.ui.components.SmallTitle
-import com.xjtu.toolbox.ui.components.ArrowPreference
-import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -87,30 +85,6 @@ import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
-/** 由学校网页完成认证的宿主只提供已验证的服务名称和会话操作。 */
-class BrowserAccountSession(
-    val service: String,
-    val signedInServices: List<String>,
-    val busy: Boolean,
-    val login: () -> Unit,
-    val logout: () -> Unit,
-    val website: () -> Unit,
-    val logoutSummary: String = "将清除所有校园网站的登录状态。",
-) {
-    val active: Boolean get() = service in signedInServices
-}
-
-/** 三个新增入口共用。网页会话只能打开校方认证页，不回退到本地密码表单。 */
-internal fun accountLoginAction(
-    canAddAccount: Boolean,
-    browserSession: BrowserAccountSession?,
-    openCredentialDialog: () -> Unit,
-): (() -> Unit)? {
-    if (!canAddAccount || browserSession?.active == true) return null
-    if (browserSession == null) return openCredentialDialog
-    return { if (!browserSession.busy) browserSession.login() }
-}
-
 /**
  * 多账号管理页。
  *
@@ -119,7 +93,7 @@ internal fun accountLoginAction(
  */
 @Composable
 fun AccountManagerScreen(
-    accountManager: AccountsController?,
+    accountManager: AccountsController,
     /** 当前激活账号（`AccountContext.activeAccountId` 的那个值）。 */
     activeAccountId: String?,
     /** 头像照片那一格。 */
@@ -130,21 +104,19 @@ fun AccountManagerScreen(
     canManageRealAccounts: Boolean = true,
     notice: String? = null,
     onRetryNotice: (() -> Unit)? = null,
-    browserSession: BrowserAccountSession? = null,
     onBack: () -> Unit,
 ) {
-    require((accountManager == null) == (browserSession != null)) { "请选择一种账号管理方式" }
     val scope = rememberCoroutineScope()
     // 登录失败的错误触感，见下面 onSubmit 的 onFailure/catch。
     val haptics = com.xjtu.toolbox.ui.rememberHaptics()
     val activeId = activeAccountId
-    fun orderedAccounts(): List<Account> = accountManager?.accountList().orEmpty()
+    fun orderedAccounts(): List<Account> = accountManager.accountList()
         .sortedWith(
             compareByDescending<Account> { it.accountId == activeId }
                 .thenByDescending { it.lastUsedAt }
         )
 
-    var accounts by remember(browserSession != null) { mutableStateOf(orderedAccounts()) }
+    var accounts by remember { mutableStateOf(orderedAccounts()) }
 
     // 切换/新增/删除时的 busy 账号 id（避免重复点击）
     var busyAccountId by remember { mutableStateOf<String?>(null) }
@@ -162,11 +134,8 @@ fun AccountManagerScreen(
     fun refresh() { accounts = orderedAccounts() }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    val pageBusy = globalBusy || busyAccountId != null || browserSession?.busy == true
+    val pageBusy = globalBusy || busyAccountId != null
     val activeAccount = accounts.firstOrNull { it.accountId == activeId }
-    val addAccount = accountLoginAction(canAddAccount, browserSession) {
-        if (!pageBusy) showAddSheet = true
-    }
 
     LaunchedEffect(activeId, accountsRevision) {
         refresh()
@@ -188,8 +157,8 @@ fun AccountManagerScreen(
                     Icon(Icons.Default.Settings, contentDescription = "设置")
                 }
             }
-            if (addAccount != null) CouiToolbarActionButton(
-                onClick = addAccount,
+            if (canAddAccount) CouiToolbarActionButton(
+                onClick = { showAddSheet = true },
                 enabled = !pageBusy,
             ) {
                 Icon(Icons.Default.Add, contentDescription = "新增账号")
@@ -216,16 +185,14 @@ fun AccountManagerScreen(
                 accountCount = accounts.size,
                 busy = pageBusy,
                 accountPhoto = accountPhoto,
-                onAdd = addAccount,
-                browserSession = browserSession,
+                onAdd = if (canAddAccount) { { if (!pageBusy) showAddSheet = true } } else null
             )
 
-            if (accounts.isEmpty() && addAccount != null) {
+            if (accounts.isEmpty() && canAddAccount) {
                 EmptyAccountsPanel(
                     enabled = !pageBusy,
                     accountPhoto = accountPhoto,
-                    onAdd = addAccount,
-                    service = browserSession?.service,
+                    onAdd = { showAddSheet = true }
                 )
             } else if (accounts.isNotEmpty()) {
                 SmallTitle("已保存的账号（${accounts.size}）")
@@ -248,37 +215,6 @@ fun AccountManagerScreen(
                 )
             }
 
-            if (browserSession != null) {
-                var confirmLogout by remember(browserSession.signedInServices) { mutableStateOf(false) }
-                val hasSession = browserSession.signedInServices.isNotEmpty()
-                CouiSettingsCard {
-                    ArrowPreference(
-                        title = "打开${browserSession.service}网站",
-                        onClick = browserSession.website,
-                        enabled = !pageBusy,
-                    )
-                    // 校方网站可能在验证前就写入 Cookie，取消登录后仍应能手动清理。
-                    ArrowPreference(
-                        title = if (hasSession) "退出并清除会话" else "清除网页登录状态",
-                        summary = if (hasSession) browserSession.signedInServices.joinToString("、", prefix = "一并退出")
-                            else "清除本次打开的校园网站会话",
-                        onClick = { confirmLogout = true },
-                        enabled = !pageBusy,
-                    )
-                }
-                if (confirmLogout) {
-                    AccountLogoutDialog(
-                        summary = browserSession.logoutSummary,
-                        title = if (hasSession) "确认退出" else "清除网页登录状态？",
-                        confirmLabel = if (hasSession) "退出登录" else "清除",
-                        onDismiss = { confirmLogout = false },
-                        onConfirm = { if (!pageBusy) browserSession.logout() },
-                    )
-                }
-                Spacer(Modifier.height(28.dp))
-                return@Column
-            }
-            val controller = checkNotNull(accountManager)
             toast?.let {
                 LaunchedEffect(it) {
                     kotlinx.coroutines.delay(1800)
@@ -303,7 +239,7 @@ fun AccountManagerScreen(
                 globalBusy = true
                 scope.launch {
                     try {
-                        val result = controller.addAccount(user, pwd, type)
+                        val result = accountManager.addAccount(user, pwd, type)
                         result.fold(
                             onSuccess = {
                                 refresh()
@@ -337,7 +273,7 @@ fun AccountManagerScreen(
                 busyAccountId = target.accountId
                 scope.launch {
                     try {
-                        val switched = controller.switchTo(target.accountId)
+                        val switched = accountManager.switchTo(target.accountId)
                         refresh()
                         toast = if (switched != null) {
                             "已切换到 ${accountTitle(switched)}"
@@ -368,7 +304,7 @@ fun AccountManagerScreen(
                 busyAccountId = target.accountId
                 scope.launch {
                     try {
-                        controller.updatePassword(target.accountId, newPwd)
+                        accountManager.updatePassword(target.accountId, newPwd)
                         refresh()
                         toast = "已更新 ${target.accountId} 的密码"
                     } catch (e: CancellationException) {
@@ -396,7 +332,7 @@ fun AccountManagerScreen(
                 busyAccountId = target.accountId
                 scope.launch {
                     try {
-                        val removed = controller.removeAccount(target.accountId, deleteCache)
+                        val removed = accountManager.removeAccount(target.accountId, deleteCache)
                         refresh()
                         toast = if (removed) "已删除账号 ${accountTitle(target)}" else "账号不存在"
                     } catch (e: CancellationException) {
@@ -424,7 +360,6 @@ private fun ActiveAccountPanel(
     busy: Boolean,
     accountPhoto: AccountPhotoSource?,
     onAdd: (() -> Unit)?,
-    browserSession: BrowserAccountSession?,
 ) {
     Card(
         modifier = Modifier
@@ -452,8 +387,7 @@ private fun ActiveAccountPanel(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (browserSession?.active == true) "${browserSession.service}已登录"
-                        else account?.let(::accountTitle) ?: "未登录",
+                        account?.let(::accountTitle) ?: "未登录",
                         style = MiuixTheme.textStyles.title1,
                         color = MiuixTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,
@@ -462,11 +396,7 @@ private fun ActiveAccountPanel(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        when {
-                            browserSession == null -> account?.let(::displayAccountId) ?: "添加账号后可在这里快速切换"
-                            browserSession.active -> "退出后可更换账号"
-                            else -> "在校方网页登录${browserSession.service}"
-                        },
+                        account?.let(::displayAccountId) ?: "添加账号后可在这里快速切换",
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
@@ -491,11 +421,7 @@ private fun ActiveAccountPanel(
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccountInfoChip(
-                    if (browserSession == null) "已保存 $accountCount"
-                    else "已登录 ${browserSession.signedInServices.size} 个服务",
-                    MiuixTheme.colorScheme.primary,
-                )
+                AccountInfoChip("已保存 $accountCount", MiuixTheme.colorScheme.primary)
                 account?.let {
                     AccountInfoChip(it.accountType.displayName, accountAccent(it, true))
                     AccountInfoChip(lastUsedText(it.lastUsedAt), MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -510,7 +436,6 @@ private fun EmptyAccountsPanel(
     enabled: Boolean,
     accountPhoto: AccountPhotoSource?,
     onAdd: () -> Unit,
-    service: String?,
 ) {
     Card(
         modifier = Modifier
@@ -532,15 +457,14 @@ private fun EmptyAccountsPanel(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                if (service == null) "还没有保存账号" else "${service}尚未登录",
+                "还没有保存账号",
                 style = MiuixTheme.textStyles.subtitle,
                 color = MiuixTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                if (service == null) "登录统一身份认证，课表、成绩、校园卡自动同步"
-                else "请在学校页面完成认证，应用不保存密码",
+                "登录统一身份认证，课表、成绩、校园卡自动同步",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
@@ -1008,7 +932,7 @@ private fun DeleteConfirmDialog(
 }
 
 private fun displayAccountId(account: Account): String =
-    if (account.isDemoAccount) DEMO_STUDENT_ID else account.accountId
+    if (account.isDemoAccount) com.xjtu.toolbox.demo.DemoScheduleSource.STUDENT_ID else account.accountId
 
 private fun accountTitle(account: Account): String =
     account.nickname?.takeIf { it.isNotBlank() } ?: account.accountId

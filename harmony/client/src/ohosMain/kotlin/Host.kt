@@ -69,7 +69,7 @@ object Host {
         waiting[id] = result
         enqueue(id, op, value, body)
         try {
-            withTimeout(if (op == "http") 30_000L else 600_000L) { result.await() }
+            withTimeout(600_000L) { result.await() }
         } finally {
             if (waiting.remove(id) != null) {
                 synchronized(outgoingLock) { outgoing.removeAll { it.first == id } }
@@ -115,16 +115,9 @@ fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id,
 
 private var currentBack: PhoneBackDispatcher? = null
 
-internal fun resetPhoneAccount(): Long = endPhoneSession { previous ->
-    clearPhoneInbox(previous)
-    com.xjtu.toolbox.platform.clearSessionStores()
-    com.xjtu.toolbox.agent.AgentPendingPrompt.consume()?.abandon?.invoke()
-}
-
 private fun detachController() {
     currentBack?.clear()
     currentBack = null
-    resetPhoneAccount()
     Host.detach()
 }
 

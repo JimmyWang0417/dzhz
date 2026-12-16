@@ -1,8 +1,12 @@
 package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.Dp
 import com.xjtu.toolbox.account.ProfileLoginCard
+import com.xjtu.toolbox.account.ProfileLoginFields
+import com.xjtu.toolbox.account.PROFILE_LOGIN_PRIVACY_NOTE
+import com.xjtu.toolbox.account.PROFILE_LOGOUT_SUMMARY
 import com.xjtu.toolbox.account.ProfileMenuColors
 import com.xjtu.toolbox.account.ProfileTabAccount
 import com.xjtu.toolbox.account.ProfileTabContent
@@ -15,33 +19,32 @@ private val profileMenuColors = ProfileMenuColors(
     indigo = SettingsColors.Indigo, orange = SettingsColors.Orange,
 )
 
-// A verified browser session provides no student profile or saved credentials.
-private val teachingAccount = ProfileTabAccount(
-    name = "交大人",
-    subtitle = "教务已登录",
-    accountSummary = "管理本次校园会话",
-    downloadSummary = "打开系统下载目录中的文件",
-)
-
 @Composable
 internal fun PhoneProfile(
-    loggedIn: Boolean,
+    account: ProfileTabAccount?,
     busy: Boolean,
     onNavigate: (AppRoute) -> Unit,
-    onLogin: () -> Unit,
+    onLogin: (String, String) -> Unit,
     onLogout: () -> Unit,
     scrollBehavior: CouiTopBarScrollBehavior?,
     contentTopPadding: Dp,
     extraBottomPadding: Dp,
+    loginError: String?,
+    onLoginErrorChange: (String?) -> Unit,
+    loginStage: String = "认证中…",
+    loginProgress: Float = 0.1f,
+    privacyNote: String = PROFILE_LOGIN_PRIVACY_NOTE,
+    logoutSummary: String = PROFILE_LOGOUT_SUMMARY,
 ) {
+    val loginFields = remember { ProfileLoginFields() }
     ProfileTabContent(
-        account = teachingAccount.takeIf { loggedIn },
+        account = account,
         colors = profileMenuColors,
         onNavigate = onNavigate,
         showStudentInfo = false,
         showPlugins = false,
         onLogout = onLogout,
-        logoutSummary = PHONE_LOGOUT_SUMMARY,
+        logoutSummary = logoutSummary,
         feedbackSummary = "前往 GitHub 查看或提交问题",
         scrollBehavior = scrollBehavior,
         contentTopPadding = contentTopPadding,
@@ -49,11 +52,14 @@ internal fun PhoneProfile(
     ) { modifier ->
         ProfileLoginCard(
             modifier = modifier,
-            hint = "请在学校页面完成认证，再点「完成登录」",
-            privacyNote = "密码仅在学校页面输入，应用不保存密码",
+            fields = loginFields,
             isLoggingIn = busy,
-            loginStage = "正在验证会话…",
+            loginStage = loginStage,
+            loginProgress = loginProgress,
+            loginError = loginError,
+            onLoginErrorChange = onLoginErrorChange,
             onLogin = onLogin,
+            privacyNote = privacyNote,
         )
     }
 }

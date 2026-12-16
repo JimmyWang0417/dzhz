@@ -35,3 +35,10 @@ kotlin {
         }
     }
 }
+
+// Tests use loopback fixtures. A missed proxy must not resolve a campus hostname.
+tasks.withType<Test>().configureEach {
+    if (name == "jvmTest") {
+        systemProperty("jdk.net.hosts.file", file("src/jvmTest/loopback.hosts").absolutePath)
+    }
+}

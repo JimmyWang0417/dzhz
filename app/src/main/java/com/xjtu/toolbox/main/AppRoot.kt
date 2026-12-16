@@ -115,7 +115,7 @@ fun AppRoot(
     val loginState = viewModel.loginState
     val demo = if (DemoOptions.demo) checkNotNull(DemoOptions.schedule) else null
     // 留在根上的 MFA 能覆盖账号验证，临时身份期间不组合校园业务页。
-    if (demo == null || viewModel.accountManager.identityChanging) MfaDialogHost(loginState.sessionManager)
+    if (demo == null || viewModel.accountManager.identityChanging) MfaDialogHost(loginState.sessionManager?.mfaCoordinator)
     if (demo == null && viewModel.accountManager.identityChanging) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { MorphingLoader(size = 44.dp) }
         return

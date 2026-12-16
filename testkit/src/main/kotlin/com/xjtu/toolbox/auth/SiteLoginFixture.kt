@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.FakeCampusProxy
+import com.xjtu.toolbox.FakeUpstreamProxySelector
+import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.library.LibraryFakeUpstream
 import com.xjtu.toolbox.library.TestRsaKey
@@ -32,6 +34,10 @@ fun withSiteLogins(
     block: (manager: SessionManager, sites: List<SiteSession>, fake: FakeCampusProxy) -> Unit,
 ) {
     require(sessions.isNotEmpty()) { "至少要登录一个站点" }
+    FakeCampusProxy.installFakeUpstreams()
+    check(HttpClients.base.proxySelector === FakeUpstreamProxySelector) {
+        "The shared client predates the fake campus proxy. Run site fixtures in an isolated test JVM."
+    }
     val fake = FakeCampusProxy(casEnabled = true)
 
     dataRootOverride = Files.createTempDirectory("xjtu-${sessions.first().siteKey}-login-test").toFile()
@@ -48,7 +54,6 @@ fun withSiteLogins(
     }
     AccountContext.activeAccountId = null
 
-    FakeCampusProxy.installFakeUpstreams()
     fake.start()
     try {
         val manager = SessionManager().apply {

@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.auth
 
-import org.jsoup.Jsoup
+import com.xjtu.toolbox.html.dom.HtmlDom
 
 /** 「这一页是不是统一身份认证的登录/二次验证页」的纯判据。 */
 object CasLoginPages {
@@ -9,11 +9,11 @@ object CasLoginPages {
     fun isSafetyVerifyPage(html: String): Boolean {
         if (html.isBlank()) return false
         return try {
-            val doc = Jsoup.parse(html)
-            val form = doc.selectFirst("#fm1") ?: return false
-            val hasVerifyForm = form.selectFirst("input[name=secState]")?.attr("value")?.isNotEmpty() == true
-            val hasExecution = form.selectFirst("input[name=execution]")?.attr("value")?.isNotEmpty() == true
-            val hasSubmitEvent = form.selectFirst("input[name=_eventId]")?.attr("value")?.isNotEmpty() == true
+            val doc = HtmlDom.parseDocument(html)
+            val form = doc.elements().firstOrNull { it.attr("id") == "fm1" } ?: return false
+            val hasVerifyForm = form.inputValue("secState").isNotEmpty()
+            val hasExecution = form.inputValue("execution").isNotEmpty()
+            val hasSubmitEvent = form.inputValue("_eventId").isNotEmpty()
             val title = doc.selectFirst("title")?.text() ?: ""
             val hasSafetyTitle = "Safety Verify" in title
             val hasSecInitApi = "/cas/sec/initByType" in html || "\\/cas\\/sec\\/initByType" in html

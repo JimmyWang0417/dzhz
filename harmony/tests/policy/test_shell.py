@@ -22,3 +22,30 @@ class ShellChecks(unittest.TestCase):
         self.assertFalse(list(findings('Index.ets', 'onPageHide(): void { this.unsubscribe() }')))
         self.assertFalse(list(findings('Platform.kt', 'actual fun showBriefMessage(message: String) = Host.notify(message)')))
         self.assertFalse(list(findings('client/build.gradle.kts', 'kotlin.srcDir(repo.resolve("shared/model"))')))
+
+    def test_credentials_have_no_browser_alternative_in_shared_components(self):
+        folder = ROOT.parent / 'feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account'
+        sources = '\n'.join(file.read_text() for file in folder.glob('*.kt'))
+        for marker in ('BrowserAccountSession', 'browserSession', '已登录 ${', '完成登录'):
+            self.assertNotIn(marker, sources)
+        self.assertIn('accountManager: AccountsController,', sources)
+        self.assertIn('accountManager.addAccount(', sources)
+        self.assertIn('fun ProfileLoginCard(', sources)
+
+    def test_production_host_wires_shared_accounts_and_never_requests_browser_login(self):
+        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        app = (kotlin / 'PhoneApp.kt').read_text()
+        self.assertIn('AccountManagerScreen(', app)
+        self.assertIn('accountManager = accounts', app)
+        self.assertIn('MfaDialogHost(accounts.mfa)', app)
+        self.assertIn('ProfileLoginCard(', (kotlin / 'PhoneProfile.kt').read_text())
+        host = (ROOT / 'host/entry/src/main/ets/pages/Index.ets').read_text()
+        for marker in ('完成登录', 'WebCookieManager.fetchCookie', 'requestBody(', "case 'login'", "case 'http'"):
+            self.assertNotIn(marker, host)
+        for file in kotlin.glob('*.kt'):
+            self.assertNotRegex(file.read_text(), r'(?:Host\.call|browse)\(\s*"(?:login|http)"|accountManager\s*=\s*null')
+
+    def test_destroying_a_window_does_not_log_out_the_account(self):
+        source = (ROOT / 'client/src/ohosMain/kotlin/Host.kt').read_text()
+        for marker in ('resetPhoneAccount', 'endPhoneSession', 'clearPhoneInbox', 'logoutCurrent'):
+            self.assertNotIn(marker, source)

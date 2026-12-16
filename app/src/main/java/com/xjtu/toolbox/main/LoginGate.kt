@@ -93,7 +93,7 @@ internal fun LoginGate(
         failure = null
         waiting = true
         if (manager == null || !loginState.hasCredentials) {
-            failure = "请先在「我的」里登录校园账号"
+            failure = LOGIN_REQUIRED_MESSAGE
             waiting = false
             return@LaunchedEffect
         }

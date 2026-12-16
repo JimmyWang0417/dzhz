@@ -1,0 +1,89 @@
+package com.xjtu.toolbox.auth
+
+import com.xjtu.toolbox.error.UserFacingFailure
+import kotlinx.io.IOException
+
+/** Shared CAS transition loop. The caller owns the site lock and identity generation. */
+internal suspend fun XJTULogin.authenticateSite(
+    username: String,
+    password: String,
+    siteKey: String,
+    siteName: String,
+    accountType: XJTULogin.AccountType,
+    silentLogin: Boolean,
+    mfa: MfaCoordinator?,
+    checkSession: suspend () -> Unit,
+) {
+    checkSession()
+    var result = login(username, password)
+    loop@ while (true) {
+        checkSession()
+        when (result.state) {
+            LoginState.SUCCESS -> {
+                break@loop
+            }
+            LoginState.FAIL -> {
+                val msg = result.message
+                // 只有统一认证明确拒了账号密码才熔断（见 LoginResult.credentialRejected）
+                if (result.credentialRejected) {
+                    throw PasswordInvalidatedException(siteName, msg)
+                }
+                throw IOException("$siteName 登录失败：${msg.ifBlank { "未知错误" }}")
+            }
+            LoginState.REQUIRE_MFA -> {
+                val ctx = result.mfaContext
+                    ?: throw IOException("$siteName 没有返回可用的验证信息，请稍后重试")
+                // 静默流程（后台预热/保活）到此为止：不弹窗、不发短信，交回给用户下次主动进入时处理。
+                if (silentLogin) {
+                    throw MfaRequiredException(siteName)
+                }
+                // SAFETY_VERIFY：落到 Safety Verify 页时 CAS 已经下发过短信，
+                // 再调 sendVerifyCode 会重复发。MFA_DETECT 才需要主动 POST /send。
+                val mgr = mfa ?: throw MfaRequiredException(siteName)
+                mgr.requireHost()
+                if (ctx.flow == MFAFlow.MFA_DETECT) {
+                    try {
+                        ctx.sendVerifyCode()
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        throw IOException("$siteName 发送验证码失败：${e.message}", e)
+                    }
+                }
+                if (!mgr.verifyMfaWithUser(siteKey, siteName, ctx)) throw MfaCancelledException(siteName)
+                checkSession()
+                result = login()
+            }
+            LoginState.REQUIRE_CAPTCHA -> {
+                throw IOException("$siteName 需要图形验证码")
+            }
+            LoginState.REQUIRE_ACCOUNT_CHOICE -> {
+                result = login(accountType = accountType)
+            }
+        }
+    }
+}
+
+/**
+ * 本账号凭据明确无效时抛出。
+ * SessionManager 接收此异常后设置全局失效状态，阻断其余站点同一账号的后续登录尝试。
+ *
+ * 下面四个异常都实现 `UserFacingFailure`：message 是给用户看的中文短句，界面原样显示
+ * （文案口径只在 :core 的 `error/FriendlyError.kt` 一处）。父类型保持 `java.io.IOException`
+ * 不变 —— 站点层是按 IOException 记「本次登录失败、进冷却」的。
+ */
+class PasswordInvalidatedException(
+    val siteName: String = "",
+    message: String = "账号或密码无效",
+) : IOException(message), UserFacingFailure
+
+/** 用户在短信验证码弹窗里点了取消（或等待超时）。 */
+class MfaCancelledException(val siteName: String) : IOException("${siteName}的登录验证已取消"), UserFacingFailure
+
+/** 登录还没完成就切换了账号，这次登录已作废。 */
+class AccountSwitchedException(val siteName: String) : IOException("已切换账号，${siteName}的登录已取消"), UserFacingFailure
+
+class LoginCooldownException(
+    val siteName: String,
+    val retryAfterSeconds: Long,
+) : IOException("${siteName}登录刚刚失败，请 ${retryAfterSeconds} 秒后再试"), UserFacingFailure

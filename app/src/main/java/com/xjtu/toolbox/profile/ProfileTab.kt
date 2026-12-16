@@ -9,16 +9,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.xjtu.toolbox.ui.sensitive
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
@@ -28,12 +22,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.account.AccountActivation
@@ -41,6 +31,8 @@ import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
 import com.xjtu.toolbox.account.ProfileLoginCard
+import com.xjtu.toolbox.account.ProfileLoginFields
+import com.xjtu.toolbox.account.PROFILE_LOGOUT_SUMMARY
 import com.xjtu.toolbox.account.ProfileMenuColors
 import com.xjtu.toolbox.account.ProfileTabAccount
 import com.xjtu.toolbox.account.ProfileTabContent
@@ -74,8 +66,7 @@ internal fun ProfileTab(
     val activeUsername = demo?.studentId ?: loginState.activeUsername
 
     // 登录表单状态
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val loginFields = remember { ProfileLoginFields() }
     var isLoggingIn by remember { mutableStateOf(false) }
     var refreshAfterLogin by remember { mutableStateOf<AccountActivation?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
@@ -179,7 +170,6 @@ internal fun ProfileTab(
 
     // 智能登录：JWXT→核心登录→YWTB后台
     fun loginAllSystems(user: String, pwd: String) {
-        val user = user.trim()
         isLoggingIn = true
         loginError = null
         loginProgress = 0f
@@ -359,59 +349,20 @@ internal fun ProfileTab(
             if (demo == null) scope.launch { accountManager.logoutCurrent() }
             else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
         },
-        logoutSummary = "账号和缓存会保留，之后可在「账号管理」一键切回。",
+        logoutSummary = PROFILE_LOGOUT_SUMMARY,
         scrollBehavior = scrollBehavior,
         contentTopPadding = contentTopPadding,
         extraBottomPadding = extraBottomPadding,
     ) { modifier ->
         ProfileLoginCard(
             modifier = modifier,
-            hint = "用学号（或手机号）和统一认证密码登录",
-            privacyNote = "密码加密保存在本机，只发往学校统一认证",
+            fields = loginFields,
             isLoggingIn = isLoggingIn,
             loginStage = loginStage,
             loginProgress = loginProgress,
-            onLogin = {
-                if (username.isBlank() || password.isBlank()) {
-                    loginError = "请输入学号和密码"
-                } else {
-                    loginAllSystems(username, password)
-                }
-            },
-        ) {
-            TextField(
-                value = username,
-                onValueChange = { username = it; loginError = null },
-                label = "学号 / 手机号",
-                singleLine = true,
-                enabled = !isLoggingIn,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
-            )
-            Spacer(Modifier.height(12.dp))
-            var passwordVisible by remember { mutableStateOf(false) }
-            TextField(
-                value = password,
-                onValueChange = { password = it; loginError = null },
-                label = "密码",
-                singleLine = true,
-                enabled = !isLoggingIn,
-                modifier = Modifier.fillMaxWidth().sensitive(),
-                visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }, modifier = Modifier.padding(end = 8.dp)) {
-                        Icon(
-                            if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
-                        )
-                    }
-                }
-            )
-            if (loginError != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(loginError!!, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1, modifier = Modifier.padding(start = 4.dp))
-            }
-        }
+            loginError = loginError,
+            onLoginErrorChange = { loginError = it },
+            onLogin = ::loginAllSystems,
+        )
     }
 }

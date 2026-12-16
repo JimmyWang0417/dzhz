@@ -38,7 +38,7 @@ class PhoneScores(private val http: Transport) : JwappScoreSource {
         for (page in 1..50) {
             val response = http.request("$base/modules/cjcx/xscjcx.do", "querySetting=$query&pageSize=100&pageNumber=$page")
                 .phoneResponse("教务系统")
-            check(response["code"].safeString() == "0") { "教务成绩查询失败，请重新登录教务系统" }
+            check(response["code"].safeString() == "0") { "教务成绩查询失败，请稍后重试" }
             val data = response.requireObj("datas").requireObj("xscjcx")
             val count = data["totalSize"].safeIntOrNull() ?: error("成绩记录总数缺失")
             check(count >= 0 && (total == null || total == count)) { "成绩数据发生变化，请重试" }
@@ -81,7 +81,7 @@ class PhoneScores(private val http: Transport) : JwappScoreSource {
 class PhoneCard(private val http: Transport) : CampusCardSource {
     private suspend fun data(path: String, op: String): JsonObject {
         val text = http.request("$CARD/$path", null)
-        if (CampusCardContract.looksLikeMobileRequired(text)) error("请在校园卡移动端页面完成登录")
+        if (CampusCardContract.looksLikeMobileRequired(text)) throw Expired()
         if (CampusCardContract.isAuthFailureBody(text)) throw Expired()
         val root = text.phoneResponse(op)
         CampusCardContract.requireSuccess(root, op)

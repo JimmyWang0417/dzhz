@@ -3,9 +3,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.safeParseJsonObject
-import okhttp3.OkHttpClient
-import okhttp3.Response
-import java.util.Base64
+import kotlin.io.encoding.Base64
 
 private const val TAG = "YwtbLogin"
 
@@ -14,13 +12,9 @@ private const val TAG = "YwtbLogin"
  * 登录后从重定向 URL 中提取 CAS ticket（JWT），解码提取 idToken。
  * 过期后由站点会话层（[SiteSession.executeWithReAuth]）整体重登。
  *
- *  1. `android.util.Log` → `:shared:model` 的 [Log]；
- *  2. `android.util.Base64.decode(…, URL_SAFE or NO_WRAP)` → `java.util.Base64.getUrlDecoder()`
- *     —— 同一个解码器语义（JWT payload 是 base64url），补齐 padding 那两句照旧；`:data` 只发
- *     JVM / Android 两个目标，所以这里用 JDK 那份（与 `:data` 的 [Jwt] 同一个写法）。
  */
 class YwtbLogin(
-    session: OkHttpClient? = null,
+    session: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null
 ) : XJTULogin(YWTB_LOGIN_URL, session, visitorId, cachedRsaKey) {
@@ -28,9 +22,9 @@ class YwtbLogin(
     var idToken: String? = null
         private set
 
-    override fun postLogin(response: Response) {
+    override fun postLogin(response: CasResponse) {
         // 使用 OkHttp HttpUrl 解析 query parameter，自动处理 URL 编码
-        val ticketJwt = response.request.url.queryParameter("ticket")
+        val ticketJwt = response.casUrl.casParameter("ticket")
             ?.takeIf { it.isNotEmpty() }
             ?: throw RuntimeException("登录失败：无法获取 YWTB ticket")
 
@@ -46,7 +40,7 @@ class YwtbLogin(
                 else -> p
             }
         }
-        val payloadJson = String(Base64.getUrlDecoder().decode(payload64))
+        val payloadJson = Base64.UrlSafe.decode(payload64).decodeToString()
         val payload = payloadJson.safeParseJsonObject()
         idToken = payload.get("idToken")?.stringValue
             ?: throw RuntimeException("JWT 中未找到 idToken")

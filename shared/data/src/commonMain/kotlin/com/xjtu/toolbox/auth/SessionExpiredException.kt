@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.error.SessionExpiredFailure
-import java.io.IOException
+import kotlinx.io.IOException
 
 /** 「站点登录态已失效」的共享基类。 */
 open class SessionExpiredException(

@@ -1,0 +1,136 @@
+package com.xjtu.toolbox.auth
+
+import com.xjtu.toolbox.network.HttpClients
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.brotli.BrotliInterceptor
+import okhttp3.java.net.cookiejar.JavaNetCookieJar
+import java.net.CookieManager
+import java.net.CookiePolicy
+
+// JVM/Android retain their existing OkHttp API and interceptors. Only I/O changes on Native.
+typealias CasClient = OkHttpClient
+typealias CasAuthRequest = Request
+typealias CasCookieJar = CookieJar
+typealias CasResponse = Response
+typealias CasUrl = HttpUrl
+internal typealias CasLock = java.util.concurrent.locks.ReentrantLock
+
+internal fun casPause(millis: Long) {
+    try {
+        Thread.sleep(millis)
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw java.io.IOException("登录请求等待被取消", e)
+    }
+}
+
+internal fun casArchitecture(): String = System.getProperty("os.arch").orEmpty()
+internal fun casUrlEncoded(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+internal fun casService(url: String): String = java.net.URLDecoder.decode(
+    java.net.URI(url).query?.split("&")?.find { it.startsWith("service=") }?.substringAfter("service=") ?: "", "UTF-8"
+)
+internal fun casUrlOrNull(url: String): CasUrl? = url.toHttpUrlOrNull()
+internal fun casPlainUrl(url: CasUrl): CasUrl =
+    com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(url.toString())?.toHttpUrlOrNull() ?: url
+internal fun casAtSite(url: String, host: String) = com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(url, host)
+internal val CasResponse.casUrl: CasUrl get() = request.url
+internal fun CasResponse.casText(): String = body.string()
+internal fun CasResponse.casHeader(name: String): String? = header(name)
+internal inline fun <T> CasResponse.casUse(block: (CasResponse) -> T): T = use(block)
+internal val CasUrl.casEncodedPath: String get() = encodedPath
+internal fun CasUrl.casParameter(key: String): String? = queryParameter(key)
+internal fun CasUrl.casLastParameter(key: String): String? = queryParameterValues(key).lastOrNull()
+
+internal fun CasClient.casCall(request: CasRequest): CasResponse = casCall(request.toOkHttpRequest())
+internal fun CasClient.casCall(request: CasAuthRequest): CasResponse = newCall(request).execute()
+
+@Suppress("UNUSED_PARAMETER")
+internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
+
+private fun CasRequest.toOkHttpRequest(): Request {
+    val builder = Request.Builder().url(url)
+    for ((name, value) in headers) builder.header(name, value)
+    form?.let { fields ->
+        builder.post(FormBody.Builder().apply { for ((name, value) in fields) add(name, value) }.build())
+    }
+    json?.let { builder.post(it.toRequestBody("application/json".toMediaType())) }
+    return builder.build()
+}
+
+internal fun CasClient.casSaveSessionCookie(baseUrl: String, value: String) {
+    val url = checkNotNull(casUrlOrNull(baseUrl))
+    val cookie = Cookie.Builder().hostOnlyDomain(url.host).path("/").name("session")
+        .value(value).secure().httpOnly().build()
+    cookieJar.saveFromResponse(url, listOf(cookie))
+}
+
+private class LandingReached(val url: HttpUrl) : java.net.ProtocolException("login landing reached")
+
+internal fun casClient(
+    existingClient: CasClient?,
+    cookieJar: CasCookieJar?,
+    requireHttpsCredentials: Boolean,
+    isLanding: (CasUrl) -> Boolean,
+): CasClient {
+    // Cookie 管理器（internal 供应用内浏览器同步 cookies 到 WebView）
+    // 如果提供了自定义 CookieJar（如 PersistentCookieJar），则 cookieManager 仅作为兼容保留
+    val cookieManager = CookieManager().apply {
+        setCookiePolicy(CookiePolicy.ACCEPT_ALL)
+    }
+
+    // OkHttp 客户端（带 Cookie 管理和重定向）
+    return run {
+        val base = existingClient ?: HttpClients.base.newBuilder()
+            .addInterceptor(BrotliInterceptor)
+            .cookieJar(cookieJar ?: JavaNetCookieJar(cookieManager))
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        if (!requireHttpsCredentials) base else
+            // requireHttpsCredentials 时不只校验落点：凭据 POST 自身的 307/308 降级跳转会保留请求体，
+            // 落到 http 就是明文。网络拦截器逐跳生效，任何明文跳转在发送前直接失败（CodeRabbit 七轮）。
+            base.newBuilder()
+                .addNetworkInterceptor { chain ->
+                    val url = chain.request().url
+                    if (!url.isHttps) {
+                        throw java.io.IOException("credentials flow refuses cleartext hop: ${url.host}")
+                    }
+                    chain.proceed(chain.request())
+                }
+                .build()
+    }.let { c ->
+        // 落地页短路：子类认得出「凭证已经在这一跳的网址里」（[isLanding]）时不再真的去加载那一页，
+        // 当作一个空白的 200 交回，response.request.url 就是这条带凭证的网址，postLogin 照常从里面读。
+        // 网络拦截器逐跳检查、抛出；外层应用拦截器接住转成响应（网络拦截器自己不能不调 proceed）。
+        // 抛的是 ProtocolException 子类：OkHttp 不会把它当可恢复的错去换路由重试。
+        c.newBuilder()
+            .addInterceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } catch (e: LandingReached) {
+                    Response.Builder()
+                        .request(chain.request().newBuilder().url(e.url).build())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("".toResponseBody(null))
+                        .build()
+                }
+            }
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (isLanding(url)) {
+                    throw LandingReached(url)
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+    }
+}

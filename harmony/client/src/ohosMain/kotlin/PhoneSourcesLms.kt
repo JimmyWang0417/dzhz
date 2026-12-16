@@ -87,7 +87,7 @@ internal class PhoneLms(private val http: Transport, private val identity: LmsId
             val group = activity.groupId?.takeIf { it > 0 } ?: error("无法确认小组信息，请在思源学堂查看提交记录")
             "groups/$group"
         } else {
-            val user = currentUserId() ?: error("请重新登录思源学堂以查询提交记录")
+            val user = currentUserId() ?: throw Expired()
             "students/$user"
         }
         val data = request("api/activities/${activity.id}/$path/submission_list")
@@ -154,7 +154,7 @@ internal class PhoneLms(private val http: Transport, private val identity: LmsId
     override val supportsMessages = true
 
     private suspend fun notificationsPath(suffix: String = ""): String {
-        val uid = currentUserId() ?: error("请重新登录思源学堂查看消息")
+        val uid = currentUserId() ?: throw Expired()
         val filters = LmsNotificationGroups.ALL.flatMap { it.types }.joinToString("&") { "types=" + encodeUrlComponent(it) }
         return "ntf/users/$uid/notifications$suffix?$filters"
     }

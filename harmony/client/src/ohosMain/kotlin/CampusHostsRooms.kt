@@ -10,7 +10,7 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.plus
 import kotlin.time.Clock
 
-private class MissingTimetable(date: String) : Exception("${date} 的公开课表暂未发布，可登录教务网站查询。"),
+private class MissingTimetable(date: String) : Exception("${date} 的公开课表暂未发布。"),
     com.xjtu.toolbox.error.UserFacingFailure
 
 /** The shared screen only offers sources declared here. Public timetables don't
@@ -31,8 +31,8 @@ internal class PhoneRooms : EmptyRoomSource {
         require(date in valid)
         if (!force) days[date]?.let { return@withLock it }
         val raw = try {
-            Host.call("http", "$ROOMS$date.json")
-        } catch (e: HostError) {
+            com.xjtu.toolbox.harmony.publicRequest("$ROOMS$date.json")
+        } catch (e: kotlinx.io.IOException) {
             if (e.message == "服务返回 HTTP 404") throw MissingTimetable(date)
             throw e
         }

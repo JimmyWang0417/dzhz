@@ -3,8 +3,8 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
-import java.io.IOException
-import java.util.concurrent.locks.ReentrantLock
+import kotlinx.io.IOException
+import com.xjtu.toolbox.platform.synchronizedBlock
 
 /**
  * CAS 凭据提交全局闸门（防风控 / 防封号）。
@@ -41,26 +41,27 @@ object CasGate {
     private const val FAILURE_THRESHOLD = 3
 
     /** 公平锁：先到先得，避免某个子系统饿死。 */
-    private val lock = ReentrantLock(true)
+    private val lock = CasLock(true)
 
     /** 账号 → 被拒那个密码的指纹（不存明文）。 */
-    private val rejected = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val rejected = mutableMapOf<String, String>()
 
     /** 统一认证明确拒绝了这组账号密码。 */
     fun markRejected(username: String, password: String) {
-        rejected[username] = fingerprint(password)
+        val hash = fingerprint(password)
+        synchronizedBlock(rejected) { rejected[username] = hash }
     }
 
     /** 这个账号换了密码、或用户亲手确认要再验一次：放行。 */
     fun forgetRejected(username: String) {
-        rejected.remove(username)
+        synchronizedBlock(rejected) { rejected.remove(username) }
     }
 
     private fun isRejected(credential: Pair<String, String>?): Boolean =
-        credential != null && rejected[credential.first] == fingerprint(credential.second)
+        credential != null && synchronizedBlock(rejected) { rejected[credential.first] } == fingerprint(credential.second)
 
     private fun fingerprint(password: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray()).toHex()
+        casSha256(password.encodeToByteArray()).toHex()
 
     private var lastPostAt = 0L
     private var consecutiveFailures = 0
@@ -83,18 +84,13 @@ object CasGate {
         checkAllowed(credential)
         lock.lock()
         try {
-            checkAllowed(credential) // 等锁期间状态可能已变化（他人失败触发退避）
+            checkAllowedLocked(credential) // 等锁期间状态可能已变化（他人失败触发退避）
             val minInterval = if (consecutiveFailures == 0) MIN_INTERVAL_OK_MS else MIN_INTERVAL_FAIL_MS
             val sinceLast = elapsedRealtimeMs() - lastPostAt
             if (!sameFlow && sinceLast in 0 until minInterval) {
                 val wait = minInterval - sinceLast
                 Log.d(TAG, "spacing credential post by ${wait}ms")
-                try {
-                    Thread.sleep(wait)
-                } catch (e: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    throw IOException("登录请求等待被取消", e)
-                }
+                casPause(wait)
             }
             lastPostAt = elapsedRealtimeMs()
             return block()
@@ -122,18 +118,22 @@ object CasGate {
     }
 
     private fun checkAllowed(credential: Pair<String, String>?) {
+        lock.lock()
+        try {
+            checkAllowedLocked(credential)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private fun checkAllowedLocked(credential: Pair<String, String>?) {
         if (isRejected(credential)) {
             throw ThrottledException("密码已失效，已暂停自动登录以保护账号")
         }
-        lock.lock()
-        try {
-            val now = elapsedRealtimeMs()
-            if (now < backoffUntil) {
-                val remainingSeconds = ((backoffUntil - now) + 999L) / 1000L
-                throw ThrottledException("登录尝试过于频繁，已暂停 $remainingSeconds 秒以保护账号")
-            }
-        } finally {
-            lock.unlock()
+        val now = elapsedRealtimeMs()
+        if (now < backoffUntil) {
+            val remainingSeconds = ((backoffUntil - now) + 999L) / 1000L
+            throw ThrottledException("登录尝试过于频繁，已暂停 $remainingSeconds 秒以保护账号")
         }
     }
 

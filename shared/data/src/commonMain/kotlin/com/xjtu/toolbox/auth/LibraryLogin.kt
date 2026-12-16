@@ -2,10 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.platform.Log
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-
 /**
  * 图书馆座位预约系统登录
  *
@@ -23,12 +19,13 @@ import okhttp3.Response
  * 图书馆站点早年漏传了这个参数（每次登录都白取一次公钥），这是把它与其余站点对齐。
  */
 class LibraryLogin(
-    existingClient: OkHttpClient? = null,
+    existingClient: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
+    private val seatBase: String = SEAT_BASE_URL,
 ) : XJTULogin(
     // 直接认证座位系统——它本身是 CAS 服务
-    loginUrl = "http://rg.lib.xjtu.edu.cn:8086/seat/",
+    loginUrl = "$seatBase/seat/",
     existingClient = existingClient,
     visitorId = visitorId,
     cachedRsaKey = cachedRsaKey,
@@ -38,15 +35,15 @@ class LibraryLogin(
         const val SEAT_BASE_URL = "http://rg.lib.xjtu.edu.cn:8086"
     }
 
-    override fun postLogin(response: Response) {
-        val finalUrl = response.request.url.toString()
+    override fun postLogin(response: CasResponse) {
+        val finalUrl = response.casUrl.toString()
         val body = lastResponseBody  // body 已在 XJTULogin 中读取并存储
         Log.d(TAG, "postLogin: finalUrl=${finalUrl.redactUrl()}, bodyLen=${body.length}")
 
         // 因为 loginUrl 就是座位系统，init 成功后 response 已经是座位页面。
         // WebVPN 模式下 finalUrl 是 webvpn.xjtu.edu.cn/http-8086/... 包装域名，
         // 需还原为原始 URL 再判断是否已抵达座位系统（否则直连判断永远 false）。
-        if (isAtSeatSystem(finalUrl) && looksLikeSeatPage(body)) {
+        if (response.code in 200..299 && isAtSeatSystem(finalUrl) && looksLikeSeatPage(body)) {
             Log.d(TAG, "postLogin: Seat system ready (direct CAS auth succeeded)")
             return
         }
@@ -55,32 +52,25 @@ class LibraryLogin(
         // 再显式访问一次座位系统
         Log.d(TAG, "postLogin: init response not seat page, retrying explicit access...")
         try {
-            val seatRequest = Request.Builder()
-                .url("$SEAT_BASE_URL/seat/")
-                .get()
-                .build()
-            val seatResponse = client.newCall(seatRequest).execute()
-            val seatBody = seatResponse.body.use { it.string() }
-            val seatFinalUrl = seatResponse.request.url.toString()
-
+            val seatResponse = client.casCall(CasRequest("$seatBase/seat/"))
+            val seatBody = seatResponse.casText()
+            val seatFinalUrl = seatResponse.casUrl.toString()
             Log.d(TAG, "postLogin retry: code=${seatResponse.code}, finalUrl=${seatFinalUrl.redactUrl()}, bodyLen=${seatBody.length}")
 
-            if (!looksLikeSeatPage(seatBody)) Log.w(TAG, "postLogin retry: still not seat page")
+            if (seatResponse.code !in 200..299 || !isAtSeatSystem(seatFinalUrl) || !looksLikeSeatPage(seatBody)) {
+                throw kotlinx.io.IOException("图书馆登录没有完成，请重新登录")
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "postLogin retry failed", e)
+            throw e
         }
     }
 
     /** 判断最终 URL 是否已抵达座位系统（兼容直连与 WebVPN 包装域名），且不在 CAS 登录页。 */
     private fun isAtSeatSystem(finalUrl: String): Boolean {
-        if (finalUrl.contains("login.xjtu.edu.cn")) return false
-        if (finalUrl.contains("rg.lib.xjtu.edu.cn")) return true
-        // WebVPN 模式：还原 webvpn 包装 URL 后再判断
-        val original = com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(finalUrl)
-        return original?.contains("rg.lib.xjtu.edu.cn") == true
+        if (finalUrl.startsWith("$seatBase/")) return true
+        return casUrlOrNull(finalUrl)?.let { casPlainUrl(it).host == "rg.lib.xjtu.edu.cn" } == true
     }
 
-    /** 座位页内容嗅探（放宽信号，兼容壳页面/改版）。 */
     private fun looksLikeSeatPage(body: String): Boolean =
         body.contains("btn-group") || body.contains("tab-select") ||
         body.contains("seat") || body.contains("qseat") ||

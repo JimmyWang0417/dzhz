@@ -10,11 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
-// Official campus gateway URL for the seat service. This is the fixed result of
-// WebVpnUtil.getVpnUrl(LibraryPages.BASE_URL). The phone never sends credentials
-// over HTTP or handles the WebVPN cookie. Login remains in the system WebView.
-private const val LIBRARY = "https://webvpn.xjtu.edu.cn/http-8086/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38"
-internal const val LIBRARY_LOGIN = "$LIBRARY/seat/"
+private const val LIBRARY = com.xjtu.toolbox.auth.CampusSession.LIBRARY_GATEWAY
 private val validFloors = LibraryCampus.entries.flatMap { it.floorCodes }.toSet()
 private val areaCodePattern = Regex("[a-zA-Z0-9]{1,64}")
 
@@ -26,9 +22,10 @@ internal class PhoneLibrary : LibrarySource {
     private var labels = LibraryQrArea.entries.associate { it.code to it.areaLabel }
     private var floors = LibraryQrArea.entries.associate { it.code to it.floorCode }
     private val session = Mutex()
+    private val http = campusTransport(com.xjtu.toolbox.account.AccountContext.switchEpoch, interactive = true)
 
     private suspend fun request(path: String): String {
-        val html = try { Host.call("http", LIBRARY + path) }
+        val html = try { http.request(LIBRARY + path, null) }
         catch (_: TimeoutCancellationException) { error("图书馆连接超时，请稍后重试") }
         if ("id=\"loginForm\"" in html || "name=\"execution\"" in html) throw Expired()
         return html
