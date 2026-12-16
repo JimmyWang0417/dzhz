@@ -69,7 +69,7 @@ internal object WeeklyReport {
         if (lines.isEmpty()) return null
         val fallback = when {
             overdue > 0 -> "有作业过了截止还没交上，能补交的话先看最近那份。"
-            ahead.isNotEmpty() -> "下周有 DDL，提前留出时间。"
+            ahead.isNotEmpty() -> "下周有 DDL，别拖到最后一晚。"
             else -> "这周没什么压力，放松一下。"
         }
         return Facts(lines, fallback)

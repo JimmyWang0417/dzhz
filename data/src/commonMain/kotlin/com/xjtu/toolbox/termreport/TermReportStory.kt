@@ -216,7 +216,7 @@ fun TermReport.mainTitle(): TermTitle {
 
 /** 学期之最：只挑算得出来的，最多 6 条，保证尾页海报排版松弛有呼吸感。 */
 fun TermReport.highlights(): List<String> = buildList {
-    major?.let { add("专业变更：从「${it.from}」到「${it.to}」") }
+    major?.let { add("来到新专业：从「${it.from}」到「${it.to}」") }
     grades?.best?.let { add("最高分：${it.courseName} ${scoreLabel(it)}") }
     courses?.let { c ->
         if (c.busiestDay.second >= 8) add("最满的一天上了 ${c.busiestDay.second} 节课（${weekdayName(c.busiestDay.first)}）")
@@ -284,7 +284,7 @@ fun TermReport.eggs(): List<Pair<String, String>> = buildList {
         add(d.md() to "这天你在小游戏里泡了 ${s / 60} 分钟，偶尔把正事放一放、专心玩上一场也挺开心的")
     }
     card?.quietStreak?.takeIf { it.second >= 10 }?.let { (d, n) ->
-        add("$n 天" to "从 ${d.md()} 起，校园卡有 $n 天没刷")
+        add("$n 天" to "从 ${d.md()} 起，校园卡歇了 $n 天，大概是离开学校透了口气")
     }
     grades?.takeIf { it.top95 >= 3 }?.let { add("${it.top95} 门 95+" to "一学期拿了 ${it.top95} 门 95 分以上，每一门都是实打实啃下来的") }
 }

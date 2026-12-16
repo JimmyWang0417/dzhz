@@ -204,7 +204,7 @@ private fun YearReport.gradesSlide(): String? = grades?.let { g ->
             note(
                 "medal",
                 if (high) "「${it.courseName}」拿了 ${scoreLabel(it)}，查到这门的时候，嘴角压不住了吧"
-                else "今年最高分是「${it.courseName}」，${scoreLabel(it)}"
+                else "今年最拿手的是「${it.courseName}」，${scoreLabel(it)}"
             )
         }
         quote(
@@ -275,7 +275,7 @@ private fun YearReport.extrasSlide(): String? {
         // 只给等级不给分数；没测过的说清楚补测，不和图书馆、小游戏并排轻描淡写
         fitness?.let { fit ->
             val grade = fit.split(" · ").lastOrNull { it in FITNESS_GRADES }
-            add(Triple("体测", if (fitnessFailed(fit)) "这次没测过，留意体育部的补测通知" else grade ?: fit, "run"))
+            add(Triple("体测", if (fitnessFailed(fit)) "这次没测过，补测还有机会" else grade ?: fit, "run"))
         }
     }
     if (extras.size < 2) return null
@@ -365,8 +365,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
                 body("${grad.undergradDay.md()}，你和 ${grad.undergrad} 名本科同学一起结束了本科这一程")
             } else {
                 big("毕业了", 64)
-                // 「今年毕业」按入学年份加学制推；今年还有课没过的，话说软一点
-                body(if ((grades?.failed ?: 0) > 0) "今年 6 月，按学制本科这一程走到了最后" else "今年 6 月，你结束了本科这一程")
+                body("今年 6 月，你结束了本科这一程")
             }
             intake?.let { note("calendar", "${c.enrollYear} 年秋天一起进校的 ${it.people}同学，这一年各奔前程了，有空记得约一顿") }
         }
@@ -614,7 +613,7 @@ private fun YearReport.letterSlide(): String? {
         when {
             madeUp == 1 -> add("挂过的那门课后来也过了，总算把这茬翻篇了。")
             madeUp > 1 -> add("挂过的那 $madeUp 门课后来都过了，总算把这茬翻篇了。")
-            failed > 0 -> add("今年有 $failed 门课这次没过，补考和重修的通知留意一下。")
+            failed > 0 -> add("今年有 $failed 门课这次没过，补考时再把它们拿下就好。")
             stay != null -> add("那个安静的${stay.name}，食堂的灯也替你留着。")
             lateNight != null -> {
                 val at = if (lateNight.clock == "零点多") "零点多" else "凌晨 ${lateNight.clock}"
@@ -622,7 +621,7 @@ private fun YearReport.letterSlide(): String? {
             }
         }
         add(
-            if (cohort?.graduatedThisYear(year) == true && failed == 0) "走出校门后的第一个冬天，天冷了多穿点，按时吃饭。"
+            if (cohort?.graduatedThisYear(year) == true) "走出校门后的第一个冬天，天冷了多穿点，按时吃饭。"
             else "冬天冷，考完试好好睡几个懒觉。"
         )
         add("明年见。")

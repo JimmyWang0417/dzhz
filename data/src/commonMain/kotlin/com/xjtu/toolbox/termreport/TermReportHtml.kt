@@ -64,13 +64,13 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         })
 
         // 学籍专业字段变了：大类分流、试验班退出、自己申请转专业都会走到这里，程序分不出是哪种、
-        // 也分不出是不是本人想要的，所以只说事实，不恭喜、不说「不容易」
+        // 也分不出是不是本人想要的：不恭喜、不说「不容易」，只说来到了哪里
         major?.let { m ->
-            add(slide("专业变更", "#152042", "#283875", "#C7D2FE", Hero.PLANE) {
-                lead("plane", if (m.isDiversion()) "这学期，你完成了专业分流" else "这学期，你的专业有了变化")
+            add(slide("新专业", "#152042", "#283875", "#C7D2FE", Hero.PLANE) {
+                lead("plane", if (m.isDiversion()) "这学期，你完成了专业分流" else "这学期，你来到了新专业")
                 big(m.to, 40)
-                body("学籍上的专业从「${m.from}」变成了「${m.to}」" +
-                    if (m.toDept.isNotBlank() && m.toDept != m.fromDept) "，院系是${m.toDept}" else "")
+                body("从「${m.from}」来到了「${m.to}」" +
+                    if (m.toDept.isNotBlank() && m.toDept != m.fromDept) "，也成了${m.toDept}的一员" else "")
             })
         }
 
@@ -81,7 +81,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 lead("wallet", "校园卡一共花了")
                 count(c.spend.toLong(), 68, pre = "¥", sens = true)
                 if (c.isPartial) {
-                    small("注：本机仅缓存了 ${c.from.md()} 之后的流水，以下统计基于该时段")
+                    small("这台手机上的流水从 ${c.from.md()} 开始，前面的没算进来")
                 }
                 fact("刷卡天数", "${c.activeDays} 天", "calendar")
                 if (c.activeDays > 0) fact("日均", "¥%.1f".format(c.spend / c.activeDays), "coin")
@@ -219,14 +219,14 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 g.best?.let { fact("最高分", scoreLabel(it), "trophy") }
                 stacked(g.bands)
                 when {
-                    g.failed > 0 -> note("heart", "有 ${g.failed} 门课这次没过，补考和重修的安排留意教务处通知")
+                    g.failed > 0 -> note("heart", "有 ${g.failed} 门课这次没过，补考时再把它拿下，安排留意教务处通知")
                     g.top95 > 0 -> note("sparkle", "${g.top95} 门 95 分或 A+ 以上${g.best?.let { "，最高来自「${it.courseName}」" }.orEmpty()}")
                     g.best != null -> {
                         val high = (equivalentScore(g.best) ?: 0.0) >= 90.0
                         note(
                             "medal",
                             if (high) "「${g.best.courseName}」考了 ${scoreLabel(g.best)}，查到分那刻应该挺开心"
-                            else "最高分是「${g.best.courseName}」，${scoreLabel(g.best)}"
+                            else "这学期最拿手的是「${g.best.courseName}」，${scoreLabel(g.best)}"
                         )
                     }
                 }
@@ -263,12 +263,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val rank = sorted.indexOfFirst { it.second == g.gpa } + 1
                     // 「最高的一次」要有得比（至少 3 个学期）、也要真的拉开（比第二高 0.05 以上）
                     val best = rank == 1 && sorted.size >= 3 && g.gpa - sorted[1].second >= 0.05
-                    note(if (best) "medal" else "chart", when {
-                        best -> "这是你 ${g.history.size} 个学期里 GPA 最高的一次"
-                        rank == 1 -> "一共记录了 ${g.history.size} 个学期"
-                        rank > 0 -> "在你的 ${g.history.size} 个学期里排第 $rank"
-                        else -> "一共记录了 ${g.history.size} 个学期"
-                    })
+                    // 只在真是最高时说一句；别的名次图上看得到，不再配话
+                    if (best) note("medal", "这是你 ${g.history.size} 个学期里 GPA 最高的一次")
                 } else {
                     g.heaviest?.let { h ->
                         val credits = if (h.coursePoint % 1.0 == 0.0) h.coursePoint.toInt().toString() else "%.1f".format(h.coursePoint)
@@ -366,12 +362,12 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 if (detail.isNotBlank()) body(detail)
                 quote(when {
                     // 「不及格」里也有「及格」两个字，先判没过的
-                    fitnessFailed(fit) -> "这次没测过，留意体育部的补测通知"
+                    fitnessFailed(fit) -> "这次没测过，补测还有机会，留意体育部的通知"
                     "优秀" in fit -> "体测拿了优秀，平时没少去操场流汗"
                     "良好" in fit -> "体测顺利过关了，不用再惦记着补测的事"
-                    "及格" in fit -> "体测过关了"
-                    "部分已出" in fit -> "体测成绩还没出全，出齐后再来看"
-                    else -> "本学年的体测记录"
+                    "及格" in fit -> "体测过关了，补测的事不用再惦记"
+                    "部分已出" in fit -> "还有几项成绩没出，出齐了再来看一眼"
+                    else -> "体测总算测完了，平时累了多去操场吹吹风"
                 })
             })
         }
@@ -467,7 +463,11 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 lead("sparkle", "这学期的几项数据")
                 radar(p.axes)
                 quote(p.desc)
-                // 不再点名「还没点满的一格」：学业、出勤、吃饭偏低各有原因，雷达图摆出来就够了，不替人下结论
+                val growthAxes = setOf("学业", "出勤", "自律", "自习", "干饭")
+                // 毕业那学期没有下学期了，不说
+                if (farewell == null) p.axes.filter { it.first in growthAxes }.minByOrNull { it.second }?.takeIf { it.second < 0.5f }?.let { (axis, _) ->
+                    note("bulb", "「$axis」是还没点满的一格，" + "下学期可以多给它一点时间")
+                }
             })
         }
 
@@ -646,7 +646,7 @@ private fun librarySlide(l: LibraryStats): String = slide("图书馆", "#0F2030"
     if (l.leaves > 0) note("coffee", "中途暂离过 ${l.leaves} 次，出去透口气、接杯水再接着看")
     if (l.days >= 20) quote("在图书馆待过的这 ${l.days} 天，外头再吵，翻开书的那一刻都是属于你自己的")
     cite(Quotes.LIBRARY)
-    small("注：仅统计在这台手机上通过盒子保存过的预约记录")
+    small("只算在这台手机上用盒子约的座")
 }
 
 /** 作业、学辅资料、空闲教室、考试，凑成一页。 */
@@ -675,7 +675,7 @@ private fun studySlide(s: StudyStats): String = slide("作业与考试", "#131F3
         s.submitted > 0 -> quote("${s.submitted} 份作业全部交齐，没有悬着的截止日期了")
     }
     if (s.submitted + s.zyxfDownloads + s.roomQueries > 0) {
-        small("注：作业、学辅与空教室统计基于本机盒子内的使用记录")
+        small("作业、学辅和空教室，只算在盒子里留下的记录")
     }
 }
 
@@ -1119,9 +1119,6 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
         if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿和最后一次刷卡")
         quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一笔")
     })
-    // 「毕业」是按入学年份加学制推的，不是学籍上真的毕业了：这学期还有课没过的人可能要补考、延毕，
-    // 页面照旧，只把「圆满收官」「毕业快乐」这两句换软一点
-    val unsettled = (grades?.failed ?: 0) > 0
     add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {
         celebrate = true
         raw(ReportScene.graduate())
@@ -1132,11 +1129,10 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
             body("${c.first.md()}，你和 ${c.second} 名${who}同学一起结束了${stage}这一程")
         } else {
             big("毕业了", 64)
-            body(if (unsettled) "这学期结束，按学制${stage}这一程就走到最后了" else "这学期结束，${stage}这一程就圆满收官了")
+            body("这学期结束，${stage}这一程就圆满收官了")
         }
         if (!f.postgraduate) YearEvents.undergradIntake[f.enrollYear]?.let { note("calendar", "${f.enrollYear} 年秋天，你们 ${it.people}同学一起走进交大") }
-        val wish = if (unsettled) "愿往后的日子三餐按时，去往想去的地方。" else "毕业快乐，愿往后的日子三餐按时，去往想去的地方。"
-        boxNote(wish)?.let { raw(it) } ?: quote(if (unsettled) "愿往后的路越走越宽阔" else "毕业快乐，愿往后的路越走越宽阔")
+        boxNote("毕业快乐，愿往后的日子三餐按时，去往想去的地方。")?.let { raw(it) } ?: quote("毕业快乐，愿往后的路越走越宽阔")
     })
 }
 
