@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.yellowpage
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -104,7 +105,7 @@ fun YellowPageScreen(
         val all = data?.departments.orEmpty()
         if (query.isNotBlank()) {
             all.filter {
-                it.name.contains(query, ignoreCase = true) ||
+                it.name.matchesSearch(query) ||
                     it.phone.contains(query, ignoreCase = true)
             }
         } else {

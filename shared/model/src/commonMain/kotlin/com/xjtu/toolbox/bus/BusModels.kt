@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.bus
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import kotlinx.datetime.LocalDate
 
 /** 校车（`xjbus.xjtu.edu.cn`）的数据模型。上游响应里的乘客名单有意不建模，见 `BusApi`。 */
@@ -45,10 +46,10 @@ object BusRules {
 
     private fun terms(query: String): List<String> {
         val q = query.trim().removeSuffix("校区")
-        return listOf(q) + ALIASES.entries.filter { q.startsWith(it.key) }.flatMap { it.value }
+        return listOf(q) + ALIASES.entries.filter { q.startsWith(it.key) || it.key.matchesSearch(q) }.flatMap { it.value }
     }
 
-    private fun stopMatches(stop: BusStop, query: String) = terms(query).any { stop.name.contains(it, ignoreCase = true) }
+    private fun stopMatches(stop: BusStop, query: String) = terms(query).any { stop.name.matchesSearch(it) }
 
     /** 这班车是否先经过 [from] 再到 [to]；只给一头时只看这一头。方向反了不算。 */
     fun runsBetween(run: BusRun, from: String?, to: String?): Boolean {
@@ -66,7 +67,7 @@ object BusRules {
         val parts = q.split(ROUTE_SEPARATOR).filter { it.isNotBlank() }
         if (parts.size == 2) return runs.filter { runsBetween(it, parts[0], parts[1]) }
         return runs.filter { run ->
-            run.lineName.contains(q, ignoreCase = true) || run.plate.contains(q, ignoreCase = true) ||
+            run.lineName.matchesSearch(q) || run.plate.contains(q, ignoreCase = true) ||
                 run.stops.any { stopMatches(it, q) }
         }
     }

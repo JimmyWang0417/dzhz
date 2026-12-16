@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -480,7 +481,7 @@ fun EmptyRoomScreen(
                     // 全选/取消全选
                     val allSelected = sheetBuildings.isNotEmpty() && sheetSelected.size == sheetBuildings.size
                     val visibleBuildings = sheetBuildings
-                        .filter { buildingQuery.isBlank() || it.contains(buildingQuery, ignoreCase = true) }
+                        .filter { buildingQuery.isBlank() || it.matchesSearch(buildingQuery) }
                     if (sheetBuildings.isNotEmpty()) com.xjtu.toolbox.ui.components.AppOptionGroup(Modifier.padding(top = 4.dp)) {
                         com.xjtu.toolbox.ui.components.AppCheckRow("全部教学楼", allSelected) {
                             vm.setSheetSelected(if (allSelected) setOf(sheetBuildings.firstOrNull() ?: "") else sheetBuildings.toSet())

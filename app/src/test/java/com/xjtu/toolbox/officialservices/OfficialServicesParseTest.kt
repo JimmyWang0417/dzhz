@@ -72,6 +72,7 @@ class OfficialServicesParseTest {
         val cert = OfficialServicesApi.parse(raw)[0].services.single()
         assertTrue(cert.matches("在读证明"))
         assertTrue(cert.matches("zaidu zheng"))
+        assertTrue(cert.matches("zdzm"))
         assertTrue(cert.matches("教务"))
         assertFalse(cert.matches("网费"))
     }

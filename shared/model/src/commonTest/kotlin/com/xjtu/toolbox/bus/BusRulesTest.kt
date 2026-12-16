@@ -40,6 +40,13 @@ class BusRulesTest {
         assertEquals(all, BusRules.search(all, "  "))
     }
 
+    @Test fun searchUnderstandsPinyin() {
+        val all = listOf(toPort, toCity, yanta)
+        assertEquals(listOf(toPort), BusRules.search(all, "sy cxg"))
+        assertEquals(listOf(toPort), BusRules.search(all, "xq chuangxingang"))
+        assertEquals(listOf(toPort, toCity), BusRules.search(all, "bct"))
+    }
+
     @Test fun seatsLeftAndTightness() {
         assertEquals(0, run("a", "x", "y", used = 60).seatsLeft)
         assertTrue(run("a", "x", "y", used = 49).isFull)

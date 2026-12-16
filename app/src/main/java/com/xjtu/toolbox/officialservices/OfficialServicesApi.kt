@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.Base64
+import io.github.xjtudzhz.pinyin.matchesSearch
 
 /**
  * 官方服务的一项服务。[url] 为空的是「专区」，点开看 [children]。
@@ -31,7 +32,6 @@ data class OfficialService(
     val department: String = "",
     val description: String = "",
     val contact: String = "",
-    val pinyin: String = "",
     val clicks: Int = 0,
     /** 学校标成只能校内访问（`needLocalNetWork`）：校外要经 WebVPN 打开。 */
     val campusOnly: Boolean = false,
@@ -42,13 +42,8 @@ data class OfficialService(
     /** 内置浏览器打不开时的原因（点开前先在详情里给用户看）；能打开为 null。见 [officialOpenIssue]。 */
     val openIssue: String? get() = if (isZone) null else officialOpenIssue(url)
 
-    fun matches(query: String): Boolean {
-        val q = query.trim()
-        if (q.isEmpty()) return true
-        val compact = q.replace(" ", "").lowercase()
-        return name.contains(q, ignoreCase = true) || department.contains(q, ignoreCase = true) ||
-            pinyin.lowercase().contains(compact)
-    }
+    fun matches(query: String): Boolean =
+        query.isBlank() || name.matchesSearch(query) || department.matchesSearch(query)
 }
 
 data class OfficialCategory(val name: String, val services: List<OfficialService>)
@@ -157,7 +152,6 @@ class OfficialServicesApi(private val site: SiteSession) {
                 department = str("serviceDepartmentName").ifBlank { str("serviceSource") },
                 description = str("serviceDesc").trim(),
                 contact = str("contactInformation").trim(),
-                pinyin = str("servicePinYin"),
                 clicks = int("clickNum") ?: 0,
                 campusOnly = bool("needLocalNetWork"),
                 children = if (url.isEmpty()) children else emptyList(),

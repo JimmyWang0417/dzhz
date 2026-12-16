@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.util.formatByteSize
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -784,7 +785,7 @@ private fun MarketTab(
         .filter { entry -> tags.isEmpty() || entry.tags.any { it in tags } }
         .filter { entry ->
             query.isBlank() ||
-                entry.name.contains(query, ignoreCase = true) ||
+                entry.name.matchesSearch(query) ||
                 entry.summary.contains(query, ignoreCase = true)
         }
         .let { list ->
