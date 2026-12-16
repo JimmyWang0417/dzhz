@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 tests=true
 if [[ ${1:-} == --skip-tests ]]; then tests=false; shift; fi
-target=${1:-all}
+target=${1:-arm64-v8a}
 case "$target" in
     all) abis=(x86_64 arm64-v8a) ;;
     arm64-v8a|x86_64) abis=("$target") ;;

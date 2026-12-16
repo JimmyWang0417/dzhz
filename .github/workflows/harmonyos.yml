@@ -2,6 +2,11 @@ name: HarmonyOS
 
 on:
   workflow_dispatch:
+    inputs:
+      include_emulator:
+        description: 额外构建 x86_64 模拟器包
+        type: boolean
+        default: false
   workflow_call:
   push:
     branches: [feat/harmonyos, 'feat/harmonyos/**']
@@ -70,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [x86_64, arm64-v8a]
+        abi: ${{ fromJSON(inputs.include_emulator && '["arm64-v8a","x86_64"]' || '["arm64-v8a"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
