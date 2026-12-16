@@ -20,6 +20,8 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeDouble
 import okhttp3.FormBody
 import okhttp3.Request
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val TAG = "SchoolCourseApi"
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
@@ -320,6 +322,8 @@ class SchoolCourseApi(private val site: SiteSession) {
             .header("Referer", kcbcxReferer)
             .build()
 
-    private suspend fun execute(request: Request): String =
+    /** 请求和读响应体都放到 IO：调用方（ViewModel）在主线程，读 body 也是网络读，放主线程会被 StrictMode 拦下。 */
+    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         site.executeWithReAuth(request).use { it.body?.string().orEmpty() }
+    }
 }

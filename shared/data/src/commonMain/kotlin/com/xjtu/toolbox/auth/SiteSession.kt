@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import com.xjtu.toolbox.error.UserFacingFailure
@@ -592,7 +593,9 @@ abstract class SiteSession(
                 withContext(Dispatchers.IO) { response.close() }
                 throw AccountSwitchedException(siteName)
             }
-            return response
+            // 上面只在 IO 上预读了前 8KB；调用方多在主线程协程里接着读 body，超过 8KB 的那段就成了主线程
+            // 网络读，被 StrictMode 拦下（全校课程查询一页就超）。文本响应在这里整份读进内存再交出去
+            return if (bufferable(response)) withContext(Dispatchers.IO) { buffered(response) } else response
         }
 
         // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
@@ -703,6 +706,29 @@ abstract class SiteSession(
     }
 
     /** Content-Type 是否属于「可能是登录页/JSON 错误」的文本类型。缺省无 CT 时按文本处理（保守）。 */
+    /**
+     * 交回前整份读进内存的响应：明确标了文本类型、不是流（`text/event-stream`）、也没声明超大。
+     * 没写 Content-Type 的不算——可能是附件下载，照旧交给调用方自己流式读。
+     */
+    private fun bufferable(response: Response): Boolean {
+        val ct = response.header("Content-Type")?.lowercase() ?: return false
+        if ("event-stream" in ct) return false
+        if (response.body.contentLength() > MAX_BUFFERED_BODY) return false
+        return isTextualResponse(response)
+    }
+
+    /** 把 body 读完、连接放回池里，换成内存里的同一份内容。读失败照常抛给调用方（同它自己读 body 时一样）。 */
+    private fun buffered(response: Response): Response {
+        val body = response.body
+        val bytes = try {
+            body.bytes()
+        } catch (e: IOException) {
+            response.close()
+            throw e
+        }
+        return response.newBuilder().body(bytes.toResponseBody(body.contentType())).build()
+    }
+
     private fun isTextualResponse(response: Response): Boolean {
         val ct = response.header("Content-Type")?.lowercase() ?: return true
         return "json" in ct || "html" in ct || "text" in ct || "xml" in ct || "javascript" in ct
@@ -719,6 +745,8 @@ abstract class SiteSession(
 
     companion object {
         private const val TAG = "SiteSession"
+        /** 整份缓冲的上限：比这大的文本（声明了长度的）照旧流式交出。 */
+        private const val MAX_BUFFERED_BODY = 8L * 1024 * 1024
 
         /**
          * 会话新鲜度窗口。窗口内跳过探活往返；失效由 [executeWithReAuth] 兜底自愈。
