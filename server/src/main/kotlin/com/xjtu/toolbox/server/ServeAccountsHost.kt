@@ -39,6 +39,16 @@ internal class ServeAccountsHost(
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
 
+    /**
+     * 切走之前把当前账号这次会话用的设备指纹写回账号表。登录时若表里没有指纹会现生成一个，
+     * 不写回的话下次切回来又是新指纹，学校当成新设备、再要一次短信验证（#1015）。
+     */
+    private fun rememberCurrentDevice() {
+        val current = AccountContext.activeAccountId ?: return
+        val fp = session.sessionManager.fpVisitorId?.takeIf { it.isNotBlank() } ?: return
+        store.update(current) { if (it.fpVisitorId == fp) it else it.copy(fpVisitorId = fp) }
+    }
+
     /** 四条写动作串行：切换会把当前会话整个换掉，删除会清缓存，并发进来分不清谁先谁后。 */
     private val mutex = Mutex()
 
@@ -54,7 +64,10 @@ internal class ServeAccountsHost(
         }
         val already = AccountContext.activeAccountId == account.accountId
         // 已经是它就不重建会话（切账号会把 cookie / 站点会话清一遍，白切一次 = 全站重新登录）
-        if (!already) session.adoptAccount(account)
+        if (!already) {
+            rememberCurrentDevice()
+            session.adoptAccount(store.get(account.accountId) ?: account)
+        }
         store.update(account.accountId) { it.copy(lastUsedAt = now()) }
         AccountsWriteOutcome.Done(
             changed = !already,
@@ -103,7 +116,10 @@ internal class ServeAccountsHost(
         val account = Account(accountId = id, password = password, accountType = accountType, lastUsedAt = now())
         // setActive = false：激活指针（active_account）是桌面端的主键，serve 不写
         store.upsert(account, setActive = false)
-        if (activate) session.adoptAccount(account)
+        if (activate) {
+            rememberCurrentDevice()
+            session.adoptAccount(account)
+        }
         AccountsWriteOutcome.Done(
             changed = true,
             message = if (activate) "已新增 $masked 并切换过去" else "已新增 $masked（未切换；要切用 POST $ACCOUNT_PATH/switch）",

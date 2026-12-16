@@ -7,6 +7,7 @@ import android.util.Log
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.network.APP_UA
 import com.xjtu.toolbox.network.SUPERAPP_UA_SUFFIX
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,13 @@ object CasQrLogin {
         val ticket = parseTicket(scanned)
             ?: return Prepare.Err(Result.Invalid("不是西安交大扫码登录二维码"))
         val site = try {
-            sessionManager.ensureSite(TOKEN_SITE, userInitiated = true)
+            sessionManager.ensureSite(TOKEN_SITE, userInitiated = true).also {
+                // 扫码确认认的是统一认证（login.xjtu.edu.cn）自己的登录态，一网通办会话还在不代表它没过期；
+                // 和「官方服务」进页同一步，先补新（5 分钟内不重复）（#1015）
+                sessionManager.ensureYwtbWebSso()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "ensureSite(ywtb) failed: ${e.message}")
             return Prepare.Err(Result.Failed(com.xjtu.toolbox.error.FriendlyError.of(e, "获取登录状态")))
@@ -115,6 +122,10 @@ object CasQrLogin {
                     return Result.Expired("二维码已失效（${r1.code}），请在电脑上重新生成")
                 }
                 Log.d(TAG, "scan http=${r1.code} final=${r1.request.url.redactUrl()}")
+                // 落到登录页 = 统一认证没认出这台手机，电脑端不会有反应：别告诉用户「可以确认了」
+                if (r1.request.url.encodedPath.contains("/cas/login")) {
+                    return Result.Failed("统一认证登录已失效，请稍后重试")
+                }
             }
             val authorizeUrl = "https://$HOST/cas/qr/authorize/${ctx.ticket}?locale=zh_CN"
             ctx.client.newCall(ctx.build(authorizeUrl).get().build()).execute().use { r2 ->
