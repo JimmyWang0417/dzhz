@@ -74,7 +74,7 @@ python3 harmony/tools/smoke.py --install --first-launch
 python3 harmony/tools/smoke.py --install --login-page --extended
 ```
 
-本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。测试使用 `python3 harmony/tools/smoke.py --hdc 'harmony hdc' --install --login-page --extended`。扩展检查覆盖小岱独立按钮、前后台恢复、热启动草稿、各服务登录入口、冷启动空教室、通知与未登录日程。它不提交草稿或账号信息。截图在 `harmony/build/smoke/`，不上传 Actions。真实账号验收需本人在校方页面完成认证和二次验证，登录后再核对课表、考试、成绩以及会话过期和退出。不要将 Cookie、网页转储或账号截图附到日志里。
+本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。测试使用 `python3 harmony/tools/smoke.py --hdc 'harmony hdc' --install --login-page --extended`。扩展检查覆盖首页双向滚动与玻璃底栏、小岱独立按钮、前后台恢复、热启动草稿、各服务登录入口、冷启动空教室、通知与未登录日程。它不提交草稿或账号信息。截图在 `harmony/build/smoke/`，不上传 Actions。真实账号验收需本人在校方页面完成认证和二次验证，登录后再核对课表、考试、成绩以及会话过期和退出。不要将 Cookie、网页转储或账号截图附到日志里。
 
 ## 维护与持续集成
 

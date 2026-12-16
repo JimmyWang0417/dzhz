@@ -143,6 +143,27 @@ def extra_checks():
     print('PASS guest schedule and return home')
 
 
+def check_home_scroll():
+    # The tabs stay fixed. A successful swipe command alone does not prove
+    # that the shared list moved (an unmeasured top app bar can consume it).
+    x, bottom = find('学辅')
+    _, initial = find('常用功能')
+    for _ in range(2):
+        hdc('shell', 'uitest', 'uiInput', 'swipe', x, bottom * 4 // 5, x, bottom // 6, 1500)
+        time.sleep(1)
+    find('常用功能', wait=8, absent=True)
+    find('我的')
+    snapshot('glass-scroll')
+    for _ in range(3):
+        hdc('shell', 'uitest', 'uiInput', 'swipe', x, bottom // 6, x, bottom * 4 // 5, 1500)
+        time.sleep(1)
+    _, restored = find('常用功能')
+    if abs(restored - initial) > bottom // 20:
+        raise RuntimeError('Home did not scroll back to its original position')
+    print('PASS home scroll under glass navigation and return')
+
+
+
 if __name__ == '__main__':
     if args.install:
         hap = ROOT / 'build/artifacts/x86_64/dzhz-x86_64-unsigned.hap'
@@ -190,3 +211,4 @@ if __name__ == '__main__':
     print('PASS return home')
     if args.extended:
         extra_checks()
+        check_home_scroll()

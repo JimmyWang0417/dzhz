@@ -239,14 +239,21 @@ internal fun PhoneApp() {
                             // Use the same shared animated glyph and accessory slot as Android.
                             val diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp
                             val label = PIDAI_TAB.label
-                            BloubBotIcon(
-                                beat = PidaiBeat.REST,
-                                ink = MiuixTheme.colorScheme.onSurface,
-                                paper = MiuixTheme.colorScheme.surface,
-                                modifier = Modifier.size(diameter * 1.5f)
+                            // As in Android's PidaiNavButton, constrain the drawing to the
+                            // inner diameter while keeping the whole accessory tappable.
+                            Box(
+                                Modifier.size(diameter * 1.5f)
                                     .semantics { contentDescription = label }
                                     .clickable(role = Role.Button) { open(AppRoute.Agent) },
-                            )
+                                contentAlignment = androidx.compose.ui.Alignment.Center,
+                            ) {
+                                BloubBotIcon(
+                                    beat = PidaiBeat.REST,
+                                    ink = MiuixTheme.colorScheme.onSurface,
+                                    paper = MiuixTheme.colorScheme.surface,
+                                    modifier = Modifier.size(diameter),
+                                )
+                            }
                         },
                         topBar = { selected, _ ->
                             val tab = if (current == AppRoute.Agent) PIDAI_TAB else selected
@@ -298,8 +305,10 @@ internal fun PhoneApp() {
                                         login = { login(site) }, logout = { reset() }, onBack = ::back,
                                         website = { web(sites.getValue(site)) },
                                     )
+                                // HomeTopBar collapses from HomeScreen's own scroll state.
+                                // Without a measured MIUIX TopAppBar its nested connection
+                                // has no collapse limit and consumes every upward drag.
                                 current == AppRoute.Main -> HomeScreen(
-                                    scrollBehavior = scrollBehavior,
                                     host = PhoneHome(schedule.takeIf { loggedIn }, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
                                     extraBottomPadding = bottom, contentTopPadding = top,
                                     contentTopShift = insets.contentTopShift,
