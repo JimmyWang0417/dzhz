@@ -42,18 +42,17 @@ private class InboxRefreshFailure(sources: List<String>) :
 /** The shared screen handles local tasks, read state, filtering, swipe actions and undo. */
 @Composable
 internal fun PhoneInbox(
-    sessions: List<AppRoute>,
+    lms: PhoneLms?,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
     termStart: LocalDate? = null,
 ) {
     val account = AccountContext.activeAccountId
     val epoch = AccountContext.switchEpoch
-    val withLms = account != null && AppRoute.Lms() in sessions
     val expiry = LocalAuthExpiry.current
     val expired = rememberUpdatedState { expiry.onAuthExpired(AppRoute.Lms(), onBack) }
-    val source = remember(account, epoch, withLms) {
-        PhoneInboxSource(account, epoch, withLms) { expired.value() }
+    val source = remember(account, epoch, lms) {
+        PhoneInboxSource(account, epoch, lms) { expired.value() }
     }
     LaunchedEffect(source) {
         try {
@@ -83,12 +82,11 @@ internal fun PhoneInbox(
 private class PhoneInboxSource(
     private val owner: String?,
     private val epoch: Long,
-    withLms: Boolean,
+    private val lms: PhoneLms?,
     private val expired: () -> Unit,
 ) : InboxSource {
     private val lock = Mutex()
     private val notices = PhoneNotices()
-    private val lms = if (withLms) PhoneLms(Transport { url, body -> Host.call("http", url, body) }) else null
 
     private fun current() = owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
 

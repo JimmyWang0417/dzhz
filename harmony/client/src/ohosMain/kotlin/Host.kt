@@ -33,6 +33,16 @@ object Host {
     }
     private val intents = kotlinx.coroutines.channels.Channel<Pair<Boolean, String>>(capacity = 8)
     suspend fun nextIntent() = intents.receive()
+
+    // The old controller can still have requests in flight when an Ability is recreated.
+    // Its responses cannot be delivered to a new owner. Never recycle request IDs.
+    fun detach() {
+        val pending = waiting.values.toList()
+        waiting.clear()
+        synchronizedBlock(this) { outgoing.clear() }
+        while (intents.tryReceive().isSuccess) { /* discard unconsumed drafts */ }
+        pending.forEach { it.cancel() }
+    }
     fun post(op: String, value: String) = enqueue(0, op, value)
     fun notify(message: String) = enqueue(0, "toast", message)
 
@@ -76,7 +86,6 @@ object Host {
     }
 }
 
-class HostError(message: String) : Exception(message)
 
 @CName("DzhzRead")
 fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
@@ -85,6 +94,19 @@ fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
 fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())
 
 private var currentBack: PhoneBackDispatcher? = null
+
+internal fun resetPhoneAccount(): Long = endPhoneSession { previous ->
+    clearPhoneInbox(previous)
+    com.xjtu.toolbox.platform.clearSessionStores()
+    com.xjtu.toolbox.agent.AgentPendingPrompt.consume()?.abandon?.invoke()
+}
+
+private fun detachController() {
+    currentBack?.clear()
+    currentBack = null
+    resetPhoneAccount()
+    Host.detach()
+}
 
 @CName("DzhzBack")
 fun dispatchPhoneBack(): Int = try {
@@ -96,15 +118,16 @@ fun dispatchPhoneBack(): Int = try {
 
 @CName("MainArkUIViewController")
 fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
+    if (currentBack != null) detachController()
     Host.directory = requireNotNull(directory).toKString()
+    com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
     initMainHandler(env)
     val dispatcher = PhoneBackDispatcher()
     currentBack = dispatcher
     return ComposeArkUIViewController(env) {
         DisposableEffect(dispatcher) {
             onDispose {
-                dispatcher.clear()
-                if (currentBack === dispatcher) currentBack = null
+                if (currentBack === dispatcher) detachController() else dispatcher.clear()
             }
         }
         CompositionLocalProvider(LocalPhoneBack provides dispatcher) { PhoneApp() }

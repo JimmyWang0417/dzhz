@@ -136,10 +136,14 @@ internal fun PhoneApp() {
     val scope = rememberCoroutineScope()
     var epoch by remember { mutableLongStateOf(AccountContext.switchEpoch) }
     var busy by remember { mutableStateOf(false) }
-    val sessions = remember(epoch) { mutableStateListOf<AppRoute>() }
+    val session = remember(epoch) { PhoneSession<AppRoute>(epoch) }
+    val sessions = session.sites.toList()
+    var confirmReset by remember(epoch) { mutableStateOf(false) }
     val loggedIn = AppRoute.Accounts in sessions
     val announcements = remember { PhoneBulletins() }
     LaunchedEffect(announcements) { announcements.load() }
+    val lmsIdentity = remember(epoch) { LmsIdentity() }
+    val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
     val teaching = remember(epoch) { Teaching(http) }
     val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, http) }
     val agent = remember(epoch) { PhoneAgent() }
@@ -163,7 +167,11 @@ internal fun PhoneApp() {
         if (tab.target != firstPage) stack.add(tab.target)
     }
     fun external(url: String) { scope.action { Host.call("external", url) } }
-    fun web(url: String) { scope.action { Host.call("web", url) } }
+    suspend fun browse(op: String, url: String) {
+        lmsIdentity.beginWeb()
+        try { Host.call(op, url) } finally { lmsIdentity.endWeb() }
+    }
+    fun web(url: String) { scope.action { browse("web", url) } }
     fun open(route: AppRoute) {
         search.keyboard?.hide()
         val tab = tabs.tabs.firstOrNull { it.target != profile && it.target.route() == route }
@@ -188,39 +196,44 @@ internal fun PhoneApp() {
         else Host.notify("无法识别该链接")
     }
     LaunchedEffect(Unit) { while (isActive) handleIntent(Host.nextIntent()) }
-    fun reset(expired: Boolean = false) {
-        if (busy) return
+    fun reset() {
+        if (busy || !session.current) return
         busy = true
         scope.action {
             try {
                 Host.call("reset", "")
-                clearPhoneInbox(AccountContext.activeAccountId)
-                AccountContext.activeAccountId = null
-                epoch = AccountContext.advanceSwitchEpoch()
-                if (!expired) select(tabs.first)
-                Host.notify(if (expired) "会话已过期，请重新登录" else "已清除校园会话")
-            }
-            finally { busy = false }
+                if (!session.current) return@action
+                epoch = resetPhoneAccount()
+                select(tabs.first)
+                Host.notify("已清除校园会话")
+            } finally { busy = false }
         }
     }
     fun login(site: AppRoute) {
-        if (busy) return
+        if (busy || !session.current) return
+        // Without a stable school identity, a fresh CAS login could belong to someone else.
+        // Let the user keep local tasks until they explicitly clear the prior session.
+        if (session.needsReset) {
+            confirmReset = true
+            return
+        }
         busy = true
         scope.action {
             try {
-                Host.call("login", if (site == AppRoute.Library) LIBRARY_LOGIN else sites.getValue(site))
+                browse("login", if (site == AppRoute.Library) LIBRARY_LOGIN else sites.getValue(site))
+                if (!session.current) return@action
                 when (site) {
                     AppRoute.Accounts -> teaching.currentTerm()
                     AppRoute.Library -> PhoneLibrary().campus()
                     AppRoute.CampusCard -> PhoneCard(http).card()
-                    is AppRoute.Lms -> PhoneLms(http).myCourses()
+                    is AppRoute.Lms -> lms.myCourses()
                     else -> error("Unknown login target")
                 }
-                AccountContext.activeAccountId = "session-$epoch"
-                sessions.add(site)
-                Host.notify("登录成功")
+                if (session.verified(site)) Host.notify("登录成功")
             } catch (error: Exception) {
-                if (sessions.isEmpty()) withContext(NonCancellable) { Host.call("reset", "") }
+                if (session.current && !session.needsReset && sessions.isEmpty()) {
+                    withContext(NonCancellable) { Host.call("reset", "") }
+                }
                 throw error
             } finally { busy = false }
         }
@@ -239,7 +252,7 @@ internal fun PhoneApp() {
                 modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding(),
                 predictiveBack = false,
             ) {
-                key(epoch, loggedIn) {
+                key(epoch, AccountContext.activeAccountId, loggedIn) {
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
                     // replace that host, so keep each tab's store and saveable state above it.
                     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -307,8 +320,14 @@ internal fun PhoneApp() {
                                 CompositionLocalProvider(
                                     LocalViewModelStoreOwner provides (owners[tab?.id] ?: detailOwner),
                                     LocalAuthExpiry provides AuthExpiryHandler { _, _ ->
-                                        if ((site != null && site in sessions) || (current == AppRoute.Schedule && loggedIn) ||
-                                            (current == AppRoute.Inbox && AppRoute.Lms() in sessions)) reset(expired = true)
+                                        val expired = when (current) {
+                                            AppRoute.Schedule -> AppRoute.Accounts
+                                            AppRoute.Inbox -> AppRoute.Lms()
+                                            else -> site
+                                        }
+                                        if (expired != null && session.expire(expired)) {
+                                            Host.notify(accountService(expired) + "登录已过期，本次待办仍保留")
+                                        }
                                     },
                                     LocalTabRoot provides routeTab,
                                     LocalTabBottomPadding provides if (routeTab && bottom > 0.dp) bottom + 12.dp else 0.dp,
@@ -374,7 +393,7 @@ internal fun PhoneApp() {
                                         current is AppRoute.NoticeDetail -> NoticeDetailScreen(
                                             current, ::back, ::external, resolveBulletin = announcements::resolve,
                                         )
-                                        current == AppRoute.Inbox -> PhoneInbox(sessions, ::back, ::open)
+                                        current == AppRoute.Inbox -> PhoneInbox(lms.takeIf { AppRoute.Lms() in sessions }, ::back, ::open)
                                         current == AppRoute.Schedule -> {
                                             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
                                                 Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
@@ -413,7 +432,7 @@ internal fun PhoneApp() {
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {
                                             LmsScreen(
-                                                remember { PhoneLms(http) }, ::back, onOpenUrl = ::web,
+                                                lms, ::back, onOpenUrl = ::web,
                                                 initialCourseId = current.courseId, initialActivityId = current.activityId,
                                             )
                                         }
@@ -429,6 +448,13 @@ internal fun PhoneApp() {
                         },
                     )
                 }
+                if (confirmReset) AccountLogoutDialog(
+                    title = "清除原会话后再登录？",
+                    summary = "部分服务登录已过期。为避免混用账号，重新登录前需要清除原会话。" + PHONE_LOGOUT_SUMMARY,
+                    confirmLabel = "清除会话",
+                    onDismiss = { confirmReset = false },
+                    onConfirm = { confirmReset = false; reset() },
+                )
                 HomeSettingsSheet(homeSettings, { homeSettings = false }, showTips = true)
             }
         }

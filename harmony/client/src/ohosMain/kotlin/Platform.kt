@@ -3,6 +3,8 @@
 package com.xjtu.toolbox.platform
 
 import com.xjtu.toolbox.harmony.Host
+import com.xjtu.toolbox.harmony.isPhoneSessionStore
+import com.xjtu.toolbox.harmony.obsoletePhoneCache
 import com.xjtu.toolbox.platform.qr.QrReader
 import kotlinx.cinterop.*
 import kotlinx.coroutines.internal.SynchronizedObject
@@ -51,11 +53,36 @@ actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = synchronized(gu
 private val stores = mutableMapOf<String, FileStore>()
 actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = synchronized(guard) {
     stores.getOrPut(name) {
-        // A school web session is ephemeral. Never restore the previous user's inbox on a new launch.
-        if (name.startsWith("inbox_session_") || name.startsWith("self_todos_session_") ||
-            name.startsWith("notification_sources_session_")) FileStore()
+        if (isPhoneSessionStore(name)) FileStore()
         else FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), retainCorruptCopy)
     }
+}
+
+internal fun clearSessionStores() = synchronized(guard) {
+    val names = stores.keys.filter(::isPhoneSessionStore)
+    names.forEach { name ->
+        // LibraryLastSeat holds a lazy reference. Keep mixed namespaces registered
+        // so that subsequent sign-outs clear that same object again.
+        stores[name]?.clear()
+        if (name != "library_favorites" && name != "agent_page_sessions") stores.remove(name)
+    }
+}
+
+// Older builds used recyclable process IDs as disk keys. Remove only obsolete,
+// app-generated service caches. Never touch guest data, user files or settings.
+internal fun discardLegacyCampusCaches(directory: String) {
+    val dir = opendir(directory) ?: return
+    try {
+        while (true) {
+            val entry = readdir(dir) ?: break
+            val file = entry.pointed.d_name.toKString()
+            val encoded = file.removeSuffix(".new").removeSuffix(".bad")
+            if (encoded.length !in 8..192) continue
+            val name = base64UrlDecode(encoded)?.decodeToString() ?: continue
+            if (base64UrlEncode(name.encodeToByteArray()) != encoded) continue
+            if (obsoletePhoneCache(name)) unlink("$directory/$file")
+        }
+    } finally { closedir(dir) }
 }
 
 // One atomic snapshot per namespace, in the app's private filesDir. Never store credentials here.

@@ -10,8 +10,18 @@ import kotlinx.serialization.json.jsonObject
 
 /** Authenticated requests go only to the mobile host's LMS origin. The parsers
  * come from shared/data's LmsApi via harmony/tools/lms.gradle.kts. */
-class PhoneLms(private val http: Transport) : LmsSource {
+internal class PhoneLms(private val http: Transport, private val identity: LmsIdentity) : LmsSource {
     private suspend fun request(path: String, body: String? = null): JsonObject {
+        val version = identity.verify { profileId() }
+        val result = readResponse(path, body)
+        identity.checkVersion(version)
+        return result
+    }
+
+    private suspend fun profileId(): Int? =
+        readResponse("api/profile", null)["id"].safeIntOrNull()?.takeIf { it > 0 }
+
+    private suspend fun readResponse(path: String, body: String?): JsonObject {
         val root = http.request("$LMS/$path", body).phoneResponse("思源学堂")
         check(root["error"].safeString().isBlank() && root["errors"].isNull) {
             "思源学堂请求失败，请检查登录状态"
