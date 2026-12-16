@@ -98,7 +98,8 @@ jobs:
           path: |
             ~/.cache/dzhz-cpf/*.tar.gz
             ~/.ohpm/cache
-          key: harmony-linux-26.0.1.450-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts') }}
+            harmony/.deps/*.jar
+          key: harmony-linux-26.0.1.450-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts') }}
       - name: Compile Kotlin/Native, package and validate the unsigned HAP
         run: harmony/tools/build.sh --skip-tests "$ABI"
       - name: Record the checked-out source and workflow run

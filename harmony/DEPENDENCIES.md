@@ -46,6 +46,8 @@ Skiko 的[构建配置](https://gitcode.com/CPF-KMP-CMP/skiko/blob/v0.150.1-0.1.
 
 ## 制品与源码校验
 
+图标与 Shapes 源码优先取自 Maven Central。遇到限流或文件校验失败时，依次尝试 Google 托管的 Maven Central 镜像、华为云和阿里云。下载与缓存命中均使用同一份 SHA-256 校验。
+
 下列均为 SHA-256。前一组由脚本或 Gradle 生成任务校验。使用外部已安装的 SDK 或 `CPF_KOTLIN_NATIVE_HOME` 时，构建会跳过对应安装包的下载。工具链要求 Linux x86_64、JDK 21 和仓库的 Gradle 9.6.1 Wrapper。[SDK 脚本](tools/sdk.sh)同时记录官方 ZIP、备选镜像分片和解包目录的校验值。命令行工具按其原始发行条款使用，不随 HAP 分发。
 
 ```text
