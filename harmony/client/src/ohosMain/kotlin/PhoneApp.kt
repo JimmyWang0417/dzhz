@@ -1,13 +1,11 @@
 package com.xjtu.toolbox.harmony
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -16,6 +14,8 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.home.*
@@ -138,6 +138,8 @@ internal fun PhoneApp() {
     var busy by remember { mutableStateOf(false) }
     val sessions = remember(epoch) { mutableStateListOf<AppRoute>() }
     val loggedIn = AppRoute.Accounts in sessions
+    val announcements = remember { PhoneBulletins() }
+    LaunchedEffect(announcements) { announcements.load() }
     val teaching = remember(epoch) { Teaching(http) }
     val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, http) }
     val agent = remember(epoch) { PhoneAgent() }
@@ -160,13 +162,14 @@ internal fun PhoneApp() {
         stack.add(firstPage)
         if (tab.target != firstPage) stack.add(tab.target)
     }
+    fun external(url: String) { scope.action { Host.call("external", url) } }
     fun web(url: String) { scope.action { Host.call("web", url) } }
     fun open(route: AppRoute) {
         search.keyboard?.hide()
         val tab = tabs.tabs.firstOrNull { it.target != profile && it.target.route() == route }
         when {
             tab != null -> select(tab)
-            route in nativePages || route is AppRoute.Lms -> {
+            route in nativePages || route is AppRoute.Lms || route is AppRoute.NoticeDetail -> {
                 val next = ShellTarget.App(route)
                 if (next != target) stack.add(next)
             }
@@ -260,25 +263,21 @@ internal fun PhoneApp() {
                         contentWindowInsets = WindowInsets(0),
                         bottomInset = 0.dp,
                         glassStyle = glass,
-                        barAccessory = if (searchingHome) null else { form ->
-                            // Use the same shared animated glyph and accessory slot as Android.
+                        barAccessory = { form ->
                             val diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp
-                            val label = PIDAI_TAB.label
-                            // As in Android's PidaiNavButton, constrain the drawing to the
-                            // inner diameter while keeping the whole accessory tappable.
-                            Box(
-                                Modifier.size(diameter * 1.5f)
-                                    .semantics { contentDescription = label }
-                                    .clickable(role = Role.Button) { open(AppRoute.Agent) },
-                                contentAlignment = androidx.compose.ui.Alignment.Center,
-                            ) {
-                                BloubBotIcon(
-                                    beat = PidaiBeat.REST,
-                                    ink = MiuixTheme.colorScheme.onSurface,
-                                    paper = MiuixTheme.colorScheme.surface,
-                                    modifier = Modifier.size(diameter),
-                                )
+                            // Keep the accessory slot in place while searching, as on Android.
+                            val shown = androidx.compose.animation.core.animateFloatAsState(
+                                if (searchingHome) 0f else 1f, label = "orbShown",
+                            )
+                            val slot = Modifier.size(diameter * 1.5f).graphicsLayer {
+                                alpha = shown.value
+                                scaleX = 0.6f + shown.value * 0.4f
+                                scaleY = scaleX
                             }
+                            if (searchingHome) Spacer(slot.clearAndSetSemantics {})
+                            else MobilePidaiNavButton(
+                                onClick = { open(AppRoute.Agent) }, modifier = slot, diameter = diameter,
+                            )
                         },
                         topBar = if (nav.selected == null) null else { selected, _ ->
                             MainTopBar(
@@ -340,7 +339,7 @@ internal fun PhoneApp() {
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
                                         current == AppRoute.Main -> HomeScreen(
-                                            host = PhoneHome(schedule.takeIf { loggedIn }, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
+                                            host = PhoneHome(schedule.takeIf { loggedIn }, announcements, ::external, ::open, { select(tabs.tabs.last()) }, { homeSettings = true }),
                                             extraBottomPadding = bottom, contentTopPadding = top,
                                             contentTopShift = insets.contentTopShift,
                                             topBarSearch = { MobileSearchField(search) },
@@ -349,7 +348,7 @@ internal fun PhoneApp() {
                                                 ServiceSearchContent(
                                                     query = search.query, onQueryChange = { search.query = it },
                                                     topPadding = inset, openable = supported, onRoute = ::open,
-                                                    onOpenUrl = { url -> scope.action { Host.call("external", url) } },
+                                                    onOpenUrl = ::external,
                                                     accountType = AccountType.UNDERGRADUATE,
                                                     modifier = Modifier.fillMaxSize(),
                                                     onAskAgent = {
@@ -371,6 +370,9 @@ internal fun PhoneApp() {
                                                     showInboxBadge = true,
                                                 )
                                             },
+                                        )
+                                        current is AppRoute.NoticeDetail -> NoticeDetailScreen(
+                                            current, ::back, ::external, resolveBulletin = announcements::resolve,
                                         )
                                         current == AppRoute.Inbox -> PhoneInbox(sessions, ::back, ::open)
                                         current == AppRoute.Schedule -> {
@@ -436,6 +438,8 @@ internal fun PhoneApp() {
 @Composable
 private fun PhoneHome(
     schedule: PhoneScheduleHost?,
+    announcements: PhoneBulletins,
+    external: (String) -> Unit,
     open: (AppRoute) -> Unit,
     profile: () -> Unit,
     settings: () -> Unit,
@@ -465,6 +469,8 @@ private fun PhoneHome(
     val weekNow = rememberUpdatedState(HomeHero.weekNumber(term?.start, now.date))
     val nextNow = rememberUpdatedState(next)
     val inboxNow = rememberUpdatedState(rememberMobileInboxSummary(AccountContext.activeAccountId))
+    val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
+    val externalNow = rememberUpdatedState(external)
     val openNow = rememberUpdatedState(open)
     val profileNow = rememberUpdatedState(profile)
     val settingsNow = rememberUpdatedState(settings)
@@ -474,14 +480,27 @@ private fun PhoneHome(
         override val weekNumber get() = weekNow.value
         override val nextUp get() = nextNow.value
         override val inbox get() = inboxNow.value
+        override val bulletins get() = announcements.visible
+        override fun onBulletinDismiss(bulletin: Bulletin) = announcements.dismiss(bulletin)
+        override fun onBulletinTap(bulletin: Bulletin) {
+            val url = bulletin.url
+            if (url.isNullOrBlank()) onRoute(AppRoute.NoticeDetail.of(bulletin)) else externalNow.value(url)
+        }
+        override fun onBulletinDetail(bulletin: Bulletin, source: com.xjtu.toolbox.nav.SeamlessCardSource?) =
+            onRoute(AppRoute.NoticeDetail.of(bulletin))
         override val hasHomeSettings = true
         override fun onOpenHomeSettings() = settingsNow.value()
         override fun onProfile() = profileNow.value()
         override fun onRoute(route: AppRoute) = openNow.value(route)
         override fun onOpenLink(link: String) {
-            if (link.startsWith("agent:")) {
-                AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
-                onRoute(AppRoute.Agent)
+            when {
+                link.startsWith("app:") -> com.xjtu.toolbox.nav.appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
+                link.startsWith("agent:") -> {
+                    AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
+                    onRoute(AppRoute.Agent)
+                }
+                link.startsWith("tel:") -> dial(link.removePrefix("tel:"))
+                else -> externalNow.value(link)
             }
         }
     } }
@@ -492,7 +511,7 @@ private class PhoneSettings(
     override val onOpenUrl: (String) -> Unit,
     private val refresh: () -> Unit,
 ) : SettingsHost {
-    override val versionText = "HarmonyOS"
+    override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
         SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
     override val bottomBarRules = rules

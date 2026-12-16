@@ -80,3 +80,8 @@ Skia 渲染与图像处理
   libpng 见 libpng.txt。libwebp 见 libwebp.txt。
   Wuffs 使用 Apache-2.0。
   https://github.com/google/wuffs-mirror-release-c
+
+搜索
+
+  kmp-pinyin 与拼音数据采用 MIT 许可。原始版权与许可声明见
+  kmp-pinyin-LICENSE.txt 和 kmp-pinyin-NOTICE.txt。

@@ -34,6 +34,8 @@
 - [图标提取脚本](tools/icons.py)从 JetBrains 发布的 AndroidX Material Icons Core 和 Extended 1.7.3（Apache-2.0）提取引用到的 Kotlin 源码。它匹配静态导入和 `Icons.*` 引用。新增别名或动态选择图标时检查生成结果。MIUIX Symbol 是独立图标集。宿主[启动图标与头像](README.md#图标与授权)按独立的素材授权选择，与这两套图标分开管理。
 - [Kyant Shapes 1.2.1](https://github.com/Kyant0/Shapes) 使用 Maven 源码包的 `commonMain`。Backdrop 2.0.1 使用[仓库已修改的版本](../thirdparty/backdrop/README.md)的 `commonMain` 和 `skikoMain`。两者使用 Apache-2.0。核验时 `git rev-parse HEAD:thirdparty/backdrop` 为 `f50a3bd36721958859056216752cdacb8b8744f9`，此值为目录 Git tree，和上游原始源码包的摘要用途不同。
 
+- [kmp-pinyin](../thirdparty/pinyin/README.md) 使用上游仓库已纳入的 commonMain 源码。手机端和 JVM 测试通过共享模型的 searchRanked 调用。HAP 内同时包含其 MIT 许可和拼音数据声明。
+
 ## HTTP 与原生库
 
 共享网络层的 [toolboxEngine](client/src/ohosMain/kotlin/Engine.kt) 使用 `ktor-client-curl`，配合 `ktor-client-content-negotiation` 和 `ktor-serialization-kotlinx-json`。三者均为 `3.5.1-0.1.0`。引擎启用 TLS 验证，指定系统证书文件 `/system/etc/ssl/certs/cacert.pem`。设备没有可用的证书文件时应报告连接失败。升级或更换系统镜像后需重新验证证书链。
