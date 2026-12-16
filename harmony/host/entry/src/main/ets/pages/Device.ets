@@ -15,7 +15,9 @@ async function haptic(feel: string): Promise<void> {
   }
   let preset = 'haptic.effect.sharp'
   let duration = 12
-  if (feel === 'LOW_TICK') {
+  if (feel === 'CLICK') {
+    preset = 'haptic.effect.hard'
+  } else if (feel === 'LOW_TICK') {
     preset = 'haptic.effect.soft'
     duration = 7
   } else if (feel === 'SUCCESS') {

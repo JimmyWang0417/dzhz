@@ -48,6 +48,7 @@ fun shouldPlayHaptic(prefsEnabled: Boolean, ringerMode: Int?): Boolean {
 /** 语义化触感控制器。 */
 interface HapticsController {
     fun tick()
+    fun click() = tick()
     fun lowTick()
     fun success()
     fun error()

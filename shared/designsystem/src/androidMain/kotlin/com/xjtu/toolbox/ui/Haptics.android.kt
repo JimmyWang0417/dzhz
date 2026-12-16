@@ -41,6 +41,7 @@ private class AndroidHapticsController(
     }
 
     override fun tick() = play(HapticFeel.TICK)
+    override fun click() = play(HapticFeel.CLICK)
     override fun lowTick() = play(HapticFeel.LOW_TICK)
     override fun success() = play(HapticFeel.SUCCESS)
     override fun error() = play(HapticFeel.ERROR)
