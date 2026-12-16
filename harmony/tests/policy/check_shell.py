@@ -16,6 +16,18 @@ REWRITE = re.compile(r'\b(?:substring(?:After|Before)?|replace(?:First)?|filter|
 
 
 def findings(path, text):
+    if path.endswith('.sh'):
+        # The pinned MIUIX shader task is third-party Gradle code. No application input
+        # is permitted here, including files read through a separate pipeline stage.
+        commands = re.sub(r'\\\n', ' ', text)
+        for line in commands.splitlines():
+            if path == 'tools/sources.sh' and line == 'sed -n \'1,2p;5,6p;23,171p\' "$dir/miuix-squircle/build.gradle.kts" > .deps/bake.gradle.kts':
+                continue
+            if line.lstrip().startswith('#'):
+                continue
+            if re.search(r'\b(?:sed|awk|gawk|perl|cut|head|tail)\b', line) and re.search(r'\.kts?\b', line):
+                yield 'shell source transformation'
+        return
     if path.endswith('.gradle.kts'):
         # The pinned third-party MIUIX adapter has no application source inputs.
         if path == 'miuix.gradle.kts':
@@ -39,7 +51,7 @@ def findings(path, text):
 
 def inventory():
     for folder, glob in [('client/src', '*.kt'), ('host/entry/src/main/ets', '*.ets'),
-                         ('client', '*.gradle.kts'), ('tools', '*.gradle.kts')]:
+                         ('client', '*.gradle.kts'), ('tools', '*.gradle.kts'), ('tools', '*.sh')]:
         for path in sorted((ROOT / folder).rglob(glob)):
             name = path.relative_to(ROOT).as_posix()
             if 'build' not in path.relative_to(ROOT).parts:

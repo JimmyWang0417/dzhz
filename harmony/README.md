@@ -75,9 +75,9 @@ Emulator -start HarmonyPhone -bootMode coldboot -hdcPort 15555 -noWindow
 ```bash
 hdc tconn 127.0.0.1:15555
 hdc list targets -v
-hdc -t 127.0.0.1:15555 install -r "harmony/build/actions/$RUN_ID/x86_64/dzhz-x86_64-unsigned.hap"
-# 仅新装时检查协议页。脚本不代为确认。
-python3 harmony/tools/smoke.py --first-launch
+# 首次安装时要求检出与云构建相同的提交。安装前重新检查哈希、来源、架构与原生库。
+# 脚本只核对协议页面，不代为确认。
+python3 harmony/tools/smoke.py --install "$RUN_ID" --first-launch
 # 本人同意后在首次打开的账号页运行，不重启应用。
 python3 harmony/tools/smoke.py --onboarding
 # 返回主页后可单独复测日程，再运行完整访客检查。

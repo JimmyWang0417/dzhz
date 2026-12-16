@@ -18,6 +18,16 @@ class ShellChecks(unittest.TestCase):
         self.assertTrue(list(findings('tools/parser.gradle.kts', 'source.substring(1, end)')))
         self.assertTrue(list(findings('client/build.gradle.kts', 'filter { it.replace("login", "") }')))
 
+    def test_shell_extraction_of_kotlin_is_visible_to_review(self):
+        for snippet in ("sed -n '1,90p' shared/data/LmsApi.kt > output.kt",
+                        "cat app/Account.kt | awk '{print $1}'",
+                        "head -n 10 ./core/Home.kt"):
+            self.assertEqual(list(findings('tools/build.sh', snippet)), ['shell source transformation'])
+        source = (ROOT / 'tools/sources.sh').read_text()
+        self.assertFalse(list(findings('tools/sources.sh', source)))
+        self.assertTrue(list(findings('tools/sources.sh', source.replace('miuix-squircle/build.gradle.kts', 'feature/login.kt'))))
+        self.assertEqual(list(findings('tools/log.sh', "compile | sed -u '/debug/d'")), [])
+
     def test_platform_callbacks_and_shared_source_roots_are_allowed(self):
         self.assertFalse(list(findings('Index.ets', 'onPageHide(): void { this.unsubscribe() }')))
         self.assertFalse(list(findings('Platform.kt', 'actual fun showBriefMessage(message: String) = Host.notify(message)')))
