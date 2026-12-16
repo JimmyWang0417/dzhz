@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.server
 
 import com.xjtu.toolbox.dzpz.DzpzFakeUpstream
+import com.xjtu.toolbox.dzpz.FormContext
+import com.xjtu.toolbox.dzpz.SubmitResult
 import io.ktor.server.cio.CIOApplicationEngine
 import io.ktor.server.engine.EmbeddedServer
 import kotlin.test.AfterTest
@@ -8,7 +10,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObject
 
 /** 成绩单两段式提交：建申请单 → 出 PDF 票据 → 一次性下载。 */
 class ServeTranscriptWorkflowTest {
@@ -115,6 +119,51 @@ class ServeTranscriptWorkflowTest {
         assertEquals(409, http.postJson(PREVIEW_PATH, "{}").statusCode())
     }
 
+    @Test
+    fun `申请单按账号各存一格：切号后不复用、不预览上一个账号那一张（#1012）`() {
+        TranscriptPending.reset()
+        try {
+            val type = DzpzFakeUpstream.TYPE_VALUE
+            TranscriptPending.remember(formOf(1), SubmitResult(requestId = 101, sessionKey = "a", submitToken = 1L), type, ACCOUNT_A)
+
+            // 甲自己：同类型新鲜期内复用、第二段拿得到
+            assertEquals(101, TranscriptPending.reuse(type, ACCOUNT_A)?.result?.requestId)
+            assertEquals(101, TranscriptPending.last(ACCOUNT_A)?.result?.requestId)
+
+            // 乙（切号后）：同类型也不得复用甲那一张，第二段也拿不到
+            assertNull(TranscriptPending.reuse(type, ACCOUNT_B), "切号后不得复用上一个账号的申请单")
+            assertNull(TranscriptPending.last(ACCOUNT_B), "切号后第二段不得拿上一个账号的申请单去生成")
+            assertNull(TranscriptPending.last(null), "未登录空间也不该看到")
+
+            // 乙建了自己那一张，不覆盖甲的；乙用掉（forget）也不动甲的
+            TranscriptPending.remember(formOf(2), SubmitResult(requestId = 202, sessionKey = "b", submitToken = 2L), type, ACCOUNT_B)
+            assertEquals(202, TranscriptPending.reuse(type, ACCOUNT_B)?.result?.requestId)
+            assertEquals(101, TranscriptPending.reuse(type, ACCOUNT_A)?.result?.requestId, "切回甲：它自己那一张还在")
+            TranscriptPending.forget(ACCOUNT_B)
+            assertNull(TranscriptPending.last(ACCOUNT_B))
+            assertEquals(101, TranscriptPending.last(ACCOUNT_A)?.result?.requestId)
+
+            // 新鲜期照旧只看本账号那一张的时间
+            val later = System.currentTimeMillis() + DZPZ_PENDING_TTL_MS + 1
+            assertNull(TranscriptPending.reuse(type, ACCOUNT_A, nowMs = later), "过了新鲜期不复用")
+        } finally {
+            TranscriptPending.reset()
+        }
+    }
+
+    private fun formOf(workflowId: Int) = FormContext(
+        workflowId = workflowId,
+        params = JsonObject(emptyMap()),
+        submitParams = JsonObject(emptyMap()),
+        maindata = JsonObject(emptyMap()),
+        typeOptions = emptyList(),
+        linkageUUID = "",
+        signatureAttributesStr = "",
+        signatureSecretKey = "",
+        defaultDate = "",
+        defaultRequestName = "",
+    )
+
     private companion object {
         val LOGIN_BODY =
             """{"username":"${com.xjtu.toolbox.library.LibraryFakeUpstream.USERNAME}","password":"${com.xjtu.toolbox.library.LibraryFakeUpstream.PASSWORD}"}"""
@@ -122,6 +171,10 @@ class ServeTranscriptWorkflowTest {
         const val SUBMIT_PATH = "$API_PREFIX/$DZPZ_SEGMENT/$DZPZ_TRANSCRIPT_SUBMIT"
         const val PREVIEW_PATH = "$API_PREFIX/$DZPZ_SEGMENT/$DZPZ_TRANSCRIPT_PREVIEW"
         const val DOWNLOAD_PATH = "$API_PREFIX/$DZPZ_SEGMENT/$DZPZ_TRANSCRIPT_DOWNLOAD"
+
+        /** 两个账号（只当键用，不打任何站点）。 */
+        const val ACCOUNT_A = "test-account-a"
+        const val ACCOUNT_B = "test-account-b"
 
         /** 隐私红线的钉子组：键名 + 典型值（学号/姓名都来自夹具备份，不是真人）。 */
         val IDENTITY = listOf(

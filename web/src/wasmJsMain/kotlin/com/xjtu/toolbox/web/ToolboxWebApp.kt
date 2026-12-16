@@ -219,7 +219,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
                 // 演示不读真实课表，无法确认浏览器里那份课表还属于当前 Serve 账号。
-                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeScheduleCache()
+                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeAccountCaches()
             }
 
             override fun leave(): Boolean {

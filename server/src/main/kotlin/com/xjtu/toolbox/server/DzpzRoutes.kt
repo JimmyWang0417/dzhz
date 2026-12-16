@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.dzpz.AppTranscriptSource
 import com.xjtu.toolbox.dzpz.DzpzDocuments
@@ -56,6 +57,8 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
             if (!session.authenticated) return@post call.respondLoginRequired()
             val body = call.receiveOrNull<DzpzTranscriptSubmitRequest>()
                 ?: return@post call.respondBadRequestMessage(DZPZ_SUBMIT_BODY_MESSAGE)
+            // 这一发属于哪个账号：进门时定死（申请单按账号各存一格，#1012）
+            val accountId = AccountContext.activeAccountId
             try {
                 val source = AppTranscriptSource(session.dzpzSite())
                 val form = source.loadCreateForm(DzpzDocuments.TRANSCRIPT.workflowId)
@@ -64,8 +67,8 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
                 if (form.typeOptions.none { it.value == type }) {
                     return@post call.respondBadRequestMessage(DZPZ_SUBMIT_TYPE_MESSAGE)
                 }
-                // 幂等：看目标状态 —— 同一类型的申请单还新鲜就不重建（重复点击不会开第二张）
-                val fresh = TranscriptPending.reuse(type)
+                // 幂等：看目标状态 —— 本账号同一类型的申请单还新鲜就不重建（重复点击不会开第二张）
+                val fresh = TranscriptPending.reuse(type, accountId)
                 if (fresh != null) {
                     return@post call.respond(
                         ApiEnvelope.ok(
@@ -80,7 +83,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
                 }
                 val linkage = source.getLinkageData(form, type)
                 val created = source.submitCreate(form, linkage, type)
-                TranscriptPending.remember(form, created, type)
+                TranscriptPending.remember(form, created, type, accountId)
                 call.respond(
                     ApiEnvelope.ok(
                         DzpzTranscriptSubmitData(
@@ -99,7 +102,9 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
         // ── 第二段：生成 + 签章 + 取下载信息 ⇒ 交回一张一次性票据 ──
         post(DZPZ_TRANSCRIPT_PREVIEW) {
             if (!session.authenticated) return@post call.respondLoginRequired()
-            val pending = TranscriptPending.last()
+            // 只认当前账号自己的那一张：切号后不得拿上一个账号的申请单去生成（#1012）
+            val accountId = AccountContext.activeAccountId
+            val pending = TranscriptPending.last(accountId)
                 ?: return@post call.respondActionRejected(DZPZ_PREVIEW_NO_SUBMIT_MESSAGE)
             try {
                 val source = AppTranscriptSource(session.dzpzSite())
@@ -111,7 +116,7 @@ internal fun Route.dzpzRoutes(session: ServeSession) {
                     return@post call.respondActionRejected(DZPZ_PREVIEW_EMPTY_MESSAGE)
                 }
                 val ticket = TranscriptDownloads.put(bytes, info.filename)
-                TranscriptPending.forget()
+                TranscriptPending.forget(accountId)
                 call.respond(
                     ApiEnvelope.ok(
                         DzpzTranscriptPreviewData(
@@ -221,34 +226,51 @@ internal const val DZPZ_DOWNLOAD_GONE_MESSAGE = "这张下载票据已经用过�
 /**
  * 两段式提交的幂等锚点：上一次建成的申请单（含后续 `reloadAndForward` 需要的表单上下文）。
  *
- * serve 是单人本机进程，所以放个内存单格就够；重启即失效（重启后重提交本来也该重建）。
+ * serve 是单人本机进程，放在内存里就够；重启即失效（重启后重提交本来也该重建）。
+ *
+ * ⚠️ **按账号各存一格**（#1012）：原先是全进程一个单格、只比对类型与时间 ⇒ 甲提交后切到乙，
+ * 十分钟内乙提交同类型会直接拿到甲的申请单（第二段还会拿甲的表单上下文去生成）。
+ * 现在键是提交那一刻的 `AccountContext.activeAccountId`（`null` 归一成空串 = 未登录空间，
+ * 路由本身要求登录，正常走不到）；切回原账号时它自己那一张仍在、新鲜期内照旧复用。
  */
 internal object TranscriptPending {
     private data class Pending(val ctx: FormContext, val result: SubmitResult, val type: Int, val atMs: Long)
 
-    @Volatile
-    private var pending: Pending? = null
+    /** 账号 ID（`null` 归一成空串）→ 那个账号最近一张申请单。 */
+    private val pending = ConcurrentHashMap<String, Pending>()
 
-    /** 同类型且还新鲜的申请单（幂等命中）。 */
-    fun reuse(type: Int, nowMs: Long = System.currentTimeMillis()): PendingForServe? =
-        pending
+    private fun keyOf(accountId: String?): String = accountId.orEmpty()
+
+    /** 这个账号同类型且还新鲜的申请单（幂等命中）。 */
+    fun reuse(
+        type: Int,
+        accountId: String? = AccountContext.activeAccountId,
+        nowMs: Long = System.currentTimeMillis(),
+    ): PendingForServe? =
+        pending[keyOf(accountId)]
             ?.takeIf { p -> p.type == type && nowMs - p.atMs < DZPZ_PENDING_TTL_MS }
             ?.let { PendingForServe(it.ctx, it.result, it.type) }
-    /** 最近一张申请单（第二段用它，不看新鲜期：刚刚才建的那张）。 */
-    fun last(): PendingForServe? =
-        pending?.let { PendingForServe(it.ctx, it.result, it.type) }
 
-    fun remember(ctx: FormContext, result: SubmitResult, type: Int) {
-        pending = Pending(ctx, result, type, System.currentTimeMillis())
+    /** 这个账号最近一张申请单（第二段用它，不看新鲜期：刚刚才建的那张）。 */
+    fun last(accountId: String? = AccountContext.activeAccountId): PendingForServe? =
+        pending[keyOf(accountId)]?.let { PendingForServe(it.ctx, it.result, it.type) }
+
+    fun remember(
+        ctx: FormContext,
+        result: SubmitResult,
+        type: Int,
+        accountId: String? = AccountContext.activeAccountId,
+    ) {
+        pending[keyOf(accountId)] = Pending(ctx, result, type, System.currentTimeMillis())
     }
 
-    fun forget() {
-        pending = null
+    fun forget(accountId: String? = AccountContext.activeAccountId) {
+        pending.remove(keyOf(accountId))
     }
 
     /** 清空（测试用）。 */
     fun reset() {
-        pending = null
+        pending.clear()
     }
 }
 
