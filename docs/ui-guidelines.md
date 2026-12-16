@@ -48,6 +48,23 @@
 
 按页面逐步迁：改到哪一页，顺手把那一页的手写圆角、字号换成命名刻度。先迁业务页里表示状态的硬编码颜色（已迁：空闲教室「其它使用」、小岱的考勤 / 成绩 / 空闲教室卡、账号页「演示」标签）。
 
+## 页面与 MIUIX 组件
+
+组件库是 MIUIX，版本见 `gradle/libs.versions.toml` 的 `miuix`，API 以 [原仓库](https://github.com/compose-miuix-ui/miuix) 为准。写新页面先照下面的样板页，再查库。
+
+| 样板页 | 看什么 |
+|---|---|
+| `feature/attendance/.../AttendanceScreen.kt` | 列表、下拉刷新、顶栏下的分段胶囊、对话框 |
+| `feature/settings/.../SettingsScreen.kt` | 设置行、底部浮层 |
+| `feature/campus/.../card/CampusCardScreen.kt` | 顶栏菜单（`actions`）、多列表页 |
+
+- 页面一律用 `PageScaffold`（`shared/designsystem/.../ui/glass/PageScaffold.kt`），不直接用 MIUIX 的 `Scaffold`、`TopAppBar`。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。
+- 浮层（`OverlayDialog`、`OverlayBottomSheet`、`OverlayDropdownPreference` 等）写在 `PageScaffold` 的内容作用域里，写在外面可能弹不出来；只想限制在当前页面范围内时传 `renderInRootScaffold = false`。
+- 短确认用 `OverlayDialog`；操作单、改名、编辑表单用 `OverlayBottomSheet`。
+- 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`。MIUIX 有对应组件时不用 Material 组件。
+- 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
+- 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
+
 ## COUI 玻璃件
 
 顶栏圆钮、底栏、小岱球、浮层这些玻璃件由 COUI 浮层渲染器画（`shared/designsystem/.../ui/glass/coui/`）。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。

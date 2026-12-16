@@ -4,33 +4,33 @@
 
 ## 渠道
 
-| 分支 | 构建 | 发布 |
-|---|---|---|
-| `main` | `release` 变体 | `vX.Y.Z` tag、GitHub Latest Release、`stable.json`，附桌面安装包 |
-| `dev` | `preview` 变体 | `vX.Y.Z-beta.N` tag、GitHub Pre-release（`make_latest: false`）、`preview.json` |
+| 轨道 | 何时发布 | 构建 | 发布到 |
+|---|---|---|---|
+| 正式版 | 推送 `main` | `release` 变体 | `vX.Y.Z` tag、GitHub Latest Release、R2 `stable.json`，附桌面安装包 |
+| 测试版 | `beta-sync` 每 2 天（北京时间 00:17）检查，`dev` 比最近一个 `v*-beta.*` tag 有新提交时触发 `build.yml`（`track=beta`） | `preview` 变体 | `vX.Y.Z-beta.N` tag、GitHub Pre-release、R2 `preview.json`；只保留最近 5 个 |
+| 开发版 | 每次推送 `dev`；head commit 带 `[skip dev]` 或 `[skip preview]` 时不发 | `assembleDebug -PdevApp`（独立应用「岱宗盒子 Dev」） | `vX.Y.Z-dev.N` tag、名为 `Dev-X.Y.Z-dev.N` 的 GitHub Pre-release，不传 R2；只保留最近 3 个 |
+
+主应用只在正式版与测试版之间切换；Dev 应用固定开发版，只走 GitHub。Dev 应用的约定见 CONTRIBUTING 1.9。
 
 `preview` 构建类型 `initWith(release)`：混淆、资源收缩与正式版同一套，能提前暴露只在 R8 后才出现的 keep / 序列化问题；非 debuggable；正式签名、同包名，可与正式版互相覆盖安装。堆栈是混淆过的，CI 按版本上传 `mapping.txt` 供 retrace。
 
-`N` 由 CI 查 GitHub 上同核心版本已发布的预览 tag 取最大值加 1；`[skip preview]` 不占号，同一 run 重跑按提交 SHA 找回原号。
+`N` 由 CI 查 GitHub 上同核心版本、同轨道已发布的 tag 取最大值加 1；同一 run 重跑按提交 SHA 找回原号。
 
 ### 手动触发
 
 在 Actions 运行 `Build & Release` 并选 `dev`：
 
-- `publish_preview`：补发 `dev` 上累积的改动，不受 `[skip preview]` 影响。
-- `release_preview`：改用 `release` 变体（命令与正式发布一致）构建预览版，用于正式版上线前连验几轮。也可在 head commit 写 `[release preview]` 触发。它仍是预览渠道：只写 `preview.json`、发 Pre-release，不动 `stable.json` 和 `latest` 别名。
+- `track`：`beta` 发测试版，`dev` 发开发版。
+- `publish_preview`：关掉时只跑检查不发布。
+- `release_preview`（仅测试版）：改用 `release` 变体构建，用于正式版上线前连验几轮。仍只写 `preview.json`、发 Pre-release，不动 `stable.json` 和 `latest` 别名。
 
-### 推送范围
-
-预览版只推给在「设置 → 更新」里开启「接收预览版更新」的用户，不做灰度分桶，清单和 Release 说明里都不写 `rollout`。
-
-GitHub Pre-release 与 R2 上的预览 APK 都只保留最近 5 个：CI 按版本目录删除旧的。
+`beta-sync` 也可手动运行，勾 `force` 时即使没有新提交也发布。
 
 ## 止血
 
-预览包出现严重问题时：
+测试版出现严重问题时：
 
-1. 首选立即合入修复，发布更高版本号的预览版；
+1. 首选立即合入修复，手动发布更高版本号的测试版；
 2. 修复还没准备好时，先把有问题的 Pre-release 转为 draft 或删除，阻止未更新的用户继续拉取；
 3. 不要靠在 Release 说明里加 `rollout` 止血，新客户端不解析它。
 

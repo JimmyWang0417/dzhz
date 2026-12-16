@@ -1,0 +1,58 @@
+# 小岱（AI 助手）
+
+代码在 `feature/agent`（界面、对话循环、工具目录）、`shared/data/.../agent`（OCR、MCP）、`data/.../agent`（工具实现、读文档）；各端宿主是 `AndroidAgentHost`、`DesktopAgentHost`、`ServeAgent`。
+
+## 中断与插话
+
+依据 [DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/)：带 tools 的请求，已完成轮次的 `reasoning_content` 必须完整回传，不能裁短。
+
+- 用户停止或网络中断：只把已收到的正文存成 assistant 消息，追加 `[用户打断]` / `[网络中断]`。半段思考只留在本地，不当作 `reasoning_content` 回传（官方未承诺续接半段思考）。
+- 工具轮：已完成的结果保留；执行中的调用标 `execution: unknown`，未启动的标 `not_started`。每条已提交的 tool_call 都要配齐 tool 消息。远端已发生的操作撤不回，后续按真实结果或未知状态处理。
+- 回答途中发新消息：先取消当前轮并清理落盘，再启动下一轮。
+
+## 结果卡
+
+查询工具只取数，返回本轮 `result_id` 和原始条目编号；模型看过结果后调 `present_result` 展示，`display` 在这时筛选字段、条目、排序。同一结果重复展示替换旧卡；旧历史里的 `show` 参数继续兼容。
+
+- 编号和高亮只接受快照里真实存在的条目；配置随卡片保存，旧记录用默认布局。
+- 成绩的 GPA 在本地按真实课程算，`limit` 只控制可见条数。
+- 空教室区分课表空闲（标「无课」，不冒充「此刻无人」）和实时快照；没有实时数据时明确回退到课表。
+- 通知卡与通知页「小岱精选」共用 `NoticePickItem`：标题、来源、原文来自查询，推荐理由经 `annotations` 按原始编号添加。
+
+## 读文档
+
+`get_lms_activity`（带 `file`）和 `read_zyxf_file` 共用 `AgentDocReader`。
+
+- PDF 用系统 `PdfRenderer`（Android 15 起才能取文字和检索，更低版本走 OCR 或转图）。系统接口不提供书签，目录取每页首行。
+- 页码越界、倒序或超量直接报错，不静默改页。附件按 ID 或完整文件名匹配，多项匹配时返回候选。
+- `docx` / `pptx` / `xlsx` 本机解 zip 取正文；老式 `doc` / `ppt` 整份送 OCR。
+
+### OCR
+
+`DeepSeekOcr` 调 `POST /v1/tools/ocr`，Key 与联网搜索共用（`AgentConfig.webSearchKey`），搜索关闭时也不 OCR。
+
+- 扫描页按单页 JPEG 送，不送整份 PDF：省钱，也绕开服务端整份解析随机丢页。
+- 服务端偶发整页返回空串，空页最多重试两次。
+- 结果按「文件内容 + 页码」缓存，翻页续读不重复计费。
+
+## 语音输入
+
+`AgentVoiceInput`（`AgentHost.kt`）是各端接口，目前只有 Android 实现（`AndroidAgentVoice`）：`AudioRecord` 录 16 kHz 单声道 PCM，松手后套 WAV 头整段交给 `DeepSeekAsr`（`POST /v1/tools/asr`）。
+
+- Key 取 `AgentConfig.voiceKey`：语音开关打开时，主模型是 DeepSeek 用主 Key，否则用另填的 DeepSeek Key；为空就不给语音入口。
+- 都是按住说、松手识别后直接发送，按住上滑进入「松手取消」：
+  - 输入栏麦克风：识别结果接在已打的字后面一起发；有待发图片时只填进输入框，不自动发。
+  - 小岱球长按：开新对话发送，页面截图取按下那一刻。没有 Key 时长按按点按处理（打开小岱），不提示配 Key。
+- 接口只收整段、不支持流式：单段不超过 120 秒、8 MiB，本地录满 115 秒自动停。
+- 长按时还没有麦克风权限，只申请、不开录：手指早已松开，申请回来再录只会录进空白。
+- 不到半秒当作误触丢掉；识别结果为空提示「没听清」。
+
+## MCP
+
+设置里填远程 MCP 的 `https://…/mcp` 地址和可选 Bearer 令牌，令牌按校园账号存安全存储。
+
+- 每次调用都展示服务地址、工具和完整参数，用户允许后才发送；已发出的写入撤不回，断线不自动重试写入。
+- 支持 Streamable HTTP（JSON / SSE）、协议 2025-06-18 / 2025-03-26 协商。只允许 HTTPS（回环可用 HTTP），不跟随重定向发送凭据。
+- 不支持旧版独立 SSE 端点、stdio、OAuth、resources / prompts / sampling。
+
+协议参考：<https://modelcontextprotocol.io/specification/2025-06-18/basic/transports>

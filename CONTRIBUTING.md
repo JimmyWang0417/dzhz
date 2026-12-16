@@ -12,15 +12,16 @@
 
 ### 1.1 总则
 
-版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 的格式与优先级规则，并在此基础上约定开发版（beta）的编号方式。
+版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 的格式与优先级规则，并在此基础上约定预发布版（测试版、开发版）的编号方式。
 
 | 类型 | 格式 | 示例 |
 |---|---|---|
 | 正式版 | `MAJOR.MINOR.PATCH` | `5.1.2` |
-| 开发版（beta） | `MAJOR.MINOR.PATCH-beta.N` | `5.1.2-beta.1` |
+| 测试版（beta） | `MAJOR.MINOR.PATCH-beta.N` | `5.1.2-beta.1` |
+| 开发版（Dev 应用，见 1.9） | `MAJOR.MINOR.PATCH-dev.N` | `5.1.2-dev.3` |
 
 - `MAJOR`、`MINOR`、`PATCH`、`N` 均为非负整数；除 `0` 本身外不得有前导零，`beta.01` 不合法。
-- 预发布标识固定使用小写 `beta`。不得使用 `alpha`、`rc`、`dev`、`snapshot`、`beta1`、`b1` 等写法。
+- 预发布标识只用小写 `beta`（测试版）和 `dev`（开发版，仅 Dev 应用）。不得使用 `alpha`、`rc`、`snapshot`、`beta1`、`b1` 等写法。
 - `versionName` 中不带 `v` 前缀；`v` 只用于 Git tag 和面向用户的展示，例如 `v5.1.2`。
 - 版本号一经发布即不可变。同一个版本号不得对应两份内容不同的安装包；需要重新构建时必须递增版本号。
 
@@ -42,10 +43,10 @@
 1. `N` 在每个核心版本内独立编号，从 `1` 开始：`5.1.2-beta.1`、`5.1.2-beta.2`、`5.1.2-beta.3`……
 2. 每发布一个 beta，`N` 递增 `1`，不得跳号。
 3. 核心版本变化后，`N` 必须重置为 `1`。例如 `5.1.2` 正式版发布后，下一轮开发从 `5.1.3-beta.1`（或 `5.2.0-beta.1`）开始，不得写成 `5.1.3-beta.8`。
-4. 不得跨核心版本累加 beta 序号，也不得使用 CI 运行号、提交数、日期等全局递增数字代替 `N`。`5.1.2-dev.244` 这类写法不再允许。
+4. 不得跨核心版本累加序号，也不得使用 CI 运行号、提交数、日期等全局递增数字代替 `N`。开发版的 `N` 同样按核心版本独立编号。
 5. 已发布的 beta 序号不得复用。某个 beta 构建有问题时，发布 `N+1` 修复；如果问题严重且修复尚未就绪，可以先把该预发布转为 draft 或删除，阻止尚未更新的用户继续拉取，详见预览渠道文档。不得删除后重新用同一个 `N` 发布不同内容。
 6. 同一核心版本的所有 beta 共用同一个更新日志条目，见 1.5。
-7. 跳过发布的开发版推送不占用 `N`；`N` 只在真正发布 beta 时递增。被跳过的改动会在下一次发布时一并进入 beta，见 1.6。
+7. `N` 只在真正发布时递增：跳过发布的推送、没有新提交而不发的测试版都不占号，见 1.6。
 
 ### 1.4 版本顺序与升级路径
 
@@ -61,8 +62,8 @@
 |---|---|---|
 | `5.1.2-beta.N` | `5.1.2-beta.N+1` | 是 |
 | `5.1.2-beta.N` | `5.1.2` | 是 |
-| `5.1.1` 正式版，未开启预览 | `5.1.2-beta.1` | 否 |
-| `5.1.1` 正式版，已开启预览 | `5.1.2-beta.1` | 是 |
+| `5.1.1` 正式版，未选测试版 | `5.1.2-beta.1` | 否 |
+| `5.1.1` 正式版，已选测试版 | `5.1.2-beta.1` | 是 |
 | `5.1.2` 正式版 | `5.1.2-beta.N` | 否 |
 
 由此得到两条硬性要求：
@@ -74,7 +75,7 @@
    - 更新清单中的版本号必须是 `X.Y.Z`；
    - 不得只发布正式版 APK 而不更新客户端使用的更新清单。
 
-预览版不做灰度分桶。用户开启「接收预览版更新」后，所有预览版都会推送。更新清单和 Release 说明里不再写 `rollout`：5.2.1 及更早的客户端找不到这个字段时按 100% 处理，新客户端不解析它。
+测试版不做灰度分桶。在设置里选择测试版的用户会收到所有测试版。更新清单和 Release 说明里不再写 `rollout`：5.2.1 及更早的客户端找不到这个字段时按 100% 处理，新客户端不解析它。
 
 `versionCode` 的要求：
 
@@ -87,7 +88,7 @@
 
 | 位置 | 要求 |
 |---|---|
-| `app/build.gradle.kts` 的 `defaultConfig.versionName` | 只写本次迭代的目标正式版核心号，例如 `5.2.2`。不得手写 `-beta.N`；开发版后缀由构建流程（`preview` 构建类型与 CI）统一生成。 |
+| `app/build.gradle.kts` 的 `defaultConfig.versionName` | 只写本次迭代的目标正式版核心号，例如 `5.2.2`。不得手写 `-beta.N`、`-dev.N`；预发布后缀由 CI 统一生成。 |
 | `app/build.gradle.kts` 的 `defaultConfig.versionCode` | 按发布节奏递增；发布前确认不低于线上任何可覆盖版本。 |
 | `desktop/build.gradle.kts` 的 `desktopPackageVersion` | 必须与 `app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（jpackage 限制）。`DesktopPackageVersionJvmTest` 会校验。 |
 | `app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt` | 在 `ENTRIES` 顶部为核心版本 `X.Y.Z` 增加条目。beta 与正式版共用该条目；匹配逻辑会忽略 `-beta.N` 后缀。 |
@@ -110,38 +111,35 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 2. 把 `dev` 上 `app/build.gradle.kts` 的 `versionName` 提升为一个严格大于最新正式版的核心版本号，并同步递增 `versionCode`。
 3. 在 `AppChangelog.kt` 顶部追加该核心版本的条目；内容可以先占位，发版前补全。
 4. 同步修改 `desktop/build.gradle.kts` 的 `desktopPackageVersion`。
-5. 提交并推送到 `dev`。默认会构建 `X.Y.Z-beta.1` 并发布预发布版；如果本次只想先进入 `dev`、暂不发预览，按下面的「发不发预览版」处理。
+5. 提交并推送到 `dev`。这次推送发布一个开发版；测试版 `X.Y.Z-beta.1` 由 `beta-sync` 在下一个发布日发出，急用时手动触发（见 [`docs/release.md`](docs/release.md)）。
 
 **日常开发**
 
 - 功能分支从 `dev` 拉出，通过 PR 合回 `dev`。
-- 每次合入 `dev` 默认会构建并发布一个新的 beta。beta 序号由构建流程按同一核心版本递增，开发人员不需要手动修改 `N`。
+- 每次推送 `dev` 发布一个开发版（Dev 应用，只发 GitHub）。测试版由 `beta-sync` 每 2 天检查一次，`dev` 有新提交才发。序号由构建流程按同一核心版本递增，开发人员不需要手动修改 `N`。
 - 如果本次改动包含新的用户可见功能或修复，确认 `AppChangelog.kt` 中对应核心版本的条目已更新。
 - 不得为了让版本号「看起来更新」而手动修改 beta 序号或核心版本号。
 
-**发不发预览版**
+**跳过开发版**
 
-推送前必须明确本次是否发布预览版：
-
-1. 如果本次改动已经可以给预览用户测试：正常推送，CI 构建并发布 `X.Y.Z-beta.N`。
-2. 如果本次改动还不适合发预览：在本次推送的最后一个提交（head commit）的提交信息中加入 `[skip preview]`。通过 PR 合并时，把标记写在 PR 标题里，确保它进入合并提交信息。CI 仍会执行版本号与更新日志校验、单元测试和 release 收缩检查，但不构建、不发布预览包。
-3. 被跳过的改动不会丢失，也不占用 beta 序号。下一次发布预览时，CI 会以当时的 `dev` HEAD 构建，这些改动会一并进入 beta。
-4. 如果只想补发当前 `dev` 上已经累积的改动，可以在 Actions 中手动运行 `Build & Release`，选择 `dev` 分支并勾选 `publish_preview`。手动运行不受 `[skip preview]` 影响。
-5. 不得用跳过预览来绕过测试或版本号检查。该标记只控制「发不发」，不控制「测不测」。
+1. 正常推送：CI 构建并发布开发版 `X.Y.Z-dev.N`。
+2. 不想发开发版：在 head commit 的提交信息中加入 `[skip dev]`（`[skip preview]` 同效）。通过 PR 合并时，把标记写在 PR 标题里，确保它进入合并提交信息。CI 仍会执行版本号与更新日志校验、单元测试和 release 收缩检查，只是不构建、不发布开发版。
+3. 测试版不受这两个标记影响：`beta-sync` 只看 `dev` 比上一个测试版有没有新提交。要立刻发测试版，手动运行 `Build & Release`（选 `dev`、`track=beta`）或 `beta-sync`（勾 `force`）。
+4. 不得用跳过标记来绕过测试或版本号检查。该标记只控制「发不发」，不控制「测不测」。
 
 **推送前检查清单**
 
 - [ ] 本地相关单元测试已通过；涉及构建配置时，至少跑过一次 `assemblePreview` 或 `minifyReleaseWithR8`。
-- [ ] 本次是否发布预览版已经确定。
-- [ ] 如果发布：核心版本号严格大于最新正式版，`AppChangelog.kt` 有对应条目，`desktopPackageVersion` 已同步。
-- [ ] 如果不发布：`[skip preview]` 已写入 head commit 或 PR 标题，并确认这些改动可以由下一次 beta 一并发布。
-- [ ] 推送后检查 Actions 结果：预览版已发布，或按预期跳过。
+- [ ] 本次是否跳过开发版已经确定。
+- [ ] 核心版本号严格大于最新正式版，`AppChangelog.kt` 有对应条目，`desktopPackageVersion` 已同步。
+- [ ] 如果跳过：`[skip dev]` 已写入 head commit 或 PR 标题。
+- [ ] 推送后检查 Actions 结果：开发版已发布，或按预期跳过。
 
 **发版节奏**
 
 - 每周评估一次是否发正式版；不发则记下原因和下次评估要解决的问题。
 - 决定发版后冻结功能：`dev` 只收与本次发版有关的修复，新功能等下一个核心版本。
-- 发版条件：已知的崩溃、数据丢失、账号与隐私问题全部解决；release 方式的预览包真机跑过主要流程；`main` 没有 `dev` 缺的提交（`git log dev..main` 为空）。
+- 发版条件：已知的崩溃、数据丢失、账号与隐私问题全部解决；release 方式的测试版真机跑过主要流程；`main` 没有 `dev` 缺的提交（`git log dev..main` 为空）。
 
 **发布正式版**
 
@@ -169,13 +167,13 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - `AppChangelog.kt` 缺少当前核心版本的条目；
 - `desktopPackageVersion` 与 `app` 的 `versionName` 不一致；
 - 新版本（该 `versionName` 还没有 tag）的 `versionCode` 不大于上一个正式版；或低于同核心版本已发布的 beta 包（正式版可以与 beta 同号，但不能更低）。CI 的 `Validate versionCode` 步骤执行这条；
-- 带 `[skip preview]` 的推送跳过了单元测试、版本号校验或更新日志校验。该标记只允许跳过预览包的构建与发布。
+- 带 `[skip dev]` / `[skip preview]` 的推送跳过了单元测试、版本号校验或更新日志校验。该标记只允许跳过开发版的构建与发布。
 
-### 1.8 预览号的生成
+### 1.8 预发布序号的生成
 
-- `N` 由 CI 每次构建时算出：查 GitHub 上同一核心版本已发布的预览 tag（`v<核心版本>-beta.N`），取最大 `N` 加 1，没有就取 `1`；同一个 run 重跑时按提交 SHA 找回上次的号。
-- APK 的 `versionName`、`preview.json`、Release 的 `name` 都是 `X.Y.Z-beta.N`，tag 是 `vX.Y.Z-beta.N`。
-- `6.0.1` 之前的预览包是 `X.Y.Z-dev.<运行号>`，已停用；`beta` 在同一核心版本内小于 `dev`，所以迁移时一并抬了核心版本号。
+- `N` 由 CI 每次构建时算出（`.github/scripts/prerelease_version.sh`）：查 GitHub 上同一核心版本、同一轨道已发布的 tag（`v<核心版本>-beta.N` 或 `-dev.N`），取最大 `N` 加 1，没有就取 `1`；同一个 run 重跑时按提交 SHA 找回上次的号。
+- 测试版 APK 的 `versionName`、`preview.json`、Release 的 `name` 都是 `X.Y.Z-beta.N`，tag 是 `vX.Y.Z-beta.N`；开发版见 1.9。
+- `6.0.1` 之前主应用的预览包是 `X.Y.Z-dev.<运行号>`，已停用。现在的 `-dev.N` 只用于独立的 Dev 应用，不与主应用的版本比较。
 
 ### 1.9 开发版独立应用
 
@@ -191,13 +189,13 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 | 分支 | 用途 | CI 行为 |
 |---|---|---|
 | `main` | 正式发布分支 | 构建正式版，创建 `vX.Y.Z` Release，更新正式渠道 |
-| `dev` | 日常集成分支 | 默认构建并发布预览版；head commit 带 `[skip preview]` 时只跑检查，不发布 |
+| `dev` | 日常集成分支 | 每次推送发布开发版（head commit 带 `[skip dev]` 时只跑检查）；测试版由 `beta-sync` 定时发布 |
 | `feat/*`、`fix/*`、`chore/*` 等 | 功能与修复分支 | 通过 PR 合回 `dev` |
 
 - 功能与修复分支从 `dev` 拉出，默认合回 `dev`；只有发版时才把 `dev` 合入 `main`。
 - 推送到 `main` 后，CI 用签名密钥构建 Release APK，并按 `versionName` 创建或更新对应的 GitHub Release；Release 说明由 `AppChangelog.kt` 自动生成，其中 `issues` 字段写发版时仍存在的问题。
 - 校园系统临时故障或维护公告：开一个「校园系统状态」Issue。App 公告只在讨论区「通知公告」分类编辑，`announce` 分支的 `bulletin.json` 由工作流每次重建，手改会被覆盖。
-- 预览版的发与不发由 head commit 的 `[skip preview]` 或手动触发时的 `publish_preview` 输入决定；不要通过删除或修改已有 Release 来模拟跳过。
+- 开发版的发与不发由 head commit 的 `[skip dev]` 决定，测试版由 `beta-sync` 或手动触发决定；不要通过删除或修改已有 Release 来模拟跳过。
 - 不得直接向 `main` 推送日常开发提交；紧急热修复也应当通过分支与 PR 完成。
 - 进 `main` 的 PR 只收 `dev`、`hotfix/*` 和只改 `.github/` 的 `ci/*`，由 `main-guard` 检查。
 - `main` 上的独有提交当天合回 `dev`；暂时合不了的开 Issue 记录原因。
@@ -262,8 +260,9 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 | [`docs/desktop.md`](docs/desktop.md) | 桌面端打包、CI、凭据存储 |
 | [`docs/api-contract.md`](docs/api-contract.md) | serve 模式运行方式与 `/api/*` 契约 |
 | [`docs/archive-format.md`](docs/archive-format.md) | 三端通用的存档格式 |
-| [`docs/agent.md`](docs/agent.md) | 小岱：中断、结果卡、读文档、MCP |
+| [`docs/pidai.md`](docs/pidai.md) | 小岱：中断、结果卡、读文档、语音输入、MCP |
 | [`docs/plugins.md`](docs/plugins.md) | Android 插件：包格式、API、构建与安装、限制 |
 | [`docs/one-take-sharedview-kit.md`](docs/one-take-sharedview-kit.md) | 首页卡片「一镜到底」转场 |
-| [`docs/miuix.md`](docs/miuix.md) | MIUIX 组件用法与本项目约定 |
+| [`docs/ui-guidelines.md`](docs/ui-guidelines.md) | 界面约定：刻度、颜色、页面骨架与 MIUIX 组件、COUI 玻璃件 |
 | [`docs/campus-sports.md`](docs/campus-sports.md) | Android 校园体育的接口、缓存和办理边界 |
+| [`docs/library-plan.md`](docs/library-plan.md) | 图书馆座位图：标注数据、工具、画法 |
