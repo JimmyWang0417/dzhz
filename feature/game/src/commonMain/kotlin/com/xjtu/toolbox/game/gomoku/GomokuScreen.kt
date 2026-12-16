@@ -84,6 +84,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 
@@ -337,7 +338,7 @@ fun GomokuScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(rememberReportedScrollState())
                         .padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -600,7 +601,7 @@ private fun GomokuOnlineSection(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberReportedScrollState())
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

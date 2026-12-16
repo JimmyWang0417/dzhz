@@ -6,6 +6,8 @@ package com.xjtu.toolbox.community
 
 import com.xjtu.toolbox.ui.glass.CouiToolbarTextButton
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
+import com.xjtu.toolbox.ui.glass.ReportScrollPosition
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -249,6 +251,7 @@ fun DiscussionDetailScreen(
             topPadding = top,
             modifier = Modifier.fillMaxSize(),
         ) {
+            ReportScrollPosition(listState)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().overScrollVertical(),
@@ -808,7 +811,7 @@ private fun CommunityEditor(
             Modifier
                 .fillMaxSize()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberReportedScrollState())
                 .tabContentBottomPadding()
                 .padding(horizontal = 16.dp)
                 .padding(top = top + 8.dp, bottom = 24.dp),

@@ -50,9 +50,10 @@ fun AppPullToRefresh(
         topAppBarScrollBehavior = bridge,
         refreshTexts = RefreshTexts,
     ) {
-        // 里面的列表据此把实际滚动位置报给顶栏（见 LocalCouiScrollReporter）
+        // 里面的列表据此把实际滚动位置报给顶栏（见 LocalCouiScrollReporter）；未传 scrollBehavior 时保留外层骨架的 reporter
+        val parentReporter = com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter.current
         androidx.compose.runtime.CompositionLocalProvider(
-            com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides scrollBehavior,
+            com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter provides (scrollBehavior ?: parentReporter),
             content = content,
         )
     }
