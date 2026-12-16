@@ -69,10 +69,17 @@ class SchoolCourseApi(private val site: SiteSession) {
 
         val body = execute(request)
         val json = body.safeParseJsonObject()
-        return json.obj("datas")
+        val code = json.obj("datas")
             ?.obj("dqxnxq")
-            ?.arr("rows")?.get(0)?.jsonObject
-            ?.get("DM")?.stringValue ?: ""
+            ?.arr("rows")?.firstOrNull()?.jsonObject
+            ?.get("DM")?.stringValue?.trim().orEmpty()
+        if (code.isNotEmpty()) return code
+        // 假期里教务可能没配「当前学期」（rows 是空数组）：按日期推算，与 JwxtScheduleApi.currentTerm 同一口径。
+        // 之前对空数组 get(0) 越界，serve 的 /api/jwxt/term 和省略 term 的接口在假期全挂（#1025）
+        val today = com.xjtu.toolbox.util.todayOnCampus()
+        val year = XjtuTime.currentAcademicYear(today)
+        return (XjtuTime.expectedTermCode(today) ?: "$year-${year + 1}-2")
+            .also { Log.w("SchoolCourseApi", "教务未配置当前学期，按日期推算为 $it") }
     }
 
     /** 获取所有学期列表 */

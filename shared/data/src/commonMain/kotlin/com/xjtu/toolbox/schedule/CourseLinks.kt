@@ -184,8 +184,13 @@ object CourseLinks {
                     api.getWaterRecords()
                 }
                 // 再按 termString 兜一层：接口偶尔会带回邻近学期的记录。
-                val fresh = if (termCode.isBlank()) all
-                else all.filter { it.termString.isBlank() || it.termString == termCode }
+                // 没对上学期（学期列表没拉到 / 学期码映射失败）时拿到的是默认学期的记录，只认明确标着这个学期的，
+                // 不能把没标学期的当成这学期的（#1025）
+                val fresh = when {
+                    termCode.isBlank() -> all
+                    matched == null -> all.filter { it.termString == termCode }
+                    else -> all.filter { it.termString.isBlank() || it.termString == termCode }
+                }
                 // 增量只覆盖最近几天，必须跟旧的合并，否则整学期只剩这几天。
                 // merge 是新盖旧，老师改过的记录会被新版本覆盖。
                 val records = if (incremental && shard != null) {
@@ -199,7 +204,8 @@ object CourseLinks {
                     Log.d(TAG, "attendance: account switched mid-fetch, discard")
                     return@runCatching null
                 }
-                if (storageAttached) {
+                // 没对上学期的结果只在内存里用，不落盘、不推进全量时间戳：落了就要等下次全量重扫才改得回来（#1025）
+                if (storageAttached && matched != null) {
                     val now = System.currentTimeMillis()
                     AttendanceRecordStore.save(
                         accountType == AccountType.POSTGRADUATE,
