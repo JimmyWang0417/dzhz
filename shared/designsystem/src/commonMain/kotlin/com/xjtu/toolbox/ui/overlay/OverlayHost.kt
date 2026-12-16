@@ -101,7 +101,10 @@ interface OverlayBackGesture {
 
 /** 根部覆盖层宿主的状态：登记着的各层、宿主所在的窗口与位置。 */
 @Stable
-class OverlayHostState internal constructor(internal val window: Any) {
+class OverlayHostState internal constructor(
+    internal val window: Any,
+    internal val predictiveBack: Boolean,
+) {
     internal val entries = mutableStateListOf<OverlayEntry>()
     internal var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
 
@@ -123,11 +126,16 @@ val LocalOverlayHost = staticCompositionLocalOf<OverlayHostState?> { null }
 /**
  * App 根部的同窗口覆盖层宿主。[content] 是整个 App；覆盖层排在它后面（画在它上面）。
  * 必须放在窗口采样源之外（采样源包住的是 [content] 里那一层），覆盖层才不会采到自己。
+ * @param predictiveBack 宿主能否向 Compose 分发返回手势进度。只分发返回事件的宿主使用平台 BackHandler。
  */
 @Composable
-fun OverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun OverlayHost(
+    modifier: Modifier = Modifier,
+    predictiveBack: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val window = LocalWindowInfo.current
-    val state = remember(window) { OverlayHostState(window) }
+    val state = remember(window, predictiveBack) { OverlayHostState(window, predictiveBack) }
     Box(modifier.fillMaxSize()) {
         // 有交互中的层（对话框、弹层、菜单）时，下面的页面不进无障碍树：TalkBack 只摸得到浮层，
         // 和独立窗口的对话框一样（Popup / Dialog 窗口天然如此）。只换这一层的修饰符，页面本身不重组
@@ -197,7 +205,11 @@ fun OverlayLayer(
             // 返回键在调用处的上下文里登记（和页面自己的返回处理同一个分发器），只在交互期间组合：
             // 登记时机是打开的那一刻，排在页面里先登记的返回处理前面
             if (interactive && onBack != null) {
-                if (backGesture != null) OverlayPredictiveBack(backGesture, onBack) else BackHandler { onBack() }
+                if (host.predictiveBack && backGesture != null) {
+                    OverlayPredictiveBack(backGesture, onBack)
+                } else {
+                    BackHandler { onBack() }
+                }
             }
             content()
         }
