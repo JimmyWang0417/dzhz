@@ -52,12 +52,15 @@ object DesktopArchiveHost {
      */
     private val FILES_PREFIXES = listOf("agent_sessions", "schedule")
 
-    /** `createdBy`：`desktop-linux` / `desktop-windows`。 */
+    /** `createdBy`：`desktop-linux` / `desktop-windows` / `desktop-macos`。 */
     val createdBy: String
-        get() = if ((System.getProperty("os.name") ?: "").lowercase().contains("win")) {
-            "desktop-windows"
-        } else {
-            "desktop-linux"
+        get() {
+            val os = (System.getProperty("os.name") ?: "").lowercase()
+            return when {
+                os.contains("win") -> "desktop-windows"
+                os.startsWith("mac") -> "desktop-macos"
+                else -> "desktop-linux"
+            }
         }
 
     /** `appVersion`：与 `DesktopSettingsHost.versionText` 同一个字面（桌面包的版本 + `(desktop)`）。 */

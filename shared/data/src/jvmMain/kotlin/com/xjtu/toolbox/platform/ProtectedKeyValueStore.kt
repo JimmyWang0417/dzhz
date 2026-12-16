@@ -51,7 +51,7 @@ internal class ProtectedKeyValueStore(
 
     /** 取不到钥匙环里的密钥只是暂时的，不能拿明文盖掉之后还解得开的密文。 */
     private fun refuseDowngrade(key: String) {
-        if (protector == null && delegate.getString(key)?.startsWith(SECRET_SERVICE_PREFIX) == true) {
+        if (protector == null && KEYRING_PREFIXES.any { delegate.getString(key)?.startsWith(it) == true }) {
             throw SecretProtectionException("系统钥匙环不可用，「$key」没有写入")
         }
     }
@@ -129,7 +129,8 @@ internal class ProtectedKeyValueStore(
         /** 前缀之后紧跟保护器 id，用冒号与 base64 载荷分开。 */
         const val ID_SEPARATOR = ':'
 
-        const val SECRET_SERVICE_PREFIX = ENVELOPE_PREFIX + SecretServiceProtector.ID + ID_SEPARATOR
+        /** 主密钥在系统钥匙环里的两种信封（Linux、macOS）：取不到密钥只是暂时的。 */
+        val KEYRING_PREFIXES = listOf(SecretServiceProtector.ID, KeychainKeyring.PROTECTOR_ID).map { ENVELOPE_PREFIX + it + ID_SEPARATOR }
     }
 }
 

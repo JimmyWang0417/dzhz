@@ -55,14 +55,22 @@ object DpapiSecretProtector : SecretProtector {
     }
 }
 
-/** 本机的凭据保护器：Windows 用 DPAPI，Linux 用 Secret Service（没有服务时为 null），其余平台没有。 */
+/** 本机的凭据保护器：Windows 用 DPAPI，Linux 用 Secret Service，macOS 用钥匙串（没有服务时为 null），其余平台没有。 */
 fun secretProtectorForPlatform(osName: String = System.getProperty("os.name").orEmpty()): SecretProtector? = when {
     osName.startsWith("Windows", ignoreCase = true) -> DpapiSecretProtector
     osName.startsWith("Linux", ignoreCase = true) && !dataRootRedirected() -> linuxProtector.orNull()
+    osName.startsWith("Mac", ignoreCase = true) && !dataRootRedirected() -> macProtector.orNull()
     else -> null
 }
 
 private val linuxProtector by lazy { SecretServiceProtector(LibsecretKeyring(), ::dataRoot) }
+
+private val macProtector by lazy {
+    SecretServiceProtector(
+        KeychainKeyring(), ::dataRoot,
+        id = KeychainKeyring.PROTECTOR_ID, lockName = ".keychain.lock", keyringName = "钥匙串",
+    )
+}
 
 /** 数据目录被测试改指时，不碰真实钥匙环。 */
 private fun dataRootRedirected() =

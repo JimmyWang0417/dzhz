@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 class AccountProtectionJvmTest {
     @Test
     fun windowsAccountTableMigratesAndProtectsNewPasswords() {
-        if (secretProtectorForPlatform() == null) return
+        // 只在 Windows（DPAPI）上跑：Linux / macOS 的保护器在数据根改指后会变成 null，断言的也是 dpapi 信封
+        if (secretProtectorForPlatform() !== DpapiSecretProtector) return
         val previous = dataRootOverride
         val root = Files.createTempDirectory("account-protection-test").toFile()
         dataRootOverride = root

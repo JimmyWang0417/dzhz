@@ -645,7 +645,7 @@ jobs:
           echo "::error::R2 publish failed; the default update channel still serves the previous version. Re-run the workflow to fix R2."
           exit 1
 
-  # ── 正式版的桌面两端：安卓 Release 发出后再出包，挂到同一个 Release ──
+  # ── 正式版的桌面三端：安卓 Release 发出后再出包，挂到同一个 Release ──
   # 用 always() 是为了 R2 失败（build 最后一步判红）时 Release 已在，桌面包照样补上。
   desktop-linux:
     needs: build
@@ -663,6 +663,16 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/desktop-windows.yml
+    with:
+      release_tag: ${{ needs.build.outputs.tag }}
+    secrets: inherit
+
+  desktop-macos:
+    needs: build
+    if: always() && github.ref == 'refs/heads/main' && needs.build.outputs.released == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-macos.yml
     with:
       release_tag: ${{ needs.build.outputs.tag }}
     secrets: inherit

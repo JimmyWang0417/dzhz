@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.desktop.accountScopedStoreName
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.JsonJiaocai1ShelfStore
+import com.xjtu.toolbox.platform.JvmAppDirs
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.dataRootOverride
 import java.io.File
@@ -31,11 +32,12 @@ class DesktopJiaocai1ShelfStore(
     }
 }
 
-/** 桌面缓存根目录（教材页图、助手附件图都在它下面）：`$XDG_CACHE_HOME/xjtu-dzhz`；设了数据根覆盖时落在 `<数据根>/cache`。 */
+/**
+ * 桌面缓存根目录（教材页图、助手附件图、更新包等都在它下面）：[JvmAppDirs.cacheRoot]——`$XDG_CACHE_HOME/xjtu-dzhz`
+ * 或 `~/.cache/xjtu-dzhz`，macOS 是 `~/Library/Caches/com.xjtu.toolbox`；设了数据根覆盖时落在 `<数据根>/cache`。
+ */
 internal fun desktopCacheRoot(): File {
     val override = dataRootOverride
     if (override != null) return File(override, "cache")
-    val base = System.getenv("XDG_CACHE_HOME")?.takeIf { it.isNotBlank() }?.let(::File)
-        ?: File(System.getProperty("user.home") ?: "/tmp", ".cache")
-    return File(base, "xjtu-dzhz")
+    return JvmAppDirs.cacheRoot()
 }

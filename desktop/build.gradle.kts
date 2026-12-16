@@ -2,7 +2,7 @@ import java.io.File
 import java.util.Properties
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
-// :desktop —— 桌面端（Linux / Windows），Compose Desktop 原生窗口；离屏渲染证据在 test 源集（依赖 `:testkit`，不能进交付物）。
+// :desktop —— 桌面端（Linux / Windows / macOS），Compose Desktop 原生窗口；离屏渲染证据在 test 源集（依赖 `:testkit`，不能进交付物）。
 /**
  * 桌面包的版本号（jpackage 的 `--app-version`）。⚠️ 必须与 `:app` 的 `versionName` 逐字相同：
  * 两个手抄本会漂（App 5.2.0 / 安装包 5.1.1 就是这么来的），`DesktopPackageVersionJvmTest` 盯着这件事。
@@ -84,7 +84,7 @@ compose.desktop {
         mainClass = "com.xjtu.toolbox.desktop.MainKt"
         // Windows 只让 jpackage 出免安装目录，安装程序由 `packageInstaller` 打（见 desktop/installer/）。
         nativeDistributions {
-            targetFormats(TargetFormat.Deb, TargetFormat.AppImage)
+            targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Dmg)
             // 应用名 = 启动器的名字。Linux 的 deb 包名与 /opt 目录只认 ASCII（desktop-linux.yml 的图标校验跟着它）。
             packageName = if (isWindowsHost) "岱宗盒子" else "xjtu-dzhz"
             // jpackage 只接受 x.y.z 形式的版本号。
@@ -112,6 +112,35 @@ compose.desktop {
 
             windows {
                 iconFile.set(project.file("icons/windows.ico"))
+            }
+
+            macOS {
+                // 只出 arm64：jpackage 不能交叉构建，CI 用 Apple Silicon 的 macos-latest（见 desktop-macos.yml）。
+                iconFile.set(project.file("icons/macos.icns"))
+                // ⚠️ 发版后不可更改：它决定 `xjtu://` 协议的登记、偏好设置与系统通知的归属，也是 `~/Library` 下数据与缓存目录的名字
+                // （`JvmAppDirs.MAC_BUNDLE_ID`，`JvmAppDirsJvmTest` 核对两边一致）。口径与 Android 的 applicationId 相同。
+                bundleID = "com.xjtu.toolbox"
+                // 菜单栏里的应用名（jpackage `--mac-package-name`，上限 16 个字符）；文件名仍是 ASCII 的 xjtu-dzhz，
+                // 访达里看到的中文名由下面的 CFBundleDisplayName 给出。
+                dockName = "岱宗盒子"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleDisplayName</key>
+                        <string>岱宗盒子</string>
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>com.xjtu.toolbox</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>xjtu</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
+                // 签名与公证需要 Apple Developer 账号，暂不做；有了之后在这里配 signing { } / notarization { }（见 docs/desktop.md）。
             }
         }
     }
