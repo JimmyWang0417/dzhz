@@ -222,7 +222,7 @@ private fun YearReport.spendSlide(): String? = card?.let { c ->
         raw(monthCurve(c.monthly, until.monthNumber))
         c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".format(v)) }
         c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
-        if (c.meals > 0) quote("一年 ${c.meals} 顿饭，不管哪天多忙，至少没饿着自己")
+        if (c.meals >= 100) quote("一年 ${c.meals} 顿饭，不管哪天多忙，至少没饿着自己")
     }
 }
 

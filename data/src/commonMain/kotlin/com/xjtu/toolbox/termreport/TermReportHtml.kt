@@ -101,7 +101,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 )
             })
 
-            c.meal?.let { m ->
+            // 一学期不到 20 顿就不单独成页：顿数太少，这页只剩一句硬撑的收尾（校园卡页照常）
+            c.meal?.takeIf { it.meals >= 20 }?.let { m ->
                 add(slide("吃饭", "#22131A", "#4A1E2B", "#FDA4AF", Hero.BOWL) {
                     lead("bowl", "这学期你在食堂吃了")
                     count(m.meals.toLong(), 70, suf = "顿")
@@ -131,7 +132,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             }
         }
 
-        library?.let { l -> add(librarySlide(l)) }
+        // 约座不到 3 次撑不起一页
+        library?.takeIf { it.bookings >= 3 }?.let { l -> add(librarySlide(l)) }
 
         courses?.let { c ->
             add(slide("课表", "#0D253A", "#164859", "#7DD3FC", Hero.BOOK) {
@@ -182,7 +184,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             })
         }
 
-        attendance?.let { a ->
+        // 到场率很低时这页不出：环形图上一个刺眼的百分比，配什么话都不合适
+        attendance?.takeIf { it.rate >= 0.6f }?.let { a ->
             add(slide("考勤", "#102438", "#1B4D69", "#67E8F9", Hero.CHECK) {
                 lead("check", "这学期你打卡")
                 celebrate = a.late == 0 && a.absent == 0 && a.total >= 20
@@ -280,7 +283,9 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         todos?.let { t ->
             add(slide("待办", "#0F241F", "#1B4539", "#6EE7B7", Hero.CLIPBOARD) {
                 lead("list", "这学期你给自己定了")
-                ring(t.rate, "${(t.rate * 100).toInt()}%", "共 ${t.created} 件 · 已完成 ${t.done} 件")
+                // 完成率很低时不画百分比环，只说记了几件
+                if (t.rate >= 0.3f) ring(t.rate, "${(t.rate * 100).toInt()}%", "共 ${t.created} 件 · 已完成 ${t.done} 件")
+                else count(t.created.toLong(), 66, suf = "件事")
                 if (t.monthly.size >= 2) {
                     val max = t.monthly.maxOf { it.second }.coerceAtLeast(1)
                     vbars(t.monthly.map { (m, n) -> monthName(m) to n.toFloat() / max }, t.monthly.map { it.second.toString() })

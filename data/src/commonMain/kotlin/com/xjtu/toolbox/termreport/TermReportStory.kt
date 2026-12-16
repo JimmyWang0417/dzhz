@@ -239,7 +239,7 @@ fun TermReport.highlights(): List<String> = buildList {
     usage?.topFeatures?.firstOrNull()?.let { add("最常打开：${it.first}（${it.second} 次）") }
     agent?.peakHour?.let { add("最常在 $it 点找小岱") }
     games?.favorite?.let { add("最爱玩：$it") }
-    todos?.takeIf { it.created >= 5 }?.let { add("待办完成率 ${(it.rate * 100).toInt()}%") }
+    todos?.takeIf { it.created >= 5 && it.rate >= 0.5f }?.let { add("待办完成率 ${(it.rate * 100).toInt()}%") }
 }.take(6)
 
 /**
@@ -247,6 +247,7 @@ fun TermReport.highlights(): List<String> = buildList {
  * 每条是（大字、说明）。
  */
 fun TermReport.eggs(): List<Pair<String, String>> = buildList {
+    birthday?.let { add(it.date.md() to it.line) }
     card?.longestMealDay?.let { (d, first, last) ->
         add(d.md() to "从 $first 到 $last 都在学校解决三餐，那天在外头忙了一整天")
     }

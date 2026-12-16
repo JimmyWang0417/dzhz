@@ -412,7 +412,9 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
             stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
             trips = tripList,
-            rareMoments = runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
+            // 生日那天有记录就排在「打破日常的几天」最前面
+            rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
+                runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
         )
     }
 
@@ -587,4 +589,15 @@ private fun specialDays(courses: YearCourses?, card: YearCard?, usageRows: List<
             u.takeIf { it > 0 }?.let { "打开盒子 $it 次" },
         ).joinToString("，"))
     }.sortedByDescending { it.second }.take(3).filter { it.second > 0 }.map { it.first to it.third }
+}
+
+/** 今年生日那天的记录，做成「打破日常的几天」里的一条。 */
+private fun yearBirthday(
+    env: TermReportEnv, account: String?, terms: List<KnownTerm>,
+    from: LocalDate, until: LocalDate, txs: List<com.xjtu.toolbox.card.Transaction>, libDays: Map<LocalDate, String>,
+): RareMoment? {
+    val birth = env.birthday(account) ?: return null
+    val day = birthdayIn(birth, from, until) ?: return null
+    val classes = terms.firstOrNull { day in it.startDate..it.endDate }?.let { classesOn(env, account, it, day) }.orEmpty()
+    return birthdayDay(day, classes, txs, libDays[day])?.let { RareMoment(it.date, "生日", it.line) }
 }

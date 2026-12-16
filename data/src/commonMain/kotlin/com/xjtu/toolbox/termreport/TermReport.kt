@@ -69,6 +69,8 @@ data class TermReport(
     val library: LibraryStats? = null,
     val study: StudyStats? = null,
     val major: MajorChange? = null,
+    /** 生日那天留下的记录（只在那天有课、刷过卡或约过座时才有）。 */
+    val birthday: BirthdayDay? = null,
     /** 跨模块交叉洞察（如早八与早餐、迟到与前夜熬夜、考试周与图书馆/夜宵）。 */
     val insights: List<CrossInsight> = emptyList(),
     /** 上一个正常学期（跳过小学期）的几项数，用来按周对比；没数据就是 null，页面上不提对比。 */
@@ -498,6 +500,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),
+        birthday = runCatching { termBirthday(env, account, term) }.getOrNull(),
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
         previous = runCatching { previousTermStats(env, account, term) }.getOrNull(),
         farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
@@ -517,6 +520,18 @@ private suspend fun farewellOf(env: TermReportEnv, account: String?, term: Known
         .distinctBy { it.uniqueKey() }.filter { tx -> dateOf(tx.time)?.let { it >= term.startDate } == true }
     val (meal, swipe) = lastSwipesOf(txs, todayOnCampus())
     return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
+}
+
+/** 生日落在这学期里、那天又有记录时的那一句（见 [birthdayDay]）。 */
+private suspend fun termBirthday(env: TermReportEnv, account: String?, term: KnownTerm): BirthdayDay? {
+    val birth = env.birthday(account) ?: return null
+    val day = birthdayIn(birth, term.startDate, term.endDate) ?: return null
+    val txs = termCardTransactions(env, account, term.code)
+        ?: runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty()
+    val area = com.xjtu.toolbox.library.LibraryLog.readCards(account)
+        .firstOrNull { dateOf(it.date) == day }
+        ?.let { c -> listOf(c.place, c.area).filter { it.isNotBlank() }.distinct().joinToString(" ") }
+    return birthdayDay(day, classesOn(env, account, term, day), txs, area)
 }
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */
