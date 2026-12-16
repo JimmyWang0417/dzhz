@@ -144,7 +144,8 @@ internal fun EditorialMasthead(
                         )
                     }
                     if (channelBadge != null) {
-                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap)
+                        // 和日期文字同一条中线：FlowRow 默认顶对齐，胶囊自带内边距会看着往下沉
+                        HomeChannelBadgePill(channelBadge, onChannelBadgeTap, Modifier.align(Alignment.CenterVertically))
                     }
                 }
                 if (status != null) {
