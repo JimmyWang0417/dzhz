@@ -1,17 +1,19 @@
 # 岱宗盒子 · HarmonyOS 手机端
 
-页面由共享 Kotlin / Compose Multiplatform 代码渲染。ArkTS Stage 宿主加载 Kotlin/Native 动态库，提供 ArkWeb、网络、文件、日历和窗口能力。客户端直接访问学校及公开数据源，运行时无需电脑、Android 容器或自建服务。具体功能、网页入口和未验证项见[功能矩阵](FEATURES.md)。
+鸿蒙手机端直接编译 Android 使用的 Kotlin / Compose Multiplatform 页面源码。ArkTS Stage 宿主加载 Kotlin/Native 动态库，提供 ArkWeb、网络、文件、日历和窗口能力。客户端直接访问学校及公开数据源，运行时无需电脑、Android 容器或自建服务。
+
+**当前源码与 Android 共用 18 种路由的页面主体。** 其余 40 种中，14 种转网页，2 种交给浏览器或系统文件选择器，24 种尚无对应处理。「我的」和首页搜索分别是底栏自定义目标和首页内展开状态，不另计路由。见[功能矩阵](FEATURES.md)中的登录限制、网页去向及待验证项。源码覆盖数不表示真机测试通过。
 
 ## 从 GitHub Actions 取包
 
 仓库的 **Actions → HarmonyOS → Run workflow** 默认只为指定分支构建 ARM64 手机 HAP。手动勾选“额外构建 x86_64 模拟器包”才会同时生成模拟器包。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
 
-也可在仓库根目录使用已登录的 GitHub CLI、Python 3、Bash 和 GNU coreutils，替换下例中的运行编号与仓库名。无需安装鸿蒙 SDK。脚本对照 Actions 返回的提交、运行编号以及包内原生库标识，检查所选架构的 SHA-256，验证成功后写入 `harmony/build/actions/<运行编号>/`。
+也可在仓库根目录使用已登录的 GitHub CLI、Python 3、Bash、GNU coreutils 和 cmp，替换下例中的运行编号与仓库名。无需安装鸿蒙 SDK。脚本对照 Actions 返回的提交、运行编号以及包内原生库标识，检查所选架构的 SHA-256，验证成功后写入 `harmony/build/actions/<运行编号>/`。
 
 ```bash
-gh workflow run harmonyos.yml --ref main --repo JimmyWang0417/dzhz
-# 构建成功后，使用运行链接末尾的数字
-harmony/tools/download.sh <运行编号> JimmyWang0417/dzhz
+gh workflow run harmonyos.yml --ref feat/harmonyos --repo JimmyWang0417/dzhz
+# 构建成功后，将 RUN_ID 设为运行链接末尾的数字
+harmony/tools/download.sh "$RUN_ID" JimmyWang0417/dzhz
 ```
 
 下载脚本默认只取手机包。若手动构建时勾选了模拟器选项（CLI 加 `-f include_emulator=true`），可在仓库名后加 `x86_64` 只取模拟器包，或加 `all` 一次取齐两个包。每次下载会校验所选的全部产物，并拒绝覆盖已存在的运行目录。
@@ -20,7 +22,7 @@ harmony/tools/download.sh <运行编号> JimmyWang0417/dzhz
 
 ## 图标与授权
 
-桌面和启动窗口共用项目的 [512 像素图标](../web/src/wasmJsMain/resources/icons/icon-512.png)。首页折叠顶栏与致谢页复用共享设计系统的头像组件。使用“交小西”须遵守[素材声明](../THIRD_PARTY_NOTICES.md)。上游仓库自动启用。另获授权的 fork 可以将 Actions 仓库变量 `DZHZ_ARTWORK_AUTHORIZED` 设为 `true`，本地构建可设置同名环境变量。其余构建使用山形图标和印章。构建会核对 HAP 内的图标、头像和入口资源引用，`source.txt` 的 `project_artwork` 记录实际选项。
+获授权构建的桌面和启动窗口共用项目的 [512 像素图标](../web/src/wasmJsMain/resources/icons/icon-512.png)。首页折叠顶栏与致谢页复用共享设计系统的头像组件。使用“交小西”须遵守[素材声明](../THIRD_PARTY_NOTICES.md)。上游仓库自动启用。另获授权的 fork 可以将 Actions 仓库变量 `DZHZ_ARTWORK_AUTHORIZED` 设为 `true`，本地构建可设置同名环境变量。其余构建使用山形图标和印章。构建会核对 HAP 内的图标、头像和入口资源引用，`source.txt` 的 `project_artwork` 记录实际选项。
 
 ## 在 Linux x86_64 构建
 
@@ -68,7 +70,7 @@ Emulator -create HarmonyPhone -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0
 Emulator -start HarmonyPhone -bootMode coldboot -hdcPort 15555 -noWindow
 ```
 
-已有实例无需重复创建。下方 `--install` 使用 `harmony/tools/build.sh x86_64` 的本地产物。若已通过 hdc 安装云端模拟器包，运行脚本时去掉 `--install`，保留已安装的版本。等系统启动，在另一个终端连接调试端口。只在无个人数据和校园会话的专用模拟器运行下列测试。它会覆盖安装、终止进程、切换页面、在本地保存截图，指定 `--login-page` 时还会打开并取消学校认证。
+已有实例无需重复创建。下方 `--install` 使用 `harmony/tools/build.sh x86_64` 的本地产物。若已通过 hdc 安装云端模拟器包，运行脚本时去掉 `--install`，保留已安装的版本。等系统启动，在另一个终端连接调试端口。只在无个人数据和校园会话的专用模拟器运行下列测试。脚本会终止进程、切换页面并在本地保存截图。指定 `--login-page` 时还会打开并取消学校认证。
 
 ```bash
 hdc tconn 127.0.0.1:15555
@@ -79,12 +81,32 @@ python3 harmony/tools/smoke.py --install --first-launch
 python3 harmony/tools/smoke.py --install --login-page --extended
 ```
 
-本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。测试使用 `python3 harmony/tools/smoke.py --hdc 'harmony hdc' --install --login-page --extended`。扩展检查覆盖首页双向滚动与玻璃底栏、小岱独立按钮、前后台恢复、热启动草稿、各服务登录入口、冷启动空教室、通知与未登录日程。它不提交草稿或账号信息。截图在 `harmony/build/smoke/`，不上传 Actions。真实账号验收需本人在校方页面完成认证和二次验证，登录后再核对课表、考试、成绩以及会话过期和退出。不要将 Cookie、网页转储或账号截图附到日志里。
+本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。可为脚本指定 `--hdc 'harmony hdc'`，用 `--output` 为每个包指定不同的截图目录，默认目录为 `harmony/build/smoke/`。
+
+| 检查 | 预期行为 |
+| --- | --- |
+| 首次启动 | `--first-launch` 只检查并截图协议页，随后退出 |
+| 未登录主页 | 首页 → 我的 → 设置 → 右上角账号管理，确认显示「已登录 0 个服务」，逐层返回首页 |
+| `--login-page` | 从账号管理点「添加账号」，等待学校 CAS 域名，取消后回到未登录状态。不会输入凭据、点「完成登录」或确认权限 |
+| `--extended` | 检查搜索与系统返回、铃铛进入收纳、学辅搜索和排序控件、日程空态、日历弹层与返回、首页双向滚动、小岱按钮和未发送草稿、前后台恢复、冷启动与热启动深链、各服务认证入口、空闲教室和通知页 |
+
+**截图验收需绑定构建来源。** 检查 Actions 产物的 `source.txt`、`verified.txt`、SHA-256 和 ABI，或核对本地构建输入、链接日志与包内 `libkn.so`。安装该包后冷启动，使用相同提交、账号状态、主题、默认布局和相近逻辑宽度的 APK 对照。旧包截图、网页成功打开、脚本找到文字都不能单独证明页面一致。还需检查切换标签后状态保留、从底栏移除日程或学辅后再打开、键盘避让、末项可见性、玻璃效果、横屏及系统返回。
+
+脚本不代为接受协议或授权，不提交草稿，不录入学校账号。截图不上传 Actions。真实账号验收需由本人在校方页面完成认证和可能的二次验证，再核对课表、考试、成绩、思源消息、会话过期和退出。不要将 Cookie、网页转储或个人账号截图附到日志里。
 
 ## 维护与持续集成
 
-- [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 将导航、数据源和平台能力传给共享 `AppShell`、`HomeScreen`、`ScheduleScreen` 等页面。[MorePages.kt](client/src/ohosMain/kotlin/MorePages.kt) 连接校园服务。新增通用页面应先进入 `feature` 或 `shared`，再接入两端的 Host。
-- [导航项](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/NavigationItems.kt)在 Android 与鸿蒙共用选中动画、拖动和无障碍语义。小岱通过共享壳的附件槽位加载 [BloubBotIcon](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/BloubBotIcon.kt)，点击进入对话页，暂不支持按住说话。Android 使用 COUI 材质，鸿蒙通过 Skiko 和仓库中的 Backdrop 采样、模糊和折射。顶部玻璃、阴影、字体与系统手势仍有平台差异。
-- [独立 Gradle 工程](client/build.gradle.kts)从仓库中编译共享源码，保持根工程的 Kotlin、Compose、Ktor、AGP 版本不变。部分仍在 Android 或 JVM 模块内的可移植代码由 Sync 任务引入，包括 `BottomTab.kt` 和思源解析器。上游重构这些文件时需要复核提取规则。升级 CPF 前应先验证两种 ABI 和系统返回。
-- [HarmonyOS 工作流](../.github/workflows/harmonyos.yml)接收开发分支推送、面向 dev 的相关 PR 和手动触发，[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用。版本名、版本号从 Android 应用配置读取。推送、PR 和统一构建只打 ARM64 手机包。测试通过后按所选架构链接、打包、校验，上传带架构和提交号的产物、报告和摘要，保留 14 天。打开对应 run 的 Artifacts 下载并解压，再执行 `sha256sum -c SHA256SUMS.sha256`。普通 runner 不进行签名、校园登录或模拟器操作。
-- [测试工程](tests/build.gradle.kts)直接编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。
+### 共享页面与平台边界
+
+- [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 把路由、会话、数据源和系统操作交给 [AppShell](../core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt) 与共享页面。[MorePages.kt](client/src/ohosMain/kotlin/MorePages.kt) 接入其他校园服务。新增通用布局或交互应先改 Android 实际调用的共享实现，再由两端宿主提供能力。仅把源码列入 Gradle 不会产生可用入口。
+- [底栏定义](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/BottomTab.kt)、[手机顶栏](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileTopBars.kt)、[独立页容器](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt) 和 [登录提示](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/SiteLoginGate.kt) 位于 `core/commonMain`。两端使用已访问标签保留模式。鸿蒙仍自行管理路由栈、页面生命周期和窗口安全区，系统返回通过平台适配传入，未接预测式返回进度。
+- 首页共用 [MobileHomeHost](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt)、[搜索结果](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/ServiceSearchContent.kt) 与[搜索目录](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/GlobalSearchIndex.kt)。搜索按[原文、全拼、首字母](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/util/SearchRank.kt)排序。铃铛由 [PhoneInbox](client/src/ohosMain/kotlin/PhoneInbox.kt) 接入共享收纳页，学校通知公告保留独立入口。应用公告另用共享[首页条幅](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinUi.kt)和[公告详情](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt)，[鸿蒙公告适配](client/src/ohosMain/kotlin/PhoneBulletins.kt)请求公开数据时不附带校园会话，按版本和有效期筛选，过滤 Android 升级和投票。公告内容仅驻留内存，外链由系统打开。底栏候选只允许实际能渲染的页面，首页与搜索可另列网页。
+- [我的](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileTabContent.kt) 和[账号管理](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt) 共用页面结构。鸿蒙走 ArkWeb 校方认证与按站点校验，不提供 Android 的持久凭据、多账号、档案和插件。搜索中明确点选的网址交给系统打开，学校登录页仍限校方 HTTPS 子域，详见 [Index.ets](host/entry/src/main/ets/pages/Index.ets)。
+- [学辅](../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt) 共用底栏页、独立页和搜索排序结构，平台提供输入控件及存储。[日历面板](../feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SystemCalendarPanel.kt) 共用 ICS 导入流程。Android 注入系统日程叠加偏好，鸿蒙通过 [PhoneCalendar](client/src/ohosMain/kotlin/PhoneCalendar.kt) 和 [Calendar.ets](host/entry/src/main/ets/pages/Calendar.ets) 管理本应用写入的课表。
+- [导航项](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/NavigationItems.kt) 共用选中动画、拖动和无障碍语义。小岱通过共享壳的附件槽位加载 [MobilePidaiNavButton](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/PidaiNavButton.kt)，鸿蒙暂不支持按住说话。Android 使用 COUI 材质，鸿蒙通过 [Skiko 与 Backdrop](client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt) 采样和模糊，底栏另做折射。字体、阴影、触感和系统手势需实测。
+
+### 工具链与分支
+
+- `feat/harmonyos` 是 CPF 版本适配期间的开发分支。按[项目规范](../CONTRIBUTING.md)先面向 `dev` 集成，再随项目进入 `main`。[独立 Gradle 工程](client/build.gradle.kts) 使用 CPF 工具链，不改根工程的 Kotlin、Compose、Ktor 或 AGP 版本。底栏已移入共享源码，无需从 Android 应用目录复制。学辅源码同步与[思源解析器提取](tools/lms.gradle.kts)仍需在上游重构时复核。
+- [HarmonyOS 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。版本名和版本号取自 [Android 应用配置](../app/build.gradle.kts)。推送、PR 和统一构建默认只打 ARM64，手动触发可加 x86_64。产物仍为未签名调试包，不会自动签名或发布鸿蒙正式版。
+- [测试工程](tests/build.gradle.kts)编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。
