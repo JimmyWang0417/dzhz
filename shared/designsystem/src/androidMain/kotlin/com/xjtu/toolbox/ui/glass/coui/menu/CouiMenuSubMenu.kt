@@ -133,11 +133,11 @@ private class SubMenuState<T> {
     fun show(index: Int) {
         if (parentIndex != index) {
             childSize = IntSize.Zero
+            layout = null
             resetProgressOnEnter = true
         }
-        // 每次展开都清掉上次的几何与收起采样起点，交由首帧 Modifier.layout 同步算准
+        // 同项反向展开需保留现有 layout（Modifier.layout 不会重跑），只清收起采样起点
         collapseStartY = null
-        layout = null
         entered = false
         mainNeedsDown = false
         childTouchStartedDirectly = false
@@ -243,6 +243,7 @@ internal fun <T> CouiMenuWithSubMenu(
             // 原厂 removeSubMenuView 后才替换下一条事件, 不在退出期间给父项补按下。
             if (state.parentIndex != null) state.mainNeedsDown = true
             state.parentIndex = null
+            state.layout = null
         }
     }
 
