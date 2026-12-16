@@ -120,6 +120,8 @@ class DiscussionsViewModel(
     private var loadJob: Job? = null
     private var categoriesJob: Job? = null
     private var createJob: Job? = null
+    /** 正在提交点赞请求的帖子 ID，避免连点造成并发翻转。 */
+    private val reactingIds = mutableSetOf<String>()
 
     init { load(); loadCategories() }
 
@@ -250,6 +252,36 @@ class DiscussionsViewModel(
             state.copy(items = state.items.map { item ->
                 if (item.id == discussion.id) discussion.copy(pinned = item.pinned) else item
             })
+        }
+    }
+
+    /** 列表页直接点赞 / 取消赞：先本地乐观更新，请求失败再回滚。 */
+    fun toggleLike(discussionId: String) {
+        if (discussionId in reactingIds) return
+        val target = mutable.value.items.firstOrNull { it.id == discussionId } ?: return
+        if (!target.canReact) return
+        val add = !target.reactions.mine(LIKE)
+        val previous = target.reactions
+        val optimistic = previous.toggled(LIKE)
+        reactingIds += discussionId
+        mutable.update { state ->
+            state.copy(items = state.items.map { item ->
+                if (item.id == discussionId) item.copy(reactions = optimistic) else item
+            })
+        }
+        viewModelScope.launch {
+            try {
+                val result = repository.react(discussionId, LIKE, add)
+                if (result.isFailure) {
+                    mutable.update { state ->
+                        state.copy(items = state.items.map { item ->
+                            if (item.id == discussionId) item.copy(reactions = previous) else item
+                        })
+                    }
+                }
+            } finally {
+                reactingIds -= discussionId
+            }
         }
     }
 

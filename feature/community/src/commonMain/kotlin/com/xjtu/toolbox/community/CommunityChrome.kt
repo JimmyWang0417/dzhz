@@ -271,7 +271,11 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
 
 /** 小标签：分类、楼主、已解答。 */
 @Composable
-fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
+fun CommunityTag(
+    text: String,
+    color: Color = MiuixTheme.colorScheme.primary,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp),
+) {
     Text(
         text,
         style = MiuixTheme.textStyles.footnote2,
@@ -280,9 +284,9 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
 

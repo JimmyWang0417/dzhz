@@ -65,6 +65,21 @@ class CommunityNavigationJvmTest {
     }
 
     @Test
+    fun extractDiscussionImagesSkipsCodeBlocksAndDeduplicates() {
+        val body = """
+            看图 ![樱花](https://example.com/a.jpg) 和 <img src="https://example.com/b.png" width="300" />
+            ```markdown
+            ![代码里的图](https://example.com/code.jpg)
+            ```
+            再来一张重复的 ![重复](https://example.com/a.jpg) 与 ![第三张](<https://example.com/c.webp> "说明")
+        """.trimIndent()
+        assertEquals(
+            listOf("https://example.com/a.jpg", "https://example.com/b.png", "https://example.com/c.webp"),
+            extractDiscussionImages(body),
+        )
+    }
+
+    @Test
     fun wideSidebarSwitchesSections() = verifyNavigation(width = 900)
 
     @Test
@@ -77,6 +92,8 @@ class CommunityNavigationJvmTest {
             var opened: GithubDiscussion? = null
             var accountClicked = false
             val pinned = post(notice, "置顶使用说明").copy(pinned = true)
+            val pinned2 = post(notice, "社区发帖规范").copy(pinned = true)
+            val pinned3 = post(notice, "历史版本归档").copy(pinned = true)
             val categories = listOf(
                 chat, category(DiscussionSection.ANNOUNCEMENTS.categoryIds[0], "用户反馈"),
                 category(DiscussionSection.ANNOUNCEMENTS.categoryIds[1], "通知公告"),
@@ -86,6 +103,8 @@ class CommunityNavigationJvmTest {
             )
             val posts = listOf(
                 pinned,
+                pinned2,
+                pinned3,
                 post(help, "怎么查看新版社区"),
                 post(notice, "插件发布与反馈说明"),
                 post(notice, "近期插件更新汇总"),
@@ -143,16 +162,17 @@ class CommunityNavigationJvmTest {
                 assertEquals(false, contains("打开社区分区"))
                 assertEquals(false, contains("GitHub 账号"))
 
-                assertTrue(contains("置顶帖子") && contains("最近更新") && contains("怎么查看新版社区"))
-                assertEquals(false, contains(pinned.title))
-                click("置顶帖子")
-                render()
-                assertTrue(contains(pinned.title))
+                // 公告式置顶栏：默认露出前 2 条置顶，超出 2 条可展开/收起
+                assertTrue(contains(pinned.title) && contains(pinned2.title) && contains("最近更新") && contains("怎么查看新版社区"))
+                assertEquals(false, contains(pinned3.title))
                 click(pinned.title)
                 assertEquals(pinned, opened)
-                click("置顶帖子")
+                click("查看全部 3 条置顶")
                 render()
-                assertEquals(false, contains(pinned.title))
+                assertTrue(contains(pinned3.title))
+                click("收起置顶")
+                render()
+                assertEquals(false, contains(pinned3.title))
 
                 if (wide) {
                     assertTrue(contains("全部讨论"))

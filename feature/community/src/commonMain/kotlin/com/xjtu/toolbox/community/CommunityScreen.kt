@@ -203,6 +203,7 @@ private fun CommunityForum(
                 onLoadMore = { vm.load(more = true) },
                 onCreate = { vm.setComposing(true) },
                 onOpen = { open = it },
+                onToggleLike = vm::toggleLike,
                 onFilter = vm::selectFilter,
                 onSections = vm::selectSections,
                 onRetryCategories = vm::loadCategories,

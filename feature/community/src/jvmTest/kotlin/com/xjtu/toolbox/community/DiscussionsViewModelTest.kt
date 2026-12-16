@@ -194,16 +194,45 @@ class DiscussionsViewModelTest {
         }
     }
 
+    @Test
+    fun toggleLikeOptimisticallyUpdatesAndRollsBackOnFailure() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val repository = RenamingCategoryRepository()
+        val target = repository.create("repo", "category", "测试点赞", "正文").getOrThrow().copy(canReact = true)
+        repository.listed = listOf(target)
+        val viewModel = DiscussionsViewModel("fixture", "community", repository)
+        try {
+            runCurrent()
+            viewModel.toggleLike(target.id)
+            assertEquals(1, viewModel.state.value.items.single().reactions.count(LIKE))
+            assertTrue(viewModel.state.value.items.single().reactions.mine(LIKE))
+            runCurrent()
+            assertEquals(listOf(Triple(target.id, LIKE, true)), repository.reactCalls)
+
+            repository.failReact = true
+            viewModel.toggleLike(target.id)
+            assertEquals(0, viewModel.state.value.items.single().reactions.count(LIKE))
+            runCurrent()
+            assertEquals(1, viewModel.state.value.items.single().reactions.count(LIKE))
+            assertTrue(viewModel.state.value.items.single().reactions.mine(LIKE))
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     private class RenamingCategoryRepository : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
     ) {
         var categoryName = "原分类名"
         var failCategories = false
+        var failReact = false
         var pauseSearch = false
         var cancelledSearch = false
         val requests = mutableListOf<Pair<String?, String?>>()
         val queries = mutableListOf<DiscussionQuery>()
+        val reactCalls = mutableListOf<Triple<String, String, Boolean>>()
         var extra = emptyList<GithubDiscussionCategory>()
         var listed = emptyList<GithubDiscussion>()
 
@@ -234,6 +263,11 @@ class DiscussionsViewModelTest {
             }
             val next = searched?.takeIf { cursor == null }?.let { "$it-cursor" }
             return Result.success(GithubDiscussionPage("repo", listed, next))
+        }
+
+        override suspend fun react(subjectId: String, content: String, add: Boolean): Result<Unit> {
+            reactCalls += Triple(subjectId, content, add)
+            return if (failReact) Result.failure(GithubDiscussionException("react failed")) else Result.success(Unit)
         }
     }
 }

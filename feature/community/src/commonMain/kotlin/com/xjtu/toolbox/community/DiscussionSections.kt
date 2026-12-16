@@ -50,6 +50,20 @@ enum class DiscussionSection(val title: String, internal val categoryIds: List<S
 internal val DEFAULT_DISCUSSION_SECTIONS: List<DiscussionSection> =
     DiscussionSection.entries.filter { it != DiscussionSection.OTHER }
 
+/** 按分类 ID 反查所属分区，用于列表分类标签的语义配色。 */
+internal fun sectionForCategory(categoryId: String): DiscussionSection =
+    DiscussionSection.entries.firstOrNull { categoryId in it.categoryIds } ?: DiscussionSection.OTHER
+
+/** 各分区的低饱和语义色；未知分区返回 null，由调用方回退到主题主色。 */
+internal fun categoryAccentColor(categoryId: String): Color? = when (sectionForCategory(categoryId)) {
+    DiscussionSection.CHAT -> Color(0xFF0284C7)
+    DiscussionSection.ANNOUNCEMENTS -> Color(0xFFD97706)
+    DiscussionSection.FEEDBACK -> Color(0xFF7C3AED)
+    DiscussionSection.DEVELOPMENT -> Color(0xFF4F46E5)
+    DiscussionSection.PLUGINS -> Color(0xFF059669)
+    DiscussionSection.OTHER -> null
+}
+
 internal fun discussionSections(categories: List<GithubDiscussionCategory>): Map<DiscussionSection, List<GithubDiscussionCategory>> {
     val byId = categories.associateBy { it.id }
     val knownIds = DiscussionSection.entries.flatMap { it.categoryIds }.toSet()
