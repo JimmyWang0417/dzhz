@@ -92,7 +92,7 @@ jobs:
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
 
       - name: Validate versionCode
-        # versionCode 是安装器判升降级的唯一依据（客户端判更新只看 versionName），所以必须
+        # versionCode 是安装器判升降级的唯一依据（客户端判更新也先比它，同码再比 versionName，#1021），所以必须
         # 不低于线上任何已发布包；正式版之间还要真正往前推。拦两类真实事故：
         #   1) dev 上把 versionCode 改小 → 新预览包比已装的旧预览低，安装器直接拒绝降级；
         #   2) 忘了递增 → 正式版 code 不高于上一个正式版，用户收不到更新（CONTRIBUTING.md §1.7）。
@@ -353,6 +353,8 @@ jobs:
           files: |
             app/build/outputs/apk/release/app-release.apk
             mapping-${{ steps.version.outputs.version }}.txt.gz
+          # 客户端从正文里的这行注释读 versionCode，先比它再比版本号（#1021）；自动生成的说明接在后面
+          body: "<!-- versionCode: ${{ steps.version.outputs.version_code }} -->"
           generate_release_notes: true
           make_latest: true
           prerelease: ${{ contains(steps.version.outputs.version, 'alpha') || contains(steps.version.outputs.version, 'beta') }}
@@ -485,6 +487,8 @@ jobs:
             这是尚在测试的版本，仅推送给在设置中开启「接收预览版更新」的用户。
 
             ${{ steps.preview.outputs.variant == 'release' && '本包按正式版的方式构建（R8、正式签名，版本号仍带 -beta），用于发版前的真机检查，不是正式版。' || '' }}
+
+            <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
           files: xjtu-toolbox-${{ steps.preview.outputs.version }}.apk
 
       - name: Prune old previews
@@ -500,7 +504,8 @@ jobs:
               echo "delete $t"; gh release delete "$t" --yes --cleanup-tag || true
             done
 
-      # ── dev 专属步骤：每次提交编译 Debug APK，只发 GitHub Pre-release，不传 Cloudflare R2 ──
+      # ── dev 专属步骤：每次提交编译开发版独立应用「岱宗盒子 Dev」（Debug 变体，包名 com.xjtu.toolbox.dev，#926），
+      #    只发 GitHub Pre-release，不传 Cloudflare R2 ──
       - name: Decide dev publication
         if: github.ref == 'refs/heads/dev' && !(github.event_name == 'workflow_dispatch' && github.event.inputs.track == 'beta')
         run: |
@@ -517,6 +522,64 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash .github/scripts/prerelease_version.sh dev
 
+      # 过渡版（#926）：开发版改成独立应用之前，开发版和正式版 / beta 同包名（com.xjtu.toolbox）。
+      # 那些旧客户端看不见下面带 Dev- 前缀的新开发版（见 AppUpdater.DEV_APP_RELEASE_PREFIX），
+      # 只会收到这一个同包名的包：装上后把 dev 轨道切回 beta，之后跟着 beta 走。
+      # 固定 tag，只在还没有时发一次；tag 不以 dev- 开头、也不是 -dev.N 结尾，两处清理和序号计算都不碰它。
+      - name: Check legacy dev transition release
+        if: env.PUBLISH_DEV == 'true'
+        id: legacy_dev
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 要看 APK 在不在，不能只看 Release 在不在：上传中途失败或被取消会留下一个没有安装包的 Release，
+          # 旧客户端会跳过它（没有 .apk 不进候选）。缺包时重新构建，action-gh-release 会把包补传到同一个 tag 上。
+          ASSETS=$(gh release view legacy-dev-transition --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if printf '%s\n' "$ASSETS" | grep -qiE '\.apk$'; then
+            echo "needed=false" >> $GITHUB_OUTPUT
+          else
+            echo "::notice::同包名旧开发版的过渡版还没有（或缺安装包），本次一并发布"
+            echo "needed=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build legacy dev transition APK
+        if: env.PUBLISH_DEV == 'true' && steps.legacy_dev.outputs.needed == 'true'
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DEV_NUM: ${{ steps.dev_build.outputs.num }}
+          VERSION: ${{ steps.dev_build.outputs.version }}
+        run: |
+          ./gradlew :app:assembleDebug -PpreviewSuffix=dev.${DEV_NUM}
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT=$ANDROID_HOME/build-tools/37.0.0
+          $BT/aapt dump badging "$APK" | grep -q "package: name='com.xjtu.toolbox' " \
+            || { echo "::error::过渡版必须沿用旧包名 com.xjtu.toolbox"; exit 1; }
+          $BT/aapt dump badging "$APK" | grep -q "versionName='$VERSION'" \
+            || { echo "::error::APK 内 versionName 与预期 $VERSION 不一致"; exit 1; }
+          cp "$APK" "xjtu-toolbox-$VERSION.apk"
+
+      - name: Create legacy dev transition release
+        if: env.PUBLISH_DEV == 'true' && steps.legacy_dev.outputs.needed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: legacy-dev-transition
+          target_commitish: ${{ github.sha }}
+          # 旧客户端从 name 读版本号，必须是正常的 X.Y.Z-dev.N 才会被当成更新
+          name: ${{ steps.dev_build.outputs.version }}
+          prerelease: true
+          make_latest: false
+          body: |
+            开发版过渡版 ${{ steps.dev_build.outputs.version }}（提交 ${{ github.sha }}）
+
+            开发版已改为独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
+            本包只给装着旧开发版（与正式版同包名）的同学：装上后自动切回测试版；想继续用开发版，在 设置 → 更新 → 安装开发版 里另装。
+
+            <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
+          files: xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk
+
       - name: Build Dev Debug APK
         if: env.PUBLISH_DEV == 'true'
         env:
@@ -525,7 +588,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           DEV_NUM: ${{ steps.dev_build.outputs.num }}
-        run: ./gradlew :app:assembleDebug -PpreviewSuffix=dev.${DEV_NUM}
+        run: ./gradlew :app:assembleDebug -PpreviewSuffix=dev.${DEV_NUM} -PdevApp
 
       - name: Verify dev APK
         if: env.PUBLISH_DEV == 'true'
@@ -535,9 +598,11 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           test -f "$APK" || { echo "::error::app-debug.apk 不存在"; ls -la app/build/outputs/apk/debug/ || true; exit 1; }
           BT=$ANDROID_HOME/build-tools/37.0.0
+          $BT/aapt dump badging "$APK" | grep -q "package: name='com.xjtu.toolbox.dev' " \
+            || { echo "::error::开发版应是独立应用 com.xjtu.toolbox.dev"; exit 1; }
           $BT/aapt dump badging "$APK" | grep -q "versionName='$VERSION'" \
             || { echo "::error::APK 内 versionName 与预期 $VERSION 不一致"; exit 1; }
-          cp "$APK" "xjtu-toolbox-$VERSION.apk"
+          cp "$APK" "xjtu-toolbox-dev-$VERSION.apk"
 
       - name: Create GitHub Dev Pre-release
         if: env.PUBLISH_DEV == 'true'
@@ -545,14 +610,19 @@ jobs:
         with:
           tag_name: ${{ steps.dev_build.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ steps.dev_build.outputs.version }}
+          # Dev- 前缀：新客户端（Dev 应用、主应用的「安装开发版」）靠它认出 Dev 应用的包；
+          # 旧客户端把它的核心号解析成 0，不会当成更新（见 AppUpdater.DEV_APP_RELEASE_PREFIX）
+          name: Dev-${{ steps.dev_build.outputs.version }}
           prerelease: true
           make_latest: false
           body: |
             开发版 ${{ steps.dev_build.outputs.version }}（提交 ${{ github.sha }}）
 
-            本包由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），仅托管在 GitHub Releases，不上传 Cloudflare R2。
-          files: xjtu-toolbox-${{ steps.dev_build.outputs.version }}.apk
+            本包是开发版独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`），与正式版 / 测试版并存，数据和登录各自独立。
+            由 `dev` 分支每次提交自动构建，采用 **Debug** 变体（未做 R8 混淆与压缩，体积较大且可能略卡顿），仅托管在 GitHub Releases，不上传 Cloudflare R2。
+
+            <!-- versionCode: ${{ steps.version.outputs.version_code }} -->
+          files: xjtu-toolbox-dev-${{ steps.dev_build.outputs.version }}.apk
 
       - name: Prune old dev releases
         if: env.PUBLISH_DEV == 'true'

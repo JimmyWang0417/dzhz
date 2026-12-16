@@ -203,7 +203,11 @@ internal class AndroidAgentHost(
             // 账号类型按学校登记的身份自动识别（AccountTypeDetection），不是能改的设置
             append("• 账号类型（只读，按学校登记的身份自动识别）：${loginState.accountType.displayName}\n")
             append("• update_channel（下载线路）：${cs.updateChannel}（${com.xjtu.toolbox.update.AppUpdater.channelLabel(cs.updateChannel)}）　可选 ${com.xjtu.toolbox.update.AppUpdater.channelKeys.joinToString("/")}\n")
-            append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta/dev")
+            if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) {
+                append("• update_track（更新版本类型，只读）：dev（开发版，独立应用「岱宗盒子 Dev」固定接收开发版）")
+            } else {
+                append("• update_track（更新版本类型）：${cs.updateTrack.key}（${cs.updateTrack.label}）　可选 stable/beta（开发版是独立应用「岱宗盒子 Dev」，在 设置 → 更新 里安装）")
+            }
         }
     }
 
@@ -265,8 +269,12 @@ internal class AndroidAgentHost(
             }
             "update_track" -> {
                 val raw = value.trim().lowercase()
-                if (raw !in listOf("stable", "beta", "dev")) {
-                    ToolReply.badValue("update_track", "stable/beta/dev")
+                if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) {
+                    DEV_APP_TRACK_REPLY
+                } else if (raw == "dev") {
+                    "开发版已改为独立应用「岱宗盒子 Dev」，不能在本应用里切换；可以在 设置 → 更新 → 安装开发版 里安装，与本应用并存。"
+                } else if (raw !in listOf("stable", "beta")) {
+                    ToolReply.badValue("update_track", "stable/beta")
                 } else {
                     val track = com.xjtu.toolbox.update.UpdateTrack.fromKey(raw)
                     cs.updateTrack = track
@@ -274,6 +282,7 @@ internal class AndroidAgentHost(
                 }
             }
             "receive_preview_updates" -> {
+                if (com.xjtu.toolbox.BuildConfig.IS_DEV_APP) return DEV_APP_TRACK_REPLY
                 val b = agentParseBoolSetting(value) ?: return ToolReply.badValue("receive_preview_updates", "true/false")
                 cs.updateTrack = if (b) com.xjtu.toolbox.update.UpdateTrack.BETA else com.xjtu.toolbox.update.UpdateTrack.STABLE
                 "已将更新版本类型设为 ${cs.updateTrack.label}。"
@@ -420,6 +429,10 @@ internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoSch
         }
     }
 }
+
+/** Dev 应用（#926）里改更新轨道的统一答复：它固定接收开发版。 */
+private const val DEV_APP_TRACK_REPLY =
+    "这是开发版独立应用「岱宗盒子 Dev」，固定接收开发版更新，不能切换；测试版和正式版请安装「岱宗盒子」。"
 
 /** 压缩后最长边。对齐服务端的重采样尺寸，再大不会提高识别效果，只会更慢。 */
 private const val AGENT_IMAGE_MAX_EDGE = 1300

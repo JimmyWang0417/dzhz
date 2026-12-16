@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    开发版独立应用「岱宗盒子 Dev」（#926）：只在 -PdevApp 构建时并入 debug 的资源（见 app/build.gradle.kts）。
+    与主应用同时出现在桌面、「打开方式」和分享列表里，名字带 Dev 区分。
+-->
+<resources>
+    <string name="app_name">岱宗盒子 Dev</string>
+    <string name="pidai_reader_name">小岱 Dev</string>
+    <string name="pidai_share_name">小岱收纳 Dev</string>
+</resources>

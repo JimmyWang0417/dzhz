@@ -49,7 +49,7 @@
 
 ### 1.4 版本顺序与升级路径
 
-版本比较以 `versionName` 为准，遵循 SemVer 预发布优先级：
+客户端判断更新先比 `versionCode`：本机与候选都有 `versionCode` 且不相等时，只按它的大小判断；相等或候选缺失（历史 Release）时，再按 `versionName` 比较，遵循 SemVer 预发布优先级：
 
 ```text
 5.1.2-beta.1 < 5.1.2-beta.2 < ... < 5.1.2 < 5.1.3-beta.1 < ...
@@ -80,7 +80,8 @@
 
 - 必须单调不减。任何新安装包的 `versionCode` 不得小于它要覆盖的线上版本。
 - 同一核心版本的正式版 `versionCode` 不得低于该版本所有 beta 包；建议在正式版发布前递增一次，确保严格大于 beta。
-- `versionCode` 只用于 Android 安装与覆盖判断，不参与版本号语义比较。不得用增大 `versionCode` 的方式替代 `versionName` 递增。
+- 客户端检查更新优先比较 `versionCode`（#1021）：`versionName` 万一给高了，可以在 `versionCode` 继续递增的前提下改回去，客户端照样收得到。这不是跳过 `versionName` 递增的理由，上面的升级路径仍以 `versionName` 为准（同一核心版本内的预发布共用一个 `versionCode`，靠它排序）。
+- 发版流程在 GitHub Release 正文里写一行 `<!-- versionCode: N -->`，客户端从这里读；R2 清单自带 `versionCode` 字段。不要删这行注释。
 
 ### 1.5 版本号写在哪里
 
@@ -175,6 +176,13 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - `N` 由 CI 每次构建时算出：查 GitHub 上同一核心版本已发布的预览 tag（`v<核心版本>-beta.N`），取最大 `N` 加 1，没有就取 `1`；同一个 run 重跑时按提交 SHA 找回上次的号。
 - APK 的 `versionName`、`preview.json`、Release 的 `name` 都是 `X.Y.Z-beta.N`，tag 是 `vX.Y.Z-beta.N`。
 - `6.0.1` 之前的预览包是 `X.Y.Z-dev.<运行号>`，已停用；`beta` 在同一核心版本内小于 `dev`，所以迁移时一并抬了核心版本号。
+
+### 1.9 开发版独立应用
+
+- `dev` 每次推送构建的开发版是独立应用「岱宗盒子 Dev」（包名 `com.xjtu.toolbox.dev`，#926），与正式版 / beta 并存，数据和登录各自独立；Dev 应用只接收开发版，主应用只在正式版与测试版之间切换，设置里另有「安装开发版（独立应用）」。
+- 开发版 APK 的 `versionName` 是 `X.Y.Z-dev.N`，tag 是 `vX.Y.Z-dev.N`，Release 的 `name` 是 `Dev-X.Y.Z-dev.N`。`Dev-` 前缀不能去掉：客户端靠它认出 Dev 应用的包，旧客户端（开发版还和正式版同包名时）也靠它不把 Dev 包当成更新。
+- 固定 tag `legacy-dev-transition` 的预发布是给同包名旧开发版的过渡版，装上后自动切回 beta。不要删除它，也不要让它被清理步骤匹配。
+- 本地构建 Dev 应用：`./gradlew :app:assembleDebug -PdevApp`。
 
 ---
 
