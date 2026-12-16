@@ -1625,7 +1625,7 @@ section.on .stars .area{fill-opacity:.14}
 section.on .stars .ln{stroke-dashoffset:0}
 .stars .mk{fill:#fff;stroke:var(--a);stroke-width:2.2}.stars text{fill:#fff;font-size:10px;font-weight:700}
 .ctarow{display:flex;justify-content:center;margin:16px 0 4px}
-.cta{display:inline-block;padding:11px 24px;line-height:1.3;border-radius:999px;background:var(--a);color:#141126;font-weight:700;font-size:14.5px;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.22)}
+.cta{display:inline-block;padding:10px 22px;line-height:1.3;border-radius:999px;background:color-mix(in srgb,var(--a) 10%,transparent);color:var(--a);border:1px solid color-mix(in srgb,var(--a) 42%,transparent);font-weight:600;font-size:14px;text-decoration:none}
 .heatlg b.l0{background:rgba(255,255,255,.07)}.heatlg b.l1{opacity:.28}.heatlg b.l2{opacity:.52}.heatlg b.l3{opacity:.78}.heatlg b.l4{background:#fff}
 @media (max-height:840px){
 .art{width:116px;height:87px}.hero{margin:0 0 4px}

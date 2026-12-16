@@ -102,15 +102,21 @@ data class YearReport(
 ) {
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
-    /** 这一年的关键词：哪一项最突出就是哪个词。 */
+    /** 这一年的关键词（统一 2 字，适配海报竖排装帧）：哪一项最突出就是哪个词。 */
     fun keyword(): String {
+        val canteenVariety = card?.monthTop?.values?.map { it.first }?.distinct()?.size ?: 0
         val dims = listOfNotNull(
-            card?.meals?.let { "好好吃饭" to it / 600.0 },
+            card?.meals?.let { "三餐" to it / 600.0 },
+            canteenVariety.takeIf { it >= 5 }?.let { "寻味" to it / 8.0 },
             courses?.sections?.let { "满课" to it / 800.0 },
+            courses?.early?.let { "早起" to it / 45.0 },
+            grades?.takeIf { it.count >= 6 && it.failed == 0 && it.gpa >= 3.7 }?.let { "丰收" to (it.gpa - 3.2) / 1.1 },
             library?.days?.let { "自习" to it / 60.0 },
-            usage?.lateLaunches?.let { "夜猫子" to it / 80.0 },
+            usage?.lateLaunches?.let { "守夜" to it / 80.0 },
+            usage?.days?.let { "长伴" to it / 240.0 },
             agent?.messages?.let { "好奇" to it / 500.0 },
             todos?.created?.let { "计划" to it / 100.0 },
+            games?.minutes?.let { "手谈" to it / 360.0 },
         )
         // 最高那项要够分量（0.5）、也要领先第二项 0.1，才当这一年的关键词
         val ranked = dims.sortedByDescending { it.second }

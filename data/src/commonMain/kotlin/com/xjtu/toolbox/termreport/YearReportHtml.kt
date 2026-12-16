@@ -708,12 +708,17 @@ private fun YearReport.posterSlide(logo: String?): String {
     val c2 = monthColor((busiest + 5) % 12 + 1)
     val kw = keyword()
     val why = when (kw) {
-        "好好吃饭" -> "三餐按时，比什么都强"
+        "三餐" -> "三餐按时，比什么都强"
+        "寻味" -> "把校园里的食堂逛了个遍，胃口和日子一样热腾"
         "满课" -> "课表排满的一年，教学楼之间没少奔波"
+        "早起" -> "赶了那么多趟早八，清晨的风你没少吹"
+        "丰收" -> "一年的功课都落在了纸面上，没有白费"
         "自习" -> "在图书馆坐得住的人，心里都有数"
-        "夜猫子" -> "熬过不少夜，新的一年早点睡"
+        "守夜" -> "熬过不少夜，新的一年早点睡"
+        "长伴" -> "这一年几乎每天都在这里打照面"
         "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
         "计划" -> "再繁杂的日常，落在你手里也被耐心地捋出了头绪"
+        "手谈" -> "课余摆开几盘棋，忙里偷闲也是本事"
         else -> "按照自己的步子把寻常日子过好，就是很难得的一年"
     }
     val lines = buildList {
@@ -732,7 +737,7 @@ private fun YearReport.posterSlide(logo: String?): String {
             append("<div class=\"pz-kw\" aria-hidden=\"true\">${esc(kw)}</div>")
             append("<div class=\"yr-stripe\">${(1..12).joinToString("") { "<i style=\"background:${monthColor(it)}\"></i>" }}</div>")
             append("<div class=\"pz-top\"><span>岱宗盒子 · 致 $year</span><span>我的 $year</span></div>")
-            append("<div class=\"pz-title\" style=\"${fontSize(84)}\"><i class=\"pz-wave\"></i><span>$year</span></div>")
+            append("<div class=\"yr-head\"><div class=\"pz-title\" style=\"${fontSize(84)}\"><i class=\"pz-wave\"></i><span>$year</span></div><span class=\"yr-seal\">${esc(kw)}</span></div>")
             append("<div class=\"pz-why\">${esc(why)}</div>")
             if (lines.isNotEmpty()) {
                 append("<ol class=\"pz-hl\">")
@@ -854,6 +859,11 @@ body.paper .pz-hl li{color:rgba(43,38,34,.88);border-bottom-color:rgba(43,38,34,
 body.paper .pz-foot>div:first-child{color:rgba(43,38,34,.5)}body.paper .pz-foot b{color:#2B2622}
 body.paper .pz-qr{color:rgba(43,38,34,.6)}body.paper .pz-qr svg{border:1px solid rgba(43,38,34,.1)}
 body.paper .pz-holo{mix-blend-mode:multiply;opacity:.35}
+body.paper .pz-kw{font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;font-weight:700;color:var(--c1);-webkit-text-stroke:0;letter-spacing:.08em;-webkit-mask-image:linear-gradient(180deg,#000 38%,transparent 100%);mask-image:linear-gradient(180deg,#000 38%,transparent 100%)}
+body.paper section.on .pz-kw{opacity:.13}
+.yr-head{display:flex;align-items:baseline;gap:12px}
+.yr-seal{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;border:1px solid color-mix(in srgb,var(--c1) 52%,transparent);background:color-mix(in srgb,var(--c1) 8%,transparent);color:var(--c1);font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;font-size:15px;font-weight:700;letter-spacing:.16em;line-height:1.25}
+body.paper .cta{background:rgba(43,38,34,.04);color:#2B2622;border-color:rgba(43,38,34,.22)}
 body.paper .pj-num span{color:rgba(43,38,34,.55)}
 body.paper .credits li{color:rgba(43,38,34,.85)}
 .yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
