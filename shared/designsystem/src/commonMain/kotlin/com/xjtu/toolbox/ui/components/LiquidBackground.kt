@@ -25,7 +25,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
  * 背景本身是深色的，白色文字直接放上去即可；如果要在亮部放小号字，调用方应再压一层暗色 scrim
  * （首页的液体卡就是这么做的）。
  *
- * Android 走 RuntimeShader（AGSL），桌面 / Web 退化为站点 canvas 加载前的 135° 线性渐变。
+ * 手机端共用 RuntimeShader，桌面 / Web 退化为站点 canvas 加载前的 135° 线性渐变。
  */
 @Composable
 fun LiquidBackground(
@@ -73,7 +73,7 @@ object LiquidPalettes {
     val ClassicMidnight = LiquidColors(Color(0xFF070D33), Color(0xFF1F5FD6), Color(0xFF7DA4E0))
 }
 
-/** 平台切口本体：Android 走着色器，其余端走 [FallbackLiquidBackground]。 */
+/** 平台切口本体：手机端走着色器，其余端走 [FallbackLiquidBackground]。 */
 @Composable
 internal expect fun PlatformLiquidBackground(
     modifier: Modifier,

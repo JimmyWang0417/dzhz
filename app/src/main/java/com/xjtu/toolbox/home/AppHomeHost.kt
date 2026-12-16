@@ -232,17 +232,6 @@ internal fun rememberAppHome(
     val isLoggedIn = demo != null || loginState.isLoggedIn
     val showSettingsSheet = remember { mutableStateOf(false) }
 
-    // 常用入口：用户置顶过就按置顶的来，否则按使用频率取 4 个。它是**额外**的入口，分类里照常保留。
-    val quickCandidateKeys = HomeQuickRoutes.CANDIDATE_KEYS
-    val usageQuick = if (demo != null) HomeQuickRoutes.FALLBACK_KEYS else remember {
-        ServiceUsageTracker.topKeys(
-            context,
-            quickCandidateKeys,
-            n = HomeQuickRoutes.MAX,
-            fallback = HomeQuickRoutes.FALLBACK_KEYS,
-        ).filter { it in quickCandidateKeys }.distinct().take(HomeQuickRoutes.MAX)
-    }
-
     // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
     val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) {
         val (netLabel, netTone) = when {
@@ -282,7 +271,6 @@ internal fun rememberAppHome(
     val bulletinsNow = rememberUpdatedState(bulletinItems)
     val channelBadgeNow = rememberUpdatedState(showChannelBadge)
     val statsNow = rememberUpdatedState(homeStats)
-    val suggestedNow = rememberUpdatedState(usageQuick)
     val editableNow = rememberUpdatedState(showQuickActions)
     // 插件公开页：装/卸、启用/停用会让 records 变，首页目录跟着重组
     val pluginExtrasNow = rememberUpdatedState(rememberPluginServices())
@@ -296,7 +284,6 @@ internal fun rememberAppHome(
 
     val host = remember(context, loginState) { object : MobileHomeHost(
         today = { dateNow.value },
-        extraCards = setOf(HomeCard.BULLETIN_BAR, HomeCard.GLANCE),
     ) {
         override val inbox: HomeInboxSummary? get() = inboxNow.value
         override val extraServices: List<AppService> get() = pluginExtrasNow.value
@@ -319,7 +306,8 @@ internal fun rememberAppHome(
             get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
         override val bulletins: List<Bulletin> get() = bulletinsNow.value
         override val stats: Map<String, HomeStat> get() = statsNow.value
-        override val suggestedQuickRoutes: List<String> get() = suggestedNow.value
+        override val suggestedQuickRoutes: List<String>
+            get() = if (demo != null) HomeQuickRoutes.FALLBACK_KEYS else super.suggestedQuickRoutes
         override val quickEditable get() = editableNow.value
 
         override val nextUp: HomeNextUp?

@@ -36,6 +36,8 @@
 
 - [kmp-pinyin](../thirdparty/pinyin/README.md) 使用上游仓库已纳入的 commonMain 源码。手机端和 JVM 测试通过共享模型的 searchRanked 调用。HAP 内同时包含其 MIT 许可和拼音数据声明。
 
+在 CPF Compose 1.12.0-0.1.0 和 Skiko 0.150.1-0.1.0 上，原 JVM 的 `PlatformLiquidBackground` 仅画线性渐变，模拟器可见头卡缺少纹理。手机两端现共用 [原着色器和可见性规则](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/components/MobileLiquidBackground.kt)，[鸿蒙实际接口](client/src/ohosMain/kotlin/LiquidBackground.ohos.kt) 只转交参数。若上游 Skiko 实现直接支持相同手机绘制路径，可移除该绑定和 JVM 文件排除项。
+
 ## HTTP 与原生库
 
 共享网络层的 [toolboxEngine](client/src/ohosMain/kotlin/Engine.kt) 使用 `ktor-client-curl`，配合 `ktor-client-content-negotiation` 和 `ktor-serialization-kotlinx-json`。三者均为 `3.5.1-0.1.0`。引擎启用 TLS 验证，指定系统证书文件 `/system/etc/ssl/certs/cacert.pem`。设备没有可用的证书文件时应报告连接失败。升级或更换系统镜像后需重新验证证书链。

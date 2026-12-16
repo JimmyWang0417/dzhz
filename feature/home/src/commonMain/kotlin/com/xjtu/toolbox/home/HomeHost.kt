@@ -229,18 +229,26 @@ fun rememberMobileInboxSummary(account: String?): HomeInboxSummary? =
 /** 手机首页的共同能力。宿主只补自己有数据的卡片、真实姓名和使用记录。 */
 abstract class MobileHomeHost(
     private val today: () -> LocalDate,
-    extraCards: Set<HomeCard> = emptySet(),
     private val preferences: SettingsStore = SettingsStore(),
 ) : HomeHost {
     final override val honoredCards = setOf(
         HomeCard.GREETING, HomeCard.WEEK_NUMBER, HomeCard.NEXT_UP, HomeCard.TIPS,
         HomeCard.QUICK_ACTIONS, HomeCard.SERVICE_GRID, HomeCard.INBOX, HomeCard.CATEGORY_STATS,
-    ) + extraCards
+        HomeCard.BULLETIN_BAR, HomeCard.GLANCE,
+    )
     override val greetingName: String get() = ""
     final override val dateLabel get() = HomeHero.mobileDateLabel(today())
 
     private var pinnedQuick by mutableStateOf(preferences.pinnedQuickRoutes)
-    protected open val suggestedQuickRoutes: List<String> get() = HomeQuickRoutes.defaults(openableRouteIds)
+    // 与 APK 保持相同顺序。先截取候选，再去重，设备能力过滤不能凭空补入其他功能。
+    protected open val suggestedQuickRoutes: List<String> by lazy {
+        val quickCandidateKeys = HomeQuickRoutes.CANDIDATE_KEYS
+        ServiceUsageTracker.topKeys(
+            keys = quickCandidateKeys,
+            n = HomeQuickRoutes.MAX,
+            fallback = HomeQuickRoutes.FALLBACK_KEYS,
+        ).filter { it in quickCandidateKeys }.distinct().take(HomeQuickRoutes.MAX)
+    }
     override val quickEditable get() = preferences.showQuickActions
     final override val quickRoutes: List<AppRoute>
         get() {

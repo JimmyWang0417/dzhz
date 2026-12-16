@@ -21,7 +21,7 @@ def identity(data):
     result = {}
     for name, _, _, _, offset, length in sections:
         key = names[name:names.index(b"\0", name)]
-        if key not in (b".text", b".rodata", b".note.gnu.build-id"):
+        if key not in (b".text", b".rodata", b".data.rel.ro", b".note.gnu.build-id"):
             continue
         if not length or offset + length > len(data):
             raise ValueError("invalid ELF section bounds")
@@ -30,7 +30,7 @@ def identity(data):
             result["build_id"] = section[16:].hex()
         else:
             result[key.decode()] = hashlib.sha256(section).hexdigest()
-    if len(result) != 3 or not result["build_id"]:
+    if len(result) != 4 or not result["build_id"]:
         raise ValueError("missing executable identity")
     return result
 
@@ -98,6 +98,9 @@ def verify(path, abi, native=None, metadata=None):
         actual = identity(hap.read(f"libs/{abi}/libkn.so"))
         if native is not None and actual != identity(Path(native).read_bytes()):
             raise ValueError("packaged libkn.so does not match linked Kotlin binary")
+        # Preserve the three-field report format used by existing downloaders.
+        # The build also compares .data.rel.ro, where Kotlin/Native puts UI strings.
+        actual.pop(".data.rel.ro")
         print(json.dumps(actual, sort_keys=True))
         for name in ["resources/rawfile/NOTICE/LICENSE", "resources/rawfile/NOTICE/README.txt",
                      "resources.index", "ets/modules.abc",
