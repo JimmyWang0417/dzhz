@@ -227,7 +227,8 @@ struct Index {
         Compose({
           controller: this.controller,
           libraryName: 'entry',
-          onBackPressed: () => this.onBackPressed()
+          // CPF calls this fallback after its own handlers. Never call the controller here.
+          onBackPressed: () => native.back()
         })
       } else {
         Text(this.error)
@@ -290,10 +291,10 @@ struct Index {
   onPageHide(): void { this.stop(); this.controller?.onPageHide() }
   onPageShow(): void { this.controller?.onPageShow(); this.start() }
   aboutToDisappear(): void { this.stop(); this.reset() }
-  onBackPressed(): boolean {
+  onBackPress(): boolean {
     if (!this.webOpen) {
       if (!this.controller) return false
-      return this.controller.onBackPress() || native.back()
+      return this.controller.onBackPress()
     }
     if (!this.login && this.web.accessBackward()) this.web.backward()
     else this.closeWeb(!this.login)

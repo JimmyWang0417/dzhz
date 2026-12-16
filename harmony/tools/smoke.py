@@ -16,7 +16,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--hdc', default=os.environ.get('HDC', 'hdc'))
 parser.add_argument('--device', default='127.0.0.1:15555')
 parser.add_argument('--install', action='store_true')
+parser.add_argument('--first-launch', action='store_true', help='Check first launch without accepting the agreement.')
 parser.add_argument('--login-page', action='store_true', help='Only on a fresh emulator. Open CAS, then cancel it.')
+parser.add_argument('--extended', action='store_true', help='Run deep links and foreground recovery on a clean emulator.')
 parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'smoke')
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
@@ -48,7 +50,7 @@ def nodes(root):
         yield from nodes(child)
 
 
-def find(label, wait=22):
+def find(label, wait=35, *, absent=False):
     deadline = time.monotonic() + wait
     with tempfile.TemporaryDirectory(dir=args.output) as tmp:
         dest = Path(tmp) / 'ui.json'
@@ -57,6 +59,7 @@ def find(label, wait=22):
             hdc('shell', 'uitest', 'dumpLayout', '-p', remote)
             hdc('file', 'recv', remote, dest)
             hdc('shell', 'rm', '-f', remote)
+            found = False
             for attr in nodes(json.loads(dest.read_text())):
                 if label not in (attr.get('text'), attr.get('description'), attr.get('accessibilityText')):
                     continue
@@ -64,14 +67,74 @@ def find(label, wait=22):
                 if len(bounds) == 4:
                     left, top, right, bottom = bounds
                     if right > left and bottom > top and min(left, top) >= 0:
-                        return (left + right) // 2, (top + bottom) // 2
+                        if not absent:
+                            return (left + right) // 2, (top + bottom) // 2
+                        found = True
+                        break
+            if absent and not found:
+                return
             time.sleep(0.5)
-    raise RuntimeError('Expected visible control ' + label)
+    raise RuntimeError(('Expected hidden control ' if absent else 'Expected visible control ') + label)
 
 
 def click(label):
     hdc('shell', 'uitest', 'uiInput', 'click', *find(label))
     time.sleep(0.75)
+
+
+def start(uri=None):
+    extra = ['-U', uri] if uri else []
+    hdc('shell', 'aa', 'start', '-b', BUNDLE, '-a', 'EntryAbility', *extra)
+
+
+def pid():
+    value = hdc('shell', 'pidof', BUNDLE).strip()
+    if not value.isdigit():
+        raise RuntimeError('Expected a running UI process')
+    return value
+
+
+def extra_checks():
+    previous = pid()
+    start('xjtu://agent?q=CampusTest')
+    find('CampusTest')
+    find('发送')
+    snapshot('agent-draft')
+    if pid() != previous:
+        raise RuntimeError('Hot link restarted the app')
+    print('PASS warm start and unsent draft')
+    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Home')
+    time.sleep(1)
+    start()
+    find('CampusTest')
+    if pid() != previous:
+        raise RuntimeError('Unexpected process restart on resume')
+    print('PASS foreground restore')
+    for route, label in [('score', '登录教务'), ('campus_card', '登录校园卡'),
+                         ('lms', '登录思源学堂'), ('library', '登录图书馆')]:
+        start('xjtu://' + route)
+        find(label)
+        print('PASS authentication gate ' + route)
+    hdc('shell', 'aa', 'force-stop', BUNDLE)
+    start('xjtu://empty_room')
+    find('今天')
+    find('明天')
+    if pid() == previous:
+        raise RuntimeError('Cold link did not start a new process')
+    time.sleep(4)
+    snapshot('rooms')
+    print('PASS cold start into empty room search')
+    start('xjtu://notification')
+    find('全部来源')
+    time.sleep(5)
+    snapshot('notices')
+    print('PASS notice screen (inspect connectivity separately)')
+    start('xjtu://schedule')
+    find('登录教务')
+    snapshot('schedule')
+    click('首页')
+    find('常用功能')
+    print('PASS guest schedule and return home')
 
 
 if __name__ == '__main__':
@@ -80,8 +143,14 @@ if __name__ == '__main__':
         if 'successfully' not in hdc('install', '-r', hap):
             raise RuntimeError('Emulator installation failed')
     hdc('shell', 'aa', 'force-stop', BUNDLE)
-    hdc('shell', 'aa', 'start', '-b', BUNDLE, '-a', 'EntryAbility')
+    start()
+    if args.first_launch:
+        find('用户协议与免责声明')
+        snapshot('eula')
+        print('PASS first launch. Review the agreement on the emulator before continuing.')
+        raise SystemExit(0)
     find('日程')
+    snapshot('launch')
     click('首页')
     find('常用功能')
     snapshot('home')
@@ -98,13 +167,20 @@ if __name__ == '__main__':
     find('账号管理')
     print('PASS settings and system Back')
     if args.login_page:
-        click('日程')
+        click('账号管理')
         click('登录教务')
         find('login.xjtu.edu.cn', wait=35)
+        time.sleep(3)
         snapshot('cas')
         click('取消')
+        find('完成登录', absent=True)
         find('登录教务')
+        hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
+        time.sleep(1)
+        find('账号管理')
         print('PASS CAS navigation and cancellation')
     click('首页')
     find('常用功能')
     print('PASS return home')
+    if args.extended:
+        extra_checks()
