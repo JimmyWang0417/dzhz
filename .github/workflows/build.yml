@@ -45,6 +45,8 @@ jobs:
       discussions: read
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      app_version: ${{ steps.preview.outputs.version || steps.dev_build.outputs.version || steps.version.outputs.version }}
+      app_version_code: ${{ steps.version.outputs.version_code }}
       released: ${{ steps.gh_release.outcome }}
     env:
       # 在 dev 上通过 workflow_dispatch（含 beta-sync 定时触发）指定 track=beta 时发布测试版（R2 + GitHub Pre-release）。
@@ -679,6 +681,10 @@ jobs:
 
   # 与主线共用提交和版本。产出未签名 HAP，真机分发需要独立的受保护签名流程。
   harmonyos:
+    needs: build
     permissions:
       contents: read
     uses: ./.github/workflows/harmonyos.yml
+    with:
+      app_version: ${{ needs.build.outputs.app_version }}
+      app_version_code: ${{ needs.build.outputs.app_version_code }}

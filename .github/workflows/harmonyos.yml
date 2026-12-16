@@ -1,4 +1,4 @@
-name: HarmonyOS
+name: HarmonyOS Packaging
 
 on:
   workflow_dispatch:
@@ -8,6 +8,13 @@ on:
         type: boolean
         default: false
   workflow_call:
+    inputs:
+      app_version:
+        required: true
+        type: string
+      app_version_code:
+        required: true
+        type: string
   push:
     branches: [feat/harmonyos, 'feat/harmonyos/**']
   pull_request:
@@ -19,6 +26,8 @@ on:
       - 'core/**'
       - 'data/**'
       - 'app/build.gradle.kts'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
       - 'web/src/wasmJsMain/resources/icons/icon-512.png'
       - 'thirdparty/**'
       - 'build-logic/**'
@@ -81,6 +90,8 @@ jobs:
     timeout-minutes: 90
     env:
       ABI: ${{ matrix.abi }}
+      DZHZ_VERSION_NAME: ${{ inputs.app_version }}
+      DZHZ_VERSION_CODE: ${{ inputs.app_version_code }}
       # The mascot has its own license. Forks opt in with a repository variable.
       DZHZ_ARTWORK_AUTHORIZED: ${{ github.repository == 'xjtu-dzhz/dzhz' || vars.DZHZ_ARTWORK_AUTHORIZED == 'true' }}
     steps:
@@ -107,7 +118,7 @@ jobs:
             ~/.cache/dzhz-cpf/*.tar.gz
             ~/.ohpm/cache
             harmony/.deps/*.jar
-          key: harmony-linux-26.0.1.450-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts') }}
+          key: harmony-linux-${{ hashFiles('harmony/**/oh-package-lock.json5', 'harmony/tools/build.sh', 'harmony/tools/sdk.sh', 'harmony/tools/sources.sh', 'harmony/gradle.properties', 'harmony/client/build.gradle.kts') }}
       - name: Compile Kotlin/Native, package and validate the unsigned HAP
         run: harmony/tools/build.sh --skip-tests "$ABI"
       - name: Record the checked-out source and workflow run
@@ -117,6 +128,7 @@ jobs:
           printf '%s\n' "source=$GITHUB_REPOSITORY@$GITHUB_SHA" "abi=$ABI" "signing=unsigned" \
             "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             "attempt=$GITHUB_RUN_ATTEMPT" "project_artwork=$DZHZ_ARTWORK_AUTHORIZED" > source.txt
+          cat "../../../client/build/phoneVersion/version.properties" >> source.txt
           sha256sum source.txt verified.txt >> SHA256SUMS.sha256
           sha256sum -c SHA256SUMS.sha256
       - name: Upload verified HAP and SHA-256

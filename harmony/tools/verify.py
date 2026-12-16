@@ -1,9 +1,9 @@
 """Validate package metadata, Ark bytecode, assets, and actual ELF architecture."""
+import argparse
 import hashlib
 import json
 import os
 import struct
-import sys
 import zipfile
 from pathlib import Path
 
@@ -35,7 +35,7 @@ def identity(data):
     return result
 
 
-def verify_artwork(hap, info, check_source):
+def verify_artwork(hap, info, check_source, expected_artwork=None):
     app = info["app"]
     entry = next(a for a in info["module"]["abilities"] if a["name"] == "EntryAbility")
     if (not app.get("iconId") or app["iconId"] != entry.get("iconId")
@@ -47,6 +47,8 @@ def verify_artwork(hap, info, check_source):
     branded = icon + "png" in hap.namelist()
     if branded == (icon + "svg" in hap.namelist()) or branded != (avatar in hap.namelist()):
         raise ValueError("missing or mixed launcher and avatar resources")
+    if expected_artwork is not None and expected_artwork != str(branded).lower():
+        raise ValueError("packaged artwork does not match the build")
     image = hap.read(icon + ("png" if branded else "svg"))
     if len(image) < 100 or (branded and hap.getinfo(avatar).file_size < 100):
         raise ValueError("empty artwork")
@@ -63,7 +65,12 @@ def verify_artwork(hap, info, check_source):
                 raise ValueError("avatar differs from the shared resource")
 
 
-def verify(path, abi, native=None):
+def verify_version(app, values):
+    if app.get("versionName") != values["versionName"] or app.get("versionCode") != int(values["versionCode"]):
+        raise ValueError("packaged version does not match the build")
+
+
+def verify(path, abi, native=None, metadata=None):
     machine = {"x86_64": 62, "arm64-v8a": 183}[abi]
     with zipfile.ZipFile(path) as hap:
         if hap.testzip() is not None or len(hap.namelist()) != len(set(hap.namelist())):
@@ -71,7 +78,13 @@ def verify(path, abi, native=None):
         info = json.loads(hap.read("module.json"))
         if info["app"]["bundleName"] != "com.xjtu.toolbox.harmony" or info["module"]["mainElement"] != "EntryAbility":
             raise ValueError("wrong application")
-        verify_artwork(hap, info, native is not None)
+        values = {}
+        if metadata is not None:
+            values = dict(line.split("=", 1) for line in Path(metadata).read_text().splitlines())
+            # Older downloads predate the version fields in source.txt.
+            if native is not None or "versionName" in values or "versionCode" in values:
+                verify_version(info["app"], values)
+        verify_artwork(hap, info, native is not None, values.get("project_artwork"))
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")
@@ -94,5 +107,11 @@ def verify(path, abi, native=None):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
-    print("HAP validation passed", sys.argv[2])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hap", type=Path)
+    parser.add_argument("abi", choices=["arm64-v8a", "x86_64"])
+    parser.add_argument("native", nargs="?", type=Path)
+    parser.add_argument("--metadata", type=Path)
+    args = parser.parse_args()
+    verify(args.hap, args.abi, args.native, args.metadata)
+    print("HAP validation passed", args.abi)

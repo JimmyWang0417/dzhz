@@ -35,7 +35,7 @@ for abi in "${abis[@]}"; do
         grep -Fxq "run=https://github.com/$repo/actions/runs/$run" source.txt
         sha256sum "dzhz-$abi-unsigned.hap" source.txt verified.txt | cmp - SHA256SUMS.sha256
     )
-    python3 harmony/tools/verify.py "$dir/dzhz-$abi-unsigned.hap" "$abi" | cmp - "$dir/verified.txt"
+    python3 harmony/tools/verify.py "$dir/dzhz-$abi-unsigned.hap" "$abi" --metadata "$dir/source.txt" | cmp - "$dir/verified.txt"
 done
 mv -T "$stage" "$out"
 printf 'Verified %s@%s in %s\n' "$repo" "$sha" "$out"

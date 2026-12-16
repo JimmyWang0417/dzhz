@@ -16,14 +16,27 @@ val projectArtwork = providers.environmentVariable("DZHZ_ARTWORK_AUTHORIZED").or
 val phoneVersion = tasks.register("phoneVersion") {
     val app = repo.resolve("app/build.gradle.kts")
     val output = layout.buildDirectory.dir("phoneVersion")
+    val requestedName = providers.environmentVariable("DZHZ_VERSION_NAME").orElse("")
+    val requestedCode = providers.environmentVariable("DZHZ_VERSION_CODE").orElse("")
     inputs.file(app)
+    inputs.property("versionName", requestedName)
+    inputs.property("versionCode", requestedCode)
     outputs.dir(output)
     doLast {
         val source = app.readText()
-        val name = Regex("""\bversionName\s*=\s*("[^"]+")""").find(source)!!.groupValues[1]
-        val code = Regex("""\bversionCode\s*=\s*(\d+)""").find(source)!!.groupValues[1]
-        output.get().file("PhoneVersion.kt").asFile.writeText(
-            "package com.xjtu.toolbox.harmony\ninternal const val PHONE_VERSION = $name\ninternal const val PHONE_CODE = $code\n",
+        val base = Regex("""\bversionName\s*=\s*"([^"]+)"""").find(source)!!.groupValues[1]
+        val code = Regex("""\bversionCode\s*=\s*(\d+)""").find(source)!!.groupValues[1].toInt()
+        val name = requestedName.get().ifEmpty { base }
+        check(requestedName.get().isEmpty() == requestedCode.get().isEmpty())
+        check(requestedCode.get().isEmpty() || requestedCode.get() == code.toString())
+        check(base.matches(Regex("[0-9A-Za-z_.-]+")) && (name == base ||
+            name.matches(Regex("""${Regex.escape(base)}-(dev|beta)\.[1-9]\d*""")))) {
+            "Version from Build & Release does not match the Android application"
+        }
+        val dir = output.get()
+        dir.file("version.properties").asFile.writeText("versionName=$name\nversionCode=$code\n")
+        dir.file("PhoneVersion.kt").asFile.writeText(
+            "package com.xjtu.toolbox.harmony\ninternal const val PHONE_VERSION = \"$name\"\ninternal const val PHONE_CODE = $code\n",
         )
     }
 }
