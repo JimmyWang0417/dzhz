@@ -60,12 +60,12 @@ python3 harmony/tools/smoke.py --install --first-launch
 python3 harmony/tools/smoke.py --install --login-page --extended
 ```
 
-本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。测试使用 `python3 harmony/tools/smoke.py --hdc 'harmony hdc' --install --login-page --extended`。扩展检查覆盖前后台恢复、热启动草稿、各服务登录入口、冷启动空教室、通知与未登录日程。它不提交草稿或账号信息。截图在 `harmony/build/smoke/`，不上传 Actions。真实账号验收需本人在校方页面完成认证和二次验证，登录后再核对课表、考试、成绩以及会话过期和退出。不要将 Cookie、网页转储或账号截图附到日志里。
+本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。测试使用 `python3 harmony/tools/smoke.py --hdc 'harmony hdc' --install --login-page --extended`。扩展检查覆盖小岱独立按钮、前后台恢复、热启动草稿、各服务登录入口、冷启动空教室、通知与未登录日程。它不提交草稿或账号信息。截图在 `harmony/build/smoke/`，不上传 Actions。真实账号验收需本人在校方页面完成认证和二次验证，登录后再核对课表、考试、成绩以及会话过期和退出。不要将 Cookie、网页转储或账号截图附到日志里。
 
 ## 维护与持续集成
 
 - [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 将导航、数据源和平台能力传给共享 `AppShell`、`HomeScreen`、`ScheduleScreen` 等页面。[MorePages.kt](client/src/ohosMain/kotlin/MorePages.kt) 连接校园服务。新增通用页面应先进入 `feature` 或 `shared`，再接入两端的 Host。
-- [导航项](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/NavigationItems.kt)在 Android 与鸿蒙共用选中动画、拖动和无障碍语义。Android 使用 COUI 材质，鸿蒙通过 Skiko 和仓库中的 Backdrop 采样、模糊和折射。顶部玻璃、阴影、字体与系统手势仍有平台差异。
+- [导航项](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/NavigationItems.kt)在 Android 与鸿蒙共用选中动画、拖动和无障碍语义。小岱通过共享壳的附件槽位加载 [BloubBotIcon](../feature/agent/src/commonMain/kotlin/com/xjtu/toolbox/agent/BloubBotIcon.kt)，点击进入对话页，暂不支持按住说话。Android 使用 COUI 材质，鸿蒙通过 Skiko 和仓库中的 Backdrop 采样、模糊和折射。顶部玻璃、阴影、字体与系统手势仍有平台差异。
 - [独立 Gradle 工程](client/build.gradle.kts)从仓库中编译共享源码，保持根工程的 Kotlin、Compose、Ktor、AGP 版本不变。部分仍在 Android 或 JVM 模块内的可移植代码由 Sync 任务引入，包括 `BottomTab.kt` 和思源解析器。上游重构这些文件时需要复核提取规则。升级 CPF 前应先验证两种 ABI 和系统返回。
 - [HarmonyOS 工作流](../.github/workflows/harmonyos.yml)接收开发分支推送、面向 dev 的相关 PR 和手动触发，[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用。版本名、版本号从 Android 应用配置读取。测试通过后两个独立 runner 分别链接、打包、校验，上传带架构和提交号的产物、报告和摘要，保留 14 天。打开对应 run 的 Artifacts 下载并解压，再执行 `sha256sum -c SHA256SUMS.sha256`。普通 runner 不进行签名、校园登录或模拟器操作。
 - [测试工程](tests/build.gradle.kts)直接编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。

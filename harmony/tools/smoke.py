@@ -96,6 +96,12 @@ def pid():
 
 def extra_checks():
     previous = pid()
+    click('小岱')
+    find('先接一个模型')
+    snapshot('orb')
+    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
+    find('常用功能')
+    print('PASS agent accessory and Back')
     start('xjtu://agent?q=CampusTest')
     find('CampusTest')
     find('发送')

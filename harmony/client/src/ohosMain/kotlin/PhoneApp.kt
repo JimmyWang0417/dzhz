@@ -1,10 +1,16 @@
 package com.xjtu.toolbox.harmony
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -32,6 +38,7 @@ import com.xjtu.toolbox.ui.theme.*
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.*
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sites = mapOf(
     AppRoute.Accounts to "$JW/homeapp/index.do",
@@ -72,7 +79,7 @@ private val nativePages = setOf(
     AppRoute.Settings, AppRoute.Tips,
 ) + moreRoutes
 private val supported = (nativePages + sites.keys).mapTo(mutableSetOf()) { it.id }
-private val rules = BottomBarRules(openableRouteIds = supported, agentTab = true)
+private val rules = BottomBarRules(openableRouteIds = supported, agentTab = false)
 private val http = Transport { url, body -> Host.call("http", url, body) }
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
@@ -229,12 +236,30 @@ internal fun PhoneApp() {
                         contentWindowInsets = WindowInsets(0),
                         bottomInset = 0.dp,
                         glassStyle = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING,
-                        topBar = { tab, _ ->
+                        barAccessory = { form ->
+                            // Use the same shared animated glyph and accessory slot as Android.
+                            val diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp
+                            val label = PIDAI_TAB.label
+                            BloubBotIcon(
+                                beat = PidaiBeat.REST,
+                                ink = MiuixTheme.colorScheme.onSurface,
+                                paper = MiuixTheme.colorScheme.surface,
+                                modifier = Modifier.size(diameter * 1.5f).clip(CircleShape)
+                                    .semantics { contentDescription = label }
+                                    .clickable(role = Role.Button) { open(AppRoute.Agent) },
+                            )
+                        },
+                        topBar = { selected, _ ->
+                            val tab = if (current == AppRoute.Agent) PIDAI_TAB else selected
                             if (tab != null && !tab.drawsOwnTopBar && current != AppRoute.Zyxf) {
                                 CouiPageTopAppBar(
                                     title = tab.label,
                                     scrollBehavior = scrollBehavior,
-                                    navigationIcon = { leading?.invoke() },
+                                    navigationIcon = {
+                                        if (current == AppRoute.Agent && leading == null) {
+                                            CouiToolbarActionButton(::back) { Icon(Icons.Default.ArrowBack, "返回") }
+                                        } else leading?.invoke()
+                                    },
                                     actions = {
                                         if (target == profile) {
                                             CouiToolbarActionButton({ open(AppRoute.Settings) }) { Icon(Icons.Default.Settings, "设置") }
