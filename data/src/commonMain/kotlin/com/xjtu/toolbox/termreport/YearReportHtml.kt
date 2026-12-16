@@ -239,7 +239,7 @@ private fun YearReport.bestsSlide(): String? {
     }
     if (bests.size < 2) return null
     val closing = card?.topWindow?.let { (name, n) -> "${name}你去了 $n 次，窗口的阿姨大概都眼熟你了" }
-        ?: card?.topCanteen?.let { (name, n) -> "${name}去了 $n 次，闭着眼都能找到空位" }
+        ?: card?.topCanteen?.takeIf { it.second >= 10 }?.let { (name, n) -> "${name}去了 $n 次，不知道吃什么的时候，脚步多半往那儿拐" }
         ?: (library?.topSeat ?: library?.topArea)?.takeIf { it.second >= 15 }?.let { (name, n) -> "${name}你去了 $n 次，心里乱的时候，坐到那儿就踏实了" }
         ?: "这些地方和这些人，今年跟你打照面最多"
     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
