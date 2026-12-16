@@ -61,8 +61,9 @@ internal fun WebGameMergeScreen(onBack: () -> Unit) {
                 .onGloballyPositioned { coordinates ->
                     val at = coordinates.positionInRoot()
                     rect = mergeFrameCssRect(
-                        topPx = at.x,
-                        leftPx = at.y,
+                        // 纵坐标是 top、横坐标是 left：之前写反了，游戏画面错位（#1013）
+                        topPx = at.y,
+                        leftPx = at.x,
                         widthPx = coordinates.size.width.toFloat(),
                         heightPx = coordinates.size.height.toFloat(),
                         containerHeightPx = containerHeightPx,

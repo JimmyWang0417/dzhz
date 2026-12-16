@@ -55,7 +55,7 @@ internal fun WebVenueScreen(
                 onOpenBrowser = { loginUrl, then ->
                     when (val target = venuePayTarget(loginUrl, then)) {
                         null -> payGap = NO_PAY_TARGET_NOTE
-                        else -> openInNewTab(target)
+                        else -> openSameOriginInNewTab(target)
                     }
                 },
                 // 滑块宿主槽位（serve 模式下下单要它；campus-api 的 canBook=false ⇒ 验证码弹窗不出现）。

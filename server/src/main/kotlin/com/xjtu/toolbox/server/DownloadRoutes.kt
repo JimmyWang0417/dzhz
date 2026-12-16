@@ -42,7 +42,7 @@ import kotlinx.serialization.Serializable
  * | `[DOWNLOAD_PATH]/{id}` | `DELETE` | 删一条（`?deleteFile=false` 只删记录；**还在下载中 ⇒ `409`**） |
  * | `[DOWNLOAD_PATH]/[DOWNLOAD_PROGRESS]` | `GET` | 只回进度（屏上轮询它，别每次拉全表） |
  * | `[DOWNLOAD_PATH]/{id}/[DOWNLOAD_PAUSE]` | `POST` | 暂停（只对 `downloading` / `pending` 有意义） |
- * | `[DOWNLOAD_PATH]/{id}/[DOWNLOAD_RESUME]` | `POST` | 恢复（只对 `paused` / `pending` 有意义） |
+ * | `[DOWNLOAD_PATH]/{id}/[DOWNLOAD_RESUME]` | `POST` | 恢复 / 重试（对 `paused` / `pending` / `failed` 有意义） |
  * | `[DOWNLOAD_PATH]/{id}/[DOWNLOAD_CANCEL]` | `POST` | 取消：停掉在跑的那一发 + 删文件 + 删记录 |
  *
  * 三个动作动词（2026-10-21 晚补的，桌面那一屏本来就直接调 [DownloadManager] 的这三个方法）：
@@ -499,7 +499,8 @@ internal const val DOWNLOAD_CANCEL = "cancel"
 private val PAUSABLE_STATUSES = setOf(DownloadStatus.DOWNLOADING, DownloadStatus.PENDING)
 
 /** 可以恢复的状态（对「已完成」调恢复会把那一集重下一遍）。 */
-private val RESUMABLE_STATUSES = setOf(DownloadStatus.PAUSED, DownloadStatus.PENDING)
+/** 失败的也能恢复：屏上那颗「重试」就是走这条（#1013）。 */
+private val RESUMABLE_STATUSES = setOf(DownloadStatus.PAUSED, DownloadStatus.PENDING, DownloadStatus.FAILED)
 /** 「这条还在下载中，删不掉」那一档（409，见 DELETE 那一段的注释）。 */
 private const val DOWNLOAD_BUSY_MESSAGE =
     "这条任务还在下载中，删不掉：先暂停（`POST /api/downloads/{id}/pause`）或取消（`…/cancel`）它"

@@ -237,12 +237,16 @@ internal class WebAgentSession(
 
         scope.launch {
             var sawTerminal = false
+            // 固定每 50ms 落一次（与 App 端同节拍）。只靠「静默满 50ms」的话，分片间隔一直短于 50ms 时
+            // 正文会一直攒着，要等停顿才一下子出来（#1013）
+            var lastFlush = kotlin.time.TimeSource.Monotonic.markNow()
             while (true) {
                 // 50ms 静默 ⇒ 把攒着的正文落到气泡上（照抄 `AgentViewModel` 的 `STREAM_FLUSH_MS` 合流）
                 val signal = withTimeoutOrNull(STREAM_FLUSH_MS) { channel.receiveCatching() }
                 if (signal == null) {
                     // 静默满 50ms：把攒着的正文落到气泡上（这就是「合流」的节拍）
                     if (generation == turnGeneration) state.flush()
+                    lastFlush = kotlin.time.TimeSource.Monotonic.markNow()
                     continue
                 }
                 // 通道被关（两个终止回调都会关它）= 这一轮读完了
@@ -253,6 +257,10 @@ internal class WebAgentSession(
                     is TurnSignal.Frame -> {
                         if (value.frame is AgentFrame.Done || value.frame is AgentFrame.Error) sawTerminal = true
                         state.apply(value.frame)
+                        if (lastFlush.elapsedNow().inWholeMilliseconds >= STREAM_FLUSH_MS) {
+                            state.flush()
+                            lastFlush = kotlin.time.TimeSource.Monotonic.markNow()
+                        }
                     }
 
                     is TurnSignal.Failed -> {
