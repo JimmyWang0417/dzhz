@@ -181,7 +181,7 @@ fun FitnessScreen(
     }
 
     LaunchedEffect(source) { loadYears() }
-    com.xjtu.toolbox.ui.components.ReportToPidai("体测查询", hint = "要我帮你看看体测各项和薄弱项吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai("体测查询", hint = "要我帮你看看哪项最好提分吗？") {
         val s = score ?: return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter("学年", selectedYear?.name)

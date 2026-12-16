@@ -193,7 +193,7 @@ fun JwappScoreScreen(
     val pidaiView = androidx.compose.runtime.rememberUpdatedState(Triple(filterTermLabel, filteredScores, displayGpaInfo to selectedGpaInfo))
     com.xjtu.toolbox.ui.components.ReportToPidai(
         "成绩查询",
-        hint = "要我帮你看看绩点和拖后腿的课吗？",
+        hint = "要我帮你看看这学期的成绩吗？",
         orbBottomClearance = { if (gpaSelectMode && !vm.isLoading && vm.errorMessage == null) 88.dp else 0.dp },
     ) {
         val (term, scores, gpa) = pidaiView.value

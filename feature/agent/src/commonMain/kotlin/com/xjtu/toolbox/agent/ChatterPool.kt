@@ -106,14 +106,7 @@ object ChatterPool {
         ChatterLine("pick_add_b", "补退选开始了", months = 8..9),
         ChatterLine("pick_mid_a", "期中改课别错过", months = 4..5),
         ChatterLine("pick_mid_b", "期中改课别错过", months = 10..11),
-        // 保研：夏令营到九推
-        ChatterLine("bao_pre", "预推免开始了", months = 8..8),
-        ChatterLine("bao_nine", "九推别只刷群", months = 9..9),
-        // 考研：报名、初试、出分、复试调剂
-        ChatterLine("kao_sign", "考研报名别忘了", months = 10..10),
-        ChatterLine("kao_paper", "真题别只收藏", months = 9..12),
-        ChatterLine("kao_seat", "钱图考研位满了", months = 11..12),
-        ChatterLine("kao_exam", "十二月初试加油", months = 12..12),
+        // 保研、考研的句子不放：只有高年级用得上，对大一大二说就是说错了人
         // 考试月：春夏小学期尾、秋冬学期尾
         ChatterLine("exam_qt_a", "考试月钱图爆了", months = 6..7),
         ChatterLine("exam_qt_b", "考试月钱图爆了", months = 12..12),
@@ -122,6 +115,10 @@ object ChatterPool {
         ChatterLine("short_not", "小学期不是假期", months = 7..7),
         ChatterLine("short_july", "七月还在上课啊", months = 7..7),
         ChatterLine("short_lab", "小学期实验更狠", months = 7..7),
+        // 学年节点：对谁都成立的说法（「毕业照拍了吗」只对毕业生成立，不用）
+        ChatterLine("term_grad", "又到毕业季了", months = 6..6),
+        ChatterLine("term_new_a", "新学期，你好", months = 9..9),
+        ChatterLine("term_new_b", "新学期，你好", months = 3..3),
         // 寒假
         ChatterLine("vac_count", "寒假倒计时开始", months = 1..1),
         ChatterLine("vac_train", "车票抢到了没", months = 1..1),
@@ -137,7 +134,7 @@ object ChatterPool {
         ChatterLine("wed_home", "周三晚上想回家", hours = 18..22, weekdays = setOf(DayOfWeek.WEDNESDAY)),
         ChatterLine("fri_fake", "周五的课像假的", hours = 8..17, weekdays = setOf(DayOfWeek.FRIDAY)),
         ChatterLine("sat_qt", "周六还来钱图啊", hours = 9..18, weekdays = setOf(DayOfWeek.SATURDAY)),
-        ChatterLine("sun_anx", "周日晚上开始焦虑", hours = 18..23, weekdays = setOf(DayOfWeek.SUNDAY)),
+        ChatterLine("sun_last", "周末最后一晚，慢慢过", hours = 18..23, weekdays = setOf(DayOfWeek.SUNDAY)),
         ChatterLine("wkd_table", "周末还翻课表啊", hours = 8..18, weekdays = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)),
         // 本 App：偏冷门、意想不到的能力
         ChatterLine("app_alarm", "问我能帮设闹钟"),
@@ -193,7 +190,7 @@ object ChatterPool {
         // 把有时段的生活句挤掉（这正是宣传句之前实际占比 30% 的原因）。
         ChatterLine("mood_hi", "欸，你来了"),
         ChatterLine("mood_here", "我一直在这儿"),
-        ChatterLine("mood_nothing", "没事，就看看你"),
+        ChatterLine("mood_nothing", "没事，打个招呼"),
         ChatterLine("mood_poke", "别老戳我头"),
         ChatterLine("mood_again", "又是你啊"),
         ChatterLine("mood_quiet", "今天话有点少"),
@@ -229,7 +226,6 @@ object ChatterPool {
         ChatterLine("any_drink", "饮水思源，先喝水"),
         ChatterLine("any_port", "新港的风好硬"),
         ChatterLine("any_lang", "仲英连廊吹吹风"),
-        ChatterLine("any_tower", "腾飞塔看见你了"),
         ChatterLine("any_siyuan", "思源碑前站一会"),
         ChatterLine("any_square", "去四大发明广场转转"),
         ChatterLine("any_mail", "记得取快递！！"),
@@ -248,7 +244,7 @@ object ChatterPool {
         ChatterLine("me_legs", "我没有腿，但想去散步"),
         ChatterLine("me_battery", "我的电量永远满格"),
         ChatterLine("me_memory", "我记性可好了"),
-        ChatterLine("me_nopeek", "我可没偷看你课表"),
+        ChatterLine("me_nopeek", "课表的事随时问我"),
         ChatterLine("me_praise", "今天也想被你夸"),
         ChatterLine("me_either", "有事叫我，没事也行"),
         ChatterLine("me_obedient", "今天也是乖巧的一天"),
@@ -344,6 +340,10 @@ object ChatterPool {
         if (facts.tomorrowFirstSection == 1 && now.hour in 20..23) {
             add(ChatterLine("sit_tmr8", "明早第一节就有课", weight = w))
         }
+        // 校园日历上的日子：只在那一两天说，权重同情景句
+        if (now.month.ordinal + 1 == 4 && now.dayOfMonth == 8) add(ChatterLine("day_anniv", "今天校庆，交大生日快乐", weight = w))
+        // 冬至在 12 月 21 或 22 日，逐年不同；说「前后」就不怕差一天
+        if (now.month.ordinal + 1 == 12 && now.dayOfMonth in 20..23) add(ChatterLine("day_dongzhi", "冬至前后，吃顿饺子", weight = w))
         // 节假日
         facts.todayHoliday?.let { add(ChatterLine("sit_holiday", "${it}快乐，歇着吧".take(MAX_CHARS), weight = w)) }
         facts.nextHoliday?.let { (name, days) ->
