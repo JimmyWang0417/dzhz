@@ -113,7 +113,9 @@ object SchoolInbox {
 
     internal fun parseTodos(root: JsonObject): List<InboxItem> {
         val data = root.safeGet("data")
-        val items = data as? JsonArray ?: (data as? JsonObject)?.arr("items") ?: JsonArray(emptyList())
+        // 认不出列表就是业务错误（如 {code:500, data:null}）：抛出去让本轮保留上次的待办，不能清空（#1028）
+        val items = data as? JsonArray ?: (data as? JsonObject)?.arr("items")
+            ?: throw java.io.IOException("事务中心待办响应不对：${root.keys}")
         return items.mapNotNull { it as? JsonObject }.mapNotNull { t ->
             val title = t.safeGet("title").safeString().ifBlank { t.safeGet("transactionName").safeString() }
             if (title.isBlank()) return@mapNotNull null
@@ -134,7 +136,9 @@ object SchoolInbox {
 
     /** 预约记录的字段没有样本，只报数量。 */
     private fun bookingTodo(root: JsonObject, name: String): InboxItem? {
-        val total = root.obj("data")?.safeGet("total").safeInt()
+        // 没有 data 是业务错误，不是「没有预约」：抛出去保留上次的（#1028）
+        val data = root.obj("data") ?: throw java.io.IOException("$name 响应不对：${root.keys}")
+        val total = data.safeGet("total").safeInt()
         if (total <= 0) return null
         return InboxItem(
             id = "booking:$name",

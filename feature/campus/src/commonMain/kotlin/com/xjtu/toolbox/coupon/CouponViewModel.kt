@@ -91,9 +91,12 @@ internal class CouponViewModel(
                     errorMessage = FriendlyError.of(e, "加载加餐券")
                 }
             } finally {
-                isLoading = false
-                isLoadingMore = false
-                isRefreshing = false
+                // 被新请求（切分类）顶掉的旧任务不收尾：不然新请求还在路上就把加载态清了，先闪一下「暂无」（#1028）
+                if (job === coroutineContext[kotlinx.coroutines.Job]) {
+                    isLoading = false
+                    isLoadingMore = false
+                    isRefreshing = false
+                }
             }
         }
     }

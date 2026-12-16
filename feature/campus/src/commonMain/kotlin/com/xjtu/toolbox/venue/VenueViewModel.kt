@@ -282,13 +282,14 @@ internal class VenueViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                BookingResult(false, message = FriendlyError.of(e, "预订"))
+                // 请求发出去之后断了（超时等）：单可能已经下成，不能只说「失败」让人再订一单（#1028）
+                BookingResult(false, message = FriendlyError.of(e, "预订") + "。可能已经下单成功，请先到「我的订单」确认")
             } finally {
                 bookingInProgress = false
             }
             showCaptcha = false
-            // 订成了就把「我的订单」拉一遍，切过去就是新单，不用等手动下拉
-            if (bookingResult?.success == true) loadOrders(reset = true)
+            // 订成了、或结果说不准，都把「我的订单」拉一遍：切过去就能看到实际有没有这一单
+            loadOrders(reset = true)
         }
     }
 

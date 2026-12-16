@@ -47,8 +47,7 @@ class AccountManager(
     private val webStorageCleanup: (Context) -> Unit = {
         com.xjtu.toolbox.util.WebViewAccountStorage.clear(it)
     },
-    private val refreshNotifications: (Context) -> Unit =
-        com.xjtu.toolbox.notification.DynamicScheduleScheduler::requestRefresh,
+    private val refreshNotifications: (Context) -> Unit = ::refreshAccountReminders,
 ) : AccountsController {
 
     lateinit var sessionManager: SessionManager
@@ -511,6 +510,21 @@ class AccountManager(
 
     companion object {
         private const val TAG = "AccountManager"
+
+        /**
+         * 加号、切号、删号之后把后台提醒重新排一遍。各 Scheduler 的 apply 只在进程启动时跑：新装后第一次登录时
+         * 没有账号、全被 cancel 掉，登录后不重排的话，默认开着的新成绩提醒等要到下次冷启动才开始（#1028）。
+         */
+        fun refreshAccountReminders(context: Context) {
+            com.xjtu.toolbox.notification.DynamicScheduleScheduler.requestRefresh(context)
+            runCatching {
+                com.xjtu.toolbox.notification.NoticeWatchScheduler.apply(context)
+                com.xjtu.toolbox.notification.ScheduleWatchScheduler.apply(context)
+                com.xjtu.toolbox.notification.LmsDeadlineScheduler.apply(context)
+                com.xjtu.toolbox.notification.GradeWatchScheduler.apply(context)
+                com.xjtu.toolbox.notification.CampusCardWatchScheduler.apply(context)
+            }.onFailure { android.util.Log.w(TAG, "重排后台提醒失败", it) }
+        }
 
         private fun accountFileNames(suffix: String) = listOf("agent_sessions$suffix", "agent_images$suffix",
             "avatar$suffix.jpg", "avatar$suffix.url", "avatar_custom$suffix.jpg")

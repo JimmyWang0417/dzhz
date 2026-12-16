@@ -136,7 +136,7 @@ class DownloadManager(
         return ids
     }
 
-    private fun newTask(
+    private suspend fun newTask(
         item: DownloadItem, key: String, courseDir: String,
         courseName: String, activityTitle: String, activityId: Int, taken: HashMap<String, String>,
     ): DownloadTask {
@@ -148,7 +148,9 @@ class DownloadManager(
         val base = "${sanitizeFileName(activityTitle)}_$cameraLabel"
         var filePath = joinPath(courseDir, "$base.mp4")
         var n = 2
-        while (taken[filePath].let { it != null && it != key }) {
+        // 除了表里有记录的路径，磁盘上已有文件的也要避开：「删除记录、保留文件」后旧视频还在，
+        // 同名的新任务落到它上面，引擎会把它当半截续传，拼出前旧后新的文件（#1028）
+        while (taken[filePath].let { it != null && it != key } || (taken[filePath] == null && fileSystem.fileSize(filePath) > 0)) {
             filePath = joinPath(courseDir, "${base}_$n.mp4")
             n++
         }
