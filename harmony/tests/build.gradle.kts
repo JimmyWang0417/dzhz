@@ -7,16 +7,23 @@ plugins {
 val campusSources = tasks.register<Sync>("campusSources") {
     from("../client/src/commonMain/kotlin") { include("AssetChunks.kt", "Campus.kt", "PhoneSession.kt") }
     from("../client/src/ohosMain/kotlin") { include("OaParser.kt") }
+    from("../../feature/lms/src/commonMain/kotlin") {
+        include("**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt")
+    }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt")
     }
     from("../../shared/data/src/ktorMain/kotlin")
+    from("../../data/src/commonMain/kotlin") {
+        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
+    }
     into(layout.buildDirectory.dir("campusSources"))
 }
 
 val sharedTests = tasks.register<Sync>("sharedTests") {
+    from("../../feature/lms/src/commonTest/kotlin") { include("**/media/ExportedFileHistoryTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
         include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
     }

@@ -18,6 +18,9 @@ interface DownloadedFilesHost {
      */
     val accountId: String? get() = null
 
+    /** 清理时仅移除应用里的记录，保留用户文件。 */
+    val removesRecordsOnly: Boolean get() = false
+
     /** 当前登记的那些文件（按保存时间倒序）。 */
     suspend fun list(): List<DownloadedFile>
 
@@ -38,8 +41,13 @@ interface DownloadedFilesHost {
     /** 打开一个：Android = `ACTION_VIEW` 交给系统选应用。 */
     fun open(record: DownloadedFile)
 
-    /** 删除一个：Android = 删掉 MediaStore 里那条文件 + 撤销登记。 */
+    /** 清理一条下载。文件是否同时删除由 [removesRecordsOnly] 表示。 */
     suspend fun delete(record: DownloadedFile)
+
+    /** 清理选中的下载。 */
+    suspend fun deleteAll(records: List<DownloadedFile>) {
+        records.forEach { delete(it) }
+    }
 }
 
 /**

@@ -47,7 +47,8 @@ export async function acceptLaunch(want: Want): Promise<void> {
     } catch (_) {
       // Ignore malformed payloads. Do not echo their contents in logs.
     }
-  } else if (uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {
+  } else if (want.action === 'ohos.want.action.viewData' &&
+    uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {
     publishLaunch({ shared: false, text: uri })
   }
 }

@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.zyxf
 
-import com.xjtu.toolbox.network.HttpClients
-import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.util.formatOnCampus
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.encodeUrlComponent
+import kotlin.time.Clock
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeLong
@@ -10,9 +10,6 @@ import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * 仲英学辅资料站（zyxf.top）的只读接口。
@@ -27,19 +24,11 @@ import java.util.concurrent.TimeUnit
  */
 object ZyxfApi {
 
-    private const val TAG = "ZyxfApi"
     const val SITE = "https://zyxf.top"
     private const val API = "$SITE/api"
 
     /** 纯文本扩展名（小岱的检索结果里据此标「不可直接阅读」）。 */
     private val TEXT_EXTS = setOf("txt", "csv", "md", "markdown", "tex", "json", "log")
-
-    private val client: OkHttpClient by lazy {
-        HttpClients.base.newBuilder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
 
     data class Entry(
         val id: Int,
@@ -56,19 +45,19 @@ object ZyxfApi {
         val timeText: String
             get() {
                 if (createdAt <= 0) return ""
-                val days = (System.currentTimeMillis() - createdAt) / 86_400_000L
+                val days = (Clock.System.now().toEpochMilliseconds() - createdAt) / 86_400_000L
                 return when {
                     days < 0 -> ""
                     days == 0L -> "今天"
                     days == 1L -> "昨天"
                     days < 30 -> "${days}天前"
-                    else -> formatOnCampus(createdAt, "yyyy-MM-dd")
+                    else -> campusDateTimeOf(createdAt).date.toString()
                 }
             }
 
         /** 一周内上传的：列表里打「新」标，翻资料时一眼看出哪些是刚传的。 */
         val isFresh: Boolean
-            get() = !isFolder && createdAt > 0 && (System.currentTimeMillis() - createdAt) in 0 until 7 * 86_400_000L
+            get() = !isFolder && createdAt > 0 && (Clock.System.now().toEpochMilliseconds() - createdAt) in 0 until 7 * 86_400_000L
 
         val extNormalized: String get() = ext.lowercase().removePrefix(".")
         val readable: Boolean get() = !isFolder && extNormalized in TEXT_EXTS
@@ -95,20 +84,15 @@ object ZyxfApi {
     /** 服务端明确拒绝（带了错误说明）；和连不上的网络错误区分开，前者的说明可以直接给用户看。 */
     class ServerError(message: String) : RuntimeException(message)
 
-    private fun get(url: String): String {
-        val req = Request.Builder().url(url)
-            .header("Accept", "application/json")
-            .header("Referer", "$SITE/")
-            .get()
-            .build()
-        client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                // 服务端错误体是 {"error": "..."}，把它原样带出去比"HTTP 400"有用得多。
+    /** The Android and native transports consume the same request and response rules. */
+    internal class Query<T>(val url: String, private val parse: (JsonObject) -> T) {
+        val headers = mapOf("Accept" to "application/json", "Referer" to "$SITE/")
+        fun result(status: Int, body: String): T {
+            if (status !in 200..299) {
                 val msg = runCatching { body.safeParseJsonObject()["error"].safeString() }.getOrNull()
-                throw ServerError(msg?.takeIf { it.isNotBlank() } ?: "资料站出错了（HTTP ${resp.code}）")
+                throw ServerError(msg?.takeIf { it.isNotBlank() } ?: "资料站出错了（HTTP $status）")
             }
-            return body
+            return parse(body.safeParseJsonObject())
         }
     }
 
@@ -149,14 +133,11 @@ object ZyxfApi {
     private fun entriesOf(json: JsonObject): List<Entry> =
         json.entries("folders", ::folderOf) + json.entries("files", ::fileOf)
 
-    /** 全站检索。目录排在文件前，与网页端一致。 */
-    fun search(keyword: String): SearchResult {
-        val q = java.net.URLEncoder.encode(keyword.trim(), "UTF-8")
-        val json = get("$API/search?q=$q").safeParseJsonObject()
-        return SearchResult(
-            entries = entriesOf(json),
-            truncated = json["truncated"].safeBoolean(),
-        )
+    internal fun searchQuery(keyword: String): Query<SearchResult> {
+        val q = encodeUrlComponent(keyword.trim())
+        return Query("$API/search?q=$q") { json ->
+            SearchResult(entriesOf(json), json["truncated"].safeBoolean())
+        }
     }
 
     /** 排序字段。与服务端 `SORT_FIELDS` 一一对应，别自造。 */
@@ -168,88 +149,29 @@ object ZyxfApi {
         SIZE("size", "大小"),
     }
 
-    /**
-     * 列出一个目录。
-     *
-     * 排序交给服务端做（`?sort=&order=`）：目录内容可能很多，而接口本来就支持，
-     * 本地再排一遍既多余，也会和"默认顺序"（管理员手工排的 sort_order）对不上。
-     *
-     * @param folderId 0 表示根目录（后端就是这么约定的，不是"缺省值"）
-     */
-    fun listFolder(
-        folderId: Int = 0,
-        sort: Sort = Sort.MANUAL,
-        desc: Boolean = false,
-    ): List<Entry> {
+    internal fun folderQuery(folderId: Int, sort: Sort, desc: Boolean): Query<List<Entry>> {
+        require(folderId >= 0)
         val q = "?sort=${sort.key}&order=" + if (desc) "desc" else "asc"
-        return entriesOf(get("$API/folders/$folderId/contents$q").safeParseJsonObject())
+        return Query("$API/folders/$folderId/contents$q", ::entriesOf)
     }
 
-    /** 面包屑，用来告诉用户这份资料在哪个目录下。 */
-    fun breadcrumb(folderId: Int): String = runCatching {
-        val arr = get("$API/folders/$folderId/contents").safeParseJsonObject()["breadcrumb"] as? JsonArray
-        arr.orEmpty()
+    internal fun breadcrumbQuery(folderId: Int) = Query("$API/folders/$folderId/contents") { json ->
+        (json["breadcrumb"] as? JsonArray).orEmpty()
             .map { (it as? JsonObject)?.get("name").safeString() }
             .filter { it.isNotBlank() }
             .joinToString("/")
-    }.getOrDefault("")
-
-    /**
-     * 取文件的临时直链。
-     *
-     * 服务端签的是 30 分钟有效的 OSS 链接，并且**按 IP 限流**（每分钟 60 次、每小时 240 次），
-     * 所以别拿它当稳定地址缓存起来，也别在循环里连着要。
-     */
-    fun fileLink(fileId: Int, forDownload: Boolean = false): FileLink {
-        val json = get("$API/files/$fileId/url" + if (forDownload) "?download=1" else "").safeParseJsonObject()
-        return FileLink(
-            url = json["url"].safeString(),
-            name = json["name"].safeString(),
-            ext = json["ext"].safeString(),
-            mimeType = json["mime_type"].safeString("application/octet-stream"),
-            sizeBytes = json["size"].safeLong(),
-        )
     }
 
-    /**
-     * 下载一份资料，由 [saver] 落到这一端的下载目录并登记，返回落盘的文件名与引用；失败返回 null。
-     *
-     * 走 `download=1` 取链：服务端会给 OSS 加 `attachment` 头并记一次下载量，
-     * 和网页端点下载按钮是同一条路径——不绕开站点的统计。
-     *
-     * 复用 [ZyxfDownloader]，所以文件会和成绩单、思源课件落在同一个目录、同一份下载记录里。
-     * 签名链自带鉴权，不需要 UA 和 cookie。
-     */
-    fun download(saver: ZyxfSaver, fileId: Int): ZyxfDownloader.Saved? {
-        val link = runCatching { fileLink(fileId, forDownload = true) }.getOrNull() ?: return null
-        if (link.url.isBlank()) return null
-        return ZyxfDownloader.download(
-            saver = saver,
-            url = link.url,
-            fallbackName = link.name,
-            userAgent = null,
-            cookie = null,
-            referer = null,
-            // 接口给的名字是干净的 UTF-8，比从 latin-1 的响应头里猜可靠。
-            trustFallbackName = true,
-        )
-    }
-
-    /** 整个文件的字节（屁岱读 PDF / Office 用），超过 [maxBytes] 返回 null。 */
-    fun readBytes(fileId: Int, maxBytes: Long = 40L * 1024 * 1024): Pair<String, ByteArray>? {
-        val link = runCatching { fileLink(fileId) }.getOrNull() ?: return null
-        if (link.sizeBytes > maxBytes) return null
-        val req = Request.Builder().url(link.url).get().build()
-        return runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body ?: return null
-                if (body.contentLength() > maxBytes) return null
-                // 分块传输不报长度：多缓冲一个字节判超限，别整包 bytes()
-                val source = body.source()
-                if (source.request(maxBytes + 1)) return null
-                link.name to source.readByteArray()
-            }
-        }.onFailure { Log.w(TAG, "readBytes failed: $fileId", it) }.getOrNull()
+    internal fun fileQuery(fileId: Int, forDownload: Boolean): Query<FileLink> {
+        require(fileId > 0)
+        return Query("$API/files/$fileId/url" + if (forDownload) "?download=1" else "") { json ->
+            FileLink(
+                url = json["url"].safeString(),
+                name = json["name"].safeString(),
+                ext = json["ext"].safeString(),
+                mimeType = json["mime_type"].safeString("application/octet-stream"),
+                sizeBytes = json["size"].safeLong(),
+            )
+        }
     }
 }

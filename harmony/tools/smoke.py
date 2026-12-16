@@ -130,7 +130,7 @@ class Emulator:
         if self.android:
             self.command('shell', 'am', 'start', '-n', f'{self.package}/{ANDROID_PACKAGE}.MainActivity')
         else:
-            extra = ['-U', uri] if uri else []
+            extra = ['-A', 'ohos.want.action.viewData', '-U', uri] if uri else []
             self.command('shell', 'aa', 'start', '-b', self.package, '-a', 'EntryAbility', *extra)
 
     def pid(self):

@@ -152,6 +152,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
       queue.push(...commands.map(command => JSON.stringify(command)))
       notify()
     },
+    acceptWant: want => launchModule.acceptLaunch(want),
     acceptView: uri => launchModule.acceptLaunch({ action: 'ohos.want.action.viewData', uri }),
     acceptShare: data => launchModule.acceptLaunch({ action: 'ohos.want.action.sendData', data }),
     async flush({ deliverNative = true } = {}) {
@@ -341,6 +342,38 @@ if (baseline) {
     assert.equal(host.page.onBackPress(), false)
     await host.flush()
     assert.equal(host.replies.length, 2)
+  })
+
+  test('text and hyperlinks stay share material even when shaped like a deep link', async () => {
+    const host = setup()
+    const url = 'xjtu://fixture/route'
+    await host.acceptWant({
+      action: 'ohos.want.action.sendData',
+      uri: url,
+      data: {
+        getRecords: () => [
+          { utd: 'general.plain-text', content: 'Fixture title' },
+          { utd: 'general.hyperlink', content: 'https://fixture.invalid/link' },
+          { utd: 'general.hyperlink', content: url },
+        ],
+      },
+    })
+    host.show()
+    await host.flush()
+    await host.acceptView(url)
+    await host.flush()
+    assert.deepEqual(host.replies, [
+      [0, 2, 'Fixture title\nhttps://fixture.invalid/link\n' + url],
+      [0, 1, url],
+    ])
+  })
+
+  test('a non-view Want cannot open an xjtu deep link', async () => {
+    const host = setup()
+    host.show()
+    await host.acceptWant({ action: 'ohos.want.action.home', uri: 'xjtu://fixture/route' })
+    await host.flush()
+    assert.deepEqual(host.replies, [])
   })
 
   test('a newer foreground view intent wakes the host and supersedes a slow share', async () => {

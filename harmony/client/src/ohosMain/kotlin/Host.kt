@@ -9,6 +9,7 @@ package com.xjtu.toolbox.harmony
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.window.ComposeArkUIViewController
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.LocalPhoneBack
 import com.xjtu.toolbox.platform.PhoneBackDispatcher
 import kotlinx.cinterop.*
@@ -48,7 +49,11 @@ object Host {
         if (outgoing.isEmpty()) 0 else 1
     }
 
-    private val intents = kotlinx.coroutines.channels.Channel<Pair<Boolean, String>>(capacity = 8)
+    // Before initial restoration the destination identity is unknown. Subsequent intents
+    // belong only to the account generation at receipt, including while the vault is locked.
+    class Intent(val shared: Boolean, val text: String, val epoch: Long?)
+    var restored = false
+    private val intents = kotlinx.coroutines.channels.Channel<Intent>(capacity = 8)
     suspend fun nextIntent() = intents.receive()
 
     // The old controller can still have requests in flight when an Ability is recreated.
@@ -91,7 +96,10 @@ object Host {
     fun receive(id: Int, success: Int, value: String) {
         if (id == 0) {
             // A share is always a draft. Deep links still go through XjtuDeepLink's allowlist.
-            if (value.length <= 8192) intents.trySend((success == 2) to value)
+            if (value.length <= 8192) {
+                val epoch = if (restored) AccountContext.switchEpoch else null
+                intents.trySend(Intent(success == 2, value, epoch))
+            }
             return
         }
         val job = waiting.remove(id) ?: return

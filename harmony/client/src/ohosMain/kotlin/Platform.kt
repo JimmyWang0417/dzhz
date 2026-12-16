@@ -68,14 +68,25 @@ internal fun clearSessionStores() = synchronized(guard) {
     }
 }
 
+// Only the first controller of this process may reap abandoned exports. A
+// second window can be created while a picker still owns the current stage.
+private var firstController = true
+private val abandonedExport = Regex("export-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]part")
+
 // Older builds used recyclable process IDs as disk keys. Remove only obsolete,
 // app-generated service caches. Never touch guest data, user files or settings.
 internal fun discardLegacyCampusCaches(directory: String) {
     val dir = opendir(directory) ?: return
+    val cleanupExports = firstController
+    firstController = false
     try {
         while (true) {
             val entry = readdir(dir) ?: break
             val file = entry.pointed.d_name.toKString()
+            if (cleanupExports && abandonedExport.matches(file)) {
+                unlink("$directory/$file")
+                continue
+            }
             val encoded = file.removeSuffix(".new").removeSuffix(".bad")
             if (encoded.length !in 8..192) continue
             val name = base64UrlDecode(encoded)?.decodeToString() ?: continue

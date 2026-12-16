@@ -22,6 +22,8 @@ import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.main.*
+import com.xjtu.toolbox.media.DownloadDirInfo
+import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.keyValueStore
@@ -29,16 +31,20 @@ import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
 import com.xjtu.toolbox.tips.TipsScreen
+import com.xjtu.toolbox.ui.LocalIsWideLayout
+import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.theme.*
 import com.xjtu.toolbox.zyxf.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val sites = mapOf(
     AppRoute.SchoolCourse to "$JW/kcbcx/*default/index.do",
-    AppRoute.Notification to "https://oa.xjtu.edu.cn/zxgg_index.jsp",
     AppRoute.Certificates to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Transcript to "https://dzpz.xjtu.edu.cn/",
     AppRoute.Attendance to "https://kq.xjtu.edu.cn/",
@@ -68,7 +74,7 @@ private val nativePages = setOf(
     AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
-private val supported = (nativePages + sites.keys).mapTo(mutableSetOf()) { it.id }
+private val supported = (nativePages + sites.keys + AppRoute.DownloadManager()).mapTo(mutableSetOf()) { it.id }
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
@@ -147,13 +153,23 @@ internal fun PhoneApp() {
     val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
     val teaching = remember(epoch) { Teaching(http) }
     val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope) }
-    val agent = remember(epoch) { PhoneAgent() }
-    val agentOwner = remember(epoch) { PageOwner() }
-    DisposableEffect(agentOwner) { onDispose { agentOwner.viewModelStore.clear() } }
-    val studyOwner = remember(epoch) { PageOwner() }
+    val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
+    val agentOwner = remember(agent) { PageOwner() }
+    DisposableEffect(agentOwner) {
+        onDispose {
+            // Compose and incoming intents own these signals on main. Never race them
+            // against cleanup in the credential store's IO dispatcher.
+            AgentShareInbox.consumeOpen()
+            AgentPendingPrompt.consume()?.abandon?.invoke()
+            agentOwner.viewModelStore.clear()
+        }
+    }
+    val studyOwner = remember(epoch, active?.accountId) { PageOwner() }
     DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
+    val studyScope = key(studyOwner) { rememberCoroutineScope() }
+    val studyHost = remember(studyOwner) { HarmonyStudyHost(epoch, active?.accountId, studyScope) }
     val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
-        ZyxfBrowseViewModel(HarmonyStudyHost)
+        ZyxfBrowseViewModel(studyHost)
     }
     var homeSettings by remember { mutableStateOf(false) }
     val search = key(epoch) { rememberMobileHomeSearch() }
@@ -178,25 +194,53 @@ internal fun PhoneApp() {
         val tab = tabs.tabs.firstOrNull { it.target != profile && it.target.route() == route }
         when {
             tab != null -> select(tab)
-            route in nativePages || route is AppRoute.Lms || route is AppRoute.NoticeDetail -> {
+            route in nativePages || route is AppRoute.Lms || route is AppRoute.NoticeDetail || route is AppRoute.DownloadManager -> {
                 val next = ShellTarget.App(route)
                 if (next != target) stack.add(next)
             }
             route is AppRoute.Browser -> web(route.url)
             route in sites -> web(sites.getValue(route))
-            route is AppRoute.DownloadManager -> scope.action { Host.call("downloads", "") }
             else -> Host.notify("此功能暂未适配鸿蒙")
         }
     }
-    val handleIntent by rememberUpdatedState<(Pair<Boolean, String>) -> Unit> { (shared, value) ->
-        val link = if (shared) null else com.xjtu.toolbox.nav.XjtuDeepLink.parse(value)
-        val draft = if (shared) value else link?.prompt
-        if (!draft.isNullOrBlank()) AgentPendingPrompt.set(draft, draftOnly = true)
-        if (shared) open(AppRoute.Agent)
-        else if (link != null) open(link.route)
-        else Host.notify("无法识别该链接")
+    fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
+    val handleIntent by rememberUpdatedState<(Host.Intent) -> Unit> { intent ->
+        if (agent.isCurrentAccount() && (intent.epoch == null || intent.epoch == epoch)) {
+            if (intent.shared) {
+                if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
+            } else {
+                val link = com.xjtu.toolbox.nav.XjtuDeepLink.parse(intent.text)
+                if (link == null) Host.notify("无法识别该链接")
+                else {
+                    link.prompt?.takeIf { it.isNotBlank() }?.let {
+                        AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
+                            it, draftOnly = true, isCurrent = agent::isCurrentAccount,
+                        ))
+                    }
+                    open(link.route)
+                }
+            }
+        }
     }
-    LaunchedEffect(Unit) { while (isActive) handleIntent(Host.nextIntent()) }
+    // collectAsState may change before the new agent and handler are composed. Only
+    // acknowledge a snapshot after applyChanges has disposed the previous owner.
+    val committedIdentity = remember { MutableStateFlow<AccountSnapshot?>(null) }
+    val composedIdentity = identity
+    SideEffect {
+        if (composedIdentity.ready && !composedIdentity.unavailable) Host.restored = true
+        committedIdentity.value = composedIdentity
+    }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val intent = Host.nextIntent()
+            // Wait across restoration and switch publication without cancelling a receive.
+            committedIdentity.combine(accounts.state) { applied, live ->
+                applied == live && live.ready && !live.unavailable &&
+                    live.epoch == AccountContext.switchEpoch
+            }.first { it }
+            handleIntent(intent)
+        }
+    }
     fun login(username: String, password: String) {
         if (busy || !identity.ready || identity.unavailable) return
         busy = true
@@ -222,7 +266,10 @@ internal fun PhoneApp() {
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
         settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
         val glass = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING
-        CompositionLocalProvider(LocalGlassStyle provides glass) {
+        CompositionLocalProvider(
+            LocalGlassStyle provides glass,
+            LocalIsWideLayout provides calculateIsWideLayout(),
+        ) {
             // Keep sheets and menus above the entire shell, outside its glass sampling layer.
             com.xjtu.toolbox.ui.overlay.OverlayHost(
                 modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
@@ -412,13 +459,19 @@ internal fun PhoneApp() {
                                             )
                                         }
                                         current == AppRoute.Zyxf && tab != null ->
-                                            ZyxfTabContent(study, scrollBehavior, top, bottom)
-                                        current == AppRoute.Zyxf -> ZyxfStandalonePage(study, ::back)
+                                            ZyxfTabContent(study, scrollBehavior, top, bottom, ::locateDownload)
+                                        current == AppRoute.Zyxf -> ZyxfStandalonePage(study, ::back, ::locateDownload)
+                                        current is AppRoute.DownloadManager -> DownloadManagerScreen(
+                                            host = null, files = studyHost.files, onBack = ::back,
+                                            focusFileUri = current.focusFileUri,
+                                            dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
+                                        )
                                         current in moreRoutes -> MorePage(current, ::back, ::open)
                                     }
                                 }
                             }
-                            if (tab == null) key(target) { render() }
+                            if (target == ShellTarget.App(AppRoute.Agent)) savedTabs.SaveableStateProvider("page:agent", render)
+                            else if (tab == null) key(target) { render() }
                             else savedTabs.SaveableStateProvider(tab.id, render)
                         },
                     )
@@ -511,7 +564,7 @@ private class PhoneSettings(
 ) : SettingsHost {
     override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
-        SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
+        SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.HAPTICS, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
     override val bottomBarRules = rules
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()

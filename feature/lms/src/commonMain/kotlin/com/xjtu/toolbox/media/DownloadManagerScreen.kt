@@ -105,6 +105,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 /**
  * 下载管理页面（共享屏）。
  *
+ * @param host 回放下载的宿主。传 null 时只展示文件类下载。
  * @param files 另一类下载（成绩单 / 思源课件 / 资料站文件）。传 null = 这一端没有落盘通道
  *   ⇒ 屏上只列排队下载的回放视频（如实，不是列表被吞了）。桌面端传的是一份
  *   **直接扫 `~/Downloads`** 的实现（见 `DesktopDownloadedFilesHost`）：那边没有登记表，目录本身就是登记表。
@@ -115,7 +116,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
  */
 @Composable
 fun DownloadManagerScreen(
-    host: DownloadsHost,
+    host: DownloadsHost?,
     onBack: () -> Unit,
     dirInfo: DownloadDirInfo,
     files: DownloadedFilesHost? = null,
@@ -125,28 +126,29 @@ fun DownloadManagerScreen(
     val scope = rememberCoroutineScope()
 
     val accountId = files?.accountId
+    val removesRecordsOnly = files?.removesRecordsOnly == true
     var allTasks by remember(host, accountId) { mutableStateOf<List<DownloadTask>>(emptyList()) }
     var stats by remember(host, accountId) { mutableStateOf<DownloadStats?>(null) }
-    var fileDownloads by remember(host, accountId) { mutableStateOf<List<DownloadedFile>>(emptyList()) }
+    var fileDownloads by remember(host, files, accountId) { mutableStateOf<List<DownloadedFile>>(emptyList()) }
 
-    var isCleanupMode by remember(host, accountId) { mutableStateOf(false) }
-    val selectedTaskIds = remember(host, accountId) { mutableStateListOf<Long>() }
-    val selectedFileUris = remember(host, accountId) { mutableStateListOf<String>() }
+    var isCleanupMode by remember(host, files, accountId) { mutableStateOf(false) }
+    val selectedTaskIds = remember(host, files, accountId) { mutableStateListOf<Long>() }
+    val selectedFileUris = remember(host, files, accountId) { mutableStateListOf<String>() }
     // 打开文件、去别的页再回来时保持手动折起的分组
     var collapsedGroups by rememberSaveable(host, accountId, stateSaver = listSaver<Set<String>, String>({ it.toList() }, { it.toSet() })) {
         mutableStateOf(emptySet<String>())
     }
     var pendingFocus by rememberSaveable(focusFileUri) { mutableStateOf(focusFileUri) }
-    var pendingDelete by remember(host, accountId) { mutableStateOf<DownloadDeletion?>(null) }
-    var isDeleting by remember(host, accountId) { mutableStateOf(false) }
-    var deletePromptGeneration by remember(host, accountId) { mutableIntStateOf(0) }
+    var pendingDelete by remember(host, files, accountId) { mutableStateOf<DownloadDeletion?>(null) }
+    var isDeleting by remember(host, files, accountId) { mutableStateOf(false) }
+    var deletePromptGeneration by remember(host, files, accountId) { mutableIntStateOf(0) }
     // 忽略在上一轮确认打开前就已经排队的左滑回调。
     val currentPromptGeneration = deletePromptGeneration
 
-    fun requestDeletion(name: String, delete: suspend () -> Unit) {
+    fun requestDeletion(request: DownloadDeletion) {
         if (pendingDelete != null || isDeleting || isCleanupMode || currentPromptGeneration != deletePromptGeneration) return
         deletePromptGeneration++
-        pendingDelete = DownloadDeletion(name, delete)
+        pendingDelete = request
     }
 
     fun leaveCleanupMode() {
@@ -159,7 +161,7 @@ fun DownloadManagerScreen(
         collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
     }
 
-    BackHandler(enabled = isCleanupMode) { leaveCleanupMode() }
+    BackHandler(enabled = isCleanupMode && pendingDelete == null) { leaveCleanupMode() }
 
     // 显示下载目录信息弹窗
     val showDirInfo = remember { mutableStateOf(false) }
@@ -171,14 +173,15 @@ fun DownloadManagerScreen(
     // 批量管理模式下换成 COUI 钉死的小标题顶栏，同样要玻璃化。
 
     // 两个来源独立发布，单个来源内部合并高频刷新，避免旧快照覆盖新结果。
-    val taskRefreshes = remember(host, accountId) { Channel<Unit>(Channel.CONFLATED) }
+    val taskRefreshes = remember(host, accountId) { host?.let { Channel<Unit>(Channel.CONFLATED) } }
     val fileRefreshes = remember(host, files, accountId) { Channel<Unit>(Channel.CONFLATED) }
     fun loadTasks() {
-        taskRefreshes.trySend(Unit)
+        taskRefreshes?.trySend(Unit)
         fileRefreshes.trySend(Unit)
     }
 
     LaunchedEffect(taskRefreshes) {
+        if (host == null || taskRefreshes == null) return@LaunchedEffect
         taskRefreshes.trySend(Unit)
         taskRefreshes.receiveAsFlow().collect {
             val snapshot = host.snapshot()
@@ -202,14 +205,14 @@ fun DownloadManagerScreen(
     }
 
     LaunchedEffect(host, taskRefreshes, fileRefreshes) {
-        host.changes.collect { loadTasks() }
+        host?.changes?.collect { loadTasks() }
     }
 
     LaunchedEffect(host) {
-        host.notices.collect { notice = it }
+        host?.notices?.collect { notice = it }
     }
 
-    fun deleteDownloads(delete: suspend () -> Unit) {
+    fun deleteDownloads(failureMessage: String = DOWNLOAD_DELETION_FAILED, delete: suspend () -> Unit) {
         if (isDeleting) return
         isDeleting = true
         scope.launch {
@@ -218,7 +221,7 @@ fun DownloadManagerScreen(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                notice = "有下载项目未能删除，请重试"
+                notice = failureMessage
             } finally {
                 isDeleting = false
                 loadTasks()
@@ -279,6 +282,8 @@ fun DownloadManagerScreen(
         bottomBar = {
             val selectedTotal = selectedTaskIds.size + selectedFileUris.size
             if (isCleanupMode && selectedTotal > 0) {
+                val removesSelectedRecords = removesRecordsOnly && selectedFileUris.isNotEmpty()
+                val hasSelectedTasks = selectedTaskIds.isNotEmpty()
                 var deleteFiles by remember { mutableStateOf(true) }
                 Surface(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
@@ -299,7 +304,7 @@ fun DownloadManagerScreen(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (selectedTaskIds.isNotEmpty()) {
+                            if (hasSelectedTasks) {
                                 Row(
                                     modifier = Modifier.clickable { deleteFiles = !deleteFiles },
                                     verticalAlignment = Alignment.CenterVertically,
@@ -311,29 +316,59 @@ fun DownloadManagerScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        "同时删除文件",
+                                        if (removesSelectedRecords) "同时删除视频文件" else "同时删除文件",
                                         style = MiuixTheme.textStyles.footnote1,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
                             }
                         }
+                        if (removesSelectedRecords) {
+                            Text(
+                                "另存的文件只移除记录，原文件会保留",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = {
+                                if (isDeleting || pendingDelete != null) return@Button
                                 val tasks = selectedTaskIds.toList()
                                 val records = fileDownloads.filter { it.uri in selectedFileUris }
                                 val removeFiles = deleteFiles
-                                deleteDownloads {
-                                    tasks.forEach { id -> host.deleteTask(id, deleteFile = removeFiles) }
-                                    records.forEach { files?.delete(it) }
+                                val delete: suspend () -> Unit = {
+                                    tasks.forEach { id -> host?.deleteTask(id, deleteFile = removeFiles) }
+                                    files?.deleteAll(records)
+                                }
+                                if (removesSelectedRecords) {
+                                    val message = "确定移除 ${records.size} 条另存记录？原文件会保留。"
+                                    pendingDelete = if (tasks.isEmpty()) {
+                                        DownloadDeletion("移除记录", message, "移除记录", RECORD_REMOVAL_FAILED, delete)
+                                    } else {
+                                        val taskEffect = if (removeFiles) "同时删除视频文件" else "保留视频文件"
+                                        DownloadDeletion(
+                                            "清理选中项目",
+                                            "$message 同时清理 ${tasks.size} 条回放任务，$taskEffect。",
+                                            "清理",
+                                            delete = delete,
+                                        )
+                                    }
+                                } else {
+                                    deleteDownloads(delete = delete)
                                 }
                             },
                             colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !isDeleting,
+                            enabled = !isDeleting && pendingDelete == null,
                         ) {
-                            Text("删除选中")
+                            Text(
+                                when {
+                                    !removesSelectedRecords -> "删除选中"
+                                    hasSelectedTasks -> "清理选中"
+                                    else -> "移除选中记录"
+                                },
+                            )
                         }
                     }
                 }
@@ -359,7 +394,7 @@ fun DownloadManagerScreen(
                     it.category.takeIf(knownCategories::contains) ?: DownloadedFile.CATEGORY_OTHER
                 }
                 val listState = com.xjtu.toolbox.ui.glass.rememberReportedLazyListState(scrollBehavior)
-                val showGlobalControls = (stats?.activeCount ?: 0) > 0 && !isCleanupMode
+                val showGlobalControls = host != null && (stats?.activeCount ?: 0) > 0 && !isCleanupMode
                 val targetCategory = pendingFocus?.let { uri ->
                     groupedDownloads.entries.firstOrNull { group -> group.value.any { it.uri == uri } }?.key
                 }
@@ -392,7 +427,7 @@ fun DownloadManagerScreen(
                     contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = page.top, bottom = 24.dp)),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (showGlobalControls) {
+                    if (host != null && showGlobalControls) {
                         item(key = "global_controls") {
                             GlobalControls(
                                 stats = stats!!,
@@ -402,7 +437,7 @@ fun DownloadManagerScreen(
                         }
                     }
 
-                    if (allTasks.isNotEmpty()) {
+                    if (host != null && allTasks.isNotEmpty()) {
                         item(key = "replay_title") {
                             val ids = allTasks.map { it.id }
                             DownloadSectionHeader(
@@ -414,13 +449,13 @@ fun DownloadManagerScreen(
                         }
                         if (REPLAY_GROUP !in collapsedGroups) items(allTasks, key = { it.id }) { task ->
                             val askDelete = {
-                                requestDeletion(task.activityTitle.ifBlank { task.courseName }) {
+                                requestDeletion(deleteDownload(task.activityTitle.ifBlank { task.courseName }) {
                                     if (allTasks.firstOrNull { it.id == task.id }?.isActive == true) {
                                         host.cancelDownload(task.id)
                                     } else {
                                         host.deleteTask(task.id)
                                     }
-                                }
+                                })
                             }
                             DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
                                 DownloadTaskCard(
@@ -467,9 +502,27 @@ fun DownloadManagerScreen(
                         }
                         if (category !in collapsedGroups) items(records, key = { "${category}_${it.uri}" }) { record ->
                             val askDelete = {
-                                requestDeletion(record.name) { files?.delete(record) }
+                                val delete: suspend () -> Unit = { files?.delete(record) }
+                                requestDeletion(
+                                    if (removesRecordsOnly) {
+                                        DownloadDeletion(
+                                            "移除记录",
+                                            "确定移除「${record.name}」的下载记录？原文件会保留。",
+                                            "移除记录",
+                                            RECORD_REMOVAL_FAILED,
+                                            delete,
+                                        )
+                                    } else {
+                                        deleteDownload(record.name, delete)
+                                    },
+                                )
                             }
-                            DownloadSwipeRow(enabled = !isCleanupMode && !isDeleting, onDelete = askDelete, modifier = Modifier.animateItem()) {
+                            DownloadSwipeRow(
+                                enabled = !isCleanupMode && !isDeleting,
+                                onDelete = askDelete,
+                                modifier = Modifier.animateItem(),
+                                actionLabel = if (removesRecordsOnly) "移除记录" else "删除",
+                            ) {
                                 DownloadedFileCard(
                                     record = record,
                                     isCleanupMode = isCleanupMode,
@@ -493,22 +546,22 @@ fun DownloadManagerScreen(
             // 必须在 Scaffold 的 content 内：OverlayBottomSheet 靠 Scaffold 提供的
             // LocalDialogStates 宿主渲染，写在 Scaffold 外面会静默不显示。
             // 下载目录信息弹窗
-            DownloadDirInfoDialog(show = showDirInfo, dirInfo = dirInfo, videoDir = host.videoDirPath)
+            DownloadDirInfoDialog(show = showDirInfo, dirInfo = dirInfo, videoDir = host?.videoDirPath)
 
             // 「没做成」那一句（见 [DownloadsHost.notices]）
             DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
 
             pendingDelete?.let { request ->
-                OverlayDialog(show = true, title = "删除下载", onDismissRequest = { pendingDelete = null }) {
-                    Text("确定删除「${request.name}」及其文件？", style = MiuixTheme.textStyles.body2)
+                OverlayDialog(show = true, title = request.title, onDismissRequest = { pendingDelete = null }) {
+                    Text(request.message, style = MiuixTheme.textStyles.body2)
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton("取消", onClick = { pendingDelete = null }, modifier = Modifier.weight(1f))
                         TextButton(
-                            "删除",
+                            request.confirmLabel,
                             onClick = {
                                 pendingDelete = null
-                                deleteDownloads(request.delete)
+                                deleteDownloads(request.failureMessage, request.delete)
                             },
                             modifier = Modifier.weight(1f),
                             colors = appDangerTextButtonColors(),
@@ -522,7 +575,19 @@ fun DownloadManagerScreen(
 
 private const val REPLAY_GROUP = "replay"
 
-private class DownloadDeletion(val name: String, val delete: suspend () -> Unit)
+private const val DOWNLOAD_DELETION_FAILED = "有下载项目未能删除，请重试"
+private const val RECORD_REMOVAL_FAILED = "有下载记录未能移除，请重试"
+
+private class DownloadDeletion(
+    val title: String,
+    val message: String,
+    val confirmLabel: String,
+    val failureMessage: String = DOWNLOAD_DELETION_FAILED,
+    val delete: suspend () -> Unit,
+)
+
+private fun deleteDownload(name: String, delete: suspend () -> Unit): DownloadDeletion =
+    DownloadDeletion("删除下载", "确定删除「$name」及其文件？", "删除", delete = delete)
 
 private fun <T> downloadSelectionState(items: Collection<T>, selected: Collection<T>): ToggleableState {
     val selectedCount = items.count { it in selected }
@@ -589,10 +654,11 @@ private fun DownloadSwipeRow(
     enabled: Boolean,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    actionLabel: String = "删除",
     content: @Composable () -> Unit,
 ) {
     SwipeActionRow(
-        swipeLeft = if (enabled) SwipeSpec("删除", Icons.Default.DeleteOutline, MiuixTheme.colorScheme.error,
+        swipeLeft = if (enabled) SwipeSpec(actionLabel, Icons.Default.DeleteOutline, MiuixTheme.colorScheme.error,
             removesRow = false, run = onDelete) else null,
         swipeRight = null,
         modifier = modifier.clip(RoundedCornerShape(16.dp)),
@@ -954,7 +1020,7 @@ private fun DownloadTaskCard(
  * 是**应用专属外部目录**的性质，桌面写的是 `~/Downloads`），屏只负责画。
  */
 @Composable
-private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: DownloadDirInfo, videoDir: String) {
+private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: DownloadDirInfo, videoDir: String?) {
     BackHandler(enabled = show.value) { show.value = false }
     OverlayDialog(
         show = show.value,
@@ -974,8 +1040,7 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "文件：${dirInfo.filesLocation}\n" +
-                    "回放视频：$videoDir",
+                "文件：${dirInfo.filesLocation}" + if (videoDir != null) "\n回放视频：$videoDir" else "",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium

@@ -16,10 +16,10 @@ import kotlinx.serialization.json.*
 import kotlin.time.Clock
 
 /** One host per account lifetime, owned by the same navigation entry as its view model. */
-internal class PhoneAgent : AgentHost {
-    private val epoch = AccountContext.switchEpoch
+internal class PhoneAgent(private val epoch: Long, override val accountId: String) : AgentHost {
     private val conversations = PhoneConversations()
     private val preferences = FileStore() // A null backing path is memory-only.
+    private val shareStore = AgentShareStore(FileStore())
     private val memory = AgentMemory({ preferences }, null)
     private var config = AgentConfig(
         provider = AgentConfig.PROVIDER_OPENAI,
@@ -29,14 +29,26 @@ internal class PhoneAgent : AgentHost {
     )
     private lateinit var session: AgentViewModel
     private val chat = PhoneChatTransport {
-        check(AccountContext.switchEpoch == epoch && ::session.isInitialized) { "账号已切换，请重新进入小岱" }
+        check(isCurrentAccount() && ::session.isInitialized) { "账号已切换，请重新进入小岱" }
         session.messages.toList()
     }
 
+    fun isCurrentAccount() = AccountContext.switchEpoch == epoch &&
+        AccountContext.activeAccountId.orEmpty() == accountId
+
     fun createSession(): AgentViewModel = AgentViewModel(this).also { session = it }
+
+    fun receiveSharedText(text: String): Boolean {
+        if (!isCurrentAccount() || shareStore.add(text) == null) return false
+        if (!isCurrentAccount()) return false
+        AgentShareInbox.received()
+        return true
+    }
+
+    override fun sharedMaterials(): AgentShareStore = shareStore
     override val configHint = "请配置支持 HTTPS 的 Chat Completions 地址、模型和 API Key。密钥仅在本次运行中有效。"
     override val gapNote = "对话与配置仅保存在内存。发送时仅向所选服务传递当前对话的文字，不附加校园账号、页面快照或校园数据。暂不支持工具、图片和语音。"
-    override fun captureSession(): () -> Boolean = { AccountContext.switchEpoch == epoch }
+    override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = conversations
     override fun memory() = memory
     override fun loadConfig() = config

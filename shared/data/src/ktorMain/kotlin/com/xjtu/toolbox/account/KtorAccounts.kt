@@ -21,7 +21,7 @@ internal class KtorAccounts(
     private val store: AccountStore = AccountStore(),
     private val clearBrowser: () -> Unit,
     private val clearMemory: () -> Unit,
-    private val deleteData: (String) -> Unit,
+    private val deleteData: suspend (String) -> Unit,
     private val clientFactory: () -> CasClient = { CasClient.create() },
 ) : AccountsController {
     val mfa = MfaCoordinator()

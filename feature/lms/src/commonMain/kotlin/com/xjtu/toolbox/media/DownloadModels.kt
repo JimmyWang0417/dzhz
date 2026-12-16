@@ -2,6 +2,7 @@ package com.xjtu.toolbox.media
 
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
+import kotlinx.serialization.Serializable
 
 /** 下载任务的共享模型（字段与 Room 表 `download_tasks` 逐列同名同序）。 */
 data class DownloadTask(
@@ -96,6 +97,7 @@ data class DownloadDirInfo(
 )
 
 /** 一条「文件类下载」（成绩单 / 思源课件 / 资料站文件） */
+@Serializable
 data class DownloadedFile(
     val name: String,
     val mimeType: String,

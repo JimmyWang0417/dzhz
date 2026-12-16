@@ -85,7 +85,7 @@ object ZyxfDownloader {
 
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    Log.w(TAG, "download failed: HTTP ${resp.code} $url")
+                    Log.w(TAG, "download failed: HTTP ${resp.code}")
                     return null
                 }
                 val disposition = resp.header("Content-Disposition")
@@ -105,16 +105,16 @@ object ZyxfDownloader {
                 val head = source.peek().readByteArray(minOf(source.buffer.size, HTML_SNIFF_BYTES))
                 // 验证码页 / 挑战页也是 200。存成「附件.docx」用户只会看到打不开。
                 if (isHtmlDisguisedAsFile(mime, disposition, head)) {
-                    Log.w(TAG, "refusing html body as file: $url")
+                    Log.w(TAG, "refusing html body as file")
                     return null
                 }
 
                 saver.save(name, mime) { out -> source.inputStream().copyTo(out) }
-                    ?.also { Log.d(TAG, "downloaded name=$name mime=$mime") }
+                    ?.also { Log.d(TAG, "downloaded file") }
                     ?.let { Saved(name, it) }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "download error: $url", e)
+            Log.w(TAG, "download error: ${e::class.simpleName}")
             null
         }
     }
@@ -170,27 +170,6 @@ object ZyxfDownloader {
 
     private fun String.sanitized(): String =
         replace(Regex("""[\\/:*?"<>|]"""), "_").trim().ifBlank { "download" }
-}
-
-internal fun isHtmlDisguisedAsFile(
-    mime: String,
-    disposition: String?,
-    bytes: ByteArray,
-): Boolean {
-    val disp = disposition.orEmpty()
-    if (disp.contains("attachment", ignoreCase = true) ||
-        disp.contains("filename", ignoreCase = true)
-    ) {
-        return false
-    }
-    if (mime.contains("text/html", ignoreCase = true) ||
-        mime.contains("application/xhtml", ignoreCase = true)
-    ) {
-        return true
-    }
-    val head = bytes.decodeToString(endIndex = minOf(bytes.size, 256)).trimStart()
-        .lowercase()
-    return head.startsWith("<!doctype html") || head.startsWith("<html")
 }
 
 /** 教务处 CMS：验证码通过后会给 download.jsp 加上一次性 codeValue。 */

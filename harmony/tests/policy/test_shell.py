@@ -59,3 +59,19 @@ class ShellChecks(unittest.TestCase):
         source = (ROOT / 'client/src/ohosMain/kotlin/Host.kt').read_text()
         for marker in ('resetPhoneAccount', 'endPhoneSession', 'clearPhoneInbox', 'logoutCurrent'):
             self.assertNotIn(marker, source)
+
+    def test_shared_download_and_share_surfaces(self):
+        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        host = ROOT / 'host/entry/src/main/ets/pages'
+        files = (host / 'Files.ets').read_text()
+        app = (kotlin / 'PhoneApp.kt').read_text()
+        study = (kotlin / 'Study.kt').read_text()
+        self.assertIn('DownloadManagerScreen(', app)
+        self.assertIn('focusFileUri = current.focusFileUri', app)
+        self.assertIn('agent.receiveSharedText(', app)
+        self.assertIn('SettingsRow.HAPTICS', app)
+        self.assertIn('LocalIsWideLayout provides calculateIsWideLayout()', app)
+        self.assertIn('AgentShareStore(', (kotlin / 'PhoneAgent.kt').read_text())
+        self.assertNotIn('object ZyxfApi', study)
+        for old in ('RemoteCommunicationKit', 'studyDownload', 'defaultFilePathUri', 'zyxf.top'):
+            self.assertNotIn(old, files + study)

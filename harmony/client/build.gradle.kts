@@ -69,12 +69,13 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     inputs.property("projectArtwork", projectArtwork)
     into(layout.buildDirectory.dir("skiko-actuals"))
     from(repo.resolve("data/src/commonMain/kotlin")) {
-        include("**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
+        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
+            "**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
     }
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
         if (!projectArtwork) exclude("**/JiaoxiaoxiAvatar.jvm.kt")
-        exclude("**/LiquidBackground.jvm.kt", "**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt",
+        exclude("**/SmallestScreenWidth.jvm.kt", "**/LiquidBackground.jvm.kt", "**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt",
             "**/CouiGlassBarSeam.jvm.kt", "**/Haptics.jvm.kt", "**/Dialer.jvm.kt", "**/KeepScreenOn.jvm.kt",
             "**/SensitiveContent.jvm.kt", "**/PlatformSystemBars.jvm.kt")
     }

@@ -189,9 +189,9 @@ struct Index {
         case 'save':
         case 'pickText':
         case 'pickImage':
-        case 'studyDownload':
-        case 'studyOpen':
-        case 'downloads':
+        case 'exportFile':
+        case 'openFile':
+        case 'shareFile':
           response = await fileOperation(this.context(), command.op, command.value, command.body)
           break
         case 'share':
@@ -204,6 +204,10 @@ struct Index {
       }
       if (command.id !== 0) native.receive(command.id, 1, response)
     } catch (e) {
+      if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile') {
+        if (command.id !== 0) native.receive(command.id, 0, '文件操作未完成')
+        return
+      }
       const msg = (e as Error).message || ''
       // System errors may contain full request URLs. Show only local messages.
       if (command.id !== 0) native.receive(command.id, 0, /^(日历|请先|已取消|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络')

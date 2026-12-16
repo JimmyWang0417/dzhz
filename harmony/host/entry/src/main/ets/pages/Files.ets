@@ -3,19 +3,7 @@ import { util } from '@kit.ArkTS'
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { filePreview } from '@kit.PreviewKit'
-import { rcp } from '@kit.RemoteCommunicationKit'
 import { systemShare } from '@kit.ShareKit'
-
-interface StudyFile {
-  url: string
-  name: string
-  ext: string
-  size: number
-}
-
-// URI permissions from the system file picker are temporary. Never let a URL
-// from a network response become the argument of an external viewer.
-const downloaded = new Set<string>()
 
 function documentName(name: string): string {
   const clean = name.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').trim()
@@ -25,12 +13,12 @@ function documentName(name: string): string {
 
 async function saveAs(context: common.UIAbilityContext, name: string): Promise<string> {
   const files = await new picker.DocumentViewPicker(context).save({ newFileNames: [documentName(name)] })
-  if (files.length === 0) throw new Error('已取消保存')
-  return files[0]
+  return files[0] ?? ''
 }
 
 async function saveText(context: common.UIAbilityContext, text: string, name: string): Promise<string> {
   const uri = await saveAs(context, name)
+  if (!uri) throw new Error('已取消保存')
   const bytes = util.TextEncoder.create().encodeInto(text)
   const dest = await fs.open(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
   await writeBytesAndClose(dest, bytes)
@@ -115,59 +103,55 @@ async function pickImage(): Promise<string> {
   return new util.Base64Helper().encodeToString(bytes)
 }
 
-async function download(context: common.UIAbilityContext, id: string): Promise<string> {
-  if (!/^[1-9][0-9]{0,9}$/.test(id)) throw new Error('资料编号无效')
-  // Keep these requests separate from the authenticated campus sessions.
-  const session = rcp.createSession({
-    requestConfiguration: { transfer: { autoRedirect: false, timeout: { connectMs: 10000, transferMs: 240000 } } }
-  })
-  const temp = context.cacheDir + '/study-' + util.generateRandomUUID()
+function localExport(uri: string): boolean {
+  return /^file:\/\/docs\/[^?#\\\x00-\x1f]+$/.test(uri) && !uri.includes('/../')
+}
+
+// The caller creates a fresh, fully verified staging file. No URL or directory is accepted.
+async function exportFile(context: common.UIAbilityContext, token: string, name: string): Promise<string> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ||
+    documentName(name) !== name) throw new Error('文件名无效')
+  const uri = await saveAs(context, name)
+  if (!uri) return ''
+  if (!localExport(uri)) throw new Error('文件位置不可用')
+  // If the account changed or the operation was cancelled during the picker, the
+  // Kotlin finally block has removed the stage. Open it before touching the destination.
+  const source = await fs.open(context.filesDir + '/export-' + token + '.part', fs.OpenMode.READ_ONLY)
   try {
-    const metadata = await session.get('https://zyxf.top/api/files/' + id + '/url?download=1')
-    if (metadata.statusCode !== 200 || !metadata.body || metadata.body.byteLength > 65536) {
-      throw new Error('资料信息不可用')
-    }
-    const file = JSON.parse(metadata.toString() ?? '') as StudyFile
-    if (!file.url.startsWith('https://dl.zyxf.top/') || /[\x00-\x20\\]/.test(file.url) ||
-      !Number.isSafeInteger(file.size) || file.size <= 0) {
-      throw new Error('资料链接无效')
-    }
-    const ext = (file.ext ?? '').replace(/^\./, '')
-    let name = file.name
-    if (/^[a-z0-9]{1,12}$/i.test(ext) && !name.toLowerCase().endsWith('.' + ext.toLowerCase())) {
-      name += '.' + ext
-    }
-    // Stream into a sandbox file. Only export a complete response, never a
-    // redirect, error page or truncated transfer. Do not persist the signed URL.
-    const response = await session.downloadToFile(file.url, { kind: 'file', file: temp })
-    if (response.statusCode !== 200 || (await fs.stat(temp)).size !== file.size) {
-      throw new Error('资料下载不完整')
-    }
-    const uri = await saveAs(context, name)
+    const expected = (await fs.stat(source.fd)).size
+    if (expected <= 0) throw new Error('文件为空')
     const dest = await fs.open(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
     try {
-      await fs.copyFile(temp, dest.fd)
+      await fs.copyFile(source.fd, dest.fd)
+      await fs.fsync(dest.fd)
+      if ((await fs.stat(dest.fd)).size !== expected) throw new Error('文件写入不完整')
+    } catch (e) {
+      // Never delete a selected document. A failed copy must not look complete.
+      try { await fs.truncate(dest.fd, 0) } catch (_) {}
+      throw e
     } finally {
       await fs.close(dest)
     }
-    downloaded.add(uri)
-    return uri
   } finally {
-    session.close()
-    try { await fs.unlink(temp) } catch (_) { /* No file on an early failure. */ }
+    await fs.close(source)
   }
+  return uri
 }
 
-async function openDocument(context: common.UIAbilityContext, uri: string): Promise<string> {
-  if (await filePreview.canPreview(context, uri)) {
-    await filePreview.openPreview(context, { uri: uri, mimeType: '' })
-  } else {
-    await context.startAbility({
-      action: 'ohos.want.action.viewData',
-      uri: uri,
-      flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
-    })
+async function openDocument(context: common.UIAbilityContext, uri: string, mime: string): Promise<string> {
+  try {
+    if (await filePreview.canPreview(context, uri)) {
+      await filePreview.openPreview(context, { uri: uri, mimeType: mime })
+      return ''
+    }
+  } catch (_) {
+    // A matching extension does not guarantee an installed system previewer.
   }
+  await context.startAbility({
+    action: 'ohos.want.action.viewData',
+    uri: uri,
+    flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+  })
   return ''
 }
 
@@ -182,17 +166,18 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return pickText(context)
     case 'pickImage':
       return pickImage()
-    case 'studyDownload':
-      return download(context, value)
-    case 'studyOpen':
-      if (!downloaded.has(value)) throw new Error('请在文件管理中打开资料')
-      return openDocument(context, value)
-    case 'downloads':
-      const files = await new picker.DocumentViewPicker(context).select({
-        defaultFilePathUri: 'file://docs/storage/Users/currentUser/Download',
-        maxSelectNumber: 1
-      })
-      return files.length === 0 ? '' : openDocument(context, files[0])
+    case 'exportFile':
+      return exportFile(context, value, body ?? '')
+    case 'openFile':
+    case 'shareFile': {
+      if (!localExport(value)) throw new Error('文件位置不可用')
+      const file = await fs.open(value, fs.OpenMode.READ_ONLY)
+      await fs.close(file)
+      if (op === 'openFile') return openDocument(context, value, body || 'application/octet-stream')
+      const data = new systemShare.SharedData({ utd: 'general.file', uri: value })
+      await new systemShare.ShareController(data).show(context, {})
+      return ''
+    }
     default:
       throw new Error('未知文件操作')
   }

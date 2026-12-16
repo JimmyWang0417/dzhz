@@ -2,18 +2,17 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.auth.publicText
-import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.platform.clearSessionStores
 
 // Window recreation must not sign out the user or discard their saved tasks.
 internal val mobileAccounts by lazy {
     KtorAccounts(
         clearBrowser = { Host.post("reset", "") },
-        clearMemory = {
-            clearSessionStores()
-            AgentPendingPrompt.consume()?.abandon?.invoke()
+        clearMemory = ::clearSessionStores,
+        deleteData = { account ->
+            clearPhoneInbox(account)
+            com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
         },
-        deleteData = ::clearPhoneInbox,
     )
 }
 
