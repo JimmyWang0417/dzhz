@@ -474,7 +474,10 @@ private fun PhoneHome(
     val openNow = rememberUpdatedState(open)
     val profileNow = rememberUpdatedState(profile)
     val settingsNow = rememberUpdatedState(settings)
-    return remember(schedule) { object : MobileHomeHost(today = { todayNow.value }) {
+    return remember(schedule) { object : MobileHomeHost(
+        today = { todayNow.value },
+        extraCards = setOf(HomeCard.BULLETIN_BAR),
+    ) {
         override val audience = AccountType.UNDERGRADUATE
         override val openableRouteIds = supported
         override val weekNumber get() = weekNow.value
