@@ -190,6 +190,18 @@ interface IssueRefs {
 
 val LocalIssueRefs = staticCompositionLocalOf<IssueRefs?> { null }
 
+/**
+ * 正文里某张图额外挂的修饰（按图片地址给）：帖子详情用它把首图接到列表缩略图的「一镜到底」上。
+ * 返回的修饰挂在图片外框上，量的是图片真实占的大小。
+ */
+val LocalMarkdownImageModifier = staticCompositionLocalOf<(@Composable (url: String) -> Modifier)?> { null }
+
+/**
+ * 正文图片的内存缓存占位键：列表缩略图按图片地址存了一份，详情里同一张图在大图到之前先拿它垫着，
+ * 一打开就有图，不闪加载圈。
+ */
+fun markdownThumbCacheKey(url: String) = "thumb:$url"
+
 internal sealed interface PostPart {
     data class Text(val markdown: String) : PostPart
     /** [width]/[height] 来自 GitHub 网页插图的 `<img width height>`，有就能一次占好位。 */
@@ -518,12 +530,16 @@ private fun PostImage(image: PostPart.Image) {
     // 按屏宽解码、高不限（#384）：不给尺寸时 Coil 按首帧那块 180dp 高的占位去缩图，
     // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
     val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
+    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不转圈
+    var placeholder by remember(image.url) { mutableStateOf(false) }
+    val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
     Box(
         Modifier
             .then(if (image.width != null && image.width > 0) Modifier.widthIn(max = image.width.dp) else Modifier)
             .fillMaxWidth()
             .animateContentSize()
             .then(ratio?.let { Modifier.aspectRatio(it.coerceIn(0.25f, 4f)) } ?: Modifier.height(180.dp))
+            .then(extra)
             .clip(RoundedCornerShape(12.dp))
             .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
             .clickable(enabled = status != ImageStatus.LOADING) {
@@ -534,10 +550,12 @@ private fun PostImage(image: PostPart.Image) {
         key(attempt) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalPlatformContext.current).data(image.url).crossfade(true)
+                    .placeholderMemoryCacheKey(markdownThumbCacheKey(image.url))
                     .size(CoilSize(Dimension(decodeWidth), Dimension.Undefined)).build(),
                 contentDescription = image.alt.ifBlank { null },
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+                onLoading = { state -> placeholder = state.painter != null },
                 onError = { status = ImageStatus.FAILED },
                 onSuccess = { state ->
                     status = ImageStatus.READY
@@ -549,7 +567,7 @@ private fun PostImage(image: PostPart.Image) {
             )
         }
         when (status) {
-            ImageStatus.LOADING -> CircularProgressIndicator(size = 24.dp)
+            ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
             ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
                 Text("图片加载失败，点按重试", style = MiuixTheme.textStyles.footnote1, color = summary)

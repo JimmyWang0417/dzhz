@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
@@ -159,6 +160,51 @@ fun Modifier.sharedText(key: Any): Modifier {
             animatedVisibilityScope = visibility,
             resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.FillWidth, Alignment.CenterStart),
         )
+    }
+}
+
+/**
+ * 正文展开 / 收起（列表卡片的两行摘要 ↔ 详情页的整篇正文）：两端的字都按自己的大小画、不缩放，
+ * 只是可见的框从这一端的高度长到另一端，像把正文拉开、收回。飞行途中同样按页面可见范围裁切。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedReveal(key: Any): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    val viewport = LocalSharedViewportSize.current
+    val bottomReserve = LocalTabBottomPadding.current
+    val overlayClip = remember(viewport, bottomReserve) {
+        ViewportOverlayClip(androidx.compose.ui.graphics.RectangleShape, viewport, bottomReserve)
+    }
+    return with(shared) {
+        this@sharedReveal.sharedBounds(
+            sharedContentState = rememberSharedContentState(key),
+            animatedVisibilityScope = visibility,
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopStart),
+            clipInOverlayDuringTransition = overlayClip,
+        )
+    }
+}
+
+/**
+ * 页面底部的常驻栏（帖子详情的回帖栏）：转场期间画在共享元素的浮层之上，飞行中的正文、图片盖不住它；
+ * 跟着页面从底部滑入、滑出，不会在退场时干等共享元素落定。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedBottomBar(): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalSharedVisibilityScope.current ?: return this
+    return with(shared) {
+        with(visibility) {
+            this@sharedBottomBar
+                .renderInSharedTransitionScopeOverlay(zIndexInOverlay = 1f)
+                .animateEnterExit(
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it },
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it },
+                )
+        }
     }
 }
 
