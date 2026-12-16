@@ -4,6 +4,7 @@ import com.xjtu.toolbox.auth.toCoreAccountType
 import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusCardSession
@@ -248,7 +249,7 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）
         sessionManager.fpVisitorId = account.fpVisitorId
-        sessionManager.cachedRsaKey = account.rsaPublicKey
+        sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         // 落盘那一份也要换：否则重启后冷启动恢复到的是上一个账号
         credentials.save(account.accountId, account.password)
         account.fpVisitorId?.let { credentials.fpVisitorId = it }
@@ -264,7 +265,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
      * 站点下一次 ensure 还在用旧密码，而重启后冷启动恢复到的也是旧密码。
      */
     internal fun rekeyAccount(accountId: String, newPassword: String) {
-        sessionManager.setCredentials(accountId, newPassword)
+        // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
+        sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
         credentials.save(accountId, newPassword)
     }
 

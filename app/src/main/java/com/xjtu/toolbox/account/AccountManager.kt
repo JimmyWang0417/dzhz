@@ -291,7 +291,8 @@ class AccountManager(
             accountStore.update(accountId) { it.copy(password = newPassword) }
             if (AccountContext.activeAccountId == accountId) {
                 holder.savedPassword = newPassword
-                sessionManager.setCredentials(accountId, newPassword)
+                // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
+                sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
             }
         }
     }

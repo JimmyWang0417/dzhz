@@ -124,7 +124,8 @@ internal class DesktopAccounts(
         switchLock.withLock {
             store.update(accountId) { it.copy(password = newPassword) }
             if (AccountContext.activeAccountId == accountId) {
-                auth.sessionManager.setCredentials(accountId, newPassword)
+                // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
+                auth.sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
             }
         }
     }
