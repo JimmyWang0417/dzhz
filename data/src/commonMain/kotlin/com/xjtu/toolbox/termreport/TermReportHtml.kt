@@ -477,7 +477,10 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         }
 
         // 星盘：判词图个乐，数字都是真的；放在「写给下学期」之前
-        starChartSlide(zodiac, proofMetrics(taste), tasteLineOf(taste, "这学期"), null, "#151436", "#2D2460", "#F0ABFC")?.let(::add)
+        weekWheel().let { w ->
+            val hot = w.indices.maxByOrNull { w[it] }?.takeIf { w[it] > 0 }
+            addAll(starSlides(zodiac, proofMetrics(taste), w, false, hot?.let { "外圈一格是一周，最亮的是第 ${it + 1} 周" }, starLots(), "下学期"))
+        }
 
         // 毕业那学期：没有下学期了，换成「在交大的最后一次」和抛帽那一页
         val f = farewell

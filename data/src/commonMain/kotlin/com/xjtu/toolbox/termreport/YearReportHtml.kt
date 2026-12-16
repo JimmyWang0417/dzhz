@@ -45,7 +45,10 @@ fun YearReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         rareMomentsSlide(),
         extrasSlide(),
         usageSlide(),
-        starChartSlide(zodiac, proofMetrics(taste), tasteLineOf(taste, "今年"), zodiac?.let { luckyMonth() }, PAPER_FROM, PAPER_TO, monthColor(9)),
+        *starSlides(
+            zodiac, proofMetrics(taste), monthWheel(), true,
+            luckyMonth()?.let { (m, what) -> "${zodiac?.let { "${it}的" } ?: ""}幸运月：$m 月 · $what" }, starLots(), "明年",
+        ).toTypedArray(),
         nextYearSlide(),
         letterSlide(),
         posterSlide(logoDataUri),
