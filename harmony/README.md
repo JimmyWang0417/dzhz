@@ -2,6 +2,20 @@
 
 页面由共享 Kotlin / Compose Multiplatform 代码渲染。ArkTS Stage 宿主加载 Kotlin/Native 动态库，提供 ArkWeb、网络、文件、日历和窗口能力。客户端直接访问学校及公开数据源，运行时无需电脑、Android 容器或自建服务。具体功能、网页入口和未验证项见[功能矩阵](FEATURES.md)。
 
+## 从 GitHub Actions 取包
+
+仓库的 **Actions → HarmonyOS → Run workflow** 可以为指定分支构建两套 HAP。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，分别下载名称含 `arm64-v8a` 和 `x86_64` 的 unsigned artifact。两个压缩包应分目录解压。每个目录里的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
+
+也可在仓库根目录使用已登录的 GitHub CLI、Python 3、Bash 和 GNU coreutils，替换下例中的运行编号与仓库名。无需安装鸿蒙 SDK。脚本对照 Actions 返回的提交、运行编号以及包内原生库标识，检查两个架构的 SHA-256，验证成功后写入 `harmony/build/actions/<运行编号>/`。
+
+```bash
+gh workflow run harmonyos.yml --ref main --repo JimmyWang0417/dzhz
+# 构建成功后，使用运行链接末尾的数字
+harmony/tools/download.sh <运行编号> JimmyWang0417/dzhz
+```
+
+这些产物用于开发测试。上架需要单独准备 Release App Pack、发布签名和 AppGallery Connect 配置，当前工作流不会读取这些凭据或提交上架。
+
 ## 在 Linux x86_64 构建
 
 在仓库根目录执行，使用 JDK 21、Node.js 24、Bash、Git、curl、Python 3、tar、unzip、GNU coreutils 和 GNU sed。构建工具需要能访问 Maven Central、CPF Maven、GitHub 及 OHPM。首次下载会占用数 GB。鸿蒙工程独立于 Android Gradle 工程，构建 HAP 不需要 Android SDK。

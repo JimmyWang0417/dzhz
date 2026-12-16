@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.harmony
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -103,7 +104,7 @@ internal fun PhoneApp() {
         // No launch intent, model service or campus request before the first-run screen.
         XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
             settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding()) {
                 com.xjtu.toolbox.legal.EulaScreen {
                     settings.eulaAccepted = true
                     onboard = true
@@ -224,7 +225,7 @@ internal fun PhoneApp() {
                 if ((site != null && site in sessions) || (current == AppRoute.Schedule && loggedIn)) reset(expired = true)
             },
         ) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).safeDrawingPadding()) {
                 key(epoch, target) {
                     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
                     var leading by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
@@ -257,7 +258,7 @@ internal fun PhoneApp() {
                                     scrollBehavior = scrollBehavior,
                                     navigationIcon = {
                                         if (current == AppRoute.Agent && leading == null) {
-                                            CouiToolbarActionButton(::back) { Icon(Icons.Default.ArrowBack, "返回") }
+                                            BackButton(::back)
                                         } else leading?.invoke()
                                     },
                                     actions = {
