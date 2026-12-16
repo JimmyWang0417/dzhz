@@ -106,14 +106,21 @@ internal fun ActivityDetailPage(
     var isForumLoading by remember { mutableStateOf(false) }
     var forumErrorMsg by remember { mutableStateOf<String?>(null) }
 
-    fun loadForumTopics() {
-        if (categoryId == null) return
+    // 讨论区按页拉：接口每页约 10 帖，只拉第 1 页的话后面的帖子看不到（#1008）
+    val forumPaging = categoryId?.let { cache.forumPaging[it] }
+    fun loadForumTopics(more: Boolean = false) {
+        if (categoryId == null || isForumLoading) return
+        val next = if (more) (cache.forumPaging[categoryId]?.first ?: 0) + 1 else 1
         scope.launch {
             isForumLoading = true
             forumErrorMsg = null
             try {
-                val res = source.forumCategoryTopics(categoryId)
-                cache.forumTopics[categoryId] = res.topics
+                val res = source.forumCategoryTopics(categoryId, next)
+                val before = if (more) cache.forumTopics[categoryId].orEmpty() else emptyList()
+                cache.forumTopics[categoryId] = (before + res.topics).distinctBy { it.id }
+                cache.forumPaging[categoryId] = next to res.pages
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "loadForumTopics error", e)
                 forumErrorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载讨论区帖子失败")
@@ -166,21 +173,27 @@ internal fun ActivityDetailPage(
         }
     }
 
-    fun loadDetail() {
-        scope.launch {
-            isLoading = true
+    // quiet = 手上已有缓存，后台再拉一遍：去网页交完作业回来要看到新状态（#1008）。
+    // 静默刷新失败不打断，页面继续显示缓存
+    var detailJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun loadDetail(quiet: Boolean = false) {
+        if (detailJob?.isActive == true) return
+        detailJob = scope.launch {
+            if (!quiet) isLoading = true
             errorMsg = null
             try {
                 // 详情接口不返回 deadline，得把列表里那条一起传进去（见 LmsApi.mergeBrief）
                 val loaded = source.activityDetail(activity.id, activity)
                 cache.details[activity.id] = loaded
                 scope.launch(kotlinx.coroutines.Dispatchers.Default) { recordSubmission(loaded, course.name) }
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
-                    authExpiry.onAuthExpired(lmsRoute, onBack)
+                    if (!quiet) authExpiry.onAuthExpired(lmsRoute, onBack)
                 } else {
                     Log.e(TAG, "loadDetail error", e)
-                    errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
+                    if (!quiet) errorMsg = com.xjtu.toolbox.error.FriendlyError.of(e, "加载课程详情")
                 }
             } finally {
                 isLoading = false
@@ -188,7 +201,15 @@ internal fun ActivityDetailPage(
         }
     }
 
-    LaunchedEffect(Unit) { if (cache.details[activity.id] == null) loadDetail() }
+    // 进页面：没缓存就正常加载，有缓存就后台刷新；从别的页面（如学堂网页）回到这里时也刷新一次
+    val pageVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    LaunchedEffect(Unit) {
+        var wasVisible = false
+        androidx.compose.runtime.snapshotFlow { pageVisible.value }.collect { visible ->
+            if (visible && !wasVisible) loadDetail(quiet = cache.details[activity.id] != null)
+            wasVisible = visible
+        }
+    }
 
     // 已结束的直播自己的录播拿不到地址时，往同一时间找：学校重复排课时同一节课有两条直播、录像只挂在其中一条上；
     // 再没有就是课件里那条课堂录播（下课后另生成的活动，两边没有关联字段，只有开始时间相同）
@@ -346,7 +367,14 @@ internal fun ActivityDetailPage(
                             // 会把「拿不到」说成「真没交」，那是两件事（见 `LmsSource.supportsSubmissionList`）。
                             if (source.supportsSubmissionList) {
                                 val submissions = d.submissionList?.list.orEmpty()
-                                if (submissions.isNotEmpty()) {
+                                if (d.submissionList == null) {
+                                    // null = 这次没拉到（空列表才是真没交），不能说成「还没有提交记录」（#1008）
+                                    item(key = "sub_failed") {
+                                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                            ErrorRetry("提交记录没拉到") { loadDetail(quiet = true) }
+                                        }
+                                    }
+                                } else if (submissions.isNotEmpty()) {
                                     item(key = "sub_header") { SectionHeader("提交记录 (${submissions.size})") }
                                     items(submissions, key = { "sub_${it.id}" }) { sub ->
                                         SubmissionCard(sub, uploadSource, activityClosed = d.isClosed, files = files)
@@ -454,6 +482,26 @@ internal fun ActivityDetailPage(
                                 topics != null -> {
                                     items(topics, key = { "topic_${it.id}" }) { topic ->
                                         LmsForumTopicCard(topic, source, onClick = { onTopicSelected(topic) })
+                                    }
+                                    if (forumPaging != null && forumPaging.first < forumPaging.second) {
+                                        item(key = "forum_more") {
+                                            Box(
+                                                Modifier.fillMaxWidth()
+                                                    .clickable(enabled = !isForumLoading) { loadForumTopics(more = true) }
+                                                    .padding(16.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    when {
+                                                        isForumLoading -> "加载中…"
+                                                        forumErrorMsg != null -> "没加载出来，点这里重试"
+                                                        else -> "加载更多帖子"
+                                                    },
+                                                    fontSize = 14.sp,
+                                                    color = MiuixTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

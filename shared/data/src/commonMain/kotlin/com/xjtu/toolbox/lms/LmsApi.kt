@@ -193,8 +193,9 @@ class LmsApi(private val site: SiteSession) {
      * 获取我的课程列表
      */
     suspend fun getMyCourses(): List<LmsCourseSummary> {
-        val data = postJson("$baseUrl/api/my-courses")
-        val courses = data?.arr("courses") ?: return emptyList()
+        // 错误页、非 JSON、缺 courses 键都抛：不能显示成「没有课程」（#1008）
+        val data = requireJson(authenticatedRequest("$baseUrl/api/my-courses").post(EMPTY_JSON_BODY).build())
+        val courses = data.arr("courses") ?: throw LmsBadResponse("课程列表响应缺少 courses，顶层键=${data.keys}")
         return courses.mapNotNull { elem ->
             try {
                 val obj = elem.jsonObject
@@ -229,7 +230,8 @@ class LmsApi(private val site: SiteSession) {
     /**
      * 获取课程活动列表
      */
-    suspend fun getCourseActivities(courseId: Int): List<LmsActivity> = fetchCourseActivities(courseId).orEmpty()
+    suspend fun getCourseActivities(courseId: Int): List<LmsActivity> =
+        fetchCourseActivities(courseId) ?: throw LmsBadResponse("课程活动响应不对")
 
     /** 同 [getCourseActivities]，但响应不对（空、不是对象、没有 activities 键）时返回 null，和「这门课确实没活动」分开。 */
     private suspend fun fetchCourseActivities(courseId: Int): List<LmsActivity>? {
@@ -446,12 +448,8 @@ class LmsApi(private val site: SiteSession) {
      * 获取课程公告列表
      */
     suspend fun getCourseBulletins(courseId: Int): List<LmsBulletin> {
-        val data = getJson("$baseUrl/api/courses/$courseId/bulletins")
-        if (data == null) {
-            Log.w(TAG, "getCourseBulletins($courseId): 响应为空或非 JSON 对象")
-            return emptyList()
-        }
-        val bulletins = data.arr("bulletins") ?: return emptyList()
+        val data = requireJson(authenticatedRequest("$baseUrl/api/courses/$courseId/bulletins").get().build())
+        val bulletins = data.arr("bulletins") ?: throw LmsBadResponse("课程公告响应缺少 bulletins，顶层键=${data.keys}")
         return bulletins.mapNotNull { elem ->
             try {
                 val obj = elem.jsonObject
@@ -486,7 +484,10 @@ class LmsApi(private val site: SiteSession) {
                 val submissionList = getSubmissionList(activityId, activityDetail = data)
                 val enrichedItems = submissionList.list.map { sub -> injectMarkedAttachments(sub) }
                 detail = detail.copy(submissionList = submissionList.copy(list = enrichedItems))
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                // submissionList 留 null：界面据此显示「没拉到」，和空列表（真没交）分开
                 Log.w(TAG, "getActivityDetail: failed to get submissions for $activityId", e)
             }
         }
@@ -508,8 +509,8 @@ class LmsApi(private val site: SiteSession) {
         val encodedConditions = java.net.URLEncoder.encode(conditions, "UTF-8")
         val fields = "id,title,created_by(id,name,nickname,comment),group_id,created_at,updated_at,content,read_replies(reply_id),reply_count,unread_reply_count,like_count,current_user_read,current_user_liked,in_common_category,enrollments(roles,aliases),has_matched_replies,uploads"
         val url = "$baseUrl/api/forum/categories/$categoryId?conditions=$encodedConditions&fields=$fields&page=$page"
-        val data = getJson(url) ?: return LmsForumCategoryResult()
-        val result = data.get("result").safeObject() ?: return LmsForumCategoryResult()
+        val data = requireJson(authenticatedRequest(url).get().build())
+        val result = data.get("result").safeObject() ?: throw LmsBadResponse("讨论区响应缺少 result，顶层键=${data.keys}")
 
         val topics = result.arr("topics")?.mapNotNull { elem ->
             try {
@@ -535,8 +536,8 @@ class LmsApi(private val site: SiteSession) {
      * URL: /api/forum/topics/{topicId}/replies
      */
     suspend fun getTopicReplies(topicId: Int): List<LmsForumReply> {
-        val data = getJson("$baseUrl/api/forum/topics/$topicId/replies") ?: return emptyList()
-        val result = data.arr("result") ?: return emptyList()
+        val data = requireJson(authenticatedRequest("$baseUrl/api/forum/topics/$topicId/replies").get().build())
+        val result = data.arr("result") ?: throw LmsBadResponse("回复列表响应缺少 result，顶层键=${data.keys}")
         return result.mapNotNull { elem ->
             try {
                 val obj = elem.jsonObject
@@ -656,33 +657,43 @@ class LmsApi(private val site: SiteSession) {
         return resp.body?.use { it.string() } ?: ""
     }
 
+    /** 学堂回了错误状态码或不是 JSON 对象的东西（错误页、登录页）。 */
+    private class LmsBadResponse(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
+
+    /**
+     * 发请求并要求拿到 JSON 对象：非 2xx、空、解析不了都抛 [LmsBadResponse]（#1008）。
+     * 网络异常、会话失效照常往外抛。
+     */
+    private suspend fun requireJson(req: Request): JsonObject {
+        val resp = site.executeWithReAuth(req)
+        return resp.use { r ->
+            val body = r.body?.string()
+            if (!r.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${r.code}")
+            if (body.isNullOrBlank()) throw LmsBadResponse("思源学堂返回了空响应")
+            try {
+                body.safeParseJsonObject()
+            } catch (e: Exception) {
+                throw LmsBadResponse("思源学堂返回了非预期的数据", e)
+            }
+        }
+    }
+
+    /**
+     * 宽松版：状态码不对或不是 JSON 时记日志、返回 null，给「拿不到就算了」的辅助字段用。
+     * 网络异常、会话失效、取消照常往外抛。列表类接口用 [requireJson]，别把失败说成「没有」。
+     */
     private suspend fun getJson(url: String, headers: Map<String, String>? = null): JsonObject? {
         val builder = authenticatedRequest(url).get()
         headers?.forEach { (k, v) -> builder.header(k, v) }
-        val resp = site.executeWithReAuth(builder.build())
-        val body = resp.body?.use { it.string() } ?: return null
         return try {
-            body.safeParseJsonObject()
-        } catch (e: Exception) {
-            Log.e(TAG, "getJson: parse failed for $url", e)
+            requireJson(builder.build())
+        } catch (e: LmsBadResponse) {
+            Log.e(TAG, "getJson: ${e.message} for $url", e)
             null
         }
     }
 
-    private suspend fun postJson(url: String): JsonObject? {
-        val emptyBody = "".toRequestBody("application/json".toMediaType())
-        val req = authenticatedRequest(url)
-            .post(emptyBody)
-            .build()
-        val resp = site.executeWithReAuth(req)
-        val body = resp.body?.use { it.string() } ?: return null
-        return try {
-            body.safeParseJsonObject()
-        } catch (e: Exception) {
-            Log.e(TAG, "postJson: parse failed for $url", e)
-            null
-        }
-    }
+    private val EMPTY_JSON_BODY = "".toRequestBody("application/json".toMediaType())
 
     private fun authenticatedRequest(url: String): Request.Builder =
         Request.Builder()

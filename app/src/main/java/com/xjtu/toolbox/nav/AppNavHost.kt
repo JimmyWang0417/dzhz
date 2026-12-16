@@ -1042,16 +1042,27 @@ private class PageEnv(
             transition = expand(AppRoute.Browser::class),
             swipeDismiss = NavSwipeDirection.None,
         ) { browser ->
-            val url = browser.url
-            val host = remember(url) { runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() }
+            val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
+            val site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+                ?: loginState.sessionManager?.getSiteOrNull("jwxt")
+            // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
+            // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
+            val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
+            fun throughGateway(raw: String): String {
+                if (!viaGateway || raw.isBlank() || com.xjtu.toolbox.webvpn.WebVpnUtil.isWebVpnUrl(raw)) return raw
+                val h = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull() ?: return raw
+                if (!h.endsWith(".xjtu.edu.cn") || h == "webvpn.xjtu.edu.cn") return raw
+                return runCatching { com.xjtu.toolbox.webvpn.WebVpnUtil.toVpnUrl(raw) }.getOrDefault(raw)
+            }
+            val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
+            val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
             BrowserScreen(
                 initialUrl = url,
-                thenUrl = browser.then,
-                site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
-                    ?: loginState.sessionManager?.getSiteOrNull("jwxt"),
+                thenUrl = thenUrl,
+                site = site,
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
-                extraCookieDomains = listOfNotNull(host, destinationHost),
+                extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )

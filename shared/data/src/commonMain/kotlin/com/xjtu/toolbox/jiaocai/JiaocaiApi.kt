@@ -49,7 +49,9 @@ class JiaocaiApi(private val site: SiteSession) {
 
     /** 搜索教材，返回书目列表 */
     suspend fun search(keyword: String, page: Int = 1, pageSize: Int = 20): List<JiaocaiBook> {
-        return try {
+        // 断网、登录失效、返回的不是 JSON 都往外抛：界面要能分清「没搜到」和「没搜成」（#1009）。
+        // 协程取消也一并原样抛出
+        return run {
             val url = "$BASE/engine2/search/search-list" +
                     "?wfwfid=$FID" +
                     "&keyWord=${java.net.URLEncoder.encode(keyword, "UTF-8")}" +
@@ -84,9 +86,6 @@ class JiaocaiApi(private val site: SiteSession) {
                     )
                 } catch (e: Exception) { null }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "search failed", e)
-            emptyList()
         }
     }
 

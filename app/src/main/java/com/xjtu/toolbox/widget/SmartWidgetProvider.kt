@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget
 
+import com.xjtu.toolbox.card.todayCardFloat
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -125,7 +126,7 @@ object SmartWidgetUpdater {
         val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
         val balanceRaw = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
         val balanceAt = cardPrefs?.getLong("card_cache_time", 0L) ?: 0L
-        val spend = cardPrefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
+        val spend = cardPrefs?.todayCardFloat("card_today_spend_cache") ?: -1f
 
         val cache = runCatching { DataCache(context) }.getOrNull()
         val term = cache?.let { runCatching { ScheduleCache.readCurrentTerm(it) }.getOrNull() }

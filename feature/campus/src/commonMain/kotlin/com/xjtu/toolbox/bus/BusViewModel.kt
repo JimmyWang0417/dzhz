@@ -18,7 +18,24 @@ internal class BusViewModel(
     private val source: BusSource,
     today: LocalDate = todayOnCampus(),
 ) : ViewModel() {
-    val dates: List<LocalDate> = List(DAY_COUNT) { today.plus(DatePeriod(days = it)) }
+    var dates: List<LocalDate> by mutableStateOf(datesFrom(today)); private set
+
+    private fun datesFrom(day: LocalDate) = List(DAY_COUNT) { day.plus(DatePeriod(days = it)) }
+
+    /**
+     * 页面开着跨过零点（或留在返回栈里第二天才回来）时，把「今天」往后挪：不挪的话第一个日期还是昨天、
+     * 却标着「今天」（#1028）。原来选的是「今天」就跟着换到新的今天。
+     */
+    fun rollToToday(today: LocalDate = todayOnCampus()) {
+        if (dates.first() == today) return
+        val wasToday = date == dates.first()
+        dates = datesFrom(today)
+        if (wasToday || date !in dates) {
+            date = today
+            runs = emptyList()
+            load()
+        }
+    }
 
     var date by mutableStateOf(today); private set
     var runs by mutableStateOf<List<BusRun>>(emptyList()); private set

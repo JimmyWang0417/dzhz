@@ -92,6 +92,8 @@ fun SchoolCalendarScreen(
     var terms by remember { mutableStateOf<List<SchoolTerm>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    /** 错误页「重试」：换个键让下面的加载重跑一遍（#1026）。 */
+    var retryKey by remember { mutableIntStateOf(0) }
     var selectedTermIndex by remember { mutableIntStateOf(0) }
 
     val today = remember { todayOnCampus() }
@@ -111,7 +113,8 @@ fun SchoolCalendarScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
-    LaunchedEffect(source) {
+    LaunchedEffect(source, retryKey) {
+        errorMessage = null
         // 本机存的上一份先画出来，不等联网（#948）；联网回来再换成最新的，选中的学期按新数据重算
         val cached = runCatching { source.cachedTerms() }.getOrNull()
         if (cached != null && terms.isEmpty()) {
@@ -168,23 +171,12 @@ fun SchoolCalendarScreen(
                     rowHeight = 80.dp,
                 )
                 errorMessage != null -> {
-                    Column(
-                        Modifier.fillMaxSize().padding(top = page.top).padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.CloudOff, null,
-                            Modifier.size(56.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            errorMessage!!,
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    com.xjtu.toolbox.ui.components.ErrorState(
+                        message = errorMessage!!,
+                        onRetry = { retryKey++ },
+                        icon = Icons.Default.CloudOff,
+                        modifier = Modifier.fillMaxSize().padding(top = page.top),
+                    )
                 }
                 terms.isEmpty() -> {
                     Box(Modifier.fillMaxSize().padding(top = page.top), contentAlignment = Alignment.Center) {

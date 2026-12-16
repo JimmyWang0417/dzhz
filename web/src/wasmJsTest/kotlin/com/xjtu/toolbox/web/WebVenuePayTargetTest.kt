@@ -33,6 +33,15 @@ class WebVenuePayTargetTest {
     }
 
     @Test
+    fun `serve 代跳的相对地址补成同源完整地址后能通过外链校验`() {
+        val absolute = absoluteSameOrigin(servePayHop, "http://127.0.0.1:8080")
+        assertEquals("http://127.0.0.1:8080/api/venue/pay?orderId=VT20261013001", absolute)
+        assertEquals(absolute, sanitizeExternalUrl(absolute))
+        assertEquals(venueOauthEntry, absoluteSameOrigin(venueOauthEntry, "http://127.0.0.1:8080"))
+        assertEquals("//evil.example/x", absoluteSameOrigin("//evil.example/x", "http://127.0.0.1:8080"))
+    }
+
+    @Test
     fun `两个地址都空时返回 null（由宿主如实说一句，而不是静默）`() {
         assertNull(venuePayTarget(loginUrl = "", then = ""))
         assertNull(venuePayTarget(loginUrl = "   ", then = "\n"), "空白串与空串同一条判据")

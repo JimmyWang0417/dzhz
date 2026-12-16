@@ -20,22 +20,31 @@ object DesktopLmsSaver : LmsDownloadSink {
         mimeType: String,
         folder: String,
         write: suspend (OutputStream) -> LmsDownloadResult,
-    ): LmsDownloadResult = try {
-        val dir = dirFor(folder)
-        if (!dir.exists() && !dir.mkdirs()) error("下载目录不存在也建不出来：$dir")
-        // 同名不覆盖：先原子占一个「name (1).ext」式的空位（与学辅下载同一份 reserveUniqueFile；
-        // Android 的 MediaStore 也是自动改名）。只取文件名最后一段，别把文件写到别处去。
-        val target = reserveUniqueFile(dir, name.ifBlank { "file" })
-        val result = target.outputStream().use { write(it) }
-        if (result == LmsDownloadResult.Ok) {
-            LmsDownloadResult.Ok
-        } else {
-            // 与 Android 的 `resolver.delete(uri)` 同一句语义：没落成的东西不留半成品
-            runCatching { target.delete() }
-            result
+    ): LmsDownloadResult {
+        var target: File? = null
+        return try {
+            val dir = dirFor(folder)
+            if (!dir.exists() && !dir.mkdirs()) error("下载目录不存在也建不出来：$dir")
+            // 同名不覆盖：先原子占一个「name (1).ext」式的空位（与学辅下载同一份 reserveUniqueFile；
+            // Android 的 MediaStore 也是自动改名）。只取文件名最后一段，别把文件写到别处去。
+            val file = reserveUniqueFile(dir, name.ifBlank { "file" })
+            target = file
+            val result = file.outputStream().use { write(it) }
+            if (result == LmsDownloadResult.Ok) {
+                target = null
+                LmsDownloadResult.Ok
+            } else {
+                result
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            // 取消不是普通失败：照常往上抛，让批量下载按「已停止」收尾（#1014）
+            throw e
+        } catch (e: Exception) {
+            LmsDownloadResult.Failed
+        } finally {
+            // 与 Android 的 `resolver.delete(uri)` 同一句语义：没落成的东西（返回失败、抛异常、被取消）不留半成品
+            target?.let { runCatching { it.delete() } }
         }
-    } catch (e: Exception) {
-        LmsDownloadResult.Failed
     }
 
     override suspend fun queueReplayVideos(

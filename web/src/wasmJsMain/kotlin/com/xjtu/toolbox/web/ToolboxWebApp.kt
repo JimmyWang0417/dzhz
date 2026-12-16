@@ -995,7 +995,10 @@ private fun WebMiscPage(
                         source = remember(client, mode) { CampusPayApi(client, API_BASE, mode) },
                         // 勾选的落盘存储：与 Android 同一个存储名、同一批键（wasm 上是 localStorage）。
                         // 上游那一份勾选走 `POST /api/pay/vouchers/select`；本机这一份就是它。
-                        selections = remember { PaymentSelectionStore(keyValueStore("payment_code")) },
+                        // 按账号分开存（#1027）：全局一份会在切号后把上一个人的勾选同步到新账号
+                        selections = remember(com.xjtu.toolbox.account.AccountContext.safeSuffix()) {
+                            PaymentSelectionStore(keyValueStore("payment_code" + com.xjtu.toolbox.account.AccountContext.safeSuffix()))
+                        },
                         // 这一屏在 `:app` 是个弹窗，"关掉"就是退出；本端的等价物是回日程（与其它屏的返回同一条）。
                         onDismiss = back,
                     )

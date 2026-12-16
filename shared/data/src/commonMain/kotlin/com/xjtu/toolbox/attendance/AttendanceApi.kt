@@ -136,6 +136,8 @@ class AttendanceApi(private val site: SiteSession) {
                 }
         } catch (e: AuthExpiredException) {
             throw e
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
         } catch (_: Exception) {
             val monday = LocalDate.now(CampusZoneId).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             getKqtjByTime(monday.toString(), monday.plusDays(6).toString())
@@ -144,13 +146,8 @@ class AttendanceApi(private val site: SiteSession) {
 
     suspend fun getKqtjByTime(startDate: String, endDate: String): List<CourseAttendanceStat> {
         val bh = getTermBh()
-        val rows = try {
-            fetchAttendanceRecords(bh, KqDates.normalizeDate(startDate), KqDates.normalizeDate(endDate))
-        } catch (e: AuthExpiredException) {
-            throw e
-        } catch (_: Exception) {
-            emptyList()
-        }
+        // 失败照常往外抛（含取消）：吞成空表的话首页显示「本周暂无」，还被当成功缓存两天（#1025）
+        val rows = fetchAttendanceRecords(bh, KqDates.normalizeDate(startDate), KqDates.normalizeDate(endDate))
         return aggregateCourseStats(rows)
     }
 

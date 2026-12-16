@@ -14,11 +14,28 @@ fun android.content.SharedPreferences.Editor.putDailyRate(rate: Double?): androi
 
 /** 写入 [CampusCardCache.cardPrefs] 里首页卡片与校园卡小组件读取的那组 key。 */
 fun android.content.SharedPreferences.Editor.putTodaySummary(s: TodaySpendSummary): android.content.SharedPreferences.Editor =
-    putFloat("card_today_spend_cache", s.total.toFloat())
+    putString(TODAY_DATE_KEY, java.time.LocalDate.now(com.xjtu.toolbox.util.CampusZoneId).toString())
+        .putFloat("card_today_spend_cache", s.total.toFloat())
         .putFloat("card_today_breakfast_cache", s.breakfast.toFloat())
         .putFloat("card_today_lunch_cache", s.lunch.toFloat())
         .putFloat("card_today_dinner_cache", s.dinner.toFloat())
         .remove("card_recent_tx_cache")
+
+/** 「今日」那组值算的是哪一天（北京时间 yyyy-MM-dd）。 */
+private const val TODAY_DATE_KEY = "card_today_date"
+
+/**
+ * 读「今日」那组值（今日消费、早中晚三餐）；算它的那天不是今天就返回 -1（显示成「--」）。
+ * 小组件、智能卡片、小岱欢迎语都直接读缓存，过了零点没联网前不能把昨天的花费说成「今日」（#1027）。
+ * 老版本没写日期：退回看缓存时刻是哪天。
+ */
+fun android.content.SharedPreferences.todayCardFloat(key: String): Float {
+    val zone = com.xjtu.toolbox.util.CampusZoneId
+    val day = getString(TODAY_DATE_KEY, null)
+        ?: getLong("card_cache_time", 0L).takeIf { it > 0L }
+            ?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toString() }
+    return if (day == java.time.LocalDate.now(zone).toString()) getFloat(key, -1f) else -1f
+}
 
 
 object CampusCardCache {

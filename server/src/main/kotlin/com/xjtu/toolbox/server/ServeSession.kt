@@ -117,6 +117,9 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     @Volatile
     private var restored = false
 
+    /** 恢复进行中（只在持锁线程里读写）：restore 里绕回 [ensureRestored] 时别再进一次。 */
+    private var restoring = false
+
     /** 「有身份」的真值（[authenticated] 读它）—— 与 `DesktopAuth.loggedIn` 同义。 */
     @Volatile
     private var loggedIn = false
@@ -135,13 +138,20 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     fun ensureRestored() {
         if (restored) return
         synchronized(restoreLock) {
-            if (restored) return
-            restored = true
-            runCatching { restore(credentials.load() ?: return) }
-                .onSuccess { loggedIn = true }
-                .onFailure {
-                    sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}")
-                }
+            if (restored || restoring) return
+            // 恢复跑完再把 restored 置真：先置真的话，并发的另一个请求会跳过等待，
+            // 读到还没更新的 loggedIn，误报未登录（#1013）。等待的请求卡在锁上，出锁时恢复已完成
+            restoring = true
+            try {
+                runCatching { restore(credentials.load() ?: return) }
+                    .onSuccess { loggedIn = true }
+                    .onFailure {
+                        sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}")
+                    }
+            } finally {
+                restoring = false
+                restored = true
+            }
         }
     }
 
@@ -256,6 +266,9 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         account.rsaPublicKey?.let { credentials.rsaPublicKey = it }
         credentials.accountType = sessionManager.accountType
         loggedIn = true
+        // 校内外重新判：不判的话校外时图书馆这类只在校内可达的站点仍走直连而失败（#1013），与冷启动恢复同一做法
+        sessionManager.unsettleAccessMode()
+        networkScope.launch { CampusProbe.applyAccessMode(sessionManager) }
     }
 
     /**

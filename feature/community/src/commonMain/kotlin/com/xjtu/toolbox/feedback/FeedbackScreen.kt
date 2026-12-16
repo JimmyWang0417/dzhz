@@ -340,6 +340,7 @@ private fun LazyListScope.askTab(
     onOpenUrl: (String) -> Unit,
 ) {
     item(key = "scope") { ScopeNotice(submission.store) }
+    item(key = "before") { BeforeAskCard() }
     item(key = "form") { AskForm(source, publicQa, onSubmitted, submission, submitScope, onOpenQa, onOpenMine) }
     item(key = "elsewhere") {
         Row(horizontalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
@@ -674,7 +675,6 @@ private fun LazyListScope.qaTab(
     onQuery: (String) -> Unit,
     onRetry: () -> Unit,
 ) {
-    item(key = "before") { BeforeAskCard() }
     if (items.isEmpty()) {
         item(key = "state") {
             when {

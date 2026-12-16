@@ -88,13 +88,22 @@ internal fun HomeTopBar(
     val latestProgress by rememberUpdatedState(progress)
     val collapsed by remember { derivedStateOf { latestProgress() > 0.5f } }
     val fog: () -> Float = remember { { (latestProgress() / 0.3f).coerceIn(0f, 1f) } }
+    // 搜索结果层是淡入的（见 HomeSearchLayer）：盖满之前底下还是滚过的首页，雾得留着，
+    // 等它完全盖住再撤，否则展开那一两百毫秒里顶栏下面是没糊的首页（#1023）。
+    // 盖满后底下是实底，雾撤掉看不出来；收起时立刻恢复，淡出期间照常糊。
+    val searchCover = animateFloatAsState(
+        if (searching) 1f else 0f,
+        tween(if (searching) SEARCH_FADE_IN_MS else SEARCH_FADE_OUT_MS),
+        label = "searchCover",
+    )
+    val barFog: () -> Float = remember { { if (searchCover.value >= 1f) 0f else fog() } }
     // 首页圆钮常驻玻璃底（不像各页那样停在顶部时只剩图标）：搜索钮自带底，铃铛等也得一样；首页叠在壁纸上，有底更好认
     CouiHomeTopBarSurface(
         pageBackdrop = pageBackdrop,
         gradientColor = MiuixTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
         // 停在顶部不画背景，随折叠淡入；搜索页是一张实底的新页面，顶上不留首页的雾
-        backgroundAlpha = if (searching) NoFog else fog,
+        backgroundAlpha = barFog,
     ) {
         Box(Modifier.fillMaxWidth().height(topInset + BAR_HEIGHT)) {
             // 折叠后点顶栏空白回到顶部；展开时不拦截（内容本来就在上面）
@@ -270,7 +279,7 @@ internal fun HomeSearchLayer(visible: Boolean, topPadding: Dp, content: (@Compos
         if (visible) chrome?.value = true
         onDispose { if (visible) chrome?.value = false }
     }
-    androidx.compose.animation.AnimatedVisibility(visible, enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
+    androidx.compose.animation.AnimatedVisibility(visible, enter = fadeIn(tween(SEARCH_FADE_IN_MS)), exit = fadeOut(tween(SEARCH_FADE_OUT_MS))) {
       // 实底页面：里面按没有壁纸画，状态栏图标也不用白的
       com.xjtu.toolbox.ui.components.OpaquePageOverWallpaper {
         Box(
@@ -285,7 +294,9 @@ internal fun HomeSearchLayer(visible: Boolean, topPadding: Dp, content: (@Compos
     }
 }
 
-private val NoFog: () -> Float = { 0f }
+/** 搜索结果层淡入 / 淡出的时长；顶栏撤雾按同一节奏等它盖满。 */
+private const val SEARCH_FADE_IN_MS = 200
+private const val SEARCH_FADE_OUT_MS = 160
 
 /** 首页折叠顶栏（状态栏以下）的高度，几颗圆钮在里面居中。 */
 internal val BAR_HEIGHT = 52.dp
