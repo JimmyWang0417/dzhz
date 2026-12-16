@@ -17,6 +17,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.XjtuTime
 import com.xjtu.toolbox.schedule.isSystemCalendar
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.WEEKDAY_NAMES_XINGQI_ZH
 import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
@@ -53,6 +54,20 @@ object HomeHero {
 
     /** 「接下来两周没有安排」。 */
     val EMPTY_ICON: ImageVector get() = Icons.Default.EventAvailable
+
+    /** 手机端刊头使用完整星期名，和课表一样按校园日期计算。 */
+    fun mobileDateLabel(today: LocalDate): String =
+        "${today.month.ordinal + 1}月${today.day}日 ${WEEKDAY_NAMES_XINGQI_ZH[today.dayOfWeek.ordinal]}"
+
+    /** 未登录的提示不带日程路由，点击由首页引导到「我的」。 */
+    fun mobilePlaceholder(loggedIn: Boolean, loaded: Boolean, scheduleMissing: Boolean): HomeNextUp =
+        if (!loggedIn) HomeNextUp(icon = LOGIN_ICON, title = "登录后查看课表和余额")
+        else placeholder(
+            loaded = loaded,
+            scheduleMissing = scheduleMissing,
+            loadingTitle = "正在读取今日安排…",
+            emptyDetail = "问问小岱怎么安排",
+        )
 
     /**
      * 算不出真正的「下一项」时 Hero 上那句话（三端共用一份）：还在读盘、课表没同步、两周内真没课，三种说法。

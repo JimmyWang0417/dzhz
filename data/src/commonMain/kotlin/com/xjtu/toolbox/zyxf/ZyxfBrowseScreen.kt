@@ -19,6 +19,7 @@ import com.xjtu.toolbox.platform.showBriefMessage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,11 +50,107 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.main.ZYXF_TITLE
+import com.xjtu.toolbox.ui.components.AppPageScaffold
+import com.xjtu.toolbox.ui.components.BackButton
+import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
+import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
+import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
+import com.xjtu.toolbox.ui.glass.glassBarColor
+import com.xjtu.toolbox.ui.glass.glassSource
+import com.xjtu.toolbox.ui.glass.glassTop
+import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
+import com.xjtu.toolbox.ui.glass.rememberPageGlass
+import com.xjtu.toolbox.ui.glass.withoutTop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
+
+/** 底栏学辅页只显示一组搜索和排序控件，随大标题折叠后仍留在顶栏里。 */
+@Composable
+fun ZyxfTabHeader(
+    vm: ZyxfBrowseViewModel,
+    searching: Boolean = vm.searching,
+    searchField: @Composable (query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) -> Unit =
+        { query, change, search -> ZyxfSearchField(query, change, search) },
+) {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    Column {
+        searchField(vm.query, vm::updateQuery) {
+            vm.runSearch()
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
+        if (!searching) {
+            ZyxfTopBarSortChips(
+                sort = vm.sort,
+                desc = vm.desc,
+                onPick = vm::pickSort,
+            )
+        }
+    }
+}
+
+/** 与 [ZyxfTabHeader] 共用一个 ViewModel。顶栏和浮动底栏的留白由列表自身消费。 */
+@Composable
+fun ZyxfTabContent(
+    vm: ZyxfBrowseViewModel,
+    scrollBehavior: CouiTopBarScrollBehavior,
+    contentTopPadding: Dp,
+    bottomBarReserve: Dp,
+    onLocateDownload: ((String) -> Unit)? = null,
+) {
+    // 只保留当前页的宿主切换标签时会直接移除内容，无法等到 LocalPageVisible 变为 false。
+    // 保留输入和目录栈，离开时取消未发出的延迟检索，回来后由列表恢复。
+    DisposableEffect(vm) { onDispose { vm.cancelPendingSearch() } }
+    ZyxfBrowseScreen(
+        vm = vm,
+        contentPadding = PaddingValues(bottom = bottomBarReserve),
+        scrollBehavior = scrollBehavior,
+        contentTopPadding = contentTopPadding,
+        searchInTopBar = true,
+        onLocateDownload = onLocateDownload,
+    )
+}
+
+/** 学辅被移出底栏后作为独立页打开。搜索与排序在列表里，顶栏提供返回键。 */
+@Composable
+fun ZyxfStandalonePage(
+    vm: ZyxfBrowseViewModel,
+    onBack: () -> Unit,
+    onLocateDownload: ((String) -> Unit)? = null,
+    searchField: @Composable (query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) -> Unit =
+        { query, change, search -> ZyxfSearchField(query, change, search) },
+) {
+    val tabBottomPadding = LocalTabBottomPadding.current
+    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    com.xjtu.toolbox.main.MobileStandalonePage(
+        topBar = { glass ->
+            CouiPageTopAppBar(
+                title = ZYXF_TITLE,
+                largeTitle = ZYXF_TITLE,
+                color = glassBarColor(glass),
+                scrollBehavior = scrollBehavior,
+                pageBackdrop = couiPageBackdropFor(glass),
+                navigationIcon = { BackButton(onBack) },
+            )
+        },
+    ) { topPadding, _ ->
+        ZyxfBrowseScreen(
+            vm = vm,
+            searchField = searchField,
+            contentPadding = PaddingValues(bottom = tabBottomPadding),
+            scrollBehavior = scrollBehavior,
+            contentTopPadding = topPadding,
+            onLocateDownload = onLocateDownload,
+        )
+    }
+}
 
 /**
  * 仲英学辅资料站的原生浏览页。
@@ -466,8 +563,8 @@ private fun Breadcrumb(stack: List<Crumb>, onJump: (Int) -> Unit) {
 }
 
 /**
- * 默认的搜索框（桌面、Web 用）：页面级搜索统一用 [com.xjtu.toolbox.ui.components.AppSearchBar]，自带胶囊底色；
- * 手机的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。
+ * 默认的搜索框（鸿蒙、桌面、Web 用）：页面级搜索统一用 [com.xjtu.toolbox.ui.components.AppSearchBar]，自带胶囊底色；
+ * Android 的 COUI 搜索胶囊从宿主传进来，见 [ZyxfBrowseScreen] 的 `searchField`。
  */
 @Composable
 fun ZyxfSearchField(query: String, onQueryChange: (String) -> Unit, onSearch: () -> Unit) {

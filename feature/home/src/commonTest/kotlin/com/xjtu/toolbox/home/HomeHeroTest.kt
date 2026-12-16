@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.CUSTOM_COURSE_CODE_PREFIX
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +22,46 @@ class HomeHeroTest {
 
     /** 2026 秋季学期开学日：周一（教务下发的 XQKSRQ 就是周一）。 */
     private val termStart = LocalDate(2026, 9, 14)
+
+    @Test
+    fun `手机首页区分未登录、正在载入、缺课表和近期没有安排`() {
+        val guest = HomeHero.mobilePlaceholder(loggedIn = false, loaded = false, scheduleMissing = true)
+        assertEquals("登录后查看课表和余额", guest.title)
+        assertEquals(HomeHero.LOGIN_ICON, guest.icon)
+        assertNull(guest.route, "无路由的头卡会打开「我的」")
+        assertEquals("正在读取今日安排…", HomeHero.mobilePlaceholder(true, false, true).title)
+        val missing = HomeHero.mobilePlaceholder(true, true, true)
+        assertEquals("课表还没同步", missing.title)
+        assertEquals(AppRoute.Schedule, missing.route)
+        val empty = HomeHero.mobilePlaceholder(true, true, false)
+        assertEquals(HomeHero.NOTHING_TITLE, empty.title)
+        assertEquals("问问小岱怎么安排", empty.detail)
+        assertEquals("9月14日 星期一", HomeHero.mobileDateLabel(termStart))
+        assertEquals("9月20日 星期日", HomeHero.mobileDateLabel(termStart.plusDays(6)))
+    }
+
+    @Test
+    fun `手机首页过滤不可用入口并保留置顶顺序、空列表和开关`() {
+        val preferences = SettingsStore(keyValueStore("mobile_home_test").apply { clear() })
+        fun host() = object : MobileHomeHost(today = { termStart }, preferences = preferences) {
+            override val audience = AccountType.UNDERGRADUATE
+            override val weekNumber = 0
+            override val openableRouteIds = setOf(AppRoute.EmptyRoom.id, AppRoute.CampusCard.id)
+        }
+        val first = host()
+        assertEquals("", first.greetingName)
+        assertEquals(listOf(AppRoute.CampusCard, AppRoute.EmptyRoom), first.quickRoutes)
+        first.onQuickRoutesChange(listOf(AppRoute.EmptyRoom, AppRoute.PaymentCode, AppRoute.CampusCard))
+        val reopened = host()
+        assertEquals(listOf(AppRoute.EmptyRoom, AppRoute.CampusCard), reopened.quickRoutes)
+        preferences.showQuickActions = false
+        assertEquals(false, reopened.quickEditable)
+        assertEquals(emptyList(), reopened.quickRoutes)
+        preferences.showQuickActions = true
+        assertEquals(listOf(AppRoute.EmptyRoom, AppRoute.CampusCard), reopened.quickRoutes)
+        reopened.onQuickRoutesChange(emptyList())
+        assertEquals(emptyList(), host().quickRoutes)
+    }
 
     /** 高等数学：周一第 1-2 节、1-16 周、主楼A-101 —— 与 `:testkit` 的夹具同形。 */
     private val math = CourseItem(

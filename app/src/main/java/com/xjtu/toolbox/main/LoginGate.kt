@@ -119,40 +119,11 @@ internal fun LoginGate(
             delay(500L)
         }
     }
-    val frame = if (asCard) {
-        Modifier.padding(horizontal = 28.dp).fillMaxWidth().height(280.dp).clip(RoundedCornerShape(28.dp)).background(AppCardColor)
-    } else {
-        Modifier.fillMaxSize().background(pageBackgroundColor).windowInsetsPadding(WindowInsets.statusBars)
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      Box(frame) {
-        if (onBack != null) Box(Modifier.padding(start = 12.dp, top = 8.dp)) { BackButton(onBack) }
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(title, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = MiuixTheme.colorScheme.onSurface)
-            val message = failure
-            if (message == null) {
-                MorphingLoader(size = 40.dp)
-                Text("正在连接${type.label}…", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            } else {
-                Text(message, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.Center)
-                if (loginState.hasCredentials) {
-                    // 一次只登一遍：这次结果出来之前、网关冷却没过之前都不能再点
-                    val enabled = !waiting && lockedFor == 0L
-                    Button(onClick = { attempt++ }, enabled = enabled, colors = ButtonDefaults.buttonColorsPrimary()) {
-                        Text(
-                            if (lockedFor > 0L) "$lockedFor 秒后可重试" else "重试",
-                            color = if (enabled) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-            }
-        }
-      }
-    }
+    SiteLoginGate(
+        title = title, service = type.label, failure = failure, onBack = onBack, asCard = asCard,
+        waiting = waiting, lockedFor = lockedFor,
+        onRetry = if (loginState.hasCredentials) { { attempt++ } } else null,
+    )
 }
 
 /**

@@ -17,11 +17,10 @@ val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
     from(tasks.named("lmsParsers"))
     into(layout.buildDirectory.dir("portable"))
-    from(repo.resolve("app/src/main/java")) { include("**/main/BottomTab.kt") }
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
     for (feature in listOf("campus", "account", "score")) {
         from(repo.resolve("feature/$feature/src/commonMain/kotlin")) {
-            exclude("**/AccountManagerScreen.kt", "**/DemoAccounts.kt", "**/degree/**")
+            exclude("**/DemoAccounts.kt", "**/degree/**")
             filesMatching("**/EmptyRoomViewModel.kt") {
                 filter { line: String -> line.replace("source is com.xjtu.toolbox.demo.DemoEmptyRoomSource", "false") }
             }

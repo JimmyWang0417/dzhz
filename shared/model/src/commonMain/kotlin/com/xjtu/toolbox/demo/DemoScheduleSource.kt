@@ -99,7 +99,7 @@ class DemoScheduleSource(clock: Clock = Clock.System) : JwxtScheduleSource {
 
     companion object {
         const val NAME = "小岱"
-        const val STUDENT_ID = "8073686573"
+        const val STUDENT_ID = com.xjtu.toolbox.account.DEMO_STUDENT_ID
         private const val PREVIOUS_TERM_WEEKS = 20
     }
 }

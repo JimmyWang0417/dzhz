@@ -51,7 +51,10 @@ actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = synchronized(gu
 private val stores = mutableMapOf<String, FileStore>()
 actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = synchronized(guard) {
     stores.getOrPut(name) {
-        FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), retainCorruptCopy)
+        // A school web session is ephemeral. Never restore the previous user's inbox on a new launch.
+        if (name.startsWith("inbox_session_") || name.startsWith("self_todos_session_") ||
+            name.startsWith("notification_sources_session_")) FileStore()
+        else FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), retainCorruptCopy)
     }
 }
 

@@ -71,7 +71,7 @@ import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.zyxf.ZyxfBrowseScreen
+import com.xjtu.toolbox.zyxf.ZyxfStandalonePage
 import com.xjtu.toolbox.zyxf.ZyxfBrowseViewModel
 import com.xjtu.toolbox.zyxf.CouiZyxfSearchHeader
 import com.xjtu.toolbox.zyxf.androidZyxfHost
@@ -182,30 +182,7 @@ internal fun AgentRoutePage(
     val overlays = remember { AgentOverlays() }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     Box(Modifier.fillMaxSize()) {
-    StandalonePage(
-        topBar = { glass ->
-            CouiPageTopAppBar(
-                title = title,
-                pinned = title.isBlank(),
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = {
-                    val customNav = navIcon
-                    if (!inHoverPanel || customNav != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!inHoverPanel) BackButton(onBack)
-                            customNav?.invoke()
-                        }
-                    }
-                },
-                actions = { actions?.invoke(this) },
-            )
-        },
-    ) { topPadding, _ ->
+    StandaloneAgent(title, navIcon, actions, scrollBehavior, onBack, inHoverPanel) { topPadding ->
         AndroidAgentScreen(
             loginState = loginState,
             onNavigate = onNavigate,
@@ -233,25 +210,7 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
     var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
     var bottomContent by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    StandalonePage(
-        topBar = { glass ->
-            CouiPageTopAppBar(
-                title = "日程",
-                largeTitle = "日程",
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = { BackButton(onBack) },
-                actions = { actions?.invoke(this) },
-                bottomContent = {
-                    // 分段条和顶栏是一整块玻璃
-                    CompositionLocalProvider(com.xjtu.toolbox.ui.glass.LocalOnGlassBar provides (glass != null)) {
-                        bottomContent?.invoke()
-                    }
-                },
-            )
-        },
-    ) { topPadding, _ ->
+    StandaloneSchedule(actions, bottomContent, scrollBehavior, onBack) { topPadding ->
         CoursesTab(
             loginState = loginState,
             demo = demo,
@@ -268,59 +227,9 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
 /** 移出底栏的学辅资料站。 */
 @Composable
 internal fun ZyxfRoutePage(onBack: () -> Unit, onLocateDownload: (String) -> Unit, demo: Boolean = false) {
-    val tabBottomPadding = LocalTabBottomPadding.current
-    val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val context = LocalContext.current
-    // 搜索框画在页面顶部的列表里（压栈页没有学辅 tab 那条带搜索的顶栏），
-    // ViewModel 提到这里只是为了和 tab 共用同一份数据与包名。
     val vm: ZyxfBrowseViewModel = viewModel { ZyxfBrowseViewModel(androidZyxfHost(context, demo)) }
-    StandalonePage(
-        topBar = { glass ->
-            CouiPageTopAppBar(
-                title = ZYXF_TITLE,
-                largeTitle = ZYXF_TITLE,
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = { BackButton(onBack) },
-            )
-        },
-    ) { topPadding, _ ->
-        ZyxfBrowseScreen(
-            vm = vm,
-            searchField = { q, change, search -> CouiZyxfSearchHeader(q, change, search) },
-            contentPadding = PaddingValues(bottom = tabBottomPadding),
-            scrollBehavior = scrollBehavior,
-            contentTopPadding = topPadding,
-            onLocateDownload = onLocateDownload,
-        )
-    }
-}
-
-internal const val ZYXF_TITLE = "仲英学辅资料站"
-
-/**
- * 压栈页的骨架：玻璃顶栏 + 内容区（玻璃风格铺到顶栏下，顶部留白交给页面自己放进列表）。
- * 内容区已垫过的 inset 标成已消费，页面里再按导航条留白不会重复。
- */
-@Composable
-private fun StandalonePage(
-    topBar: @Composable (glass: LayerBackdrop?) -> Unit,
-    content: @Composable (topPadding: Dp, bottomPadding: Dp) -> Unit,
-) {
-    val glass = rememberPageGlass()
-    AppPageScaffold(topBar = { topBar(glass) }) { padding ->
-        val glassTop = padding.glassTop(glass)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding.withoutTop(glass))
-                .consumeWindowInsets(padding)
-                .glassSource(glass),
-        ) {
-            CompositionLocalProvider(LocalTabBottomPadding provides 0.dp) {
-                content(glassTop, padding.calculateBottomPadding())
-            }
-        }
+    ZyxfStandalonePage(vm, onBack, onLocateDownload) { q, change, submit ->
+        CouiZyxfSearchHeader(q, change, submit)
     }
 }

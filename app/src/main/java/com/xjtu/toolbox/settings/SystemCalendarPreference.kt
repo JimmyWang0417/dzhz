@@ -9,12 +9,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
@@ -31,7 +27,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.calendar.SystemCalendar
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.util.readLimitedBytes
-import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.CouiSettingsCard
 import com.xjtu.toolbox.ui.components.SmallTitle
 import com.xjtu.toolbox.ui.components.SwitchPreference
@@ -39,7 +34,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.xjtu.toolbox.ui.overlay.MorphSheet
 
 /**
  * 「日程里显示系统日历」（#462）及它的细项。默认关；打开时才申请「读取日历」权限，拒绝了就不打开。
@@ -132,6 +126,16 @@ internal fun SystemCalendarPreference() {
 /** 日程页「更多 → 系统日历与导入」。[onIcs] 收选中的 ICS 正文。 */
 @Composable
 internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit) {
+    SystemCalendarPanel(
+        onIcs = onIcs,
+        onDismiss = onDismiss,
+        rememberPicker = { onLoaded -> rememberAndroidIcsPicker(onLoaded) },
+        preferences = { SystemCalendarPreference() },
+    )
+}
+
+@Composable
+private fun rememberAndroidIcsPicker(onLoaded: (String) -> Unit): IcsPicker {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -145,8 +149,7 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
                         bytes.toString(Charsets.UTF_8)
                     } ?: error("无法读取所选文件")
                 }
-                onDismiss()
-                onIcs(text)
+                onLoaded(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,28 +157,8 @@ internal fun SystemCalendarPanel(onIcs: (String) -> Unit, onDismiss: () -> Unit)
             }
         }
     }
-    // 同窗口弹层：关掉时先演完滑出再交给调用方移出（返回键、跟手返回、点外部、下拉都走这里）；
-    // 正文的滚动、导航条避让由弹层自己做
-    var visible by remember { mutableStateOf(true) }
-    MorphSheet(
-        visible = visible,
-        onDismissRequest = { visible = false },
-        onDismissed = onDismiss,
-        anchor = null,
-        title = "系统日历与导入",
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            SystemCalendarPreference()
-            SmallTitle("导入")
-            CouiSettingsCard {
-                ArrowPreference(
-                    title = "导入日历文件 (ICS)",
-                    summary = "存成本学期可编辑的自建日程；全天和跨天的跳过",
-                    startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-                    onClick = { picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain")) },
-                )
-            }
-        }
+    return IcsPicker {
+        picker.launch(arrayOf("text/calendar", "application/ics", "application/octet-stream", "text/plain"))
     }
 }
 

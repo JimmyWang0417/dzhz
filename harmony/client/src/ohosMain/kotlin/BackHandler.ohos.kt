@@ -26,11 +26,12 @@ internal val LocalPhoneBack = staticCompositionLocalOf<PhoneBackDispatcher> {
 actual fun BackHandler(enabled: Boolean, onBack: () -> Unit) {
     val dispatcher = LocalPhoneBack.current
     val active = rememberUpdatedState(enabled)
+    val visible = rememberUpdatedState(com.xjtu.toolbox.ui.components.LocalPageVisible.current)
     val callback = rememberUpdatedState(onBack)
     // Keep registration order stable while callbacks or enabled flags change.
     DisposableEffect(dispatcher) {
         val unregister = dispatcher.register {
-            if (!active.value) false else {
+            if (!active.value || !visible.value.value) false else {
                 callback.value()
                 true
             }

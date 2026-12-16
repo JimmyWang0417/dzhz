@@ -50,35 +50,46 @@ def nodes(root):
         yield from nodes(child)
 
 
-def find(label, wait=35, *, absent=False):
-    deadline = time.monotonic() + wait
+def locate(label):
+    """Return the center of a visible exact label or full regex match in one layout."""
+    pattern = label if isinstance(label, re.Pattern) else re.compile(re.escape(label))
     with tempfile.TemporaryDirectory(dir=args.output) as tmp:
         dest = Path(tmp) / 'ui.json'
         remote = '/data/local/tmp/dzhz-test.json'
-        while time.monotonic() < deadline:
-            hdc('shell', 'uitest', 'dumpLayout', '-p', remote)
+        hdc('shell', 'uitest', 'dumpLayout', '-p', remote)
+        try:
             hdc('file', 'recv', remote, dest)
+        finally:
             hdc('shell', 'rm', '-f', remote)
-            found = False
-            for attr in nodes(json.loads(dest.read_text())):
-                if label not in (attr.get('text'), attr.get('description'), attr.get('accessibilityText')):
-                    continue
-                bounds = list(map(int, re.findall(r'-?\d+', attr['bounds'])))
-                if len(bounds) == 4:
-                    left, top, right, bottom = bounds
-                    if right > left and bottom > top and min(left, top) >= 0:
-                        if not absent:
-                            return (left + right) // 2, (top + bottom) // 2
-                        found = True
-                        break
-            if absent and not found:
-                return
-            time.sleep(0.5)
-    raise RuntimeError(('Expected hidden control ' if absent else 'Expected visible control ') + label)
+        for attr in nodes(json.loads(dest.read_text())):
+            labels = (attr.get('text'), attr.get('description'), attr.get('accessibilityText'))
+            if not any(isinstance(value, str) and pattern.fullmatch(value) for value in labels):
+                continue
+            bounds = list(map(int, re.findall(r'-?\d+', attr['bounds'])))
+            if len(bounds) == 4:
+                left, top, right, bottom = bounds
+                if right > left and bottom > top and min(left, top) >= 0:
+                    return (left + right) // 2, (top + bottom) // 2
+    return None
+
+
+def find(label, wait=35, *, absent=False):
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        point = locate(label)
+        if (point is None) == absent:
+            return point
+        time.sleep(0.5)
+    raise RuntimeError(('Expected hidden control ' if absent else 'Expected visible control ') + str(label))
 
 
 def click(label):
     hdc('shell', 'uitest', 'uiInput', 'click', *find(label))
+    time.sleep(0.75)
+
+
+def back():
+    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
     time.sleep(0.75)
 
 
@@ -94,12 +105,88 @@ def pid():
     return value
 
 
+def check_guest_profile():
+    click('我的')
+    find('登录以使用全部功能')
+    find('统一身份认证')
+    snapshot('profile')
+    print('PASS shared guest profile')
+    # The guest identity card is disabled. Settings exposes the shared account manager.
+    click('设置')
+    find('外观')
+    snapshot('settings')
+    click('账号管理')
+    find('已登录 0 个服务')
+    find('教务尚未登录')
+    find('添加账号')
+    snapshot('accounts')
+    print('PASS guest account manager')
+    if args.login_page:
+        click('添加账号')
+        find('完成登录')
+        try:
+            find('login.xjtu.edu.cn')
+            time.sleep(3)
+            if locate('加载失败，请检查网络连接') or locate('学校网站的证书验证未通过'):
+                raise RuntimeError('CAS failed to load')
+            snapshot('cas')
+        finally:
+            click('取消')
+        find('完成登录', absent=True)
+        find('已登录 0 个服务')
+        find('添加账号')
+        print('PASS CAS navigation and cancellation')
+    back()
+    find('外观')
+    back()
+    find('登录以使用全部功能')
+    print('PASS settings and system Back')
+    click('首页')
+    find('常用功能')
+    print('PASS return home')
+
+
+def check_home_actions():
+    click('搜索')
+    find('搜索功能')
+    find('常用入口')
+    snapshot('search')
+    back()
+    # When the IME consumes Back, the search field stays open for one more Back.
+    if locate('搜索功能'):
+        back()
+    find('搜索功能', absent=True)
+    find('常用功能')
+    print('PASS shared home search and Back')
+
+    click(re.compile(r'消息(?:，\d+ 条未处理)?'))
+    find('收纳设置')
+    find('新建待办')
+    snapshot('inbox')
+    back()
+    find('常用功能')
+    print('PASS inbox bell and Back')
+
+    click('学辅')
+    find('仲英学辅资料站')
+    find('搜课件、历年卷、笔记…')
+    find('默认')
+    snapshot('study')
+    click('日程')
+    find('还没有课表')
+    find('登录教务')
+    click('首页')
+    find('常用功能')
+    print('PASS study and guest schedule tabs')
+
+
 def extra_checks():
     previous = pid()
+    check_home_actions()
     click('小岱')
     find('先接一个模型')
     snapshot('orb')
-    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
+    back()
     find('常用功能')
     print('PASS agent accessory and Back')
     start('xjtu://agent?q=CampusTest')
@@ -116,7 +203,7 @@ def extra_checks():
     if pid() != previous:
         raise RuntimeError('Unexpected process restart on resume')
     print('PASS foreground restore')
-    for route, label in [('score', '登录教务'), ('campus_card', '登录校园卡'),
+    for route, label in [('score', '请先在「我的」里登录校园账号'), ('campus_card', '登录校园卡'),
                          ('lms', '登录思源学堂'), ('library', '登录图书馆')]:
         start('xjtu://' + route)
         find(label)
@@ -140,12 +227,12 @@ def extra_checks():
     snapshot('schedule')
     click('更多')
     click('系统日历与导入')
-    find('从 ICS 文件导入')
+    find('导入日历文件 (ICS)')
     find('查看或清理已同步课表')
     time.sleep(1)
     snapshot('calendar-panel')
-    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
-    find('从 ICS 文件导入', absent=True)
+    back()
+    find('导入日历文件 (ICS)', absent=True)
     find('登录教务')
     print('PASS calendar panel and Back to schedule')
     click('首页')
@@ -191,33 +278,7 @@ if __name__ == '__main__':
     find('常用功能')
     snapshot('home')
     print('PASS shared home')
-    click('我的')
-    find('设置')
-    snapshot('profile')
-    print('PASS profile')
-    click('设置')
-    find('外观')
-    snapshot('settings')
-    hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
-    time.sleep(1)
-    find('账号管理')
-    print('PASS settings and system Back')
-    if args.login_page:
-        click('账号管理')
-        click('登录教务')
-        find('login.xjtu.edu.cn', wait=35)
-        time.sleep(3)
-        snapshot('cas')
-        click('取消')
-        find('完成登录', absent=True)
-        find('登录教务')
-        hdc('shell', 'uitest', 'uiInput', 'keyEvent', 'Back')
-        time.sleep(1)
-        find('账号管理')
-        print('PASS CAS navigation and cancellation')
-    click('首页')
-    find('常用功能')
-    print('PASS return home')
+    check_guest_profile()
     if args.extended:
         extra_checks()
         check_home_scroll()

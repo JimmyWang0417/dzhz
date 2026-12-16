@@ -20,7 +20,6 @@ on:
       - 'data/**'
       - 'app/build.gradle.kts'
       - 'web/src/wasmJsMain/resources/icons/icon-512.png'
-      - 'app/src/main/java/com/xjtu/toolbox/main/BottomTab.kt'
       - 'thirdparty/**'
       - 'build-logic/**'
       - 'gradle/**'
