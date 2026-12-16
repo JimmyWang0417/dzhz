@@ -86,6 +86,11 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
         val ok = mutableSetOf<NotificationSource>()
         for (source in selected) {
             val page = runCatching { api.getNotificationPage(source, 1) }.onFailure { onFailure(source, it) }.getOrNull() ?: continue
+            // 爬虫抓不到页面时返回空页而不抛；当成功会把这个来源的日期水位推到今天，失败期间发的通知就再也推不出来
+            if (page.failed) {
+                onFailure(source, IllegalStateException("${source.displayName} 抓取失败"))
+                continue
+            }
             collected += page.items
             ok += source
         }

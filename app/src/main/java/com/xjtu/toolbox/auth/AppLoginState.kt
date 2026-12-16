@@ -18,7 +18,7 @@ class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
     val ok: Boolean get() = error == null
 }
 
-/** 一次站点登录最多跑这么久；页面离开后也按它封顶。 */
+/** 一次站点登录最多跑这么久（等用户输验证码的时间不算）；页面离开后也按它封顶。 */
 private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
 /** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
@@ -66,9 +66,10 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
             val account = accountId
             val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             val key = account to type
+            val mfaWaiting = sessionManager?.awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
             siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
                 // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
-                kotlinx.coroutines.withTimeoutOrNull(LOGIN_RUN_LIMIT_MS) {
+                withTimeoutPausedWhile(LOGIN_RUN_LIMIT_MS, mfaWaiting) {
                     com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
                 }
                     ?: LoginOutcome("${type.label}连接超时")

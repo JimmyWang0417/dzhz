@@ -16,10 +16,14 @@ data class Notification(
     val date: LocalDate = todayOnCampus(),
 )
 
-/** 某一页的抓取结果。[hasMore] 表示站点分页里还有下一页，不是「这一页是不是空的」。 */
+/**
+ * 某一页的抓取结果。[hasMore] 表示站点分页里还有下一页，不是「这一页是不是空的」。
+ * [failed]：没抓到页面（断网、站点打不开），[items] 为空不代表站点没有通知；推送不能据此推进水位。
+ */
 data class NotificationPage(
     val items: List<Notification>,
     val hasMore: Boolean,
+    val failed: Boolean = false,
 )
 
 data class MergedNotificationPage(

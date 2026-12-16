@@ -479,9 +479,8 @@ private fun BatchDownloadDialog(
             if (hasHomework) {
                 BatchOptionRow("我的提交", "自己交过的作业文件", submissions) { submissions = it }
                 BatchOptionRow("批阅附件", "老师批改后的标注版", marked) { marked = it }
-            if (hasLesson && supportsVideoQueue) {
-                BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
+            if (hasLesson && supportsVideoQueue) {
                 BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
             Spacer(Modifier.height(16.dp))

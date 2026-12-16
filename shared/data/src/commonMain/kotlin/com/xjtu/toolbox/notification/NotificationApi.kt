@@ -367,7 +367,7 @@ private class GenericXjtuCrawler(
         val domain = try { URI(source.baseUrl).host } catch (_: Exception) { null }
         if (domain != null && isDomainFailed(domain)) {
             Log.d(TAG, "GenericCrawler[${source.displayName}] skipping - domain $domain cached as failed")
-            return NotificationPage(emptyList(), false)
+            return NotificationPage(emptyList(), false, failed = true)
         }
 
         if (page == 1) {
@@ -379,7 +379,7 @@ private class GenericXjtuCrawler(
         // 连续翻页：只跟「下页」，不要从首页再走一遍。
         if (page > 1 && page == lastPage + 1) {
             val url = nextAbsUrl ?: return NotificationPage(emptyList(), false)
-            val doc = tryFetchDoc(url) ?: return NotificationPage(emptyList(), false)
+            val doc = tryFetchDoc(url) ?: return NotificationPage(emptyList(), false, failed = true)
             return finishPage(doc, url, page)
         }
 
@@ -388,7 +388,7 @@ private class GenericXjtuCrawler(
 
         if (page == 1 && (doc == null || extractItems(doc).isEmpty())) {
             if (domain != null && isDomainFailed(domain)) {
-                return NotificationPage(emptyList(), false)
+                return NotificationPage(emptyList(), false, failed = true)
             }
             val baseHost = try {
                 val u = URI(source.baseUrl); "${u.scheme}://${u.host}"
@@ -409,14 +409,14 @@ private class GenericXjtuCrawler(
             }
         }
 
-        if (doc == null) return NotificationPage(emptyList(), false)
+        if (doc == null) return NotificationPage(emptyList(), false, failed = true)
         resolvedListUrl = url
 
         // 非连续跳页（少见）：从列表首页顺着「下页」走到目标页。
         repeat(page - 1) {
             val next = findNextAbsUrl(doc!!, url) ?: return NotificationPage(emptyList(), false)
             url = next
-            doc = tryFetchDoc(url) ?: return NotificationPage(emptyList(), false)
+            doc = tryFetchDoc(url) ?: return NotificationPage(emptyList(), false, failed = true)
         }
         return finishPage(doc!!, url, page)
     }
@@ -680,13 +680,13 @@ private class OaNoticeCrawler(
         val domain = URI(INDEX_URL).host
         if (isDomainFailed(domain)) {
             Log.d(TAG, "OaCrawler skipping - domain $domain cached as failed")
-            return NotificationPage(emptyList(), false)
+            return NotificationPage(emptyList(), false, failed = true)
         }
         val doc = try {
             fetchDocumentWithChallenge(client, url)
         } catch (e: Exception) {
             Log.w(TAG, "OaCrawler fetch error at $url: ${e.message}")
-            return NotificationPage(emptyList(), false)
+            return NotificationPage(emptyList(), false, failed = true)
         }
         val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }
         val hasMore = PAGE_META_RE.find(doc.body().text())?.let { match ->
@@ -977,7 +977,7 @@ class NotificationApi(
                 result.fold(
                     onSuccess = { pageResult ->
                         val srcDomain = try { java.net.URI(source.baseUrl).host } catch (_: Exception) { null }
-                        if (pageResult.items.isEmpty() && srcDomain != null && isDomainFailed(srcDomain)) {
+                        if (pageResult.failed || pageResult.items.isEmpty() && srcDomain != null && isDomainFailed(srcDomain)) {
                             skipped.add(source)
                         } else {
                             merged.addAll(pageResult.items)

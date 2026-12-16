@@ -473,6 +473,10 @@ class SessionManager {
 
     private val mfaMutex = Mutex()
 
+    private val _awaitingMfaInput = MutableStateFlow(false)
+    /** 正在等用户输验证码（不含校验验证码那次请求）；登录的总时限在这段时间里暂停。 */
+    val awaitingMfaInput: StateFlow<Boolean> = _awaitingMfaInput
+
     /** 当前挂着的 [MfaDialogHost] 数，0 表示没有 UI 能接住 MFA 询问。 */
     private val mfaHosts = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -504,8 +508,12 @@ class SessionManager {
             _activeMfaRequest.value = req
             try {
                 repeat(MFA_MAX_ATTEMPTS) {
-                    val code = kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
-                        ?: return@withLock false
+                    _awaitingMfaInput.value = true
+                    val code = (try {
+                        kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
+                    } finally {
+                        _awaitingMfaInput.value = false
+                    }) ?: return@withLock false
                     try {
                         withContext(Dispatchers.IO) { ctx.verifyCode(code) }
                         return@withLock true

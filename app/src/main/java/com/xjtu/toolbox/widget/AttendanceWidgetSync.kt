@@ -92,11 +92,18 @@ internal data class LocalSwipe(
 internal object AttendanceWidgetSync {
 
     /** 最近一次**成功**问过学校的时刻；0 = 从没问过（卡片据此显示「还未查询」）。 */
-    fun lastCheckAt(context: Context): Long = syncPrefs(context).getLong(KEY_LAST_CHECK, 0L)
-
-    /** 本机记下的今天那条刷卡；没有（或不是今天的）返回 null。 */
-    fun todaySwipe(context: Context, day: String): LocalSwipe? {
+    fun lastCheckAt(context: Context, account: String? = AccountContext.activeAccountId): Long {
         val p = syncPrefs(context)
+        // 这份记录不分账号存，切号后必须认出它是上一个人的
+        if (account == null || p.getString(KEY_LAST_CHECK_ACCOUNT, null) != account) return 0L
+        return p.getLong(KEY_LAST_CHECK, 0L)
+    }
+
+    /** 本机记下的今天那条刷卡；没有（或不是今天的、不是 [account] 的）返回 null。 */
+    fun todaySwipe(context: Context, day: String, account: String? = AccountContext.activeAccountId): LocalSwipe? {
+        val p = syncPrefs(context)
+        // 刷卡与 KEY_LAST_CHECK_ACCOUNT 在 saveStreams 里同一次 apply 落盘，归属看它即可
+        if (account == null || p.getString(KEY_LAST_CHECK_ACCOUNT, null) != account) return null
         if (p.getString(KEY_SWIPE_DAY, null) != day) return null
         val minute = p.getInt(KEY_SWIPE_MINUTE, -1)
         if (minute < 0) return null

@@ -43,7 +43,6 @@ import com.xjtu.toolbox.ui.components.MorphingLoader
 import com.xjtu.toolbox.ui.components.pageBackgroundColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -100,7 +99,8 @@ internal fun LoginGate(
         }
         snapshotFlow { pageVisible.value }.first { it }
         val job = login(type)
-        val quick = withTimeoutOrNull(GATE_WAIT_MS) { job.await() }
+        // 等验证码时不提示超时：弹窗还开着，这时说「连接超时」会让人以为白输了
+        val quick = com.xjtu.toolbox.auth.withTimeoutPausedWhile(GATE_WAIT_MS, manager.awaitingMfaInput) { job.await() }
         waiting = false
         if (quick == null) failure = "${type.label}连接超时"
         val outcome = quick ?: job.await()
