@@ -71,12 +71,12 @@ class JwappScoreViewModel(
         if (silent) isRefreshing = true else { isLoading = true; isRefreshing = false }
         errorMessage = null
         loads.restart {
-            // 先用缓存秒显；未登录时用极长 TTL，保证能看到缓存
+            // 先用缓存秒显，再联网刷新。缓存不按 TTL 丢：成绩一学期才变几次，过了 7 天断网时
+            // 宁可显示本机已有的（失败会提示「显示的可能不是最新」），也不整页报错（#1026）
             var cachedCount = -1
             val cache = cache
             if (!silent && cache != null) {
-                val ttl = if (source != null) JwappScoreCache.DEFAULT_TTL_MS else Long.MAX_VALUE
-                cache.read(ttl)
+                cache.read(Long.MAX_VALUE)
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { cached ->
                         allTermScores = cached

@@ -64,7 +64,10 @@ class JudgeViewModel<Q>(
                 // 会话失效判 :core 的标记接口（:shared:data 的 AuthExpiredException 实现了它）——
                 // `catch` 抓不了接口，所以先抓 Exception 再判。
                 if (e is SessionExpiredFailure) authExpiredChannel.send(Unit)
-                else errorMessage = FriendlyError.of(e, "加载")
+                // 手上已有列表时（下拉刷新）只提示一句，别把整页换成错误页（#1026）
+                else if (unfinished.isNotEmpty() || finished.isNotEmpty()) {
+                    com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "刷新"))
+                } else errorMessage = FriendlyError.of(e, "加载")
             } finally {
                 isLoading = false
                 isRefreshing = false
@@ -117,11 +120,12 @@ class JudgeViewModel<Q>(
         viewModelScope.launch {
             try {
                 val error = undo(q)
-                if (error == null) load() else errorMessage = "撤回失败: $error"
+                // 撤回失败只提示，列表留着（#1026）
+                if (error == null) load(silent = true) else com.xjtu.toolbox.platform.showBriefMessage("撤回失败: $error")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorMessage = FriendlyError.of(e, "撤回")
+                com.xjtu.toolbox.platform.showBriefMessage(FriendlyError.of(e, "撤回"))
             } finally {
                 undoingKey = null
             }

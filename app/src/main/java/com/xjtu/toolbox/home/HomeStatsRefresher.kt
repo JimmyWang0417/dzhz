@@ -166,11 +166,13 @@ object HomeStatsRefresher {
             val m = manager ?: return@Source null
             withContext(Dispatchers.IO) {
                 val raw = runCatching { com.xjtu.toolbox.degree.appDegreeSource(ctx, m).fetch() }.getOrNull()
+                    ?.takeUnless { it.gradesMissing } // 成绩没取到时不显示「0/160」，一小时后重试（#1026）
                     ?: return@withContext null
                 // 同一门课重修只算一次、只算通过的：这是「已修学分」的通用口径。
                 // 字面用「112/160」而不是「112 / 160」：卡片把 ≤8 字的短值排成大字，多两个
                 // 空格就掉回正文档，看着像一句话而不是进度
-                val earned = raw.grades.filter { it.passed }.distinctBy { it.code }.sumOf { it.credit }
+                // 没有课程号的课按课名区分，别全并成一门（#1026）
+                val earned = raw.grades.filter { it.passed }.distinctBy { it.code.ifEmpty { "NAME:" + it.name } }.sumOf { it.credit }
                 val value = raw.required?.let { "${earned.roundToInt()}/${it.roundToInt()}" }
                     ?: "${earned.roundToInt()}"
                 HomeStat(value, "${raw.planName} · 已修学分")
