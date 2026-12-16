@@ -63,13 +63,14 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             quote("这一百多天里最忙的几个星期都已经翻篇了，放假好好歇口气")
         })
 
+        // 学籍专业字段变了：大类分流、试验班退出、自己申请转专业都会走到这里，程序分不出是哪种、
+        // 也分不出是不是本人想要的，所以只说事实，不恭喜、不说「不容易」
         major?.let { m ->
-            add(slide("转专业", "#152042", "#283875", "#C7D2FE", Hero.PLANE) {
-                lead("plane", "这学期，你换了专业")
+            add(slide("专业变更", "#152042", "#283875", "#C7D2FE", Hero.PLANE) {
+                lead("plane", if (m.isDiversion()) "这学期，你完成了专业分流" else "这学期，你的专业有了变化")
                 big(m.to, 40)
-                body("从「${m.from}」来到了「${m.to}」" +
-                    if (m.toDept.isNotBlank() && m.toDept != m.fromDept) "，也成了${m.toDept}的一员" else "")
-                quote("转专业这一路不容易，恭喜你走到了想去的地方")
+                body("学籍上的专业从「${m.from}」变成了「${m.to}」" +
+                    if (m.toDept.isNotBlank() && m.toDept != m.fromDept) "，院系是${m.toDept}" else "")
             })
         }
 
@@ -218,7 +219,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 g.best?.let { fact("最高分", scoreLabel(it), "trophy") }
                 stacked(g.bands)
                 when {
-                    g.failed > 0 -> note("heart", "有 ${g.failed} 门课暂时没过，别太往心里去，之后再考回来就是")
+                    g.failed > 0 -> note("heart", "有 ${g.failed} 门课这次没过，补考和重修的安排留意教务处通知")
                     g.top95 > 0 -> note("sparkle", "${g.top95} 门 95 分或 A+ 以上${g.best?.let { "，最高来自「${it.courseName}」" }.orEmpty()}")
                     g.best != null -> {
                         val high = (equivalentScore(g.best) ?: 0.0) >= 90.0
@@ -235,7 +236,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                         // 差不到 0.1 不算涨跌：一两门课的分数就能带出这点差
                         d >= 0.3 -> "比上学期高了 %.2f，付出的心血都在成绩单上了".format(d)
                         d >= 0.1 -> "比上学期高了 %.2f，平时多花在书上的那些时间没有白费".format(d)
-                        d <= -0.1 -> "比上学期低了 %.2f，课业有难易，别拿一学期的分数为难自己".format(-d)
+                        d <= -0.1 -> "比上学期低了 %.2f，难啃的课赶上同一学期，分数有起伏很正常".format(-d)
                         else -> "和上学期基本持平，发挥一直很稳"
                     }
                 } ?: when {
@@ -322,7 +323,8 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
         val eggThin = eggs.size == 1 && insights.size != 1
         val insightThin = insights.size == 1 && eggs.isEmpty()
         val extras = buildList {
-            fitness?.let { fit ->
+            // 没测过的不进合并页：和小游戏、彩蛋放一页太轻飘，单独一页说清楚补测
+            fitness?.takeUnless { fitnessFailed(it) }?.let { fit ->
                 val level = fit.substringBefore(" · ")
                 add(Triple("体测$level", fit.substringAfter(" · ", "").ifBlank { "本学年的体测成绩" }, "run"))
             }
@@ -356,16 +358,20 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             }
         })
 
-        if (!merged) fitness?.let { fit ->
+        if (!merged || fitness?.let(::fitnessFailed) == true) fitness?.let { fit ->
             add(slide("体测", "#0F2924", "#1A4D42", "#6EE7B7", null) {
                 lead("run", "本学年体测")
                 big(fit.substringBefore(" · "), 52)
                 val detail = fit.substringAfter(" · ", "")
                 if (detail.isNotBlank()) body(detail)
                 quote(when {
+                    // 「不及格」里也有「及格」两个字，先判没过的
+                    fitnessFailed(fit) -> "这次没测过，留意体育部的补测通知"
                     "优秀" in fit -> "体测拿了优秀，平时没少去操场流汗"
                     "良好" in fit -> "体测顺利过关了，不用再惦记着补测的事"
-                    else -> "体测总算测完了，平时累了多去操场吹吹风"
+                    "及格" in fit -> "体测过关了"
+                    "部分已出" in fit -> "体测成绩还没出全，出齐后再来看"
+                    else -> "本学年的体测记录"
                 })
             })
         }
@@ -461,11 +467,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 lead("sparkle", "这学期的几项数据")
                 radar(p.axes)
                 quote(p.desc)
-                val growthAxes = setOf("学业", "出勤", "自律", "自习", "干饭")
-                // 毕业那学期没有下学期了，不说
-                if (farewell == null) p.axes.filter { it.first in growthAxes }.minByOrNull { it.second }?.takeIf { it.second < 0.5f }?.let { (axis, _) ->
-                    note("bulb", "「$axis」是还没点满的一格，" + "下学期可以多给它一点时间")
-                }
+                // 不再点名「还没点满的一格」：学业、出勤、吃饭偏低各有原因，雷达图摆出来就够了，不替人下结论
             })
         }
 
@@ -1117,6 +1119,9 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
         if (f.lastMeal == null && f.lastClass != null) small("离校以后再刷新一次，这里会补上最后一顿和最后一次刷卡")
         quote(if (f.lastClass != null) "那天走出教室的时候，还不知道那是最后一节" else "那天刷完卡的时候，大概没留意那是离校前最后一笔")
     })
+    // 「毕业」是按入学年份加学制推的，不是学籍上真的毕业了：这学期还有课没过的人可能要补考、延毕，
+    // 页面照旧，只把「圆满收官」「毕业快乐」这两句换软一点
+    val unsettled = (grades?.failed ?: 0) > 0
     add(slide("毕业", "#18142E", "#3A2758", "#FBCFE8", null) {
         celebrate = true
         raw(ReportScene.graduate())
@@ -1127,10 +1132,11 @@ private fun TermReport.farewellSlides(f: Farewell): List<String> = buildList {
             body("${c.first.md()}，你和 ${c.second} 名${who}同学一起结束了${stage}这一程")
         } else {
             big("毕业了", 64)
-            body("这学期结束，${stage}这一程就圆满收官了")
+            body(if (unsettled) "这学期结束，按学制${stage}这一程就走到最后了" else "这学期结束，${stage}这一程就圆满收官了")
         }
         if (!f.postgraduate) YearEvents.undergradIntake[f.enrollYear]?.let { note("calendar", "${f.enrollYear} 年秋天，你们 ${it.people}同学一起走进交大") }
-        boxNote("毕业快乐，愿往后的日子三餐按时，去往想去的地方。")?.let { raw(it) } ?: quote("毕业快乐，愿往后的路越走越宽阔")
+        val wish = if (unsettled) "愿往后的日子三餐按时，去往想去的地方。" else "毕业快乐，愿往后的日子三餐按时，去往想去的地方。"
+        boxNote(wish)?.let { raw(it) } ?: quote(if (unsettled) "愿往后的路越走越宽阔" else "毕业快乐，愿往后的路越走越宽阔")
     })
 }
 
@@ -1833,3 +1839,10 @@ window.__endExport=function(){var back=exportFrom;exportFrom=null;
 window.__setPrivate=function(on){document.body.classList.toggle('private',!!on);};
 window.__scrollToPoster=function(){var p=document.getElementById('poster-slide');if(p){p.scrollIntoView({behavior:'smooth'});return true;}return false;};
 """
+
+/** 体测没过：等级写着「不及格」「不合格」。 */
+internal fun fitnessFailed(summary: String): Boolean = "不及格" in summary || "不合格" in summary
+
+/** 大类分流：原专业是大类、试验班这类还没定专业的名字。 */
+internal fun MajorChange.isDiversion(): Boolean =
+    from.endsWith("类") || "大类" in from || "试验班" in from || "实验班" in from

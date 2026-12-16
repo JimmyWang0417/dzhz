@@ -272,7 +272,11 @@ private fun YearReport.extrasSlide(): String? {
         todos?.takeIf { it.created > 0 }?.let { add(Triple("待办", "完成 ${it.done}/${it.created} 件", "check")) }
         games?.takeIf { it.minutes > 0 }?.let { add(Triple("小游戏", "${it.minutes} 分钟", "game")) }
         agent?.let { add(Triple("和小岱", "聊了 ${it.messages} 句", "chat")) }
-        fitness?.let { add(Triple("体测", it, "run")) }
+        // 只给等级不给分数；没测过的说清楚补测，不和图书馆、小游戏并排轻描淡写
+        fitness?.let { fit ->
+            val grade = fit.split(" · ").lastOrNull { it in FITNESS_GRADES }
+            add(Triple("体测", if (fitnessFailed(fit)) "这次没测过，留意体育部的补测通知" else grade ?: fit, "run"))
+        }
     }
     if (extras.size < 2) return null
     val closing = when {
@@ -361,7 +365,8 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
                 body("${grad.undergradDay.md()}，你和 ${grad.undergrad} 名本科同学一起结束了本科这一程")
             } else {
                 big("毕业了", 64)
-                body("今年 6 月，你结束了本科这一程")
+                // 「今年毕业」按入学年份加学制推；今年还有课没过的，话说软一点
+                body(if ((grades?.failed ?: 0) > 0) "今年 6 月，按学制本科这一程走到了最后" else "今年 6 月，你结束了本科这一程")
             }
             intake?.let { note("calendar", "${c.enrollYear} 年秋天一起进校的 ${it.people}同学，这一年各奔前程了，有空记得约一顿") }
         }
@@ -399,7 +404,7 @@ private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这�
     if (rise >= 0.3) note("chart", "从${j.terms.first().first}到${j.terms.last().first}，GPA 涨了 %.2f".format(rise))
     if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
     j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
-    if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，你都考回来了，重新坐回那间教室挺需要勇气的")
+    if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，后来一门一门都补回来了，成绩单上没留下欠账")
     if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期读下来一直很稳，把每一学期的课都照顾得很周全")
     quote("从${j.terms.first().first}到现在，${j.courses} 门课，好些老师和同桌的名字，现在还能想起来吧")
 }
@@ -609,7 +614,7 @@ private fun YearReport.letterSlide(): String? {
         when {
             madeUp == 1 -> add("挂过的那门课后来也过了，总算把这茬翻篇了。")
             madeUp > 1 -> add("挂过的那 $madeUp 门课后来都过了，总算把这茬翻篇了。")
-            failed > 0 -> add("今年有 $failed 门课暂时没过，别太往心里去，回头再考回来就是。")
+            failed > 0 -> add("今年有 $failed 门课这次没过，补考和重修的通知留意一下。")
             stay != null -> add("那个安静的${stay.name}，食堂的灯也替你留着。")
             lateNight != null -> {
                 val at = if (lateNight.clock == "零点多") "零点多" else "凌晨 ${lateNight.clock}"
@@ -617,7 +622,7 @@ private fun YearReport.letterSlide(): String? {
             }
         }
         add(
-            if (cohort?.graduatedThisYear(year) == true) "走出校门后的第一个冬天，天冷了多穿点，按时吃饭。"
+            if (cohort?.graduatedThisYear(year) == true && failed == 0) "走出校门后的第一个冬天，天冷了多穿点，按时吃饭。"
             else "冬天冷，考完试好好睡几个懒觉。"
         )
         add("明年见。")
@@ -868,3 +873,6 @@ body.paper .pj-num span{color:rgba(43,38,34,.55)}
 body.paper .credits li{color:rgba(43,38,34,.85)}
 .yr-stripe{display:flex;gap:3px;margin:-8px 0 14px}.yr-stripe i{flex:1;height:6px;border-radius:3px}
 """
+
+/** 体测摘要里的等级字样（摘要格式「总分 · 学年 · 等级」）。 */
+private val FITNESS_GRADES = setOf("优秀", "良好", "及格", "不及格", "合格", "不合格")
