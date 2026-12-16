@@ -260,12 +260,10 @@ struct Index {
         case 'http':
           response = await this.requestBody(command)
           break
-        case 'calendarSync':
-        case 'calendarList':
-        case 'calendarClear':
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
           break
+        case 'shareIcs':
         case 'save':
         case 'pickText':
         case 'pickImage':

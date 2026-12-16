@@ -143,7 +143,7 @@ internal fun PhoneApp() {
     val lmsIdentity = remember(epoch) { LmsIdentity() }
     val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
     val teaching = remember(epoch) { Teaching(http) }
-    val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, http) }
+    val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, http, scope) }
     val agent = remember(epoch) { PhoneAgent() }
     val agentOwner = remember(epoch) { PageOwner() }
     DisposableEffect(agentOwner) { onDispose { agentOwner.viewModelStore.clear() } }
@@ -402,9 +402,10 @@ internal fun PhoneApp() {
                                                         contentTopPadding = inset, contentBottomPadding = bottom,
                                                         topAppBarScrollBehavior = scrollBehavior,
                                                         onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
-                                                        systemCalendarPanel = { load, dismiss -> schedule.calendar.Panel(load, dismiss) },
+                                                        systemCalendarPanel = { load, dismiss ->
+                                                            SystemCalendarPanel(load, dismiss, rememberPicker = { phoneIcsPicker(it) })
+                                                        },
                                                     )
-                                                    schedule.calendar.ExportSheet()
                                                 }
                                             }
                                             if (tab == null) StandaloneSchedule(scheduleActions, below, scrollBehavior, ::back, content)

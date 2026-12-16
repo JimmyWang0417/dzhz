@@ -232,7 +232,7 @@ def extra_checks():
     click('更多')
     click('系统日历与导入')
     find('导入日历文件 (ICS)')
-    find('查看或清理已同步课表')
+    find('查看或清理已同步课表', wait=3, absent=True)
     time.sleep(1)
     snapshot('calendar-panel')
     back()

@@ -1,9 +1,10 @@
 import { common, wantConstant } from '@kit.AbilityKit'
 import { util } from '@kit.ArkTS'
-import { fileIo as fs, picker } from '@kit.CoreFileKit'
+import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { filePreview } from '@kit.PreviewKit'
 import { rcp } from '@kit.RemoteCommunicationKit'
+import { systemShare } from '@kit.ShareKit'
 
 interface StudyFile {
   url: string
@@ -32,17 +33,42 @@ async function saveText(context: common.UIAbilityContext, text: string, name: st
   const uri = await saveAs(context, name)
   const bytes = util.TextEncoder.create().encodeInto(text)
   const dest = await fs.open(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
+  await writeBytesAndClose(dest, bytes)
+  return uri
+}
+
+async function writeBytesAndClose(file: fs.File, bytes: Uint8Array): Promise<void> {
   try {
     let pos = 0
     while (pos < bytes.byteLength) {
-      const written = await fs.write(dest.fd, bytes.buffer.slice(pos))
+      const written = await fs.write(file.fd, bytes.buffer.slice(pos))
       if (written <= 0) throw new Error('文件写入不完整')
       pos += written
     }
   } finally {
-    await fs.close(dest)
+    await fs.close(file)
   }
-  return uri
+}
+
+async function shareIcs(context: common.UIAbilityContext, text: string, name: string): Promise<string> {
+  if (documentName(name) !== name) throw new Error('文件名无效')
+  let dir = ''
+  try {
+    dir = await fs.mkdtemp(context.cacheDir + '/share-ics-XXXXXX')
+    const path = dir + '/' + name
+    const bytes = util.TextEncoder.create().encodeInto(text)
+    const file = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE)
+    await writeBytesAndClose(file, bytes)
+    const data = new systemShare.SharedData({ utd: 'general.ics', uri: fileUri.getUriFromPath(path) })
+    await new systemShare.ShareController(data).show(context, {})
+    // The receiver may read the URI after the panel closes. Keep the cached file.
+    return ''
+  } catch (_) {
+    if (dir) {
+      try { await fs.rmdir(dir) } catch (_) { /* Cleanup is best effort. */ }
+    }
+    throw new Error('文件分享失败')
+  }
 }
 
 async function selectedBytes(uri: string, limit: number): Promise<Uint8Array> {
@@ -150,6 +176,8 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
   switch (op) {
     case 'save':
       return saveText(context, value, body ?? '岱宗课表.ics')
+    case 'shareIcs':
+      return shareIcs(context, value, body ?? '')
     case 'pickText':
       return pickText(context)
     case 'pickImage':

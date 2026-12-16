@@ -1,4 +1,0 @@
-{"string":[
-  {"name":"calendar_read","value":"核对本应用写入的课程，避免重复导入"},
-  {"name":"calendar_write","value":"按你的选择更新或清理本应用写入的课程"}
-]}
