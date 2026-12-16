@@ -3,12 +3,10 @@ package com.xjtu.toolbox.harmony
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -245,7 +243,7 @@ internal fun PhoneApp() {
                                 beat = PidaiBeat.REST,
                                 ink = MiuixTheme.colorScheme.onSurface,
                                 paper = MiuixTheme.colorScheme.surface,
-                                modifier = Modifier.size(diameter * 1.5f).clip(CircleShape)
+                                modifier = Modifier.size(diameter * 1.5f)
                                     .semantics { contentDescription = label }
                                     .clickable(role = Role.Button) { open(AppRoute.Agent) },
                             )
