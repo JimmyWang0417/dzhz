@@ -117,6 +117,11 @@ private fun CommunityForum(
     val saved = rememberSaveableStateHolder()
     var accountDialog by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+    // `#编号` 的类型缓存挂在社区这一层：以前建在帖子页里，每开一帖从空查起，正文总是先白字、查回来才变色。
+    // 列表里各帖的正文本来就拉下来了，顺手先查好
+    val refScope = rememberCoroutineScope()
+    val refs = remember(repo) { IssueRefResolver(repo, refScope) }
+    LaunchedEffect(refs, state.items) { refs.prefetch(state.items.map(GithubDiscussion::body)) }
     // 发帖成功直接进新帖
     LaunchedEffect(state.created) {
         state.created?.let { open = it; vm.consumeCreated() }
@@ -158,7 +163,6 @@ private fun CommunityForum(
             is ForumPage.Detail -> {
                 BackHandler(onBack = closeDetail)
                 val linkScope = androidx.compose.runtime.rememberCoroutineScope()
-                val refs = remember(repo) { IssueRefResolver(repo, linkScope) }
                 // 帖子里的 #编号：讨论留在 App 内，issue 和 PR 交给浏览器
                 val discussionUrl = "https://github.com/${CommunityRepo.OWNER}/${CommunityRepo.NAME}/discussions/"
                 val links = remember(uriHandler) {

@@ -53,6 +53,7 @@ import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
+import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -160,7 +161,10 @@ fun CommunityBarAction(icon: ImageVector, description: String, enabled: Boolean 
 
 private const val MAX_REFS_PER_QUERY = 40
 
-/** 一页里各楼层的编号合并成一次查询，查过的不再查。 */
+/**
+ * 正文里 `#编号` 的类型：各处的编号合并成一次查询，查过的不再查。
+ * 整个社区共用一份（不随帖子页销毁），列表加载时就按各帖正文 [prefetch]，点开帖子时编号已经染好色。
+ */
 internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, private val scope: kotlinx.coroutines.CoroutineScope) : IssueRefs {
     override val kinds = androidx.compose.runtime.mutableStateMapOf<Int, GithubRefKind>()
     private val asked = mutableSetOf<Int>()
@@ -176,9 +180,20 @@ internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, p
                 val batch = pending.take(MAX_REFS_PER_QUERY).toSet()
                 pending -= batch
                 asked += batch
-                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch).onSuccess { kinds += it }
+                // 查失败的编号不算查过：缓存跟着整个社区走，不放掉的话断网恢复后这些编号就一直不染色
+                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch)
+                    .onSuccess { kinds += it }
+                    .onFailure { asked -= batch }
             }
         }
+    }
+
+    /** 列表里这些帖子正文提到的编号先查好；扫正文放后台线程，列表翻得多了也不卡主线程。 */
+    suspend fun prefetch(bodies: List<String>) {
+        val numbers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            bodies.flatMapTo(mutableSetOf(), ::issueNumbersIn)
+        }
+        request(numbers)
     }
 }
 
