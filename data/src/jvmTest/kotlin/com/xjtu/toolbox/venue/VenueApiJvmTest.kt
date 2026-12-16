@@ -358,7 +358,7 @@ class VenueApiJvmTest {
 
         assertTrue(!result.success, "拖错位置不该下单成功")
         assertTrue(result.message.contains("验证码"), "拒绝对齐真站点那句：实际=${result.message}")
-        assertEquals(3, fake.venue.tobookCalls.get(), "result=100+验证码 ⇒ 同一份请求重试三次")
+        assertEquals(1, fake.venue.tobookCalls.get(), "验证码一次性：被判有误就让用户重拖，不原样重发（#1028）")
     }
 
     private fun param(raw: String?, name: String): String? =

@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.auth.ensureSite
+
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.calendar.CalendarEvent
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
@@ -286,7 +288,10 @@ private fun dtoOf(data: YellowPageData) = YellowPagePayload(
 
 /** 体测（轻登录：要有体测站点会话）。 */
 internal fun Route.fitnessRoutes(session: ServeSession) {
-    val source: (ServeSession) -> FitnessSource = { s -> FitnessApi(s.sessionManager.getSite(ServeSession.FITNESS_SITE_KEY)) }
+    // 体测先查内存里的令牌：serve 重启后内存是空的，不先补登录就直接报「会话未初始化」（#1013）
+    val source: suspend (ServeSession) -> FitnessSource = { s ->
+        FitnessApi(s.sessionManager.ensureSite(ServeSession.FITNESS_SITE_KEY, userInitiated = true, silent = true))
+    }
 
     get(FITNESS_YEARS_SEGMENT) {
         val years = try {

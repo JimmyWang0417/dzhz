@@ -319,6 +319,10 @@ abstract class SiteSession(
             } else {
                 invalidateLogin()
             }
+            // 排队等锁期间，前一个拿锁的可能刚登失败进了冷却（或判定密码失效）：拿到锁、真要登之前再查一次。
+            // 否则多个后台请求同时失效时，会一个接一个重登、一个接一个等满超时
+            mgr?.checkPasswordValid()
+            if (!userInitiated) mgr?.checkLoginCooldown(siteKey, siteName)
             // 登录途中切了账号，这轮登录属于旧账号：token 不能留给新账号，失败也不能记到新账号头上
             val epoch = AccountContext.switchEpoch
             fun switched() = AccountContext.switchEpoch != epoch

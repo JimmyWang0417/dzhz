@@ -121,6 +121,8 @@ object CampusCardAnalysis {
         activeDays: Int,
         hourly: List<Int>,
         regular: Pair<String, String>?,
+        /** 口味画像（[HometownTaste.profile]）：家乡味档口去过 5 次以上就给一个「家乡味」标签。 */
+        taste: TasteProfile? = null,
     ): List<Pair<String, String>> {
         if (activeDays < 7) return emptyList()
         val tags = mutableListOf<Pair<String, String>>()
@@ -152,6 +154,7 @@ object CampusCardAnalysis {
             }
             if (shares.size >= 2 && shares.average() >= 0.6) tags += "⏰" to "饭点很准"
         }
+        taste?.hometown?.takeIf { it.second >= 5 }?.let { (stall, _) -> tags += "🏠" to "家乡味「${stall.take(6)}」" }
         regular?.let { (slot, name) -> tags += "📌" to "${slot}常去「${name.take(6)}」" }
         return tags.take(4)
     }

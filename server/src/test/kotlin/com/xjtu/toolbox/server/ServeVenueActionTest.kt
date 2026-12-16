@@ -157,7 +157,7 @@ class ServeVenueActionTest {
     }
 
     @Test
-    fun `下单：轨迹对不上 → 409（上游那句「验证码有误」，重试照旧三次）`() = withFakeProxy { fake ->
+    fun `下单：轨迹对不上 → 409（上游那句「验证码有误」，只发一次）`() = withFakeProxy { fake ->
         val token = AccessToken.newToken()
         val session = ServeSession()
         val (server, http) = startEndpointServer(token) {
@@ -173,7 +173,7 @@ class ServeVenueActionTest {
         assertEquals(409, rejected.statusCode())
         assertEquals(ApiErrors.ACTION_REJECTED, envelopeCode(rejected))
         assertTrue(envelopeMessage(rejected).orEmpty().contains("验证码有误"), "409 文案是 :data 读出的原文")
-        assertEquals(3, fake.venue.tobookCalls.get(), ":data 对「验证码有误」照旧原样重试三次（本层没改那段）")
+        assertEquals(1, fake.venue.tobookCalls.get(), ":data 对「验证码有误」不再原样重发（#1028）")
     }
 
     @Test

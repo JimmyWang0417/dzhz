@@ -56,6 +56,8 @@ notice="$entry/src/main/resources/rawfile/NOTICE"
 mkdir -p "$notice"
 cp -R NOTICE/. "$notice/"
 cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notice/"
+cp ../thirdparty/pinyin/LICENSE "$notice/kmp-pinyin-LICENSE.txt"
+cp ../thirdparty/pinyin/NOTICE "$notice/kmp-pinyin-NOTICE.txt"
 cd "$stage"
 ohpm install --all
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug clean assembleHap --no-daemon

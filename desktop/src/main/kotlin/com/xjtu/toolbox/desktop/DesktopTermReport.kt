@@ -106,6 +106,7 @@ private class Opened(val term: KnownTerm?, val code: String, val html: String, v
  */
 @Composable
 internal fun DesktopTermReportScreen(auth: DesktopAuth, onBack: () -> Unit) {
+    com.xjtu.toolbox.ui.components.ReportPrivacyNotice(onDecline = onBack)
     val env = remember(auth) { DesktopTermReportEnv(auth) }
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<TermStatus?>(null) }

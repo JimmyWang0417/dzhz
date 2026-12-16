@@ -176,7 +176,8 @@ private class AndroidCouiTopBarScrollBehavior(
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             if (reporters == 0) {
                 stepped = false
-                contentScrollPx = (contentScrollPx - consumed.y).coerceIn(0f, deadPx + scrolledUnderPx)
+                // 估算计数不再封顶，只在计算 backgroundFraction 时截断，避免滚深后往回滑一点就被误判回顶撤雾
+                contentScrollPx = (contentScrollPx - consumed.y).coerceAtLeast(0f)
             } else if (source == NestedScrollSource.UserInput) {
                 if (!dragging) {
                     dragging = true

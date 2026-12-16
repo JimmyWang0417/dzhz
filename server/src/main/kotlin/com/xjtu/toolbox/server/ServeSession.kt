@@ -4,6 +4,7 @@ import com.xjtu.toolbox.auth.toCoreAccountType
 import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.AttendanceSession
 import com.xjtu.toolbox.auth.CampusCardSession
@@ -116,6 +117,9 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     @Volatile
     private var restored = false
 
+    /** 恢复进行中（只在持锁线程里读写）：restore 里绕回 [ensureRestored] 时别再进一次。 */
+    private var restoring = false
+
     /** 「有身份」的真值（[authenticated] 读它）—— 与 `DesktopAuth.loggedIn` 同义。 */
     @Volatile
     private var loggedIn = false
@@ -134,13 +138,20 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
     fun ensureRestored() {
         if (restored) return
         synchronized(restoreLock) {
-            if (restored) return
-            restored = true
-            runCatching { restore(credentials.load() ?: return) }
-                .onSuccess { loggedIn = true }
-                .onFailure {
-                    sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}")
-                }
+            if (restored || restoring) return
+            // 恢复跑完再把 restored 置真：先置真的话，并发的另一个请求会跳过等待，
+            // 读到还没更新的 loggedIn，误报未登录（#1013）。等待的请求卡在锁上，出锁时恢复已完成
+            restoring = true
+            try {
+                runCatching { restore(credentials.load() ?: return) }
+                    .onSuccess { loggedIn = true }
+                    .onFailure {
+                        sessionManager.recordDiagnostic("WARN", "session", "冷启动恢复失败，按未登录处理：${it.message}")
+                    }
+            } finally {
+                restoring = false
+                restored = true
+            }
         }
     }
 
@@ -248,13 +259,16 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）
         sessionManager.fpVisitorId = account.fpVisitorId
-        sessionManager.cachedRsaKey = account.rsaPublicKey
+        sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         // 落盘那一份也要换：否则重启后冷启动恢复到的是上一个账号
         credentials.save(account.accountId, account.password)
         account.fpVisitorId?.let { credentials.fpVisitorId = it }
         account.rsaPublicKey?.let { credentials.rsaPublicKey = it }
         credentials.accountType = sessionManager.accountType
         loggedIn = true
+        // 校内外重新判：不判的话校外时图书馆这类只在校内可达的站点仍走直连而失败（#1013），与冷启动恢复同一做法
+        sessionManager.unsettleAccessMode()
+        networkScope.launch { CampusProbe.applyAccessMode(sessionManager) }
     }
 
     /**
@@ -264,7 +278,8 @@ class ServeSession(private val credentials: JvmCredentialStore = JvmCredentialSt
      * 站点下一次 ensure 还在用旧密码，而重启后冷启动恢复到的也是旧密码。
      */
     internal fun rekeyAccount(accountId: String, newPassword: String) {
-        sessionManager.setCredentials(accountId, newPassword)
+        // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
+        sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
         credentials.save(accountId, newPassword)
     }
 

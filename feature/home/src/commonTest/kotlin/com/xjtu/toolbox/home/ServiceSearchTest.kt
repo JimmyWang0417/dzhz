@@ -29,6 +29,16 @@ class ServiceSearchTest {
     }
 
     @Test
+    fun pinyinUsesTheSameVisibilityFilterAsChineseSearch() {
+        val routes = setOf(AppRoute.CampusCard.id)
+        for (query in listOf("校园卡", "xiaoyuanka", "xyk")) {
+            val result = GlobalSearchIndex.search(query, openable = routes)
+            assertEquals(AppRoute.CampusCard, (result.single() as SearchEntry.Screen).route)
+            assertTrue(GlobalSearchIndex.search(query, openable = emptySet()).isEmpty())
+        }
+    }
+
+    @Test
     fun accountAndPluginServicesRetainTheirOwnVisibility() {
         val routes = setOf(AppRoute.Iclassface.id)
         assertTrue(GlobalSearchIndex.entries(AccountType.POSTGRADUATE, openable = routes).isEmpty())

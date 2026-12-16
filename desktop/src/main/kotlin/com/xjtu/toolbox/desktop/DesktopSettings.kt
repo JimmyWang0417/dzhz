@@ -211,12 +211,23 @@ private fun DesktopNoticeSection() {
         )
     }
     Text(
-        "提醒只在岱宗盒子运行时检查（关掉应用就不会提醒）；图书馆签到/返座提醒仍只在手机上。",
+        "提醒只在岱宗盒子运行时检查（关掉应用就不会提醒）；图书馆签到/返座提醒仍只在手机上。" + macNotificationHint(),
         style = MiuixTheme.textStyles.footnote1,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
+
+/**
+ * macOS 的通知由系统的「脚本编辑器」代发（见 `MacNotifier`）：它的通知被关掉时，系统照样收下、只是不显示，
+ * 应用这边分辨不出来，所以在设置页把前提说清楚。
+ */
+private fun macNotificationHint(): String =
+    if (System.getProperty("os.name").orEmpty().startsWith("Mac", ignoreCase = true)) {
+        "\nmacOS 上的提醒由系统的「脚本编辑器」代发，请在「系统设置 → 通知」里允许它，否则提醒会被系统静默丢掉。"
+    } else {
+        ""
+    }
 
 /** 「更新」组：装好的 Windows 版下载校验后直接升级，其余打开发布页。 */
 @Composable

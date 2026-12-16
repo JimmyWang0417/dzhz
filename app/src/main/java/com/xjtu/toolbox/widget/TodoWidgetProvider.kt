@@ -66,7 +66,17 @@ object TodoWidgetUpdater {
         if (!demo) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
 
         val now = System.currentTimeMillis()
-        val todos = if (demo) emptyList() else InboxRules.todos(InboxStore.load(), now)
+        val inbox = if (demo) null else InboxStore.load()
+        val todos = if (inbox == null) emptyList() else InboxRules.todos(inbox, now)
+        // 过零点「今天 / 明天」要换，到期的要消失、定时出现的要出来：约到最近的那个时刻再画一次（#1011）
+        val nextChange = inbox?.todos?.values?.flatten().orEmpty()
+            .flatMap { listOf(it.expiresAt, it.availableAt) }
+            .filter { it > now }
+            .minOrNull()
+        WidgetRollover.schedule(
+            context, TodoWidgetProvider::class.java, RequestCodes.TODO_WIDGET_ROLLOVER,
+            minOf(WidgetRollover.nextMidnight(), nextChange?.plus(1_000) ?: Long.MAX_VALUE),
+        )
         val courseColors = courseColorMap(todos.mapNotNull { it.colorCourse })
         // 思源学堂作业和自建作业按课程上色，自建待办用自己挑的色，其余按分类
         fun accent(item: InboxItem) = item.colorCourse?.let { courseColors.colorOf(it).toArgb() }
@@ -129,6 +139,15 @@ object TodoWidgetUpdater {
 }
 
 class TodoWidgetProvider : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (intent.action == WidgetRollover.ACTION_ROLLOVER) TodoWidgetUpdater.requestUpdate(context)
+        else super.onReceive(context, intent)
+    }
+
+    override fun onDisabled(context: Context) {
+        WidgetRollover.cancel(context, TodoWidgetProvider::class.java, RequestCodes.TODO_WIDGET_ROLLOVER)
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         updateWidgetsAsync { TodoWidgetUpdater.update(context, appWidgetManager, appWidgetIds) }
     }

@@ -124,7 +124,8 @@ internal class DesktopAccounts(
         switchLock.withLock {
             store.update(accountId) { it.copy(password = newPassword) }
             if (AccountContext.activeAccountId == accountId) {
-                auth.sessionManager.setCredentials(accountId, newPassword)
+                // 用户亲手填的：哪怕和原来一样也解除密码熔断，让统一认证实际验一次
+                auth.sessionManager.setCredentials(accountId, newPassword, userConfirmed = true)
             }
         }
     }
@@ -186,6 +187,8 @@ internal class DesktopAccounts(
             keyValueStore(accountScopedStoreName(LEGACY_SCORE_REPORT_STORE, accountId)).clear()
             secureKeyValueStore(accountScopedStoreName(DesktopDownloadTaskStore.STORE_NAME, accountId)).clear()
             secureKeyValueStore(accountScopedStoreName(DesktopJiaocai1ShelfStore.STORE_NAME, accountId)).clear()
+            // 课表族缓存（课表、考试、成绩、学堂列表等，见 desktopAccountCache）：之前漏了，删号后还留着（#1014）
+            secureKeyValueStore(accountScopedStoreName(DesktopScheduleHost.SCHEDULE_CACHE_STORE, accountId)).clear()
         }
     }
 

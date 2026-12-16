@@ -65,6 +65,8 @@ object LmsBatchDownload {
             val forbidden: Int,
             val videosQueued: Int,
             val cancelled: Boolean,
+            /** 详情没拉到的活动数：它们的附件根本没进清单，断网时别报成「没有可下载的文件」（#1008）。 */
+            val detailFailed: Int = 0,
         ) : State
     }
 
@@ -95,6 +97,7 @@ object LmsBatchDownload {
             var failed = 0
             var forbidden = 0
             var videos = 0
+            var detailFailed = 0
             try {
                 // ① 收集
                 val files = mutableListOf<LmsDownloadJob>()
@@ -102,9 +105,15 @@ object LmsBatchDownload {
                 activities.forEachIndexed { i, brief ->
                     if (!isActive) return@forEachIndexed
                     _state.value = State.Collecting(courseName, i, activities.size, brief.title)
-                    val detail = runCatching { source.activityDetail(brief.id, brief) }
-                        .onFailure { Log.w(TAG, "detail ${brief.id} failed", it) }
-                        .getOrNull() ?: return@forEachIndexed
+                    val detail = try {
+                        source.activityDetail(brief.id, brief)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "detail ${brief.id} failed", e)
+                        detailFailed++
+                        return@forEachIndexed
+                    }
                     val folder = if (options.perActivityFolder) "$course/${sanitize(detail.title)}" else course
                     collect(detail, folder, options, files)
                     if (options.replays && detail.type == LmsActivityType.LESSON && source.supportsVideoQueue) {
@@ -153,7 +162,7 @@ object LmsBatchDownload {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 cancelled = true
             } finally {
-                _state.value = State.Finished(courseName, ok, failed, forbidden, videos, cancelled)
+                _state.value = State.Finished(courseName, ok, failed, forbidden, videos, cancelled, detailFailed)
             }
         }
     }

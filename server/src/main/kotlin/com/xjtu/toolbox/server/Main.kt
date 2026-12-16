@@ -3,6 +3,8 @@ package com.xjtu.toolbox.server
 import com.xjtu.toolbox.feedback.FeedbackApi
 import com.xjtu.toolbox.platform.InstanceLock
 import com.xjtu.toolbox.platform.StoreWriteGate
+import com.xjtu.toolbox.platform.dataRootDir
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlin.system.exitProcess
@@ -107,7 +109,7 @@ private fun printStartupBanner(
     )
     println("  访问令牌：    $token")
     if (AccessToken.existing() == token) {
-        println("                （存在 ~/.local/share/xjtu-dzhz/${AccessToken.STORE_NAME}.properties，每次启动都打印这一份；")
+        println("                （存在 ${File(dataRootDir(), AccessToken.STORE_NAME + ".properties")}，每次启动都打印这一份；")
         println("                  别贴进提交 / 截图 / 聊天。换一枚：删掉那个文件再启动。）")
     } else {
         println("                （⚠️ 没能落盘，只在这次运行里有效；别贴进提交 / 截图 / 聊天。）")

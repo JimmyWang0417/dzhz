@@ -36,7 +36,7 @@ internal sealed interface KeyLookup {
 }
 
 /**
- * Linux 的凭据保护：AES-256-GCM，主密钥存 Secret Service。
+ * AES-256-GCM 信封保护，主密钥存系统钥匙环：Linux 是 Secret Service（[id] 为 [ID]），macOS 是钥匙串（见 [KeychainKeyring]）。
  *
  * 主密钥一个进程只取一次，取不到也不再试：会话这时读成了空，中途恢复的话，内存里的空会话会盖掉盘上的旧会话。
  */
@@ -46,9 +46,13 @@ internal class SecretServiceProtector(
     private val allowsWrites: () -> Boolean = { StoreWriteGate.allowsWrites },
     /** 比一次查加一次存的超时更长，等得到另一个进程建完。 */
     private val lockWaitNanos: Long = 90_000_000_000L,
+    /** 信封里的保护器标识；每个钥匙环各用一个，发版后不能改。 */
+    override val id: String = ID,
+    /** 建密钥时的进程间锁文件名（放在数据根下）。 */
+    private val lockName: String = LOCK_NAME,
+    /** 写进日志的钥匙环名字。 */
+    private val keyringName: String = "Secret Service",
 ) : SecretProtector {
-
-    override val id: String = ID
 
     private val random = SecureRandom()
 
@@ -83,8 +87,8 @@ internal class SecretServiceProtector(
     }
 
     private fun describe(result: KeyLookup): String = when (result) {
-        is KeyLookup.NoService -> "没有可用的 Secret Service：${result.reason}"
-        is KeyLookup.Unavailable -> "Secret Service 暂时不可用：${result.reason}"
+        is KeyLookup.NoService -> "没有可用的 $keyringName：${result.reason}"
+        is KeyLookup.Unavailable -> "$keyringName 暂时不可用：${result.reason}"
         else -> "没有取到主密钥"
     }
 
@@ -133,7 +137,7 @@ internal class SecretServiceProtector(
     private fun lockFile(): FileChannel {
         val dir = root().toPath()
         Files.createDirectories(dir)
-        val channel = FileChannel.open(dir.resolve(LOCK_NAME), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        val channel = FileChannel.open(dir.resolve(lockName), StandardOpenOption.CREATE, StandardOpenOption.WRITE)
         try {
             val deadline = System.nanoTime() + lockWaitNanos
             while (true) {
@@ -156,9 +160,12 @@ internal class SecretServiceProtector(
         }
     }
 
+    /** properties 文件会把值里的冒号转义。 */
+    private val envelope = Regex("""xjtu-sealed\\?:1\\?:${Regex.escape(id)}\\?:""")
+
     private fun hasEnvelope(): Boolean =
         root().listFiles { file -> file.name.endsWith(".properties") }.orEmpty().any { file ->
-            runCatching { ENVELOPE.containsMatchIn(file.readText(Charsets.ISO_8859_1)) }.getOrDefault(true)
+            runCatching { envelope.containsMatchIn(file.readText(Charsets.ISO_8859_1)) }.getOrDefault(true)
         }
 
     companion object {
@@ -170,8 +177,5 @@ internal class SecretServiceProtector(
         private const val NONCE_BYTES = 12
         private const val TAG_BITS = 128
         private const val LOCK_NAME = ".secret-service.lock"
-
-        /** properties 文件会把值里的冒号转义。 */
-        private val ENVELOPE = Regex("""xjtu-sealed\\?:1\\?:$ID\\?:""")
     }
 }

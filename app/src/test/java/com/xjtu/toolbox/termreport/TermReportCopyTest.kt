@@ -109,7 +109,8 @@ class TermReportCopyTest {
         val titles = report.titleCandidates().map { it.name + it.reason }.joinToString("\n")
         assertTrue("缺少图书馆称号", "图书馆" in titles || "专属座位" in titles || "坐了" in titles)
         assertTrue("缺少作业考试称号", "截止前 3 小时" in titles || "学辅资料" in titles || "考了" in titles)
-        assertTrue("缺少转专业称号", "转入" in titles)
+        // 转专业不再单独给称号（分流、转段、转专业一律只说事实），写在学期之最里
+        assertTrue("学期之最缺少新专业", report.highlights().any { "来到新专业" in it })
 
         val html = report.toHtml()
         val posterIdx = html.indexOf("id=\"poster-slide\"")
@@ -133,6 +134,6 @@ class TermReportCopyTest {
     fun `残缺校园卡流水在 HTML 中显式提示`() {
         val partial = demoTermReport().let { it.copy(card = it.card?.copy(isPartial = true)) }
         val html = partial.toHtml()
-        assertTrue("残缺流水应提示起始日期", "本机仅缓存了" in html)
+        assertTrue("残缺流水应提示起始日期", "这台手机上的流水从" in html && "前面的没算进来" in html)
     }
 }

@@ -195,9 +195,6 @@ fun TermReport.titleCandidates(): List<TermTitle> {
                 add(listOf("考试周连轴转"), "这学期考了 ${s.exams} 场试", s.exams / 8.0, 0.95)
             }
         }
-        major?.let { m ->
-            add(listOf("新的起点"), "转入「${m.to}」", 1.35, 1.2)
-        }
     }.sortedByDescending { it.weight }
 }
 
@@ -219,7 +216,7 @@ fun TermReport.mainTitle(): TermTitle {
 
 /** 学期之最：只挑算得出来的，最多 6 条，保证尾页海报排版松弛有呼吸感。 */
 fun TermReport.highlights(): List<String> = buildList {
-    major?.let { add("转入新专业：从「${it.from}」来到「${it.to}」") }
+    major?.let { add("来到新专业：从「${it.from}」到「${it.to}」") }
     grades?.best?.let { add("最高分：${it.courseName} ${scoreLabel(it)}") }
     courses?.let { c ->
         if (c.busiestDay.second >= 8) add("最满的一天上了 ${c.busiestDay.second} 节课（${weekdayName(c.busiestDay.first)}）")
@@ -242,7 +239,7 @@ fun TermReport.highlights(): List<String> = buildList {
     usage?.topFeatures?.firstOrNull()?.let { add("最常打开：${it.first}（${it.second} 次）") }
     agent?.peakHour?.let { add("最常在 $it 点找小岱") }
     games?.favorite?.let { add("最爱玩：$it") }
-    todos?.takeIf { it.created >= 5 }?.let { add("待办完成率 ${(it.rate * 100).toInt()}%") }
+    todos?.takeIf { it.created >= 5 && it.rate >= 0.5f }?.let { add("待办完成率 ${(it.rate * 100).toInt()}%") }
 }.take(6)
 
 /**
@@ -250,6 +247,7 @@ fun TermReport.highlights(): List<String> = buildList {
  * 每条是（大字、说明）。
  */
 fun TermReport.eggs(): List<Pair<String, String>> = buildList {
+    birthday?.let { add(it.date.md() to it.line) }
     card?.longestMealDay?.let { (d, first, last) ->
         add(d.md() to "从 $first 到 $last 都在学校解决三餐，那天在外头忙了一整天")
     }

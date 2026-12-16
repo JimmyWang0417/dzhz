@@ -78,6 +78,8 @@ internal class LmsPageCache(private val disk: LmsCacheStore?) {
     /** 学校公告与学堂消息。 */
     val messages = LmsMessagesState()
     val forumTopics = mutableStateMapOf<Int, List<LmsForumTopic>>()
+    /** 讨论区分区 id →（已拉到第几页, 共几页）。 */
+    val forumPaging = mutableStateMapOf<Int, Pair<Int, Int>>()
     val topicReplies = mutableStateMapOf<Int, List<LmsForumReply>>()
 
     /** 本次进入后已联网刷新过，返回时不再请求。 */

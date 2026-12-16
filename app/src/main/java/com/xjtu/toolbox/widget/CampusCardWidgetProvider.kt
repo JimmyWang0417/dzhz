@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget
 
+import com.xjtu.toolbox.card.todayCardFloat
 import com.xjtu.toolbox.account.restoreIfNeeded
 
 import android.app.PendingIntent
@@ -33,10 +34,10 @@ object CampusCardWidgetUpdater {
         if (demo == null) com.xjtu.toolbox.account.AccountContext.restoreIfNeeded()
         val prefs = if (demo != null) null else com.xjtu.toolbox.card.CampusCardCache.cardPrefs(context)
         val balance = demo?.student?.cardInfo?.balance?.toFloat() ?: prefs?.getFloat("card_balance_cache", -1f) ?: -1f
-        val todaySpend = prefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
-        val breakfast = prefs?.getFloat("card_today_breakfast_cache", -1f) ?: -1f
-        val lunch = prefs?.getFloat("card_today_lunch_cache", -1f) ?: -1f
-        val dinner = prefs?.getFloat("card_today_dinner_cache", -1f) ?: -1f
+        val todaySpend = prefs?.todayCardFloat("card_today_spend_cache") ?: -1f
+        val breakfast = prefs?.todayCardFloat("card_today_breakfast_cache") ?: -1f
+        val lunch = prefs?.todayCardFloat("card_today_lunch_cache") ?: -1f
+        val dinner = prefs?.todayCardFloat("card_today_dinner_cache") ?: -1f
         val cacheTime = prefs?.getLong("card_cache_time", 0L) ?: 0L
 
         val balanceText = formatMoney(balance)

@@ -26,7 +26,7 @@
 | `format` | 固定 `xjtu-toolbox-archive` |
 | `version` | 当前为 `1`；不认识就报错，端内不做任何改动 |
 | `createdAt` | ISO-8601 带时区 |
-| `createdBy` | `android` / `desktop-linux` / `desktop-windows` / `web` / `serve` |
+| `createdBy` | `android` / `desktop-linux` / `desktop-windows` / `desktop-macos` / `web` / `serve` |
 | `appVersion` | 导出端的版本文本 |
 | `noAccount` | 可缺省；无账号概念的端导出时为 `true` |
 | `accounts[]` | `{accountId, suffix, accountType, lastUsedAt}` |

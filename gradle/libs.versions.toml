@@ -31,6 +31,8 @@ media3 = "1.11.1"
 backdrop = "2.0.1"
 # 只有 vendored backdrop 的 Lens 用（圆角形状采样），版本跟上游 2.0.1 声明的一致
 kyantShapes = "1.2.1"
+# 拼音搜索匹配，vendor 在 thirdparty/pinyin（根 build.gradle.kts 顶替），版本跟上游 build.gradle.kts 的 version 对齐
+kmpPinyin = "0.1.0"
 graphicsShapes = "1.1.0"
 kotlinxSerialization = "1.11.0"
 # okhttp 只发布 jvm/android 变体，非 Android 端用 Ktor。
@@ -111,6 +113,7 @@ miuix-nav = { group = "top.yukonga.miuix.kmp", name = "miuix-nav-android", versi
 kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 # vendored 的 :thirdparty:backdrop 自己声明依赖时用（根 build.gradle.kts 会把上面那条坐标顶替成它）
 kyant-shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "kyantShapes" }
+kmp-pinyin = { group = "io.github.xjtu-dzhz", name = "kmp-pinyin", version.ref = "kmpPinyin" }
 jb-compose-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }
 jb-compose-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
 androidx-graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", version.ref = "graphicsShapes" }

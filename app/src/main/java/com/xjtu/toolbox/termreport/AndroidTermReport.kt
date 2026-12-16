@@ -44,6 +44,10 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
 
     override fun installDate(): LocalDate? = installDate(context)
 
+    override fun birthday(account: String?): LocalDate? =
+        com.xjtu.toolbox.hello.HelloProfileStore.cached(context, account)?.birthdate?.take(10)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
     override fun majorHistory(account: String?): List<TermMajorRecord> =
         MajorHistory.read(account).map { TermMajorRecord(it.at, it.profession, it.department) }
 

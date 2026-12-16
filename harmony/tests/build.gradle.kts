@@ -17,6 +17,7 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir("../../shared/model/src/commonMain/kotlin")
+            kotlin.srcDir("../../thirdparty/pinyin/src/commonMain/kotlin")
             kotlin.exclude("**/demo/**")
             kotlin.srcDir(campusSources)
             dependencies {

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.searchRanked
 
 /**
  * 搜索结果条目。两种类型：
@@ -79,11 +80,8 @@ object GlobalSearchIndex {
         extra: List<AppService> = emptyList(),
         openable: Set<String>? = null,
     ): List<SearchEntry> {
-        if (query.isBlank()) return emptyList()
-        val q = query.trim().lowercase()
-        return entries(accountType, extra, openable).filter { entry ->
-            entry.title.lowercase().contains(q) || entry.subtitle.lowercase().contains(q) ||
-                entry.aliases.any { it.lowercase().contains(q) }
+        return entries(accountType, extra, openable).searchRanked(query) { entry ->
+            listOf(entry.title, entry.subtitle) + entry.aliases
         }
     }
 }

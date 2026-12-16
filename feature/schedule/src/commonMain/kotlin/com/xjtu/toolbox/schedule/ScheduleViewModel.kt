@@ -32,6 +32,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.atStartOfDayIn
@@ -297,7 +298,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             } catch (_: Exception) {}
             val due = withContext(host.io) {
                 if (ScheduleCapability.DUE_HOMEWORK in host.honored) {
-                    runCatching { host.dueHomeworks(account).filter { !it.exam } }.getOrDefault(emptyList())
+                    // 缓存为周报留了一周多的旧截止；日程页只列截止不早于一天前的
+                    val cutoff = Clock.System.now() - 1.days
+                    runCatching {
+                        host.dueHomeworks(account).filter { d ->
+                            !d.exam && (com.xjtu.toolbox.lms.lmsInstant(d.deadline)?.let { it > cutoff } ?: true)
+                        }
+                    }.getOrDefault(emptyList())
                 } else {
                     emptyList()
                 }

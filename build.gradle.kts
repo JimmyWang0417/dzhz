@@ -19,14 +19,18 @@ plugins {
 // vendor 进来的 backdrop 顶替 Maven 上的 io.github.kyant0:backdrop：`toolbox.kmp.compose`
 // 仍然 `api` 那条坐标，这里统一换成 :thirdparty:backdrop，于是现有十来处 `drawBackdrop`
 // 调用点一行都不用改。顶替只在这一处声明，别在子工程里再写一遍。
+// kmp-pinyin 同理：xjtu-dzhz/kmp-pinyin 还没发到 Maven Central，先 vendor 一份，发布后删掉 :thirdparty:pinyin 即可。
 allprojects {
-    // 本模块自己就是实现，不能再被顶替成「依赖自己」
-    if (path == ":thirdparty:backdrop") return@allprojects
+    // 两个 vendor 模块自己就是实现，不能再被顶替成「依赖自己」
+    if (path == ":thirdparty:backdrop" || path == ":thirdparty:pinyin") return@allprojects
     configurations.configureEach {
         resolutionStrategy.dependencySubstitution {
             substitute(module("io.github.kyant0:backdrop"))
                 .using(project(":thirdparty:backdrop"))
                 .because("本地 vendor：为「不采样」档加 sampling 开关，视觉代码与上游 2.0.1 一致")
+            substitute(module("io.github.xjtu-dzhz:kmp-pinyin"))
+                .using(project(":thirdparty:pinyin"))
+                .because("上游还没发布到 Maven Central，先用 vendor 的同版本源码")
         }
     }
 }

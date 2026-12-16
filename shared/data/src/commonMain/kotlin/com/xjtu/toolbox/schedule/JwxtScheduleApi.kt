@@ -274,8 +274,9 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
         val responseBody = execute(request)
         val json = responseBody.safeParseJsonObject()
-        val rows = json.obj("datas")
-            ?.obj("wdksap")
+        // 没有 datas 是业务错误（{"code":"-1",...}），不是「没有考试」：当成空表会清掉考试缓存和小组件（#1025）
+        val rows = json.requireObj("datas")
+            .obj("wdksap")
             ?.arr("rows") ?: return emptyList()
 
         return rows.map { item ->
@@ -739,7 +740,8 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
             .url("$BASE_URL/jwapp/sys/wdkb/modules/$path")
             .post(FormBody.Builder().add("XNXQDM", term).build())
             .build()
-        val rows = execute(request).safeParseJsonObject().obj("datas")?.obj(model)?.arr("rows") ?: return emptyList()
+        // 同上：没有 datas 就抛，别存下一份空课表（#1025）
+        val rows = execute(request).safeParseJsonObject().requireObj("datas").obj(model)?.arr("rows") ?: return emptyList()
         return rows.map { it.jsonObject }
     }
 

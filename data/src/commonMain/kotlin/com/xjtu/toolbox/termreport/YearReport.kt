@@ -97,20 +97,29 @@ data class YearReport(
     val stays: List<StayDay> = emptyList(),
     /** 寒假、暑假、国庆的离校与返校。 */
     val trips: List<Trip> = emptyList(),
+    /** 星座（学籍生日推出，只有 Android 有）与口味画像（省份从学号推），给星盘页用。 */
+    val zodiac: String? = null,
+    val taste: com.xjtu.toolbox.card.TasteProfile? = null,
     /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
 ) {
     val days get() = (until.toEpochDays() - from.toEpochDays() + 1).toInt()
 
-    /** 这一年的关键词：哪一项最突出就是哪个词。 */
+    /** 这一年的关键词（统一 2 字，适配海报竖排装帧）：哪一项最突出就是哪个词。 */
     fun keyword(): String {
+        val canteenVariety = card?.monthTop?.values?.map { it.first }?.distinct()?.size ?: 0
         val dims = listOfNotNull(
-            card?.meals?.let { "好好吃饭" to it / 600.0 },
+            card?.meals?.let { "三餐" to it / 600.0 },
+            canteenVariety.takeIf { it >= 5 }?.let { "寻味" to it / 8.0 },
             courses?.sections?.let { "满课" to it / 800.0 },
+            courses?.early?.let { "早起" to it / 45.0 },
+            grades?.takeIf { it.count >= 6 && it.failed == 0 && it.gpa >= 3.7 }?.let { "丰收" to (it.gpa - 3.2) / 1.1 },
             library?.days?.let { "自习" to it / 60.0 },
-            usage?.lateLaunches?.let { "夜猫子" to it / 80.0 },
+            usage?.lateLaunches?.let { "守夜" to it / 80.0 },
+            usage?.days?.let { "长伴" to it / 240.0 },
             agent?.messages?.let { "好奇" to it / 500.0 },
             todos?.created?.let { "计划" to it / 100.0 },
+            games?.minutes?.let { "手谈" to it / 360.0 },
         )
         // 最高那项要够分量（0.5）、也要领先第二项 0.1，才当这一年的关键词
         val ranked = dims.sortedByDescending { it.second }
@@ -406,7 +415,11 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             lateNight = runCatching { lateNight(usageHours(usageRows), txs, terms) }.getOrNull(),
             stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
             trips = tripList,
-            rareMoments = runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
+            // 生日那天有记录就排在「打破日常的几天」最前面
+            zodiac = runCatching { zodiacOfBirth(env.birthday(account)) }.getOrNull(),
+            taste = runCatching { com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs) }.getOrNull(),
+            rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
+                runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
         )
     }
 
@@ -581,4 +594,15 @@ private fun specialDays(courses: YearCourses?, card: YearCard?, usageRows: List<
             u.takeIf { it > 0 }?.let { "打开盒子 $it 次" },
         ).joinToString("，"))
     }.sortedByDescending { it.second }.take(3).filter { it.second > 0 }.map { it.first to it.third }
+}
+
+/** 今年生日那天的记录，做成「打破日常的几天」里的一条。 */
+private fun yearBirthday(
+    env: TermReportEnv, account: String?, terms: List<KnownTerm>,
+    from: LocalDate, until: LocalDate, txs: List<com.xjtu.toolbox.card.Transaction>, libDays: Map<LocalDate, String>,
+): RareMoment? {
+    val birth = env.birthday(account) ?: return null
+    val day = birthdayIn(birth, from, until) ?: return null
+    val classes = terms.firstOrNull { day in it.startDate..it.endDate }?.let { classesOn(env, account, it, day) }.orEmpty()
+    return birthdayDay(day, classes, txs, libDays[day], age = day.year - birth.year)?.let { RareMoment(it.date, "生日", it.line) }
 }

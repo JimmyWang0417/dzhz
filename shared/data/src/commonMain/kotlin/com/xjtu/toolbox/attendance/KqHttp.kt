@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SiteSession
+import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.Request
 import java.net.URLEncoder
@@ -54,6 +55,8 @@ internal object KqHttp {
             } catch (e: AuthExpiredException) {
                 throw e
             } catch (e: java.io.IOException) {
+                // 取消短信验证、登录冷却、密码失效、切了账号这类不是网络抖动：重试只会再弹一次验证或白等
+                if (e is UserFacingFailure) throw e
                 Log.w(TAG, "REQUEST $path attempt ${attempt + 1} failed: ${e.message}")
                 lastError = e
             }

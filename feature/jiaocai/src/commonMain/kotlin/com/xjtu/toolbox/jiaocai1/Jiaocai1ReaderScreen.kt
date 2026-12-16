@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -202,13 +201,21 @@ private fun ReaderContent(
         initialFirstVisibleItemIndex = vm.pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
     )
 
+    // 左右翻页和上下滚动各记各的位置。切方向时先把新容器挪到当前页，再开始往回报页码：
+    // 否则新容器第一次上报的是它自己停在的旧页，把阅读进度改回去，随后的同步也以为已经一致（#1009）
     LaunchedEffect(pagerState, vertical) {
         if (vertical) return@LaunchedEffect
+        if (vm.pageIndex in pages.indices && pagerState.currentPage != vm.pageIndex) {
+            pagerState.scrollToPage(vm.pageIndex)
+        }
         snapshotFlow { pagerState.currentPage }.collect { vm.setPage(it) }
     }
-    val verticalIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
-    LaunchedEffect(verticalIndex, vertical) {
-        if (vertical) vm.setPage(verticalIndex)
+    LaunchedEffect(listState, vertical) {
+        if (!vertical) return@LaunchedEffect
+        if (vm.pageIndex in pages.indices && listState.firstVisibleItemIndex != vm.pageIndex) {
+            listState.scrollToItem(vm.pageIndex)
+        }
+        snapshotFlow { listState.firstVisibleItemIndex }.collect { vm.setPage(it) }
     }
     LaunchedEffect(vm.pageIndex, vertical) {
         sliderValue = vm.pageIndex.toFloat()

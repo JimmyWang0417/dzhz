@@ -706,7 +706,10 @@ private fun DesktopCampusPage(
         AppRoute.PaymentCode -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
             PaymentCodeScreen(
                 source = remember(site) { PaymentCodeApi(site) },
-                selections = remember { PaymentSelectionStore(secureKeyValueStore("payment_code")) },
+                // 券是各人自己的，按账号分开存（与 Android 同一做法）：全局一份会在切号后把上一个人的勾选同步到新账号（#1027）
+                selections = remember(com.xjtu.toolbox.account.AccountContext.safeSuffix()) {
+                    PaymentSelectionStore(secureKeyValueStore("payment_code" + com.xjtu.toolbox.account.AccountContext.safeSuffix()))
+                },
                 onDismiss = back,
             )
         }

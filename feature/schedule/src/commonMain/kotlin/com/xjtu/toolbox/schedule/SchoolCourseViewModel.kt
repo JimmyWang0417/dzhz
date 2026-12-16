@@ -73,11 +73,13 @@ internal class SchoolCourseViewModel(private val source: SchoolCourseSource) : V
         lastQuery = query
         isSearching = true
         searchError = null
-        currentPage = page
+        requestedPage = page
         searchJob?.cancel()
-        searchJob = viewModelScope.launch {
+        // 页码等结果回来再改：失败时页码和内容要对得上；被新请求顶掉的旧任务也不许收尾清掉加载态（#1026）
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 result = source.query(query, page = page, pageSize = 20)
+                currentPage = page
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -88,9 +90,19 @@ internal class SchoolCourseViewModel(private val source: SchoolCourseSource) : V
                     searchError = FriendlyError.of(e, "查询")
                 }
             } finally {
-                isSearching = false
+                if (searchJob === coroutineContext[kotlinx.coroutines.Job]) isSearching = false
             }
         }
+        searchJob = job
+        job.start()
+    }
+
+    /** 最近一次要的页（失败时 [currentPage] 还停在上一页，重试要的是这一页）。 */
+    private var requestedPage = 1
+
+    /** 错误页的重试：重发失败的那一页。 */
+    fun retry() {
+        lastQuery?.let { search(it, requestedPage) }
     }
 
     /** 翻页 / 重试沿用上一次的条件。 */

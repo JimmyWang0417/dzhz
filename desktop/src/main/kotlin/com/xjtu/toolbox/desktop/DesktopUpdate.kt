@@ -24,7 +24,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 桌面端更新：查 GitHub 发布列表；Windows 安装版可下载校验后直接装，其余打开发布页。 */
+/** 桌面端更新：查 GitHub 发布列表；Windows 安装版可下载校验后直接装，其余（Linux 的 `.deb`、macOS 的 `.dmg`、免安装版）打开发布页。 */
 internal object DesktopUpdate {
 
     const val REPO = "xjtu-dzhz/dzhz"
@@ -37,7 +37,16 @@ internal object DesktopUpdate {
     private const val DOWNLOAD_PREFIX = "https://github.com/$REPO/releases/download/"
     private val SHA256 = Regex("[0-9a-f]{64}")
 
-    private val onWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+    private val osName = System.getProperty("os.name").orEmpty()
+    private val onWindows = osName.startsWith("Windows", ignoreCase = true)
+    private val onMac = osName.startsWith("Mac", ignoreCase = true)
+
+    /** 本平台的安装包后缀：Windows `.exe`、macOS `.dmg`、其余 `.deb`。 */
+    internal fun packageExtension(windows: Boolean, mac: Boolean = false): String = when {
+        windows -> ".exe"
+        mac -> ".dmg"
+        else -> ".deb"
+    }
 
     sealed interface CheckResult {
         data class Available(val release: DesktopRelease) : CheckResult
@@ -89,10 +98,10 @@ internal object DesktopUpdate {
     }
 
     /** 挑最新一个带本平台安装包的正式版，与 [currentVersion] 比。 */
-    internal fun compare(body: String, currentVersion: String, windows: Boolean = onWindows): CheckResult {
+    internal fun compare(body: String, currentVersion: String, windows: Boolean = onWindows, mac: Boolean = onMac): CheckResult {
         val releases = runCatching { AppJson.parseToJsonElement(body) as? JsonArray }.getOrNull()
             ?: return CheckResult.Failed("发布页返回的内容无法识别")
-        val extension = if (windows) ".exe" else ".deb"
+        val extension = packageExtension(windows, mac)
 
         val newest = releases.mapNotNull { it.takeIf { it.isObject }?.jsonObject?.let { obj -> parse(obj, extension) } }
             .maxWithOrNull { a, b -> BulletinRules.compareVersions(a.version, b.version) }

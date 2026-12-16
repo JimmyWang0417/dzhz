@@ -137,6 +137,7 @@ class AppDegreeSource(
             val row = rows(post(site, PLAN_APP, "sys/jwpubapp/modules/pyfa/qxpyfacx.do", byPlan), "qxpyfacx").firstOrNull()
             listOf("KZZD1", "KZZD2", "FATS", "XDYQ").mapNotNull { row?.get(it).safeStringOrNull()?.takeIf { s -> s.isNotBlank() } }.joinToString("\n")
         }.orEmpty()
+        val grades = optional("成绩") { grades() }
         return DegreeRaw(
             planCode = plan.code,
             planName = plan.name,
@@ -145,9 +146,10 @@ class AppDegreeSource(
             groups = groups,
             courses = courses,
             report = optional("完成报告") { report(site, plan) },
-            grades = optional("成绩") { grades() }.orEmpty(),
+            grades = grades.orEmpty(),
             grade = plan.grade,
             currentCourses = optional("课表") { currentCourses() }.orEmpty(),
+            gradesMissing = grades == null,
         )
     }
 

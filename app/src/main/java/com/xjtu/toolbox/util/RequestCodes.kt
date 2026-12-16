@@ -62,6 +62,9 @@ object RequestCodes {
     const val DYNAMIC_SCHEDULE_ALARM = 5020
     const val PLUGIN_TIMER_ALARM = 5021
     const val SMART_WIDGET_REFRESH = 5040
+    /** 待办、通知小组件跨天 / 到期重画（见 WidgetRollover）。 */
+    const val TODO_WIDGET_ROLLOVER = 5050
+    const val NOTICE_WIDGET_ROLLOVER = 5051
 
     /** 卡片上那颗「刷新」：用户主动要立刻查一次，与定时自查分开一个码。 */
     const val SMART_WIDGET_REFRESH_NOW = 5041

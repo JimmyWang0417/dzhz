@@ -31,7 +31,6 @@ data class OfficialService(
     val department: String = "",
     val description: String = "",
     val contact: String = "",
-    val pinyin: String = "",
     val clicks: Int = 0,
     /** 学校标成只能校内访问（`needLocalNetWork`）：校外要经 WebVPN 打开。 */
     val campusOnly: Boolean = false,
@@ -42,13 +41,8 @@ data class OfficialService(
     /** 内置浏览器打不开时的原因（点开前先在详情里给用户看）；能打开为 null。见 [officialOpenIssue]。 */
     val openIssue: String? get() = if (isZone) null else officialOpenIssue(url)
 
-    fun matches(query: String): Boolean {
-        val q = query.trim()
-        if (q.isEmpty()) return true
-        val compact = q.replace(" ", "").lowercase()
-        return name.contains(q, ignoreCase = true) || department.contains(q, ignoreCase = true) ||
-            pinyin.lowercase().contains(compact)
-    }
+    /** 搜索框按这几段匹配（拼音、首字母都能搜），见 [com.xjtu.toolbox.util.searchRanked]。 */
+    val searchFields: List<String> get() = listOf(name, department)
 }
 
 data class OfficialCategory(val name: String, val services: List<OfficialService>)
@@ -157,7 +151,6 @@ class OfficialServicesApi(private val site: SiteSession) {
                 department = str("serviceDepartmentName").ifBlank { str("serviceSource") },
                 description = str("serviceDesc").trim(),
                 contact = str("contactInformation").trim(),
-                pinyin = str("servicePinYin"),
                 clicks = int("clickNum") ?: 0,
                 campusOnly = bool("needLocalNetWork"),
                 children = if (url.isEmpty()) children else emptyList(),

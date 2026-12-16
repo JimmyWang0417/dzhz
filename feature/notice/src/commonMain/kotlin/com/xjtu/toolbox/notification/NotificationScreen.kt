@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.notification
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.ui.components.enterOnce
@@ -80,7 +81,7 @@ fun NotificationScreen(
     val (filteredNotifications, hiddenByRules) = remember(notifications, vm.searchQuery, vm.searchResults, vm.selectedTag, vm.rules, vm.focusedSource) {
         val candidates = if (!searching) notifications.filter { n -> vm.inFocus(n) && vm.selectedTag.let { it == null || it in n.tags } }
         else {
-            val local = notifications.filter { it.title.contains(vm.searchQuery.trim(), ignoreCase = true) }
+            val local = notifications.filter { it.title.matchesSearch(vm.searchQuery.trim()) }
             val remote = vm.searchResults
             (if (remote == null) local else (remote + local).distinctBy { it.link }.sortedByDescending { it.date })
                 .filter(vm::inFocus)

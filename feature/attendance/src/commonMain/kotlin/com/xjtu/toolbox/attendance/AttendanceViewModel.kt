@@ -107,8 +107,20 @@ class AttendanceViewModel(
         val term = now.terms.firstOrNull { it.bh == now.termBh }
         mutable.update { it.copy(streamsLoading = true, streamsError = null) }
         requests.current.launch {
-            val (streams, error) = fetchStreams(term)
-            if (isCurrent) mutable.update { it.copy(streams = streams, streamsError = error, streamsLoading = false) }
+            // fetchStreams 对会话失效原样抛：这里没人接的话异常进 viewModelScope，Android 上直接闪退，
+            // 不闪退也会一直转圈（#1025）
+            try {
+                val (streams, error) = fetchStreams(term)
+                if (isCurrent) mutable.update { it.copy(streams = streams, streamsError = error) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isCurrent) return@launch
+                if (e is SessionExpiredFailure) eventChannel.send(AttendanceEvent.AuthExpired)
+                else mutable.update { it.copy(streamsError = FriendlyError.of(e, "加载打卡流水")) }
+            } finally {
+                if (isCurrent) mutable.update { it.copy(streamsLoading = false) }
+            }
         }
     }
 

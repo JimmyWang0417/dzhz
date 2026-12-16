@@ -9,20 +9,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** 保护器缝本身的两件事：平台分派（Windows 给 DPAPI，其余平台什么都不给）与 真 DPAPI 的行为。 */
+/** 保护器缝本身的两件事：平台分派（Windows 给 DPAPI，Linux / macOS 看本机钥匙环，其余平台什么都不给）与 真 DPAPI 的行为。 */
 class SecretProtectorJvmTest {
 
     private fun isWindows() = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
 
     @Test
-    fun `平台分派：Windows 给 DPAPI，其余平台什么都不给`() {
+    fun `平台分派：Windows 给 DPAPI，其余未知平台什么都不给`() {
         assertSame(DpapiSecretProtector, secretProtectorForPlatform("Windows 10"))
         assertSame(DpapiSecretProtector, secretProtectorForPlatform("Windows 11"))
         assertSame(DpapiSecretProtector, secretProtectorForPlatform("Windows Server 2022"))
         assertEquals("dpapi", DpapiSecretProtector.id)
 
-        // Linux 给不给看本机有没有 Secret Service，见 SecretServiceProtectorJvmTest
-        listOf("Mac OS X", "FreeBSD", "").forEach { os ->
+        // Linux 给不给看本机有没有 Secret Service（SecretServiceProtectorJvmTest），macOS 看钥匙串（KeychainKeyringJvmTest）
+        listOf("FreeBSD", "").forEach { os ->
             assertEquals(null, secretProtectorForPlatform(os), "「$os」上不该有保护器")
         }
     }

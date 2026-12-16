@@ -3,6 +3,7 @@
 package com.xjtu.toolbox.faculty
 
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.components.sharedText
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Spring
@@ -806,7 +807,7 @@ private fun OptionPickerSheet(
     val filtered = remember(options, keyword) {
         val k = keyword.trim()
         val visible = options.filterNot { it.isUnlimited }
-        if (k.isEmpty()) visible else visible.filter { it.name.contains(k, ignoreCase = true) }
+        if (k.isEmpty()) visible else visible.filter { it.name.matchesSearch(k) }
     }
 
     OverlayBottomSheet(

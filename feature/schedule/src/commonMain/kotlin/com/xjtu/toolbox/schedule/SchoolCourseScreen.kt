@@ -469,7 +469,7 @@ fun SchoolCourseScreen(
             // ── 搜索错误 ──
             if (vm.searchError != null) {
                 fullLineItem(key = "search_error") {
-                    ErrorState(vm.searchError.orEmpty(), onRetry = { vm.goToPage(vm.currentPage) })
+                    ErrorState(vm.searchError.orEmpty(), onRetry = { vm.retry() })
                 }
             }
 

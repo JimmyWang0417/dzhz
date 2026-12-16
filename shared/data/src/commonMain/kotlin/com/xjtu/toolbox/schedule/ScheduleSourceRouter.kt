@@ -71,7 +71,7 @@ object ScheduleSourceRouter {
         val alternative = try {
             withContext(Dispatchers.IO) {
                 when (source) {
-                    ScheduleSource.ATTENDANCE -> fromAttendance(manager, termCode, userInitiated)
+                    ScheduleSource.ATTENDANCE -> fromAttendance(jwxt, manager, termCode, userInitiated)
                     ScheduleSource.JS -> fromJs(jwxt, manager, termCode, userInitiated)
                     ScheduleSource.JWXT -> null
                 }
@@ -216,10 +216,24 @@ object ScheduleSourceRouter {
      * 先登考勤站点：门户会话要靠它刚建立的统一认证登录态免密换来，校外还要它的 WebVPN 网关会话。
      */
     private suspend fun fromAttendance(
+        jwxt: JwxtScheduleSource,
         manager: SessionManager,
         termCode: String,
         userInitiated: Boolean,
     ): SourceSchedule? {
+        // 门户只给当前学期：先比学期再登录。先登录的话，翻历史学期时考勤一登不上就整页报错，
+        // 不会退回教务（#1025）。教务问不到当前学期时照旧往下走，由门户的学期来判
+        val current = try {
+            jwxt.currentTerm()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (current != null && !sameTerm(termCode, current)) {
+            Log.d(TAG, "考勤门户只给当前学期，要查的是 $termCode，走教务")
+            return null
+        }
         val site = manager.siteOrNull(LoginType.ATTENDANCE.siteKey(), userInitiated)
             ?: throw java.io.IOException("考勤系统登录不上")
         val sides = KqPortal.currentSemester(site).filter { sameTerm(it.termCode, termCode) }

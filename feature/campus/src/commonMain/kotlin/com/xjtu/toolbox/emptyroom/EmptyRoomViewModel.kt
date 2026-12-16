@@ -332,6 +332,8 @@ internal class EmptyRoomViewModel(
                     if (rows.isNotEmpty()) buildingCache["direct|$campus|$building|$date"] = cacheDay to rows
                 }
                 rooms = result
+                // 这次拿到的是新数据：上一次失败留下的「可能不是最新」黄条要撤掉（#1026）
+                staleNote = null
             }
         } catch (e: CancellationException) {
             throw e
