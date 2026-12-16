@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -155,11 +156,50 @@ class DiscussionsViewModelTest {
         }
     }
 
+    @Test
+    fun categoryCacheProvidesInitialCategoriesAndRefreshesSilently() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val cached = listOf(
+            GithubDiscussionCategory(DiscussionSection.CHAT.categoryIds.first(), "校园闲聊（旧）", false, slug = "chat"),
+        )
+        val cache = object : DiscussionCategoryCache {
+            var stored: List<GithubDiscussionCategory> = cached
+            override fun load(owner: String, name: String) = stored
+            override fun save(owner: String, name: String, categories: List<GithubDiscussionCategory>) {
+                stored = categories
+            }
+        }
+        val repository = RenamingCategoryRepository().apply {
+            failCategories = true
+        }
+        val viewModel = DiscussionsViewModel("fixture", "community", repository, categoryCache = cache)
+        try {
+            // 第一帧尚未拉网时即有缓存分类可用
+            assertEquals(cached, viewModel.state.value.categories)
+            runCurrent()
+            // 后台静默刷新失败时保留缓存，不标 categoriesError
+            assertEquals(cached, viewModel.state.value.categories)
+            assertFalse(viewModel.state.value.categoriesError)
+
+            // 恢复网络后刷新成功，覆盖状态并写回缓存
+            repository.failCategories = false
+            repository.categoryName = "最新分类"
+            viewModel.loadCategories()
+            runCurrent()
+            assertEquals("最新分类", viewModel.state.value.categories.single().name)
+            assertEquals("最新分类", cache.stored.single().name)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
     private class RenamingCategoryRepository : GithubDiscussionsRepository by GraphQlGithubDiscussionsRepository(
         token = { null },
         transport = GithubHttpTransport { _, _, _ -> error("Unexpected network request") },
     ) {
         var categoryName = "原分类名"
+        var failCategories = false
         var pauseSearch = false
         var cancelledSearch = false
         val requests = mutableListOf<Pair<String?, String?>>()
@@ -178,7 +218,8 @@ class DiscussionsViewModelTest {
             )
 
         override suspend fun categories(owner: String, name: String) =
-            Result.success(listOf(GithubDiscussionCategory("category", categoryName, false)) + extra)
+            if (failCategories) Result.failure(GithubDiscussionException("network down"))
+            else Result.success(listOf(GithubDiscussionCategory("category", categoryName, false)) + extra)
 
         override suspend fun list(owner: String, name: String, cursor: String?, query: DiscussionQuery): Result<GithubDiscussionPage> {
             val searched = query.categoryNames.singleOrNull()

@@ -20,14 +20,8 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +31,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.components.TextLink
-import com.xjtu.toolbox.ui.glass.CouiIconMenu
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -52,6 +45,10 @@ enum class DiscussionSection(val title: String, internal val categoryIds: List<S
     PLUGINS("插件分享", listOf("DIC_kwDORTKuMs4DMKQP", "DIC_kwDORTKuMs4DME9G", "DIC_kwDORTKuMs4DMKQO")),
     OTHER("其他分类"),
 }
+
+/** 已知写死的分区列表（不含仅在出现未知分类时才显示的 OTHER），用于分类尚未加载时第一帧直接展示。 */
+internal val DEFAULT_DISCUSSION_SECTIONS: List<DiscussionSection> =
+    DiscussionSection.entries.filter { it != DiscussionSection.OTHER }
 
 internal fun discussionSections(categories: List<GithubDiscussionCategory>): Map<DiscussionSection, List<GithubDiscussionCategory>> {
     val byId = categories.associateBy { it.id }
@@ -92,35 +89,6 @@ internal fun DiscussionSectionSidebar(
                 modifier = Modifier.padding(12.dp),
             )
         }
-    }
-}
-
-/** 手机顶栏的分区浮层：勾选分区时不收起，收起时一次应用；「全部讨论」点了就收起。 */
-@Composable
-internal fun DiscussionSectionMenu(
-    sections: Set<DiscussionSection>,
-    selected: Set<DiscussionSection>,
-    categoriesError: Boolean,
-    onSelect: (Set<DiscussionSection>) -> Unit,
-    onRetry: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf(selected) }
-    // 收起那一帧才应用：点「全部讨论」时菜单先收起、后改草稿，只发一次
-    LaunchedEffect(expanded) { if (!expanded && draft != selected) onSelect(draft) }
-    CouiIconMenu(
-        expanded = expanded,
-        onExpandedChange = {
-            if (it) draft = selected
-            expanded = it
-        },
-        icon = { Icon(Icons.Outlined.Menu, contentDescription = "打开社区分区", tint = MiuixTheme.colorScheme.onSurface) },
-    ) {
-        option("全部讨论", selected = draft.isEmpty(), icon = sectionIcon(null)) { draft = emptySet() }
-        for (section in sections) {
-            check(section.title, section in draft, icon = sectionIcon(section)) { draft = draft.toggle(section) }
-        }
-        if (categoriesError) option("分类加载失败，点此重试", onClick = onRetry)
     }
 }
 

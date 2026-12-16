@@ -1154,7 +1154,6 @@ private class PageEnv(
                         )
                     },
                     onBack = back,
-                    onOpenFeedback = { router.open(AppRoute.Feedback) },
                 )
             }
         }

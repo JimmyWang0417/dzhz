@@ -820,7 +820,6 @@ private fun DesktopCommunityPage(
                 GithubOAuthDeviceAuthRepository(GithubNetwork.client, CommunityRepo.CLIENT_ID)
             },
             onBack = back,
-            onOpenFeedback = { onNavigate(DesktopTarget.App(AppRoute.Feedback)) },
         )
         // 反馈：上游是自家反馈后端（api.dzhz.top/feedback），不套 `DesktopSiteGate`；地址置空时表单隐藏、只剩外链。
         AppRoute.Feedback -> FeedbackScreen(

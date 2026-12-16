@@ -21,12 +21,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,12 +80,15 @@ fun DiscussionsScreen(
     /** 当前登录的 GitHub 用户名，「我发的」用。 */
     me: String,
     onAccount: () -> Unit,
-    onFeedback: (() -> Unit)? = null,
 ) {
     val listState = key(state.sections, state.filter) { rememberLazyListState() }
     var pinnedExpanded by rememberSaveable { mutableStateOf(false) }
     val (pinned, posts) = remember(state.items) { state.items.partition(GithubDiscussion::pinned) }
     val sections = remember(state.categories) { discussionSections(state.categories) }
+    // 分类还没拉回来时先用写死的分区枚举第一帧直接画出来，列表顶部不再跳动（#1018）
+    val visibleSections = remember(sections) {
+        if (sections.isEmpty()) DEFAULT_DISCUSSION_SECTIONS else sections.keys.toList()
+    }
     val chips = remember(sections, state.sections) {
         sections.filterKeys { state.sections.isEmpty() || it in state.sections }.values.flatten()
     }
@@ -104,10 +106,11 @@ fun DiscussionsScreen(
         if (nearEnd && state.nextCursor != null && !state.loadError) onLoadMore()
     }
 
-    // 状态、排序、「我发的」收进顶栏的筛选弹窗；列表顶上只留一行分类，不堆两行胶囊
+    // 状态、排序、细分类、「我发的」和 GitHub 账号收进顶栏「更多」菜单；右上角只留发帖与更多两个按钮
     var showOptions by remember { mutableStateOf(false) }
     val mine = state.author.equals(me, ignoreCase = true)
-    val customized = state.stateFilter != DiscussionStateFilter.OPEN || state.sort != DiscussionSort.UPDATED || mine
+    val customized = state.stateFilter != DiscussionStateFilter.OPEN ||
+        state.sort != DiscussionSort.UPDATED || mine || state.filter != null
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -120,14 +123,12 @@ fun DiscussionsScreen(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!wide) {
-                        DiscussionSectionMenu(sections.keys, state.sections, state.categoriesError, onSections, onRetryCategories)
-                    }
+                    CommunityBarAction(Icons.Outlined.Edit, "发帖", onClick = onCreate)
                     Box {
                         com.xjtu.toolbox.ui.glass.CouiIconMenu(
                             expanded = showOptions,
                             onExpandedChange = { showOptions = it },
-                            icon = { Icon(Icons.Outlined.FilterList, contentDescription = "筛选与排序", tint = MiuixTheme.colorScheme.onSurface) },
+                            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多", tint = MiuixTheme.colorScheme.onSurface) },
                         ) {
                             submenu(title = "状态", summary = state.stateFilter.label) {
                                 DiscussionStateFilter.entries.forEach { filter ->
@@ -143,25 +144,40 @@ fun DiscussionsScreen(
                                     }
                                 }
                             }
+                            if (chips.size > 1) {
+                                val currentCategory = chips.firstOrNull { it.id == state.filter }?.name ?: "全部"
+                                submenu(title = "分类", summary = currentCategory) {
+                                    option("全部", selected = state.filter == null) { onFilter(null) }
+                                    chips.forEach { category ->
+                                        option(category.name, selected = category.id == state.filter) {
+                                            onFilter(category.id)
+                                        }
+                                    }
+                                }
+                            } else if (state.categoriesError) {
+                                option("分类加载失败，点此重试", onClick = onRetryCategories)
+                            }
                             option("只看我发的", selected = mine) {
                                 onAuthor(if (mine) null else me)
+                            }
+                            divider()
+                            option("GitHub 账号", icon = Icons.Outlined.AccountCircle) {
+                                onAccount()
                             }
                         }
                         // 改过默认筛选时亮一个小点，免得忘了自己筛过
                         if (customized) Box(
                             Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(7.dp)
-                                .background(MiuixTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape),
+                                .background(MiuixTheme.colorScheme.primary, CircleShape),
                         )
                     }
-                    CommunityBarAction(Icons.Outlined.Edit, "发帖", onClick = onCreate)
-                    CommunityBarAction(Icons.Outlined.AccountCircle, "GitHub 账号", onClick = onAccount)
                 }
             },
         ) { top ->
             Row(Modifier.fillMaxSize()) {
                 if (wide) {
                     DiscussionSectionSidebar(
-                        sections.keys, state.sections, state.categoriesError, onSections, onRetryCategories,
+                        visibleSections.toSet(), state.sections, state.categoriesError, onSections, onRetryCategories,
                         modifier = Modifier.width(196.dp).fillMaxHeight().padding(top = top),
                     )
                     VerticalDivider(modifier = Modifier.fillMaxHeight().padding(top = top))
@@ -180,17 +196,21 @@ fun DiscussionsScreen(
                         contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp)),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (chips.size > 1) item(key = "filters") {
-                            val names = chips.associate { it.id to it.name }
+                        // 窄屏顶部用分区胶囊代替原分区菜单，枚举写死不靠网络，第一帧即稳定显示
+                        if (!wide) item(key = "sections") {
+                            val byName = remember(visibleSections) { visibleSections.associateBy { it.name } }
+                            val selectedSection = state.sections.singleOrNull()?.name.orEmpty()
                             AppChipTabRow(
-                                options = listOf("") + names.keys,
-                                selected = state.filter.orEmpty(),
-                                onSelect = { onFilter(it.ifEmpty { null }) },
-                                label = { names[it] ?: "全部" },
+                                options = listOf("") + visibleSections.map { it.name },
+                                selected = selectedSection,
+                                onSelect = { picked ->
+                                    val section = byName[picked]
+                                    onSections(if (section == null) emptySet() else setOf(section))
+                                },
+                                label = { byName[it]?.title ?: "全部" },
                                 bleed = 12.dp,
                             )
                         }
-                        if (onFeedback != null) item(key = "feedback") { FeedbackEntry(onFeedback) }
                         if (pinned.isNotEmpty()) {
                             item(key = "pinned-posts") {
                                 PinnedDiscussionSection(pinned, pinnedExpanded, { pinnedExpanded = !pinnedExpanded }, onOpen)
