@@ -1,0 +1,64 @@
+"""Review the remaining shell exceptions explicitly. Never copy app code to fix a failure."""
+from collections import Counter
+from pathlib import Path
+import re
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+EXCEPTIONS = Path(__file__).with_name('shell-exceptions.txt')
+COMPOSABLE = re.compile(
+    r'@(?:androidx\.compose\.runtime\.)?Composable\s+'
+    r'(?:(?:public|internal|private|protected|inline|override|suspend|expect|actual)\s+)*'
+    r'fun\s+(?:<[^>]+>\s+)?([\w.]+)\s*\(')
+ARK_UI = re.compile(r'@(?:Entry|ComponentV2?|Component|Builder)\b|\b(?:TextInput|TextArea|Button|Navigation|NavDestination|Web)\s*\(')
+ORIGIN = re.compile(r'https?://[a-zA-Z0-9.-]+')
+REWRITE = re.compile(r'\b(?:substring(?:After|Before)?|replace(?:First)?|filter|filesMatching)\s*[({]')
+
+
+def findings(path, text):
+    if path.endswith('.gradle.kts'):
+        # The pinned third-party MIUIX adapter has no application source inputs.
+        if path == 'miuix.gradle.kts':
+            if re.search(r'(?:shared|feature|app|data|core)/[^"]*src/', text):
+                yield 'application sources in toolkit adapter'
+        elif REWRITE.search(text):
+            yield 'build-time source transformation'
+        return
+    text = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
+    if path.endswith('.kt'):
+        for name in COMPOSABLE.findall(text):
+            yield 'Compose ' + name
+    else:
+        for item in ARK_UI.findall(text):
+            yield 'ArkUI ' + item.rstrip(' (')
+    for host in ORIGIN.findall(text):
+        yield 'URL ' + host
+    for login in re.findall(r'完成登录|BrowserAccountSession\s*\(|已登录 [^"\n]*个服务', text):
+        yield 'login ' + login
+
+
+def inventory():
+    for folder, glob in [('client/src', '*.kt'), ('host/entry/src/main/ets', '*.ets'),
+                         ('client', '*.gradle.kts'), ('tools', '*.gradle.kts')]:
+        for path in sorted((ROOT / folder).rglob(glob)):
+            name = path.relative_to(ROOT).as_posix()
+            if 'build' not in path.relative_to(ROOT).parts:
+                for reason in findings(name, path.read_text()):
+                    yield f'{name} {reason}'
+    for path in sorted(ROOT.glob('*.gradle.kts')):
+        for reason in findings(path.name, path.read_text()):
+            yield f'{path.name} {reason}'
+
+
+if __name__ == '__main__':
+    allowed = Counter()
+    for line in EXCEPTIONS.read_text().splitlines():
+        if line and not line.startswith('#'):
+            count, key = line.split(' ', 1)
+            allowed[key] = int(count)
+    current = Counter(inventory())
+    for key in sorted(current - allowed):
+        print('Unreviewed HarmonyOS shell addition:', key, file=sys.stderr)
+    for key in sorted(allowed - current):
+        print('Remove or reduce stale shell exception:', key, file=sys.stderr)
+    sys.exit(current != allowed)

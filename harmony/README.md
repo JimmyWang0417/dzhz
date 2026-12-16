@@ -70,7 +70,7 @@ Emulator -create HarmonyPhone -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0
 Emulator -start HarmonyPhone -bootMode coldboot -hdcPort 15555 -noWindow
 ```
 
-已有实例无需重复创建。下方 `--install` 使用 `harmony/tools/build.sh x86_64` 的本地产物。若已通过 hdc 安装云端模拟器包，运行脚本时去掉 `--install`，保留已安装的版本。等系统启动，在另一个终端连接调试端口。只在无个人数据和校园会话的专用模拟器运行下列测试。脚本会终止进程、切换页面并在本地保存截图。指定 `--login-page` 时还会打开并取消学校认证。
+已有实例无需重复创建。下方 `--install` 使用 `harmony/tools/build.sh x86_64` 的本地产物。若已通过 hdc 安装云端模拟器包，运行脚本时去掉 `--install`，保留已安装的版本。等系统启动，在另一个终端连接调试端口。只在无个人数据和校园会话的专用模拟器运行下列测试。脚本会终止进程、切换页面并在本地保存截图。两端执行同一条空账号验收，打开添加表单后只点取消。旧版网页账号管理会使验收失败。
 
 ```bash
 hdc tconn 127.0.0.1:15555
@@ -78,7 +78,9 @@ hdc list targets -v
 # 仅新装时检查协议页。由测试者自行阅读决定是否同意，脚本不代为确认。
 python3 harmony/tools/smoke.py --install --first-launch
 # 完成首启后运行。请使用无账号的专用模拟器，并保持默认设置。
-python3 harmony/tools/smoke.py --install --login-page --extended
+python3 harmony/tools/smoke.py --extended
+# Android 专用模拟器已安装同版本访客 APK。使用实际序列号。
+python3 harmony/tools/smoke.py --platform android --device emulator-5554
 ```
 
 本机隔离环境用 `harmony doctor`、`harmony devices` 查看状态。尚未启动时运行 `harmony start -noWindow`。可为脚本指定 `--hdc 'harmony hdc'`，用 `--output` 为每个包指定不同的截图目录，默认目录为 `harmony/build/smoke/`。
@@ -86,8 +88,8 @@ python3 harmony/tools/smoke.py --install --login-page --extended
 | 检查 | 预期行为 |
 | --- | --- |
 | 首次启动 | `--first-launch` 只检查并截图协议页，随后退出 |
-| 未登录主页 | 首页 → 我的 → 设置 → 右上角账号管理，确认显示「已登录 0 个服务」，逐层返回首页 |
-| `--login-page` | 从账号管理点「添加账号」，等待学校 CAS 域名，取消后回到未登录状态。不会输入凭据、点「完成登录」或确认权限 |
+| 未登录主页 | 我的显示原生学号、密码表单，访客设置没有账号管理入口。日程 → 登录教务 → 账号管理，显示「已保存 0」 |
+| `--login-page` | 为兼容历史命令保留。默认访客检查已包含打开、取消原生添加账号表单。不会输入凭据或进入校方认证页面 |
 | `--extended` | 检查搜索与系统返回、铃铛进入收纳、学辅搜索和排序控件、日程空态、日历弹层与返回、首页双向滚动、小岱按钮和未发送草稿、前后台恢复、冷启动与热启动深链、各服务认证入口、空闲教室和通知页 |
 
 **截图验收需绑定构建来源。** 检查 Actions 产物的 `source.txt`、`verified.txt`、SHA-256 和 ABI，或核对本地构建输入、链接日志与包内 `libkn.so`。安装该包后冷启动，使用相同提交、账号状态、主题、默认布局和相近逻辑宽度的 APK 对照。旧包截图、网页成功打开、脚本找到文字都不能单独证明页面一致。还需检查切换标签后状态保留、从底栏移除日程或学辅后再打开、键盘避让、末项可见性、玻璃效果、横屏及系统返回。
@@ -95,6 +97,8 @@ python3 harmony/tools/smoke.py --install --login-page --extended
 脚本不代为接受协议或授权，不提交草稿，不录入学校账号。截图不上传 Actions。真实账号验收需由本人在校方页面完成认证和可能的二次验证，再核对课表、考试、成绩、思源消息、会话过期和退出。不要将 Cookie、网页转储或个人账号截图附到日志里。
 
 ## 维护与持续集成
+
+[薄壳检查](tests/policy/check_shell.py)核对平台 Composable、ArkUI 控件、站点地址和登录入口，并禁止在应用构建脚本里截取或改写共享源码。[现存清单](tests/policy/shell-exceptions.txt)同时记录平台接口和仍待移除的旧实现，计数不代表验收通过。迁回共享层时同步删减对应行。新例外需单独审查。
 
 ### 共享页面与平台边界
 
@@ -107,6 +111,6 @@ python3 harmony/tools/smoke.py --install --login-page --extended
 
 ### 工具链与分支
 
-- `feat/harmonyos` 是 CPF 版本适配期间的开发分支。按[项目规范](../CONTRIBUTING.md)先面向 `dev` 集成，再随项目进入 `main`。[独立 Gradle 工程](client/build.gradle.kts) 使用 CPF 工具链，不改根工程的 Kotlin、Compose、Ktor 或 AGP 版本。底栏已移入共享源码，无需从 Android 应用目录复制。学辅源码同步与[思源解析器提取](tools/lms.gradle.kts)仍需在上游重构时复核。
+- `feat/harmonyos` 是 CPF 版本适配期间的开发分支。按[项目规范](../CONTRIBUTING.md)先面向 `dev` 集成，再随项目进入 `main`。[独立 Gradle 工程](client/build.gradle.kts) 使用 CPF 工具链，不改根工程的 Kotlin、Compose、Ktor 或 AGP 版本。底栏已移入共享源码，无需从 Android 应用目录复制。空教室、学辅与[思源解析](../shared/data/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsParsers.kt)使用原始共享 Kotlin 源码，构建脚本不再替换业务判断或截取函数。
 - [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。主流程透传同次 APK 的完整版本名（含 dev 或 beta 序号）和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。推送、PR 和统一构建默认只打 ARM64，手动触发可加 x86_64。产物仍为未签名调试包，不会自动签名或发布鸿蒙正式版。
 - [测试工程](tests/build.gradle.kts)编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。
