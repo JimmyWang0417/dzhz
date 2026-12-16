@@ -1,0 +1,277 @@
+import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
+import { common } from '@kit.AbilityKit'
+import { webview } from '@kit.ArkWeb'
+import { rcp } from '@kit.RemoteCommunicationKit'
+import { systemShare } from '@kit.ShareKit'
+import native from 'libentry.so'
+import { fileOperation } from './Files'
+
+interface Command {
+  id: number
+  op: string
+  value: string
+  body?: string
+}
+
+function campus(url: string): boolean {
+  return /^https:\/\/([a-z0-9-]+\.)+xjtu\.edu\.cn\//i.test(url)
+}
+
+function authenticated(url: string): boolean {
+  return url.startsWith('https://jwxt.xjtu.edu.cn/jwapp/sys/') ||
+    url.startsWith('https://lms-new.xjtu.edu.cn/api/') ||
+    url.startsWith('https://lms-new.xjtu.edu.cn/ntf/users/') ||
+    /^https:\/\/webvpn\.xjtu\.edu\.cn\/http-8086\/77726476706e69737468656265737421e2f00f902e322648741c9ce29d51367bae38\/(modify|my\/|qspace\?lang=zh&floor=[a-z0-9]+|qseatuist\?sp=[a-zA-Z0-9]+|qseat\?sp=[a-zA-Z0-9]+)$/.test(url) ||
+    url.startsWith('https://ncard.xjtu.edu.cn/berserker-')
+}
+
+@Entry
+@Component
+struct Index {
+  private controller?: ArkUIViewController
+  private web: webview.WebviewController = new webview.WebviewController()
+  private request?: Command
+  private timer: number = -1
+  private sessions: Map<number, rcp.Session> = new Map()
+  @State private webSource: string = 'about:blank'
+  @State private webError: string = ''
+  @State private loading: boolean = false
+  @State private webOpen: boolean = false
+  @State private mounted: boolean = false
+  @State private origin: string = ''
+  @State private login: boolean = false
+  @State private error: string = ''
+
+  private context(): common.UIAbilityContext {
+    return this.getUIContext().getHostContext() as common.UIAbilityContext
+  }
+
+  aboutToAppear(): void {
+    try {
+      this.controller = native.create(this.context().filesDir)
+      this.start()
+    } catch (_) {
+      this.error = '无法启动界面，请检查应用安装是否完整'
+    }
+  }
+
+  private start(): void {
+    if (this.timer !== -1) return
+    this.timer = setInterval(() => {
+      const text = native.read()
+      if (text.length > 0) this.handle(JSON.parse(text) as Command)
+    }, 80)
+  }
+
+  private stop(): void {
+    clearInterval(this.timer)
+    this.timer = -1
+  }
+
+  private reset(): void {
+    this.sessions.forEach((s: rcp.Session) => s.cancel())
+    this.webOpen = false
+    this.webSource = 'about:blank'
+    this.mounted = false
+    if (this.request) native.receive(this.request.id, 0, '已取消')
+    this.request = undefined
+    webview.WebCookieManager.clearAllCookiesSync(true)
+    webview.WebStorage.deleteAllData(true)
+    this.web = new webview.WebviewController()
+  }
+
+  private closeWeb(success: boolean): void {
+    const command = this.request
+    if (!command) return
+    this.request = undefined
+    this.webOpen = false
+    this.web.stop()
+    this.webSource = 'about:blank'
+    this.web.loadUrl(this.webSource)
+    this.web.clearHistory()
+    native.receive(command.id, success ? 1 : 0, success ? '' : '已取消登录')
+  }
+
+  private async requestBody(command: Command): Promise<string> {
+    const url = command.value
+    const privateSite = authenticated(url)
+    if (!privateSite && !/^https:\/\/oa\.xjtu\.edu\.cn\/zxgg_index\.jsp(\?strPageNo=\d{1,4})?$/.test(url) &&
+        !/^https:\/\/zyxf\.top\/api\/folders\/\d+\/contents\?sort=(manual|name|created_at|size)&order=(asc|desc)$/.test(url) &&
+        !/^https:\/\/zyxf\.top\/api\/search\?q=[a-zA-Z0-9%+._*-]+$/.test(url) &&
+        url !== 'https://workflow.xjtu.edu.cn/selectpage/site/calendar/getData' &&
+        !/^https:\/\/gh-release\.xjtutoolbox\.com\/\?file=static\/empty_room\/\d{4}-\d{2}-\d{2}\.json$/.test(url) &&
+        !/^https:\/\/cdn\.jsdelivr\.net\/gh\/NateScarlet\/holiday-cn@master\/\d{4}\.json$/.test(url)) {
+      throw new Error('请求地址不受支持')
+    }
+    const headers: rcp.RequestHeaders = {}
+    if (privateSite) {
+      const cookie = webview.WebCookieManager.fetchCookieSync(url, true)
+      if (!cookie) throw new Error('请先登录对应的学校网站')
+      headers['Cookie'] = cookie
+      headers['X-Requested-With'] = 'XMLHttpRequest'
+    }
+    if (command.body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
+    if (url.startsWith('https://lms-new.xjtu.edu.cn/')) {
+      headers['Referer'] = 'https://lms-new.xjtu.edu.cn/user/courses'
+      if (command.body !== undefined) headers['Content-Type'] = 'application/json'
+    }
+    if (url.startsWith('https://ncard.xjtu.edu.cn/')) headers['synAccessSource'] = 'h5'
+    const session = rcp.createSession()
+    this.sessions.set(command.id, session)
+    try {
+      // Never forward a campus cookie through a redirect or reuse it for a public feed.
+      const config: rcp.Configuration = {
+        transfer: { autoRedirect: false, timeout: { connectMs: 10000, transferMs: 20000 } }
+      }
+      const request = new rcp.Request(url, command.body === undefined ? 'GET' : 'POST',
+        headers, command.body, undefined, undefined, config)
+      const response = await session.fetch(request)
+      const code = response.statusCode
+      if ((code >= 300 && code < 400) || code === 401 || code === 403) {
+        throw new Error(privateSite ? '会话已失效，请重新登录' : '数据源暂时无法访问')
+      }
+      if (code !== 200) throw new Error('服务返回 HTTP ' + code.toString())
+      if (!response.body || response.body.byteLength > 8388608) throw new Error('数据为空或过大')
+      return response.toString() ?? ''
+    } finally {
+      this.sessions.delete(command.id)
+      session.close()
+    }
+  }
+
+  private async handle(command: Command): Promise<void> {
+    try {
+      let response = ''
+      switch (command.op) {
+        case 'toast':
+          this.getUIContext().getPromptAction().showToast({ message: command.value })
+          return
+        case 'cancel':
+          const id = Number(command.value)
+          this.sessions.get(id)?.cancel()
+          if (this.request?.id === id) this.closeWeb(false)
+          return
+        case 'web':
+        case 'login':
+          if (!campus(command.value)) {
+            if (!command.value.startsWith('https://github.com/xjtu-dzhz/dzhz/') &&
+                command.value !== 'https://xjtu-links.com/') throw new Error('无法打开')
+            await this.context().openLink(command.value)
+            break
+          }
+          if (this.request) throw new Error('请先关闭已经打开的页面')
+          this.request = command
+          this.login = command.op === 'login'
+          this.origin = command.value.split('/')[2]
+          this.loading = true
+          this.webError = ''
+          this.webSource = command.value
+          this.webOpen = true
+          if (this.mounted) this.web.loadUrl(command.value)
+          this.mounted = true
+          return
+        case 'reset':
+          this.reset()
+          break
+        case 'http':
+          response = await this.requestBody(command)
+          break
+        case 'save':
+        case 'pickText':
+        case 'pickImage':
+        case 'studyDownload':
+        case 'studyOpen':
+        case 'downloads':
+          response = await fileOperation(this.context(), command.op, command.value, command.body)
+          break
+        case 'share':
+          const data = new systemShare.SharedData({ utd: 'general.plain-text', content: command.value })
+          await new systemShare.ShareController(data).show(this.context(), {})
+          break
+        default:
+          throw new Error('未知请求')
+      }
+      native.receive(command.id, 1, response)
+    } catch (e) {
+      const msg = (e as Error).message || ''
+      // System errors may contain full request URLs. Show only local messages.
+      native.receive(command.id, 0, /^(请先|会话已|数据源|已取消|服务返回 HTTP|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络或登录状态')
+    }
+  }
+
+  build() {
+    Stack() {
+      if (this.controller) {
+        Compose({
+          controller: this.controller,
+          libraryName: 'entry',
+          onBackPressed: () => this.controller!.onBackPress()
+        })
+      } else {
+        Text(this.error)
+      }
+      if (this.mounted) {
+        Column() {
+          Row({ space: 8 }) {
+            Button(this.login ? '取消' : '关闭').onClick(() => this.closeWeb(!this.login))
+            Text(this.origin).layoutWeight(1).maxLines(2).fontSize(14)
+            Button(this.login ? '完成登录' : '完成').onClick(() => this.closeWeb(true))
+          }.width('100%').padding(8)
+          if (this.loading) {
+            Progress({ value: 50, total: 100, type: ProgressType.Linear }).width('100%')
+          }
+          if (this.webError.length > 0) {
+            Row({ space: 8 }) {
+              Text(this.webError).fontSize(14).layoutWeight(1)
+              Button('重试').onClick(() => {
+                this.webError = ''
+                if (this.request) this.web.loadUrl(this.request.value)
+              })
+            }.padding(12)
+          }
+          Web({ src: this.webSource, controller: this.web, incognitoMode: true })
+            .layoutWeight(1).width('100%')
+            .javaScriptAccess(true).domStorageAccess(true).fileAccess(false)
+            .mixedMode(MixedMode.None)
+            .onErrorReceive((event) => {
+              if (event.request.isMainFrame() && this.webOpen) {
+                this.loading = false
+                this.webError = '加载失败，请检查网络连接'
+              }
+            })
+            .onPageEnd(() => { this.loading = false })
+            .onLoadIntercept((event) => {
+              const url = event.data.getRequestUrl()
+              if (url === 'about:blank' || !event.data.isMainFrame()) return false
+              if (campus(url)) return false
+              this.getUIContext().getPromptAction().showToast({ message: '已阻止跳转到非校园站点或非 HTTPS 地址' })
+              return true
+            })
+            .onPageBegin((event) => {
+              if (event && campus(event.url)) {
+                this.origin = event.url.split('/')[2]
+                this.loading = true
+                this.webError = ''
+              }
+            })
+            .onSslErrorEventReceive((event) => {
+              event.handler.handleCancel()
+              this.loading = false
+              this.webError = '学校网站的证书验证未通过'
+            })
+        }.width('100%').height('100%').backgroundColor($r('sys.color.ohos_id_color_background'))
+          .visibility(this.webOpen ? Visibility.Visible : Visibility.None)
+      }
+    }.width('100%').height('100%')
+  }
+
+  onPageHide(): void { this.stop(); this.controller?.onPageHide() }
+  onPageShow(): void { this.controller?.onPageShow(); this.start() }
+  aboutToDisappear(): void { this.stop(); this.reset() }
+  onBackPressed(): boolean {
+    if (!this.webOpen) return this.controller?.onBackPress() ?? false
+    if (!this.login && this.web.accessBackward()) this.web.backward()
+    else this.closeWeb(!this.login)
+    return true
+  }
+}

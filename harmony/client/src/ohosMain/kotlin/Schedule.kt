@@ -1,0 +1,65 @@
+package com.xjtu.toolbox.harmony
+
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.platform.FileStore
+import com.xjtu.toolbox.schedule.*
+import com.xjtu.toolbox.util.todayOnCampus
+import kotlinx.coroutines.*
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.*
+
+internal class PhoneScheduleHost(
+    override val source: Teaching, private val transport: Transport, private val scope: CoroutineScope
+) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
+    private val epoch = AccountContext.switchEpoch
+    override val accountId = requireNotNull(AccountContext.activeAccountId)
+    override val studentId = ""
+    override val hasCredentials = false
+    override val session get() = this
+    override val login get() = this
+    override val holidays get() = this
+    override val courseLinks = null
+    override val honored = setOf(ScheduleCapability.SHARE_FILE)
+    override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
+        scope.action { Host.call("save", content, fileName); Host.notify("已保存课表") }
+        return true
+    }
+    override val customCourses = KeyValueCustomCourseStore(FileStore())
+    private val memory = KeyValueScheduleCacheStore(FileStore())
+    override fun captureSession(): () -> Boolean = { AccountContext.switchEpoch == epoch }
+    override val isLoggedIn get() = captureSession()()
+    override fun cache(accountId: String?): ScheduleCacheStore {
+        check(isLoggedIn && accountId == this.accountId)
+        return memory
+    }
+
+    override suspend fun ensureLogin(userInitiated: Boolean): Teaching {
+        if (!isLoggedIn) throw Expired()
+        return source
+    }
+    override suspend fun reAuthenticate(userInitiated: Boolean): Teaching {
+        if (!userInitiated) throw Expired()
+        Host.call("login", "$JW/homeapp/index.do")
+        source.currentTerm()
+        return ensureLogin()
+    }
+    override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean): ServedSchedule {
+        val result = source.schedule(termCode)
+        val cache = cache(accountId)
+        ScheduleCache.writeRawCourses(cache, termCode, result.courses)
+        cache.writeAs("changes_$termCode", result.changes)
+        return ServedSchedule(result.courses, "jwxt")
+    }
+    override fun peekCached(cache: ScheduleCacheStore) =
+        cache.readStaleAs<Map<String, String>>("days")?.mapKeys { LocalDate.parse(it.key) }.orEmpty()
+
+    override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> {
+        if (!force && peekCached(cache).isNotEmpty()) return peekCached(cache)
+        val url = "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/${todayOnCampus().year}.json"
+        val rows = Json.parseToJsonElement(transport.request(url, null)).jsonObject.getValue("days").jsonArray
+        val days = rows.map { it.jsonObject }.filter { it.getValue("isOffDay").jsonPrimitive.boolean }
+            .associate { it.getValue("date").jsonPrimitive.content to it.getValue("name").jsonPrimitive.content }
+        cache.writeAs("days", days)
+        return peekCached(cache)
+    }
+}

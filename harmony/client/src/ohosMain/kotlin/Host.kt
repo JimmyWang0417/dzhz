@@ -1,0 +1,76 @@
+@file:OptIn(kotlin.experimental.ExperimentalNativeApi::class, kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.xjtu.toolbox.harmony
+
+import androidx.compose.ui.window.ComposeArkUIViewController
+import kotlinx.cinterop.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import platform.ArkTS.ArkTS_Napi_NativeModule.napi_env
+import platform.ArkTS.ArkTS_Napi_NativeModule.napi_value
+import platform.posix.memcpy
+import com.xjtu.toolbox.platform.synchronizedBlock
+
+// ArkTS owns Web, the picker and all system prompts. Responses are delivered on the UI thread.
+object Host {
+    lateinit var directory: String
+    private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
+    private val waiting = mutableMapOf<Int, CompletableDeferred<String>>()
+    private var nextId = 0
+
+    private fun enqueue(id: Int, op: String, value: String, body: String? = null) {
+        val bytes = buildJsonObject {
+            put("id", id)
+            put("op", op)
+            put("value", value)
+            body?.let { put("body", it) }
+        }.toString().encodeToByteArray()
+        synchronizedBlock(this) { outgoing.addLast(id to bytes) }
+    }
+    fun notify(message: String) = enqueue(0, "toast", message)
+
+    suspend fun call(op: String, value: String, body: String? = null) = withContext(Dispatchers.Main) {
+        val id = ++nextId
+        val result = CompletableDeferred<String>()
+        waiting[id] = result
+        enqueue(id, op, value, body)
+        try {
+            withTimeout(if (op == "http") 30_000L else 600_000L) { result.await() }
+        } finally {
+            if (waiting.remove(id) != null) {
+                synchronizedBlock(this@Host) { outgoing.removeAll { it.first == id } }
+                enqueue(0, "cancel", id.toString())
+            }
+        }
+    }
+
+    fun read(out: CPointer<ByteVar>?, capacity: Int): Int = synchronizedBlock(this) {
+        val bytes = outgoing.firstOrNull()?.second
+        if (bytes == null) 0 else {
+            if (capacity >= bytes.size && out != null) {
+                bytes.usePinned { memcpy(out, it.addressOf(0), bytes.size.toULong()) }
+                outgoing.removeFirst()
+            }
+            bytes.size
+        }
+    }
+    fun receive(id: Int, success: Int, value: String) {
+        val job = waiting.remove(id) ?: return
+        if (success == 1) job.complete(value) else job.completeExceptionally(HostError(value))
+    }
+}
+
+class HostError(message: String) : Exception(message)
+
+@CName("DzhzRead")
+fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
+
+@CName("DzhzReceive")
+fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())
+
+@CName("MainArkUIViewController")
+fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
+    Host.directory = requireNotNull(directory).toKString()
+    initMainHandler(env)
+    return ComposeArkUIViewController(env) { PhoneApp() }
+}

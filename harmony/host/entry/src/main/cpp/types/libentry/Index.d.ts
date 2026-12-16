@@ -1,0 +1,4 @@
+import { ArkUIViewController } from '@cpf-kmp-cmp/compose/src/main/cpp/types/libcompose_arkui_utils'
+export const create: (directory: string) => ArkUIViewController
+export const read: () => string
+export const receive: (id: number, ok: number, value: string) => void

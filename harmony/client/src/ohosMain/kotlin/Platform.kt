@@ -1,0 +1,102 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.coroutines.InternalCoroutinesApi::class)
+
+package com.xjtu.toolbox.platform
+
+import com.xjtu.toolbox.harmony.Host
+import com.xjtu.toolbox.platform.qr.QrReader
+import kotlinx.cinterop.*
+import kotlinx.coroutines.internal.SynchronizedObject
+import kotlinx.coroutines.internal.synchronized
+import kotlinx.serialization.json.Json
+import platform.posix.*
+
+actual fun base64UrlEncode(bytes: ByteArray) = UrlSafeBase64.encode(bytes)
+actual fun base64UrlDecode(text: String) = UrlSafeBase64.decode(text)
+actual fun qrCodeModules(text: String) = QrCodec.encode(text)
+actual fun code128Modules(text: String) = Code128Codec.encode(text)
+actual fun qrDecodeArgb(pixels: IntArray, width: Int, height: Int) = QrReader.decodeArgb(pixels, width, height)
+actual fun deflateBytes(raw: ByteArray): ByteArray? = ZlibCodec.deflate(raw)
+actual fun inflateBytes(bytes: ByteArray, maxBytes: Int) = ZlibCodec.inflate(bytes, maxBytes)
+actual fun showBriefMessage(message: String) = Host.notify(message)
+actual fun platformLog(level: LogLevel, tag: String, message: String, error: Throwable?) {
+    // Shared logs can include private URLs and response snippets.
+    if (level == LogLevel.ERROR) println("Dzhz: $tag ${error?.let { it::class.simpleName } ?: "error"}")
+}
+actual fun deviceInstallId(salt: String): String? = null // No game leaderboard on this target.
+actual fun classifyNetworkFailure(e: Throwable): NetworkFailure? = when {
+    e.message.orEmpty().contains("timeout", true) -> NetworkFailure.TIMEOUT
+    e.message.orEmpty().contains("certificate", true) -> NetworkFailure.TLS
+    e is kotlinx.io.IOException -> NetworkFailure.IO
+    else -> null
+}
+actual fun secureRandomInt(bound: Int): Int {
+    require(bound > 0)
+    val file = checkNotNull(fopen("/dev/urandom", "rb"))
+    try {
+        val bytes = IntArray(1)
+        val limit = 0x80000000L / bound * bound
+        while (true) {
+            bytes.usePinned { check(fread(it.addressOf(0), 4uL, 1uL, file) == 1uL) }
+            val n = bytes[0] and Int.MAX_VALUE
+            if (n < limit) return n % bound
+        }
+    } finally {
+        fclose(file)
+    }
+}
+
+private val guard = SynchronizedObject()
+actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = synchronized(guard) { block() }
+
+private val stores = mutableMapOf<String, FileStore>()
+actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = synchronized(guard) {
+    stores.getOrPut(name) {
+        FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), retainCorruptCopy)
+    }
+}
+
+// One atomic snapshot per namespace, in the app's private filesDir. Never store credentials here.
+internal class FileStore(private val path: String? = null, retainCorrupt: Boolean = false) : KeyValueStore {
+    private fun read(): Map<String, String> {
+        if (path == null) return emptyMap()
+        val file = fopen(path, "rb") ?: return emptyMap()
+        try {
+            check(fseek(file, 0, SEEK_END) == 0)
+            val size = ftell(file)
+            check(size in 1..16_777_216L)
+            rewind(file)
+            val bytes = ByteArray(size.toInt())
+            bytes.usePinned { check(fread(it.addressOf(0), 1uL, size.toULong(), file) == size.toULong()) }
+            return Json.decodeFromString(bytes.decodeToString())
+        } finally { fclose(file) }
+    }
+    private var data = runCatching { read() }.getOrElse {
+        if (retainCorrupt && path != null) rename(path, "$path.bad")
+        emptyMap()
+    }
+    private fun edit(change: MutableMap<String, String>.() -> Unit) = synchronized(guard) {
+        val next = data.toMutableMap().apply(change)
+        if (path == null) { data = next; return@synchronized }
+        val bytes = Json.encodeToString(next).encodeToByteArray()
+        require(bytes.size <= 16_777_216)
+        val file = checkNotNull(fopen("$path.new", "wb"))
+        try {
+            bytes.usePinned { check(fwrite(it.addressOf(0), 1uL, bytes.size.toULong(), file) == bytes.size.toULong()) }
+            check(fflush(file) == 0 && fsync(fileno(file)) == 0)
+        } finally { fclose(file) }
+        check(rename("$path.new", path) == 0)
+        data = next
+    }
+    override fun getString(key: String) = synchronized(guard) { data[key] }
+    override fun putString(key: String, value: String?) = edit { if (value == null) remove(key) else put(key, value) }
+    override fun getBoolean(key: String, default: Boolean) = getString(key)?.toBooleanStrictOrNull() ?: default
+    override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
+    override fun getInt(key: String, default: Int) = getString(key)?.toIntOrNull() ?: default
+    override fun putInt(key: String, value: Int) = putString(key, value.toString())
+    override fun getStringSet(key: String): Set<String>? = getString(key)?.let { Json.decodeFromString<Set<String>>(it) }
+    override fun putStringSet(key: String, value: Set<String>) = putString(key, Json.encodeToString(value))
+    override fun remove(key: String) = putString(key, null)
+    override fun contains(key: String) = getString(key) != null
+    override fun keys() = synchronized(guard) { data.keys.toSet() }
+    override fun clear() = edit { clear() }
+}
