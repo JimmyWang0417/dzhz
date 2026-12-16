@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.card.todayCardFloat
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -567,7 +568,7 @@ private object AndroidWelcomeFactsLoader {
             tomorrow = on(today.plusDays(1)),
             exam = com.xjtu.toolbox.schedule.cachedNextExam(DataCache(ctx)),
             balance = prefs.getFloat("card_balance_cache", -1f),
-            todaySpend = prefs.getFloat("card_today_spend_cache", -1f),
+            todaySpend = prefs.todayCardFloat("card_today_spend_cache"),
         )
     }.getOrDefault(WelcomeFacts())
 }

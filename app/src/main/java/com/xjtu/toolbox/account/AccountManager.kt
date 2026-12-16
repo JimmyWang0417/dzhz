@@ -477,6 +477,10 @@ class AccountManager(
         if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/$secureName.xml").exists()) {
             runCatching { SecurePrefs.open(app, secureName).edit().clear().commit() }
         }
+        // 加密存储打不开时旧版会退回明文的 `<名>_fallback`，里面可能有 API Key（#1027）
+        if ("secure" !in keep && File(app.applicationInfo.dataDir, "shared_prefs/${secureName}_fallback.xml").exists()) {
+            runCatching { app.getSharedPreferences("${secureName}_fallback", Context.MODE_PRIVATE).edit().clear().commit() }
+        }
         if ("room:custom_courses" !in keep) {
             runCatching { AppDatabase.getInstance(app).customCourseDao().deleteByAccount(accountId) }
         }
@@ -517,6 +521,8 @@ class AccountManager(
             "empty_room_cache", "attendance_records_ug", "attendance_records_pg", "agent_config",
             "agent_memory", "schedule_source", "schedule_changes", "inbox", "dorm_power",
             "payment_code", "self_todos", "schedule_unscheduled",
+            // 以下是之前漏掉的（#1027）：校园卡完整流水快照（最长一年的商户与金额）、小岱分享、学业进度的抵扣确认
+            "campus_card_data_cache", "agent_shares", "degree",
         )
     }
 }

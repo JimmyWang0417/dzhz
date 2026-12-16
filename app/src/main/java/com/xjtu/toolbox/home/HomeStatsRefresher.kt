@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.card.todayCardFloat
 import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.auth.AccountType
@@ -346,7 +347,7 @@ object HomeStatsRefresher {
                 val prefs = com.xjtu.toolbox.card.CampusCardCache.cardPrefs(ctx)
                 val balance = prefs.getFloat("card_balance_cache", -1f)
                 if (balance < 0f) return@withContext null
-                val spend = prefs.getFloat("card_today_spend_cache", -1f)
+                val spend = prefs.todayCardFloat("card_today_spend_cache")
                 Log.d(TAG, "campus_card: balance=$balance todaySpend=$spend")
                 HomeStat(
                     "¥%.2f".format(balance),
