@@ -10,15 +10,19 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SharedTransitionScope.OverlayClip
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +44,8 @@ import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
  * 页面内的「一镜到底」（共享元素过渡）：列表里的一块（卡片、色带、封面、头像）飞到详情页里对应的那一块。
  *
  * 用法：
- * 1. 页面内切换的 AnimatedContent 换成 [SharedAnimatedContent]（它包一层 SharedTransitionLayout，
- *    并把两个作用域经 CompositionLocal 交给里面的页面）；
+ * 1. 页面内切换的 AnimatedContent 换成 [SharedAnimatedContent]（飞的那次切换进行时包一层 SharedTransitionLayout，
+ *    并把两个作用域经 CompositionLocal 交给里面的页面）；哪两页之间飞由它的 sharedBetween 决定；
  * 2. 两端对应的那块各挂一个同键的 [sharedContainer]（外框长过去、内容交叉淡化）或 [sharedElementOf]（同一个东西原样飞过去）。
  * 拿不到作用域（不在 SharedAnimatedContent 里、桌面单页、预览）时两个修饰符什么都不做，可以放心挂。
  *
@@ -57,7 +61,15 @@ private val LocalSharedViewportSize = compositionLocalOf { IntSize.Zero }
 fun sharedFade(durationMillis: Int = 320): ContentTransform =
     fadeIn(tween(durationMillis)) togetherWith fadeOut(tween(durationMillis))
 
-/** 带共享过渡作用域的 AnimatedContent；参数与 AnimatedContent 相同。 */
+/**
+ * 带共享过渡作用域的 AnimatedContent；其余参数与 AnimatedContent 相同。
+ *
+ * [sharedBetween] 说哪两页之间做一镜到底（默认每次切换都做）。只有这样的切换进行中，内容才套在
+ * SharedTransitionLayout 里；平时、以及横滑这类不飞的切换都不套。SharedTransitionLayout 是 LookaheadScope，
+ * 一直套着时整页列表每帧都多走一遍 lookahead，Compose 在这条路径上会去测量刚回收进复用池的列表项，
+ * 抛「measure is called on a deactivated node」（6.5.0 社区等页的崩溃）。换外壳时内容用 movableContentOf 搬过去，
+ * 滚动位置、remember 的状态都不丢。
+ */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun <S> SharedAnimatedContent(
@@ -67,24 +79,34 @@ fun <S> SharedAnimatedContent(
     contentAlignment: Alignment = Alignment.TopStart,
     label: String = "SharedAnimatedContent",
     contentKey: (targetState: S) -> Any? = { it },
+    sharedBetween: (initial: S, target: S) -> Boolean = { _, _ -> true },
     content: @Composable AnimatedContentScope.(targetState: S) -> Unit,
 ) {
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    SharedTransitionLayout(modifier.onSizeChanged { viewportSize = it }) {
-        val shared = this
-        AnimatedContent(
-            targetState = targetState,
-            transitionSpec = transitionSpec,
-            contentAlignment = contentAlignment,
-            label = label,
-            contentKey = contentKey,
-        ) { state ->
-            CompositionLocalProvider(
-                LocalSharedTransitionScope provides shared,
-                LocalSharedVisibilityScope provides this,
-                LocalSharedViewportSize provides viewportSize,
-            ) { content(state) }
+    val transition = updateTransition(targetState, label = label)
+    val currentSpec by rememberUpdatedState(transitionSpec)
+    val currentKey by rememberUpdatedState(contentKey)
+    val currentContent by rememberUpdatedState(content)
+    val pages = remember(transition, contentAlignment) {
+        movableContentOf { shared: SharedTransitionScope? ->
+            transition.AnimatedContent(
+                transitionSpec = { currentSpec() },
+                contentAlignment = contentAlignment,
+                contentKey = { currentKey(it) },
+            ) { state ->
+                CompositionLocalProvider(
+                    LocalSharedTransitionScope provides shared,
+                    LocalSharedVisibilityScope provides this,
+                    LocalSharedViewportSize provides viewportSize,
+                ) { currentContent(state) }
+            }
         }
+    }
+    // 换页的同一次重组里就换上外壳，两页同时进入作用域，第一帧就能对上要飞的那一块
+    val flying = contentKey(transition.currentState) != contentKey(transition.targetState) &&
+        sharedBetween(transition.currentState, transition.targetState)
+    Box(modifier.onSizeChanged { viewportSize = it }) {
+        if (flying) SharedTransitionLayout { pages(this) } else pages(null)
     }
 }
 

@@ -302,6 +302,20 @@ private sealed class LmsPage {
 }
 
 /**
+ * 做一镜到底的几对页面（只淡入淡出：飞的是那块共享的元素，整页再横滑就乱了）：课程卡 ↔ 课程页、
+ * 活动卡 / 公告卡 ↔ 详情；学堂消息里的消息行、公告行 ↔ 详情的信息卡。
+ */
+private fun lmsSharedPair(from: LmsPage, to: LmsPage): Boolean =
+    (to is LmsPage.ActivityList && from is LmsPage.CourseList) ||
+        (to is LmsPage.CourseList && from is LmsPage.ActivityList) ||
+        (to is LmsPage.ActivityDetail && from is LmsPage.ActivityList) ||
+        (to is LmsPage.ActivityList && from is LmsPage.ActivityDetail) ||
+        (to is LmsPage.BulletinDetail && from is LmsPage.ActivityList) ||
+        (to is LmsPage.ActivityList && from is LmsPage.BulletinDetail) ||
+        ((to is LmsPage.ActivityDetail || to is LmsPage.BulletinDetail) && from is LmsPage.Messages) ||
+        (to is LmsPage.Messages && (from is LmsPage.ActivityDetail || from is LmsPage.BulletinDetail))
+
+/**
  * 思源整页离开组合（去内置浏览器交作业、打开下载的文件、转给小岱）再回来时要接着的状态。
  *
  * 页面层级里装着课程、活动对象，存不进 rememberSaveable；那里只存一个令牌，对象放进程内表。
@@ -512,17 +526,7 @@ fun LmsScreen(
                 targetState is LmsPage.VideoPlayer -> true
                 else -> false
             }
-            // 一镜到底的几对页面只淡入淡出：飞的是那块共享的元素，整页再横滑就乱了。
-            // 学堂消息 ↔ 活动 / 公告详情：消息行、公告行长成详情的信息卡；课程页的公告卡 ↔ 公告详情同理
-            val sharedPair = (targetState is LmsPage.ActivityList && initialState is LmsPage.CourseList) ||
-                (targetState is LmsPage.CourseList && initialState is LmsPage.ActivityList) ||
-                (targetState is LmsPage.ActivityDetail && initialState is LmsPage.ActivityList) ||
-                (targetState is LmsPage.ActivityList && initialState is LmsPage.ActivityDetail) ||
-                (targetState is LmsPage.BulletinDetail && initialState is LmsPage.ActivityList) ||
-                (targetState is LmsPage.ActivityList && initialState is LmsPage.BulletinDetail) ||
-                ((targetState is LmsPage.ActivityDetail || targetState is LmsPage.BulletinDetail) && initialState is LmsPage.Messages) ||
-                (targetState is LmsPage.Messages && (initialState is LmsPage.ActivityDetail || initialState is LmsPage.BulletinDetail))
-            if (sharedPair) {
+            if (lmsSharedPair(initialState, targetState)) {
                 com.xjtu.toolbox.ui.components.sharedFade()
             } else if (forward) {
                 (slideInHorizontally { it / 3 } + fadeIn()) togetherWith
@@ -532,6 +536,7 @@ fun LmsScreen(
                     (slideOutHorizontally { it / 3 } + fadeOut())
             }
         },
+        sharedBetween = ::lmsSharedPair,
         label = "LmsPage"
     ) { page ->
         // 思源搁在底栏上时，壳会给这个作用域打上「我是底栏页」的标记（LocalShellTabPage）。

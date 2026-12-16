@@ -140,15 +140,17 @@ private fun CommunityForum(
     }
     // 列表 ↔ 帖子做一镜到底：帖子卡长成主帖卡（键见 PostShared），这一对只淡入淡出——飞的是那张卡，
     // 整页再横滑就乱了。发帖页、帖子里点链接跳另一帖照旧横滑
+    val sharedPair = { from: ForumPage, to: ForumPage ->
+        (from is ForumPage.Home && to is ForumPage.Detail) || (from is ForumPage.Detail && to is ForumPage.Home)
+    }
     com.xjtu.toolbox.ui.components.SharedAnimatedContent(
         targetState = page,
         contentKey = ::pageKey,
         transitionSpec = {
-            val sharedPair = (initialState is ForumPage.Home && targetState is ForumPage.Detail) ||
-                (initialState is ForumPage.Detail && targetState is ForumPage.Home)
-            if (sharedPair) com.xjtu.toolbox.ui.components.sharedFade()
+            if (sharedPair(initialState, targetState)) com.xjtu.toolbox.ui.components.sharedFade()
             else communitySlide(forward = targetState.depth >= initialState.depth)
         },
+        sharedBetween = sharedPair,
         label = "communityPage",
     ) { shown ->
         saved.SaveableStateProvider(pageKey(shown)) {

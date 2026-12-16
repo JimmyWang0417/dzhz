@@ -241,12 +241,10 @@ fun ZyxfBrowseScreen(
                 targetState = stack.toList(),
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
-                    val from = initialState
-                    val to = targetState
-                    val oneLevel = (to.size == from.size + 1 && to.dropLast(1) == from) ||
-                        (from.size == to.size + 1 && from.dropLast(1) == to)
-                    if (oneLevel) sharedFade(FOLDER_SHARED_MS) else drillTransform(from.size, to.size, seeThrough)
+                    if (oneLevelApart(initialState, targetState)) sharedFade(FOLDER_SHARED_MS)
+                    else drillTransform(initialState.size, targetState.size, seeThrough)
                 },
+                sharedBetween = ::oneLevelApart,
                 contentKey = { it.lastOrNull()?.id },
                 label = "zyxfFolder",
             ) { path ->
@@ -441,6 +439,11 @@ fun ZyxfBrowseScreen(
 
 /** 文件夹卡上的首字色块长成页头色带 / 缩回去多久（毫秒）。 */
 private const val FOLDER_SHARED_MS = 380
+
+/** 点进一层或退回上一层（有对应的那张文件夹卡，做一镜到底）；跨级跳（点面包屑）不算。 */
+private fun <T> oneLevelApart(from: List<T>, to: List<T>): Boolean =
+    (to.size == from.size + 1 && to.dropLast(1) == from) ||
+        (from.size == to.size + 1 && from.dropLast(1) == to)
 
 /** 卡片 / 列表视图切换（#199）。 */
 @Composable
