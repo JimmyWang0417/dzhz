@@ -28,9 +28,14 @@ val FLOATING_BAR_HEIGHT = 52.dp
 internal val MIUIX_FLOATING_TOOLBAR_SPACING = 4.dp
 
 /** 判据：屏形状决定底栏/侧栏，界面风格决定玻璃/经典，窗口宽度区分手机与平板竖屏。 */
-fun shellForm(isWide: Boolean, windowSize: WindowSize, glass: Boolean): ShellForm = when {
+fun shellForm(
+    isWide: Boolean,
+    windowSize: WindowSize,
+    glass: Boolean,
+    supportsGlassBar: Boolean = true,
+): ShellForm = when {
     isWide -> ShellForm.RAIL
-    glass && windowSize == WindowSize.Compact -> ShellForm.GLASS_BAR
+    glass && supportsGlassBar && windowSize == WindowSize.Compact -> ShellForm.GLASS_BAR
     glass -> ShellForm.FLOATING_PILL
     else -> ShellForm.CLASSIC_BAR
 }

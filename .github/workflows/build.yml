@@ -596,3 +596,9 @@ jobs:
     with:
       release_tag: ${{ needs.build.outputs.tag }}
     secrets: inherit
+
+  # 与主线共用提交和版本。产出未签名 HAP，真机分发需要独立的受保护签名流程。
+  harmonyos:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/harmonyos.yml

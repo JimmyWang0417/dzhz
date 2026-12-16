@@ -2,6 +2,7 @@ name: HarmonyOS
 
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [feat/harmonyos, 'feat/harmonyos/**']
   pull_request:
@@ -13,6 +14,7 @@ on:
       - 'core/**'
       - 'data/**'
       - 'app/build.gradle.kts'
+      - 'app/src/main/java/com/xjtu/toolbox/main/BottomTab.kt'
       - 'thirdparty/**'
       - 'build-logic/**'
       - 'gradle/**'

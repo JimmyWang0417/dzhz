@@ -75,12 +75,7 @@ for abi in "${abis[@]}"; do
         run_phase 'HarmonyOS SDK and CPF Kotlin/Native' setup_tools
         initialized=true
     fi
-    case "$abi" in
-        x86_64) native=OhosX64 ;;
-        arm64-v8a) native=OhosArm64 ;;
-    esac
-    run_phase "Kotlin/Native $abi" harmony/tools/gradle.sh ":client:linkDebugShared$native"
-    run_phase 'Resources, ArkTS, Hvigor and HAP verification' harmony/tools/package.sh "$abi"
+    run_phase "Kotlin/Native, resources, ArkTS, Hvigor and HAP verification ($abi)" harmony/tools/package.sh "$abi"
     phase='Package checksum'
     out="harmony/build/artifacts/$abi"
     (cd "$out" && sha256sum -c SHA256SUMS.sha256)

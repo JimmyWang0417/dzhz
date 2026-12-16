@@ -9,7 +9,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.*
 
 internal class PhoneScheduleHost(
-    override val source: Teaching, private val transport: Transport, private val scope: CoroutineScope
+    override val source: Teaching, private val transport: Transport
 ) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
     private val epoch = AccountContext.switchEpoch
     override val accountId = requireNotNull(AccountContext.activeAccountId)
@@ -19,11 +19,10 @@ internal class PhoneScheduleHost(
     override val login get() = this
     override val holidays get() = this
     override val courseLinks = null
-    override val honored = setOf(ScheduleCapability.SHARE_FILE)
-    override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
-        scope.action { Host.call("save", content, fileName); Host.notify("已保存课表") }
-        return true
-    }
+    override val honored = setOf(ScheduleCapability.SHARE_FILE, ScheduleCapability.CUSTOM_COURSE_EDIT)
+    val calendar = PhoneCalendar()
+    override fun shareFile(content: String, fileName: String, mimeType: String) =
+        calendar.export(content, fileName, mimeType)
     override val customCourses = KeyValueCustomCourseStore(FileStore())
     private val memory = KeyValueScheduleCacheStore(FileStore())
     override fun captureSession(): () -> Boolean = { AccountContext.switchEpoch == epoch }

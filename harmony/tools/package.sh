@@ -7,10 +7,15 @@ case "$abi" in
     arm64-v8a) target=ohosArm64 ;;
     *) exit 2 ;;
 esac
+# Always ask Gradle to resolve the link task. Reusing an arbitrary libkn.so on disk
+# can silently put yesterday's UI inside today's ArkTS package.
+tools/gradle.sh ":client:linkDebugShared${target^}" | sed '/^\[CAdapterGenerator\] No module filtering configured/d'
 out="$PWD/build/artifacts/$abi"
 stage="$PWD/build/host-$abi"
 entry="$stage/entry"
 native="$PWD/client/build/bin/$target/debugShared"
+# This is a disposable build tree. Do not retain files removed from the host.
+rm -rf -- "$stage"
 mkdir -p "$stage" "$out"
 rm -f "$out"/*.hap "$out"/*.sha256
 python3 - "$abi" "$stage" <<'PY'
@@ -35,13 +40,18 @@ mkdir -p "$entry/libs/$abi" "$entry/src/main/cpp/include/$abi"
 cp "$native/libkn.so" "$entry/libs/$abi/"
 cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
-mkdir -p "$resources"
-cp -R ../shared/designsystem/src/jvmMain/composeResources/drawable "$resources/"
+mkdir -p "$resources/drawable"
+cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
+notice="$entry/src/main/resources/rawfile/NOTICE"
+mkdir -p "$notice"
+cp -R NOTICE/. "$notice/"
+cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$notice/"
 cd "$stage"
 ohpm install --all
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug clean assembleHap --no-daemon
 hap="$out/dzhz-$abi-unsigned.hap"
 cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"
-python3 ../../tools/verify.py "$hap" "$abi"
+python3 ../../tools/verify.py "$hap" "$abi" "$native/libkn.so" > "$out/verified.txt"
+cat "$out/verified.txt"
 cd "$out"
 sha256sum *.hap > SHA256SUMS.sha256

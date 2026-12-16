@@ -4,6 +4,9 @@ import { webview } from '@kit.ArkWeb'
 import { rcp } from '@kit.RemoteCommunicationKit'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
+import { calendarOperation } from './Calendar'
+import { deviceOperation } from './Device'
+import { takeLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
 
 interface Command {
@@ -58,6 +61,10 @@ struct Index {
   private start(): void {
     if (this.timer !== -1) return
     this.timer = setInterval(() => {
+      if (!this.webOpen) {
+        const intent = takeLaunch()
+        if (intent) native.receive(0, intent.shared ? 2 : 1, intent.text)
+      }
       const text = native.read()
       if (text.length > 0) this.handle(JSON.parse(text) as Command)
     }, 80)
@@ -142,6 +149,11 @@ struct Index {
   private async handle(command: Command): Promise<void> {
     try {
       let response = ''
+      if (command.op.startsWith('device')) {
+        const result = await deviceOperation(this.context(), command.op, command.value)
+        if (command.id !== 0) native.receive(command.id, 1, result)
+        return
+      }
       switch (command.op) {
         case 'toast':
           this.getUIContext().getPromptAction().showToast({ message: command.value })
@@ -176,6 +188,12 @@ struct Index {
         case 'http':
           response = await this.requestBody(command)
           break
+        case 'calendarSync':
+        case 'calendarList':
+        case 'calendarClear':
+        case 'calendarPick':
+          response = await calendarOperation(this.context(), command.op, command.value, command.body)
+          break
         case 'save':
         case 'pickText':
         case 'pickImage':
@@ -195,7 +213,7 @@ struct Index {
     } catch (e) {
       const msg = (e as Error).message || ''
       // System errors may contain full request URLs. Show only local messages.
-      native.receive(command.id, 0, /^(请先|会话已|数据源|已取消|服务返回 HTTP|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络或登录状态')
+      if (command.id !== 0) native.receive(command.id, 0, /^(日历|请先|会话已|数据源|已取消|服务返回 HTTP|资料|文件|请在文件管理)/.test(msg) ? msg : '请求失败，请检查网络或登录状态')
     }
   }
 
@@ -218,7 +236,7 @@ struct Index {
             Button(this.login ? '完成登录' : '完成').onClick(() => this.closeWeb(true))
           }.width('100%').padding(8)
           if (this.loading) {
-            Progress({ value: 50, total: 100, type: ProgressType.Linear }).width('100%')
+            LoadingProgress().width(24).height(24)
           }
           if (this.webError.length > 0) {
             Row({ space: 8 }) {

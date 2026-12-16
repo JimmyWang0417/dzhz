@@ -104,7 +104,7 @@ internal fun PhoneApp() {
     val sessions = remember(epoch) { mutableStateListOf<AppRoute>() }
     val loggedIn = AppRoute.Accounts in sessions
     val teaching = remember(epoch) { Teaching(http) }
-    val schedule = remember(epoch, loggedIn) { if (loggedIn) PhoneScheduleHost(teaching, http, scope) else null }
+    val schedule = remember(epoch, loggedIn) { if (loggedIn) PhoneScheduleHost(teaching, http) else null }
     val agent = remember(epoch) { PhoneAgent() }
     val agentOwner = remember(epoch) { PageOwner() }
     DisposableEffect(agentOwner) { onDispose { agentOwner.viewModelStore.clear() } }
@@ -128,10 +128,19 @@ internal fun PhoneApp() {
             }
             route is AppRoute.Browser -> web(route.url)
             route in sites -> web(sites.getValue(route))
-            isDownload(route) -> scope.action { Host.call("downloads", "") }
+            route is AppRoute.DownloadManager -> scope.action { Host.call("downloads", "") }
             else -> Host.notify("此功能暂未适配鸿蒙")
         }
     }
+    val handleIntent by rememberUpdatedState<(Pair<Boolean, String>) -> Unit> { (shared, value) ->
+        val link = if (shared) null else com.xjtu.toolbox.nav.XjtuDeepLink.parse(value)
+        val draft = if (shared) value else link?.prompt
+        if (!draft.isNullOrBlank()) AgentPendingPrompt.set(draft, draftOnly = true)
+        if (shared) open(AppRoute.Agent)
+        else if (link != null) open(link.route)
+        else Host.notify("无法识别该链接")
+    }
+    LaunchedEffect(Unit) { while (isActive) handleIntent(Host.nextIntent()) }
     fun reset() {
         if (busy) return
         busy = true
@@ -160,6 +169,9 @@ internal fun PhoneApp() {
                 }
                 sessions.add(site)
                 Host.notify("登录成功")
+            } catch (error: Exception) {
+                if (sessions.isEmpty()) withContext(NonCancellable) { Host.call("reset", "") }
+                throw error
             } finally { busy = false }
         }
     }
@@ -193,7 +205,7 @@ internal fun PhoneApp() {
                         pageHost = ShellPageHost.CURRENT_ONLY,
                         contentWindowInsets = WindowInsets(0),
                         bottomInset = 0.dp,
-                        glassStyle = false,
+                        glassStyle = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING,
                         topBar = { tab, _ ->
                             if (tab != null && !tab.drawsOwnTopBar && current != AppRoute.Zyxf) {
                                 CouiPageTopAppBar(
@@ -230,17 +242,24 @@ internal fun PhoneApp() {
                                     extraBottomPadding = bottom, contentTopPadding = top,
                                     contentTopShift = insets.contentTopShift,
                                     topActions = {
-                                        CouiToolbarActionButton({ search = true }) { Icon(Icons.Default.Search, "搜索") }
-                                        CouiToolbarActionButton({ open(AppRoute.Notification) }) {
-                                            Icon(Icons.Default.Notifications, "通知公告")
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            CouiToolbarActionButton({ search = true }) { Icon(Icons.Default.Search, "搜索") }
+                                            CouiToolbarActionButton({ open(AppRoute.Notification) }) {
+                                                Icon(Icons.Default.Notifications, "通知公告")
+                                            }
                                         }
                                     },
                                 )
-                                current == AppRoute.Schedule -> ScheduleScreen(
-                                    host = requireNotNull(schedule), onBack = ::back, onNavigate = ::open,
-                                    contentTopPadding = top, contentBottomPadding = bottom,
-                                    onActionsChange = { actions = it }, onBottomContentChange = { below = it },
-                                )
+                                current == AppRoute.Schedule -> {
+                                    val active = requireNotNull(schedule)
+                                    ScheduleScreen(
+                                        host = active, onBack = ::back, onNavigate = ::open,
+                                        contentTopPadding = top, contentBottomPadding = bottom,
+                                        onActionsChange = { actions = it }, onBottomContentChange = { below = it },
+                                        systemCalendarPanel = { load, dismiss -> active.calendar.Panel(load, dismiss) },
+                                    )
+                                    active.calendar.ExportSheet()
+                                }
                                 current == AppRoute.Agent -> AgentScreen(
                                     host = agent, onNavigate = ::open, extraBottomPadding = bottom,
                                     session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
@@ -266,8 +285,6 @@ internal fun PhoneApp() {
         }
     }
 }
-
-private fun isDownload(route: AppRoute) = route is AppRoute.DownloadManager
 
 private class PhoneHome(
     schedule: PhoneScheduleHost?,
@@ -302,7 +319,7 @@ private class PhoneSettings(
 ) : SettingsHost {
     override val versionText = "HarmonyOS"
     override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
-        SettingsRow.HOME_TIPS, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
+        SettingsRow.HOME_TIPS, SettingsRow.NAV_STYLE, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
     override val bottomBarRules = rules
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()

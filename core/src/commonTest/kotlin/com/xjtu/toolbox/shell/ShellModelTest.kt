@@ -172,6 +172,7 @@ class ShellModelTest {
         // 手机竖屏 + 玻璃 = 玻璃胶囊；平板竖屏 + 玻璃 = miuix 悬浮胶囊
         assertEquals(ShellForm.GLASS_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = true))
         assertEquals(ShellForm.FLOATING_PILL, shellForm(isWide = false, windowSize = WindowSize.Medium, glass = true))
+        assertEquals(ShellForm.FLOATING_PILL, shellForm(false, WindowSize.Compact, glass = true, supportsGlassBar = false))
         // 经典风格：任何竖屏都是 miuix 经典底栏
         assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Compact, glass = false))
         assertEquals(ShellForm.CLASSIC_BAR, shellForm(isWide = false, windowSize = WindowSize.Expanded, glass = false))

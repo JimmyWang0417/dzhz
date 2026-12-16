@@ -76,7 +76,8 @@ fun AppShell(
     // 手机按 Compact 算：窗口宽度会在横屏应用切回、强制旋转、小窗时短暂超过 600dp，
     // 只看窗口宽度会让玻璃底栏一会儿变成不透明的悬浮胶囊、一会儿又变回来
     val windowSize = if (smallestScreenWidthDp() < 600) WindowSize.Compact else currentWindowSize()
-    val form = shellForm(isWide, windowSize, glassStyle)
+    // 没有 AGSL 的手机仍可使用共享的 MIUIX 悬浮底栏。
+    val form = shellForm(isWide, windowSize, glassStyle, com.xjtu.toolbox.ui.glass.couiGlassBarSupported)
     val layout = ShellLayout(form, glassStyle, bottomInset)
     val effectiveBottomBarReserve = if (hideBottomBar) 0.dp else layout.bottomBarReserve
 

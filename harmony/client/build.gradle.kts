@@ -56,7 +56,9 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     }
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
-        exclude("**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt")
+        exclude("**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt", "**/JiaoxiaoxiAvatar.jvm.kt",
+            "**/Haptics.jvm.kt", "**/Dialer.jvm.kt", "**/KeepScreenOn.jvm.kt",
+            "**/SensitiveContent.jvm.kt", "**/PlatformSystemBars.jvm.kt")
     }
     from(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
 }

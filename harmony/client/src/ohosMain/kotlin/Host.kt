@@ -27,6 +27,9 @@ object Host {
         }.toString().encodeToByteArray()
         synchronizedBlock(this) { outgoing.addLast(id to bytes) }
     }
+    private val intents = kotlinx.coroutines.channels.Channel<Pair<Boolean, String>>(capacity = 8)
+    suspend fun nextIntent() = intents.receive()
+    fun post(op: String, value: String) = enqueue(0, op, value)
     fun notify(message: String) = enqueue(0, "toast", message)
 
     suspend fun call(op: String, value: String, body: String? = null) = withContext(Dispatchers.Main) {
@@ -55,6 +58,11 @@ object Host {
         }
     }
     fun receive(id: Int, success: Int, value: String) {
+        if (id == 0) {
+            // A share is always a draft. Deep links still go through XjtuDeepLink's allowlist.
+            if (value.length <= 8192) intents.trySend((success == 2) to value)
+            return
+        }
         val job = waiting.remove(id) ?: return
         if (success == 1) job.complete(value) else job.completeExceptionally(HostError(value))
     }
