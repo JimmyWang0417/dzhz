@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.random.Random
 
@@ -16,6 +17,8 @@ data class ChatterLine(
     val months: IntRange? = null,
     val weekdays: Set<DayOfWeek>? = null,
     val weight: Double = 1.0,
+    /** 生日祝福句才有：祝的是哪一次生日（那一年的那一天），展示后按它记「已祝福」。 */
+    val birthdayOf: LocalDate? = null,
 )
 
 /**
@@ -34,8 +37,21 @@ data class ChatterFacts(
     val todayHoliday: String? = null,
     /** 最近一个还没到的法定假日：名字和还有几天（1 = 明天）。只看两周内。 */
     val nextHoliday: Pair<String, Int>? = null,
+    /** 档案上的生日（公历，和年度报告同一来源）。读不到为 null。 */
+    val birthday: LocalDate? = null,
+    /** 生日对应的星座（「天蝎座」）。 */
+    val zodiac: String? = null,
+    /** 在读到第几年、学制几年；算不出为 null。 */
+    val stage: Stage? = null,
+    /** 入学日期，算「来交大一百天」「入学一周年」。 */
+    val enrolledOn: LocalDate? = null,
+    /** 已经祝福过的那一次生日（按账号落盘，见 [ChatterPool.onBirthdayShown]）；和本次生日相同就不再祝。 */
+    val birthdayWished: LocalDate? = null,
 ) {
     data class Slot(val name: String, val startSection: Int, val endSection: Int)
+
+    /** [year] 从 1 起；[graduate] 是研究生。 */
+    data class Stage(val year: Int, val total: Int, val graduate: Boolean)
 }
 
 object ChatterPool {
@@ -344,12 +360,164 @@ object ChatterPool {
         if (now.month.ordinal + 1 == 4 && now.dayOfMonth == 8) add(ChatterLine("day_anniv", "今天校庆，交大生日快乐", weight = w))
         // 冬至在 12 月 21 或 22 日，逐年不同；说「前后」就不怕差一天
         if (now.month.ordinal + 1 == 12 && now.dayOfMonth in 20..23) add(ChatterLine("day_dongzhi", "冬至前后，吃顿饺子", weight = w))
+        addAll(birthdayLines(now, facts, today.isNotEmpty(), w))
+        addAll(stageLines(now, facts, w))
         // 节假日
         facts.todayHoliday?.let { add(ChatterLine("sit_holiday", "${it}快乐，歇着吧".take(MAX_CHARS), weight = w)) }
         facts.nextHoliday?.let { (name, days) ->
             if (days == 1 && now.hour >= 12) add(ChatterLine("sit_hol_tmr", "明天放假，今晚随便", weight = w))
             if (days in 2..7) add(ChatterLine("sit_hol_soon", "离${name}还有${days}天".take(MAX_CHARS), weight = w))
         }
+    }
+
+    /**
+     * 生日：当天一定要说（权重压过所有别的），按当天有没有课换说法；当天没打开，三天内补一句。
+     * 不说岁数，不提前预告。档案上是公历生日，过农历生日的人会在「不对」的那天收到，可以接受。
+     */
+    private fun birthdayLines(now: LocalDateTime, facts: ChatterFacts, hasClass: Boolean, w: Double): List<ChatterLine> {
+        val birth = facts.birthday ?: return emptyList()
+        val today = now.date
+        // 2 月 29 日生的人，平年在 2 月 28 日过
+        fun on(year: Int) = runCatching { LocalDate(year, birth.month, birth.dayOfMonth) }.getOrElse { LocalDate(year, 2, 28) }
+        // 最近一次已经到了的生日：今年的还没到就看去年的（12 月底生日、1 月初才打开也能补上）
+        val last = on(today.year).let { if (it > today) on(today.year - 1) else it }
+        if (last == facts.birthdayWished || isWishedNow(last)) return emptyList()
+        val daysAfter = today.toEpochDays() - last.toEpochDays()
+        val big = w * 20
+        return when (daysAfter) {
+            0L -> buildList {
+                add(ChatterLine("bday_today", "生日快乐，今天你最大", weight = big, birthdayOf = last))
+                if (now.hour in 6..18) {
+                    if (hasClass) add(ChatterLine("bday_class", "生日还要上课，辛苦啦", weight = big, birthdayOf = last))
+                    else add(ChatterLine("bday_free", "生日没课，好好玩", weight = big, birthdayOf = last))
+                }
+                facts.zodiac?.let { add(ChatterLine("bday_sign", "${it}的你，生日快乐".take(MAX_CHARS), weight = big, birthdayOf = last)) }
+            }
+            in 1L..3L -> listOf(ChatterLine(BDAY_LATE, "前两天生日？补句快乐", weight = big, birthdayOf = last))
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * 生日祝福真正展示出来时调用（自动气泡、点一下回话、首屏问候都算）。`:app` 接上去按账号落盘，
+     * 下次读 [ChatterFacts.birthdayWished] 就知道这次生日已经祝过了。
+     */
+    var onBirthdayShown: (LocalDate) -> Unit = {}
+
+    /**
+     * 本进程里刚祝过的那一次生日（连同账号）。首屏的 [ChatterFacts] 是进页时读的快照，
+     * 祝过之后再点头像还是旧值；每次选句都再看这一份，同一次生日不会祝第二遍。
+     */
+    private var wishedNow: Pair<String?, LocalDate>? = null
+
+    private fun isWishedNow(birthday: LocalDate): Boolean =
+        wishedNow == com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday
+
+    /** 记下本进程里这一次生日已经祝过（落盘由 [onBirthdayShown] 的接收方负责）。 */
+    fun markBirthdayWished(birthday: LocalDate) {
+        wishedNow = com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday
+    }
+
+    /** 展示一句闲话后调用：是生日祝福就记下来。 */
+    fun reportShown(line: ChatterLine) {
+        line.birthdayOf?.let {
+            markBirthdayWished(it)
+            onBirthdayShown(it)
+        }
+    }
+
+    private const val BDAY_LATE = "bday_late"
+
+    /** 一整个月都成立的阶段句只比平常略多一点；落在具体某一天的（一百天、周年）才用情景句的权重。 */
+    private const val MONTH_WEIGHT = 1.5
+
+    /**
+     * 按年级和学制说话：新生、过半、毕业年、临毕业，研究生另有两句。
+     * 读到第几年超出学制（延毕、休学、转过专业都有可能）就一句都不说，入学纪念日也不说——不替人假设经历。
+     */
+    private fun stageLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> {
+        val s = facts.stage
+        if (s != null && s.year > s.total) return emptyList()
+        val month = now.month.ordinal + 1
+        val dated = facts.enrolledOn?.let { enrollmentLines(now.date, it, w) }.orEmpty()
+        if (s == null || s.year < 1 || s.total < 1) return dated
+        val staged = when {
+            s.graduate -> graduateLines(s, month)
+            else -> freshmanLines(s, month) + halfwayLines(s, month) + finalYearLines(s, month)
+        }
+        return dated + staged
+    }
+
+    /** 入学一百天、入学一周年：只在那一天说。 */
+    private fun enrollmentLines(today: LocalDate, start: LocalDate, w: Double): List<ChatterLine> = buildList {
+        val days = today.toEpochDays() - start.toEpochDays()
+        if (days == 99L) add(ChatterLine("stage_d100", "来交大一百天了", weight = w))
+        val anniversary = today.year == start.year + 1 && today.month == start.month && today.dayOfMonth == start.dayOfMonth
+        if (anniversary) add(ChatterLine("stage_y1", "入学一周年", weight = w))
+    }
+
+    private fun graduateLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> = buildList {
+        if (s.year == 1 && month == 9) add(ChatterLine("grad_start", "研究生活开始了", weight = MONTH_WEIGHT))
+        if (s.year == s.total && month in 3..5) add(ChatterLine("grad_thesis", "论文加油", weight = MONTH_WEIGHT))
+    }
+
+    private fun freshmanLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> {
+        if (s.year != 1) return emptyList()
+        return when (month) {
+            9 -> listOf(
+                ChatterLine("fresh_hi", "欢迎来到交大", weight = MONTH_WEIGHT),
+                ChatterLine("fresh_dorm", "宿舍住得惯吗", weight = MONTH_WEIGHT),
+            )
+            12, 1 -> listOf(
+                ChatterLine("fresh_exam", "大学第一个期末，别慌", weight = MONTH_WEIGHT),
+                ChatterLine("fresh_week", "第一次考试周，稳住", weight = MONTH_WEIGHT),
+            )
+            2 -> listOf(ChatterLine("fresh_break", "第一个寒假，好好歇", weight = MONTH_WEIGHT))
+            else -> emptyList()
+        }
+    }
+
+    /** 过半：学制偶数年在中间那年的秋季开头，奇数年在中间那年的春季开头。 */
+    private fun halfwayLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> {
+        val halfMonth = if (s.total % 2 == 0) 9 else 3
+        if (s.year != s.total / 2 + 1 || month != halfMonth) return emptyList()
+        return listOf(
+            ChatterLine("half_way", "大学过半了", weight = MONTH_WEIGHT),
+            ChatterLine("half_slow", "后半程，慢慢来", weight = MONTH_WEIGHT),
+        )
+    }
+
+    /** 毕业前一年的暑假（预推免）和毕业年：推免、考研只对快毕业的人说。 */
+    private fun finalYearLines(s: ChatterFacts.Stage, month: Int): List<ChatterLine> = buildList {
+        if (s.year == s.total - 1 && month == 8) add(ChatterLine("bao_pre", "预推免开始了", weight = MONTH_WEIGHT))
+        if (s.year != s.total) return@buildList
+        when (month) {
+            9 -> {
+                add(ChatterLine("last_go", "最后一年，放手去做", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_run", "最后一年，往前冲", weight = MONTH_WEIGHT))
+                add(ChatterLine("bao_nine", "九推别只刷群", weight = MONTH_WEIGHT))
+            }
+            10 -> {
+                add(ChatterLine("last_go", "最后一年，放手去做", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_run", "最后一年，往前冲", weight = MONTH_WEIGHT))
+                add(ChatterLine("kao_sign", "考研报名别忘了", weight = MONTH_WEIGHT))
+            }
+            12 -> {
+                add(ChatterLine("kao_exam", "十二月初试加油", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_winter", "最后一个冬天的期末", weight = MONTH_WEIGHT))
+            }
+            5 -> {
+                add(ChatterLine("last_walk", "再多走几遍彭康路", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_gown", "去拍张学位服照", weight = MONTH_WEIGHT))
+            }
+            6 -> {
+                add(ChatterLine("last_walk", "再多走几遍彭康路", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_gown", "去拍张学位服照", weight = MONTH_WEIGHT))
+                add(ChatterLine("last_bye", "毕业快乐，常回来看看", weight = MONTH_WEIGHT))
+            }
+        }
+        if (month in 9..12) add(ChatterLine("kao_paper", "真题别只收藏"))
+        if (month in 11..12) add(ChatterLine("kao_seat", "钱图考研位满了"))
     }
 
     /** 此刻大约在第几节（下课间隙算下一节）。只用来判断「还剩几节」，精度够用。 */
@@ -380,6 +548,9 @@ object ChatterPool {
     ): ChatterLine? {
         val recent = recentIds.toSet()
         val pool = eligible(now) + situational(now, nextCourseName, minutesToClass, facts)
+        // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
+        // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds
+        pool.filter { it.birthdayOf != null }.takeIf { it.isNotEmpty() }?.let { return weightedPick(it) }
         val builtIn = pool.filter { it.id !in recent }.ifEmpty { pool }
         if (builtIn.isEmpty()) return null
 

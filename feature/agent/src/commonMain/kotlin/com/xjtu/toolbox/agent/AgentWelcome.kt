@@ -627,6 +627,7 @@ fun agentWelcomePlainHero(title: String, facts: WelcomeFacts, now: LocalDateTime
 private fun plainHeroLine(facts: WelcomeFacts, now: LocalDateTime): String =
     ChatterPool.pick(now, emptyList(), facts.nextToday?.courseName, null, facts = facts.chatter)
         ?.takeIf { !it.id.startsWith("app_") }
+        ?.also(ChatterPool::reportShown)
         ?.text
         ?: "课表、考试、空教室、饭卡，直接问我就行"
 
