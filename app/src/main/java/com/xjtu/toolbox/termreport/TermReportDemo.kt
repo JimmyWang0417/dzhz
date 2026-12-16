@@ -108,6 +108,9 @@ fun demoTermReport(): TermReport {
             CrossInsight("moon", "熬夜与次日出勤", "迟到或缺勤的 6 天里，有 4 天的前一晚过了 23 点还在活跃"),
             CrossInsight("flame", "期末冲刺期", "从考前一周到最后一门考完（6 月 13 日—7 月 2 日），你约了 11 次图书馆座位，吃了 6 顿夜宵"),
         ),
+        birthday = BirthdayDay(LocalDate(2026, 4, 12), "这天是你 20 岁的生日（白羊座），你上了「大学物理」等 3 门课，在梧桐苑吃了晚饭。迟到的生日快乐"),
+        zodiac = "白羊座",
+        taste = com.xjtu.toolbox.card.TasteProfile("山东", "临沂炒鸡拌饭" to 23, 31, 64),
         // 每次预览换一个种子，方便看称号和文案的变化
     )
 }
@@ -223,7 +226,10 @@ fun demoYearReport(year: Int = 2026): YearReport {
             Trip("寒假", 37, d(1, 17), "7:40，在康桥苑", d(2, 23), "12:05，在梧桐苑", backMeal = true, backPlace = "梧桐苑"),
             Trip("暑假", 46, d(7, 11), "8:15，在兴华超市", d(8, 27), "11:48，在康桥苑", backMeal = true, backPlace = "康桥苑"),
         ),
+        zodiac = "白羊座",
+        taste = com.xjtu.toolbox.card.TasteProfile("山东", "临沂炒鸡拌饭" to 54, 47, 213),
         rareMoments = listOf(
+            RareMoment(LocalDate(year, 4, 12), "生日", "这天是你 20 岁的生日（白羊座），你上了「大学物理」等 3 门课，在梧桐苑吃了晚饭。迟到的生日快乐"),
             RareMoment(d(4, 18), "最早的清晨", "6:24 在康桥苑刷了今年最早的一笔，那天比平时早起了好久"),
             RareMoment(d(6, 21), "最贵的一顿", "在南洋餐厅花了 ¥68，是今年最奢侈的一顿，那天在庆祝什么吗？"),
             RareMoment(d(10, 14), "只去过一次", "12:18 在朗园吃了顿饭，今年只去过这一回，那天是刚好路过，还是去找谁了？"),

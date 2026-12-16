@@ -148,6 +148,8 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val account = AccountContext.activeAccountId
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
     val viewing = viewer.viewing
+    // 首次打开先过隐私授权；不同意就退出手账
+    com.xjtu.toolbox.ui.components.ReportPrivacyNotice(onDecline = onBack)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     /** 结果读到后才清掉待补项，返回较早或重算被打断时仍可重试。 */

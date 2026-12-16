@@ -51,7 +51,7 @@ internal fun classesOn(env: TermReportEnv, account: String?, term: KnownTerm, da
  * 拼那一句：「这天是你的生日（摩羯座），你上了「X」，在 Y 吃了晚饭。迟到的生日快乐」。
  * [txs] 只需那一天的流水；[libraryArea] 是那天约座的区域。三样都没有时返回 null。
  */
-internal fun birthdayDay(date: LocalDate, classes: List<String>, txs: List<Transaction>, libraryArea: String?): BirthdayDay? {
+internal fun birthdayDay(date: LocalDate, classes: List<String>, txs: List<Transaction>, libraryArea: String?, age: Int? = null): BirthdayDay? {
     val spent = txs.filter { it.amount < 0 && dateOf(it.time) == date }.sortedBy { it.time }
     val meals = spent.filter { categoryOf(it) == "餐饮" }
     val dinner = meals.lastOrNull { it.time.drop(11).take(5) >= "16:00" }
@@ -72,5 +72,16 @@ internal fun birthdayDay(date: LocalDate, classes: List<String>, txs: List<Trans
     }
     if (facts.isEmpty()) return null
     val sign = zodiacOf(date.monthNumber, date.dayOfMonth)
-    return BirthdayDay(date, "这天是你的生日（$sign），你${facts.joinToString("，")}。迟到的生日快乐")
+    // 只在 18、20 这种节点带上岁数；别的年份不报年龄
+    val which = age?.takeIf { it in MILESTONE_AGES }?.let { " $it 岁的" } ?: "的"
+    return BirthdayDay(date, "这天是你${which}生日（$sign），你${facts.joinToString("，")}。迟到的生日快乐")
 }
+
+private val MILESTONE_AGES = setOf(18, 20)
+
+/** 星座：生日推出来；没有生日就是 null。 */
+internal fun zodiacOfBirth(birth: LocalDate?): String? = birth?.let { zodiacOf(it.monthNumber, it.dayOfMonth) }
+
+/** 生源地省份：从学号推（见 ProvinceCode）。 */
+internal fun provinceOfAccount(account: String?): String? = account?.let { com.xjtu.toolbox.account.ProvinceCode.of(it) }
+

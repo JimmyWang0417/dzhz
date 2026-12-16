@@ -97,6 +97,9 @@ data class YearReport(
     val stays: List<StayDay> = emptyList(),
     /** 寒假、暑假、国庆的离校与返校。 */
     val trips: List<Trip> = emptyList(),
+    /** 星座（学籍生日推出，只有 Android 有）与口味画像（省份从学号推），给星盘页用。 */
+    val zodiac: String? = null,
+    val taste: com.xjtu.toolbox.card.TasteProfile? = null,
     /** 打破日常的那几次（全年只去过一次的食堂、最贵的一顿、最早的一笔等）。 */
     val rareMoments: List<RareMoment> = emptyList(),
 ) {
@@ -413,6 +416,8 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             stays = runCatching { stayDays(year, until, txs) }.getOrDefault(emptyList()),
             trips = tripList,
             // 生日那天有记录就排在「打破日常的几天」最前面
+            zodiac = runCatching { zodiacOfBirth(env.birthday(account)) }.getOrNull(),
+            taste = runCatching { com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs) }.getOrNull(),
             rareMoments = listOfNotNull(runCatching { yearBirthday(env, account, terms, from, until, txs, libDays) }.getOrNull()) +
                 runCatching { rareMoments(txs, libDays) }.getOrDefault(emptyList()),
         )
@@ -599,5 +604,5 @@ private fun yearBirthday(
     val birth = env.birthday(account) ?: return null
     val day = birthdayIn(birth, from, until) ?: return null
     val classes = terms.firstOrNull { day in it.startDate..it.endDate }?.let { classesOn(env, account, it, day) }.orEmpty()
-    return birthdayDay(day, classes, txs, libDays[day])?.let { RareMoment(it.date, "生日", it.line) }
+    return birthdayDay(day, classes, txs, libDays[day], age = day.year - birth.year)?.let { RareMoment(it.date, "生日", it.line) }
 }
