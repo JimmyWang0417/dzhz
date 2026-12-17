@@ -14,7 +14,6 @@ import java.util.concurrent.TimeUnit
  */
 object BulletinApi {
     private const val TAG = "BulletinApi"
-    private const val GITHUB_BASE = "https://raw.githubusercontent.com/xjtu-dzhz/dzhz/announce/"
 
     private val client = HttpClients.base.newBuilder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -29,7 +28,7 @@ object BulletinApi {
     )
 
     suspend fun fetch(uaVersion: String): FetchResult? = withContext(Dispatchers.IO) {
-        val json = fetchUrl(GITHUB_BASE + BULLETIN_FILE, uaVersion)
+        val json = fetchFileNow(BulletinFileRequest.BULLETIN_FILE, uaVersion)
         json?.let { FetchResult(BulletinRules.parsePayload(it), it) }
     }
 
@@ -38,35 +37,14 @@ object BulletinApi {
         fetchFileNow(name, uaVersion)
     }
 
-    private fun fetchFileNow(name: String, uaVersion: String): String? =
-        fetchUrl(GITHUB_BASE + name, uaVersion)
-
-    private fun fetchUrl(url: String, uaVersion: String): String? {
-        return try {
-            val body = client.newCall(
-                Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "XJTUToolBox/$uaVersion")
-                    .build()
-            ).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "bulletin fetch $url -> ${response.code}")
-                    return null
-                }
-                response.body?.string().orEmpty()
+    private fun fetchFileNow(name: String, uaVersion: String): String? {
+        val file = BulletinFileRequest(name, uaVersion) { message, error -> Log.w(TAG, message, error) }
+        return file.fetch { request ->
+            val builder = Request.Builder().url(request.url)
+            request.headers.forEach { (header, value) -> builder.header(header, value) }
+            client.newCall(builder.build()).execute().use { response ->
+                request.readResponse(response.code) { response.body?.string().orEmpty() }
             }
-            val trimmed = body.trim()
-            if (trimmed.isEmpty() || (trimmed[0] != '{' && trimmed[0] != '[')) {
-                Log.w(TAG, "bulletin fetch $url returned non-JSON")
-                return null
-            }
-            trimmed
-        } catch (e: Exception) {
-            Log.w(TAG, "bulletin fetch $url failed", e)
-            null
-        }
+        }?.json
     }
-
-    private const val BULLETIN_FILE = "bulletin.json"
 }

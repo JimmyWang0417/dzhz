@@ -499,10 +499,12 @@ object InboxStore {
     fun setTodos(category: String, items: List<InboxItem>, account: String? = AccountContext.activeAccountId) =
         update(account) { InboxRules.replaceTodos(it, category, items, Clock.System.now().toEpochMilliseconds()) }
 
-    fun markRead(ids: Collection<String>) {
+    fun markRead(ids: Collection<String>) = markRead(ids, AccountContext.activeAccountId)
+
+    fun markRead(ids: Collection<String>, account: String?) {
         if (ids.isEmpty()) return
         val now = Clock.System.now().toEpochMilliseconds()
-        update(AccountContext.activeAccountId) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
+        update(account) { d -> d.copy(readAt = ids.filter { it !in d.readAt }.associateWith { now } + d.readAt) }
     }
 
     fun markAllRead() = markRead(load().messages.map { it.id })

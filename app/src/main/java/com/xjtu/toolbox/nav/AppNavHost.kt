@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.main.sendToPidai
 import com.xjtu.toolbox.main.showsBeforeLogin
 import com.xjtu.toolbox.ui.components.excludeFromPageText
 import com.xjtu.toolbox.sharedview.isOnline
@@ -475,29 +476,17 @@ private class PageEnv(
     fun InboxPage() {
         val inboxContext = androidx.compose.ui.platform.LocalContext.current
         val sessionManager = loginState.sessionManager
-        com.xjtu.toolbox.inbox.InboxScreen(
+        com.xjtu.toolbox.main.MobileInboxPage(
             source = remember(inboxContext, sessionManager, loginState.accountId) {
                 com.xjtu.toolbox.inbox.AppInboxSource(sessionManager,
                     com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager))
             },
             onBack = back,
-            onOpen = { router.open(it) },
+            open = router::open,
             account = loginState.accountId.ifEmpty { null },
-            onAskPidai = { item ->
-                com.xjtu.toolbox.agent.AgentPendingPrompt.set(
-                    "展开说说「${item.title}」",
-                    snapshot = "用户从消息收纳里你发的这条消息点进来：\n${item.title}\n${item.body}",
-                )
-                router.open(AppRoute.Agent)
+            termStart = com.xjtu.toolbox.main.inboxTermStart(loginState.accountId, inboxContext) {
+                com.xjtu.toolbox.data.DataCache(inboxContext)
             },
-            onForwardToAgent = { sendToPidai(it, router::open) },
-            termStart = androidx.compose.runtime.produceState<kotlinx.datetime.LocalDate?>(null, inboxContext) {
-                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        com.xjtu.toolbox.schedule.ScheduleCache.readCurrentTermSchedule(com.xjtu.toolbox.data.DataCache(inboxContext))?.start
-                    }.getOrNull()
-                }
-            }.value,
         )
     }
 
@@ -1340,13 +1329,4 @@ private fun siteKeyForHost(host: String): String = when {
     "lms-new.xjtu.edu.cn" in host || "lms-h5.xjtu.edu.cn" in host -> "lms"
     "202.117.17.144" in host -> "venue"
     else -> "jwxt"
-}
-
-/**
- * 把通知、活动、网页转给小岱：开新对话，问题填进输入框、页面内容挂成「附带」标签，
- * 由用户自己改一改再点发送（不替他发）。
- */
-private fun sendToPidai(forward: com.xjtu.toolbox.agent.AgentForward, open: (AppRoute) -> Unit) {
-    com.xjtu.toolbox.agent.AgentPendingPrompt.set(forward.text, snapshot = forward.snapshot, draftOnly = true, label = forward.label)
-    open(AppRoute.Agent)
 }

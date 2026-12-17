@@ -134,9 +134,6 @@ object HomeStatsRefresher {
      * 首页各卡片的状态源。`manager` 只在需要「整条会话」的源里用（学业进度要按培养方案取一遍），
      * 所以这张表按轮次构造而不是写成常量表。
      */
-    /** 下拉刷新时，这么久之内刚取过的源不重取。 */
-    private const val FORCE_MIN_MS = 30_000L
-
     /** 首页有没有一张卡是从 [route] 这一页取数的（回到首页时只让这些卡过期，#951）。 */
     fun hasCardFor(route: AppRoute): Boolean = sources(null).any { it.route.id == route.id }
 
@@ -252,7 +249,7 @@ object HomeStatsRefresher {
         },
 
         // 思源学堂：一天一次。要逐门课查活动，比别的源贵，别刷太勤。
-        Source(AppRoute.Lms(), 1 * DAY, LoginType.LMS) { _, site ->
+        Source(AppRoute.Lms(), HomeRefreshPolicy.LMS_MS, LoginType.LMS) { _, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) { lmsLatest(site) }
         },
@@ -401,7 +398,7 @@ object HomeStatsRefresher {
 
         // 教务通知：来源跟用户在设置里勾的一致，小组件和系统通知共用。
         // 不需要登录，4 小时一次；真正抓取和去重交给 NoticeWatchSync。
-        Source(AppRoute.Notification, 4 * 60 * 60 * 1000L, null) { ctx, _ ->
+        Source(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS, null) { ctx, _ ->
             if (!com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled()) {
                 val cached = com.xjtu.toolbox.notification.NoticeWatchStore.lastTitles(ctx)
                 val top = cached.firstOrNull() ?: return@Source null
@@ -529,7 +526,7 @@ object HomeStatsRefresher {
         context: Context,
         manager: SessionManager?,
         accountType: AccountType = AccountType.UNDERGRADUATE,
-        /** 用户下拉（#950）：各源当作到期（[FORCE_MIN_MS] 内刚取过的除外）；有一轮在跑就等它跑完再来。 */
+        /** 用户下拉（#950）：各源当作到期（共享最短间隔 内刚取过的除外）；有一轮在跑就等它跑完再来。 */
         force: Boolean = false,
         /** 刚从这一页回到首页（#951）：只有这一个源当作到期。 */
         focus: AppRoute? = null,
@@ -565,13 +562,13 @@ object HomeStatsRefresher {
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
-                // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到 FORCE_MIN_MS。
+                // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到共享下限。
                 // 但绝不为它新登录——要登录的源只在会话近期确认有效（取数不会登录）时提前取，
                 // 否则照原有效期走，失败退避也原样保留：会话坏了时下拉 / 进出页面不会变成连环登录（统一认证会限流）
                 val early = (force || s.route.id == focus?.id) &&
                     (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
-                val ttl = if (early) minOf(s.ttlNow(), FORCE_MIN_MS) else s.ttlNow()
-                if (now - last < ttl && !(coldStart && !hasContent)) {
+                val ttl = HomeRefreshPolicy.interval(s.ttlNow(), early)
+                if (!HomeRefreshPolicy.due(now, last, ttl, coldStart && !hasContent)) {
                     Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
                     continue
                 }

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
+import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.account.AccountVerification
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.card.CampusCardContract
@@ -80,8 +82,8 @@ internal class CampusSession(
         return try { lifetime.isActive && sites.containsKey(type) } finally { lock.unlock() }
     }
 
-    suspend fun loginSite(type: LoginType) = inSession {
-        ensure(type, interactive = true)
+    suspend fun loginSite(type: LoginType, interactive: Boolean = true) = inSession {
+        ensure(type, interactive)
         Unit
     }
 
@@ -141,7 +143,7 @@ internal class CampusSession(
         interactive: Boolean,
         expired: (String) -> Boolean,
         request: (XJTULogin) -> CasRequest,
-    ): String = inSession {
+    ): CasResponse = inSession {
         repeat(2) {
             val site = ensure(type, interactive)
             val response = client.exchange(request(site), followRedirects = false)
@@ -160,7 +162,7 @@ internal class CampusSession(
                 lock.withLock { if (sites[type] === site) sites.remove(type) }
             } else {
                 if (response.code !in 200..299) throw CampusHttpError(response.code)
-                return@inSession text
+                return@inSession response
             }
         }
         throw AuthExpiredException(type.label)
@@ -174,7 +176,15 @@ internal class CampusSession(
                 OfficialServicesQuery.headers(YwtbToken.subject(token)) + ("x-id-token" to token),
                 json = OfficialServicesQuery.BODY,
             )
+        }.casText()
+
+    suspend fun readSchoolInbox(endpoint: SchoolInboxEndpoint, interactive: Boolean): SchoolInboxResponse {
+        val response = readAuthenticated(LoginType.YWTB, interactive, YwtbToken::expired) { site ->
+            val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
+            CasRequest(endpoint.url, mapOf("x-id-token" to token))
         }
+        return SchoolInboxResponse(response.code, response.casText())
+    }
 
     suspend fun readScores(url: String, json: String, interactive: Boolean): String {
         require(url == "https://jwapp.xjtu.edu.cn/api/biz/v410/score/termScore" ||
@@ -182,7 +192,7 @@ internal class CampusSession(
         return readAuthenticated(LoginType.JWAPP, interactive, JwappLogin::isAuthFailureBody) { site ->
             val token = (site as JwappLogin).authToken ?: throw AuthExpiredException()
             CasRequest(url, mapOf("Authorization" to token), json = json)
-        }
+        }.casText()
     }
 
     suspend fun refreshScoreLogin() = inSession {

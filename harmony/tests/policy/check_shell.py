@@ -1,7 +1,9 @@
 """Review the remaining shell exceptions explicitly. Never copy app code to fix a failure."""
 from collections import Counter
 from pathlib import Path
+import json
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,10 +81,41 @@ def allowances(contents):
     return allowed
 
 
+def history_limit(repo, path, base):
+    """Compare with the previous list as well as the PR or pre-push snapshot."""
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+
+    if git('rev-parse', '--is-shallow-repository') != 'false':
+        raise ValueError('Full history required for shell exception review')
+    # A manual rerun has no push base. HEAD^ may already contain the change.
+    revisions = git('log', '--topo-order', '-2', '--format=%H', 'HEAD', '--', path).splitlines()
+    if len(revisions) != 2:
+        raise ValueError('Missing previous shell exception list')
+    limit = allowances(git('show', revisions[1] + ':' + path))
+    if base and base != '0' * 40:
+        if not re.fullmatch('[0-9a-f]{40}', base):
+            raise ValueError('Invalid base commit')
+        # The upstream branch may predate the HarmonyOS directory.
+        if git('ls-tree', '--name-only', base, '--', path):
+            limit &= allowances(git('show', base + ':' + path))
+    return limit
+
+
+def event_base(event):
+    if 'pull_request' in event:
+        return event['pull_request']['base']['sha']
+    return event.get('before', '')
+
+
 if __name__ == '__main__':
     allowed = allowances(EXCEPTIONS.read_text())
     if len(sys.argv) > 1:
-        baseline = allowances(Path(sys.argv[1]).read_text())
+        if sys.argv[1] in ('--history', '--event'):
+            base = event_base(json.loads(Path(sys.argv[2]).read_text())) if sys.argv[1] == '--event' else sys.argv[2]
+            baseline = history_limit(ROOT.parent, EXCEPTIONS.relative_to(ROOT.parent).as_posix(), base)
+        else:
+            baseline = allowances(Path(sys.argv[1]).read_text())
         additions = allowed - baseline
         for key in sorted(additions):
             print('Expanded shell exception:', key, file=sys.stderr)

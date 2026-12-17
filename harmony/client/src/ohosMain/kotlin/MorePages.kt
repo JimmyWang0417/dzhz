@@ -40,7 +40,13 @@ internal val campusPublicClient by lazy {
 }
 
 @Composable
-internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit, cache: ScheduleCacheStore) {
+internal fun MorePage(
+    route: AppRoute,
+    onBack: () -> Unit,
+    onNavigate: (AppRoute) -> Unit,
+    cache: ScheduleCacheStore,
+    onAskAgent: (com.xjtu.toolbox.agent.AgentForward) -> Unit,
+) {
     val hints = remember { keyValueStore("campus_hints") }
     when (route) {
         AppRoute.Faculty -> {
@@ -69,7 +75,7 @@ internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute
             api = remember(cache) { mobileYellowPageApi(campusPublicClient, cache) },
             onBack = onBack,
         )
-        AppRoute.Notification -> NotificationScreen(remember { PhoneNotices() }, onBack, onNavigate)
+        AppRoute.Notification -> NotificationScreen(remember { PhoneNotices() }, onBack, onNavigate, onAskAgent = onAskAgent)
         AppRoute.Library -> {
             val source = remember { PhoneLibrary() }
             LibraryScreen(

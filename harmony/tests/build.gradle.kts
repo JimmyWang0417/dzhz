@@ -15,6 +15,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt")
     }
+    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt") }
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
@@ -25,6 +26,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
 val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../feature/lms/src/commonTest/kotlin") { include("**/media/ExportedFileHistoryTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
+        include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")
         include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")
         include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
         include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
@@ -47,6 +49,8 @@ kotlin {
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.datetime)
                 implementation(libs.ktor.client.core)
+                // AppRoute only needs NavKey. The JVM suite does not instantiate a navigation UI.
+                implementation(libs.miuix.nav.kmp.get().copy().apply { isTransitive = false })
             }
         }
         jvmMain {

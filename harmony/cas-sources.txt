@@ -33,3 +33,6 @@
 **/jwapp/CjcxApiCore.kt
 **/webvpn/CampusWebVpnCodec.kt
 **/notification/OaNotices.kt
+**/bulletin/BulletinFileRequest.kt
+**/inbox/SchoolInboxCore.kt
+**/inbox/SchoolInboxSource.kt

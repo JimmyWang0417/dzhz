@@ -1,5 +1,8 @@
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
-from check_shell import ROOT, findings, allowances
+from check_shell import ROOT, findings, allowances, event_base, history_limit
 
 
 class ShellChecks(unittest.TestCase):
@@ -10,6 +13,44 @@ class ShellChecks(unittest.TestCase):
         self.assertTrue(allowances("1 x ArkUI Button") - old)
         with self.assertRaises(ValueError):
             allowances("1 x ArkUI Button\n1 x ArkUI Button")
+
+    def test_event_base_for_pr_push_and_manual_build(self):
+        self.assertEqual(event_base({'pull_request': {'base': {'sha': 'b' * 40}}, 'before': 'a' * 40}), 'b' * 40)
+        self.assertEqual(event_base({'before': 'a' * 40}), 'a' * 40)
+        self.assertEqual(event_base({'inputs': {}}), '')
+        with self.assertRaises(KeyError):
+            event_base({'pull_request': {'base': {}}})
+
+    def test_ci_rejects_growth_even_after_unrelated_commits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                return subprocess.check_output(
+                    ['git', '-c', 'user.email=ci@example.test', '-c', 'user.name=CI',
+                     '-c', 'commit.gpgsign=false', *args], cwd=folder, text=True).strip()
+
+            def commit(name, content):
+                (Path(folder) / name).write_text(content)
+                git('add', '--', name)
+                git('commit', '-qm', 'fixture')
+                return git('rev-parse', 'HEAD')
+
+            git('init', '-q')
+            upstream = commit('README', 'before HarmonyOS')
+            name = 'shell-exceptions.txt'
+            commit(name, '2 a ArkUI Button')
+            base = commit(name, '1 a ArkUI Button')
+            self.assertFalse(allowances('1 a ArkUI Button') - history_limit(folder, name, upstream))
+            commit(name, '2 a ArkUI Button\n1 b Compose CustomPage')
+            commit('README', 'unrelated')
+            expanded = allowances((Path(folder) / name).read_text())
+            for ref in ('', '0' * 40, upstream, base):
+                self.assertEqual(expanded - history_limit(folder, name, ref),
+                                 {'a ArkUI Button': 1, 'b Compose CustomPage': 1})
+            # A reduction from the preceding commit is still an increase over the PR base.
+            commit(name, '1 a ArkUI Button\n1 b Compose CustomPage')
+            self.assertEqual(history_limit(folder, name, base), {'a ArkUI Button': 1})
+            with self.assertRaises(ValueError):
+                history_limit(folder, name, '--all')
 
     def test_no_web_substitutes_or_hiding_original_controls(self):
         for sample in ('AppRoute.Judge to "https://a.example/"', 'showPlugins = false',

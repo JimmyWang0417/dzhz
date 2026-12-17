@@ -295,6 +295,22 @@ class KtorAccountsTest {
         }
     }
 
+    @Test fun inboxCannotUseGuestOrAnotherAccountsSession() = runBlocking {
+        accounts.schoolInbox(AccountContext.switchEpoch, null, silent = false).refresh(null)
+        assertEquals(0, calls)
+        loginFirst()
+        val previous = accounts.schoolInbox(accounts.state.value.epoch, firstId, silent = false)
+        val initial = calls
+        previous.refresh(secondId)
+        assertEquals(initial, calls)
+        store.upsert(Account(secondId, "synthetic"))
+        accounts.switchTo(secondId)
+        val before = calls
+        assertFailsWith<AccountSwitchedException> { previous.refresh(firstId) }
+        assertFailsWith<AccountSwitchedException> { previous.refreshSchoolTodos(firstId) }
+        assertEquals(before, calls)
+    }
+
     @Test fun oldCourseSourceCannotInitializeOrQueryWithTheNextAccount() = runBlocking {
         loginFirst()
         val previous = accounts.schoolCourses(accounts.state.value.epoch)

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.lms.LmsLogin
 import io.ktor.client.engine.mock.*
 import io.ktor.client.request.HttpRequestData
@@ -376,6 +377,49 @@ class CampusSessionTest {
             assertContains(session.readScores(url, "{}", false), "200")
             assertEquals(2, logins)
             assertEquals(3, queries)
+        }
+    }
+
+    @Test
+    fun schoolInboxOnlyReadsFixedEndpointsAndRenewsWithoutFollowingRedirects() = runBlocking {
+        var logins = 0
+        val reads = mutableListOf<String>()
+        val endpoints = SchoolInboxEndpoint.entries.map { it.url }
+        withSession(handler = { req ->
+            when {
+                req.url.host == "login.xjtu.edu.cn" -> {
+                    val token = """{"idToken":"synthetic-${++logins}"}"""
+                    val data = Base64.getUrlEncoder().withoutPadding().encodeToString(token.toByteArray())
+                    redirect("https://ywtb.xjtu.edu.cn/?ticket=fixture.$data")
+                }
+                req.url.toString() in endpoints -> {
+                    reads += req.url.toString()
+                    assertEquals(HttpMethod.Get, req.method)
+                    check(req.headers["x-id-token"] == "synthetic-$logins")
+                    assertNull(req.headers["x-user-name"])
+                    when (reads.size) {
+                        1 -> respond("", HttpStatusCode.Unauthorized)
+                        6 -> redirect("https://external.invalid/")
+                        else -> respond("""{"code":0,"message":"未登录"}""", HttpStatusCode.Accepted)
+                    }
+                }
+                else -> {
+                    check(req.url.host != "external.invalid" && req.headers["x-id-token"] == null)
+                    respond("fixture")
+                }
+            }
+        }) { session ->
+            for (endpoint in SchoolInboxEndpoint.entries) {
+                val result = session.readSchoolInbox(endpoint, interactive = false)
+                assertEquals(202, result.status)
+                assertEquals("""{"code":0,"message":"未登录"}""", result.body)
+            }
+            assertEquals(listOf(endpoints.first()) + endpoints, reads)
+            assertFailsWith<CampusHttpError> {
+                session.readSchoolInbox(SchoolInboxEndpoint.BUS, interactive = false)
+            }
+            assertEquals(2, logins)
+            assertEquals(6, reads.size)
         }
     }
 

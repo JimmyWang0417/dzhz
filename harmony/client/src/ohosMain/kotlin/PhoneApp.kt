@@ -148,12 +148,24 @@ internal fun PhoneApp() {
                     }
                 }
             }
+            LaunchedEffect(epoch, homeAccount?.accountId, target == firstPage, identity.unavailable) {
+                val id = homeAccount?.accountId ?: return@LaunchedEffect
+                if (target != firstPage || identity.unavailable || defaultNetworkOnline() == false) return@LaunchedEffect
+                try {
+                    accounts.schoolInbox(epoch, id, silent = true).refresh(id)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // Home refresh is silent. Manual refresh remains available in the inbox.
+                }
+            }
             val http = remember(epoch) { campusTransport(epoch, interactive = false) }
             val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
             val announcements = remember { PhoneBulletins() }
             LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
             val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
+            val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
             val teaching = remember(epoch) { Teaching(http) }
             val schedule = remember(epoch, active?.accountId, loggedIn) {
                 PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
@@ -221,6 +233,7 @@ internal fun PhoneApp() {
                     }
                 }
             }
+            fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
             FirstRunLogin(onboarding, identity.ready && !identity.unavailable, { loggedIn }, ::open)
             fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
             val handleIntent: (Host.Intent) -> Unit = { intent ->
@@ -446,7 +459,16 @@ internal fun PhoneApp() {
                                         current is AppRoute.NoticeDetail -> NoticeDetailScreen(
                                             current, ::back, ::external, resolveBulletin = announcements::resolve,
                                         )
-                                        current == AppRoute.Inbox -> PhoneInbox(lms.takeIf { loggedIn }, ::back, ::open)
+                                        current == AppRoute.Inbox -> {
+                                            val version by schedule.cacheRevision.collectAsState()
+                                            val termStart = inboxTermStart(homeAccount?.accountId, schedule, version, rememberCourseNames = false) {
+                                                if (homeAccount != null && schedule.captureSession()()) schedule.screenCache else null
+                                            }
+                                            PhoneInbox(
+                                                lms.takeIf { loggedIn }, inboxFeeds, ::back, ::open,
+                                                active?.accountId, epoch, termStart, agent::isCurrentAccount,
+                                            )
+                                        }
                                         current == AppRoute.Schedule -> {
                                             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
                                                 Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
@@ -497,15 +519,7 @@ internal fun PhoneApp() {
                                                 accounts.degree(epoch, teaching, schedule.screenCache)
                                             },
                                             onBack = ::back,
-                                            onAskAgent = { forward ->
-                                                if (agent.isCurrentAccount()) {
-                                                    AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
-                                                        forward.text, snapshot = forward.snapshot, label = forward.label,
-                                                        draftOnly = true, isCurrent = agent::isCurrentAccount,
-                                                    ))
-                                                    open(AppRoute.Agent)
-                                                }
-                                            },
+                                            onAskAgent = ::forwardToAgent,
                                         )
                                         current == AppRoute.WebVpnConverter -> WebVpnConverterScreen(
                                             codec = vpn, onBack = ::back, onOpenWithWebVpn = ::web,
@@ -533,6 +547,7 @@ internal fun PhoneApp() {
                                             LmsScreen(
                                                 remember(epoch) { PhoneLms(foreground, lmsIdentity) }, ::back, onOpenUrl = ::web,
                                                 initialCourseId = current.courseId, initialActivityId = current.activityId,
+                                                onAskAgent = ::forwardToAgent,
                                             )
                                         }
                                         current == AppRoute.Zyxf && tab != null ->
@@ -543,7 +558,7 @@ internal fun PhoneApp() {
                                             focusFileUri = current.focusFileUri,
                                             dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
                                         )
-                                        current in moreRoutes -> MorePage(current, ::back, ::open, schedule.screenCache)
+                                        current in moreRoutes -> MorePage(current, ::back, ::open, schedule.screenCache, ::forwardToAgent)
                                     }
                                 }
                             }

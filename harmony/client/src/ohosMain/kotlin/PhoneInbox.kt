@@ -10,12 +10,12 @@ import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.UserFacingFailure
+import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.inbox.*
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.lmsInstant
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.notification.NoticeRuleStore
 import com.xjtu.toolbox.notification.NotificationSource
 import com.xjtu.toolbox.platform.keyValueStore
@@ -24,8 +24,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
-
-private const val INBOX_REFRESH_MS = 15 * 60_000L
 
 /** Called before changing the account. Guest-created local tasks have a separate namespace. */
 internal fun clearPhoneInbox(account: String?) {
@@ -39,42 +37,48 @@ internal fun clearPhoneInbox(account: String?) {
 private class InboxRefreshFailure(sources: List<String>) :
     Exception("${sources.joinToString("、")}刷新失败，请下拉重试"), UserFacingFailure
 
+/** Owned by the signed-in composition, never used as a school refresh timestamp. */
+internal class InboxFeedState {
+    val lock = Mutex()
+    var noticesAt: Long? = null
+    var lmsAt: Long? = null
+}
+
 /** The shared screen handles local tasks, read state, filtering, swipe actions and undo. */
 @Composable
 internal fun PhoneInbox(
     lms: PhoneLms?,
+    feeds: InboxFeedState,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
-    termStart: LocalDate? = null,
+    account: String?,
+    epoch: Long,
+    termStart: LocalDate?,
+    isCurrent: () -> Boolean,
 ) {
-    val account = AccountContext.activeAccountId
-    val epoch = AccountContext.switchEpoch
     val expiry = LocalAuthExpiry.current
     val expired = rememberUpdatedState { expiry.onAuthExpired(AppRoute.Lms(), onBack) }
-    val source = remember(account, epoch, lms) {
-        PhoneInboxSource(account, epoch, lms) { expired.value() }
+    val source = remember(account, epoch, lms, feeds) {
+        PhoneInboxSource(account, epoch, lms, feeds, mobileAccounts.schoolInbox(epoch, account, silent = false)) { expired.value() }
     }
     LaunchedEffect(source) {
         try {
-            if (source.isDue(account, Clock.System.now().toEpochMilliseconds())) {
-                source.refresh(account)
-            }
+            // Supplemental feeds must never advance the portal's refresh timestamp or prompt for MFA.
+            source.refreshFeeds(manual = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Host.notify(FriendlyError.of(e, "刷新学校消息"))
+            if (isCurrent()) Host.notify(FriendlyError.of(e, "刷新学校消息"))
         }
     }
     key(account, epoch) {
-        InboxScreen(
+        com.xjtu.toolbox.main.MobileInboxPage(
             source = source,
             account = account,
             termStart = termStart,
             onBack = onBack,
-            onOpen = { id ->
-                val route = appRouteOf(id)
-                if (route != null) onNavigate(route) else Host.notify("此消息暂时无法打开")
-            },
+            open = onNavigate,
+            isCurrent = isCurrent,
         )
     }
 }
@@ -83,40 +87,55 @@ private class PhoneInboxSource(
     private val owner: String?,
     private val epoch: Long,
     private val lms: PhoneLms?,
+    private val feeds: InboxFeedState,
+    private val school: InboxSource,
     private val expired: () -> Unit,
-) : InboxSource {
-    private val lock = Mutex()
+) : InboxSource by school {
     private val notices = PhoneNotices()
 
     private fun current() = owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
 
-    override fun isDue(account: String?, now: Long): Boolean {
-        if (account != owner || !current()) return false
-        val data = InboxStore.load(owner)
-        return data.schoolFetchedAt == 0L || (lms != null && InboxCategories.LMS !in data.todos) ||
-            now - data.schoolFetchedAt !in 0L until INBOX_REFRESH_MS
+    override suspend fun refresh(account: String?) {
+        if (account != owner || !current()) return
+        school.refresh(account)
+        refreshFeeds(manual = true)
     }
 
-    // A failed source must never replace the previous todo list with an empty one.
-    override suspend fun refresh(account: String?) = lock.withLock {
-        if (account != owner || !current()) return@withLock
+    private fun publish(write: () -> Unit) = mobileAccounts.withIdentityLock {
+        if (current()) write()
+    }
+
+    suspend fun refreshFeeds(manual: Boolean) = feeds.lock.withLock {
+        if (!current()) return@withLock
         suspend fun attempt(label: String, load: suspend () -> Unit): String? = try {
             load()
             null
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (e is SessionExpiredFailure) throw e
+            if (e is CancellationException || e is SessionExpiredFailure || e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
             label
         }
 
         val failed = try {
             coroutineScope {
-                val tasks = mutableListOf(async { attempt("校园通知") { refreshNotices() } })
-                if (lms != null) {
-                    tasks += async { attempt("思源待办") { refreshTodos(lms) } }
-                    tasks += async { attempt("思源消息") { refreshMessages(lms) } }
-                }
-                tasks.awaitAll().filterNotNull()
+                val now = Clock.System.now().toEpochMilliseconds()
+                val noticeTtl = HomeRefreshPolicy.interval(HomeRefreshPolicy.NOTICES_MS, manual)
+                val earlyLms = manual && mobileAccounts.isSiteReady(epoch, com.xjtu.toolbox.auth.LoginType.LMS)
+                val lmsTtl = HomeRefreshPolicy.interval(HomeRefreshPolicy.LMS_MS, earlyLms)
+                val notices = if (HomeRefreshPolicy.due(now, feeds.noticesAt, noticeTtl)) {
+                    async { attempt("校园通知") { refreshNotices() } }
+                } else null
+                val learning = if (lms != null && HomeRefreshPolicy.due(now, feeds.lmsAt, lmsTtl)) {
+                    listOf(
+                        async { attempt("思源待办") { refreshTodos(lms) } },
+                        async { attempt("思源消息") { refreshMessages(lms) } },
+                    )
+                } else emptyList()
+                val noticeFailure = notices?.await()
+                val lmsFailures = learning.awaitAll().filterNotNull()
+                if (notices != null && noticeFailure == null) feeds.noticesAt = now
+                if (learning.isNotEmpty() && lmsFailures.isEmpty()) feeds.lmsAt = now
+                listOfNotNull(noticeFailure) + lmsFailures
             }
         } catch (e: Exception) {
             if (e !is SessionExpiredFailure) throw e
@@ -125,7 +144,6 @@ private class PhoneInboxSource(
         }
         if (!current()) return@withLock
         if (failed.isNotEmpty()) throw InboxRefreshFailure(failed)
-        InboxStore.setSchoolFetchedAt(Clock.System.now().toEpochMilliseconds(), owner)
     }
 
     private suspend fun refreshNotices() {
@@ -137,7 +155,7 @@ private class PhoneInboxSource(
         val page = notices.merged(feeds, 1)
         if (!current()) return
         val items = page.items.filter { rules[it.source]?.accepts(it.title) != false }.map(OwnInbox::notice)
-        InboxStore.post(items, owner)
+        publish { InboxStore.post(items, owner) }
         check(page.skipped.isEmpty())
     }
 
@@ -156,7 +174,7 @@ private class PhoneInboxSource(
                 exam = todo.type == "exam",
             )
         }
-        if (current()) InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(due), owner)
+        publish { InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(due), owner) }
     }
 
     private suspend fun refreshMessages(api: PhoneLms) {
@@ -178,7 +196,9 @@ private class PhoneInboxSource(
                 route = AppRoute.Lms(course, activity).id,
             )
         }
-        InboxStore.post(items, owner)
-        InboxStore.markRead(read)
+        publish {
+            InboxStore.post(items, owner)
+            InboxStore.markRead(read, owner)
+        }
     }
 }

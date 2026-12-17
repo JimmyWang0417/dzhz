@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.inbox.InboxSource
+import com.xjtu.toolbox.inbox.SchoolInboxSource
+import com.xjtu.toolbox.inbox.SchoolInboxTransport
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
@@ -252,6 +255,37 @@ internal class KtorAccounts(
             withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = true) }
         }
     )
+
+    fun schoolInbox(epoch: Long, accountId: String?, silent: Boolean): InboxSource {
+        fun checkOwner() {
+            if (visibleEpoch.value != epoch || AccountContext.switchEpoch != epoch ||
+                AccountContext.activeAccountId != accountId || committed.value?.account?.accountId != accountId
+            ) throw AccountSwitchedException("")
+        }
+        return SchoolInboxSource(
+            connect = { account, interactive ->
+                if (accountId == null || account != accountId) null else withAccount(epoch) { owner ->
+                    checkOwner()
+                    owner.loginSite(LoginType.YWTB, interactive)
+                    SchoolInboxTransport { endpoint ->
+                        withAccount(epoch) { live ->
+                            checkOwner()
+                            if (live !== owner) throw AccountSwitchedException("")
+                            live.readSchoolInbox(endpoint, interactive)
+                        }
+                    }
+                }
+            },
+            dispatcher = Dispatchers.IO,
+            silent = silent,
+            publishIfCurrent = { publish ->
+                withIdentityLock {
+                    checkOwner()
+                    publish()
+                }
+            },
+        )
+    }
 
     internal suspend fun <T> withAccount(epoch: Long, call: suspend (CampusSession) -> T): T {
         val caller = currentCoroutineContext()

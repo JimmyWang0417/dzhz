@@ -100,7 +100,7 @@ python3 harmony/tools/smoke.py --extended
 
 ## 维护与持续集成
 
-[薄壳检查](tests/policy/check_shell.py)核对平台 Composable、ArkUI 控件、站点地址和登录入口，并禁止在应用构建脚本里截取或改写共享源码。[现存清单](tests/policy/shell-exceptions.txt)同时记录平台接口和仍待移除的旧实现，计数不代表验收通过。迁回共享层时同步删减对应行。新例外需单独审查。
+[薄壳检查](tests/policy/check_shell.py)核对平台 Composable、ArkUI 控件、站点地址和登录入口，并禁止在应用构建脚本里截取或改写共享源码。[现存清单](tests/policy/shell-exceptions.txt)同时记录平台接口和仍待移除的旧实现，计数不代表验收通过。迁回共享层时同步删减对应行。GitHub Actions 对照上一次清单变更，PR 和推送还会对照目标提交或推送前的清单。新增条目、更换路径及增加次数均会失败。仅修改例外文件不能放行新实现。
 
 ### 共享页面与平台边界
 
