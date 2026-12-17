@@ -197,10 +197,10 @@ private fun YearReport.gradesSlide(): String? = grades?.let { g ->
     slide("今年出分的课", PAPER_FROM, PAPER_TO, monthColor(2), null) {
         lead("trophy", "今年出分的课")
         celebrate = g.gpa >= 3.8
-        big("%.2f".format(g.gpa), 76, sens = true)
+        big("%.2f".formatReportFields(g.gpa), 76, sens = true)
         small("GPA · 包括去年秋季学期（1 月出的分）、今年春季和小学期")
         fact("课程", "${g.count} 门", "book")
-        fact("学分", "%.1f".format(g.credits), "star")
+        fact("学分", "%.1f".formatReportFields(g.credits), "star")
         g.best?.let { fact("最高分", scoreLabel(it), "medal") }
         if (g.top95 > 0) fact("95 分以上", "${g.top95} 门", "sparkle")
         g.best?.let {
@@ -224,7 +224,7 @@ private fun YearReport.spendSlide(): String? = card?.let { c ->
         count(c.spend.toLong(), 66, pre = "¥", sens = true)
         if (c.isPartial) small("本机的流水从 ${c.firstTx?.time?.take(10)?.let { LocalDate.parse(it).md() } ?: "年中"} 开始，前面的没算进来")
         raw(monthCurve(c.monthly, until.monthNumber))
-        c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".format(v)) }
+        c.priciestDay?.let { (d, v) -> note("coin", "花得最多的一天是 ${d.md()}，¥%.0f".formatReportFields(v)) }
         c.topCanteen?.let { (name, n) -> note("store", "去得最多的是$name，$n 次") }
         if (c.meals >= 100) quote("一年 ${c.meals} 顿饭，不管哪天多忙，至少没饿着自己")
     }
@@ -396,15 +396,15 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
 private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这几年", PAPER_FROM, PAPER_TO, monthColor(10), null) {
     lead("book", "你在交大的这几年")
     count(j.courses.toLong(), 72, suf = "门课")
-    small("从 ${c.enrollYear} 年秋天拖着箱子进校，到现在已经通过了 ${"%.1f".format(j.credits)} 学分")
+    small("从 ${c.enrollYear} 年秋天拖着箱子进校，到现在已经通过了 ${"%.1f".formatReportFields(j.credits)} 学分")
     raw(termCurve(j.terms))
     val sorted = j.terms.sortedByDescending { it.second }
     // 「最高」要真的拉开（比第二高 0.05 以上）；首尾差 0.3 以上才说涨了。往下走的不说
     if (sorted.size >= 3 && sorted[0].second - sorted[1].second >= 0.05) {
-        note("medal", "${sorted[0].first}的 GPA %.2f，是最高的一学期".format(sorted[0].second))
+        note("medal", "${sorted[0].first}的 GPA %.2f，是最高的一学期".formatReportFields(sorted[0].second))
     }
     val rise = j.terms.last().second - j.terms.first().second
-    if (rise >= 0.3) note("chart", "从${j.terms.first().first}到${j.terms.last().first}，GPA 涨了 %.2f".format(rise))
+    if (rise >= 0.3) note("chart", "从${j.terms.first().first}到${j.terms.last().first}，GPA 涨了 %.2f".formatReportFields(rise))
     if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
     j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
     if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，后来一门一门都补回来了，成绩单上没留下欠账")
@@ -428,7 +428,7 @@ private fun termCurve(terms: List<Pair<String, Double>>): String {
         append("<path class=\"ln\" pathLength=\"100\" d=\"$d\"/>")
         pts.forEachIndexed { i, (px, py) ->
             append("<circle class=\"pt\" style=\"--c:${monthColor(10)};transition-delay:${400 + i * 90}ms\" cx=\"${px.c1()}\" cy=\"${py.c1()}\" r=\"4.5\"/>")
-            append("<text class=\"pk sens\" x=\"${px.c1()}\" y=\"${(py - 10).c1()}\">${"%.2f".format(terms[i].second)}</text>")
+            append("<text class=\"pk sens\" x=\"${px.c1()}\" y=\"${(py - 10).c1()}\">${"%.2f".formatReportFields(terms[i].second)}</text>")
             append("<text x=\"${px.c1()}\" y=\"${h - 6}\">${esc(terms[i].first.removePrefix("大"))}</text>")
         }
         append("</svg>")
@@ -658,7 +658,7 @@ section.on .yr-letter p{transition:opacity .7s ease calc(2s + var(--i,0) * .5s),
 """
 
 /** SVG 坐标：一位小数、固定用「.」作小数点（跟系统语言区域走会变成「12,5」，整张图就坏了）。 */
-private fun Double.c1(): String = String.format(java.util.Locale.ROOT, "%.1f", this)
+private fun Double.c1(): String = reportDecimal(this, 1)
 
 /** 12 个月的花销曲线：一笔画出来，每个月一个彩色的点。[lastMonth] 之后的月份还没到，不画。 */
 private fun monthCurve(monthly: List<Double>, lastMonth: Int): String {

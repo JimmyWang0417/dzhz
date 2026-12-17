@@ -3,7 +3,7 @@
 
 用法（在仓库根目录、完整 git 历史下）：
   GITHUB_TOKEN=... python3 .github/scripts/project_story.py out.json
-  GITHUB_TOKEN=... python3 .github/scripts/project_story.py --kotlin app/src/main/java/com/xjtu/toolbox/termreport/ProjectStorySnapshot.kt
+  GITHUB_TOKEN=... python3 .github/scripts/project_story.py --kotlin data/src/reportMain/kotlin/com/xjtu/toolbox/termreport/ProjectStorySnapshot.kt
 
 讨论区只有 GraphQL 能拿，必须带 token；本地可用 `GITHUB_TOKEN=$(gh auth token)`。
 时间一律换成北京时间。

@@ -40,27 +40,6 @@ import kotlinx.datetime.plus
 
 private const val TAG = "TermReportFill"
 
-/** [UNAVAILABLE]：学校那边就没有这块（如新考勤系统里没有这个学期），记下来以后不再拉、也不提示去加载。 */
-enum class FillState { WAITING, RUNNING, DONE, SKIPPED, UNAVAILABLE, FAILED }
-
-private val unavailableStore get() = com.xjtu.toolbox.platform.keyValueStore("term_report_unavailable")
-private fun unavailableKey(account: String?, code: String, key: String) = "${account.orEmpty()}|$code|$key"
-
-/** 这学期确认拿不到的几块（按 [TermDataFill] 的 key）。 */
-fun unavailableBlocks(account: String?, code: String): Set<String> =
-    TermDataFill.KEYS.filterTo(HashSet()) { key ->
-        // 兼容旧版误记为永久不可用的体测结果。
-        key != TermDataFill.FITNESS && unavailableStore.getString(unavailableKey(account, code, key)) != null
-    }
-
-/** 总结里「还没读到 X」的 X → 补齐步骤的 key。 */
-val MISSING_LABEL_KEYS = mapOf(
-    "课表" to TermDataFill.SCHEDULE, "考勤" to TermDataFill.ATTENDANCE, "成绩" to TermDataFill.GRADES,
-    "校园卡" to TermDataFill.CARD, "体测" to TermDataFill.FITNESS,
-)
-
-data class FillStep(val key: String, val label: String, val state: FillState = FillState.WAITING, val note: String = "")
-
 /**
  * 学期总结生成前，把本机不全的几块用 App 现成的取数接口补上：课表、考勤（整学期）、成绩、
  * 校园卡流水（整学期）、体测。[plan] 只看本地缓存、不联网；[run] 逐项去拉，每项单独超时、
@@ -222,12 +201,12 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     }
 
     companion object {
-        const val SCHEDULE = "schedule"
-        const val ATTENDANCE = "attendance"
-        const val GRADES = "grades"
-        const val CARD = "card"
-        const val FITNESS = "fitness"
-        val KEYS = listOf(SCHEDULE, ATTENDANCE, GRADES, CARD, FITNESS)
+        const val SCHEDULE = ReportFillKey.SCHEDULE
+        const val ATTENDANCE = ReportFillKey.ATTENDANCE
+        const val GRADES = ReportFillKey.GRADES
+        const val CARD = ReportFillKey.CARD
+        const val FITNESS = ReportFillKey.FITNESS
+        val KEYS = ReportFillKey.KEYS
         /** 成绩缓存文件名，和 appJwappScoreCache 同一个。 */
         private const val GRADE_KEY = "score_all_terms"
         /** 成绩出得晚：缓存超过半天就重拉一次。 */

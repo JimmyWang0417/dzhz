@@ -4,7 +4,7 @@ package com.xjtu.toolbox.termreport
  * 「关于岱宗盒子」的数据快照，截至 2026-12-16（北京时间）。线上有更新的就用线上那份（见 [ProjectStory]）。
  *
  * 更新：在仓库根目录跑
- * `GITHUB_TOKEN=$(gh auth token) python3 .github/scripts/project_story.py --kotlin data/src/commonMain/kotlin/com/xjtu/toolbox/termreport/ProjectStorySnapshot.kt`
+ * `GITHUB_TOKEN=$(gh auth token) python3 .github/scripts/project_story.py --kotlin data/src/reportMain/kotlin/com/xjtu/toolbox/termreport/ProjectStorySnapshot.kt`
  *
  * 不是 internal：App 里的演示报告（TermReportDemo）跨模块读它。
  */

@@ -27,7 +27,6 @@ import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
@@ -106,7 +105,7 @@ private fun reportBlocks(term: KnownTerm): List<Pair<String, AppRoute>> = listOf
 )
 
 /** 回顾存档时从本机数据判断缺项，保留存档原本的页面和内容。 */
-suspend fun cachedReportMissing(env: ReportAnalysisEnv, term: KnownTerm): List<Pair<String, AppRoute>> = withContext(Dispatchers.IO) {
+suspend fun cachedReportMissing(env: ReportAnalysisEnv, term: KnownTerm): List<Pair<String, AppRoute>> = withContext(env.reportDispatcher) {
     val account = env.reportAccountId
     val unavailable = unavailableBlocks(account, term.code)
     reportBlocks(term).filter { (label, route) ->
@@ -115,7 +114,7 @@ suspend fun cachedReportMissing(env: ReportAnalysisEnv, term: KnownTerm): List<P
 }
 
 suspend fun cachedReportHasBlock(env: ReportAnalysisEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean =
-    withContext(Dispatchers.IO) { hasCachedReportBlock(env, term, route, account) }
+    withContext(env.reportDispatcher) { hasCachedReportBlock(env, term, route, account) }
 
 private suspend fun hasCachedReportBlock(env: ReportAnalysisEnv, term: KnownTerm, route: AppRoute, account: String?): Boolean {
     val code = term.code
@@ -370,7 +369,7 @@ internal fun companionTermCount(all: List<KnownTerm>, term: KnownTerm, installed
 }
 
 /** 按日期范围逐块读缓存，所以学期结束后过一阵再生成也一样准（成绩出得晚，刷新一下就有）。 */
-suspend fun loadTermReport(env: ReportAnalysisEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(Dispatchers.IO) {
+suspend fun loadTermReport(env: ReportAnalysisEnv, term: KnownTerm, refreshProjectStory: Boolean = true): TermReport = withContext(env.reportDispatcher) {
     val account = env.reportAccountId
     val start = term.startDate
     val end = term.endDate
@@ -475,7 +474,7 @@ internal fun libraryStats(account: String?, start: LocalDate, until: LocalDate):
         cancelled = cards.count { "取消" in it.status },
         perWeekday = weekdays.toList(),
         earliestIn = marks.filter { (m, _) -> listOf("使用中", "已签到", "已入馆", "在馆").any { it in m.status } }
-            .map { (_, t) -> "%02d:%02d".format(t.hour, t.minute) }.filter { it >= "05:00" }.minOrNull(),
+            .map { (_, t) -> "%02d:%02d".formatReportFields(t.hour, t.minute) }.filter { it >= "05:00" }.minOrNull(),
         leaves = marks.count { (m, _) -> "离开" in m.status || "暂离" in m.status },
     )
 }
@@ -524,7 +523,7 @@ private suspend fun dailyActivity(env: ReportAnalysisEnv, account: String?, code
         .forEach { bump(localOf(it.submittedAt).date, 3) }
     val cardPerDay = HashMap<LocalDate, Int>()
     (termCardTransactions(env, account, code) ?: env.cardSnapshot(account)?.transactions)
-        ?.forEach { tx -> dateOf(tx.time)?.let { cardPerDay.merge(it, 1, Int::plus) } }
+        ?.forEach { tx -> dateOf(tx.time)?.let { cardPerDay.addReportCount(it, 1) } }
     cardPerDay.forEach { (d, c) -> bump(d, c.coerceAtMost(6)) }
     AppUsage.between(start, until).filter { it.second == "launch" }
         .forEach { (d, _, c) -> bump(d, ((c + 2) / 3).toInt().coerceAtMost(4)) }
@@ -647,13 +646,13 @@ private suspend fun crossInsights(
                 add(CrossInsight(
                     "bolt",
                     "最忙也最舍得花",
-                    "${weekdayName(busyCourseDay.index)}既是课最满的一天，也是校园卡花得最多的一天（共 ¥%.0f）".format(busySpendDay.value),
+                    "${weekdayName(busyCourseDay.index)}既是课最满的一天，也是校园卡花得最多的一天（共 ¥%.0f）".formatReportFields(busySpendDay.value),
                 ))
             } else {
                 add(CrossInsight(
                     "coffee",
                     "上课与消费错峰",
-                    "课最满在${weekdayName(busyCourseDay.index)}，花钱最多却在${weekdayName(busySpendDay.index)}（¥%.0f）".format(busySpendDay.value),
+                    "课最满在${weekdayName(busyCourseDay.index)}，花钱最多却在${weekdayName(busySpendDay.index)}（¥%.0f）".formatReportFields(busySpendDay.value),
                 ))
             }
         }
@@ -688,11 +687,11 @@ private suspend fun courseStats(env: ReportAnalysisEnv, account: String?, code: 
         total += active.size * sections
         if (c.dayOfWeek in 1..7) perWeekday[c.dayOfWeek - 1] += active.size * sections
         if (c.startSection == 1) early += active.size
-        active.forEach { w -> perDay.merge(w * 10 + c.dayOfWeek, sections, Int::plus) }
+        active.forEach { w -> perDay.addReportCount(w * 10 + c.dayOfWeek, sections) }
         c.teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }
-            .forEach { teachers.merge(it, active.size * sections, Int::plus) }
-        if (c.location.isNotBlank()) buildings.merge(buildingOf(c.location), active.size * sections, Int::plus)
-        if (c.courseName.isNotBlank()) byCourse.merge(c.courseName.trim(), active.size * sections, Int::plus)
+            .forEach { teachers.addReportCount(it, active.size * sections) }
+        if (c.location.isNotBlank()) buildings.addReportCount(buildingOf(c.location), active.size * sections)
+        if (c.courseName.isNotBlank()) byCourse.addReportCount(c.courseName.trim(), active.size * sections)
         for (s in c.startSection..c.endSection.coerceAtLeast(c.startSection)) {
             periods[if (s <= 4) 0 else if (s <= 8) 1 else 2] += active.size
         }
@@ -791,7 +790,7 @@ private suspend fun gradeStats(env: ReportAnalysisEnv, account: String?, code: S
 fun scoreLabel(item: ScoreItem): String {
     val raw = item.score.trim()
     val value = item.scoreValue ?: return raw
-    val num = if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".format(value)
+    val num = if (value % 1.0 == 0.0) value.toInt().toString() else "%.1f".formatReportFields(value)
     return when {
         raw.isEmpty() -> num
         raw.toDoubleOrNull() != null -> raw

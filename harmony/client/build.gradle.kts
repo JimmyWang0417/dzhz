@@ -103,6 +103,7 @@ kotlin {
                 "feature/campus", "feature/attendance", "feature/account", "feature/score", "feature/webvpn",
                 "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings")
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
+            kotlin.srcDir(repo.resolve("data/src/reportMain/kotlin"))
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
                 "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")

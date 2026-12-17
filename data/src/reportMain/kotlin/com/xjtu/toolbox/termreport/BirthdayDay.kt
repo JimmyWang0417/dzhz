@@ -12,7 +12,7 @@ import kotlinx.datetime.plus
  * 生日那天留下的记录：上了什么课、在哪吃了一顿、约了图书馆哪里。
  *
  * 只在那天确实有记录时才说（有课、刷过卡、约过座，至少一样）；一样都没有就不提，
- * 不替人猜那天在哪、和谁过。生日来自学籍资料，只有 Android 端读得到（见 [TermReportEnv.birthday]）。
+ * 不替人猜那天在哪、和谁过。生日来自学籍资料，由当前宿主提供（见 [ReportAnalysisEnv.birthday]）。
  */
 data class BirthdayDay(val date: LocalDate, val line: String)
 

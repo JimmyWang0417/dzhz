@@ -121,15 +121,15 @@ fun TermReport.titleCandidates(): List<TermTitle> {
             add(TermTitle(name, reason, score, score.coerceAtMost(SCORE_CAP) * rarity))
         }
         grades?.let { g ->
-            add(listOf("学业优等生"), "GPA %.2f".format(g.gpa), g.gpa / 3.8, 0.95)
+            add(listOf("学业优等生"), "GPA %.2f".formatReportFields(g.gpa), g.gpa / 3.8, 0.95)
             add(listOf("高分收割机"), "${g.top95} 门 95 分以上", g.top95 / 2.0, 1.1)
             g.previousGpa?.let { p ->
                 val d = g.gpa - p
-                add(listOf("逆风上扬"), "GPA 比上学期高 %.2f".format(d), d / 0.4, 1.25)
-                add(listOf("稳步向上"), "GPA 比上学期高 %.2f".format(d), d / 0.15 * 0.9, 1.05)
+                add(listOf("逆风上扬"), "GPA 比上学期高 %.2f".formatReportFields(d), d / 0.4, 1.25)
+                add(listOf("稳步向上"), "GPA 比上学期高 %.2f".formatReportFields(d), d / 0.15 * 0.9, 1.05)
             }
-            add(listOf("均衡发展"), "均分 %.1f".format(g.average), (g.average - 70) / 15, 0.8)
-            add(listOf("满载而归"), "%.1f 学分".format(g.credits), g.credits / 30, 0.75)
+            add(listOf("均衡发展"), "均分 %.1f".formatReportFields(g.average), (g.average - 70) / 15, 0.8)
+            add(listOf("满载而归"), "%.1f 学分".formatReportFields(g.credits), g.credits / 30, 0.75)
         }
         courses?.let { c ->
             add(listOf("早八战士"), "早八 ${c.earlyClasses} 次", c.earlyClasses / 40.0, 1.0)
@@ -149,12 +149,12 @@ fun TermReport.titleCandidates(): List<TermTitle> {
                 add(listOf("早饭不缺席"), "吃了 ${m.breakfastDays} 天早饭", m.breakfastDays / 40.0, 1.05)
                 add(listOf("好好吃饭"), "在学校吃了 ${m.meals} 顿", m.meals / 220.0, 0.8)
                 add(listOf("饮品爱好者"), "饮品 ${m.drinks} 次", m.drinks / 25.0, 1.1)
-                add(listOf("精打细算"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
-                add(listOf("犒劳自己"), "平均一顿 ¥%.1f".format(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
+                add(listOf("精打细算"), "平均一顿 ¥%.1f".formatReportFields(m.avgMeal), if (m.meals >= 60 && m.avgMeal > 0) 11.0 / m.avgMeal else 0.0, 1.0)
+                add(listOf("犒劳自己"), "平均一顿 ¥%.1f".formatReportFields(m.avgMeal), if (m.meals >= 30) m.avgMeal / 20.0 else 0.0, 1.05)
                 m.canteen?.let { (name, n) -> add(listOf("${name}老顾客"), "去了 $n 次", n / 60.0, 1.0) }
             }
             add(listOf("从早吃到晚"), "最长一天从 ${c.longestMealDay?.second} 吃到 ${c.longestMealDay?.third}", if (c.longestMealDay != null) 0.95 else 0.0, 1.1)
-            add(listOf("日子过得丰富"), "一学期花了 ¥%.0f".format(c.spend), c.spend / 5000.0, 0.9)
+            add(listOf("日子过得丰富"), "一学期花了 ¥%.0f".formatReportFields(c.spend), c.spend / 5000.0, 0.9)
         }
         todos?.let { t ->
             add(listOf("说到做到"), "待办完成率 ${(t.rate * 100).toInt()}%", if (t.created >= 10) t.rate / 0.85 else 0.0, 1.05)
@@ -234,7 +234,7 @@ fun TermReport.highlights(): List<String> = buildList {
         c.meal?.latest?.let { add("最晚的一顿：${it.stamp()} · ${it.displayMerchant}") }
         c.meal?.earliest?.let { add("最早的一顿：${it.stamp()} · ${it.displayMerchant}") }
         c.meal?.canteen?.let { add("最常去：${it.first}（${it.second} 次）") }
-        c.priciestDay?.let { (d, v) -> add("花钱最多的一天：${d.md()}，¥%.0f".format(v)) }
+        c.priciestDay?.let { (d, v) -> add("花钱最多的一天：${d.md()}，¥%.0f".formatReportFields(v)) }
     }
     usage?.topFeatures?.firstOrNull()?.let { add("最常打开：${it.first}（${it.second} 次）") }
     agent?.peakHour?.let { add("最常在 $it 点找小岱") }
@@ -338,8 +338,8 @@ fun TermReport.nextTerm(): NextTerm {
         grades?.let { g ->
             val d = g.previousGpa?.let { g.gpa - it }
             when {
-                d != null && d >= 0.1 -> add("GPA 涨了 %.2f，这学期的方法管用，接着用".format(d))
-                g.gpa >= 3.7 -> add("GPA %.2f，继续保持".format(g.gpa))
+                d != null && d >= 0.1 -> add("GPA 涨了 %.2f，这学期的方法管用，接着用".formatReportFields(d))
+                g.gpa >= 3.7 -> add("GPA %.2f，继续保持".formatReportFields(g.gpa))
             }
             if (g.top95 > 0) add("${g.top95} 门拿到 95 分或 A+，相关的选修和竞赛可以看看")
         }
@@ -371,7 +371,7 @@ fun TermReport.nextTerm(): NextTerm {
     val goals = buildList {
         grades?.let { g ->
             val target = (g.gpa + if (g.gpa < 3.0) 0.2 else if (g.gpa < 4.0) 0.1 else 0.0).coerceAtMost(4.3)
-            add(Triple("GPA", if (target > g.gpa + 0.001) "冲 %.2f".format(target) else "守住 %.2f".format(g.gpa), "trophy"))
+            add(Triple("GPA", if (target > g.gpa + 0.001) "冲 %.2f".formatReportFields(target) else "守住 %.2f".formatReportFields(g.gpa), "trophy"))
         }
         attendance?.let { a ->
             add(Triple("迟到", if (a.late == 0) "继续 0 次" else "≤ ${a.late / 2} 次", "clock"))

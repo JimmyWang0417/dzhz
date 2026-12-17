@@ -200,4 +200,3 @@ object TermReportGrades {
 }
 
 /** 一条待发的总结提醒：发出去之后调 [commit] 记下「已提醒」。 */
-class ReportReminder(val title: String, val text: String, val commit: () -> Unit)

@@ -23,6 +23,7 @@ kotlin {
     jvm()
 
     sourceSets {
+        commonMain { kotlin.srcDir("src/reportMain/kotlin") }
         commonMain.dependencies {
             // api：okhttp 与 jsoup 的类型出现在公开签名里。
             api(libs.okhttp)

@@ -6,11 +6,13 @@ import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.home.HomeStat
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 
 /** JVM 宿主在共享统计接口之外提供原有补齐会话和文件目录。 */
 interface TermReportEnv : ReportAnalysisEnv {
     override val reportAccountId get() = AccountContext.activeAccountId
     override val reportAccountType get() = AccountContext.activeAccountType
+    override val reportDispatcher get() = Dispatchers.IO
 
     override fun rememberedReportTerms() = reportCalendar.rememberedTerms()
     override suspend fun reportTerms(history: Boolean) = if (history) knownTermsWithHistory() else knownTerms()

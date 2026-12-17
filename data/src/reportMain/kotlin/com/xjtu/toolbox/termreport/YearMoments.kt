@@ -169,7 +169,7 @@ internal fun rareMoments(txs: List<Transaction>, libraryDays: Map<LocalDate, Str
         if (priciest != null && -priciest.amount >= maxOf(35.0, avg * 2.5)) {
             dateOf(priciest.time)?.let { d ->
                 val where = canteenOf(priciest.displayMerchant).ifBlank { "学校里" }
-                out += RareMoment(d, "最贵的一顿", "在${where}花了 ¥%.0f，是今年最奢侈的一顿，那天在庆祝什么吗？".format(-priciest.amount))
+                out += RareMoment(d, "最贵的一顿", "在${where}花了 ¥%.0f，是今年最奢侈的一顿，那天在庆祝什么吗？".formatReportFields(-priciest.amount))
             }
         }
     }

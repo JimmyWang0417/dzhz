@@ -15,7 +15,7 @@ internal fun TermReport.compareNote(label: String, now: Number, before: Number, 
     val a = now.toDouble() / term.weeks.coerceAtLeast(1)
     val b = p.perWeek(before)
     if (b <= 0.0 || a <= 0.0) return null
-    fun fmt(v: Double) = if (unit == "元") "¥%.0f".format(v) else if (v >= 10) "%.0f $unit".format(v) else "%.1f $unit".format(v)
+    fun fmt(v: Double) = if (unit == "元") "¥%.0f".formatReportFields(v) else if (v >= 10) "%.0f $unit".formatReportFields(v) else "%.1f $unit".formatReportFields(v)
     val ratio = a / b - 1
     return when {
         // 差得不多就是差不多：花钱、吃饭本来就一周多一周少，门槛更高（[noise]）
@@ -84,16 +84,16 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     small("这台手机上的流水从 ${c.from.md()} 开始，前面的没算进来")
                 }
                 fact("刷卡天数", "${c.activeDays} 天", "calendar")
-                if (c.activeDays > 0) fact("日均", "¥%.1f".format(c.spend / c.activeDays), "coin")
+                if (c.activeDays > 0) fact("日均", "¥%.1f".formatReportFields(c.spend / c.activeDays), "coin")
                 val maxCat = c.categories.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
-                c.categories.take(3).forEach { (name, v) -> hbar(name, "¥%.0f".format(v), (v / maxCat).toFloat()) }
+                c.categories.take(3).forEach { (name, v) -> hbar(name, "¥%.0f".formatReportFields(v), (v / maxCat).toFloat()) }
                 // 最高那月比月均多两成以上才说「花得最多」
                 val monthAvg = c.monthly.map { it.second }.average().takeIf { !it.isNaN() } ?: 0.0
                 c.monthly.maxByOrNull { it.second }?.takeIf { it.second >= monthAvg * 1.2 }?.let { (m, v) ->
-                    note("flame", "${monthName(m)}花得最多（¥%.0f）".format(v) +
+                    note("flame", "${monthName(m)}花得最多（¥%.0f）".formatReportFields(v) +
                         (c.topWeekday?.let { (d, _) -> "，${weekdayName(d)}最舍得花钱" } ?: ""))
                 }
-                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".format(-it.amount)) }
+                c.priciest?.let { note("coin", "单笔最大：${it.stamp()} 在${it.displayMerchant}，¥%.0f".formatReportFields(-it.amount)) }
                 if (!c.isPartial) previous?.spend?.let { compareNote("每周花销", c.spend, it, "元", noise = 0.15)?.let { t -> note("chart", t) } }
                 quote(
                     if (c.recharges >= 10) "充了 ${c.recharges} 次卡，在学校把日子过得很踏实"
@@ -106,7 +106,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 add(slide("吃饭", "#22131A", "#4A1E2B", "#FDA4AF", Hero.BOWL) {
                     lead("bowl", "这学期你在食堂吃了")
                     count(m.meals.toLong(), 70, suf = "顿")
-                    small("平均一顿 ¥%.1f · 餐饮占支出的 %d%%".format(m.avgMeal, (m.mealShare * 100).toInt()))
+                    small("平均一顿 ¥%.1f · 餐饮占支出的 %d%%".formatReportFields(m.avgMeal, (m.mealShare * 100).toInt()))
                     val first = m.earliest?.time?.drop(11)?.take(5)
                     val last = m.latest?.time?.drop(11)?.take(5)
                     if (first != null && last != null) {
@@ -140,7 +140,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 lead("book", "这学期你上了")
                 count(c.courses.toLong(), 64, suf = "门课")
                 fact("总节数", "${c.totalSections} 节 · ${Equivalents.classHours(c.totalSections)}h", "list")
-                fact("早八", "${c.earlyClasses} 次（周均 ${"%.1f".format(c.earlyClasses.toFloat() / weeks)}）", "sunrise")
+                fact("早八", "${c.earlyClasses} 次（周均 ${"%.1f".formatReportFields(c.earlyClasses.toFloat() / weeks)}）", "sunrise")
                 val weekend = c.perWeekday.drop(5).sum()
                 val shownDays = if (weekend > 0) c.perWeekday else c.perWeekday.take(5)
                 val max = (shownDays.maxOrNull() ?: 0).coerceAtLeast(1)
@@ -152,7 +152,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 }
                 busy?.let {
                     note("bolt", "${weekdayName(it.index)}课最多" +
-                        "，周均 ${"%.1f".format(it.value.toFloat() / weeks)} 节")
+                        "，周均 ${"%.1f".formatReportFields(it.value.toFloat() / weeks)} 节")
                 }
                 when {
                     c.busiestDay.second >= 8 -> note("flame", "单日最多 ${c.busiestDay.second} 节，从早到晚连轴转")
@@ -215,10 +215,10 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
             add(slide("成绩", "#1D1433", "#431D52", "#F9A8D4", Hero.TROPHY) {
                 lead("trophy", "这学期的 GPA")
                 celebrate = g.gpa >= 3.8 || (g.history.size >= 2 && g.history.maxOf { it.second } <= g.gpa)
-                big("%.2f".format(g.gpa), 76, sens = true)
+                big("%.2f".formatReportFields(g.gpa), 76, sens = true)
                 fact("课程", "${g.count} 门", "book")
-                fact("学分", "%.1f".format(g.credits), "star")
-                fact("均分", "%.1f".format(g.average), "chart", sens = true)
+                fact("学分", "%.1f".formatReportFields(g.credits), "star")
+                fact("均分", "%.1f".formatReportFields(g.average), "chart", sens = true)
                 g.best?.let { fact("最高分", scoreLabel(it), "trophy") }
                 stacked(g.bands)
                 when {
@@ -237,9 +237,9 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val d = g.gpa - p
                     when {
                         // 差不到 0.1 不算涨跌：一两门课的分数就能带出这点差
-                        d >= 0.3 -> "比上学期高了 %.2f，付出的心血都在成绩单上了".format(d)
-                        d >= 0.1 -> "比上学期高了 %.2f，平时多花在书上的那些时间没有白费".format(d)
-                        d <= -0.1 -> "比上学期低了 %.2f，难啃的课赶上同一学期，分数有起伏很正常".format(-d)
+                        d >= 0.3 -> "比上学期高了 %.2f，付出的心血都在成绩单上了".formatReportFields(d)
+                        d >= 0.1 -> "比上学期高了 %.2f，平时多花在书上的那些时间没有白费".formatReportFields(d)
+                        d <= -0.1 -> "比上学期低了 %.2f，难啃的课赶上同一学期，分数有起伏很正常".formatReportFields(-d)
                         else -> "和上学期基本持平，发挥一直很稳"
                     }
                 } ?: when {
@@ -261,7 +261,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     val lo = (g.history.minOf { it.second } - 0.3).coerceAtLeast(0.0)
                     val hi = g.history.maxOf { it.second }
                     vbars(g.history.map { (t, v) -> t to ((v - lo) / (hi - lo).coerceAtLeast(0.01)).toFloat() },
-                        g.history.map { "%.2f".format(it.second) }, sens = true)
+                        g.history.map { "%.2f".formatReportFields(it.second) }, sens = true)
                     val sorted = g.history.sortedByDescending { it.second }
                     val rank = sorted.indexOfFirst { it.second == g.gpa } + 1
                     // 「最高的一次」要有得比（至少 3 个学期）、也要真的拉开（比第二高 0.05 以上）
@@ -270,7 +270,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                     if (best) note("medal", "这是你 ${g.history.size} 个学期里 GPA 最高的一次")
                 } else {
                     g.heaviest?.let { h ->
-                        val credits = if (h.coursePoint % 1.0 == 0.0) h.coursePoint.toInt().toString() else "%.1f".format(h.coursePoint)
+                        val credits = if (h.coursePoint % 1.0 == 0.0) h.coursePoint.toInt().toString() else "%.1f".formatReportFields(h.coursePoint)
                         note("star", "学分最重的是「${h.courseName}」（$credits 学分），拿了 ${scoreLabel(h)}")
                     }
                 }
@@ -430,7 +430,7 @@ fun TermReport.toHtml(topInsetPx: Int = 84, bottomInsetPx: Int = 52, logoDataUri
                 count(u.launches, 66, suf = "次")
                 val useFacts = buildList {
                     add(Triple("用到它", "${u.days} 天", "calendar"))
-                    if (u.days > 0) add(Triple("日均打开", "${"%.1f".format(u.launches.toFloat() / u.days)} 次", "phone"))
+                    if (u.days > 0) add(Triple("日均打开", "${"%.1f".formatReportFields(u.launches.toFloat() / u.days)} 次", "phone"))
                     if (u.payCodeOpens > 0) add(Triple("亮付款码", "${u.payCodeOpens} 次", "qr"))
                     if (u.features > 0) add(Triple("用过功能", "${u.features} 个", "sparkle"))
                 }
@@ -875,13 +875,13 @@ internal class SlideBuilder {
         fun x(d: LocalDate) = (d.toEpochDays() - from.toEpochDays()) / span * w
         fun y(n: Int) = h - n.toDouble() / dates.size * (h - top)
         val line = buildString {
-            append("M0 %.1f".format(h))
-            dates.forEachIndexed { i, d -> append(" L%.1f %.1f L%.1f %.1f".format(x(d), y(i), x(d), y(i + 1))) }
-            append(" L%.1f %.1f".format(w, y(dates.size)))
+            append("M0 %.1f".formatReportFields(h))
+            dates.forEachIndexed { i, d -> append(" L%.1f %.1f L%.1f %.1f".formatReportFields(x(d), y(i), x(d), y(i + 1))) }
+            append(" L%.1f %.1f".formatReportFields(w, y(dates.size)))
         }
         val dots = marks.filter { it in 1..dates.size }.joinToString("") { n ->
             val cx = x(dates[n - 1]); val cy = y(n)
-            "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"3.5\" class=\"mk\"/><text x=\"%.1f\" y=\"%.1f\" text-anchor=\"%s\">$n</text>".format(
+            "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"3.5\" class=\"mk\"/><text x=\"%.1f\" y=\"%.1f\" text-anchor=\"%s\">$n</text>".formatReportFields(
                 cx, cy, cx, cy - 8, if (cx > w - 20) "end" else if (cx < 20) "start" else "middle")
         }
         raw("<svg class=\"stars\" viewBox=\"0 0 $w $h\"><path class=\"area\" d=\"$line L$w $h Z\"/>" +
@@ -947,8 +947,8 @@ internal class SlideBuilder {
     fun clock24(from: Float, to: Float, fromLabel: String, toLabel: String, caption: String) {
         val cx = 70.0; val cy = 70.0; val r = 52.0
         fun pt(h: Float, rr: Double = r): Pair<Double, Double> {
-            val a = Math.toRadians(h / 24.0 * 360 - 90)
-            return cx + rr * Math.cos(a) to cy + rr * Math.sin(a)
+            val a = (h / 24.0 * 360 - 90) * kotlin.math.PI / 180.0
+            return cx + rr * kotlin.math.cos(a) to cy + rr * kotlin.math.sin(a)
         }
         val span = ((to - from) % 24 + 24) % 24
         val (x1, y1) = pt(from)
@@ -957,16 +957,16 @@ internal class SlideBuilder {
         val ticks = (0 until 24).joinToString("") { h ->
             val (ax, ay) = pt(h.toFloat(), r + 10)
             val (bx, by) = pt(h.toFloat(), r + if (h % 6 == 0) 15 else 12)
-            "<line x1=\"%.1f\" y1=\"%.1f\" x2=\"%.1f\" y2=\"%.1f\" class=\"tick${if (h % 6 == 0) " major" else ""}\"/>".format(ax, ay, bx, by)
+            "<line x1=\"%.1f\" y1=\"%.1f\" x2=\"%.1f\" y2=\"%.1f\" class=\"tick${if (h % 6 == 0) " major" else ""}\"/>".formatReportFields(ax, ay, bx, by)
         }
         val nums = listOf(0, 6, 12, 18).joinToString("") { h ->
             val (x, y) = pt(h.toFloat(), r - 14)
-            "<text x=\"%.1f\" y=\"%.1f\">$h</text>".format(x, y + 4)
+            "<text x=\"%.1f\" y=\"%.1f\">$h</text>".formatReportFields(x, y + 4)
         }
-        val dot = { x: Double, y: Double, cls: String -> "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"5.5\" class=\"$cls\"/>".format(x, y) }
+        val dot = { x: Double, y: Double, cls: String -> "<circle cx=\"%.1f\" cy=\"%.1f\" r=\"5.5\" class=\"$cls\"/>".formatReportFields(x, y) }
         raw(
             "<div class=\"clockrow\"><svg class=\"clock\" viewBox=\"0 0 140 140\"><circle cx=\"70\" cy=\"70\" r=\"52\" class=\"face\"/>$ticks$nums" +
-                "<path pathLength=\"100\" class=\"arc\" d=\"M%.1f %.1fA52 52 0 $large 1 %.1f %.1f\"/>".format(x1, y1, x2, y2) +
+                "<path pathLength=\"100\" class=\"arc\" d=\"M%.1f %.1fA52 52 0 $large 1 %.1f %.1f\"/>".formatReportFields(x1, y1, x2, y2) +
                 dot(x1, y1, "d1") + (if (toLabel.isNotEmpty()) dot(x2, y2, "d2") else "") +
                 "</svg><div><div class=\"ctime\">${esc(fromLabel)}${if (toLabel.isNotEmpty()) "<span> → </span>${esc(toLabel)}" else ""}</div>" +
                 "<div class=\"small\">${esc(caption)}</div></div></div>",
@@ -977,18 +977,18 @@ internal class SlideBuilder {
     fun radar(axes: List<Pair<String, Float>>) {
         val cx = 130.0; val cy = 112.0; val r = 76.0
         fun pt(i: Int, v: Double): Pair<Double, Double> {
-            val a = Math.PI * 2 * i / axes.size - Math.PI / 2
-            return cx + r * v * Math.cos(a) to cy + r * v * Math.sin(a)
+            val a = kotlin.math.PI * 2 * i / axes.size - kotlin.math.PI / 2
+            return cx + r * v * kotlin.math.cos(a) to cy + r * v * kotlin.math.sin(a)
         }
-        fun poly(v: (Int) -> Double) = axes.indices.joinToString(" ") { i -> pt(i, v(i)).let { (x, y) -> "%.1f,%.1f".format(x, y) } }
+        fun poly(v: (Int) -> Double) = axes.indices.joinToString(" ") { i -> pt(i, v(i)).let { (x, y) -> "%.1f,%.1f".formatReportFields(x, y) } }
         val grid = listOf(0.33, 0.66, 1.0).joinToString("") { s -> "<polygon class=\"grid\" points=\"${poly { s }}\"/>" }
-        val spokes = axes.indices.joinToString("") { i -> pt(i, 1.0).let { (x, y) -> "<line class=\"grid\" x1=\"$cx\" y1=\"$cy\" x2=\"%.1f\" y2=\"%.1f\"/>".format(x, y) } }
+        val spokes = axes.indices.joinToString("") { i -> pt(i, 1.0).let { (x, y) -> "<line class=\"grid\" x1=\"$cx\" y1=\"$cy\" x2=\"%.1f\" y2=\"%.1f\"/>".formatReportFields(x, y) } }
         val labels = axes.withIndex().joinToString("") { (i, a) ->
             val (x, y) = pt(i, 1.22)
-            "<text x=\"%.1f\" y=\"%.1f\">${esc(a.first)}</text>".format(x, y + 4)
+            "<text x=\"%.1f\" y=\"%.1f\">${esc(a.first)}</text>".formatReportFields(x, y + 4)
         }
         val dots = axes.withIndex().joinToString("") { (i, a) ->
-            pt(i, a.second.toDouble()).let { (x, y) -> "<circle class=\"pt\" cx=\"%.1f\" cy=\"%.1f\" r=\"3.5\"/>".format(x, y) }
+            pt(i, a.second.toDouble()).let { (x, y) -> "<circle class=\"pt\" cx=\"%.1f\" cy=\"%.1f\" r=\"3.5\"/>".formatReportFields(x, y) }
         }
         raw(
             "<svg class=\"radar\" viewBox=\"0 0 260 224\">$grid$spokes" +
@@ -1230,8 +1230,8 @@ private fun spark(x: Int, y: Int, s: Double, delay: Double, cls: String = "W") =
 private fun starPath(cx: Double, cy: Double, r: Double): String {
     val pts = (0 until 10).map { i ->
         val rad = if (i % 2 == 0) r else r * 0.45
-        val ang = Math.PI / 5 * i - Math.PI / 2
-        "%.1f %.1f".format(cx + rad * Math.cos(ang), cy + rad * Math.sin(ang))
+        val ang = kotlin.math.PI / 5 * i - kotlin.math.PI / 2
+        "%.1f %.1f".formatReportFields(cx + rad * kotlin.math.cos(ang), cy + rad * kotlin.math.sin(ang))
     }
     return "M" + pts.joinToString("L") + "z"
 }

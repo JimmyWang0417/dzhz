@@ -10,7 +10,6 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.score.ScoreCalculator
 import com.xjtu.toolbox.util.todayOnCampus
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -343,7 +342,7 @@ private suspend fun yearTransactions(env: ReportAnalysisEnv, account: String?, y
 }
 
 suspend fun loadYearReport(env: ReportAnalysisEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = todayOnCampus()): YearReport =
-    withContext(Dispatchers.IO) {
+    withContext(env.reportDispatcher) {
         val account = env.reportAccountId
         val from = LocalDate(year, 1, 1)
         val until = YearReportSchedule.until(year, today)
@@ -480,14 +479,14 @@ private fun yearCourses(env: ReportAnalysisEnv, account: String?, terms: List<Kn
             val n = dates.size * sections
             dates.forEach { d ->
                 perMonth[d.monthNumber - 1] += sections
-                perDay.merge(d, sections, Int::plus)
+                perDay.addReportCount(d, sections)
                 if (c.courseName.isNotBlank()) dayCourses.getOrPut(d) { mutableListOf() } += c.startSection to c.courseName.trim()
                 if (first == null || d < first!!.first) first = d to c.courseName.trim()
             }
             if (c.startSection == 1) early += dates.size
-            c.teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }.forEach { teachers.merge(it, n, Int::plus) }
-            if (c.location.isNotBlank()) buildings.merge(buildingOf(c.location), n, Int::plus)
-            if (c.courseName.isNotBlank()) byCourse.merge(c.courseName.trim(), n, Int::plus)
+            c.teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }.forEach { teachers.addReportCount(it, n) }
+            if (c.location.isNotBlank()) buildings.addReportCount(buildingOf(c.location), n)
+            if (c.courseName.isNotBlank()) byCourse.addReportCount(c.courseName.trim(), n)
         }
     }
     if (byCourse.isEmpty()) return null

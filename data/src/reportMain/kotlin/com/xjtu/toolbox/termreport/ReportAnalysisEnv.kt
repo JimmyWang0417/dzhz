@@ -4,6 +4,8 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.datetime.LocalDate
 
 /** 学籍里的年级（入学年份，如 2023）和学制年数（4、5、8…）。 */
@@ -16,6 +18,7 @@ data class TermMajorRecord(val at: Long, val profession: String, val department:
 interface ReportAnalysisEnv {
     val reportAccountId: String?
     val reportAccountType: AccountType
+    val reportDispatcher: CoroutineDispatcher get() = Dispatchers.Default
 
     fun cache(account: String?): ScheduleCacheStore
 
@@ -42,4 +45,8 @@ interface ReportAnalysisEnv {
     suspend fun projectStory(refresh: Boolean): ProjectStory?
 
     fun termMeta(account: String?, code: String): TermReportMeta?
+}
+
+internal fun <T> MutableMap<T, Int>.addReportCount(key: T, count: Int) {
+    this[key] = (this[key] ?: 0) + count
 }

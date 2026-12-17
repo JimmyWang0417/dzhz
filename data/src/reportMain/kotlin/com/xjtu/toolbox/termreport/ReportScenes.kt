@@ -88,9 +88,9 @@ internal object ReportScene {
         } else {
             fun burst(cx: Int, cy: Int, color: String, i: Int) =
                 """<g class="sc-fw" style="--i:$i">""" + (0 until 10).joinToString("") { k ->
-                    val a = Math.toRadians(k * 36.0)
-                    val x1 = cx + 5 * Math.cos(a); val y1 = cy + 5 * Math.sin(a)
-                    val x2 = cx + 15 * Math.cos(a); val y2 = cy + 15 * Math.sin(a)
+                    val a = k * 36.0 * kotlin.math.PI / 180.0
+                    val x1 = cx + 5 * kotlin.math.cos(a); val y1 = cy + 5 * kotlin.math.sin(a)
+                    val x2 = cx + 15 * kotlin.math.cos(a); val y2 = cy + 15 * kotlin.math.sin(a)
                     """<path d="M${x1.f()} ${y1.f()}L${x2.f()} ${y2.f()}" stroke="$color" stroke-width="2" stroke-linecap="round"/>"""
                 } + "</g>"
             burst(214, 54, "#F2C76B", 0) + burst(262, 76, "#F08A7E", 1) + burst(250, 42, "#F6D58A", 2)
@@ -160,7 +160,7 @@ internal object ReportScene {
             """<circle cx="160" cy="142" r="7" fill="#D9534F"/><path d="M157 141.5q1.5-2.5 3 0q1.5-2.5 3 0q-1.5 3-3 4.5q-1.5-1.5-3-4.5z" fill="#FFFDF8"/>""")
     }
 
-    private fun Double.f() = String.format(java.util.Locale.ROOT, "%.1f", this)
+    private fun Double.f() = reportDecimal(this, 1)
 
     /** 插画的样式：大小随屏高收一收；动画都只写起点（见上面的说明）。 */
     const val CSS = """
