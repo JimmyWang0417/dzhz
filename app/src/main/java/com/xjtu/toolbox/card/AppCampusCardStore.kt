@@ -30,7 +30,7 @@ private class CampusCardCacheStore(private val context: Context) : CampusCardSto
     ) {
         // 选的是不含今天的历史范围（上月、上学期）时，这段流水算不出「今日消费」和近 30 天日均，
         // 也不该盖掉磁盘上那份最新快照：只更新余额（#1027）
-        val coversToday = to >= com.xjtu.toolbox.util.todayOnCampus()
+        val coversToday = coversCurrentCardPeriod(to)
         val editor = CampusCardCache.cardPrefs(context, accountId).edit()
             .putFloat("card_balance_cache", card.balance.toFloat())
             .putString("card_name_cache", card.name)

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.ywtb.YwtbProfile
+import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.xjtu.toolbox.platform.secureRandomInt
@@ -37,8 +38,8 @@ internal class CampusSession(
         val token = auth.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
         val response = client.exchange(CasRequest(
             YwtbProfile.URL, YwtbProfile.headers + ("x-id-token" to token),
-        ))
-        if (response.casUrl != Url(YwtbProfile.URL) || response.code == 401) {
+        ), followRedirects = false)
+        if (response.code in 300..399 || response.casUrl != Url(YwtbProfile.URL) || response.code == 401) {
             lock.withLock { if (sites[LoginType.YWTB] === auth) sites.remove(LoginType.YWTB) }
             throw AuthExpiredException()
         }
@@ -110,6 +111,7 @@ internal class CampusSession(
                 }
                 val auth = when (type) {
                     LoginType.JWXT -> JwxtLogin(client, visitor, key, allowExistingSession = !fresh)
+                    LoginType.JWAPP -> JwappLogin(client, visitor, key)
                     LoginType.YWTB -> YwtbLogin(client, visitor, key)
                     LoginType.LMS -> LmsLogin(client, visitor, key)
                     LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
@@ -121,6 +123,63 @@ internal class CampusSession(
                 auth
             }
         }
+
+    // Only these read-only API calls may repeat their POST after a confirmed
+    // expiry. Rebuild every identity header from the new session on each attempt.
+    private suspend fun readAuthenticated(
+        type: LoginType,
+        interactive: Boolean,
+        expired: (String) -> Boolean,
+        request: (XJTULogin) -> CasRequest,
+    ): String = inSession {
+        repeat(2) {
+            val site = ensure(type, interactive)
+            val response = client.exchange(request(site), followRedirects = false)
+            currentCoroutineContext().ensureActive()
+            val text = response.casText()
+            // Never follow authenticated redirects. Only a known CAS landing justifies renewal.
+            val loginRedirect = response.code in setOf(301, 302, 303, 307, 308) &&
+                response.casHeader("Location")?.let { location ->
+                    val dest = runCatching { Url(location) }.getOrNull()
+                    dest != null && dest.protocol.name == "https" && dest.port == 443 &&
+                        dest.user == null && dest.password == null && XJTULogin.isCasLoginUrl(dest)
+                } == true
+            if (loginRedirect || response.code == 401 || response.code == 403 ||
+                (response.code in 200..299 && (expired(text) || (text.trimStart().startsWith('<') &&
+                    CasLoginPages.isAuthFailureResponse(text))))) {
+                lock.withLock { if (sites[type] === site) sites.remove(type) }
+            } else {
+                if (response.code !in 200..299) throw CampusHttpError(response.code)
+                return@inSession text
+            }
+        }
+        throw AuthExpiredException(type.label)
+    }
+
+    suspend fun officialServices(): String =
+        readAuthenticated(LoginType.YWTB, true, YwtbToken::expired) { site ->
+            val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
+            CasRequest(
+                OfficialServicesQuery.URL,
+                OfficialServicesQuery.headers(YwtbToken.subject(token)) + ("x-id-token" to token),
+                json = OfficialServicesQuery.BODY,
+            )
+        }
+
+    suspend fun readScores(url: String, json: String, interactive: Boolean): String {
+        require(url == "https://jwapp.xjtu.edu.cn/api/biz/v410/score/termScore" ||
+            url == "https://jwapp.xjtu.edu.cn/api/biz/v410/score/scoreDetail")
+        return readAuthenticated(LoginType.JWAPP, interactive, JwappLogin::isAuthFailureBody) { site ->
+            val token = (site as JwappLogin).authToken ?: throw AuthExpiredException()
+            CasRequest(url, mapOf("Authorization" to token), json = json)
+        }
+    }
+
+    suspend fun refreshScoreLogin() = inSession {
+        lock.withLock { sites.remove(LoginType.JWAPP) }
+        ensure(LoginType.JWAPP, interactive = true)
+        Unit
+    }
 
     suspend fun request(url: String, body: String?, interactive: Boolean): String = inSession {
         val type = when {
@@ -188,7 +247,7 @@ internal class CampusSession(
             throw AuthExpiredException(type.label)
         }
         if (!sameHost) throw IOException("校园请求跳转到非预期站点")
-        if (response.code !in 200..299) throw IOException("服务返回 HTTP " + response.code)
+        if (response.code !in 200..299) throw CampusHttpError(response.code)
         return text
     }
 

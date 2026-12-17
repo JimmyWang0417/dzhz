@@ -2,6 +2,9 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.platform.KeyValueStore
 import kotlin.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** 键值缝上的 [ScheduleCacheStore] —— 给没有 `cacheDir` 的端用（桌面端）。 */
 class KeyValueScheduleCacheStore(
@@ -9,6 +12,9 @@ class KeyValueScheduleCacheStore(
     /** 取当前毫秒时间戳。可注入，便于测试 TTL。 */
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ScheduleCacheStore {
+
+    private val changes = MutableStateFlow(0L)
+    val revision = changes.asStateFlow()
 
     override fun readJson(key: String, ttlMs: Long): String? {
         val age = ageMsOfJson(key) ?: return null
@@ -22,6 +28,7 @@ class KeyValueScheduleCacheStore(
     override fun writeJson(key: String, json: String) {
         store.putString(key, json)
         store.putString(ageKeyOf(key), nowMs().toString())
+        changes.update { it + 1 }
     }
 
     override fun readJsonStale(key: String): String? = store.getString(key)
@@ -29,6 +36,7 @@ class KeyValueScheduleCacheStore(
     override fun dropJson(key: String) {
         store.remove(key)
         store.remove(ageKeyOf(key))
+        changes.update { it + 1 }
     }
 
     override fun ageMsOfJson(key: String): Long? =

@@ -1,0 +1,68 @@
+package com.xjtu.toolbox.home
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.filled.CreditCard
+import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.util.formatFixed
+
+/** 手机首页共用同一份已登录速览与校园卡摘要，只读取当前账号已有的快照。 */
+object MobileHomeSummary {
+    fun glances(
+        loggedIn: Boolean,
+        cachedBalance: Float,
+        cachedDailyRate: Float,
+        stats: Map<String, HomeStat>,
+    ): List<HomeGlanceItem> {
+        if (!loggedIn) return emptyList()
+        val runway = com.xjtu.toolbox.card.runwayDays(
+            cachedBalance.toDouble(),
+            cachedDailyRate.takeIf { it > 0f }?.toDouble(),
+        )
+        // 有日均时按「还够几天」判断，没有才退回按金额
+        val lowBalance = if (runway != null) runway <= 3 else cachedBalance in 0f..30f
+        val exam = stats[EXAM_KEY]
+        return buildList {
+            add(
+                HomeGlanceItem(
+                    icon = Icons.Default.CreditCard,
+                    label = if (lowBalance) "余额不多了" else "校园卡余额",
+                    value = if (cachedBalance >= 0f) "¥${formatFixed(cachedBalance, 2)}" else "—",
+                    caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
+                    number = cachedBalance.takeIf { it >= 0f }?.toDouble(),
+                    tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,
+                    route = AppRoute.CampusCard,
+                )
+            )
+            if (exam != null) {
+                add(
+                    HomeGlanceItem(
+                        icon = Icons.AutoMirrored.Filled.EventNote,
+                        label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
+                        value = exam.value,
+                        // 考试速览格多一行：时间、考场、座号
+                        caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
+                        tone = HomeTone.ACCENT,
+                        route = AppRoute.Schedule,
+                    )
+                )
+            }
+        }
+    }
+
+    fun cardStat(snap: CampusCardSnapshot): HomeStat {
+        val balance = snap.cardInfo.balance
+        val last = snap.transactions.firstOrNull()
+        fun signed(amount: Double) = (if (amount >= 0) "+" else "") + formatFixed(amount, 2)
+        return HomeStat(
+            "¥" + formatFixed(balance, 2),
+            when {
+                balance < 20.0 -> "只剩这些了，记得充值"
+                last != null -> "最近 " + last.merchant.take(8) + " " + signed(last.amount)
+                else -> "校园卡余额"
+            },
+            lines = snap.transactions.take(4).map { t -> HomeLine(t.merchant.take(10) + "  " + signed(t.amount)) },
+        )
+    }
+}

@@ -3,7 +3,6 @@ package com.xjtu.toolbox.webvpn
 import com.xjtu.toolbox.ui.glass.PageScaffold
 
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
-import com.xjtu.toolbox.util.redactUrl
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -15,7 +14,6 @@ import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.runtime.*
 import com.xjtu.toolbox.error.FriendlyError
 import kotlinx.coroutines.launch
-import com.xjtu.toolbox.platform.Log
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -84,7 +82,7 @@ fun WebVpnConverterScreen(
             return
         }
         val reversed = isReversed
-        val normalized = if (!reversed && !raw.startsWith("http://") && !raw.startsWith("https://")) "https://$raw" else raw
+        val normalized = if (!reversed && "://" !in raw) "https://$raw" else raw
         // 转换可能是一次 HTTP 往返（`:web` 走服务端），一律走协程；本端同步实现照样立刻拿到结果
         scope.launch {
             error = null
@@ -102,7 +100,6 @@ fun WebVpnConverterScreen(
                 convertedUrl = converted
                 if (open && !reversed && converted.startsWith("http")) onOpenWithWebVpn(converted)
             }
-            Log.d("WebVpnConverter", "convert reversed=$reversed input=$normalized output=${convertedUrl.redactUrl()}")
         }
     }
 

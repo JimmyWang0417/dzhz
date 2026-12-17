@@ -20,6 +20,10 @@ import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
+import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
+import com.xjtu.toolbox.degree.DegreeScreen
+import com.xjtu.toolbox.officialservices.*
+import com.xjtu.toolbox.webvpn.*
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
@@ -43,21 +47,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val sites = mapOf(
-    AppRoute.Transcript to "https://dzpz.xjtu.edu.cn/",
-    AppRoute.Attendance to "https://kq.xjtu.edu.cn/",
-    AppRoute.Judge to "https://qms.xjtu.edu.cn/quality-client/my/tasks",
-    AppRoute.Jiaocai to "https://jiaocai.lib.xjtu.edu.cn/entry/login",
-    AppRoute.Jiaocai1 to "https://jiaocai1.lib.xjtu.edu.cn/",
-    AppRoute.Fitness to "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/#/pages/index/index",
-    AppRoute.WebVpnConverter to "https://webvpn.xjtu.edu.cn/",
-    AppRoute.OfficialServices to "https://ywtb.xjtu.edu.cn/",
-    AppRoute.SsActivity to "https://ss.xjtu.edu.cn/",
-    AppRoute.Community to "https://github.com/xjtu-dzhz/dzhz/discussions",
-    AppRoute.Feedback to "https://github.com/xjtu-dzhz/dzhz/issues",
-    AppServices.XJTU_LINKS to "https://xjtu-links.com/",
-)
-
 internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
     try { block() }
     catch (e: CancellationException) { throw e }
@@ -68,10 +57,10 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 
 private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
+    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
-private val supported = (nativePages + sites.keys + AppRoute.DownloadManager()).mapTo(mutableSetOf()) { it.id }
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
@@ -111,6 +100,7 @@ internal fun PhoneApp() {
         return
     }
     val accounts = mobileAccounts
+    val vpn = remember { CampusWebVpnCodec(::aesCfb128) }
     val identity by accounts.state.collectAsState()
     LaunchedEffect(accounts) { accounts.restore() }
     val active = identity.active
@@ -133,6 +123,8 @@ internal fun PhoneApp() {
         { scope.action { accounts.restore() } }
     } else null
     val loggedIn = active != null
+    val committedEpoch by accounts.committedEpoch.collectAsState()
+    val homeAccount = active?.takeIf { committedEpoch == epoch && epoch == AccountContext.switchEpoch && it.accountId == AccountContext.activeAccountId }
     LaunchedEffect(epoch, active?.accountId, identity.ready, identity.unavailable) {
         if (loggedIn && identity.ready && !identity.unavailable) {
             try {
@@ -149,7 +141,9 @@ internal fun PhoneApp() {
     val lmsIdentity = remember(epoch) { LmsIdentity() }
     val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
     val teaching = remember(epoch) { Teaching(http) }
-    val schedule = remember(epoch, loggedIn) { PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope) }
+    val schedule = remember(epoch, active?.accountId, loggedIn) {
+        PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
+    }
     val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
     val agentOwner = remember(agent) { PageOwner() }
     DisposableEffect(agentOwner) {
@@ -195,8 +189,8 @@ internal fun PhoneApp() {
                 val next = ShellTarget.App(route)
                 if (next != target) stack.add(next)
             }
+            route == AppServices.XJTU_LINKS -> scope.action { Host.call("web", AppServices.XJTU_LINKS.url, "static-link") }
             route is AppRoute.Browser -> web(route.url)
-            route in sites -> web(sites.getValue(route))
             else -> Host.notify("此功能暂未适配鸿蒙")
         }
     }
@@ -276,6 +270,8 @@ internal fun PhoneApp() {
                 key(epoch, active?.accountId) {
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
                     // replace that host, so keep each tab's store and saveable state above it.
+                    val campusCard = remember { PhoneCard(foreground, epoch, active?.accountId) }
+                    val directory = remember { KtorDirectory(accounts, epoch, active?.accountId) }
                     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     val owners = tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberPageOwner() } }
                     val detail = target.takeIf { nav.selected == null }
@@ -387,8 +383,9 @@ internal fun PhoneApp() {
                                         // has no collapse limit and consumes every upward drag.
                                         current == AppRoute.Main -> HomeScreen(
                                             host = PhoneHome(
-                                                accountType, HomeHero.mobileGreetingName(active?.nickname, null, active?.accountId),
-                                                schedule.takeIf { loggedIn }, announcements, ::external, ::open,
+                                                homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
+                                                HomeHero.mobileGreetingName(homeAccount?.nickname, null, homeAccount?.accountId),
+                                                schedule.takeIf { homeAccount != null }, campusCard, announcements, ::external, ::open,
                                                 { select(tabs.tabs.last()) }, { homeSettings = true },
                                             ),
                                             extraBottomPadding = bottom, contentTopPadding = top,
@@ -398,8 +395,11 @@ internal fun PhoneApp() {
                                             searchContent = { inset ->
                                                 ServiceSearchContent(
                                                     query = search.query, onQueryChange = { search.query = it },
-                                                    topPadding = inset, openable = supported, onRoute = ::open,
+                                                    topPadding = inset, onRoute = ::open,
                                                     onOpenUrl = ::external,
+                                                    onOpenWithWebVpn = { url ->
+                                                        scope.action { web(vpn.toVpnUrl(url)) }
+                                                    },
                                                     accountType = accountType,
                                                     modifier = Modifier.fillMaxSize(),
                                                     onAskAgent = {
@@ -454,16 +454,58 @@ internal fun PhoneApp() {
                                             )
                                         }
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
-                                        current == AppRoute.Tips -> TipsScreen(::back, ::open, supported)
+                                        current == AppRoute.Tips -> TipsScreen(::back, ::open)
                                         current == AppRoute.SchoolCourse -> SchoolCourseScreen(
                                             source = remember(epoch) { accounts.schoolCourses(epoch) },
                                             onBack = ::back,
                                         )
                                         current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
                                             remember { CalendarSource(Transport(::publicRequest), keyValueStore("phone")) }, ::back)
-                                        current == AppRoute.JwappScore -> JwappScoreScreen(remember { PhoneScores(foreground) }, ::back,
-                                            onOpenTranscript = { open(AppRoute.Transcript) })
-                                        current == AppRoute.CampusCard -> CampusCardScreen(remember { PhoneCard(foreground) }, ::back)
+                                        current == AppRoute.JwappScore -> {
+                                            val scores = remember { KtorScores(accounts, epoch) }
+                                            JwappScoreScreen(
+                                                source = scores, onBack = ::back, jwxt = scores,
+                                                onOpenTranscript = if (accountType == AccountType.UNDERGRADUATE) {
+                                                    { open(AppRoute.Transcript) }
+                                                } else null,
+                                                cache = remember(schedule) { StoreJwappScoreCache(schedule.screenCache) },
+                                            )
+                                        }
+                                        current == AppRoute.DegreeProgress -> DegreeScreen(
+                                            source = remember(schedule) {
+                                                accounts.degree(epoch, teaching, schedule.screenCache)
+                                            },
+                                            onBack = ::back,
+                                            onAskAgent = { forward ->
+                                                if (agent.isCurrentAccount()) {
+                                                    AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
+                                                        forward.text, snapshot = forward.snapshot, label = forward.label,
+                                                        draftOnly = true, isCurrent = agent::isCurrentAccount,
+                                                    ))
+                                                    open(AppRoute.Agent)
+                                                }
+                                            },
+                                        )
+                                        current == AppRoute.WebVpnConverter -> WebVpnConverterScreen(
+                                            codec = vpn, onBack = ::back, onOpenWithWebVpn = ::web,
+                                            onOpenApply = { open(AppRoute.Browser(WebVpnDenied.APPLY_URL)) },
+                                        )
+                                        current == AppRoute.OfficialServices -> OfficialServicesDirectoryScreen(
+                                            vm = androidx.lifecycle.viewmodel.compose.viewModel {
+                                                OfficialServicesDirectoryViewModel(directory)
+                                            },
+                                            onBack = ::back, onOpen = ::web, offCampus = false,
+                                            toVpnUrl = vpn::toVpnUrl, cleartextAllowed = { false },
+                                            showMessage = Host::notify,
+                                            renderIcon = { url, tint, modifier, loaded ->
+                                                val icon by produceState(directory.icons[url], url, directory) {
+                                                    if (value == null) value = directory.icon(url)
+                                                }
+                                                SideEffect { loaded(icon != null) }
+                                                icon?.let { androidx.compose.foundation.Image(it, null, modifier, colorFilter = tint) }
+                                            },
+                                        )
+                                        current == AppRoute.CampusCard -> CampusCardScreen(campusCard, ::back)
                                         current is AppRoute.Lms -> CompositionLocalProvider(
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {
@@ -501,6 +543,7 @@ private fun PhoneHome(
     audience: AccountType,
     greeting: String,
     schedule: PhoneScheduleHost?,
+    campusCard: PhoneCard,
     announcements: PhoneBulletins,
     external: (String) -> Unit,
     open: (AppRoute) -> Unit,
@@ -510,9 +553,10 @@ private fun PhoneHome(
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
     val visible = LocalPageVisible.current.value
     // 只读当前教务会话的内存缓存。回到首页时重读，不为首页额外请求教务。
-    val term = remember(schedule, visible, now) {
+    val cacheRevision = schedule?.cacheRevision?.collectAsState()?.value
+    val term = remember(schedule, visible, now, cacheRevision) {
         schedule?.takeIf { it.isLoggedIn }?.let {
-            ScheduleCache.readCurrentTermSchedule(it.cache(it.accountId), rememberCourseNames = false)
+            ScheduleCache.readCurrentTermSchedule(it.screenCache, rememberCourseNames = false)
         }
     }
     val custom = if (schedule != null && term != null) {
@@ -528,12 +572,29 @@ private fun PhoneHome(
             loggedIn = schedule != null, loaded = true, scheduleMissing = term?.start == null,
         )
     }
+    val snapshot = if (schedule?.isLoggedIn == true) campusCard.homeSnapshot(schedule.accountId) else null
+    val statsNow = rememberUpdatedState(remember(schedule, snapshot, now, visible, cacheRevision) {
+        buildMap<String, HomeStat> {
+            if (schedule?.isLoggedIn == true) {
+                val cache = schedule.screenCache
+                putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date, rememberCourseNames = false))
+                if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
+            }
+        }
+    })
+    val glancesNow = rememberUpdatedState(remember(schedule, snapshot, now.date, statsNow.value) {
+        MobileHomeSummary.glances(
+            schedule?.isLoggedIn == true, snapshot?.cardInfo?.balance?.toFloat() ?: -1f,
+            snapshot?.let { com.xjtu.toolbox.card.dailySpendRate(it.transactions, now.date) }?.toFloat() ?: -1f,
+            statsNow.value,
+        )
+    })
     val audienceNow = rememberUpdatedState(audience)
     val greetingNow = rememberUpdatedState(greeting)
     val todayNow = rememberUpdatedState(now.date)
     val weekNow = rememberUpdatedState(HomeHero.weekNumber(term?.start, now.date))
     val nextNow = rememberUpdatedState(next)
-    val inboxNow = rememberUpdatedState(rememberMobileInboxSummary(AccountContext.activeAccountId))
+    val inboxNow = rememberUpdatedState(rememberMobileInboxSummary(schedule?.accountId))
     val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
     val externalNow = rememberUpdatedState(external)
     val openNow = rememberUpdatedState(open)
@@ -544,9 +605,10 @@ private fun PhoneHome(
     ) {
         override val audience get() = audienceNow.value
         override val greetingName get() = greetingNow.value
-        override val openableRouteIds = supported
         override val weekNumber get() = weekNow.value
         override val nextUp get() = nextNow.value
+        override val glances get() = glancesNow.value
+        override val stats get() = statsNow.value
         override val inbox get() = inboxNow.value
         override val bulletins get() = announcements.visible
         override fun onBulletinDismiss(bulletin: Bulletin) = announcements.dismiss(bulletin)

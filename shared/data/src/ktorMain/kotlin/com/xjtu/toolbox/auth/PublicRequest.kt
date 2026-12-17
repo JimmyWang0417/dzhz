@@ -24,3 +24,15 @@ internal suspend fun HttpClient.publicText(url: String, form: String?): String {
         bytes.decodeToString()
     }
 }
+
+/** Icons are fetched only by the anonymous, no-redirect client. */
+internal suspend fun HttpClient.campusIcon(raw: String): ByteArray? {
+    val target = Url(raw)
+    if (!target.isCasOrigin()) return null
+    return prepareGet(target).execute { response ->
+        if (response.status.value != 200) return@execute null
+        val limit = 1024L * 1024
+        response.bodyAsChannel().readRemaining(limit + 1).readByteArray()
+            .takeIf { it.isNotEmpty() && it.size <= limit }
+    }
+}

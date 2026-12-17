@@ -9,9 +9,6 @@ import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.auth.AccountType
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -321,42 +318,7 @@ internal fun rememberAppHome(
             }
 
         override val glances: List<HomeGlanceItem>
-            get() {
-                if (!loggedInNow.value) return emptyList()
-                val runway = com.xjtu.toolbox.card.runwayDays(
-                    cachedBalance.toDouble(),
-                    cachedDailyRate.takeIf { it > 0f }?.toDouble(),
-                )
-                // 有日均时按「还够几天」判断，没有才退回按金额
-                val lowBalance = if (runway != null) runway <= 3 else cachedBalance in 0f..30f
-                val exam = statsNow.value[EXAM_KEY]
-                return buildList {
-                    add(
-                        HomeGlanceItem(
-                            icon = Icons.Default.CreditCard,
-                            label = if (lowBalance) "余额不多了" else "校园卡余额",
-                            value = if (cachedBalance >= 0f) "¥${"%.2f".format(cachedBalance)}" else "—",
-                            caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
-                            number = cachedBalance.takeIf { it >= 0f }?.toDouble(),
-                            tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,
-                            route = AppRoute.CampusCard,
-                        )
-                    )
-                    if (exam != null) {
-                        add(
-                            HomeGlanceItem(
-                                icon = Icons.AutoMirrored.Filled.EventNote,
-                                label = exam.detail?.substringBefore(" · ")?.ifBlank { null } ?: "下一场考试",
-                                value = exam.value,
-                                // 考试速览格多一行：时间、考场、座号
-                                caption = exam.detail?.substringAfter(" · ", "")?.ifBlank { null },
-                                tone = HomeTone.ACCENT,
-                                route = AppRoute.Schedule,
-                            )
-                        )
-                    }
-                }
-            }
+            get() = MobileHomeSummary.glances(loggedInNow.value, cachedBalance, cachedDailyRate, statsNow.value)
 
         override fun onRoute(route: AppRoute) {
             // 日程格子直接切 tab，不先登教务：日程页自己有缓存，也会自己登

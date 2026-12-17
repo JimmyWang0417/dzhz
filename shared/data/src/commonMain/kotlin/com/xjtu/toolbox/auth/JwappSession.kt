@@ -38,13 +38,7 @@ class JwappSession : CasSiteSession("jwapp", "移动教务", mustUseWebVpn = fal
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         val body = bodyPreview ?: return false
-        // 分项成绩接口对「这门课没有细则」也会给 JSON code=401，不能单凭数字当掉登录。
-        return body.contains("Authentication error", ignoreCase = true) ||
-            (body.contains("token", ignoreCase = true) && body.contains("过期")) ||
-            (""""code"\s*:\s*401""".toRegex().containsMatchIn(body) &&
-                (body.contains("authentication", ignoreCase = true) ||
-                    body.contains("未登录") ||
-                    body.contains("过期")))
+        return JwappLogin.isAuthFailureBody(body)
     }
 
     companion object {

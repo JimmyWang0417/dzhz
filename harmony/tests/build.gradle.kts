@@ -10,6 +10,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/lms/src/commonMain/kotlin") {
         include("**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt")
     }
+    from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         include(file("../cas-sources.txt").readLines())
@@ -26,6 +27,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../feature/lms/src/commonTest/kotlin") { include("**/media/ExportedFileHistoryTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
         include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")
+        include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
         include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
     }
     into(layout.buildDirectory.dir("sharedTests"))

@@ -2,6 +2,7 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
 import com.xjtu.toolbox.schedule.SchoolCourseApiCore
 import com.xjtu.toolbox.schedule.SchoolCourseSource
@@ -34,16 +35,25 @@ internal class KtorAccounts(
     private var session: CampusSession? = null
     private val committed = MutableStateFlow<CampusSession?>(null)
 
+    // Invalidate subscribers as soon as the live session closes, before the next
+    // account snapshot is committed. Never publish a pending identity.
+    private val visibleEpoch = MutableStateFlow<Long?>(null)
+    val committedEpoch = visibleEpoch.asStateFlow()
+
     private fun closeSession() {
+        visibleEpoch.value = null
         committed.value = null
         val previous = session
         session = null
         previous?.close()
     }
 
+    private val identityGuard = Any()
+    internal fun <T> withIdentityLock(block: () -> T): T = synchronizedBlock(identityGuard, block)
+
     private fun detach() {
         closeSession()
-        AccountContext.advanceSwitchEpoch()
+        withIdentityLock { AccountContext.advanceSwitchEpoch() }
         clearMemory()
     }
 
@@ -101,10 +111,12 @@ internal class KtorAccounts(
         val current = liveSession()
         val active = rows.firstOrNull { it.accountId == current?.account?.accountId }
         committed.value = current.takeIf { active != null }
+        visibleEpoch.value = active?.let { AccountContext.switchEpoch }
         updates.value = AccountSnapshot(active, rows, ready = true)
     }
 
     private fun publishUnavailable() {
+        visibleEpoch.value = null
         val current = liveSession()
         committed.value = current
         updates.value = AccountSnapshot(current?.account?.redacted(), state.value.accounts, ready = true, unavailable = true)
@@ -214,7 +226,7 @@ internal class KtorAccounts(
         }
     )
 
-    private suspend fun withAccount(epoch: Long, call: suspend (CampusSession) -> String): String {
+    internal suspend fun <T> withAccount(epoch: Long, call: suspend (CampusSession) -> T): T {
         val caller = currentCoroutineContext()
         val owner = committed.value
         fun ensureCurrent() {

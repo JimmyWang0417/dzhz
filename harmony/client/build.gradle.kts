@@ -49,7 +49,6 @@ val portableSources = tasks.register<Sync>("portableSources") {
     }
     from(repo.resolve("shared/data/src/ktorMain/kotlin"))
     from(repo.resolve("app/src/main/java")) { include("**/auth/MfaDialogHost.kt") }
-    from(repo.resolve("feature/score/src/commonMain/kotlin")) { exclude("**/degree/**") }
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
@@ -97,7 +96,7 @@ kotlin {
         commonMain {
             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
                 "thirdparty/backdrop", "thirdparty/pinyin", "feature/home", "feature/schedule", "feature/agent", "core",
-                "feature/campus", "feature/account",
+                "feature/campus", "feature/account", "feature/score", "feature/webvpn",
                 "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings")
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
             kotlin.srcDir(rootProject.file(".deps/icons"))

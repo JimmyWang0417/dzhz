@@ -2,7 +2,6 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.card.*
-import com.xjtu.toolbox.jwapp.*
 import com.xjtu.toolbox.util.*
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
@@ -21,64 +20,11 @@ internal fun String.phoneResponse(service: String): JsonObject {
     return root
 }
 
-/** Use the same protected JWXT page and SFYX selection as CjcxApi. */
-class PhoneScores(private val http: Transport) : JwappScoreSource {
-    override val canFetchScoreDetail = false
-
-    override suspend fun getScoreDetail(courseId: String): ScoreDetail =
-        throw NoScoreDetailException("教务成绩查询不提供移动教务分项明细")
-
-    override suspend fun getGrade(termCode: String?): List<TermScore> {
-        val base = "$JW/cjcx"
-        http.request("$base/*default/index.do", null)
-        val query = encodeUrlComponent("""[{"name":"SFYX","caption":"是否有效","linkOpt":"AND","builderList":"cbl_m_List","builder":"m_value_equal","value":"1","value_display":"是"}]""")
-        val terms = linkedMapOf<String, String>()
-        val scores = mutableListOf<ScoreItem>()
-        var total: Int? = null
-        for (page in 1..50) {
-            val response = http.request("$base/modules/cjcx/xscjcx.do", "querySetting=$query&pageSize=100&pageNumber=$page")
-                .phoneResponse("教务系统")
-            check(response["code"].safeString() == "0") { "教务成绩查询失败，请稍后重试" }
-            val data = response.requireObj("datas").requireObj("xscjcx")
-            val count = data["totalSize"].safeIntOrNull() ?: error("成绩记录总数缺失")
-            check(count >= 0 && (total == null || total == count)) { "成绩数据发生变化，请重试" }
-            total = count
-            val rows = data.requireArr("rows")
-            for (item in rows) {
-                val row = item.jsonObject
-                val term = row["XNXQDM"].safeString().trim()
-                val name = row["KCM"].safeString().trim()
-                check(term.isNotBlank() && name.isNotBlank()) { "教务成绩缺少学期或课程名" }
-                terms[term] = row["XNXQDM_DISPLAY"].safeString().ifBlank { term }
-                val number = row["KCH"].safeString()
-                val grade = row["ZCJ"].safeString()
-                scores += ScoreItem(
-                    id = row["WID"].safeString().ifBlank { "$term-$number-${row["JXBID"].safeString()}-${scores.size}" },
-                    termCode = term,
-                    courseName = name,
-                    score = row["DJCJMC"].safeString().ifBlank { grade },
-                    scoreValue = grade.toDoubleOrNull(),
-                    passFlag = row["SFJG"].safeString() == "1",
-                    coursePoint = row["XF"].safeDouble(),
-                    examType = row["KSLXDM_DISPLAY"].safeString(),
-                    examProp = row["CXCKDM_DISPLAY"].safeString(),
-                    gpa = row["XFJD"].safeDoubleOrNull(),
-                    courseCategory = row["KCLBDM_DISPLAY"].safeStringOrNull(),
-                    courseCode = number.takeIf { it.isNotBlank() },
-                )
-            }
-            if (scores.size >= count || rows.isEmpty()) break
-        }
-        check(scores.size == total) { "未能完整获取成绩，请稍后重试" }
-        return scores.groupBy { it.termCode }
-            .filterKeys { termCode.isNullOrBlank() || termCode == "*" || termCode == it }
-            .map { (code, items) -> TermScore(code, terms.getValue(code), items) }
-            .sortedByDescending { it.termCode }
-            .withPreciseScores(null) // Also applies shared CORE/GNED classification.
-    }
-}
-
-class PhoneCard(private val http: Transport) : CampusCardSource {
+internal class PhoneCard(
+    private val http: Transport,
+    private val epoch: Long,
+    private val owner: String?,
+) : CampusCardSource {
     private suspend fun data(path: String, op: String): JsonObject {
         val text = http.request("$CARD/$path", null)
         if (CampusCardContract.looksLikeMobileRequired(text)) throw Expired()
@@ -152,12 +98,15 @@ class PhoneCard(private val http: Transport) : CampusCardSource {
 
     // Session IDs are transient. Never persist a user's transactions under a reusable file name.
     private val lock = Mutex()
-    private var cached: CampusCardSnapshot? = null
-    private var owner: String? = null
-    private var epoch = -1L
+    private val cached = androidx.compose.runtime.mutableStateOf<CampusCardSnapshot?>(null)
+
+    internal fun homeSnapshot(accountId: String): CampusCardSnapshot? = current(accountId)
 
     private fun current(accountId: String?): CampusCardSnapshot? =
-        cached?.takeIf { owner == accountId && epoch == AccountContext.switchEpoch }
+        cached.value?.takeIf { validOwner(accountId) }
+
+    private fun validOwner(accountId: String?) = owner != null && owner == accountId &&
+        owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
 
     override suspend fun snapshot(from: LocalDate, to: LocalDate, accountId: String?): CampusCardSnapshot? =
         lock.withLock {
@@ -167,10 +116,9 @@ class PhoneCard(private val http: Transport) : CampusCardSource {
 
     override suspend fun persistCard(card: CardInfo, accountId: String?) {
         lock.withLock {
-            cached = current(accountId)?.copy(cardInfo = card)
+            if (!validOwner(accountId)) return@withLock
+            cached.value = current(accountId)?.copy(cardInfo = card)
                 ?: CampusCardSnapshot(cardInfo = card, savedAt = Clock.System.now().toEpochMilliseconds())
-            owner = accountId
-            epoch = AccountContext.switchEpoch
         }
     }
 
@@ -181,11 +129,11 @@ class PhoneCard(private val http: Transport) : CampusCardSource {
         to: LocalDate,
         accountId: String?,
     ) {
+        if (!coversCurrentCardPeriod(to)) return persistCard(card, accountId)
         lock.withLock {
-            cached = CampusCardSnapshot(card, transactions.toList(), from.toString(), to.toString(),
+            if (!validOwner(accountId)) return@withLock
+            cached.value = CampusCardSnapshot(card, transactions.toList(), from.toString(), to.toString(),
                 Clock.System.now().toEpochMilliseconds(), transactionsComplete = true)
-            owner = accountId
-            epoch = AccountContext.switchEpoch
         }
     }
 }

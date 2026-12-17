@@ -76,24 +76,15 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
         // 调用方带了学号头（目录接口等）时，用**同一个**令牌里的学号覆盖：重放时令牌可能已换成重登后的，
         // 两个身份头必须出自同一份令牌，不能一个是发起时的、一个是装饰时的
         if (builder.build().header("x-user-name") != null) {
-            idTokenSub(token)?.let { builder.header("x-user-name", it) } ?: builder.removeHeader("x-user-name")
+            YwtbToken.subject(token)?.let { builder.header("x-user-name", it) } ?: builder.removeHeader("x-user-name")
         }
         return builder
     }
 
-    /** id_token（JWT）的 sub，即学号；解不出来返回 null。 */
-    private fun idTokenSub(token: String): String? = runCatching {
-        val payload = token.split(".").getOrNull(1) ?: return@runCatching null
-        val json = String(java.util.Base64.getUrlDecoder().decode(payload.padEnd((payload.length + 3) / 4 * 4, '=')))
-        Regex(""""sub"\s*:\s*"([^"]*)"""").find(json)?.groupValues?.get(1)
-    }.getOrNull()
-
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         val body = bodyPreview ?: return false
-        // portal-api 的 token 失效回 `"code":-1001,"message":"无效 token"`
-        return """"code"\s*:\s*(401|-1001)\b""".toRegex().containsMatchIn(body) ||
-            body.contains("未登录") || body.contains("登录过期")
+        return YwtbToken.expired(body)
     }
 
     companion object {

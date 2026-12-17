@@ -31,7 +31,7 @@ typealias CasCookieJar = CookiesStorage
 
 private val universityHost = Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*xjtu\.edu\.cn""", RegexOption.IGNORE_CASE)
 
-private fun CasUrl.isCasOrigin(): Boolean =
+internal fun CasUrl.isCasOrigin(): Boolean =
     isHttps && port == 443 && user == null && password == null &&
         host.length <= 253 && host.all { it.code < 128 } && universityHost.matches(host)
 
@@ -160,7 +160,7 @@ class CasClient internal constructor(
         )
     }
 
-    internal suspend fun exchange(request: CasRequest): CasResponse {
+    internal suspend fun exchange(request: CasRequest, followRedirects: Boolean = true): CasResponse {
         var current = casUrlOrNull(request.url) ?: throw IOException("认证请求地址无效")
         var forwardBody = request.form != null || request.json != null
         var forwardHeaders = true
@@ -186,7 +186,7 @@ class CasClient internal constructor(
                 if (bytes.size > 8 * 1024 * 1024) throw IOException("认证响应过大")
                 CasResponse(current, raw.status.value, bytes.decodeToString(), raw.headers)
             }
-            if (response.code !in REDIRECTS) return response
+            if (!followRedirects || response.code !in REDIRECTS) return response
             val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
             // takeFrom on a populated builder appends the previous query to the redirect.
             // CAS tickets, state and service arguments must never follow a later Location.
@@ -197,7 +197,14 @@ class CasClient internal constructor(
                 }
                 base.takeFrom(location).build()
             }
-                .getOrNull()?.takeIf { it.isCasOrigin() } ?: throw IOException("认证跳转地址无效")
+                .getOrNull() ?: throw IOException("认证跳转地址无效")
+            // The university's JWAPP callback can be an HTTP Location. Consume only
+            // the recognized terminal URL in memory. Never request it or replay a body.
+            if (next.protocol == URLProtocol.HTTP && next.port == 80 &&
+                next.user == null && next.password == null && next.host == "jwapp.xjtu.edu.cn" &&
+                next.encodedPath == "/app/index" && response.code in 301..303 && landing(next)
+            ) return CasResponse(next, 200, "", Headers.Empty)
+            if (!next.isCasOrigin()) throw IOException("认证跳转地址无效")
             val sameOrigin = current.host.equals(next.host, ignoreCase = true)
             if (response.code != 307 && response.code != 308) forwardBody = false
             if (!sameOrigin && forwardBody) throw IOException("认证请求不能跨站重发")

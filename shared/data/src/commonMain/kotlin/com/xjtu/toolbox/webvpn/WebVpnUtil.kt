@@ -24,9 +24,11 @@ object WebVpnUtil : WebVpnCodec {
 
     /** 网关自身的 origin。WEBVPN 模式下所有请求在网关看来都来自这里。 */
     const val GATEWAY_ORIGIN = "https://$INSTITUTION"
-    private val KEY = "wrdvpnisthebest!".toByteArray(Charsets.UTF_8)
-    private val IV = "wrdvpnisthebest!".toByteArray(Charsets.UTF_8)
-    private val IV_HEX = IV.joinToString("") { "%02x".format(it) }
+    private val codec = CampusWebVpnCodec { _, input, decrypt ->
+        if (decrypt) cfb128Decrypt(input) else cfb128Encrypt(input)
+    }
+    private val KEY = CampusWebVpnCodec.protocolKey()
+    private val IV = KEY.copyOf()
 
     const val WEBVPN_LOGIN_URL = WebVpnUrl.LOGIN_URL
 
@@ -58,56 +60,7 @@ object WebVpnUtil : WebVpnCodec {
         return result
     }
 
-    /**
-     * 加密域名为十六进制字符串
-     */
-    private fun encryptHostname(hostname: String): String {
-        val encrypted = cfb128Encrypt(hostname.toByteArray(Charsets.UTF_8))
-        return encrypted.joinToString("") { "%02x".format(it) }
-    }
-
-    /**
-     * 将普通 URL 转换为 WebVPN 代理 URL
-     * 例: https://kq.xjtu.edu.cn/path → https://webvpn.xjtu.edu.cn/https/<主机名的加密十六进制>/path
-     */
-    fun getVpnUrl(url: String): String {
-        val trimmed = url.trim()
-        if (isWebVpnUrl(trimmed)) return trimmed
-
-        return try {
-            val uri = URI(trimmed)
-            val protocol = uri.scheme ?: return trimmed
-            val domain = uri.host ?: return legacyGetVpnUrl(trimmed)
-            val port = if (uri.port >= 0) "-${uri.port}" else ""
-            val path = uri.rawPath.orEmpty().removePrefix("/")
-            val query = uri.rawQuery?.let { "?$it" }.orEmpty()
-            val fragment = uri.rawFragment?.let { "#$it" }.orEmpty()
-            val suffix = "$path$query$fragment"
-            val encryptedDomain = encryptHostname(domain)
-            "https://$INSTITUTION/$protocol$port/$IV_HEX$encryptedDomain/$suffix"
-        } catch (_: Exception) {
-            legacyGetVpnUrl(trimmed)
-        }
-    }
-
-    private fun legacyGetVpnUrl(url: String): String {
-        val parts = url.split("://", limit = 2)
-        if (parts.size < 2) return url
-
-        val protocol = parts[0]
-        val rest = parts[1]
-
-        val segments = rest.split("/", limit = 2)
-        val hostPort = segments[0].substringBefore("?").substringBefore("#")
-        val path = if (segments.size > 1) segments[1] else ""
-
-        val domain = hostPort.split(":")[0]
-        val port = if (":" in hostPort) "-${hostPort.split(":")[1]}" else ""
-
-        val encryptedDomain = encryptHostname(domain)
-
-        return "https://$INSTITUTION/$protocol$port/$IV_HEX$encryptedDomain/$path"
-    }
+    fun getVpnUrl(url: String): String = codec.toVpnUrl(url)
 
     /**
      * 判断 URL 是否已是 WebVPN URL。
@@ -189,58 +142,7 @@ object WebVpnUtil : WebVpnCodec {
         return result
     }
 
-    /**
-     * 从十六进制字符串解密域名
-     */
-    private fun decryptHostname(hex: String): String {
-        val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        return String(cfb128Decrypt(bytes), Charsets.UTF_8)
-    }
-
-    /**
-     * 将 WebVPN 代理 URL 还原为原始 URL
-     * 例: https://webvpn.xjtu.edu.cn/http-8086/77726476706e69...af/seat/ → http://rg.lib.xjtu.edu.cn:8086/seat/
-     * 返回 null 表示无法解析
-     */
-    fun getOriginalUrl(vpnUrl: String): String? {
-        if (!isWebVpnUrl(vpnUrl)) return null
-
-        // 去掉 https://webvpn.xjtu.edu.cn/
-        val path = vpnUrl.removePrefix("https://$INSTITUTION/").removePrefix("http://$INSTITUTION/")
-        if (path.isBlank()) return null
-
-        // path 结构: {protocol}{-port}/{iv_hex}{encrypted_domain_hex}/{rest_path}
-        val segments = path.split("/", limit = 3)
-        if (segments.size < 2) return null
-
-        val protocolPort = segments[0]   // e.g. "http" or "http-8086" or "https"
-        val hexPart = segments[1]        // iv_hex (32) + encrypted_domain_hex
-        val restPath = if (segments.size > 2) segments[2] else ""
-
-        // 解析协议和端口
-        val protocol: String
-        val port: String
-        if ("-" in protocolPort) {
-            val idx = protocolPort.indexOf("-")
-            protocol = protocolPort.substring(0, idx)
-            port = ":${protocolPort.substring(idx + 1)}"
-        } else {
-            protocol = protocolPort
-            port = ""
-        }
-
-        // hexPart = IV_HEX (32 chars) + encrypted domain hex
-        if (hexPart.length <= 32) return null
-        val encryptedHex = hexPart.substring(32) // 跳过 IV
-
-        return try {
-            val domain = decryptHostname(encryptedHex)
-            val pathSuffix = if (restPath.isNotEmpty()) "/$restPath" else ""
-            "$protocol://$domain$port$pathSuffix"
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun getOriginalUrl(vpnUrl: String): String? = codec.fromVpnUrl(vpnUrl)
 }
 
 /**

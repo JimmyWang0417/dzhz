@@ -10,9 +10,8 @@ import kotlinx.serialization.json.*
 
 internal class PhoneScheduleHost(
     override val source: Teaching?, private val transport: Transport, private val scope: CoroutineScope,
+    private val epoch: Long, override val accountId: String,
 ) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
-    private val epoch = AccountContext.switchEpoch
-    override val accountId = if (source == null) "" else AccountContext.activeAccountId.orEmpty()
     override val studentId = accountId
     override val hasCredentials get() = isLoggedIn
     override val rememberCourseNames = false
@@ -32,8 +31,15 @@ internal class PhoneScheduleHost(
 
     override val customCourses = KeyValueCustomCourseStore(FileStore())
     private val memory = KeyValueScheduleCacheStore(FileStore())
-    override fun captureSession(): () -> Boolean = { AccountContext.switchEpoch == epoch }
+    override fun captureSession(): () -> Boolean = {
+        AccountContext.switchEpoch == epoch && AccountContext.activeAccountId.orEmpty() == accountId
+    }
+    internal val cacheRevision get() = memory.revision
     override val isLoggedIn get() = source != null && accountId.isNotEmpty() && captureSession()()
+    // A composition can still be retiring when the worker advances the account epoch.
+    // Keep its store private to that owner and never look up the next account here.
+    internal val screenCache: ScheduleCacheStore get() = memory
+
     override fun cache(accountId: String?): ScheduleCacheStore {
         check(captureSession()() && accountId.orEmpty() == this.accountId)
         return memory

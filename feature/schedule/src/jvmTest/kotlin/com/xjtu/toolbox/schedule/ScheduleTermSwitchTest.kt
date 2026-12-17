@@ -29,6 +29,27 @@ import kotlin.test.assertTrue
 class ScheduleTermSwitchTest {
     @get:Rule val files = TemporaryFolder()
 
+    @Test fun homeReactsToWritesAndDropsOnlyInItsOwnCache() {
+        val previousRoot = keyValueStoreRootOverride
+        keyValueStoreRootOverride = files.root
+        try {
+            val current = KeyValueScheduleCacheStore(keyValueStore("current"))
+            val other = KeyValueScheduleCacheStore(keyValueStore("other"))
+            for (key in listOf("schedule", "exams", "textbooks")) {
+                val before = current.revision.value
+                current.writeJson(key, "[]")
+                assertEquals(before + 1, current.revision.value)
+                assertEquals("[]", current.readJsonStale(key))
+                current.dropJson(key)
+                assertEquals(before + 2, current.revision.value)
+                assertNull(current.readJsonStale(key))
+                assertEquals(0L, other.revision.value)
+            }
+        } finally {
+            keyValueStoreRootOverride = previousRoot
+        }
+    }
+
     @Test
     fun lateHolidaysUpdateCurrentTermCacheWhileViewingAnotherTerm() {
         val currentStart = LocalDate(2025, 9, 1)

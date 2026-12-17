@@ -31,10 +31,6 @@ private fun String.asObject(): JsonObject {
 }
 
 private fun JsonObject.str(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
-private fun JsonObject.num(name: String) = str(name).toIntOrNull() ?: error("缺少数字字段")
-private fun JsonObject.rows(key: String) =
-    getValue("datas").jsonObject.getValue(key).jsonObject.getValue("rows").jsonArray.map { it.jsonObject }
-
 private fun termCode(input: String): String {
     require(JwxtScheduleParser.isTermCode(input))
     return input
@@ -107,25 +103,6 @@ class Teaching(private val http: Transport) : JwxtScheduleSource {
 
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> =
         throw UnsupportedOperationException("请在教材中心查询教材")
-
-    suspend fun scores(): List<Line> {
-        http.request("$JW/cjcx/*default/index.do", null)
-        val condition = encodeUrlComponent("""[{"name":"SFYX","caption":"是否有效","linkOpt":"AND","builderList":"cbl_m_List","builder":"m_value_equal","value":"1","value_display":"是"}]""")
-        val result = mutableListOf<Line>()
-        for (page in 1..50) {
-            val root = post("cjcx/modules/cjcx/xscjcx", "querySetting=$condition&pageSize=100&pageNumber=$page")
-            check(root.str("code") == "0")
-            val rows = root.rows("xscjcx")
-            for (row in rows) {
-                val grade = row.str("DJCJMC").ifBlank { row.str("ZCJ") }
-                result += Line(row.str("KCM") + "   " + grade, row.str("XNXQDM") + "   学分 " +
-                    row.str("XF") + "   绩点 " + row.str("XFJD"))
-            }
-            val total = root.getValue("datas").jsonObject.getValue("xscjcx").jsonObject.num("totalSize")
-            if (result.size >= total || rows.size < 100) break
-        }
-        return result
-    }
 }
 
 data class Line(val title: String, val detail: String)

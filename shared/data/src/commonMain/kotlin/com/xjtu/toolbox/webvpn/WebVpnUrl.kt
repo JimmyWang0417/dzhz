@@ -13,6 +13,9 @@ object WebVpnUrl {
         isLoginLanding(url.host, url.encodedPath, url.parameters["cas_login"], url.parameters["ticket"])
 
     /** 这个地址是不是 `webvpn.xjtu.edu.cn` 上的（即经网关转发过的）。 */
-    fun isWebVpnUrl(url: String): Boolean =
-        url.startsWith("https://$INSTITUTION") || url.startsWith("http://$INSTITUTION")
+    private val gateway = Regex(
+        """^https?://webvpn\.xjtu\.edu\.cn(?=[/?#]|$)""", RegexOption.IGNORE_CASE,
+    )
+
+    fun isWebVpnUrl(url: String): Boolean = gateway.containsMatchIn(url.trim())
 }

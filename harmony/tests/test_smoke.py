@@ -166,6 +166,30 @@ class GuestSmokeTest(unittest.TestCase):
                 self.assertNotIn('PASS', log.getvalue())
         return emulator
 
+    def test_webvpn_uses_a_synthetic_site_and_never_opens_it(self):
+        ui = Mock()
+        ui.find.return_value = (400, 1520)
+        ui.locate.return_value = (400, 730)
+        page = {'网址转换': (1, 1), '校内网址（如 kq.xjtu.edu.cn/）': (20, 40),
+                '转换': (4, 4), 'WebVPN → 原始': (8, 8)}
+        expected = 'https://webvpn.xjtu.edu.cn/https/77726476706e69737468656265737421fae05988692862446b468ca88d1b203b/'
+        ui.controls.side_effect = [page, {'转换结果': (5, 5), expected: (6, 6), '用 WebVPN 打开': (7, 7)}]
+        smoke.check_webvpn(ui)
+        ui.click.assert_called_once_with('转换')
+        ui.command.assert_called_once_with('shell', 'uitest', 'uiInput', 'inputText', 20, 40, 'jwxt.xjtu.edu.cn/')
+        ui.snapshot.assert_not_called()
+
+    def test_webvpn_fails_before_typing_if_the_tile_opens_a_website(self):
+        ui = Mock()
+        ui.find.return_value = (400, 1520)
+        ui.locate.return_value = (400, 730)
+        ui.controls.return_value = {'WebVPN': (1, 1), '返回': (2, 2)}
+        with patch.object(smoke.time, 'sleep'), patch.object(smoke.time, 'monotonic', side_effect=range(0, 1000, 10)):
+            with self.assertRaisesRegex(RuntimeError, 'WebVPN converter'):
+                smoke.check_webvpn(ui)
+        ui.command.assert_not_called()
+        ui.click.assert_not_called()
+
     def test_faculty_sheet_requires_visible_content_and_one_back_to_dismiss(self):
         ui = Mock()
         ui.find.return_value = (400, 1520)

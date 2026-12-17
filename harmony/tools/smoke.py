@@ -335,18 +335,38 @@ def extra_checks(ui):
     print('PASS guest schedule and return home')
 
 
-def check_faculty_sheet(ui):
-    """Exercise MIUIX content and dismissal. A dimmed background alone is insufficient."""
+def open_home_service(ui, label):
+    """Only tap a visible grid cell between the top bar and bottom navigation."""
     x, bottom = ui.find('学辅')
     for attempt in range(9):
-        tile = ui.locate('教师主页')
+        tile = ui.locate(label)
         if tile and bottom // 7 < tile[1] < bottom * 9 // 10:
             ui.tap(tile)
-            break
+            return
         if attempt == 8:
-            raise RuntimeError('Faculty tile not visible in the guest home grid')
+            raise RuntimeError(f'{label} tile not visible in the guest home grid')
         ui.command('shell', 'uitest', 'uiInput', 'swipe', x, bottom * 7 // 10, x, bottom * 4 // 10, 1050)
         time.sleep(1)
+
+
+def check_webvpn(ui):
+    """Compare the local converter with WebVpnUtilJvmTest. Do not open the resulting link."""
+    open_home_service(ui, 'WebVPN')
+    field = '校内网址（如 kq.xjtu.edu.cn/）'
+    page = expect_guest(ui, 'WebVPN converter', '网址转换', field, '转换', 'WebVPN → 原始')
+    x, y = page[field]
+    ui.command('shell', 'uitest', 'uiInput', 'inputText', x, y, 'jwxt.xjtu.edu.cn/')
+    ui.find('jwxt.xjtu.edu.cn/', wait=10)
+    ui.click('转换')
+    expected = ('https://webvpn.xjtu.edu.cn/https/77726476706e69737468656265737421'
+                'fae05988692862446b468ca88d1b203b/')
+    expect_guest(ui, 'WebVPN local output', '转换结果', expected, '用 WebVPN 打开')
+    print('PASS shared WebVPN converter and original APK known-answer vector')
+
+
+def check_faculty_sheet(ui):
+    """Exercise MIUIX content and dismissal. A dimmed background alone is insufficient."""
+    open_home_service(ui, '教师主页')
     page = expect_guest(ui, 'faculty search', '搜索教师姓名', '职称', absent=('不限',))
     ui.tap(page['职称'])
     # The optional values depend on the public response. The unlimited row always exists.
@@ -425,10 +445,13 @@ def main(argv=None):
     parser.add_argument('--onboarding', '--login-page', action='store_true',
                         help='Check the open first-run Accounts screen and cancel the native dialog.')
     parser.add_argument('--schedule-only', action='store_true', help='Check the original guest schedule and Back.')
+    parser.add_argument('--webvpn', action='store_true', help='Check local URL conversion on a HarmonyOS guest device.')
     parser.add_argument('--faculty-sheet', action='store_true', help='Verify the HarmonyOS faculty picker after guest checks.')
     parser.add_argument('--extended', action='store_true', help='Run HarmonyOS deep links and foreground recovery.')
     parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'smoke')
     args = parser.parse_args(argv)
+    if args.webvpn and (args.platform != 'harmony' or args.first_launch or args.onboarding or args.schedule_only or args.extended or args.faculty_sheet):
+        parser.error('Use --webvpn as a separate HarmonyOS guest run.')
     if args.faculty_sheet and (args.platform != 'harmony' or args.first_launch or args.onboarding or args.schedule_only or args.extended):
         parser.error('Use --faculty-sheet as a separate HarmonyOS guest run.')
     if args.platform == 'android':
@@ -470,6 +493,8 @@ def main(argv=None):
     print(f'PASS {ui.platform} guest schedule, profile, settings and return home')
     if not ui.android:
         ui.snapshot('home')
+    if args.webvpn:
+        check_webvpn(ui)
     if args.faculty_sheet:
         check_faculty_sheet(ui)
     if args.extended:

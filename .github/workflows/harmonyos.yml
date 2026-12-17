@@ -54,6 +54,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Reject increases to the shell exception inventory
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          policy=harmony/tests/policy
+          baseline="$RUNNER_TEMP/harmony-base-exceptions.txt"
+          git cat-file -e "$BASE_SHA^{commit}"
+          if git cat-file -e "$BASE_SHA:$policy/shell-exceptions.txt" 2>/dev/null; then
+            git show "$BASE_SHA:$policy/shell-exceptions.txt" > "$baseline"
+            python3 "$policy/check_shell.py" "$baseline"
+          else
+            echo "::warning::First port to this branch requires manual review of all shell exceptions"
+          fi
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

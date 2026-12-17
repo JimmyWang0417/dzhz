@@ -87,3 +87,6 @@ class LoginCooldownException(
     val siteName: String,
     val retryAfterSeconds: Long,
 ) : IOException("${siteName}登录刚刚失败，请 ${retryAfterSeconds} 秒后再试"), UserFacingFailure
+
+/** 保留 HTTP 状态，业务判据不依赖本地化文案。 */
+internal class CampusHttpError(val status: Int) : IOException("服务返回 HTTP $status")

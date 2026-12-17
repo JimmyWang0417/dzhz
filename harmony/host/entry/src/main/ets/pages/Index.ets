@@ -174,12 +174,7 @@ struct Index {
           await this.context().openLink(command.value)
           break
         case 'web':
-          if (!this.allowsNavigation(command, command.value)) {
-            if (!command.value.startsWith('https://github.com/xjtu-dzhz/dzhz/') &&
-                command.value !== 'https://xjtu-links.com/') throw new Error('无法打开')
-            await this.context().openLink(command.value)
-            break
-          }
+          if (!this.allowsNavigation(command, command.value)) throw new Error('无法打开')
           if (this.webRequests.length !== 0) throw new Error('请先关闭已经打开的页面')
           this.origin = command.value.split('/')[2]
           this.loading = true

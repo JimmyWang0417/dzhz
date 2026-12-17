@@ -66,4 +66,20 @@ class WebVpnUtilJvmTest {
         assertTrue(WebVpnUrl.isWebVpnUrl(codec.toVpnUrl("https://jwxt.xjtu.edu.cn/")))
         assertTrue(!WebVpnUrl.isWebVpnUrl("https://jwxt.xjtu.edu.cn/"))
     }
+
+    @Test
+    fun gatewayRequiresExactAuthorityAndAnHttpDestination() {
+        val original = "https://jwxt.xjtu.edu.cn/Path?q=A"
+        val vpn = codec.toVpnUrl(" HTTPS://JWXT.XJTU.EDU.CN/Path?q=A ")
+        assertEquals(original, codec.fromVpnUrl("  " + vpn.replace("webvpn", "WEBVPN") + " "))
+        for (invalid in listOf("https://webvpn.xjtu.edu.cn.invalid/", "https://webvpn.xjtu.edu.cn@invalid/")) {
+            assertTrue(!WebVpnUrl.isWebVpnUrl(invalid))
+        }
+        for (kind in listOf("file", "https-0", "http-65536", "https-80@other.invalid", "https-")) {
+            assertNull(codec.fromVpnUrl(vpn.replace("/https/", "/$kind/")))
+        }
+        for (bad in listOf("file://host/a", "http://a b/", "https://name@server/", "https://server:0/")) {
+            kotlin.test.assertFailsWith<IllegalArgumentException> { codec.toVpnUrl(bad) }
+        }
+    }
 }

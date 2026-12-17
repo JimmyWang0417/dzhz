@@ -103,7 +103,7 @@ fun JwappScoreScreen(
     onBack: () -> Unit,
     /** 电子成绩单入口；只有本科生传，研究生不传就不显示。 */
     onOpenTranscript: (() -> Unit)? = null,
-    jwxt: JwxtScoreSupplement? = null,
+    jwxt: JwxtPreciseScores? = null,
     cache: JwappScoreCache? = null,
     sampleReport: Boolean = false,
 ) {

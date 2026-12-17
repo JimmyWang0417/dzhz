@@ -25,3 +25,10 @@
 **/faculty/FacultyDirectSource.kt
 **/faculty/FacultyHtml.kt
 **/faculty/FacultyUrls.kt
+**/auth/JwappLogin.kt
+**/auth/YwtbToken.kt
+**/degree/AppDegreeSourceCore.kt
+**/degree/DegreeCurrentCoursesCore.kt
+**/jwapp/JwappApiCore.kt
+**/jwapp/CjcxApiCore.kt
+**/webvpn/CampusWebVpnCodec.kt

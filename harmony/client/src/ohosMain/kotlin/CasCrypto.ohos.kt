@@ -4,7 +4,14 @@ package com.xjtu.toolbox.auth
 
 import cnames.structs.OH_CryptoAsymCipher
 import cnames.structs.OH_CryptoAsymKeyGenerator
+import cnames.structs.OH_CryptoSymCipher
+import cnames.structs.OH_CryptoSymCipherParams
+import cnames.structs.OH_CryptoSymKey
+import cnames.structs.OH_CryptoSymKeyGenerator
 import cnames.structs.OH_CryptoDigest
+import platform.CryptoArchitectureKit.CryptoSymCipherApi.*
+import platform.CryptoArchitectureKit.CryptoSymKeyApi.*
+import platform.CryptoArchitectureKit.CryptoCommonApi.CRYPTO_DECRYPT_MODE
 import cnames.structs.OH_CryptoKeyPair
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
@@ -145,4 +152,32 @@ private inline fun MemScope.cryptoOutput(
 
 private fun checkCrypto(operation: String, status: OH_Crypto_ErrCode) {
     check(status == CRYPTO_SUCCESS) { "$operation failed (Crypto Framework error $status)" }
+}
+
+/** AES-CFB is provided by CryptoArchitectureKit. No key material goes through ArkTS. */
+internal fun aesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray = memScoped {
+    require(key.size == 16)
+    val generator = alloc<CPointerVar<OH_CryptoSymKeyGenerator>> { value = null }
+    val secret = alloc<CPointerVar<OH_CryptoSymKey>> { value = null }
+    val cipher = alloc<CPointerVar<OH_CryptoSymCipher>> { value = null }
+    val params = alloc<CPointerVar<OH_CryptoSymCipherParams>> { value = null }
+    try {
+        checkCrypto("AES importer", OH_CryptoSymKeyGenerator_Create("AES128", generator.ptr))
+        checkCrypto("AES cipher", OH_CryptoSymCipher_Create("AES128|CFB|NoPadding", cipher.ptr))
+        checkCrypto("AES parameters", OH_CryptoSymCipherParams_Create(params.ptr))
+        withCryptoInput(key) { bytes ->
+            checkCrypto("AES key", OH_CryptoSymKeyGenerator_Convert(generator.value, bytes, secret.ptr))
+            checkCrypto("AES IV", OH_CryptoSymCipherParams_SetParam(params.value, CRYPTO_IV_DATABLOB, bytes))
+            val mode = if (decrypt) CRYPTO_DECRYPT_MODE else CRYPTO_ENCRYPT_MODE
+            checkCrypto("AES initialization", OH_CryptoSymCipher_Init(cipher.value, mode, secret.value, params.value))
+            withCryptoInput(input) { data ->
+                cryptoOutput("AES-CFB") { out -> OH_CryptoSymCipher_Final(cipher.value, data, out) }
+            }.also { check(it.size == input.size) }
+        }
+    } finally {
+        cipher.value?.let { OH_CryptoSymCipher_Destroy(it) }
+        params.value?.let { OH_CryptoSymCipherParams_Destroy(it) }
+        secret.value?.let { OH_CryptoSymKey_Destroy(it) }
+        generator.value?.let { OH_CryptoSymKeyGenerator_Destroy(it) }
+    }
 }

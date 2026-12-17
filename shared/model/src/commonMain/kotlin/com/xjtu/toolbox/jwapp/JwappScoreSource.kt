@@ -25,11 +25,14 @@ interface JwappScoreSource {
 }
 
 /** 教务（`jwxt.xjtu.edu.cn`）那半的补充取数端口 —— 成绩屏的第二、第三条上游。 */
-interface JwxtScoreSupplement {
+interface JwxtPreciseScores {
 
     /** `xscjcx.do` 的全部有效成绩（自动分页），按学期 + 课程名替换 jwapp 的粗分。 */
     suspend fun preciseScores(): List<CjcxScore>
 
+}
+
+interface JwxtScoreSupplement : JwxtPreciseScores {
     /** 成绩报表的全部成绩：jwapp 对未评教的课不给分，最新学期从这里补。学号由实现按当前登录账号取。 */
     suspend fun reportedGrades(): List<ReportedGrade>
 }

@@ -99,6 +99,7 @@ class KtorAccountsTest {
         assertTrue(store.activeAccount()?.password == "fixture-value")
         val identity = accounts.state.value
         assertTrue(identity.active?.accountId == "synthetic-a")
+        assertEquals(identity.epoch, accounts.committedEpoch.value)
         assertTrue(identity.accounts.single().password.isEmpty())
         assertTrue(identity.active?.fpVisitorId == null)
         assertTrue(store.activeAccount()?.fpVisitorId?.length == 32)
@@ -107,6 +108,7 @@ class KtorAccountsTest {
         assertEquals(before, calls)
         assertEquals(identity.epoch, accounts.state.value.epoch)
         accounts.logout()
+        assertNull(accounts.committedEpoch.value)
         assertNull(store.activeAccountId())
         assertEquals(1, accounts.accountList().size)
         assertTrue(erased.isEmpty())
@@ -135,6 +137,7 @@ class KtorAccountsTest {
         vault.locked = true
         accounts.restore()
         assertTrue(accounts.state.value.unavailable)
+        assertNull(accounts.committedEpoch.value)
         assertEquals(0, calls)
         vault.locked = false
         accounts.restore()

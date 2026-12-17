@@ -38,6 +38,10 @@ def findings(path, text):
         return
     text = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
     if path.endswith('.kt'):
+        if re.search(r'AppRoute\.\w+\s+to\s+"https?://|\b(?:showStudentInfo|showPlugins)\s*=\s*false', text):
+            yield 'route substitute or hidden profile entry'
+        if re.search(r'override\s+val\s+openableRouteIds\b', text):
+            yield 'independent home route filter'
         for name in COMPOSABLE.findall(text):
             yield 'Compose ' + name
     else:
@@ -62,12 +66,26 @@ def inventory():
             yield f'{path.name} {reason}'
 
 
-if __name__ == '__main__':
+def allowances(contents):
     allowed = Counter()
-    for line in EXCEPTIONS.read_text().splitlines():
+    for line in contents.splitlines():
         if line and not line.startswith('#'):
             count, key = line.split(' ', 1)
+            if key in allowed or int(count) < 1:
+                raise ValueError("Invalid or duplicate exception: " + key)
             allowed[key] = int(count)
+    return allowed
+
+
+if __name__ == '__main__':
+    allowed = allowances(EXCEPTIONS.read_text())
+    if len(sys.argv) > 1:
+        baseline = allowances(Path(sys.argv[1]).read_text())
+        additions = allowed - baseline
+        for key in sorted(additions):
+            print('Expanded shell exception:', key, file=sys.stderr)
+        if additions:
+            sys.exit(1)
     current = Counter(inventory())
     for key in sorted(current - allowed):
         print('Unreviewed HarmonyOS shell addition:', key, file=sys.stderr)

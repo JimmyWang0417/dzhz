@@ -1,8 +1,22 @@
 import unittest
-from check_shell import ROOT, findings
+from check_shell import ROOT, findings, allowances
 
 
 class ShellChecks(unittest.TestCase):
+    def test_inventory_must_shrink_or_stay_unchanged(self):
+        old = allowances("2 a ArkUI Button\n1 b URL https://example.test")
+        self.assertFalse(allowances("1 a ArkUI Button") - old)
+        self.assertTrue(allowances("3 a ArkUI Button") - old)
+        self.assertTrue(allowances("1 x ArkUI Button") - old)
+        with self.assertRaises(ValueError):
+            allowances("1 x ArkUI Button\n1 x ArkUI Button")
+
+    def test_no_web_substitutes_or_hiding_original_controls(self):
+        for sample in ('AppRoute.Judge to "https://a.example/"', 'showPlugins = false',
+                       'showStudentInfo=false', 'override val openableRouteIds get() = supported'):
+            self.assertTrue(list(findings('PhoneApp.kt', sample)))
+
+
     def test_shared_schedule_has_no_migration_only_login_button(self):
         source = ROOT.parent / 'feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt'
         for label in ('"登录教务"', '"登录教务后同步课程与考试"', '"还没有课表"'):

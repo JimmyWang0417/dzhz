@@ -2,7 +2,7 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.schedule.ScheduleChangeEvent.Kind
 import com.xjtu.toolbox.schedule.ScheduleExport
-import com.xjtu.toolbox.util.decodeUrlComponentOrNull
+import com.xjtu.toolbox.jwapp.CjcxApiCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -168,18 +168,18 @@ class TeachingTest {
     @Test
     fun scoresPageThroughAnExactHundredAndKeepLetterGrades() = runTest {
         var calls = 0
-        val source = Teaching { url, form ->
+        val source = CjcxApiCore { url, form, _ ->
             calls++
             if (calls == 1) {
                 assertEquals("$BASE/cjcx/*default/index.do", url)
                 assertNull(form)
-                return@Teaching ""
+                return@CjcxApiCore ""
             }
             assertEquals("$BASE/cjcx/modules/cjcx/xscjcx.do", url)
-            val fields = assertNotNull(form).split("&").associate { it.substringBefore("=") to it.substringAfter("=") }
+            val fields = assertNotNull(form)
             assertEquals("100", fields["pageSize"])
             assertEquals((calls - 1).toString(), fields["pageNumber"])
-            assertContains(assertNotNull(decodeUrlComponentOrNull(fields.getValue("querySetting"))), "\"SFYX\"")
+            assertContains(fields.getValue("querySetting"), "\"SFYX\"")
             val rows = when (calls) {
                 2 -> List(100) { """{"KCM":"甲$it","ZCJ":"87","XF":3,"XFJD":"3.7","XNXQDM":"$TERM"}""" }.joinToString()
                 3 -> """{"KCM":"乙","ZCJ":"93","DJCJMC":"优秀"}"""
@@ -187,12 +187,12 @@ class TeachingTest {
             }
             """{"code":0,"datas":{"xscjcx":{"totalSize":101,"rows":[$rows]}}}"""
         }
-        val result = source.scores()
+        val result = source.getAllScores()
         assertEquals(101, result.size)
-        assertContains(result.first().title, "87")
-        assertContains(result.first().detail, "3.7")
-        assertContains(result.last().title, "优秀")
-        assertFalse("93" in result.last().title)
+        assertEquals(87.0, result.first().zcj)
+        assertEquals(3.7, result.first().xfjd)
+        assertEquals("优秀", result.last().djcjmc)
+        assertEquals(93.0, result.last().zcj)
     }
 
     @Test
@@ -208,8 +208,8 @@ class TeachingTest {
             response("xskcb", """{"SKZC":"1","KCM":"未提供节次"}""")
         }
         assertFailsWith<IllegalStateException> { source.schedule(TERM) }
-        val errorPage = Teaching { _, _ -> """{"code":"-1"}""" }
-        assertFailsWith<IllegalStateException> { errorPage.scores() }
+        val errorPage = CjcxApiCore { _, _, _ -> """{"code":"-1"}""" }
+        assertFailsWith<RuntimeException> { errorPage.getAllScores() }
     }
 
     @Test

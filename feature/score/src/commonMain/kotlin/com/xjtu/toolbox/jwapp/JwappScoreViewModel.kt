@@ -30,7 +30,7 @@ data class ScoreMessage(val text: String, val long: Boolean = false)
  */
 class JwappScoreViewModel(
     private val source: JwappScoreSource?,
-    private val jwxt: JwxtScoreSupplement?,
+    private val jwxt: JwxtPreciseScores?,
     private val cache: JwappScoreCache? = null,
 ) : ViewModel() {
     private val messageChannel = Channel<ScoreMessage>(Channel.BUFFERED)
@@ -62,7 +62,7 @@ class JwappScoreViewModel(
     var reportFilled by mutableStateOf<Map<String, ReportedGrade>>(emptyMap()); private set
     private val loads = LatestRequest(viewModelScope)
     /** 有教务会话才能拉报表。 */
-    val canOpenReport get() = jwxt != null
+    val canOpenReport get() = jwxt is JwxtScoreSupplement
     val canRefresh get() = source != null
 
     init { load() }
@@ -143,10 +143,11 @@ class JwappScoreViewModel(
     private suspend fun fetch(source: JwappScoreSource): List<TermScore> = coroutineScope {
         val jwxt = jwxt ?: return@coroutineScope source.getGrade(null)
         val precise = async { preciseScores(jwxt) }
-        withReportFill(source.getGrade(null).withPreciseScores(precise.await()))
+        val grades = source.getGrade(null).withPreciseScores(precise.await())
+        if (canOpenReport) withReportFill(grades) else grades
     }
 
-    private suspend fun preciseScores(jwxt: JwxtScoreSupplement): List<CjcxScore>? = try {
+    private suspend fun preciseScores(jwxt: JwxtPreciseScores): List<CjcxScore>? = try {
         jwxt.preciseScores()
     } catch (e: CancellationException) {
         throw e
@@ -195,7 +196,7 @@ class JwappScoreViewModel(
 
     /** 最新学期的报表成绩；失败返回 null，抽屉里显示重试。期间最新学期变了，结果不落地。 */
     private suspend fun fetchReport(term: String): List<ReportedGrade>? {
-        val jwxt = jwxt ?: return null
+        val jwxt = jwxt as? JwxtScoreSupplement ?: return null
         reportLoadingTerm = term
         return try {
             jwxt.reportedGrades().filter { it.term == term }.also { if (reportTerm == term) reportGrades = it }

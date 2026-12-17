@@ -260,17 +260,7 @@ object HomeStats {
             runCatching {
                 com.xjtu.toolbox.card.CampusCardCache.load(context)
             }.getOrNull()?.let { snap ->
-                val balance = snap.cardInfo.balance
-                val last = snap.transactions.firstOrNull()
-                out["campus_card"] = HomeStat(
-                    "¥${"%.2f".format(balance)}",
-                    when {
-                        balance < 20.0 -> "只剩这些了，记得充值"
-                        last != null -> "最近 ${last.merchant.take(8)} ${"%+.2f".format(last.amount)}"
-                        else -> "校园卡余额"
-                    },
-                    lines = snap.transactions.take(4).map { t -> HomeLine("${t.merchant.take(10)}  ${"%+.2f".format(t.amount)}") },
-                )
+                out[AppRoute.CampusCard.id] = MobileHomeSummary.cardStat(snap)
             }
 
             if (!termCode.isNullOrBlank()) out.putAll(HomeScheduleStats.of(cache, termCode))

@@ -349,6 +349,115 @@ class CampusSessionTest {
         }
     }
 
+    @Test
+    fun mobileScoreCallbackIsConsumedLocallyAndOnlyRealExpiryRetries() = runBlocking {
+        var logins = 0
+        var queries = 0
+        val url = "https://jwapp.xjtu.edu.cn/api/biz/v410/score/scoreDetail"
+        withSession(handler = { request ->
+            when (request.url.host) {
+                "org.xjtu.edu.cn" -> redirect("http://jwapp.xjtu.edu.cn/app/index?token=test-${++logins}")
+                "jwapp.xjtu.edu.cn" -> {
+                    check(request.url.toString() == url && request.method == HttpMethod.Post)
+                    check(request.headers[HttpHeaders.Authorization] == "test-$logins")
+                    assertEquals("{}", request.bodyText())
+                    when (++queries) {
+                        1 -> respond("""{"code":401,"msg":"无细则"}""")
+                        2 -> respond("""{"code":401,"msg":"Authentication error"}""")
+                        else -> respond("""{"code":200}""")
+                    }
+                }
+                else -> error("Unexpected request")
+            }
+        }) { session ->
+            assertFailsWith<IllegalArgumentException> { session.readScores(JWXT_QUERY, "{}", false) }
+            assertContains(session.readScores(url, "{}", false), "无细则")
+            assertEquals(1, logins)
+            assertContains(session.readScores(url, "{}", false), "200")
+            assertEquals(2, logins)
+            assertEquals(3, queries)
+        }
+    }
+
+    @Test
+    fun portalOnlyRenewsOnTopLevelFailureOrCasLanding() = runBlocking {
+        val valid = """{"code":0,"message":"登录过期","data":[{"code":401,"description":"未登录"}]}"""
+        assertEquals(false, YwtbToken.expired(valid))
+        assertEquals(true, YwtbToken.expired("""{"code":"-1001"}"""))
+        assertEquals(true, YwtbToken.expired("""{"code":1,"message":"未登录"}"""))
+        for (status in listOf(302, 401)) {
+            var attempts = 0
+            var logins = 0
+            withSession(handler = { req ->
+                when {
+                    req.url.host == "login.xjtu.edu.cn" -> {
+                        logins++
+                        val token = """{"idToken":"synthetic-$logins"}"""
+                        val data = Base64.getUrlEncoder().withoutPadding().encodeToString(token.toByteArray())
+                        redirect("https://ywtb.xjtu.edu.cn/?ticket=fixture.$data")
+                    }
+                    req.url.encodedPath == "/portal-api/v1/service/list" -> {
+                        check(req.headers["x-id-token"] == "synthetic-$logins")
+                        if (++attempts > 1) respond(valid)
+                        else if (status == 302) redirect(CAS_LOGIN)
+                        else respond("", HttpStatusCode.Unauthorized)
+                    }
+                    else -> respond("fixture")
+                }
+            }) { session ->
+                assertEquals(valid, session.officialServices())
+                assertEquals(2, attempts)
+                assertEquals(2, logins)
+            }
+        }
+    }
+
+    @Test
+    fun portalRetriesOnceWithBothIdentityHeadersFromTheSameToken() = runBlocking {
+        var logins = 0
+        var reads = 0
+        fun encoded(text: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(text.toByteArray())
+        fun token() = "a." + encoded("""{"sub":"test-$logins"}""") + ".b"
+        withSession(handler = { req ->
+            when {
+                req.url.host == "login.xjtu.edu.cn" -> {
+                    logins++
+                    val data = encoded("""{"idToken":"${token()}"}""")
+                    redirect("https://ywtb.xjtu.edu.cn/?ticket=fixture.$data")
+                }
+                req.url.encodedPath == "/portal-api/v1/service/list" -> {
+                    check(req.headers["x-id-token"] == token() && req.headers["x-user-name"] == "test-$logins")
+                    assertEquals("h5", req.headers["x-terminal-info"])
+                    assertEquals("{}", req.bodyText())
+                    reads++
+                    respond("""{"code":-1001}""")
+                }
+                else -> respond("fixture")
+            }
+        }) { session ->
+            assertFailsWith<AuthExpiredException> { session.officialServices() }
+            assertEquals(2, logins)
+            assertEquals(2, reads)
+            assertNull(YwtbToken.subject("invalid"))
+            assertNull(YwtbToken.subject("a." + encoded("""{"sub":"bad\nheader"}""")))
+        }
+    }
+
+    @Test
+    fun scoreRedirectCannotForwardAuthorizationEvenOnTheSameOrigin() = runBlocking {
+        val url = "https://jwapp.xjtu.edu.cn/api/biz/v410/score/termScore"
+        withSession(handler = { req ->
+            when {
+                req.url.host == "org.xjtu.edu.cn" -> redirect("https://jwapp.xjtu.edu.cn/app/index?token=test")
+                req.url.toString() == url -> redirect("/unrelated")
+                else -> error("Unexpected redirect")
+            }
+        }) { session ->
+            assertFailsWith<IOException> { session.readScores(url, "{}", false) }
+            Unit
+        }
+    }
+
     private suspend fun withSession(
         mfa: MfaCoordinator = MfaCoordinator(),
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,

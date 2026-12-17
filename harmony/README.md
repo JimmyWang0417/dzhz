@@ -2,7 +2,7 @@
 
 鸿蒙手机端直接编译 Android 使用的 Kotlin / Compose Multiplatform 页面源码。ArkTS Stage 宿主加载 Kotlin/Native 动态库，提供 ArkWeb、系统安全存储、文件、日历和窗口能力。客户端直接访问学校及公开数据源，运行时无需电脑、Android 容器或自建服务。
 
-**当前源码与 Android 共用 22 种路由的页面主体。** 其余 36 种中，11 种转网页，1 种交给浏览器，24 种尚无对应处理。「我的」和首页搜索分别是底栏自定义目标和首页内展开状态，不另计路由。见[功能矩阵](FEATURES.md)中的登录限制、网页去向及待验证项。源码覆盖数不表示真机测试通过。
+**当前源码与 Android 共用 25 种路由的页面主体。** 其余 33 种中，1 种交给浏览器，32 种尚无对应处理。「我的」和首页搜索分别是底栏自定义目标和首页内展开状态，不另计路由。见[功能矩阵](FEATURES.md)中的登录限制、网页去向及待验证项。源码覆盖数不表示真机测试通过。
 
 ## 从 GitHub Actions 取包
 
@@ -106,6 +106,7 @@ python3 harmony/tools/smoke.py --extended
 
 - [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 把路由、会话、数据源和系统操作交给 [AppShell](../core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt) 与共享页面。[MorePages.kt](client/src/ohosMain/kotlin/MorePages.kt) 接入其他校园服务。新增通用布局或交互应先改 Android 实际调用的共享实现，再由两端宿主提供能力。仅把源码列入 Gradle 不会产生可用入口。
 - [底栏定义](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/BottomTab.kt)、[手机顶栏](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileTopBars.kt)、[独立页容器](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt) 和 [登录提示](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/SiteLoginGate.kt) 位于 `core/commonMain`。两端使用已访问标签保留模式。两端共用手机窗口边距计算。鸿蒙仍自行管理路由栈和页面生命周期，系统返回通过平台适配传入，未接预测式返回进度。
+- 首页速览和校园卡摘要由 [MobileHomeSummary](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileHomeSummary.kt) 生成。周次、考试与课程数量复用 [HomeScheduleStats](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeScheduleStats.kt)。列表只展示当前账号已缓存的内容。
 - 首页共用 [MobileHomeHost](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt)、[搜索结果](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/ServiceSearchContent.kt) 与[搜索目录](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/GlobalSearchIndex.kt)。搜索按[原文、全拼、首字母](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/util/SearchRank.kt)排序。铃铛由 [PhoneInbox](client/src/ohosMain/kotlin/PhoneInbox.kt) 接入共享收纳页，学校通知公告保留独立入口。应用公告另用共享[首页条幅](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinUi.kt)和[公告详情](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt)，[鸿蒙公告适配](client/src/ohosMain/kotlin/PhoneBulletins.kt)请求公开数据时不附带校园会话，按版本和有效期筛选，过滤 Android 升级和投票。公告内容仅驻留内存，外链由系统打开。底栏候选只允许实际能渲染的页面，首页与搜索可另列网页。
 - [我的](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileTabContent.kt) 和[账号管理](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt) 共用页面结构。两端使用同一份账号事务、统一身份认证和短信验证代码。鸿蒙使用 Ktor Curl 连接学校，由系统 Asset Store 保管凭据。账号切换后不复用先前的网络会话，窗口重建不触发退出。学校真实响应、设备安全库和个人档案尚需实测。
 - [学辅](../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf/ZyxfBrowseScreen.kt) 共用底栏页、独立页和搜索排序结构，平台提供输入控件及存储。[日历面板](../feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/settings/SystemCalendarPanel.kt) 共用 ICS 导入流程。Android 注入系统日程叠加偏好，鸿蒙通过 [PhoneCalendar](client/src/ohosMain/kotlin/PhoneCalendar.kt) 选择 ICS 文件，由系统分享面板交付导出的文件。当前不直接写入或删除系统日程。
