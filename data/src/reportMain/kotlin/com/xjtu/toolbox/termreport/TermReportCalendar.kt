@@ -44,7 +44,7 @@ internal const val HISTORY_FLOOR = "2025-2026-2"
 
 private val teachingTerm = Regex("""^\d{4}-\d{4}-[123]$""")
 
-internal class TermReportCalendar(
+class TermReportCalendar(
     private val store: KeyValueStore,
     private val fetchTerms: suspend () -> List<SchoolTerm>,
 ) {
@@ -114,4 +114,15 @@ internal fun reportTermName(code: String): String {
     if (parts.size != 3) return code
     val n = when (parts[2]) { "1" -> "一"; "2" -> "二"; "3" -> "三"; else -> parts[2] }
     return "${parts[0]}-${parts[1]}学年第${n}学期"
+}
+
+/** 「2025-2026-1」→「2025-2026 第一学期」。 */
+fun termLabel(code: String): String {
+    val year = code.substringBeforeLast('-')
+    return when (code.substringAfterLast('-')) {
+        "1" -> "$year 第一学期"
+        "2" -> "$year 第二学期"
+        "3" -> "$year 小学期"
+        else -> code
+    }
 }

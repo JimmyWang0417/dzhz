@@ -7,7 +7,14 @@ import shutil
 deps = Path('.deps')
 out = deps / 'icons'
 shutil.rmtree(out, ignore_errors=True)
-roots = [Path('../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf'), Path('../core/src/commonMain'), Path('client/src'), Path('../shared/designsystem/src'), Path('../shared/navigation/src')]
+roots = [
+    Path('../data/src/commonMain/kotlin/com/xjtu/toolbox/zyxf'),
+    Path('../data/src/reportMain'),
+    Path('../core/src/commonMain'),
+    Path('client/src'),
+    Path('../shared/designsystem/src'),
+    Path('../shared/navigation/src'),
+]
 roots.extend(Path('../feature').glob('*/src/commonMain'))
 used = {'Icons.kt'}
 for root in roots:

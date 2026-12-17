@@ -19,16 +19,13 @@ private class FileReportDocuments(private val directory: File) : ReportDocuments
 }
 
 object TermReportStore {
-    private fun archive(env: TermReportEnv) =
-        ReportArchive(FileReportDocuments(env.reportsDir(AccountContext.activeAccountId)))
+    internal fun archive(env: TermReportEnv, account: String? = AccountContext.activeAccountId) =
+        ReportArchive(FileReportDocuments(env.reportsDir(account)))
 
     fun save(env: TermReportEnv, code: String, html: String, meta: TermReportMeta? = null) =
         archive(env).saveTerm(code, html, meta)
 
-    fun meta(env: TermReportEnv, code: String): TermReportMeta? = meta(env, AccountContext.activeAccountId, code)
-
-    internal fun meta(env: TermReportEnv, account: String?, code: String): TermReportMeta? =
-        ReportArchive(FileReportDocuments(env.reportsDir(account))).termMeta(code)
+    fun meta(env: TermReportEnv, code: String): TermReportMeta? = archive(env).termMeta(code)
 
     fun load(env: TermReportEnv, code: String): String? = archive(env).loadTerm(code)
 
@@ -36,7 +33,7 @@ object TermReportStore {
 }
 
 object YearReportStore {
-    private fun archive(env: TermReportEnv, account: String? = AccountContext.activeAccountId) =
+    internal fun archive(env: TermReportEnv, account: String? = AccountContext.activeAccountId) =
         ReportArchive(FileReportDocuments(File(env.reportsDir(account), "year")))
 
     /** 始终使用开始生成时的账号分区。 */
@@ -45,15 +42,4 @@ object YearReportStore {
     fun load(env: TermReportEnv, year: Int): String? = archive(env).loadYear(year)
 
     fun years(env: TermReportEnv): List<Int> = archive(env).years()
-}
-
-/** 「2025-2026-1」→「2025-2026 第一学期」。 */
-fun termLabel(code: String): String {
-    val year = code.substringBeforeLast('-')
-    return when (code.substringAfterLast('-')) {
-        "1" -> "$year 第一学期"
-        "2" -> "$year 第二学期"
-        "3" -> "$year 小学期"
-        else -> code
-    }
 }

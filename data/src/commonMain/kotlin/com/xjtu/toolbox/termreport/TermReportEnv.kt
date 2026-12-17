@@ -21,15 +21,18 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 
 /** JVM 宿主在共享统计接口之外提供原有补齐会话和文件目录。 */
-interface TermReportEnv : ReportFillEnv {
+interface TermReportEnv : ReportPageEnv {
     override val reportAccountId get() = AccountContext.activeAccountId
     override val reportAccountType get() = AccountContext.activeAccountType
     override val reportDispatcher get() = Dispatchers.IO
+    override val calendar get() = reportCalendar
 
     override fun rememberedReportTerms() = reportCalendar.rememberedTerms()
     override suspend fun reportTerms(history: Boolean) = if (history) knownTermsWithHistory() else knownTerms()
     override suspend fun projectStory(refresh: Boolean) = loadProjectStory(refresh)
-    override fun termMeta(account: String?, code: String) = TermReportStore.meta(this, account, code)
+    override fun termArchive(account: String?) = TermReportStore.archive(this, account)
+    override fun yearArchive(account: String?) = YearReportStore.archive(this, account)
+    override fun termMeta(account: String?, code: String) = termArchive(account).termMeta(code)
 
     /** 存放生成过的总结（HTML）的目录。 */
     fun reportsDir(account: String?): File

@@ -13,7 +13,7 @@ data class TermReportMeta(
     val gradesComplete: Boolean = false,
 )
 
-internal interface ReportDocuments {
+interface ReportDocuments {
     fun read(name: String): String?
     fun write(name: String, content: String)
     fun remove(name: String)
@@ -21,7 +21,7 @@ internal interface ReportDocuments {
 }
 
 /** 按共享格式维护一份账号目录下的学期或年度成品。 */
-internal class ReportArchive(private val documents: ReportDocuments) {
+class ReportArchive(private val documents: ReportDocuments) {
     fun saveTerm(code: String, html: String, meta: TermReportMeta?) {
         documents.write("$code.html", html)
         documents.remove("$code.txt")
