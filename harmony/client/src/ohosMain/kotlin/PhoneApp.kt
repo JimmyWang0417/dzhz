@@ -84,7 +84,7 @@ private val nativePages = setOf(
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
-    AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1,
+    AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Match,
 ) + moreRoutes + MobileGame.pages.keys
 private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource {
     override suspend fun search(keyword: String): List<com.xjtu.toolbox.jiaocai.JiaocaiBook> =
@@ -719,6 +719,16 @@ internal fun PhoneApp() {
                                             onBack = ::back,
                                             onOpenIclassface = { open(AppRoute.Iclassface) },
                                         )
+                                        current == AppRoute.Match -> {
+                                            val profileState = rememberUpdatedState(hello)
+                                            val match = remember(schedule, campusCard) {
+                                                HarmonyMatchHost(schedule, campusCard) { profileState.value }
+                                            }
+                                            com.xjtu.toolbox.social.MobileMatchScreen(
+                                                host = match, camera = phoneQrCamera, onBack = ::back,
+                                                pickCodeFromImage = ::scanMatchImage,
+                                            )
+                                        }
                                         current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1 -> {
                                             val source = remember { com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(null, HarmonyLocalPdfStore()) }
                                             val shelf = remember { com.xjtu.toolbox.jiaocai1.LocalOnlyShelf(textbookShelf) }

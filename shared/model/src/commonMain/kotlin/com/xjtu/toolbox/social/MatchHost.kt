@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.social
 
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -45,3 +46,22 @@ interface MatchScanner {
 
 /** 一次扫码 / 选图的结果。 */
 data class MatchScanOutcome(val code: String = "", val reason: String = "")
+
+/** `HelloProfile` → [MatchIdentity]：只挑匹配交友真读的那几项。 */
+fun HelloProfile.toMatchIdentity(): MatchIdentity = MatchIdentity(
+    name = name,
+    sno = sno,
+    grade = grade,
+    professionName = professionName,
+    departmentName = departmentName,
+    academyName = academyName,
+    campusName = campusName,
+    className = className,
+)
+
+/** 用户选过图片后才用此提示；取消选择保持静默。 */
+fun matchImageScanOutcome(code: String?): MatchScanOutcome = if (code == null) {
+    MatchScanOutcome(reason = "图里没找到二维码。换一张完整点、清楚点的截图试试。")
+} else {
+    MatchScanOutcome(code = code)
+}

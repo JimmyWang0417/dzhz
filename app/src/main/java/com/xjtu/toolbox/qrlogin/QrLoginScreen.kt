@@ -29,7 +29,7 @@ fun QrLoginScreen(
     }
 }
 
-private object AndroidQrCamera : QrCamera {
+internal object AndroidQrCamera : QrCamera {
     @Composable
     override fun RequestPermission(result: (Boolean) -> Unit) {
         val context = LocalContext.current

@@ -4,7 +4,6 @@ import android.content.Context
 import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.data.DataCache
-import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.coroutines.CoroutineDispatcher
@@ -23,15 +22,3 @@ internal class AppMatchHost(private val context: Context) : MatchHost {
 
     override val io: CoroutineDispatcher = Dispatchers.IO
 }
-
-/** `HelloProfile` → [MatchIdentity]：只挑匹配交友真读的那几项。 */
-private fun HelloProfile.toMatchIdentity(): MatchIdentity = MatchIdentity(
-    name = name,
-    sno = sno,
-    grade = grade,
-    professionName = professionName,
-    departmentName = departmentName,
-    academyName = academyName,
-    campusName = campusName,
-    className = className,
-)
