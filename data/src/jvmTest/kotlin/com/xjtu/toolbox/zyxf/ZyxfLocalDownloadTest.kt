@@ -3,8 +3,12 @@ package com.xjtu.toolbox.zyxf
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
@@ -13,7 +17,9 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ZyxfLocalDownloadTest {
     private val entry = ZyxfApi.Entry(id = 42, name = "讲义.pdf", isFolder = false, sizeBytes = 2048)
@@ -68,6 +74,85 @@ class ZyxfLocalDownloadTest {
         viewModel.refreshDownloadedFiles()
         assertNull(viewModel.downloadLocation(entry))
         assertNull(viewModel.downloadLocation(legacyEntry))
+    }
+
+    @Test
+    fun waitsForTheRealResultAndIgnoresADuplicateOpen() = runBlocking {
+        val host = AwaitingOpenHost(ZyxfLocalFile(entry.id, entry.name, entry.sizeBytes, "selected"))
+        val viewModel = ZyxfBrowseViewModel(host)
+        viewModel.refreshDownloadedFiles()
+
+        val opening = async(start = CoroutineStart.UNDISPATCHED) { viewModel.openDownloaded(entry) }
+        assertFalse(opening.isCompleted)
+        assertTrue(viewModel.isOpeningDownloaded(entry))
+        val duplicate = async(start = CoroutineStart.UNDISPATCHED) { viewModel.openDownloaded(entry) }
+        assertTrue(duplicate.isCompleted)
+        assertEquals(ZyxfLocalOpenResult.IGNORED, duplicate.await())
+        assertEquals(1, host.opens)
+
+        host.result.complete(true)
+        assertEquals(ZyxfLocalOpenResult.OPENED, opening.await())
+        assertEquals("selected", viewModel.downloadLocation(entry))
+
+        host.result = CompletableDeferred()
+        val failing = async(start = CoroutineStart.UNDISPATCHED) { viewModel.openDownloaded(entry) }
+        assertEquals("selected", viewModel.downloadLocation(entry))
+        host.result.complete(false)
+        assertEquals(ZyxfLocalOpenResult.FAILED, failing.await())
+        assertNull(viewModel.downloadLocation(entry))
+        assertFalse(viewModel.isOpeningDownloaded(entry))
+    }
+
+    @Test
+    fun cancellationKeepsTheReferenceAndAllowsAnotherOpen() = runBlocking {
+        val host = AwaitingOpenHost(ZyxfLocalFile(entry.id, entry.name, entry.sizeBytes, "selected"))
+        val viewModel = ZyxfBrowseViewModel(host)
+        viewModel.refreshDownloadedFiles()
+
+        val opening = async(start = CoroutineStart.UNDISPATCHED) { viewModel.openDownloaded(entry) }
+        opening.cancelAndJoin()
+        assertTrue(opening.isCancelled)
+        assertFalse(viewModel.isOpeningDownloaded(entry))
+        assertEquals("selected", viewModel.downloadLocation(entry))
+
+        host.result.complete(true)
+        assertEquals(ZyxfLocalOpenResult.OPENED, viewModel.openDownloaded(entry))
+        assertEquals(2, host.opens)
+    }
+
+    @Test
+    fun aFailureArrivingAfterAccountSwitchCannotRequestAnotherDownload() = runBlocking {
+        val host = AwaitingOpenHost(ZyxfLocalFile(entry.id, entry.name, entry.sizeBytes, "selected"))
+        val viewModel = ZyxfBrowseViewModel(host)
+        viewModel.refreshDownloadedFiles()
+
+        val opening = async(start = CoroutineStart.UNDISPATCHED) { viewModel.openDownloaded(entry) }
+        host.current = false
+        host.result.complete(false)
+        assertEquals(ZyxfLocalOpenResult.IGNORED, opening.await())
+        assertEquals("selected", viewModel.downloadLocation(entry))
+        assertFalse(viewModel.isOpeningDownloaded(entry))
+        assertEquals(ZyxfLocalOpenResult.IGNORED, viewModel.openDownloaded(entry))
+        assertEquals(1, host.opens)
+    }
+
+    private class AwaitingOpenHost(private val file: ZyxfLocalFile) : ZyxfBrowseHost {
+        var result = CompletableDeferred<Boolean>()
+        var current = true
+        var opens = 0
+            private set
+
+        override val saver: ZyxfSaver get() = error("Download must not start")
+        override val share = null
+        override fun downloadedFiles() = listOf(file)
+        override fun isCurrent() = current
+        override fun openDownloaded(ref: String): Boolean = error("Must await the host result")
+
+        override suspend fun awaitOpenDownloaded(ref: String): Boolean {
+            assertEquals(file.ref, ref)
+            opens++
+            return result.await()
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

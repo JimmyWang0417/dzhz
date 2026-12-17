@@ -38,9 +38,9 @@ internal class HarmonyStudyHost(
     private val account: String?,
     private val scope: CoroutineScope,
 ) : ZyxfBrowseHost {
-    val files by lazy { ExportedFileHistory(account, historyStore(account)) { openDownloaded(it) } }
+    val files by lazy { ExportedFileHistory(account, historyStore(account)) { handOff("openFile", it) } }
 
-    private fun current() = scope.isActive && AccountContext.switchEpoch == epoch &&
+    override fun isCurrent() = scope.isActive && AccountContext.switchEpoch == epoch &&
         AccountContext.activeAccountId == account
 
     override fun downloadedFiles() = files.records().map {
@@ -48,7 +48,7 @@ internal class HarmonyStudyHost(
     }
 
     override val saver = ZyxfSaver { id ->
-        check(current())
+        check(isCurrent())
         val token = Uuid.random().toString()
         val path = "${Host.directory}/export-$token.part"
         val file = checkNotNull(fopen(path, "wbx"))
@@ -56,7 +56,7 @@ internal class HarmonyStudyHost(
             var complete = false
             val metadata = try {
                 transfer.download(id) { bytes ->
-                    check(current())
+                    check(isCurrent())
                     bytes.usePinned {
                         check(fwrite(it.addressOf(0), 1uL, bytes.size.toULong(), file) == bytes.size.toULong())
                     }
@@ -69,16 +69,16 @@ internal class HarmonyStudyHost(
                 if (complete) check(closed == 0)
             }
             currentCoroutineContext().ensureActive()
-            check(current())
+            check(isCurrent())
             val uri = Host.call("exportFile", token, metadata.name)
             currentCoroutineContext().ensureActive()
             if (uri.isEmpty()) throw CancellationException("保存已取消")
-            check(current())
+            check(isCurrent())
             files.record(DownloadedFile(
                 name = metadata.name, mimeType = metadata.mime, uri = uri,
                 savedAt = Clock.System.now().toEpochMilliseconds(), category = DownloadedFile.CATEGORY_ZYXF,
                 size = metadata.size, zyxfFileId = metadata.id,
-            ), ::current)
+            ), ::isCurrent)
             uri
         } finally {
             unlink(path)
@@ -86,18 +86,32 @@ internal class HarmonyStudyHost(
     }
 
     override val share: (ZyxfApi.Entry, String) -> Unit = { _, ref -> handOff("shareFile", ref) }
-    override fun notifyDownloadComplete() { if (current()) Host.notify("已保存到所选位置") }
-    override fun openDownloaded(ref: String): Boolean = handOff("openFile", ref)
+    override fun notifyDownloadComplete() { if (isCurrent()) Host.notify("已保存到所选位置") }
 
-    private fun handOff(op: String, ref: String): Boolean {
-        if (!current()) return false
-        val record = files.records().firstOrNull { it.uri == ref } ?: return false
+    override suspend fun awaitOpenDownloaded(ref: String): Boolean {
+        val record = handOffRecord(ref) ?: return false
+        return awaitHandOff("openFile", record)
+    }
+
+    private fun handOffRecord(ref: String): DownloadedFile? =
+        if (isCurrent()) files.records().firstOrNull { it.uri == ref } else null
+
+    private fun handOff(op: String, ref: String) {
+        val record = handOffRecord(ref) ?: return
         scope.launch {
-            if (!current()) return@launch
-            try { Host.call(op, ref, record.mimeType) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { if (current()) Host.notify("无法访问文件，请在文件管理中检查文件和授权") }
+            if (!isCurrent()) return@launch
+            if (!awaitHandOff(op, record) && isCurrent()) {
+                Host.notify("无法访问文件，请在文件管理中检查文件和授权")
+            }
         }
-        return true
+    }
+
+    private suspend fun awaitHandOff(op: String, record: DownloadedFile): Boolean = try {
+        Host.call(op, record.uri, record.mimeType)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
     }
 }

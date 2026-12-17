@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +66,8 @@ import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberPageGlass
 import com.xjtu.toolbox.ui.glass.withoutTop
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -237,22 +240,26 @@ fun ZyxfBrowseScreen(
         val ref = vm.downloadLocation(entry) ?: return null
         return { locate(ref) }
     }
+    val openScope = rememberCoroutineScope()
     // 点一份文件 = 它唯一的主操作：没下过就下载，下好了就打开，正在下就等它。卡片右边的按钮也走这里
     fun openEntry(entry: ZyxfApi.Entry) {
         if (entry.isFolder) {
             vm.openFolder(entry)
             return
         }
+        // 等回执时列表可能刷新，重复点击仍应等这次打开结束。
+        if (vm.isOpeningDownloaded(entry)) return
         when (vm.stateFor(entry)) {
             DOWNLOADING -> showBriefMessage("正在下载，稍等一下")
-            ZYXF_DOWNLOADED -> when (vm.openDownloaded(entry)) {
-                ZyxfLocalOpenResult.OPENED -> Unit
-                // 同名同大小的旧文件认不准是不是这一份：交给用户在下载管理里确认后打开
-                ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
-                // 记录还在、文件已经没了（被删、被挪走）：重新下一份
-                ZyxfLocalOpenResult.FAILED -> {
-                    showBriefMessage("本机那份打不开了，重新下载")
-                    vm.download(entry)
+            ZYXF_DOWNLOADED -> openScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                when (vm.openDownloaded(entry)) {
+                    ZyxfLocalOpenResult.OPENED, ZyxfLocalOpenResult.IGNORED -> Unit
+                    // 同名同大小的旧文件认不准是不是这一份：交给用户在下载管理里确认后打开
+                    ZyxfLocalOpenResult.NO_VERIFIED_COPY -> locateDownload(entry)?.invoke() ?: vm.download(entry)
+                    ZyxfLocalOpenResult.FAILED -> {
+                        showBriefMessage("本机那份打不开了，重新下载")
+                        vm.download(entry)
+                    }
                 }
             }
             else -> vm.download(entry)

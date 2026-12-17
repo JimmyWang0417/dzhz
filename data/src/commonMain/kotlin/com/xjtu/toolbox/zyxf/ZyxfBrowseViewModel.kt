@@ -29,6 +29,10 @@ interface ZyxfBrowseHost {
     /** null 表示无法读取下载列表。 */
     fun downloadedFiles(): List<ZyxfLocalFile>? = emptyList()
     fun openDownloaded(ref: String): Boolean = false
+    /** 等待系统打开结果，同步宿主直接复用原接口。 */
+    suspend fun awaitOpenDownloaded(ref: String): Boolean = openDownloaded(ref)
+    /** 账号绑定的宿主可在切号后拒绝继续处理打开结果。 */
+    fun isCurrent(): Boolean = true
     fun notifyDownloadComplete() = Unit
 
     /** 把一份已下载的资料（[ref] 见 [ZyxfSaver.save]）交给系统分享；null = 这一端没有「分享」。 */
@@ -37,7 +41,7 @@ interface ZyxfBrowseHost {
 
 data class ZyxfLocalFile(val id: Int?, val name: String, val size: Long, val ref: String)
 
-internal enum class ZyxfLocalOpenResult { OPENED, NO_VERIFIED_COPY, FAILED }
+internal enum class ZyxfLocalOpenResult { OPENED, NO_VERIFIED_COPY, FAILED, IGNORED }
 
 /** 仲英学辅资料站：目录栈浏览、检索、排序、下载。每次只跑一个加载，新的顶掉旧的。 */
 class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
@@ -68,6 +72,7 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     private val downloadState = mutableStateMapOf<Int, String>()
     private val savedInSession = mutableStateMapOf<Int, String>()
     private var localFiles by mutableStateOf(emptyList<ZyxfLocalFile>())
+    private val openingDownloads = mutableSetOf<Int>()
 
     suspend fun refreshDownloadedFiles() {
         val beforeRefresh = savedInSession.toMap()
@@ -88,12 +93,23 @@ class ZyxfBrowseViewModel(private val host: ZyxfBrowseHost) : ViewModel() {
     fun stateFor(entry: ZyxfApi.Entry): String? =
         downloadState[entry.id] ?: downloadLocation(entry)?.let { ZYXF_DOWNLOADED }
 
-    internal fun openDownloaded(entry: ZyxfApi.Entry): ZyxfLocalOpenResult {
-        val ref = verifiedDownloadRef(entry) ?: return ZyxfLocalOpenResult.NO_VERIFIED_COPY
-        if (host.openDownloaded(ref)) return ZyxfLocalOpenResult.OPENED
-        savedInSession.remove(entry.id)
-        localFiles = localFiles.filterNot { it.ref == ref }
-        return ZyxfLocalOpenResult.FAILED
+    internal fun isOpeningDownloaded(entry: ZyxfApi.Entry): Boolean = entry.id in openingDownloads
+
+    internal suspend fun openDownloaded(entry: ZyxfApi.Entry): ZyxfLocalOpenResult {
+        currentCoroutineContext().ensureActive()
+        if (!host.isCurrent() || !openingDownloads.add(entry.id)) return ZyxfLocalOpenResult.IGNORED
+        try {
+            val ref = verifiedDownloadRef(entry) ?: return ZyxfLocalOpenResult.NO_VERIFIED_COPY
+            val opened = host.awaitOpenDownloaded(ref)
+            currentCoroutineContext().ensureActive()
+            if (!host.isCurrent()) return ZyxfLocalOpenResult.IGNORED
+            if (opened) return ZyxfLocalOpenResult.OPENED
+            if (savedInSession[entry.id] == ref) savedInSession.remove(entry.id)
+            localFiles = localFiles.filterNot { it.ref == ref }
+            return ZyxfLocalOpenResult.FAILED
+        } finally {
+            openingDownloads.remove(entry.id)
+        }
     }
 
     /** 学期总结用的本机计数（后台写盘）：用了几次，这一份属于哪个顶层目录（课程或类别）。 */
