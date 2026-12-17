@@ -30,6 +30,14 @@ import kotlinx.datetime.LocalTime
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
+/** 首页只消费已有日程结果，缓存读取的时机仍由持有缓存的调用方决定。 */
+data class MobileHomeSchedule(
+    val next: HomeNextUp? = null,
+    val weekNumber: Int = 0,
+    val loaded: Boolean = false,
+    val missing: Boolean = false,
+)
+
 /** 首页 Hero 里那两项本地推算：「第 N 周」与「下一项安排」。 */
 object HomeHero {
 
@@ -115,6 +123,20 @@ object HomeHero {
         val start = startOfTerm ?: return 0
         return TermWeeks.weekOf(start, today).takeIf { it in WEEK_MIN..WEEK_MAX } ?: 0
     }
+
+    /** 课表缓存读完后，用同一套周次和下一项判据组装手机头卡。 */
+    fun mobileSchedule(
+        courses: List<CourseItem>,
+        startOfTerm: LocalDate?,
+        today: LocalDate,
+        holidayDates: Set<LocalDate> = emptySet(),
+        now: LocalDateTime = nowOnCampus(),
+    ): MobileHomeSchedule = MobileHomeSchedule(
+        next = find(courses, startOfTerm, holidayDates, now, route = AppRoute.Schedule),
+        weekNumber = weekNumber(startOfTerm, today),
+        loaded = true,
+        missing = startOfTerm == null,
+    )
 
     /** 从 [courses] 里挑出「从现在起还没开始」的那一节。 */
     fun find(

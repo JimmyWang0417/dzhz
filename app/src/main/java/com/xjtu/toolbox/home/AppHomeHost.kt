@@ -8,14 +8,13 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
 import com.xjtu.toolbox.demo.nextUp
 import com.xjtu.toolbox.auth.AccountType
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -31,6 +30,7 @@ import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -88,14 +88,9 @@ internal fun rememberAppHome(
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
     var reminderAccount by remember { mutableStateOf<String?>(null) }
     // ── 仪表盘数据：下一节日程 + 校园卡余额缓存（供 Hero 重点信息区使用）──
-    var scheduleReminder by remember { mutableStateOf<HomeNextUp?>(null) }
-    var isScheduleReminderLoaded by remember { mutableStateOf(false) }
-    // true 表示「下一项安排」算不出来是因为课表数据不可用（学期代码 / 开学日期缺失、
-    // 读缓存抛异常），而不是真的未来两周没课——两种情况在 Hero 卡上要分开说话。
-    var scheduleDataMissing by remember { mutableStateOf(false) }
+    var scheduleFocus by remember { mutableStateOf(MobileHomeSchedule()) }
     var mealHint by remember { mutableStateOf<String?>(null) }
     var freeGap by remember { mutableStateOf<String?>(null) }
-    var currentWeekNumber by remember { mutableIntStateOf(0) }
     val cardPrefs = if (demo == null) remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) } else null
     var cachedBalance by remember { mutableStateOf(cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f) }
     var cachedDailyRate by remember { mutableStateOf(cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f) }
@@ -109,32 +104,29 @@ internal fun rememberAppHome(
     // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
     LaunchedEffect(loginState.accountId, demo?.scheduleRevision ?: HomeSignals.scheduleVersion, campusNow) {
         if (demo != null) {
-            currentWeekNumber = demo.schoolCalendar.currentTerm.currentWeek(campusNow.date)
-            scheduleReminder = demo.nextUp(campusNow)
-            isScheduleReminderLoaded = true
+            scheduleFocus = scheduleFocus.copy(
+                weekNumber = demo.schoolCalendar.currentTerm.currentWeek(campusNow.date),
+                next = demo.nextUp(campusNow),
+                loaded = true,
+            )
             return@LaunchedEffect
         }
         if (reminderAccount != loginState.accountId) {
             reminderAccount = loginState.accountId
-            isScheduleReminderLoaded = false
-            scheduleReminder = null
-            scheduleDataMissing = false
+            scheduleFocus = MobileHomeSchedule()
             mealHint = null
-            currentWeekNumber = 0
         }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect
         // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
         cachedBalance = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
         cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
-        // 返回 Triple(下一项安排, 当前周次, 课表数据是否不可用)。第三位 true 时
-        // Hero 卡显示「课表还没同步」而不是「接下来两周没有安排」，见 scheduleDataMissing。
         var gapText: String? = null
         val loadedFocus = withContext(Dispatchers.IO) {
             try {
                 val dataCache = DataCache(context)
                 // 本学期统一认 readCurrentTerm：学期列表第一个可能是教务已挂出的下学期
                 val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
-                    ?: return@withContext Triple(null, 0, true)
+                    ?: return@withContext MobileHomeSchedule(loaded = true, missing = true)
                 val termCode = schedule.code
                 val apiCourses = schedule.courses
                 val savedCourses = try {
@@ -146,9 +138,8 @@ internal fun rememberAppHome(
                 val allSchedules = apiCourses + customCourses
                 val startDate = schedule.start
                 val today = com.xjtu.toolbox.util.todayOnCampus()
-                val weekNumber = HomeHero.weekNumber(startDate, today)
                 if (startDate == null) {
-                    return@withContext Triple(null, weekNumber, true)
+                    return@withContext MobileHomeSchedule(loaded = true, missing = true)
                 }
                 // 只读缓存：首页不该为了节假日去发网络请求，日程页会负责拉取
                 val holidayDates = HolidayApi.peekCached(dataCache).keys
@@ -160,11 +151,11 @@ internal fun rememberAppHome(
                 val calendar = if (calendarEvents.isEmpty()) emptyList() else (thisWeek..thisWeek + 2).flatMap { week ->
                     weekCalendar((1..7).map { TermWeeks.dateOf(startDate, week, it) }, week, calendarEvents).slots
                 }
-                val nextUp = HomeHero.find(
+                val focus = HomeHero.mobileSchedule(
                     courses = allSchedules + calendar,
                     startOfTerm = startDate,
+                    today = today,
                     holidayDates = holidayDates,
-                    route = AppRoute.Schedule,
                 )
                 // 空堂建议也在这里算：只看今天的课，失败就不给
                 gapText = runCatching {
@@ -172,16 +163,13 @@ internal fun rememberAppHome(
                     val items = todayScheduleItems(allSchedules, startDate.toJavaTime(), ZonedDateTime.now(CampusZoneId), holidaySet)
                     freeGapHint(items, System.currentTimeMillis())
                 }.getOrNull()
-                Triple(nextUp, weekNumber, false)
+                focus
             } catch (_: Exception) {
-                Triple(null, 0, true)
+                MobileHomeSchedule(loaded = true, missing = true)
             }
         }
-        scheduleReminder = loadedFocus.first
         freeGap = gapText
-        currentWeekNumber = loadedFocus.second
-        scheduleDataMissing = loadedFocus.third
-        isScheduleReminderLoaded = true
+        scheduleFocus = loadedFocus
         // 饭点推荐只读本地校园卡流水，在 IO 线程算好，首页读的是结果
         mealHint = withContext(Dispatchers.IO) {
             runCatching {
@@ -191,7 +179,7 @@ internal fun rememberAppHome(
             }.getOrNull()
         }
         // 提醒评估在 MainScreen 层跑，够不到这里的状态，用共享信号带过去。
-        val focus = loadedFocus.first
+        val focus = loadedFocus.next
         HomeSignals.scheduleReminder = focus?.startAt?.let { HomeSignals.ScheduleFocus(focus.title, it.toJavaTime()) }
     }
 
@@ -228,12 +216,18 @@ internal fun rememberAppHome(
     val audience = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType
     val isLoggedIn = demo != null || loginState.isLoggedIn
     val showSettingsSheet = remember { mutableStateOf(false) }
+    val quickSuggestions = if (demo == null) remember { mobileHomeQuickSuggestions() } else null
 
     // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
     val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) {
+        val settings = remember { SettingsStore() }
+        val networkMode = settings.networkMode
         val (netLabel, netTone) = when {
             !loginState.hasNetwork -> "无网络连接" to HomeTone.ALERT
+            networkMode == SettingsStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
+            networkMode == SettingsStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
             loginState.isOnCampus == true -> "校园网" to HomeTone.NORMAL
+            loginState.isOnCampus == false && settings.allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
             loginState.isOnCampus == false -> "非校园网" to HomeTone.ACCENT
             else -> "检测中" to HomeTone.MUTED
         }
@@ -251,56 +245,50 @@ internal fun rememberAppHome(
         )
     } else null
 
-    // 待办与消息摘要放进首页头卡。
-    val inboxSummary = if (demo == null) rememberMobileInboxSummary(AccountContext.activeAccountId) else null
+    val mobile = key(context, loginState, demo) {
+        rememberMobileHome(
+            today = campusNow.date,
+            audience = audience,
+            nickname = loginState.cachedNickname,
+            fullName = loginState.ywtbUserInfo?.userName,
+            fallbackName = loginState.activeUsername,
+            inboxAccountId = AccountContext.activeAccountId,
+            loggedIn = isLoggedIn,
+            schedule = scheduleFocus,
+            stats = homeStats,
+            card = MobileHomeCardCache(cachedBalance, cachedDailyRate),
+            bulletins = bulletinItems,
+            navigate = onNavigate,
+            courses = onNavigateToCourses,
+            profile = onNavigateToProfile,
+            settings = { showSettingsSheet.value = true },
+            dial = { number ->
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            },
+            onBulletinDismiss = onBulletinDismiss,
+            quickActionsEnabled = showQuickActions,
+            quickSuggestions = quickSuggestions,
+            demo = demo != null,
+            demoName = demo?.student?.name,
+            formatBalance = { "%.2f".format(it) },
+        )
+    }
 
-    // 宿主对象只建一次：每次重组都新建的话，HomeScreen 拿到的总是新对象，整页（几十张卡）跟着重组。
-    // 组合里算出的值经 rememberUpdatedState 交进去，读到它的地方各自跟着更新。
-    val inboxNow = rememberUpdatedState(inboxSummary)
-    val audienceNow = rememberUpdatedState(audience)
-    val greetingNow = rememberUpdatedState(
-        demo?.student?.name ?: HomeHero.mobileGreetingName(
-            loginState.cachedNickname, loginState.ywtbUserInfo?.userName, loginState.activeUsername,
-        ),
-    )
-    val dateNow = rememberUpdatedState(campusNow.date)
     val statusNow = rememberUpdatedState(heroStatus)
-    val bulletinsNow = rememberUpdatedState(bulletinItems)
     val channelBadgeNow = rememberUpdatedState(showChannelBadge)
-    val statsNow = rememberUpdatedState(homeStats)
-    val editableNow = rememberUpdatedState(showQuickActions)
     // 插件公开页：装/卸、启用/停用会让 records 变，首页目录跟着重组
     val pluginExtrasNow = rememberUpdatedState(rememberPluginServices())
-    val loggedInNow = rememberUpdatedState(isLoggedIn)
     val navigateNow = rememberUpdatedState(onNavigate)
     val onBarNow = rememberUpdatedState(onBar)
-    val profileNow = rememberUpdatedState(onNavigateToProfile)
-    val coursesNow = rememberUpdatedState(onNavigateToCourses)
     val bulletinTapNow = rememberUpdatedState(onBulletinTap)
-    val bulletinDismissNow = rememberUpdatedState(onBulletinDismiss)
 
-    val host = remember(context, loginState, demo) { object : MobileHomeEntry(
-        today = { dateNow.value },
-        demo = demo != null,
-        navigate = { navigateNow.value(it) },
-        courses = { coursesNow.value() },
-        profile = { profileNow.value() },
-        settings = { showSettingsSheet.value = true },
-        dial = { number ->
-            runCatching {
-                context.startActivity(
-                    android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number))
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-        },
-    ) {
-        override val inbox: HomeInboxSummary? get() = inboxNow.value
+    val host = remember(mobile) { object : HomeHost by mobile {
         override val extraServices: List<AppService> get() = pluginExtrasNow.value
-
-        override val audience get() = audienceNow.value
-        override val greetingName: String get() = greetingNow.value
-        override val weekNumber: Int get() = currentWeekNumber
         override val statusLine: HomeStatusLine? get() = statusNow.value
         // 演示账号没有刷新循环（MainSessionRefresh 只在真实账号下挂），不给下拉
         override val canPullRefresh: Boolean get() = demo == null
@@ -314,24 +302,8 @@ internal fun rememberAppHome(
             }
         override val onChannelBadgeTap: () -> Unit
             get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
-        override val bulletins: List<Bulletin> get() = bulletinsNow.value
-        override val stats: Map<String, HomeStat> get() = statsNow.value
-        override val suggestedQuickRoutes: List<String>
-            get() = if (demo != null) HomeQuickRoutes.FALLBACK_KEYS else super.suggestedQuickRoutes
-        override val quickEditable get() = editableNow.value
-
         override val nextUp: HomeNextUp?
-            get() {
-                val next = scheduleReminder ?: HomeHero.mobilePlaceholder(
-                    loggedIn = loggedInNow.value,
-                    loaded = isScheduleReminderLoaded,
-                    scheduleMissing = scheduleDataMissing,
-                )
-                return if (demo == null) withHomeHints(context, next, mealHint, freeGap) else next
-            }
-
-        override val glances: List<HomeGlanceItem>
-            get() = MobileHomeSummary.glances(loggedInNow.value, cachedBalance, cachedDailyRate, statsNow.value)
+            get() = if (demo == null) withHomeHints(context, mobile.nextUp, mealHint, freeGap) else mobile.nextUp
 
         override suspend fun paymentCode(): String? {
             if (demo != null) return null
@@ -348,8 +320,6 @@ internal fun rememberAppHome(
         // 首页常用功能 / 功能小组件 / 分类入口行：判断规则与全应用一致（见 seamlessOpener）
         override fun onRouteSeamless(route: AppRoute, source: SeamlessCardSource?) =
             seamlessOpener(context, loginState, { onBarNow.value(it) }, ::onRoute)(route, source)
-
-        override fun onBulletinDismiss(bulletin: Bulletin) = bulletinDismissNow.value(bulletin)
     } }
 
     return AppHome(host, showSettingsSheet)

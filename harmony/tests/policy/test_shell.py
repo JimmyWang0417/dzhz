@@ -72,8 +72,18 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('SettingsColors.', shared)
         self.assertNotIn('ProfileMenuColors', shared)
         for source in (app, (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt').read_text()):
-            self.assertIn('object : MobileHomeEntry(', source)
+            self.assertIn('rememberMobileHome(', source)
+            self.assertNotIn('object : MobileHomeEntry(', source)
             self.assertNotIn('override fun onOpenLink(', source)
+        mobile_home = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileHomeEntry.kt').read_text()
+        self.assertIn('object : MobileHomeEntry(', mobile_home)
+        self.assertIn('MobileHomeSummary.glances(', mobile_home)
+        android_gate = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/LoginGate.kt').read_text()
+        for source in (app, android_gate):
+            self.assertIn('SharedLoginGate(', source)
+            self.assertNotIn('SiteLoginGate(', source)
+        self.assertIn('accounts.mfa.awaitingMfaInput', app)
+        self.assertIn('accounts.siteLogin(', app)
         self.assertNotRegex(app, r'loginProgress\s*=\s*\d')
         router = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt').read_text()
         for source in (router, app):

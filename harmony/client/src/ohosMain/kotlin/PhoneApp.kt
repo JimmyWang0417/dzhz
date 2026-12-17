@@ -29,6 +29,8 @@ import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.mobileGateType
+import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.platform.LocalPhoneBack
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
@@ -368,12 +370,11 @@ internal fun PhoneApp() {
                             val target = page.target
                             val current = target.route()
                             val tab = page.tab
-                            val site = current.loginType
                             val scrollBehavior = scrollFor(tab)
                             val top = insets.contentTopPadding
                             val bottom = insets.bottomBarReserve
                             val routeTab = tab?.drawsOwnTopBar == true && target != firstPage
-                            val render: @Composable () -> Unit = {
+                            val pageContent: @Composable () -> Unit = {
                                 CompositionLocalProvider(
                                     LocalViewModelStoreOwner provides (owners[tab?.id] ?: detailOwner),
                                     LocalTabRoot provides routeTab,
@@ -405,12 +406,6 @@ internal fun PhoneApp() {
                                             onRetryNotice = retryStorage,
                                             onBack = ::back,
                                         )
-                                        !loggedIn && site != null && !current.usableWithoutAccount &&
-                                            !(current == AppRoute.Schedule && tab != null) && current !is AppRoute.Lms -> SiteLoginGate(
-                                            title = AppServices.all.firstOrNull { it.route == current }?.title ?: site.label,
-                                            service = site.label, failure = LOGIN_REQUIRED_MESSAGE,
-                                            onBack = if (tab == null) ::back else null, onRetry = null,
-                                        )
                                         current == AppRoute.Certificates -> com.xjtu.toolbox.profile.CertificatesScreen(
                                             accountType = accountType, onBack = ::back,
                                             onNavigate = { item ->
@@ -426,7 +421,7 @@ internal fun PhoneApp() {
                                         current == AppRoute.Main -> HomeScreen(
                                             host = PhoneHome(
                                                 homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
-                                                HomeHero.mobileGreetingName(homeAccount?.nickname, null, homeAccount?.accountId),
+                                                homeAccount?.nickname,
                                                 schedule.takeIf { homeAccount != null }, campusCard, announcements, ::external, ::open,
                                                 { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
                                                 { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
@@ -570,6 +565,28 @@ internal fun PhoneApp() {
                                     }
                                 }
                             }
+                            val render: @Composable () -> Unit = {
+                                val type = current.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
+                                if (type == null) pageContent() else {
+                                    val online = type != LoginType.JIAOCAI || defaultNetworkOnline() != false
+                                    SharedLoginGate(
+                                        type = type,
+                                        title = if (routeTab) BottomBarTabs.label(current) else
+                                            AppServices.all.firstOrNull { it.route == current }?.title ?: type.label,
+                                        cached = current.showsBeforeLogin(loggedIn, online),
+                                        sessionKey = epoch, accountId = active?.accountId,
+                                        hasCredentials = { loggedIn },
+                                        isSiteReady = { accounts.isSiteReady(epoch, type) },
+                                        awaitingMfaInput = accounts.mfa.awaitingMfaInput,
+                                        startLogin = {
+                                            val job = accounts.siteLogin(epoch, active?.accountId.orEmpty(), type)
+                                            job::await
+                                        },
+                                        onBack = if (tab == null) ::back else null,
+                                        content = pageContent,
+                                    )
+                                }
+                            }
                             if (target == ShellTarget.App(AppRoute.Agent)) savedTabs.SaveableStateProvider("page:agent", render)
                             else if (tab == null) key(target) { render() }
                             else savedTabs.SaveableStateProvider(tab.id, render)
@@ -585,7 +602,7 @@ internal fun PhoneApp() {
 @Composable
 private fun PhoneHome(
     audience: AccountType,
-    greeting: String,
+    nickname: String?,
     schedule: PhoneScheduleHost?,
     campusCard: PhoneCard,
     announcements: PhoneBulletins,
@@ -599,8 +616,9 @@ private fun PhoneHome(
     val visible = LocalPageVisible.current.value
     // 只读当前教务会话的内存缓存。回到首页时重读，不为首页额外请求教务。
     val cacheRevision = schedule?.cacheRevision?.collectAsState()?.value
-    val term = remember(schedule, visible, now, cacheRevision) {
-        schedule?.takeIf { it.isLoggedIn }?.let {
+    val sessionReady = schedule?.isLoggedIn == true
+    val term = remember(schedule, sessionReady, visible, now, cacheRevision) {
+        schedule?.takeIf { sessionReady }?.let {
             ScheduleCache.readCurrentTermSchedule(it.screenCache, rememberCourseNames = false)
         }
     }
@@ -609,68 +627,51 @@ private fun PhoneHome(
             schedule.customCourses.observeByTerm(schedule.accountId, term.code)
         }.collectAsState(initial = emptyList()).value
     } else emptyList()
-    val next = remember(now, schedule, term, custom) {
-        HomeHero.find(
+    val focus = remember(now, schedule, term, custom, visible, cacheRevision) {
+        HomeHero.mobileSchedule(
             courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() },
-            startOfTerm = term?.start, now = now, route = AppRoute.Schedule,
-        ) ?: HomeHero.mobilePlaceholder(
-            loggedIn = schedule != null, loaded = true, scheduleMissing = term?.start == null,
+            startOfTerm = term?.start,
+            today = now.date,
+            holidayDates = schedule?.takeIf { term?.start != null }?.let {
+                runCatching { it.peekCached(it.screenCache).keys }.getOrDefault(emptySet())
+            }.orEmpty(),
+            now = now,
         )
     }
-    val snapshot = if (schedule?.isLoggedIn == true) campusCard.homeSnapshot(schedule.accountId) else null
-    val statsNow = rememberUpdatedState(remember(schedule, snapshot, now, visible, cacheRevision) {
-        buildMap<String, HomeStat> {
-            if (schedule?.isLoggedIn == true) {
-                val cache = schedule.screenCache
-                putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date, rememberCourseNames = false))
-                if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
-            }
+    val snapshot = schedule?.takeIf { sessionReady }?.let { campusCard.homeSnapshot(it.accountId) }
+    val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision) {
+        if (schedule == null || !sessionReady) emptyMap()
+        else buildMap {
+            val cache = schedule.screenCache
+            putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date, rememberCourseNames = false))
+            if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
         }
-    })
-    val glancesNow = rememberUpdatedState(remember(schedule, snapshot, now.date, statsNow.value) {
-        MobileHomeSummary.glances(
-            schedule?.isLoggedIn == true, snapshot?.cardInfo?.balance?.toFloat() ?: -1f,
-            snapshot?.let { com.xjtu.toolbox.card.dailySpendRate(it.transactions, now.date) }?.toFloat() ?: -1f,
-            statsNow.value,
-        )
-    })
-    val audienceNow = rememberUpdatedState(audience)
-    val greetingNow = rememberUpdatedState(greeting)
-    val todayNow = rememberUpdatedState(now.date)
-    val weekNow = rememberUpdatedState(HomeHero.weekNumber(term?.start, now.date))
-    val nextNow = rememberUpdatedState(next)
-    val inboxNow = rememberUpdatedState(rememberMobileInboxSummary(schedule?.accountId))
+    }
+    val card = remember(snapshot, now.date) { MobileHomeCardCache.fromSnapshot(snapshot, now.date) }
     val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
-    val externalNow = rememberUpdatedState(external)
-    val openNow = rememberUpdatedState(open)
-    val coursesNow = rememberUpdatedState(courses)
-    val profileNow = rememberUpdatedState(profile)
-    val settingsNow = rememberUpdatedState(settings)
-    return remember(schedule, dial) { object : MobileHomeEntry(
-        today = { todayNow.value },
-        demo = false,
-        navigate = { openNow.value(it) },
-        courses = { coursesNow.value() },
-        profile = { profileNow.value() },
-        settings = { settingsNow.value() },
-        dial = dial,
-    ) {
-        override val audience get() = audienceNow.value
-        override val greetingName get() = greetingNow.value
-        override val weekNumber get() = weekNow.value
-        override val nextUp get() = nextNow.value
-        override val glances get() = glancesNow.value
-        override val stats get() = statsNow.value
-        override val inbox get() = inboxNow.value
-        override val bulletins get() = announcements.visible
-        override fun onBulletinDismiss(bulletin: Bulletin) = announcements.dismiss(bulletin)
-        override fun onBulletinTap(bulletin: Bulletin) {
-            val url = bulletin.url
-            if (url.isNullOrBlank()) onRoute(AppRoute.NoticeDetail.of(bulletin)) else externalNow.value(url)
-        }
-        override fun onBulletinDetail(bulletin: Bulletin, source: com.xjtu.toolbox.nav.SeamlessCardSource?) =
-            onRoute(AppRoute.NoticeDetail.of(bulletin))
-    } }
+    return key(schedule, dial) {
+        rememberMobileHome(
+            today = now.date,
+            audience = audience,
+            nickname = nickname,
+            fullName = null,
+            fallbackName = schedule?.accountId,
+            inboxAccountId = schedule?.accountId,
+            loggedIn = schedule != null,
+            schedule = focus,
+            stats = stats,
+            card = card,
+            bulletins = announcements.visible,
+            navigate = open,
+            courses = courses,
+            profile = profile,
+            settings = settings,
+            dial = dial,
+            onBulletinDismiss = announcements::dismiss,
+            openBulletinUrl = external,
+            showGlances = sessionReady,
+        )
+    }
 }
 
 private class PhoneSettings(

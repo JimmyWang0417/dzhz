@@ -59,6 +59,7 @@ import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.rememberAndroidAgentImagePicker
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
@@ -114,9 +115,9 @@ internal fun RouteTabPage(
             LocalTabRoot provides true,
             LocalTabBottomPadding provides com.xjtu.toolbox.shell.mobileRouteTabPadding(insets.bottomBarReserve),
         ) {
-            val type = route.loginType
+            val type = route.mobileGateType(demo, nativeTab = false, pinnedTab = true)
             val context = androidx.compose.ui.platform.LocalContext.current
-            if (demo || type == null) content() else LoginGate(type, BottomBarTabs.label(route),
+            if (type == null) content() else LoginGate(type, BottomBarTabs.label(route),
                 cached = route.showsBeforeLogin(loginState.hasCredentials, context.isOnline()),
                 loginState = loginState, content = content)
         }

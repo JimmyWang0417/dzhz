@@ -40,9 +40,36 @@ internal class KtorAccounts(
     private val visibleEpoch = MutableStateFlow<Long?>(null)
     val committedEpoch = visibleEpoch.asStateFlow()
 
+    private val siteLogins = SiteLoginTasks<SiteLoginGateResult>(
+        CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
+
+    fun isSiteReady(epoch: Long, type: LoginType): Boolean =
+        committedEpoch.value == epoch && committed.value?.isSiteReady(type) == true
+
+    fun siteLogin(epoch: Long, accountId: String, type: LoginType): Deferred<SiteLoginGateResult> =
+        siteLogins.start(type, { accountId }, { epoch }, { mfa.awaitingMfaInput }, { SiteLoginGateResult(it) }) { id, generation ->
+            try {
+                withAccount(generation) { owner ->
+                    if (owner.account.accountId != id) throw AccountSwitchedException("")
+                    owner.loginSite(type)
+                }
+                SiteLoginGateResult(null)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: AccountSwitchedException) {
+                SiteLoginGateResult("账号已切换")
+            } catch (e: Exception) {
+                SiteLoginGateResult(
+                    com.xjtu.toolbox.error.FriendlyError.of(e, "连接${type.label}"),
+                    (e as? LoginCooldownException)?.retryAfterSeconds ?: 0L,
+                )
+            }
+        }
+
     private fun closeSession() {
         visibleEpoch.value = null
-        committed.value = null
+        siteLogins.clear { committed.value = null }
         val previous = session
         session = null
         previous?.close()

@@ -355,12 +355,12 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
         StableNavScope {
             SettlingGate {
                 val tabRoot = com.xjtu.toolbox.ui.glass.LocalTabRoot.current
-                val type = key.loginType
+                val type = key.mobileGateType(com.xjtu.toolbox.dev.DemoOptions.demo, nativeTab = tabRoot, pinnedTab = false)
                 val loginState = com.xjtu.toolbox.auth.LocalAppLoginState.current
                 val back = LocalAppNavBack.current
                 val gateContext = androidx.compose.ui.platform.LocalContext.current
                 // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
-                val body: @Composable () -> Unit = if (com.xjtu.toolbox.dev.DemoOptions.demo || type == null || tabRoot || key is AppRoute.Lms) {
+                val body: @Composable () -> Unit = if (type == null) {
                     { content(key) }
                 } else {
                     {

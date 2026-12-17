@@ -75,6 +75,16 @@ internal class CampusSession(
         AccountVerification(fpVisitorId = visitor, rsaPublicKey = key)
     }
 
+    fun isSiteReady(type: LoginType): Boolean {
+        if (!lock.tryLock()) return false
+        return try { lifetime.isActive && sites.containsKey(type) } finally { lock.unlock() }
+    }
+
+    suspend fun loginSite(type: LoginType) = inSession {
+        ensure(type, interactive = true)
+        Unit
+    }
+
     private suspend fun ensure(type: LoginType, interactive: Boolean, fresh: Boolean = false) =
         withContext(Dispatchers.IO) {
             lock.withLock {

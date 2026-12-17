@@ -90,6 +90,20 @@ class KtorAccountsTest {
         assertNull(store.activeAccount())
     }
 
+    @Test fun mobileGateReusesVerifiedSiteAndRejectsDifferentOrStaleOwner() = runBlocking {
+        accounts.restore()
+        accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
+        val epoch = accounts.state.value.epoch
+        val before = calls
+        assertTrue(accounts.isSiteReady(epoch, LoginType.JWXT))
+        assertTrue(accounts.siteLogin(epoch, "synthetic-a", LoginType.JWXT).await().ok)
+        assertFalse(accounts.siteLogin(epoch, "synthetic-b", LoginType.JWXT).await().ok)
+        accounts.logout()
+        assertFalse(accounts.isSiteReady(epoch, LoginType.JWXT))
+        assertFalse(accounts.siteLogin(epoch, "synthetic-a", LoginType.JWXT).await().ok)
+        assertEquals(before, calls)
+    }
+
     @Test fun profileCommitsOnlyAfterCasAndLogoutKeepsTheRecord() = runBlocking {
         accounts.restore()
         assertEquals(0, calls)

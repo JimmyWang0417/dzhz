@@ -1,12 +1,19 @@
 package com.xjtu.toolbox.home
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import com.xjtu.toolbox.agent.AgentPendingPrompt
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryLastSeat
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.nav.appRouteOf
 import com.xjtu.toolbox.platform.showBriefMessage
+import com.xjtu.toolbox.util.formatFixed
 import kotlinx.datetime.LocalDate
 
 /** 两端共用首页点击规则。日程格子优先切到底栏，普通深链仍按路由声明检查登录。 */
@@ -41,6 +48,93 @@ abstract class MobileHomeEntry(
             }
             link.startsWith("tel:") -> dial(link.removePrefix("tel:"))
             else -> navigate(AppRoute.Browser(link))
+        }
+    }
+}
+
+/** 两端首页共用的宿主。调用方提交已有数据并接入导航和公告动作。 */
+@Composable
+fun rememberMobileHome(
+    today: LocalDate,
+    audience: AccountType,
+    nickname: String?,
+    fullName: String?,
+    fallbackName: String?,
+    inboxAccountId: String?,
+    loggedIn: Boolean,
+    schedule: MobileHomeSchedule,
+    stats: Map<String, HomeStat>,
+    card: MobileHomeCardCache,
+    bulletins: List<Bulletin>,
+    navigate: (AppRoute) -> Unit,
+    courses: () -> Unit,
+    profile: () -> Unit,
+    settings: () -> Unit,
+    dial: (String) -> Unit,
+    onBulletinDismiss: (Bulletin) -> Unit,
+    openBulletinUrl: (String) -> Unit = { navigate(AppRoute.Browser(it)) },
+    showGlances: Boolean = loggedIn,
+    quickActionsEnabled: Boolean? = null,
+    quickSuggestions: List<String>? = null,
+    demo: Boolean = false,
+    demoName: String? = null,
+    formatBalance: (Float) -> String = { formatFixed(it, 2) },
+): HomeHost {
+    val todayNow = rememberUpdatedState(today)
+    val audienceNow = rememberUpdatedState(audience)
+    val greetingNow = rememberUpdatedState(demoName ?: HomeHero.mobileGreetingName(nickname, fullName, fallbackName))
+    val weekNow = rememberUpdatedState(schedule.weekNumber)
+    val nextNow = rememberUpdatedState(
+        schedule.next ?: HomeHero.mobilePlaceholder(loggedIn, schedule.loaded, schedule.missing),
+    )
+    val inboxNow = rememberUpdatedState(if (demo) null else rememberMobileInboxSummary(inboxAccountId))
+    val statsNow = rememberUpdatedState(stats)
+    val glancesNow = rememberUpdatedState(remember(showGlances, card, stats, formatBalance) {
+        MobileHomeSummary.glances(showGlances, card.balance, card.dailyRate, stats, formatBalance)
+    })
+    val bulletinsNow = rememberUpdatedState(bulletins)
+    val quickActionsNow = rememberUpdatedState(quickActionsEnabled)
+    val quickSuggestionsNow = rememberUpdatedState(quickSuggestions)
+    val navigateNow = rememberUpdatedState(navigate)
+    val coursesNow = rememberUpdatedState(courses)
+    val profileNow = rememberUpdatedState(profile)
+    val settingsNow = rememberUpdatedState(settings)
+    val dialNow = rememberUpdatedState(dial)
+    val dismissNow = rememberUpdatedState(onBulletinDismiss)
+    val openBulletinUrlNow = rememberUpdatedState(openBulletinUrl)
+
+    return remember(demo) {
+        object : MobileHomeEntry(
+            today = { todayNow.value },
+            demo = demo,
+            navigate = { navigateNow.value(it) },
+            courses = { coursesNow.value() },
+            profile = { profileNow.value() },
+            settings = { settingsNow.value() },
+            dial = { dialNow.value(it) },
+        ) {
+            override val audience get() = audienceNow.value
+            override val greetingName get() = greetingNow.value
+            override val weekNumber get() = weekNow.value
+            override val nextUp get() = nextNow.value
+            override val inbox get() = inboxNow.value
+            override val stats get() = statsNow.value
+            override val glances get() = glancesNow.value
+            override val bulletins get() = bulletinsNow.value
+            override val quickEditable get() = quickActionsNow.value ?: super.quickEditable
+            override val suggestedQuickRoutes: List<String>
+                get() = if (demo) HomeQuickRoutes.FALLBACK_KEYS
+                else quickSuggestionsNow.value ?: super.suggestedQuickRoutes
+
+            override fun onBulletinTap(bulletin: Bulletin) {
+                val url = bulletin.url
+                if (url.isNullOrBlank()) onBulletinDetail(bulletin, null) else openBulletinUrlNow.value(url)
+            }
+
+            override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
+                onRoute(AppRoute.NoticeDetail.of(bulletin))
+
+            override fun onBulletinDismiss(bulletin: Bulletin) = dismissNow.value(bulletin)
         }
     }
 }

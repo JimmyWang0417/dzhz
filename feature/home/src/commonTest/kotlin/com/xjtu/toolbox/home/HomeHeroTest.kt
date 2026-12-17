@@ -95,6 +95,32 @@ class HomeHeroTest {
     )
 
     @Test
+    fun mobileScheduleKeepsHolidaysAndTheScheduleRoute() {
+        val now = LocalDateTime(2026, 9, 14, 7, 30)
+        val selfStudy = custom(12 * 60, 13 * 60)
+        val focus = HomeHero.mobileSchedule(
+            courses = listOf(math, selfStudy),
+            startOfTerm = termStart,
+            today = now.date,
+            holidayDates = setOf(now.date),
+            now = now,
+        )
+        assertEquals(1, focus.weekNumber)
+        assertEquals(true, focus.loaded)
+        assertEquals(false, focus.missing)
+        assertEquals("自修", focus.next?.title)
+        assertEquals("12:00", focus.next?.timeLabel)
+        assertEquals("至 13:00", focus.next?.timeCaption)
+        assertEquals(AppRoute.Schedule, focus.next?.route)
+
+        val missing = HomeHero.mobileSchedule(listOf(math), null, now.date, now = now)
+        assertEquals(0, missing.weekNumber)
+        assertEquals(true, missing.loaded)
+        assertEquals(true, missing.missing)
+        assertNull(missing.next)
+    }
+
+    @Test
     fun `今天那节课已经上过就跳到下周一`() {
         val next = HomeHero.find(
             courses = listOf(math),

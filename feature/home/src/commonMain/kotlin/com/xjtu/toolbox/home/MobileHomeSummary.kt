@@ -4,8 +4,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.CreditCard
 import com.xjtu.toolbox.card.CampusCardSnapshot
+import com.xjtu.toolbox.card.dailySpendRate
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.formatFixed
+import kotlinx.datetime.LocalDate
+
+/** 速览使用缓存的 float 值，-1f 代表缺值。 */
+data class MobileHomeCardCache(val balance: Float, val dailyRate: Float) {
+    companion object {
+        /** 没有独立余额/日均缓存时，从当前账号的快照计算。 */
+        fun fromSnapshot(snapshot: CampusCardSnapshot?, today: LocalDate): MobileHomeCardCache =
+            MobileHomeCardCache(
+                balance = snapshot?.cardInfo?.balance?.toFloat() ?: -1f,
+                dailyRate = snapshot?.let { dailySpendRate(it.transactions, today)?.toFloat() } ?: -1f,
+            )
+    }
+}
 
 /** 手机首页共用同一份已登录速览与校园卡摘要，只读取当前账号已有的快照。 */
 object MobileHomeSummary {
@@ -14,6 +28,7 @@ object MobileHomeSummary {
         cachedBalance: Float,
         cachedDailyRate: Float,
         stats: Map<String, HomeStat>,
+        formatBalance: (Float) -> String = { formatFixed(it, 2) },
     ): List<HomeGlanceItem> {
         if (!loggedIn) return emptyList()
         val runway = com.xjtu.toolbox.card.runwayDays(
@@ -28,7 +43,7 @@ object MobileHomeSummary {
                 HomeGlanceItem(
                     icon = Icons.Default.CreditCard,
                     label = if (lowBalance) "余额不多了" else "校园卡余额",
-                    value = if (cachedBalance >= 0f) "¥${formatFixed(cachedBalance, 2)}" else "—",
+                    value = if (cachedBalance >= 0f) "¥${formatBalance(cachedBalance)}" else "—",
                     caption = runway?.let { if (it <= 2) "撑不过 3 天" else "约够 $it 天" },
                     number = cachedBalance.takeIf { it >= 0f }?.toDouble(),
                     tone = if (lowBalance) HomeTone.ALERT else HomeTone.NORMAL,

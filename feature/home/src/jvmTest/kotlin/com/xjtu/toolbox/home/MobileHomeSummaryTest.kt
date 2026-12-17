@@ -4,6 +4,9 @@ import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.card.CardInfo
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.nav.AppRoute
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -31,6 +34,35 @@ class MobileHomeSummaryTest {
         assertEquals("明天", items[1].label)
         assertEquals("09:00 · 模拟考场", items[1].caption)
         assertEquals(HomeTone.ALERT, MobileHomeSummary.glances(true, 25f, -1f, exam)[0].tone)
+    }
+
+    @Test fun snapshotUsesTheOriginalMinimumSpendDaysAndMissingRate() {
+        val today = LocalDate(2026, 12, 17)
+        val spends = List(7) { daysAgo ->
+            Transaction(time = "${today.minus(daysAgo, DateTimeUnit.DAY)} 12:00:00", merchant = "食堂", amount = -10.0)
+        }
+        val snapshot = CampusCardSnapshot(CardInfo(balance = 30.0), spends)
+        assertEquals(MobileHomeCardCache(-1f, -1f), MobileHomeCardCache.fromSnapshot(null, today))
+        assertEquals(
+            MobileHomeCardCache(30f, -1f),
+            MobileHomeCardCache.fromSnapshot(snapshot.copy(transactions = spends.dropLast(1)), today),
+        )
+        val excludedTransactions = listOf(
+            spends.first().copy(merchant = "水控", amount = -100.0),
+            spends.first().copy(merchant = "校内超市", amount = 100.0),
+        )
+        assertEquals(
+            MobileHomeCardCache(30f, 10f),
+            MobileHomeCardCache.fromSnapshot(snapshot.copy(transactions = spends + excludedTransactions), today),
+        )
+    }
+
+    @Test fun appCanKeepItsOriginalBalanceFormatter() {
+        val formatted = MobileHomeSummary.glances(true, 0.125f, -1f, emptyMap()) {
+            String.format(java.util.Locale.FRANCE, "%.2f", it)
+        }.single()
+        assertEquals("¥0,13", formatted.value)
+        assertEquals(0.125, formatted.number)
     }
 
     @Test fun recentTransactionsAreLimitedAndSigned() {

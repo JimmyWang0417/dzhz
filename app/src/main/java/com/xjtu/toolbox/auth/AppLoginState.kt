@@ -2,7 +2,6 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.account.freshRsaPublicKey
-import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.animation.*
@@ -18,9 +17,6 @@ import com.xjtu.toolbox.data.CredentialStore
 class LoginOutcome(val error: String?, val retryAfterSeconds: Long = 0L) {
     val ok: Boolean get() = error == null
 }
-
-/** 一次站点登录最多跑这么久（等用户输验证码的时间不算）；页面离开后也按它封顶。 */
-private const val LOGIN_RUN_LIMIT_MS = 60_000L
 
 /** 切网后那轮登录被作废时，隔这么久按新的一边再登。 */
 private const val REBIND_RETRY_MS = 500L
@@ -50,32 +46,14 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
 
     // 页面先进、登录在页内等：登录任务归进程，不归哪个页面或哪个窗口。
     // 用户等不及先返回、甚至关掉一镜到底的独立窗口，它照样跑完；再点开时接上的还是同一份。
-    private val loginScope = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
-    )
+    private val siteLogins = SiteLoginTasks<LoginOutcome>()
 
-    /** 正在跑的站点登录，按「账号 + 站点」一份。切账号可能在后台线程清它，读写都锁住。 */
-    private val siteLogins = HashMap<Pair<String, LoginType>, kotlinx.coroutines.Deferred<LoginOutcome>>()
-
-    /**
-     * 登录 [type] 对应的站点：已经有一份在跑就接上它，不叠第二份。一次最多跑 [LOGIN_RUN_LIMIT_MS]；
-     * 页面里等多久、超时怎么说由门禁自己定（见 `LoginGate`）。
-     */
-    fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> {
-        // 账号与切号代数在锁里读：切号清任务表也在这把锁里，登记和清理不会交错
-        return synchronized(siteLogins) {
-            val account = accountId
-            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-            val key = account to type
-            val mfaWaiting = sessionManager?.awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false)
-            siteLogins[key]?.takeIf { it.isActive } ?: loginScope.async {
-                // 到点连同正在阻塞读的请求一起取消，登录任务和站点锁才放得开
-                withTimeoutPausedWhile(LOGIN_RUN_LIMIT_MS, mfaWaiting) {
-                    com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
-                }
-                    ?: LoginOutcome("${type.label}连接超时")
-            }.also { siteLogins[key] = it }
-        }
+    fun siteLogin(type: LoginType): kotlinx.coroutines.Deferred<LoginOutcome> = siteLogins.start(
+        type, { accountId }, { com.xjtu.toolbox.account.AccountContext.switchEpoch },
+        { sessionManager?.awaitingMfaInput ?: kotlinx.coroutines.flow.MutableStateFlow(false) },
+        { LoginOutcome(it) },
+    ) { account, epoch ->
+        com.xjtu.toolbox.network.cancellingCalls { runSiteLogin(type, account, epoch) }
     }
 
     /**
@@ -294,11 +272,7 @@ class AppLoginState : com.xjtu.toolbox.account.AppLoginStateHolder {
         cachedNickname = null
         // 清账号和作废旧账号的站点登录在同一把锁里：门禁按账号重建，不会再等它们；
         // siteLogin 也在这把锁里读账号：旧账号的任务要么已登记（这里取消），要么之后读到的是空账号
-        synchronized(siteLogins) {
-            accountId = ""
-            siteLogins.values.forEach { it.cancel() }
-            siteLogins.clear()
-        }
+        siteLogins.clear { accountId = "" }
         passwordInvalidatedDialogVisible = false
         rejectedCredentials = null
         com.xjtu.toolbox.home.HomeSignals.clearAccountSignals()
