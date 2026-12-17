@@ -526,6 +526,8 @@ abstract class SiteSession(
          * 的凭据重登并重放旧请求。null = 不校验（内置 UI 调用方的既有行为）。
          */
         accountEpoch: Long? = null,
+        /** 写操作可在首次确认失效时直接交回页面，避免重放已经发出的提交。 */
+        replayOnAuthFailure: Boolean = true,
     ): Response {
         // 已注销的会话不再执行任何请求：unregister 后残留的运行时调用直接报失效
         if (unregistered) throw AuthExpiredException(siteName, "$siteName 站点已注销")
@@ -619,7 +621,7 @@ abstract class SiteSession(
         // 要先按请求 URL 解析成绝对地址再判，否则匹配不上网关主机（CodeRabbit 七轮核）。
         val gatewayLanding = isGatewayLanding(response.request.url, response.headers["Location"])
         if (gatewayLanding) backend?.markWebVpnStale()
-        if (retried) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
+        if (retried || !replayOnAuthFailure) throw AuthExpiredException(siteName, "$siteName 登录态已失效")
         Log.w(TAG, "[$siteKey] auth failure, invalidate and re-login")
         manager?.recordDiagnostic("WARN", siteKey, "业务请求认证失效，准备重认证并重放请求")
         val mgr = manager ?: throw AuthExpiredException(siteName)

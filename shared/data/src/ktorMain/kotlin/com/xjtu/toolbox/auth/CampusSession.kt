@@ -133,6 +133,7 @@ internal class CampusSession(
                     LoginType.JWAPP -> JwappLogin(client, visitor, key)
                     LoginType.YWTB -> YwtbLogin(client, visitor, key)
                     LoginType.LMS -> LmsLogin(client, visitor, key)
+                    LoginType.DZPZ -> DzpzLogin(client, visitor, key)
                     LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
                     LoginType.COUPON -> CouponLogin(client, visitor, key)
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
@@ -225,6 +226,16 @@ internal class CampusSession(
         Unit
     }
 
+    suspend fun transcriptUserId(): String = inSession {
+        val login = ensure(LoginType.DZPZ, interactive = true) as DzpzLogin
+        login.userId ?: throw AuthExpiredException(LoginType.DZPZ.label)
+    }
+
+    suspend fun requestTranscript(request: CasRequest): CasResponse = inSession {
+        require(casAtSite(request.url, DzpzLogin.HOST) && request.json == null)
+        requestSite(LoginType.DZPZ, request, interactive = true, sameOriginOnly = true)
+    }
+
     suspend fun request(url: String, body: String?, interactive: Boolean): String = inSession {
         val type = when {
             url.startsWith(LIBRARY_GATEWAY + "/") -> LoginType.LIBRARY
@@ -242,7 +253,7 @@ internal class CampusSession(
             },
             json = body?.takeIf { type == LoginType.LMS }?.ifEmpty { "{}" },
         )
-        requestSite(type, request, interactive)
+        requestSite(type, request, interactive).casText()
     }
 
     private var hello: HelloProfile? = null
@@ -281,7 +292,7 @@ internal class CampusSession(
             require(key == "Accept" || key == "X-Requested-With" || (key == "Referer" && value.startsWith(prefix)))
             require(value.none { it.isISOControl() })
         }
-        requestSite(LoginType.JWXT, request, interactive)
+        requestSite(LoginType.JWXT, request, interactive).casText()
     }
 
     private suspend fun requestSite(
@@ -289,7 +300,8 @@ internal class CampusSession(
         original: CasRequest,
         interactive: Boolean,
         retried: Boolean = false,
-    ): String {
+        sameOriginOnly: Boolean = false,
+    ): CasResponse {
         val target = Url(original.url)
         val site = ensure(type, interactive)
         val isGet = original.form == null && original.json == null
@@ -298,15 +310,32 @@ internal class CampusSession(
             site.makeAuthRequest(original.url).request
         } else original
         lifetime.ensureActive()
-        val response = client.exchange(request)
+        val response = client.exchange(
+            request, followRedirects = !sameOriginOnly || isGet, sameOriginOnly = sameOriginOnly,
+        )
         currentCoroutineContext().ensureActive()
         lifetime.ensureActive()
-        val text = response.casText()
+        val text = if (sameOriginOnly) {
+            val bytes = response.casBytes()
+            bytes.decodeToString(endIndex = minOf(bytes.size, 8192))
+        } else response.casText()
         val sameHost = response.casUrl.host.equals(target.host, ignoreCase = true)
         val gatewayLogin = WebVpnUrl.isLoginLanding(response.casUrl)
+        val declinedRedirect = if (sameOriginOnly && response.code in 300..399) {
+            response.casHeader(HttpHeaders.Location)?.let { location ->
+                runCatching { URLBuilder(response.casUrl).takeFrom(location).build() }.getOrNull()
+            }
+        } else null
+        val loginEntry = site is DzpzLogin && (
+            DzpzLogin.isLoginEntry(response.casUrl) || declinedRedirect?.let(DzpzLogin::isLoginEntry) == true
+        )
         if (gatewayLogin || XJTULogin.isCasLoginUrl(response.casUrl) ||
+            declinedRedirect?.let(XJTULogin::isCasLoginUrl) == true || loginEntry ||
             (text.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(text)) ||
-            (sameHost && (response.code == 401 || type == LoginType.CAMPUS_CARD && isCampusCardAuthFailure(text)))
+            (sameHost && (
+                response.code == 401 || (site is DzpzLogin && response.code == 403) ||
+                (type == LoginType.CAMPUS_CARD && isCampusCardAuthFailure(text))
+            ))
         ) {
             lock.withLock {
                 if (sites[type] === site) {
@@ -315,12 +344,14 @@ internal class CampusSession(
                 }
             }
             // A non-null body is a POST, including the empty-body convention.
-            if (isGet && !retried) return requestSite(type, original, interactive, retried = true)
+            if (isGet && !retried) {
+                return requestSite(type, original, interactive, retried = true, sameOriginOnly = sameOriginOnly)
+            }
             throw AuthExpiredException(type.label)
         }
         if (!sameHost) throw IOException("校园请求跳转到非预期站点")
         if (response.code !in 200..299) throw CampusHttpError(response.code)
-        return text
+        return response
     }
 
     private fun isCampusCardAuthFailure(text: String): Boolean {

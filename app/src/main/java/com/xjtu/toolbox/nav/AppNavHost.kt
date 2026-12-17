@@ -690,9 +690,10 @@ private class PageEnv(
         }
         page<AppRoute.Transcript>(transition = expand(AppRoute.Transcript::class)) {
             val transcriptContext = LocalContext.current
+            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
             WithSite("dzpz") { site ->
                 TranscriptScreen(
-                    source = remember(site) { AppTranscriptSource(site) },
+                    source = remember(site, epoch) { AppTranscriptSource(site, epoch) },
                     onBack = back,
                     saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
                 )

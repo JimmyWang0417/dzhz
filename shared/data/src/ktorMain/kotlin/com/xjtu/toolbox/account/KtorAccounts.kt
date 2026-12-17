@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.dzpz.TranscriptApiCore
+import com.xjtu.toolbox.dzpz.TranscriptSource
 import com.xjtu.toolbox.inbox.InboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxSource
 import com.xjtu.toolbox.inbox.SchoolInboxTransport
@@ -249,6 +251,11 @@ internal class KtorAccounts(
 
     suspend fun request(epoch: Long, url: String, body: String?, interactive: Boolean): String =
         withAccount(epoch) { it.request(url, body, interactive) }
+
+    fun transcript(epoch: Long): TranscriptSource = TranscriptApiCore(
+        getUserId = { withAccount(epoch) { it.transcriptUserId() } },
+        exchange = { request -> withAccount(epoch) { it.requestTranscript(request) } },
+    )
 
     fun schoolCourses(epoch: Long): SchoolCourseSource = AppSchoolCourseSourceCore(
         SchoolCourseApiCore { url, form, headers ->

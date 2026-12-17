@@ -24,6 +24,7 @@ import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.degree.DegreeScreen
+import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
 import com.xjtu.toolbox.lms.LmsScreen
@@ -61,7 +62,7 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
-    AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.JwappScore, AppRoute.CampusCard,
+    AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
@@ -525,6 +526,17 @@ internal fun PhoneApp() {
                                                     { open(AppRoute.Transcript) }
                                                 } else null,
                                                 cache = remember(schedule) { StoreJwappScoreCache(schedule.screenCache) },
+                                            )
+                                        }
+                                        current == AppRoute.Transcript -> {
+                                            val saveScope = rememberCoroutineScope()
+                                            val saver = remember(epoch, active?.accountId, saveScope) {
+                                                HarmonyTranscriptSaver(epoch, active?.accountId, saveScope)
+                                            }
+                                            TranscriptScreen(
+                                                source = remember(epoch) { accounts.transcript(epoch) },
+                                                onBack = ::back,
+                                                saveSink = saver,
                                             )
                                         }
                                         current == AppRoute.DegreeProgress -> DegreeScreen(

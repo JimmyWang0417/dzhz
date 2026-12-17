@@ -79,14 +79,16 @@ internal fun casArchitecture() = ""
 class CasResponse internal constructor(
     val casUrl: CasUrl,
     val code: Int,
-    private val content: ByteArray,
+    internal val content: ByteArray,
     val headers: Headers,
 ) {
-    internal fun casText() = content.decodeToString()
-    internal fun casBytes() = content
+    internal val text by lazy { content.decodeToString() }
     internal fun casHeader(name: String): String? = headers[name]
+    internal fun casHeaders(name: String): List<String> = headers.getAll(name).orEmpty()
 }
 
+internal fun CasResponse.casText(): String = text
+internal fun CasResponse.casBytes(): ByteArray = content
 internal inline fun <T> CasResponse.casUse(block: (CasResponse) -> T): T = block(this)
 
 /** Preserve host-only cookies in Ktor stores that match their default domain against subdomains. */
@@ -161,7 +163,15 @@ class CasClient internal constructor(
         )
     }
 
-    internal suspend fun exchange(request: CasRequest, followRedirects: Boolean = true): CasResponse {
+    internal fun casCookieValue(url: String, name: String): String? = runBlocking(callContext) {
+        cookies.get(Url(url)).firstOrNull { it.name == name }?.value
+    }
+
+    internal suspend fun exchange(
+        request: CasRequest,
+        followRedirects: Boolean = true,
+        sameOriginOnly: Boolean = false,
+    ): CasResponse {
         var current = casUrlOrNull(request.url) ?: throw IOException("认证请求地址无效")
         var forwardBody = request.form != null || request.json != null
         var forwardHeaders = true
@@ -199,6 +209,7 @@ class CasClient internal constructor(
                 base.takeFrom(location).build()
             }
                 .getOrNull() ?: throw IOException("认证跳转地址无效")
+            if (sameOriginOnly && (!next.isCasOrigin() || !next.host.equals(current.host, ignoreCase = true))) return response
             // The university's JWAPP callback can be an HTTP Location. Consume only
             // the recognized terminal URL in memory. Never request it or replay a body.
             if (next.protocol == URLProtocol.HTTP && next.port == 80 &&

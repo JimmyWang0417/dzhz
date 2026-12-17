@@ -8,6 +8,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.brotli.BrotliInterceptor
 import okhttp3.java.net.cookiejar.JavaNetCookieJar
+import okio.BufferedSink
 import java.net.CookieManager
 import java.net.CookiePolicy
 
@@ -41,6 +42,12 @@ internal fun casAtSite(url: String, host: String) = com.xjtu.toolbox.webvpn.WebV
 internal val CasResponse.casUrl: CasUrl get() = request.url
 internal fun CasResponse.casText(): String = body.string()
 internal fun CasResponse.casHeader(name: String): String? = header(name)
+internal fun CasResponse.casHeaders(name: String): List<String> = headers.values(name)
+internal fun CasResponse.casBytes(): ByteArray = body.bytes()
+
+internal fun CasClient.casCookieValue(url: String, name: String): String? =
+    (cookieJar as? com.xjtu.toolbox.network.PersistentCookieJar)?.findCookieByName(name)?.value
+        ?: cookieJar.loadForRequest(checkNotNull(casUrlOrNull(url))).find { it.name == name }?.value
 internal inline fun <T> CasResponse.casUse(block: (CasResponse) -> T): T = use(block)
 internal val CasUrl.casEncodedPath: String get() = encodedPath
 internal fun CasUrl.casParameter(key: String): String? = queryParameter(key)
@@ -52,14 +59,22 @@ internal fun CasClient.casCall(request: CasAuthRequest): CasResponse = newCall(r
 @Suppress("UNUSED_PARAMETER")
 internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
-internal fun CasRequest.toOkHttpRequest(): Request {
+internal fun CasRequest.toOkHttpRequest(oneShot: Boolean = false): Request {
     val builder = Request.Builder().url(url)
     for ((name, value) in headers) builder.header(name, value)
     form?.let { fields ->
-        builder.post(FormBody.Builder().apply { for ((name, value) in fields) add(name, value) }.build())
+        val body = FormBody.Builder().apply { for ((name, value) in fields) add(name, value) }.build()
+        builder.post(if (oneShot) OneShotForm(body) else body)
     }
     json?.let { builder.post(it.toRequestBody((headers["Content-Type"] ?: "application/json").toMediaType())) }
     return builder.build()
+}
+
+private class OneShotForm(private val body: FormBody) : RequestBody() {
+    override fun contentType() = body.contentType()
+    override fun contentLength() = body.contentLength()
+    override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+    override fun isOneShot() = true
 }
 
 internal fun CasClient.casSaveSessionCookie(baseUrl: String, value: String) {

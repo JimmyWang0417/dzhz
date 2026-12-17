@@ -46,3 +46,5 @@
 **/hello/HelloLogin.kt
 **/auth/CouponLogin.kt
 **/coupon/CouponApiCore.kt
+**/auth/DzpzLogin.kt
+**/dzpz/TranscriptApiCore.kt
