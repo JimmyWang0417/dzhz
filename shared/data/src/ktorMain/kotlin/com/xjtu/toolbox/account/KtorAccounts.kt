@@ -326,6 +326,16 @@ internal class KtorAccounts(
         )
     }
 
+    internal fun qrTransport(epoch: Long, accountId: String) =
+        com.xjtu.toolbox.qrlogin.CasQrLogin.Transport { call ->
+            withAccount(epoch) { owner ->
+                if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
+                val result = owner.qrCall(call)
+                if (!ownsSession(epoch, accountId)) throw AccountSwitchedException("")
+                result
+            }
+        }
+
     internal suspend fun <T> withAccount(epoch: Long, call: suspend (CampusSession) -> T): T {
         val caller = currentCoroutineContext()
         val owner = committed.value

@@ -105,6 +105,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } 
     },
   }
   const context = createContext({
+    CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     DeviceVerification: class { cancel() {} },
     fileOperation,
@@ -148,7 +149,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } 
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {
-    page, clock, replies, toasts, deviceRequests, privacyResets, subscriptions,
+    page, clock, replies, toasts, deviceRequests, privacyResets, subscriptions, native,
     get subscribeCalls() { return subscribeCalls },
     get reads() { return reads },
     get wakeups() { return wakeups },
@@ -287,6 +288,40 @@ if (baseline) {
     await host.flush()
     assert.deepEqual(host.replies, [[2, 1, 'second'], [1, 1, 'first']])
     assert.equal(host.clock.pending, 0)
+  })
+
+  test('camera permission and frames cannot outlive their visible host', async () => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    const received = [], stopped = []
+    const permission = Promise.withResolvers()
+    const preview = Promise.withResolvers()
+    let emit
+    host.native.cameraFrame = (...args) => received.push(args)
+    host.page.cameraPreview = {
+      permission: () => permission.promise,
+      start: (_, id, callback) => { emit = callback; return preview.promise },
+      cancel: id => stopped.push(id),
+    }
+    host.enqueue({ id: 70, op: 'cameraPermission', value: '' }, { id: 71, op: 'cameraStream', value: '4' })
+    await host.flush()
+    const buffer = new ArrayBuffer(16)
+    emit(2, 2, buffer)
+    host.page.onPageHide()
+    host.page.onPageShow()
+    emit(2, 2, buffer)
+    permission.resolve(true)
+    preview.resolve()
+    await host.flush()
+    assert.deepEqual(received, [[4, 2, 2, buffer]])
+    assert.deepEqual(stopped, [undefined])
+    assert.deepEqual(host.replies.find(r => r[0] === 70), [70, 1, ''])
+    host.enqueue({ id: 0, op: 'cancel', value: '71' })
+    await host.flush()
+    assert.equal(stopped.at(-1), 71)
+    host.page.aboutToDisappear()
+    assert.equal(stopped.at(-1), undefined)
   })
 
   test('location requests belong to the visible page and never return a late position', async () => {

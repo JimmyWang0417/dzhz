@@ -5,6 +5,7 @@ import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation } from './Calendar'
+import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
@@ -37,6 +38,7 @@ struct Index {
   private controller?: ArkUIViewController
   private web: webview.WebviewController = new webview.WebviewController()
   private pageVisible: boolean = false
+  private cameraPreview: CameraPreview = new CameraPreview()
   private fix: ForegroundFix = new ForegroundFix()
   private verification: DeviceVerification = new DeviceVerification()
   private controllerReady: boolean = false
@@ -151,6 +153,7 @@ struct Index {
   }
 
   private stop(): void {
+    this.cameraPreview.cancel()
     this.fix.cancel()
     this.verification.cancel()
     const subscription = this.subscription
@@ -233,11 +236,32 @@ struct Index {
           return
         case 'cancel':
           const id = Number(command.value)
+          this.cameraPreview.cancel(id)
           this.fix.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
+        case 'cameraPermission': {
+          const owner = this.subscription
+          if (owner && this.pageVisible && this.controllerReady && command.id > 0) {
+            const allowed = await this.cameraPreview.permission(this.context())
+            if (owner === this.subscription && this.pageVisible && this.controllerReady && allowed) response = 'granted'
+          }
+          break
+        }
+        case 'cameraStream': {
+          const owner = this.subscription
+          const token = Number(command.value)
+          if (!owner || !this.pageVisible || !this.controllerReady || command.id <= 0 ||
+            !Number.isInteger(token) || token <= 0 || token > 2147483647) throw new Error('Camera unavailable')
+          await this.cameraPreview.start(this.context(), command.id, (width: number, height: number, pixels: ArrayBuffer) => {
+            if (owner === this.subscription && this.pageVisible && this.controllerReady) {
+              native.cameraFrame(token, width, height, pixels)
+            }
+          })
+          break
+        }
         case 'foregroundFix': {
           const owner = this.subscription
           if (owner && this.pageVisible && this.controllerReady) {
@@ -306,6 +330,10 @@ struct Index {
       }
       if (command.id !== 0) native.receive(command.id, 1, response)
     } catch (e) {
+      if (command.op === 'cameraStream' || command.op === 'cameraPermission') {
+        if (command.id !== 0) native.receive(command.id, 0, '')
+        return
+      }
       if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile') {
         if (command.id !== 0) native.receive(command.id, 0, '文件操作未完成')
         return

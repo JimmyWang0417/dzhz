@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.ss.SsActivityApi
 import com.xjtu.toolbox.ss.SsActivitySite
@@ -41,6 +42,10 @@ class KtorAccountsTest {
         CasClient.create(engine = MockEngine { req ->
             calls++
             when {
+                req.url.encodedPath.startsWith("/cas/qr/") -> {
+                    assertEquals(HttpMethod.Get, req.method, "stale confirmation reached the server")
+                    respond("ready")
+                }
                 req.url.host == SsLogin.HOST -> {
                     val action = req.url.encodedPath.substringAfterLast('/')
                     when (action) {
@@ -97,6 +102,23 @@ class KtorAccountsTest {
         AccountContext.activeAccountId = original
         AccountContext.activeAccountType = originalType
         AccountContext.switchEpoch = originalEpoch
+    }
+
+    @Test fun qrConfirmationCannotFollowAccountChangesOrAReopenedSession() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        val link = "https://login.xjtu.edu.cn/cas/qr/scan/fixture"
+        val originalCalls = calls
+        assertIs<CasQrLogin.Result.Failed>(CasQrLogin.markScanned(accounts.qrTransport(epoch, secondId), link))
+        assertEquals(originalCalls, calls)
+        val pending = assertIs<CasQrLogin.Result.Scanned>(
+            CasQrLogin.markScanned(accounts.qrTransport(epoch, firstId), link),
+        )
+        accounts.logout()
+        accounts.switchTo(firstId)
+        val before = calls
+        assertIs<CasQrLogin.Result.Failed>(pending.confirm())
+        assertEquals(before, calls)
     }
 
     @Test fun profileRefreshUsesTheSharedIdentityAndCannotOverwriteItWithUnknownOrStaleData() = runBlocking {

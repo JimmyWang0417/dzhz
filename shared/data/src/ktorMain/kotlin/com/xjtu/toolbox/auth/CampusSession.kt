@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.platform.elapsedRealtimeMs
+import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.judge.QmsProtocol
 import com.xjtu.toolbox.judge.QmsRequest
 import com.xjtu.toolbox.ss.SsActivityRequest
@@ -250,6 +252,45 @@ internal class CampusSession(
         val field = requireNotNull(request.form?.singleOrNull())
         require(field.first == "date" && kotlinx.datetime.LocalDate.parse(field.second).toString() == field.second)
         return readAuthenticated(LoginType.ICLASSFACE, interactive, XJTULogin::isAuthFailureResponse) { request }
+    }
+
+    private val qrSso = Mutex()
+    private var qrMark: Pair<YwtbLogin, Long>? = null
+
+    /** 首次进入和确认时都核对当前会话。扫码、预确认和授权均不重放、不跟跳转。 */
+    internal suspend fun qrCall(call: CasQrLogin.Request): CasQrLogin.Response = inSession {
+        val type = LoginType.YWTB
+        val owner = qrSso.withLock {
+            var site = ensure(type, interactive = true) as YwtbLogin
+            val mark = qrMark
+            if (mark?.first !== site || !YwtbLogin.webSsoFresh(mark.second, elapsedRealtimeMs())) {
+                val probe = try {
+                    client.exchange(CasRequest(YwtbLogin.YWTB_LOGIN_URL))
+                } catch (_: IOException) {
+                    null
+                }
+                if (probe != null) {
+                    if (!YwtbLogin.webSsoAlive(probe.casUrl)) {
+                        lock.withLock { if (sites[type] === site) sites.remove(type) }
+                        site = ensure(type, interactive = true) as YwtbLogin
+                    }
+                    qrMark = site to elapsedRealtimeMs()
+                }
+            }
+            site
+        }
+        val token = owner.idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()
+        currentCoroutineContext().ensureActive()
+        val response = client.exchange(
+            CasRequest(call.url, call.headers + ("x-id-token" to token),
+                form = if (call.confirm) emptyList() else null),
+            followRedirects = false,
+        )
+        val expired = response.code == 401 || response.isCasLoginRedirect()
+        if (expired) {
+            lock.withLock { if (sites[type] === owner) sites.remove(type) }
+        }
+        CasQrLogin.Response(response.code, if (call.confirm) response.casText() else "", expired)
     }
 
     suspend fun officialServices(): String =

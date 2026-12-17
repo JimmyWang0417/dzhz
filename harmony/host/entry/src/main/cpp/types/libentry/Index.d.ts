@@ -5,3 +5,4 @@ export const read: () => string
 export const receive: (id: number, ok: number, value: string) => void
 export const subscribe: (callback: () => void) => number
 export const unsubscribe: (token: number) => void
+export const cameraFrame: (token: number, width: number, height: number, pixels: ArrayBuffer) => void

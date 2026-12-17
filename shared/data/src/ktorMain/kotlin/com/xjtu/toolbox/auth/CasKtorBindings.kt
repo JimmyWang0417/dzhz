@@ -189,7 +189,9 @@ class CasClient internal constructor(
             if (!current.isCasOrigin()) throw IOException("认证跳转地址无效")
             if (landing(current)) return CasResponse(current, 200, byteArrayOf(), Headers.Empty, route)
             val response = http.prepareRequest(current) {
-                headers.append(HttpHeaders.UserAgent, APP_UA)
+                if (!forwardHeaders || request.headers.keys.none { it.equals(HttpHeaders.UserAgent, true) }) {
+                    headers.append(HttpHeaders.UserAgent, APP_UA)
+                }
                 if (forwardHeaders) request.headers.forEach { (k, v) -> headers.append(k, v) }
                 if (forwardBody) {
                     method = bodyMethod

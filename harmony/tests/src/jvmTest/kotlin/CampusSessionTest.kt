@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.qrlogin.CasQrLogin
+import com.xjtu.toolbox.library.focusTarget
+import com.xjtu.toolbox.library.parseLibrarySeatQr
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.judge.*
 import com.xjtu.toolbox.attendance.AttendanceLogin
@@ -895,6 +898,79 @@ class CampusSessionTest {
             for (bad in listOf("..", "bad/id", "id?query", "%2F", "bad#fragment")) {
                 assertFailsWith<QmsException> { source.undo(item.copy(responseId = bad)) }
             }
+        }
+    }
+
+    @Test
+    fun qrCodesOnlyRecognizeTheTwoExpectedTargets() = runBlocking {
+        val forbidden = CasQrLogin.Transport { error("must not contact the server") }
+        for (scan in listOf(
+            "http://login.xjtu.edu.cn/cas/qr/scan/test", "https://other.example/cas/qr/scan/test",
+            "https://login.xjtu.edu.cn@other.example/cas/qr/scan/test", "https://login.xjtu.edu.cn/cas/qr/auth/test",
+            "https://login.xjtu.edu.cn/cas/qr/scan/..", "https://login.xjtu.edu.cn/cas/qr/scan/a%2fb",
+            "https://login.xjtu.edu.cn/cas/qr/scan/test/next", "https://login.xjtu.edu.cn/cas/qr/scan/",
+        )) assertIs<CasQrLogin.Result.Invalid>(CasQrLogin.markScanned(forbidden, scan))
+        val seat = "http://rg.lib.xjtu.edu.cn:8086/qavail/?seat=056&sp=north4southwest"
+        assertFalse(CasQrLogin.isXjtuQrLogin(seat))
+        assertEquals("056", parseLibrarySeatQr(seat)?.focusTarget()?.seatId)
+        assertNull(parseLibrarySeatQr(seat.replace("056", "056%26next%3D1")))
+    }
+
+    @Test
+    fun qrAuthorizationRequiresConfirmationAndDoesNotRetryRedirects() = runBlocking {
+        for (redirectPost in listOf(false, true)) {
+            val paths = mutableListOf<String>()
+            val link = "https://login.xjtu.edu.cn/cas/qr/scan/example-1"
+            val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString("""{"idToken":"synthetic"}""".toByteArray())
+            withSession(handler = { req ->
+                when {
+                    req.url == Url(YwtbLogin.YWTB_LOGIN_URL) ->
+                        redirect("https://ywtb.xjtu.edu.cn/?ticket=fixture.$encoded")
+                    req.url.host == "ywtb.xjtu.edu.cn" -> respond("fixture")
+                    req.url.encodedPath.startsWith("/cas/qr/") -> {
+                        assertEquals("login.xjtu.edu.cn", req.url.host)
+                        assertEquals("synthetic", req.headers["x-id-token"])
+                        assertTrue(req.headers.getAll(HttpHeaders.UserAgent)!!.single().endsWith(" SuperApp"))
+                        paths += req.url.encodedPath
+                        if (req.method == HttpMethod.Post) {
+                            assertEquals("", req.bodyText())
+                            if (redirectPost) redirect(CAS_LOGIN) else respond("""{"code":0}""")
+                        } else respond("")
+                    }
+                    else -> error("unexpected destination")
+                }
+            }) { session ->
+                val pending = assertIs<CasQrLogin.Result.Scanned>(
+                    CasQrLogin.markScanned(session::qrCall, link + "?locale=ignored"))
+                assertEquals(listOf("/cas/qr/scan/example-1", "/cas/qr/authorize/example-1"), paths)
+                if (redirectPost) assertIs<CasQrLogin.Result.Failed>(pending.confirm())
+                else assertEquals(CasQrLogin.Result.Success, pending.confirm())
+                assertIs<CasQrLogin.Result.Failed>(pending.confirm())
+                assertEquals(3, paths.size)
+                assertEquals("/cas/qr/auth/example-1", paths.last())
+            }
+        }
+    }
+
+    @Test
+    fun qrStopsOnExpiredCodeCancellationOrClosedAccount() = runBlocking {
+        val link = "https://login.xjtu.edu.cn/cas/qr/scan/fixture"
+        var requests = 0
+        assertIs<CasQrLogin.Result.Expired>(CasQrLogin.markScanned({
+            requests++
+            CasQrLogin.Response(410)
+        }, link))
+        assertEquals(1, requests)
+        assertFailsWith<CancellationException> {
+            CasQrLogin.markScanned({ throw CancellationException("cancelled") }, link)
+        }
+        withSession(handler = { error("closed session cannot post") }) { session ->
+            val pending = assertIs<CasQrLogin.Result.Scanned>(CasQrLogin.markScanned({
+                if (it.confirm) session.qrCall(it) else CasQrLogin.Response(200)
+            }, link))
+            session.close()
+            assertFailsWith<CancellationException> { pending.confirm() }
+            Unit
         }
     }
 

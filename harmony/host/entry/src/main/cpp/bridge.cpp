@@ -176,6 +176,23 @@ napi_value receive(napi_env env, napi_callback_info info) {
     DzhzReceive(id, ok, value.data());
     return nullptr;
 }
+napi_value cameraFrame(napi_env env, napi_callback_info info) {
+    napi_value args[4];
+    size_t count = 4;
+    int32_t token, width, height;
+    void* pixels = nullptr;
+    size_t length = 0;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
+        napi_get_value_int32(env, args[0], &token) != napi_ok || token <= 0 ||
+        napi_get_value_int32(env, args[1], &width) != napi_ok || width <= 0 ||
+        napi_get_value_int32(env, args[2], &height) != napi_ok || height <= 0 ||
+        static_cast<int64_t>(width) * height > 1920 * 1080 ||
+        napi_get_arraybuffer_info(env, args[3], &pixels, &length) != napi_ok ||
+        !pixels || length != static_cast<size_t>(width) * height * 4) return nullptr;
+    // Synchronous copy only. Kotlin must never retain the address of the ArkTS buffer.
+    DzhzCameraFrame(token, width, height, static_cast<int8_t*>(pixels));
+    return nullptr;
+}
 napi_value init(napi_env env, napi_value exports) {
     if (napi_add_env_cleanup_hook(env, cleanupWakeup, env) != napi_ok) {
         napi_throw_error(env, nullptr, "Unable to register host wakeup cleanup");
@@ -186,6 +203,7 @@ napi_value init(napi_env env, napi_value exports) {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"read", nullptr, readNext, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"cameraFrame", nullptr, cameraFrame, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"receive", nullptr, receive, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"subscribe", nullptr, subscribe, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"unsubscribe", nullptr, unsubscribe, nullptr, nullptr, nullptr, napi_default, nullptr},

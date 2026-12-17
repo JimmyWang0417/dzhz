@@ -49,6 +49,10 @@ class YwtbLogin(
     }
 
     companion object {
+        internal fun webSsoFresh(at: Long, now: Long): Boolean = now - at in 0 until WEB_SSO_TTL_MS
+        internal fun webSsoAlive(url: CasUrl): Boolean = XJTULogin.casPath(url) == null
+        private const val WEB_SSO_TTL_MS = 5 * 60_000L
+
         const val YWTB_LOGIN_URL =
             "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F%3Fpath%3Dhttps%253A%252F%252Fywtb.xjtu.edu.cn%252Fmain.html%2523%252FIndex"
     }

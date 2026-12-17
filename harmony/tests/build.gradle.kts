@@ -16,6 +16,9 @@ val campusSources = tasks.register<Sync>("campusSources") {
         include("**/auth/CasJvmCrypto.kt")
     }
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt") }
+    from("../../shared/network/src/commonMain/kotlin") {
+        include("**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt")
+    }
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../data/src/commonMain/kotlin") {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")

@@ -41,6 +41,9 @@ import com.xjtu.toolbox.degree.DegreeScreen
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
+import com.xjtu.toolbox.library.LibraryFocus
+import com.xjtu.toolbox.library.focusTarget
+import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
 import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
@@ -74,7 +77,7 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 }
 
 private val nativePages = setOf(
-    AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
+    AppRoute.Main, AppRoute.QrScan, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
@@ -257,6 +260,7 @@ internal fun PhoneApp() {
             )
             val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
             val agentOwner = remember(agent) { PageOwner() }
+            DisposableEffect(epoch, active?.accountId) { onDispose { LibraryFocus.take() } }
             DisposableEffect(agentOwner) {
                 onDispose {
                     // Compose and incoming intents own these signals on main. Never race them
@@ -292,7 +296,7 @@ internal fun PhoneApp() {
                 try { Host.call(op, url) } finally { lmsIdentity.endWeb() }
             }
             fun web(url: String) { scope.action { browse("web", url) } }
-            fun open(route: AppRoute) {
+            fun navigate(route: AppRoute, onLanding: () -> Unit) {
                 search.keyboard?.hide()
                 mobileRoutePolicy.open(
                     route, demo = false, demoActive = false,
@@ -309,6 +313,7 @@ internal fun PhoneApp() {
                             if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
                                 search.expanded = false
                             }
+                            onLanding()
                             navigator.land(mainTabs, destination) { showPaymentCode = true }
                         }
                         destination == AppServices.XJTU_LINKS -> scope.action {
@@ -319,6 +324,7 @@ internal fun PhoneApp() {
                     }
                 }
             }
+            fun open(route: AppRoute) = navigate(route) {}
             fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
             FirstRunLogin(onboarding, identity.ready && !identity.unavailable, { loggedIn }, ::open)
             fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
@@ -470,7 +476,7 @@ internal fun PhoneApp() {
                                 courseActions = scheduleActions,
                                 courseBottomContent = below,
                                 toolsSearchBar = { ZyxfTabHeader(study) },
-                                onScan = null,
+                                onScan = { open(AppRoute.QrScan) },
                                 onSettings = { open(AppRoute.Settings) },
                             )
                         },
@@ -600,6 +606,23 @@ internal fun PhoneApp() {
                                             }
                                             if (tab == null) StandaloneSchedule(scheduleActions, below, scrollBehavior, ::back, content)
                                             else content(top)
+                                        }
+                                        current == AppRoute.QrScan -> key(epoch, active?.accountId, identity.unavailable) {
+                                            MobileQrLoginScreen(
+                                                transport = if (active != null && identity.ready && !identity.unavailable) {
+                                                    remember(epoch, active.accountId) { accounts.qrTransport(epoch, active.accountId) }
+                                                } else null,
+                                                nickname = active?.nickname, username = active?.accountId.orEmpty(),
+                                                camera = phoneQrCamera, onBack = ::back,
+                                                onLibrarySeat = { qr ->
+                                                    if (navigator.current == AppRoute.QrScan && AccountContext.switchEpoch == epoch) {
+                                                        back()
+                                                        if (!accounts.state.value.unavailable && AccountContext.activeAccountId == active?.accountId) {
+                                                            navigate(AppRoute.Library) { LibraryFocus.request(qr.focusTarget()) }
+                                                        }
+                                                    }
+                                                },
+                                            )
                                         }
                                         current == AppRoute.Agent -> StandaloneAgent(
                                             agentTitle, leading, agentActions, scrollBehavior, ::back,

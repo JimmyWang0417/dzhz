@@ -30,7 +30,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
 
     private fun webSsoFresh(epoch: Long, owner: SessionBackend): Boolean {
         val mark = webSsoMark ?: return false
-        return mark.epoch == epoch && mark.backend === owner && elapsedRealtimeMs() - mark.at in 0 until WEB_SSO_TTL_MS
+        return mark.epoch == epoch && mark.backend === owner && YwtbLogin.webSsoFresh(mark.at, elapsedRealtimeMs())
     }
 
     /**
@@ -40,7 +40,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
      * （与 [LmsSession.ensureWebSso] 同一个坑，#454）。所以探一次 [YwtbLogin.YWTB_LOGIN_URL]：
      * 带票回到一网通办 = TGC 有效（顺带续期）；停在统一认证页 = 过期，用存下的密码前台登一次（可能弹短信）。
      *
-     * - 同一账号、同一 backend 上 [WEB_SSO_TTL_MS] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
+     * - 同一账号、同一 backend 上 [YwtbLogin.webSsoFresh] 内确认过就不再探；网络出错不硬登、也不记成确认，下次进页再探。
      * - 探活排在本 backend 的登录闸门后面：同一份统一认证会话上并发走免密跳转会互相串线（实测）。
      */
     @Throws(IOException::class)
@@ -63,7 +63,7 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
     /** true = TGC 有效；false = 停在统一认证页（过期）；null = 网络出错，结论不明。 */
     private fun webSsoAlive(owner: SessionBackend): Boolean? = try {
         owner.client.newCall(Request.Builder().url(YwtbLogin.YWTB_LOGIN_URL).get().build()).execute().use { resp ->
-            XJTULogin.casPath(resp.request.url) == null
+            YwtbLogin.webSsoAlive(resp.request.url)
         }
     } catch (e: IOException) {
         Log.w(TAG, "web SSO probe failed: ${e.message}")
@@ -90,7 +90,5 @@ class YwtbSession : CasSiteSession(SITE_KEY, "一网通办", mustUseWebVpn = fal
     companion object {
         const val SITE_KEY = "ywtb"
         private const val TAG = "YwtbSession"
-        /** 确认过 TGC 有效后多久内不再探（与站点会话的探活窗口同为 5 分钟）。 */
-        private const val WEB_SSO_TTL_MS = 5 * 60_000L
     }
 }

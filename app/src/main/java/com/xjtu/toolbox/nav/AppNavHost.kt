@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.nav
 
+import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.main.sendToPidai
 import com.xjtu.toolbox.main.showsBeforeLogin
 import com.xjtu.toolbox.ui.components.excludeFromPageText
@@ -607,13 +608,7 @@ private class PageEnv(
                             onBack = { onScannedSeat = null },
                             onLibrarySeat = { qr ->
                                 onScannedSeat = null
-                                onSeat(
-                                    com.xjtu.toolbox.library.LibraryFocus.Target(
-                                        campusId = com.xjtu.toolbox.library.LibraryQrArea.campusOf(qr.areaCode).id,
-                                        areaCode = qr.areaCode,
-                                        seatId = qr.seat,
-                                    ),
-                                )
+                                onSeat(qr.focusTarget())
                             },
                         )
                     }
@@ -1085,13 +1080,7 @@ private class PageEnv(
                 sessionManager = loginState.sessionManager,
                 onBack = back,
                 onLibrarySeat = { qr ->
-                    com.xjtu.toolbox.library.LibraryFocus.request(
-                        com.xjtu.toolbox.library.LibraryFocus.Target(
-                            campusId = com.xjtu.toolbox.library.LibraryQrArea.campusOf(qr.areaCode).id,
-                            areaCode = qr.areaCode,
-                            seatId = qr.seat,
-                        ),
-                    )
+                    com.xjtu.toolbox.library.LibraryFocus.request(qr.focusTarget())
                     router.open(AppRoute.Library)
                 },
             )

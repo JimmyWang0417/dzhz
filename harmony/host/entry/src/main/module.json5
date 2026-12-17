@@ -22,6 +22,11 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
       },
       {
+        "name": "ohos.permission.CAMERA",
+        "reason": "$string:scan_camera",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
         "name": "ohos.permission.LOCATION",
         "reason": "$string:onsite_location",
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }

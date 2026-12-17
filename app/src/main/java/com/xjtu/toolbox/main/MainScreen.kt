@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -89,7 +90,6 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.home.rememberAppHome
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.library.LibraryFocus
-import com.xjtu.toolbox.library.LibraryQrArea
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.nav.AppPageAsTab
@@ -608,13 +608,7 @@ private fun QrLoginReveal(
             // 图书馆座位码：进图书馆页并定位到这个座位
             onLibrarySeat = { seat ->
                 qr.show = false
-                LibraryFocus.request(
-                    LibraryFocus.Target(
-                        campusId = LibraryQrArea.campusOf(seat.areaCode).id,
-                        areaCode = seat.areaCode,
-                        seatId = seat.seat,
-                    ),
-                )
+                LibraryFocus.request(seat.focusTarget())
                 router.open(AppRoute.Library)
             },
         )
