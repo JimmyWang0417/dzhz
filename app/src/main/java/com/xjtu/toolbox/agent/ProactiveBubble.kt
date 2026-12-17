@@ -74,6 +74,8 @@ data class ProactiveMessage(
     val chatterLineId: String? = null,
     /** 生日祝福那一句：祝的是哪一次生日，展示后记「已祝福」。 */
     val birthdayOf: kotlinx.datetime.LocalDate? = null,
+    /** 只说一次的闲话（[ChatterLine.once]）：展示后记下，不再说。 */
+    val chatterOnce: String? = null,
     /**
      * 非空则点击打开此路由，不进屁岱。
      * 气泡在说一件 App 里已经有页面的事（通知原文、加餐券、签到）时走这一支。
@@ -234,6 +236,7 @@ object ProactiveRules {
         markShown(ctx, message.id)
         message.chatterLineId?.let { rememberChatterLine(ctx, it) }
         message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
+        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
     }
 
     /**
@@ -250,6 +253,7 @@ object ProactiveRules {
             .apply()
         message.chatterLineId?.let { rememberChatterLine(ctx, it) }
         message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
+        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
     }
 
     private fun chatterRecent(ctx: Context): List<String> =
@@ -507,6 +511,7 @@ object ProactiveRules {
             fullReveal = true,
             chatterLineId = line.id,
             birthdayOf = line.birthdayOf,
+            chatterOnce = line.once,
         )
     }
 
@@ -532,6 +537,7 @@ object ProactiveRules {
             fullReveal = true,
             chatterLineId = line.id,
             birthdayOf = line.birthdayOf,
+            chatterOnce = line.once,
         )
     }
 

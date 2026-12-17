@@ -4,7 +4,14 @@ import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.util.toKx
 import android.content.Context
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.HolidayApi
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.TermAgenda
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.isoDayNumber
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import java.time.LocalDate
 
 /**
@@ -23,6 +30,7 @@ internal object ChatterFactsLoader {
         // 首屏问候在 :feature:agent 里挑句子、拿不到 Context：展示了生日祝福就经这个钩子落盘
         val app = ctx.applicationContext
         ChatterPool.onBirthdayShown = { recordWishedToDisk(app, it) }
+        ChatterPool.onOnceShown = { recordOnceToDisk(app, it) }
         val holidays = HolidayApi.peekCached(com.xjtu.toolbox.data.DataCache(ctx)).mapKeys { it.key.toJavaTime() }
         val nextHoliday = nextHoliday(holidays, today)
 
@@ -31,13 +39,105 @@ internal object ChatterFactsLoader {
         fun coursesOn(date: LocalDate): List<CourseItem> =
             if (agenda?.start == null) emptyList() else agenda.coursesOn(date.toKx())
 
+        val term = agenda?.let { termFacts(it, today.toKx()) }
+        val examRows = agenda?.let { exams(ctx, it.termCode) }.orEmpty()
+        val installedOn = com.xjtu.toolbox.termreport.installDate(ctx)
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         ChatterFacts(
             today = coursesOn(today).map { ChatterFacts.Slot(it.courseName, it.startSection, it.endSection) },
             tomorrowFirstSection = coursesOn(today.plusDays(1)).firstOrNull()?.startSection,
             todayHoliday = holidays[today],
             nextHoliday = nextHoliday,
+            exams = examRows.mapNotNull { it.second },
+            undatedExams = examRows.any { it.second == null },
+            termFirstCourse = term?.firstCourse,
+            lastSessionToday = term?.lastToday.orEmpty(),
+            earlyEightsThisWeek = term?.earlyEights ?: 0,
+            installedOn = installedOn,
+            daysSinceLastOpen = prefs.getInt(GAP_KEY, 0).takeIf { prefs.getString(GAP_ON_KEY, null) == today.toString() },
+            // 气泡、点一下回话展示过闲话就会记进「最近说过」并写下时间戳。首屏问候不记这两样，
+            // 关了气泡的老用户也会两样都没有，所以还要求是这两天才装上的
+            firstChatter = prefs.getString("chatter_recent", null).isNullOrEmpty() &&
+                prefs.getLong("shown_chatter_at", 0L) == 0L &&
+                installedOn != null && today.toKx().toEpochDays() - installedOn.toEpochDays() in 0L..2L,
+            onceShown = prefs.getStringSet(ONCE_KEY, null).orEmpty(),
         ).withProfile(ctx, today)
     }.getOrDefault(ChatterFacts())
+
+    /** 每场考试连同解析结果；日期认不出的第二项为 null（还没排时间的场次，算「后面还有」）。 */
+    private fun exams(ctx: Context, termCode: String): List<Pair<com.xjtu.toolbox.schedule.ExamItem, ChatterFacts.Exam?>> {
+        val cache = com.xjtu.toolbox.data.DataCache(ctx, com.xjtu.toolbox.account.AccountContext.activeAccountId)
+        return ScheduleCache.readExams(cache, termCode).orEmpty().map { e ->
+            val date = ExamCountdown.parseDate(e.examDate) ?: return@map e to null
+            e to ChatterFacts.Exam(
+                name = e.courseName.ifBlank { e.courseCode }.trim(),
+                date = date,
+                start = ExamCountdown.startTimeOf(e),
+                end = ExamCountdown.endTimeOf(e),
+                place = e.location.trim(),
+            )
+        }
+    }
+
+    internal data class TermFacts(val firstCourse: String?, val lastToday: List<String>, val earlyEights: Int)
+
+    /**
+     * 本学期第一个有课的日子、今天上最后一次的课、本周几天有早八。只看教务课：
+     * 自建日程不是「这学期的课」。在学期范围内逐日查 [TermAgenda.coursesOn]，放假停的课不算。
+     */
+    internal fun termFacts(agenda: TermAgenda, today: kotlinx.datetime.LocalDate): TermFacts {
+        fun school(d: kotlinx.datetime.LocalDate) = agenda.coursesOn(d).filter { !it.isUserCreated }
+        // 没有开学日期时 coursesOn 不分周次给出整学期的课，这三样都说不准，一句都不说
+        val start = agenda.start ?: return TermFacts(null, emptyList(), 0)
+        val monday = today.minus(today.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+        val earlyEights = (0..6).count { d -> school(monday.plus(d, DateTimeUnit.DAY)).any { it.startSection == 1 } }
+        val first = start.minus(start.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+        val classDays = (0 until agenda.totalWeeks * 7)
+            .map { first.plus(it, DateTimeUnit.DAY) }
+            .associateWith(::school)
+            .filterValues { it.isNotEmpty() }
+        val todays = classDays[today].orEmpty()
+        val firstCourse = todays.firstOrNull()?.courseName?.takeIf { classDays.keys.first() == today }
+        val lastToday = todays.map { it.courseName }.distinct().filter { name ->
+            val days = classDays.filterValues { cs -> cs.any { it.courseName == name } }.keys
+            days.size >= 2 && days.last() == today
+        }
+        return TermFacts(firstCourse, lastToday, earlyEights)
+    }
+
+    /**
+     * 回到前台时调用：今天第一次打开就记下距上次打开隔了几天（[ChatterFacts.daysSinceLastOpen] 当天读它）。
+     * 上次的日期比今天还晚（时钟拨过）就只更新日期，不算间隔。
+     */
+    fun recordOpen(ctx: Context, today: LocalDate = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getString(LAST_OPEN_KEY, null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        if (last == today) return
+        val e = prefs.edit().putString(LAST_OPEN_KEY, today.toString())
+        if (last != null && last < today) {
+            e.putInt(GAP_KEY, java.time.temporal.ChronoUnit.DAYS.between(last, today).toInt())
+                .putString(GAP_ON_KEY, today.toString())
+        }
+        e.apply()
+    }
+
+    /** 只说一次的句子展示了：本进程记一笔并落盘（自动气泡、点一下回话走这里，首屏问候经 [ChatterPool.onOnceShown]）。 */
+    fun recordOnce(ctx: Context, key: String) {
+        ChatterPool.markOnceShown(key)
+        recordOnceToDisk(ctx, key)
+    }
+
+    private fun recordOnceToDisk(ctx: Context, key: String) {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val next = prefs.getStringSet(ONCE_KEY, null).orEmpty() + key
+        prefs.edit().putStringSet(ONCE_KEY, next).apply()
+    }
+
+    private const val PREFS = "pidai_proactive"
+    private const val LAST_OPEN_KEY = "last_open_day"
+    private const val GAP_KEY = "open_gap_days"
+    private const val GAP_ON_KEY = "open_gap_on"
+    private const val ONCE_KEY = "chatter_once"
 
     /**
      * 两周内下一段假期的名字和距今天数。假期表是逐日展开的，只认每段假期的第一天，

@@ -3,6 +3,8 @@ package com.xjtu.toolbox.agent
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -19,6 +21,8 @@ data class ChatterLine(
     val weight: Double = 1.0,
     /** 生日祝福句才有：祝的是哪一次生日（那一年的那一天），展示后按它记「已祝福」。 */
     val birthdayOf: LocalDate? = null,
+    /** 只说一次的句子（初次见面、安装周年、隔了很久再打开）才有：展示后按它记下，不再说。 */
+    val once: String? = null,
 )
 
 /**
@@ -47,8 +51,29 @@ data class ChatterFacts(
     val enrolledOn: LocalDate? = null,
     /** 已经祝福过的那一次生日（按账号落盘，见 [ChatterPool.onBirthdayShown]）；和本次生日相同就不再祝。 */
     val birthdayWished: LocalDate? = null,
+    /** 本学期日期认得出的考试。 */
+    val exams: List<Exam> = emptyList(),
+    /** 还有日期认不出（多半是还没排）的考试：这时不说「全结束了」。 */
+    val undatedExams: Boolean = false,
+    /** 今天是本学期第一个有课的日子时，今天第一节课的课名。 */
+    val termFirstCourse: String? = null,
+    /** 今天上的是本学期最后一次的课（本学期上过不止一次的）。 */
+    val lastSessionToday: List<String> = emptyList(),
+    /** 本周（周一到周日）有几天第一节就有课。 */
+    val earlyEightsThisWeek: Int = 0,
+    /** 本机装上岱宗盒子的日期。 */
+    val installedOn: LocalDate? = null,
+    /** 今天这次打开距上一次打开隔了几天（今天第一次回到前台时记下）；今天以前没有记录为 null。 */
+    val daysSinceLastOpen: Int? = null,
+    /** 还从没冒过闲话。 */
+    val firstChatter: Boolean = false,
+    /** 已经说过的只说一次的句子（[ChatterLine.once]）。 */
+    val onceShown: Set<String> = emptySet(),
 ) {
     data class Slot(val name: String, val startSection: Int, val endSection: Int)
+
+    /** [start]、[end] 解析不出为 null；没写结束时刻的考试当天不算考完。 */
+    data class Exam(val name: String, val date: LocalDate, val start: LocalTime?, val end: LocalTime?, val place: String)
 
     /** [year] 从 1 起；[graduate] 是研究生。 */
     data class Stage(val year: Int, val total: Int, val graduate: Boolean)
@@ -351,7 +376,10 @@ object ChatterPool {
             add(ChatterLine("sit_last", "就剩最后一节了", weight = w))
         }
         if (today.isNotEmpty() && remaining.isEmpty() && now.hour in 12..21) {
-            add(ChatterLine("sit_done", "今天的课上完了", weight = w))
+            // 上满一天、傍晚才下课的才说「收工」；只有一节早八的人沿用「上完了」
+            val long = total >= 4 && today.maxOf { it.endSection } >= 8
+            if (long) add(ChatterLine("sit_off", "最后一节下了，今天收工", weight = w))
+            else add(ChatterLine("sit_done", "今天的课上完了", weight = w))
         }
         if (facts.tomorrowFirstSection == 1 && now.hour in 20..23) {
             add(ChatterLine("sit_tmr8", "明早第一节就有课", weight = w))
@@ -362,6 +390,10 @@ object ChatterPool {
         if (now.month.ordinal + 1 == 12 && now.dayOfMonth in 20..23) add(ChatterLine("day_dongzhi", "冬至前后，吃顿饺子", weight = w))
         addAll(birthdayLines(now, facts, today.isNotEmpty(), w))
         addAll(stageLines(now, facts, w))
+        addAll(examLines(now, facts.exams, facts.undatedExams, w))
+        addAll(termLines(now, facts, w))
+        addAll(solarTermLines(now.date, w))
+        addAll(onceLines(now.date, facts))
         // 节假日
         facts.todayHoliday?.let { add(ChatterLine("sit_holiday", "${it}快乐，歇着吧".take(MAX_CHARS), weight = w)) }
         facts.nextHoliday?.let { (name, days) ->
@@ -418,12 +450,26 @@ object ChatterPool {
         wishedNow = com.xjtu.toolbox.account.AccountContext.activeAccountId to birthday
     }
 
-    /** 展示一句闲话后调用：是生日祝福就记下来。 */
+    /** 展示一句闲话后调用：是生日祝福、只说一次的句子就记下来。 */
     fun reportShown(line: ChatterLine) {
         line.birthdayOf?.let {
             markBirthdayWished(it)
             onBirthdayShown(it)
         }
+        line.once?.let {
+            markOnceShown(it)
+            onOnceShown(it)
+        }
+    }
+
+    /** 只说一次的句子展示出来时调用，`:app` 接上去落盘，下次读进 [ChatterFacts.onceShown]。 */
+    var onOnceShown: (String) -> Unit = {}
+
+    /** 本进程里刚说过的只说一次的句子：首屏的 [ChatterFacts] 是进页时的快照，靠这一份不说第二遍。 */
+    private val onceShownNow = mutableSetOf<String>()
+
+    fun markOnceShown(key: String) {
+        onceShownNow += key
     }
 
     private const val BDAY_LATE = "bday_late"
@@ -520,6 +566,134 @@ object ChatterPool {
         if (month in 11..12) add(ChatterLine("kao_seat", "钱图考研位满了"))
     }
 
+    /**
+     * 考试：今天开考前报时间地点；考完一门、后面还有，当天和第二天说下一门哪天；最后一门考完两天内说全结束了。
+     * 课名、地点放不下就换短说法，不截断。
+     */
+    private fun examLines(now: LocalDateTime, exams: List<ChatterFacts.Exam>, undated: Boolean, w: Double): List<ChatterLine> {
+        if (exams.isEmpty()) return emptyList()
+        val today = now.date
+        fun ended(e: ChatterFacts.Exam) = e.date < today || (e.date == today && e.end != null && now.time > e.end)
+        val (done, pending) = exams.partition(::ended)
+        val next = pending.minWithOrNull(compareBy({ it.date }, { it.start }))
+        val last = done.maxWithOrNull(compareBy({ it.date }, { it.end }))
+        return buildList {
+            pending.filter { it.date == today && it.start != null && now.time < it.start }
+                .minByOrNull { it.start!! }
+                ?.let { e ->
+                    val at = clockWord(e.start!!)
+                    val text = fit(
+                        "${e.name}${at}开考，${e.place}".takeIf { e.place.isNotBlank() },
+                        "${e.name}${at}开考",
+                        "今天${at}有考试",
+                    )
+                    // id 带日期：昨天说过的那场还在「最近说过」里，不能挡住今天这场
+                    add(ChatterLine("exam_today_$today", text, weight = w))
+                }
+            if (last == null) return@buildList
+            val since = today.toEpochDays() - last.date.toEpochDays()
+            if (next != null && next.date > today && since in 0L..1L) {
+                val day = dayWord(next.date, today)
+                add(ChatterLine("exam_next_${last.date}", fit("${last.name}考完了，下一门$day", "考完一门，下一门$day"), weight = w))
+            }
+            if (next == null && !undated && since in 0L..2L) add(ChatterLine("exam_all_done", "这学期的考试，全结束了", weight = w))
+        }
+    }
+
+    /** 学期头一天、某门课最后一次、这周早八多：都只在那一天（那一周的工作日）说。 */
+    private fun termLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> = buildList {
+        facts.termFirstCourse?.let { add(ChatterLine("term_first", fit("新学期第一节：$it", "新学期的课今天开始"), weight = w)) }
+        facts.lastSessionToday.firstOrNull()?.let {
+            add(ChatterLine("term_last_class_${now.date}", fit("${it}这学期最后一节了", "有门课今天是最后一节"), weight = w))
+        }
+        val n = facts.earlyEightsThisWeek
+        if (n >= 4 && now.dayOfWeek !in WEEKEND) cnNumber(n)?.let { add(ChatterLine("week_ba", "这周早八有${it}个", weight = w)) }
+    }
+
+    /** 节气：立春、清明说「快到了」（前 3 天），夏至、大寒说「前后」（当天及前后一天）。 */
+    private fun solarTermLines(today: LocalDate, w: Double): List<ChatterLine> = buildList {
+        fun daysTo(term: SolarTerm): Long? = solarTermDate(today.year, term)?.let { it.toEpochDays() - today.toEpochDays() }
+        if (daysTo(SolarTerm.LICHUN) in 1L..3L) add(ChatterLine("solar_lichun", "快立春了", weight = w))
+        if (daysTo(SolarTerm.QINGMING) in 1L..3L) add(ChatterLine("solar_qingming", "清明快到了", weight = w))
+        if (daysTo(SolarTerm.XIAZHI)?.let { abs(it) <= 1 } == true) add(ChatterLine("solar_xiazhi", "夏至前后，白天最长", weight = w))
+        if (daysTo(SolarTerm.DAHAN)?.let { abs(it) <= 1 } == true) add(ChatterLine("solar_dahan", "大寒前后，一年最冷", weight = w))
+    }
+
+    /** 初次见面、安装满 N 年当天、隔了一周以上再打开：各只说一次，有就先说（见 [pick]）。 */
+    private fun onceLines(today: LocalDate, facts: ChatterFacts): List<ChatterLine> = buildList {
+        if (facts.firstChatter) add(ChatterLine("me_intro", "初次见面，我是小岱", once = "intro"))
+        facts.installedOn?.let { d ->
+            val years = today.year - d.year
+            val sameDay = today.month == d.month && today.dayOfMonth == d.dayOfMonth
+            val word = if (years == 2) "两" else cnNumber(years)
+            if (years >= 1 && sameDay && word != null) add(ChatterLine("me_install", "装上岱宗盒子${word}年了", once = "install_$today"))
+        }
+        facts.daysSinceLastOpen?.takeIf { it >= 7 }?.let {
+            add(ChatterLine("me_absent", "上次见还是${cnNumber(it) ?: it.toString()}天前", once = "absent_$today"))
+        }
+    }.filter { it.once !in facts.onceShown && it.once !in onceShownNow }
+
+    /** 依次取第一个放得下的说法；最后一个必须保证放得下。 */
+    private fun fit(vararg texts: String?): String = texts.filterNotNull().first { it.length <= MAX_CHARS }
+
+    private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
+
+    /** 0–99 的汉字写法（「十」「二十三」）；更大的返回 null，由调用方改用数字。 */
+    internal fun cnNumber(n: Int): String? {
+        val d = "零一二三四五六七八九"
+        return when (n) {
+            in 0..9 -> d[n].toString()
+            10 -> "十"
+            in 11..19 -> "十" + d[n - 10]
+            in 20..99 -> d[n / 10] + "十" + (if (n % 10 == 0) "" else d[n % 10].toString())
+            else -> null
+        }
+    }
+
+    /** 开考时刻的说法：「九点」「九点半」「下午两点」；不是整点、半点的写数字。 */
+    private fun clockWord(t: LocalTime): String {
+        val prefix = when (t.hour) {
+            in 13..17 -> "下午"
+            in 18..23 -> "晚上"
+            else -> ""
+        }
+        val h = if (t.hour > 12) t.hour - 12 else t.hour
+        val hour = if (h == 2) "两" else cnNumber(h)
+        return when (t.minute) {
+            0 -> "$prefix${hour}点"
+            30 -> "$prefix${hour}点半"
+            else -> "${t.hour}:${t.minute.toString().padStart(2, '0')}"
+        }
+    }
+
+    /** 下一门考试是哪天：明天、后天、一周内说周几，再远说几月几日。 */
+    private fun dayWord(date: LocalDate, today: LocalDate): String {
+        val diff = date.toEpochDays() - today.toEpochDays()
+        return when (diff) {
+            1L -> "明天"
+            2L -> "后天"
+            in 3L..6L -> "周" + "一二三四五六日"[date.dayOfWeek.ordinal]
+            else -> "${date.month.ordinal + 1}月${date.dayOfMonth}日"
+        }
+    }
+
+    enum class SolarTerm(val month: Int, val c: Double) {
+        DAHAN(1, 20.12), LICHUN(2, 3.87), QINGMING(4, 4.81), XIAZHI(6, 21.37),
+    }
+
+    /**
+     * 节气日期（21 世纪通用公式：⌊Y×0.2422 + C⌋ − ⌊Y/4⌋，一二月的节气闰年修正用 ⌊(Y−1)/4⌋）。
+     * 2001–2099 年之外返回 null。大寒 2082 年公式差一天，单独修正。
+     */
+    fun solarTermDate(year: Int, term: SolarTerm): LocalDate? {
+        if (year !in 2001..2099) return null
+        val y = year % 100
+        val leap = if (term.month <= 2) (y - 1) / 4 else y / 4
+        var day = kotlin.math.floor(y * 0.2422 + term.c).toInt() - leap
+        if (term == SolarTerm.DAHAN && year == 2082) day += 1
+        return LocalDate(year, term.month, day)
+    }
+
     /** 此刻大约在第几节（下课间隙算下一节）。只用来判断「还剩几节」，精度够用。 */
     private fun sectionAt(now: LocalDateTime): Int {
         val m = now.hour * 60 + now.minute
@@ -551,6 +725,8 @@ object ChatterPool {
         // 还没祝过的生日优先：不参加分组抽签，免得被宣传组或普通闲话抽走，当天只开一次就错过。
         // 祝没祝过按 ChatterFacts.birthdayWished 判断，不看 recentIds
         pool.filter { it.birthdayOf != null }.takeIf { it.isNotEmpty() }?.let { return weightedPick(it) }
+        // 只说一次的句子同理：错过那一天就没了
+        pool.firstOrNull { it.once != null }?.let { return it }
         val builtIn = pool.filter { it.id !in recent }.ifEmpty { pool }
         if (builtIn.isEmpty()) return null
 
