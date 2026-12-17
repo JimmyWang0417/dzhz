@@ -36,3 +36,6 @@
 **/bulletin/BulletinFileRequest.kt
 **/inbox/SchoolInboxCore.kt
 **/inbox/SchoolInboxSource.kt
+**/calendar/SchoolCalendarSourceCore.kt
+**/emptyroom/RoomCdn.kt
+**/emptyroom/CdnRoomSource.kt

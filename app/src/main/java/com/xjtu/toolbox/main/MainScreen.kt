@@ -81,12 +81,13 @@ import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.feedback.FeedbackPromptSheet
-import com.xjtu.toolbox.home.GlobalSearchBody
+import com.xjtu.toolbox.home.MobileHomePage
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.home.HomeStatsRefresher
 import com.xjtu.toolbox.demo.DemoScheduleHost
-import com.xjtu.toolbox.home.HomeTab
+import com.xjtu.toolbox.home.rememberAppHome
+import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryQrArea
 import com.xjtu.toolbox.nav.AppRoute
@@ -198,7 +199,6 @@ internal fun MainScreen(
         MainHomeSearchBar(searchState, searchStyle, search.query, { search.query = it },
             search.expanded, { search.keyboard?.hide() }, { search.expanded = false })
     }
-    val homeSearchBody: @Composable (Dp) -> Unit = { top -> HomeSearchResults(top, search, router, pageDeps, loginState) }
     // 只在首页自己在最上面时拦返回：搜索页留在下面时，返回归上面那一页
     BackHandler(enabled = search.expanded && com.xjtu.toolbox.ui.components.LocalPageVisible.current.value) { search.expanded = false }
     LaunchedEffect(bar) {
@@ -389,46 +389,52 @@ internal fun MainScreen(
                 // 原生五格各一个分支（判据是格 id：BottomTab 是存盘与启动意图按它认的那个名字），
                 // 其余是用户放上来的子页（`else`）。`shellPage.tab` 在 Android 上不会为 null
                 when (shellPage.tab?.id) {
-                    BottomTab.HOME.name -> HomeTab(
-                        loginState,
-                        demo = demo,
-                        isRestoring = isRestoring,
-                        onNavigate = router::open,
-                        onBar = router::landsOnBar,
-                        onNavigateToProfile = { tabs.select(BottomTab.PROFILE) },
-                        onNavigateToCourses = { router.selectTab(BottomTab.COURSES) },
-                        // 首页不要顶栏，也就没有大标题的展开折叠
-                        scrollBehavior = null,
-                        extraBottomPadding = insets.bottomBarReserve,
-                        showQuickActions = showQuickActions,
-                        showChannelBadge = showChannelBanner,
-                        bulletins = heroBulletins,
-                        onBulletinTap = onHeroBulletinTap,
-                        onBulletinDismiss = onHeroBulletinDismiss,
-                        contentTopPadding = insets.contentTopPadding,
-                        contentTopShift = insets.contentTopShift,
-                        topBarSearch = homeSearchContent,
-                        searching = search.expanded,
-                        searchContent = homeSearchBody,
-                        topActions = {
-                            HomeTopActions(
-                                onInbox = { source -> openMainInbox(router, source) },
-                                // 搜索钮展开时，右侧铃铛按同一进度渐小、渐淡让位；
-                                // 收起时反过来长回来。
-                                progress = { searchState.progress },
-                                searchButton = {
-                                    TopAppBarSearchButton(
-                                        state = searchState,
-                                        style = searchStyle,
-                                        onClick = { search.expanded = true },
-                                        contentDescription = "搜索",
-                                    )
-                                },
-                                searching = search.expanded,
-                                showInboxBadge = demo == null,
-                            )
-                        },
-                    )
+                    BottomTab.HOME.name -> {
+                        val home = rememberAppHome(
+                            loginState = loginState,
+                            demo = demo,
+                            isRestoring = isRestoring,
+                            onNavigate = router::open,
+                            onBar = router::landsOnBar,
+                            onNavigateToProfile = { tabs.select(BottomTab.PROFILE) },
+                            onNavigateToCourses = { router.selectTab(BottomTab.COURSES) },
+                            showQuickActions = showQuickActions,
+                            showChannelBadge = showChannelBanner,
+                            bulletinItems = heroBulletins,
+                            onBulletinTap = onHeroBulletinTap,
+                            onBulletinDismiss = onHeroBulletinDismiss,
+                        )
+                        MobileHomePage(
+                            host = home.host,
+                            settings = home.showSettingsSheet,
+                            search = search,
+                            accountType = if (demo != null) com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE else loginState.accountType,
+                            extraBottomPadding = insets.bottomBarReserve,
+                            contentTopPadding = insets.contentTopPadding,
+                            contentTopShift = insets.contentTopShift,
+                            onRoute = router::open,
+                            onInbox = { source -> openMainInbox(router, source) },
+                            onAskAgent = { prompt ->
+                                if (router.canOpen(AppRoute.Agent)) {
+                                    AgentPendingPrompt.set(prompt)
+                                    router.selectTab(BottomTab.PIDAI)
+                                }
+                            },
+                            onOpenWithWebVpn = { pageDeps.onOpenWithWebVpn(WebVpnUtil.toVpnUrl(it)) },
+                            showInboxBadge = demo == null,
+                            extraServices = { rememberPluginServices() },
+                            searchField = homeSearchContent,
+                            searchProgress = { searchState.progress },
+                            searchButton = {
+                                TopAppBarSearchButton(
+                                    state = searchState,
+                                    style = searchStyle,
+                                    onClick = { search.expanded = true },
+                                    contentDescription = "搜索",
+                                )
+                            },
+                        )
+                    }
 
                     BottomTab.PIDAI.name -> AndroidAgentScreen(
                         demo = demo,
@@ -508,39 +514,6 @@ private class HeaderSlots {
     var agentNavIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
     var courseActions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
     var courseBottomContent by mutableStateOf<(@Composable () -> Unit)?>(null)
-}
-
-@Composable
-private fun HomeSearchResults(top: Dp, search: MobileHomeSearch, router: AppRouter, pageDeps: AppPageDeps, loginState: AppLoginState) {
-    GlobalSearchBody(
-        topPadding = top,
-        query = search.query,
-        onQueryChange = { search.query = it },
-        accountType = if (pageDeps.demo != null) com.xjtu.toolbox.auth.AccountType.UNDERGRADUATE else loginState.accountType,
-        extraServices = rememberPluginServices(),
-        // 跳进子页面时搜索页原样留着：先关搜索的话，底栏和小岱球会在新页面盖上来之前闪出来；
-        // 返回时也正好回到搜索结果
-        onNavigate = { route ->
-            search.keyboard?.hide()
-            router.open(route)
-        },
-        onAskAgent = { prompt ->
-            search.expanded = false
-            if (router.canOpen(AppRoute.Agent)) {
-                AgentPendingPrompt.set(prompt)
-                router.selectTab(BottomTab.PIDAI)
-            }
-        },
-        onOpenUrl = { url ->
-            search.keyboard?.hide()
-            router.open(AppRoute.Browser(url))
-        },
-        onOpenWithWebVpn = { vpnUrl ->
-            search.keyboard?.hide()
-            pageDeps.onOpenWithWebVpn(vpnUrl)
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
 }
 
 /** 小岱球的点按 / 长按，以及共享壳点某一格的统一回调。 */
@@ -885,7 +858,7 @@ private fun RevealOverlay(
 @Composable
 private fun MainSessionRefresh(loginState: AppLoginState) {
     val context = LocalContext.current
-    // 首页数据拉取挂在这里而不是 HomeTab：tab 懒加载，默认启动 tab 不是首页时也要拉
+    // 首页数据拉取挂在这里而不是 MobileHomePage：tab 懒加载，默认启动 tab 不是首页时也要拉
     LaunchedEffect(loginState.accountId, loginState.campusCardCacheVersion) {
         launch { refreshHomeStats(context, loginState) }
         if (loginState.accountId.isEmpty()) return@LaunchedEffect

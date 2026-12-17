@@ -234,8 +234,8 @@ class CredentialStore(context: Context) {
         set(value) { appPrefs.edit().putString(KEY_ACCOUNT_TYPE, value.key).apply() }
 
     var hasReadEmptyRoomCdnTip: Boolean
-        get() = appPrefs.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
-        set(value) { appPrefs.edit().putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value).apply() }
+        get() = settings.hasReadEmptyRoomCdnTip
+        set(value) { settings.hasReadEmptyRoomCdnTip = value }
 
     private val siteUsage by lazy { SiteUsageStore() }
 
@@ -276,7 +276,6 @@ class CredentialStore(context: Context) {
         private const val KEY_LAST_RUN_VERSION = "last_run_version"
         private const val KEY_LAST_AUTO_UPDATE_CHECK_AT = "last_auto_update_check_at"
         private const val KEY_ACCOUNT_TYPE = "account_type"
-        private const val KEY_EMPTY_ROOM_CDN_TIP = "empty_room_cdn_tip"
 
         const val SCHEDULE_SOURCE_JWXT = SettingsStore.SCHEDULE_SOURCE_JWXT
         const val SCHEDULE_SOURCE_ATTENDANCE = SettingsStore.SCHEDULE_SOURCE_ATTENDANCE

@@ -1,11 +1,9 @@
 # Platform bindings and pre-existing exceptions, grouped by path and count.
 # Remove entries as the shared implementation replaces them. New exceptions require explicit review.
 # Legacy URLs and fallback pages remain migration work.
-1 client/src/commonMain/kotlin/Campus.kt URL https://gh-release.xjtutoolbox.com
 1 client/src/commonMain/kotlin/Campus.kt URL https://jwxt.xjtu.edu.cn
 1 client/src/commonMain/kotlin/Campus.kt URL https://lms-new.xjtu.edu.cn
 1 client/src/commonMain/kotlin/Campus.kt URL https://ncard.xjtu.edu.cn
-1 client/src/commonMain/kotlin/Campus.kt URL https://workflow.xjtu.edu.cn
 1 client/src/commonMain/kotlin/MarkdownFallback.kt Compose GithubMarkdown
 1 client/src/commonMain/kotlin/MarkdownFallback.kt Compose MarkdownText
 1 client/src/commonMain/kotlin/OhosNavigation.kt Compose BackHandler

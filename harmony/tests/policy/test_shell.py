@@ -173,6 +173,21 @@ class ShellChecks(unittest.TestCase):
         for old in ('RemoteCommunicationKit', 'studyDownload', 'defaultFilePathUri', 'zyxf.top'):
             self.assertNotIn(old, files + study)
 
+    def test_mobile_home_and_public_sources_are_shared(self):
+        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        app = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
+        common = ROOT.parent / 'shared/data/src/commonMain/kotlin/com/xjtu/toolbox'
+        for entry in [app / 'main/MainScreen.kt', kotlin / 'PhoneApp.kt']:
+            code = entry.read_text()
+            self.assertIn('MobileHomePage(', code)
+            for duplicated in ('ServiceSearchContent(', 'HomeTopActions(', 'HomeSettingsSheet('):
+                self.assertNotIn(duplicated, code)
+        for entry in [common / 'calendar/SchoolCalendarApi.kt', kotlin / 'PhoneApp.kt']:
+            self.assertIn('SchoolCalendarSourceCore(', entry.read_text())
+        self.assertIn('CdnRoomSource(', (common / 'emptyroom/AppEmptyRoomSource.kt').read_text())
+        self.assertIn('publicRoomSource(', (kotlin / 'MorePages.kt').read_text())
+        self.assertNotIn('parseRooms(', (ROOT / 'client/src/commonMain/kotlin/Campus.kt').read_text())
+
     def test_course_and_faculty_use_the_same_native_screens_as_the_apk(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
         app = (kotlin / 'PhoneApp.kt').read_text()

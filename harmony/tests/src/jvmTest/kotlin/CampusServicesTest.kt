@@ -1,24 +1,79 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
+import com.xjtu.toolbox.emptyroom.*
 import com.xjtu.toolbox.platform.keyValueStore
+import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
 
 class CampusServicesTest {
     @Test
-    fun roomsKeepCampusAndBuildingAndSkipMissingNames() {
-        val rooms = parseRooms("""
-            {
-              "甲校区":{"教学楼":{"null":{"status":[0]},"不可用":null,"101":{"size":"48","status":[1,0,0]}}},
-              "乙校区":{"教学楼":{"101":{"status":[0,1]},"102":{"status":[]},"103":{"status":[1,"未知",0]}}}
-            }
-        """)
-        assertEquals(2, rooms.size)
-        assertEquals(listOf(48, 0), rooms.map { it.size })
-        assertEquals(listOf("甲校区 · 教学楼 · 101", "乙校区 · 教学楼 · 101"), rooms.map { it.name })
-        assertEquals(listOf(1, 0, 0), rooms.first().status)
-        assertFailsWith<IllegalStateException> { parseRooms("{}") }
+    fun roomsKeepCampusAndBuildingAndSkipMissingNames() = runTest {
+        var calls = 0
+        val source = CdnRoomSource { url ->
+            assertEquals("https://gh-release.xjtutoolbox.com/?file=static/empty_room/" + url.substringAfterLast("/"), url)
+            calls++
+            RoomResponse(200, """
+                {
+                  "甲校区":{"教学楼":{"null":{"status":[0]},"不可用":null,"101":{"size":"48","status":[1,0,0]}}},
+                  "乙校区":{"教学楼":{"101":{"status":[0,1]},"102":{"status":[]},"103":{"status":[1,"未知",0]}}}
+                }
+            """)
+        }
+        val date = source.availableDates().first()
+        suspend fun rooms(campus: String) = source.rooms(campus, setOf("教学楼"), date, false, false) { _, _ -> }
+        assertEquals(RoomInfo("101", 48, listOf(1, 0, 0)), rooms("甲校区").single())
+        assertEquals(RoomInfo("101", 0, listOf(0, 1)), rooms("乙校区").single())
+        assertEquals(48, source.seatCount("教学楼-101"))
+        assertEquals(48, source.seatCount("101"))
+        assertNull(source.seatCount("不存在"))
+        assertFailsWith<NoDataException> { rooms("不存在") }
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun roomsRetainGoodSnapshotUntilSuccessfulRefresh() = runTest {
+        var response = RoomResponse(200, """{"甲":{"楼":{"A":{"status":[1]}}}}""")
+        val source = CdnRoomSource { response }
+        val date = source.availableDates().first()
+        val buildings = setOf("楼")
+        suspend fun fetch(force: Boolean) = source.rooms("甲", buildings, date, false, force) { _, _ -> }
+        val initial = fetch(false)
+        for (bad in listOf(RoomResponse(200, "{}"), RoomResponse(200, """{"code":-1}"""), RoomResponse(503, ""), RoomResponse(404, ""))) {
+            response = bad
+            assertFails { fetch(true) }
+            assertEquals(initial, source.readStaleRooms("甲", buildings, date, false)?.first)
+            assertNull(source.readStaleRooms("甲", buildings, date, true))
+        }
+        response = RoomResponse(200, """{"甲":{"楼":{"B":{"status":[0]}}}}""")
+        assertEquals("B", fetch(true).single().name)
+        assertEquals("B", fetch(false).single().name)
+        val cancelled = CdnRoomSource { throw CancellationException() }
+        assertFailsWith<CancellationException> { cancelled.seatCount("楼-101") }
+    }
+
+    @Test
+    fun tomorrowSnapshotRefreshesAfterMidnightAndRefusesInvalidDates() {
+        var day = LocalDate.parse("2026-09-01")
+        val cdn = RoomCdn(today = { day })
+        val tomorrow = "2026-09-02"
+        var calls = 0
+        val get = { url: String ->
+            assertEquals("https://gh-release.xjtutoolbox.com/?file=static/empty_room/2026-09-02.json", url)
+            calls++
+            RoomResponse(200, """{"甲":{}}""")
+        }
+        assertEquals(listOf("2026-09-01", tomorrow), cdn.dates())
+        cdn.day(tomorrow, get = get)
+        cdn.day(tomorrow, get = get)
+        assertEquals(1, calls)
+        day = LocalDate.parse(tomorrow)
+        cdn.day(tomorrow, get = get)
+        assertEquals(2, calls)
+        assertFails { cdn.day("../private", get = get) }
+        assertEquals(2, calls)
     }
 
     @Test
@@ -70,24 +125,39 @@ class CampusServicesTest {
             "holidays":[{"title":"校庆","start_date":"2026-09-11"}]
         }]}}"""
         var body = valid
-        val source = CalendarSource({ url, form ->
+        val source = SchoolCalendarSourceCore(store = { store }) { url ->
             assertEquals("https://workflow.xjtu.edu.cn/selectpage/site/calendar/getData", url)
-            assertNull(form)
             body
-        }, store)
+        }
         try {
             assertNull(source.cachedTerms())
+            val legacy = SchoolCalendarSourceCore(store = { store }, legacyBody = { valid }) { error("offline") }
             val saved = source.terms()
             assertEquals(2, saved.single().totalWeeks)
             assertEquals("校庆", saved.single().events.single().name)
-            for (bad in listOf("""{"e":1}""", """{"e":0,"d":{"semesters":[]}}""")) {
-                body = bad
-                assertFailsWith<IllegalStateException> { source.terms() }
-                assertEquals(saved, source.cachedTerms())
-            }
-            val cancelled = CalendarSource({ _, _ -> throw CancellationException() }, store)
+            assertEquals(saved, source.cachedTerms())
+            body = """{"e":1}"""
+            assertFailsWith<IllegalStateException> { source.terms() }
+            assertEquals(saved, source.cachedTerms())
+            body = """{"e":0,"d":{"semesters":[]}}"""
+            assertTrue(source.terms().isEmpty())
+            assertEquals(saved, source.cachedTerms())
+            val cancelled = SchoolCalendarSourceCore(store = { store }) { throw CancellationException() }
             assertFailsWith<CancellationException> { cancelled.terms() }
             assertEquals(saved, cancelled.cachedTerms())
+            val other = SchoolCalendarSourceCore("https://example.invalid", store = { error("no shared cache") }) { valid }
+            assertEquals(saved, other.terms())
+            assertNull(other.cachedTerms())
+            val denied = SchoolCalendarSourceCore(store = { error("read only") }) { valid }
+            assertEquals(saved, denied.terms())
+            assertNull(denied.cachedTerms())
+            store.putString("terms_body", "broken")
+            assertNull(source.cachedTerms())
+            store.clear()
+            assertEquals(saved, legacy.cachedTerms())
+            body = valid.replace("校庆", "更新")
+            source.terms()
+            assertEquals("更新", legacy.cachedTerms()!!.single().events.single().name)
         } finally {
             store.clear()
         }

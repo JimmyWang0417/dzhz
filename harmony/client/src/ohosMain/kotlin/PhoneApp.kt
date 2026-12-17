@@ -17,6 +17,7 @@ import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
+import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
@@ -188,7 +189,7 @@ internal fun PhoneApp() {
             val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
                 ZyxfBrowseViewModel(studyHost)
             }
-            var homeSettings by remember { mutableStateOf(false) }
+            val homeSettings = remember(epoch, active?.accountId) { mutableStateOf(false) }
             val search = key(epoch) { rememberMobileHomeSearch() }
             fun back() {
                 if (!navigator.popBackStack()) mainTabs.select(BottomTab.HOME)
@@ -413,47 +414,29 @@ internal fun PhoneApp() {
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
-                                        current == AppRoute.Main -> HomeScreen(
+                                        current == AppRoute.Main -> MobileHomePage(
                                             host = PhoneHome(
                                                 homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
                                                 homeAccount?.nickname,
                                                 schedule.takeIf { homeAccount != null }, campusCard, announcements, ::external, ::open,
                                                 { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
                                                 { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
-                                                { homeSettings = true },
+                                                { homeSettings.value = true },
                                             ),
                                             extraBottomPadding = bottom, contentTopPadding = top,
                                             contentTopShift = insets.contentTopShift,
-                                            topBarSearch = { MobileSearchField(search) },
-                                            searching = search.expanded,
-                                            searchContent = { inset ->
-                                                ServiceSearchContent(
-                                                    query = search.query, onQueryChange = { search.query = it },
-                                                    topPadding = inset, onRoute = ::open,
-                                                    onOpenUrl = ::external,
-                                                    onOpenWithWebVpn = { url ->
-                                                        scope.action { web(vpn.toVpnUrl(url)) }
-                                                    },
-                                                    accountType = accountType,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    onAskAgent = {
-                                                        search.expanded = false
-                                                        AgentPendingPrompt.set(it, draftOnly = true)
-                                                        open(AppRoute.Agent)
-                                                    },
-                                                )
+                                            settings = homeSettings,
+                                            search = search,
+                                            accountType = accountType,
+                                            onRoute = ::open,
+                                            onInbox = { open(AppRoute.Inbox) },
+                                            onOpenUrl = ::external,
+                                            onOpenWithWebVpn = { url ->
+                                                scope.action { web(vpn.toVpnUrl(url)) }
                                             },
-                                            topActions = {
-                                                val progress by androidx.compose.animation.core.animateFloatAsState(
-                                                    if (search.expanded) 1f else 0f, label = "homeSearch",
-                                                )
-                                                HomeTopActions(
-                                                    onInbox = { open(AppRoute.Inbox) },
-                                                    progress = { progress },
-                                                    searchButton = { MobileSearchButton(search) },
-                                                    searching = search.expanded,
-                                                    showInboxBadge = true,
-                                                )
+                                            onAskAgent = {
+                                                AgentPendingPrompt.set(it, draftOnly = true)
+                                                open(AppRoute.Agent)
                                             },
                                         )
                                         current is AppRoute.NoticeDetail -> NoticeDetailScreen(
@@ -503,7 +486,11 @@ internal fun PhoneApp() {
                                             onBack = ::back,
                                         )
                                         current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-                                            remember { CalendarSource(Transport(::publicRequest), keyValueStore("phone")) }, ::back)
+                                            remember {
+                                                SchoolCalendarSourceCore(
+                                                    legacyBody = { keyValueStore("phone").getString("calendar") },
+                                                ) { publicRequest(it) }
+                                            }, ::back)
                                         current == AppRoute.JwappScore -> {
                                             val scores = remember { KtorScores(accounts, epoch) }
                                             JwappScoreScreen(
@@ -558,7 +545,7 @@ internal fun PhoneApp() {
                                             focusFileUri = current.focusFileUri,
                                             dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
                                         )
-                                        current in moreRoutes -> MorePage(current, ::back, ::open, schedule.screenCache, ::forwardToAgent)
+                                        current in moreRoutes -> MorePage(current, ::back, ::open, schedule.screenCache, accountType, ::forwardToAgent)
                                     }
                                 }
                             }
@@ -589,7 +576,6 @@ internal fun PhoneApp() {
                             else savedTabs.SaveableStateProvider(tab.id, render)
                         },
                     )
-                    HomeSettingsSheet(homeSettings, { homeSettings = false }, showTips = true)
                 }
             }
         }

@@ -18,7 +18,7 @@ internal suspend fun HttpClient.publicText(url: String, form: String?): String {
             setBody(form)
         }
     }.execute { response ->
-        if (response.status.value != 200) throw IOException("服务返回 HTTP " + response.status.value)
+        if (response.status.value != 200) throw CampusHttpError(response.status.value)
         val bytes = response.bodyAsChannel().readRemaining(8L * 1024 * 1024 + 1).readByteArray()
         if (bytes.isEmpty() || bytes.size > 8 * 1024 * 1024) throw IOException("数据为空或过大")
         bytes.decodeToString()

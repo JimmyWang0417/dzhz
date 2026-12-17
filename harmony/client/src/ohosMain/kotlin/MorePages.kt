@@ -6,6 +6,8 @@ import androidx.compose.runtime.remember
 import com.xjtu.toolbox.bus.BusApi
 import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.core.net.toolboxEngine
+import com.xjtu.toolbox.auth.AccountType
+import com.xjtu.toolbox.emptyroom.publicRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.faculty.*
 import com.xjtu.toolbox.library.LibraryScreen
@@ -19,6 +21,7 @@ import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -45,6 +48,7 @@ internal fun MorePage(
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
     cache: ScheduleCacheStore,
+    accountType: AccountType,
     onAskAgent: (com.xjtu.toolbox.agent.AgentForward) -> Unit,
 ) {
     val hints = remember { keyValueStore("campus_hints") }
@@ -85,14 +89,17 @@ internal fun MorePage(
                 onFirstUseHintRead = { hints.putBoolean("library", true) },
             )
         }
-        AppRoute.EmptyRoom -> EmptyRoomScreen(
-            source = remember { PhoneRooms() },
-            onOpenSchoolQuery = { onNavigate(AppRoute.Browser("$JW/kxjas/*default/index.do")) },
-            accountType = null,
-            onBack = onBack,
-            showCdnTip = !hints.getBoolean("rooms", false),
-            onCdnTipRead = { hints.putBoolean("rooms", true) },
-        )
+        AppRoute.EmptyRoom -> {
+            val settings = remember { SettingsStore() }
+            val legacyRead = remember { hints.getBoolean("rooms", false) }
+            EmptyRoomScreen(
+                source = remember { publicRoomSource(campusPublicClient) },
+                accountType = accountType,
+                onBack = onBack,
+                showCdnTip = !settings.hasReadEmptyRoomCdnTip && !legacyRead,
+                onCdnTipRead = { settings.hasReadEmptyRoomCdnTip = true },
+            )
+        }
         else -> error("Unknown campus service")
     }
 }

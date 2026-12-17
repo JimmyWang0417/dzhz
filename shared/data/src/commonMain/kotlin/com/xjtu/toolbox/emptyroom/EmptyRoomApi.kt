@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.emptyroom
 
-import kotlinx.serialization.json.JsonPrimitive
 import com.xjtu.toolbox.util.requireArr
 import com.xjtu.toolbox.util.requireObj
 import kotlinx.serialization.json.JsonObject
@@ -39,198 +38,34 @@ private val sharedClient: OkHttpClient by lazy {
         .build()
 }
 
-class EmptyRoomApi(store: EmptyRoomStore? = null) {
-
-    private val cdnBaseUrl = "https://gh-release.xjtutoolbox.com/"
-
-    private val client: OkHttpClient get() = sharedClient
-
-    // 缓存：日期 → 完整 JSON 数据
-    private var cachedDate: String? = null
-    private var cachedFetchedDay: String? = null
-    private var cachedData: JsonObject? = null
-    private val cache = store
-
-    /** 教室名 → 座位数。value 为 null 表示"查过了，没有这个教室的容量数据"。 */
-    // 值可以是 null（查过但没有容量），用不了 ConcurrentHashMap；多个详情页可能并发查，整表加锁
-    private val seatCache: MutableMap<String, Int?> = java.util.Collections.synchronizedMap(LinkedHashMap())
-
-    /**
-     * 获取指定日期的空闲教室数据
-     * @param date 日期，格式 YYYY-MM-DD
-     */
-    private fun fetchDayData(date: String): JsonObject {
-        // 命中缓存
-        val today = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
-        if (date == cachedDate && cachedFetchedDay == today && cachedData != null) {
-            return cachedData!!
-        }
-        cache?.readJson("cdn_day_$date", EmptyRoomStore.CDN_RESULT_TTL_DAYS)?.let {
-            val json = it.safeParseJsonObject()
-            cachedDate = date
-            cachedFetchedDay = today
-            cachedData = json
-            return json
-        }
-
-        val request = Request.Builder()
-            .url("${cdnBaseUrl}?file=static/empty_room/${date}.json")
-            .get()
-            .build()
-
-        // 上游每天中午前后生成今明两天，之后删掉昨天；生成失败（如上游账号被要求 MFA）当天就是 404
-        val body = client.newCall(request).execute().use { response ->
-            if (response.code == 404) {
-                throw NoDataException(
-                    if (date > today) "明天的数据一般中午过后才生成，可以晚点再看"
-                    else "CDN 课表源今天没有更新（上游每天生成，这次没成功）"
-                )
-            }
-            if (!response.isSuccessful) {
-                throw RuntimeException("请求失败: HTTP ${response.code}")
-            }
-            response.body.string()
-        }
-
-        val json = body.safeParseJsonObject()
-        cache?.writeJson("cdn_day_$date", body)
-        cachedDate = date
-        cachedFetchedDay = today
-        cachedData = json
-        return json
+internal fun getRoomResponse(url: String): RoomResponse {
+    val request = Request.Builder().url(url).get().build()
+    return sharedClient.newCall(request).execute().use { response ->
+        RoomResponse(response.code, if (response.isSuccessful) response.body.string() else "")
     }
+}
 
-    /**
-     * 查询多个教学楼的教室信息（合并结果）
-     */
+class EmptyRoomApi(store: EmptyRoomStore? = null) {
+    private val cdn = RoomCdn(store)
+
     fun getEmptyRoomsMulti(
         campusName: String,
         buildingNames: Set<String>,
         date: String = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
     ): List<RoomInfo> {
         if (buildingNames.isEmpty()) return emptyList()
-        val data = fetchDayData(date)
-        val campusData = data.obj(campusName)
-            ?: throw NoDataException("暂无 $campusName 的数据")
-        return buildingNames.flatMap { buildingName ->
-            val buildingData = campusData.obj(buildingName) ?: return@flatMap emptyList()
-            buildingData.entries
-                .filter { (key, value) -> key != "null" && key.isNotBlank() && !value.isNull }
-                .mapNotNull { (roomName, roomJson) ->
-                    try {
-                        val obj = roomJson.jsonObject
-                        val status = obj.requireArr("status").map { it.intValue }
-                        val size = obj.get("size")?.let { if (it.isNull) 0 else it.intValue } ?: 0
-                        RoomInfo(name = roomName, size = size, status = status)
-                    } catch (_: Exception) { null }
-                }
-        }.sortedBy { it.name }
+        return cdn.select(cdn.day(date, get = ::getRoomResponse), campusName, buildingNames)
     }
 
-    /**
-     * 查询指定校区、教学楼的教室信息
-     * @param campusName 校区名称（如 "兴庆校区"）
-     * @param buildingName 教学楼名称（如 "主楼A"）
-     * @param date 日期，格式 YYYY-MM-DD（默认今天）
-     * @return 该教学楼所有教室的信息列表
-     */
     fun getEmptyRooms(
         campusName: String,
         buildingName: String,
         date: String = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
-    ): List<RoomInfo> {
-        val data = fetchDayData(date)
+    ) = cdn.select(cdn.day(date, get = ::getRoomResponse), campusName, setOf(buildingName), requireBuilding = true)
 
-        val campusData = data.obj(campusName)
-            ?: throw NoDataException("暂无 $campusName 的数据")
+    fun getAvailableDates() = cdn.dates()
 
-        val buildingData = campusData.obj(buildingName)
-            ?: throw NoDataException("暂无 $campusName - $buildingName 的数据")
-
-        return buildingData.entries
-            .filter { (key, value) -> key != "null" && key.isNotBlank() && !value.isNull }
-            .mapNotNull { (roomName, roomJson) ->
-                try {
-                    val obj = roomJson.jsonObject
-                    val status = obj.requireArr("status").map { it.intValue }
-                    val size = obj.get("size")?.let { if (it.isNull) 0 else it.intValue } ?: 0
-                    RoomInfo(
-                        name = roomName,
-                        size = size,
-                        status = status
-                    )
-                } catch (_: Exception) { null }
-            }.sortedBy { it.name }
-    }
-
-    /**
-     * 获取可查询的日期列表（今天和明天）
-     */
-    fun getAvailableDates(): List<String> {
-        val today = LocalDate.now(CampusZoneId)
-        return listOf(
-            today.format(DateTimeFormatter.ISO_LOCAL_DATE),
-            today.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
-        )
-    }
-
-    /**
-     * 根据教室全名（如 "主楼A-301"）查找其座位数。
-     * 遍历所有校区→教学楼→教室，尝试匹配教室名。
-     * @return 座位数，如未找到或CDN无数据则返回 null
-     */
-    fun getRoomSeatCount(location: String): Int? {
-        if (location.isBlank()) return null
-        // 容量跟日期无关，却是从"某一天的空教室数据"里顺带读的，而那份数据一天一失效——
-        // 于是每天第一次点开详情都要重拉全校整天的数据只为取一个数字。按教室名单独缓存。
-        seatCache[location]?.let { return it }
-        cache?.readJson(EmptyRoomStore.SEAT_CACHE_KEY, EmptyRoomStore.SEAT_TTL_DAYS)?.let { raw ->
-            runCatching {
-                raw.safeParseJsonObject().entries.forEach { (k, v) ->
-                    seatCache[k] = if (v.isNull) null else v.intValue
-                }
-            }
-            if (seatCache.containsKey(location)) return seatCache[location]
-        }
-
-        val date = LocalDate.now(CampusZoneId).format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val data = try { fetchDayData(date) } catch (_: Exception) { return null }
-
-        for ((_, campusJson) in data.entries) {
-            val campusObj = try { campusJson.jsonObject } catch (_: Exception) { continue }
-            for ((buildingName, buildingJson) in campusObj.entries) {
-                val buildingObj = try { buildingJson.jsonObject } catch (_: Exception) { continue }
-                // 尝试1: location 以 "教学楼-教室号" 形式，如 "主楼A-301" → buildingName="主楼A", room="301"
-                if (location.startsWith(buildingName)) {
-                    val roomPart = location.removePrefix(buildingName).trimStart('-', ' ', '/')
-                    if (roomPart.isNotBlank() && buildingObj.containsKey(roomPart)) {
-                        val size = buildingObj.requireObj(roomPart).get("size")
-                            ?.let { if (it.isNull) null else it.intValue }
-                        if (size != null && size > 0) return rememberSeat(location, size)
-                    }
-                }
-                // 尝试2: location 直接就是 room key
-                if (buildingObj.containsKey(location)) {
-                    val size = buildingObj.requireObj(location).get("size")
-                        ?.let { if (it.isNull) null else it.intValue }
-                    if (size != null && size > 0) return rememberSeat(location, size)
-                }
-            }
-        }
-        // 查不到也记：不记的话每次点开都要再拉一次全校数据。
-        return rememberSeat(location, null)
-    }
-
-    private fun rememberSeat(location: String, size: Int?): Int? {
-        seatCache[location] = size
-        cache?.let { c ->
-            runCatching {
-                val obj = JsonObject(synchronized(seatCache) { seatCache.mapValues { (_, v) -> JsonPrimitive(v) } })
-                c.writeJson(EmptyRoomStore.SEAT_CACHE_KEY, obj.toString())
-            }
-        }
-        return size
-    }
+    fun getRoomSeatCount(location: String) = cdn.seatCount(location, ::getRoomResponse)
 }
 
 

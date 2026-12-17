@@ -16,7 +16,7 @@ class AppEmptyRoomSource(
 
 
     /** 默认取数：带磁盘缓存。 */
-    private val api = EmptyRoomApi(store)
+    private val cdn = CdnRoomSource(store, Dispatchers.IO) { getRoomResponse(it) }
     private val cache = store
 
     /** 实时状态：要智慧教室站点会话；没有会话就是 null。 */
@@ -27,7 +27,7 @@ class AppEmptyRoomSource(
     override val availableSources: List<RoomSource> =
         listOf(RoomSource.LIVE, RoomSource.CDN, RoomSource.DIRECT)
 
-    override fun availableDates(): List<String> = api.getAvailableDates()
+    override fun availableDates(): List<String> = cdn.availableDates()
 
     override suspend fun liveSnapshot(campus: String, force: Boolean): LiveSnapshot {
         // 报哪句取决于没登录还是没凭据
@@ -66,8 +66,7 @@ class AppEmptyRoomSource(
                 }
                 merged.sortedBy { it.name }
             } else {
-                val cdn = if (force) EmptyRoomApi() else api
-                cdn.getEmptyRoomsMulti(campus, buildings, date)
+                cdn.rooms(campus, buildings, date, direct = false, force, onProgress)
             }
         }
     }
@@ -79,6 +78,7 @@ class AppEmptyRoomSource(
         date: String,
         direct: Boolean,
     ): Pair<List<RoomInfo>, Long>? {
+        if (!direct) cdn.readStaleRooms(campus, buildings, date, direct)?.let { return it }
         val held = store ?: return null
         val sourceKey = if (direct) "direct" else "cdn"
         val merged = mutableListOf<RoomInfo>()
@@ -96,6 +96,6 @@ class AppEmptyRoomSource(
 
     /** 教室名 → 座位数：`EmptyRoomApi.getRoomSeatCount` 原样包一层（它自己也带一年的座位缓存）。 */
     override suspend fun seatCount(roomName: String): Int? = withContext(Dispatchers.IO) {
-        api.getRoomSeatCount(roomName)
+        cdn.seatCount(roomName)
     }
 }
