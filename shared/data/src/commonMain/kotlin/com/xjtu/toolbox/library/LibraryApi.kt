@@ -1,6 +1,6 @@
 package com.xjtu.toolbox.library
 
-import com.xjtu.toolbox.auth.CasLoginPages
+import com.xjtu.toolbox.library.LibraryBookingQuery.isRedirectedToLogin
 import com.xjtu.toolbox.auth.SessionExpiredException
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.AppJson
@@ -13,7 +13,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.Request
-import org.jsoup.Jsoup
+import com.xjtu.toolbox.html.dom.HtmlDom
 
 // ══════ 数据类 ══════
 
@@ -92,8 +92,8 @@ class LibraryApi(private val session: LibrarySession) {
          */
         internal fun pageClue(response: okhttp3.Response, body: String): String {
             val via = if (WebVpnUrl.isWebVpnUrl(response.request.url.toString())) "WebVPN" else "直连"
-            val doc = Jsoup.parse(body)
-            val page = doc.title().ifBlank { doc.body()?.text().orEmpty() }.trim().take(20).ifBlank { "空页面" }
+            val doc = HtmlDom.parseDocument(body)
+            val page = doc.selectFirst("title")?.text().orEmpty().ifBlank { doc.selectFirst("body")?.text().orEmpty() }.trim().take(20).ifBlank { "空页面" }
             return "$via · 状态码 ${response.code} · $page"
         }
 
@@ -256,8 +256,9 @@ class LibraryApi(private val session: LibrarySession) {
     suspend fun getCurrentCampus(): LibraryCampus? = try {
         val (response, body) = executeWithReAuth(buildRequest("$BASE_URL/modify"))
         response.close()
-        val selected = Jsoup.parse(body).select("select#rplace option[selected]").firstOrNull()?.attr("value")
-        LibraryCampus.byId(selected)
+        LibraryPages.selectedCampus(body)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Log.w(TAG, "getCurrentCampus failed", e)
         null
@@ -283,21 +284,14 @@ class LibraryApi(private val session: LibrarySession) {
             return false
         }
         formResp.close()
-        val doc = Jsoup.parse(formHtml)
-        val csrf = doc.select("input[name=csrf_token]").firstOrNull()?.attr("value").orEmpty()
-        val email = doc.select("#email").firstOrNull()?.attr("value").orEmpty()
-        val tel = doc.select("#tel").firstOrNull()?.attr("value").orEmpty()
-        return if (csrf.isBlank()) {
-            Log.w(TAG, "switchCampus: no csrf_token in /modify")
+        val fields = LibraryPages.campusForm(formHtml, campus)
+        return if (fields == null) {
+            Log.w(TAG, "switchCampus: incomplete /modify form")
             false
         } else {
-            val form = okhttp3.FormBody.Builder()
-                .add("csrf_token", csrf)
-                .add("email", email)
-                .add("tel", tel)
-                .add("rplace", campus.id)
-                .add("subit", "确认")
-                .build()
+            val form = okhttp3.FormBody.Builder().apply {
+                fields.forEach { (name, value) -> add(name, value) }
+            }.build()
             val req = Request.Builder().url("$BASE_URL/modify")
                 .header("Referer", "$BASE_URL/modify")
                 .post(form)
@@ -345,11 +339,6 @@ class LibraryApi(private val session: LibrarySession) {
         }
         return b.get().build()
     }
-
-    private fun isRedirectedToLogin(body: String, finalUrl: String): Boolean =
-        body.contains("id=\"loginForm\"") || body.contains("name=\"execution\"") ||
-        body.contains("cas/login") || finalUrl.contains("login.xjtu.edu.cn") ||
-        CasLoginPages.isAuthFailureResponse(body)
 
     /**
      * 执行请求，如果被重定向到 CAS 登录页则自动 reAuthenticate 并重试
@@ -551,7 +540,7 @@ class LibraryApi(private val session: LibrarySession) {
 
         // 已有预约时，使用 /updateseat/ 端点直接换座（HAR 验证的真实流程）
         if (autoSwap) {
-            val bodyText = Jsoup.parse(html).body().text()
+            val bodyText = HtmlDom.parseBody(html).text()
             if ("已有预约" in bodyText || "已预约" in bodyText || "换座" in bodyText
                 || "已经预约" in bodyText || "存在预约" in bodyText) {
                 Log.d(TAG, "bookSeat: existing booking detected, using /updateseat/ endpoint")
@@ -642,38 +631,14 @@ class LibraryApi(private val session: LibrarySession) {
      * 当前预约。成功且值为 null 表示页面明确说了「没有预约」；
      * 所有候选地址都没给出能认的页面时返回失败——操作后复核不能把「没查到」当成「已取消」。
      */
-    suspend fun fetchMyBooking(): Result<MyBookingInfo?> {
-        // HAR 2026-06-13 shows /my/ is the canonical booking page.
-        val candidateUrls = listOf("$BASE_URL/my/", "$BASE_URL/seat/my/", "$BASE_URL/seat/my")
-        var lastError: Throwable? = null
-        for (url in candidateUrls) {
-            try {
-                val (response, html) = executeWithReAuth(buildRequest(url, referer = "$BASE_URL/seat/"))
-                val finalUrl = response.request.url.toString()
-                response.close()
-                if (isRedirectedToLogin(html, finalUrl)) continue
-                when (val page = LibraryPages.parseMyPage(html, finalUrl, knownAreaNames())) {
-                    is LibraryPages.MyPage.Booked -> {
-                        Log.d(TAG, "getMyBooking: ${page.info.seatId} ${page.info.statusText} ${page.info.actionUrls.keys}")
-                        runCatching { session.onMyPage(html, finalUrl, page.info) }
-                        return Result.success(page.info)
-                    }
-                    LibraryPages.MyPage.NoBooking -> {
-                        runCatching { session.onMyPage(html, finalUrl, null) }
-                        return Result.success(null)
-                    }
-                    LibraryPages.MyPage.Unrecognized -> continue
-                }
-            } catch (e: SessionExpiredException) {
-                return Result.failure(e)
-            } catch (e: Exception) {
-                lastError = e
-                Log.e(TAG, "getMyBooking: error trying $url", e)
-            }
-        }
-        Log.d(TAG, "getMyBooking: no recognizable page across all candidate URLs")
-        return Result.failure(lastError ?: IllegalStateException("预约页面认不出来"))
-    }
+    suspend fun fetchMyBooking(): Result<MyBookingInfo?> = LibraryBookingQuery.fetch(
+        knownAreaNames = knownAreaNames(),
+        read = { path ->
+            val (response, html) = executeWithReAuth(buildRequest(BASE_URL + path, referer = "$BASE_URL/seat/"))
+            response.use { LibraryBookingQuery.Page(html, it.request.url.toString()) }
+        },
+        onRecognized = session::onMyPage,
+    )
 
     /** 执行操作（签到/离馆/回馆/取消） */
     suspend fun executeAction(actionUrl: String): BookResult {
@@ -688,9 +653,9 @@ class LibraryApi(private val session: LibrarySession) {
             val finalUrl = response.request.url.toString()
             Log.d(TAG, "action: url=${actionUrl.redactUrl()} finalUrl=${finalUrl.redactUrl()} len=${html.length}")
 
-            val doc = Jsoup.parse(html)
-            val bodyText = doc.body().text()
-            val msg = LibraryPages.extractAlertText(doc, ".alert, .msg, .message, .success, .error")
+            val doc = HtmlDom.parseDocument(html)
+            val bodyText = doc.selectFirst("body")?.text().orEmpty()
+            val msg = LibraryPages.extractAlertText(doc)
 
             // 取消预约：以「我的预约是否已消失」为准判定，最可靠
             if ("cancel" in actionUrl.lowercase()) {

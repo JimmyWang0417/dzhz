@@ -6,9 +6,11 @@ import com.xjtu.toolbox.util.isPrimitive
 import com.xjtu.toolbox.util.AppJson
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
-import org.jsoup.nodes.Element
+import com.xjtu.toolbox.html.dom.HtmlDom
+import com.xjtu.toolbox.html.dom.HtmlElement
+import com.xjtu.toolbox.html.dom.HtmlText
+import com.xjtu.toolbox.auth.casResolve
+import com.xjtu.toolbox.auth.casUrlOrNull
 
 /**
  * 图书馆座位系统页面 / 接口响应的纯解析。
@@ -29,6 +31,31 @@ object LibraryPages {
     /** 座位号：字母前缀的（C08、Y003）和零开头纯数字的（002、019，兴庆东南侧 / 西南侧）。 */
     val SEAT_ID_REGEX = Regex("""(?:[A-Z]\d{2,4}|\b\d{3}\b)""")
 
+    fun selectedCampus(html: String): LibraryCampus? {
+        val field = HtmlDom.parseDocument(html).elements().firstOrNull {
+            it.tag == "select" && it.attr("id") == "rplace"
+        } ?: return null
+        return LibraryCampus.byId(field.elements().firstOrNull {
+            it.tag == "option" && it.hasAttr("selected")
+        }?.attr("value"))
+    }
+
+    /** Only the original form fields are posted. An unrecognized form must never clear contact details. */
+    fun campusForm(html: String, campus: LibraryCampus): Map<String, String>? {
+        val elements = HtmlDom.parseDocument(html).elements()
+        val csrf = elements.firstOrNull { it.tag == "input" && it.attr("name") == "csrf_token" }
+            ?.attr("value")?.takeIf { it.isNotBlank() } ?: return null
+        fun value(id: String) = elements.firstOrNull { it.attr("id") == id }?.attr("value")
+        return linkedMapOf(
+            "csrf_token" to csrf, "email" to (value("email") ?: return null),
+            "tel" to (value("tel") ?: return null), "rplace" to campus.id, "subit" to "确认",
+        )
+    }
+
+    private fun HtmlElement.cards() = elements().filter {
+        it.tag == "div" && (it.hasClass("well") || it.hasClass("notwell"))
+    }
+
     // ── 我的预约 ──
 
     /** 解析一次 `/my/` 响应的结论。 */
@@ -45,23 +72,24 @@ object LibraryPages {
      */
     fun parseMyPage(html: String, finalUrl: String, knownAreaNames: Set<String> = emptySet()): MyPage {
         if (html.length < 50) return MyPage.Unrecognized
-        val doc = Jsoup.parse(html, finalUrl)
-        val bodyText = doc.body()?.text() ?: ""
+        val doc = HtmlDom.parseWithScriptData(html)
+        val bodyText = doc.selectFirst("body")?.text().orEmpty()
         if ("Not Found" in bodyText && bodyText.length < 800) return MyPage.Unrecognized
 
         // ① 结构化解析优先。模板认得出来（有 well / notwell 卡）时，它的结论就是最终结论，
         //    包括「没有预约」——不再往下猜文本。
-        if (doc.selectFirst("div.well, div.notwell") != null) {
-            return parseBookingCard(doc, html, finalUrl)?.let { MyPage.Booked(it) } ?: MyPage.NoBooking
+        if (doc.cards().any()) {
+            if (doc.cards().none { it.hasClass("well") }) return MyPage.NoBooking
+            return parseBookingCard(doc, html, finalUrl)?.let { MyPage.Booked(it) } ?: MyPage.Unrecognized
         }
 
         // ② 模板不认识，退回文本启发式。先认「暂无预约」：页面上的统计数字（「今日累计 120 人次」）
         //    也长得像兴庆的三位数座位号，先查座位号会把它当成一条预约。
         if (listOf("暂无预约", "没有预约", "无预约").any { it in bodyText }) return MyPage.NoBooking
         if (!SEAT_ID_REGEX.containsMatchIn(bodyText)) {
-            return if ("暂无" in bodyText) MyPage.NoBooking else MyPage.Unrecognized
+            return MyPage.Unrecognized
         }
-        parseActiveBooking(doc, bodyText, html, knownAreaNames)?.let { return MyPage.Booked(it) }
+        parseActiveBooking(doc, bodyText, finalUrl, knownAreaNames)?.let { return MyPage.Booked(it) }
         // 有座位号、有状态但全都失效了
         return if ("预约状态" in bodyText) MyPage.NoBooking else MyPage.Unrecognized
     }
@@ -77,26 +105,27 @@ object LibraryPages {
      *
      * 结构判据取自 yan-xiaoo/XJTUToolBox 对该页面的实测（`library/seats.py`）。
      */
-    fun parseBookingCard(doc: Document, html: String, finalUrl: String): MyBookingInfo? {
-        val card = doc.selectFirst("div.well") ?: return null
+    fun parseBookingCard(doc: HtmlElement, html: String, finalUrl: String): MyBookingInfo? {
+        val card = doc.cards().firstOrNull { it.hasClass("well") } ?: return null
         val (area, seatId) = seatLine(card) ?: return null
         val status = statusOf(card)
 
         // 认 JS 调用本身比认按钮文案稳：页面按状态只渲染当前可执行的按钮，出现哪个给哪个。
         val actions = actionsFromConfirmModal(html, finalUrl)
-            .ifEmpty { parseActionsFromHtml(doc, html) }
+            .ifEmpty { parseActionsFromHtml(doc, finalUrl) }
         return MyBookingInfo(seatId, area, status, actions)
     }
 
     /**
      * 一张预约卡的座位行：卡内第一个 `<hr>` 的尾随文本「区域名&nbsp;座位号」→ (区域, 座位)。
      *
-     * Jsoup 没有 lxml 的 .tail，尾随文本就是 <hr> 的下一个兄弟文本节点。
+     * 尾随文本就是 <hr> 的下一个兄弟文本节点。
      * 必须用 wholeText：text() 会把 &nbsp; 规范化掉，而我们正是靠它切分区域名和座位号。
      */
-    private fun seatLine(card: Element): Pair<String?, String>? {
+    private fun seatLine(card: HtmlElement): Pair<String?, String>? {
         val hr = card.selectFirst("hr") ?: return null
-        val tail = (hr.nextSibling() as? org.jsoup.nodes.TextNode)?.wholeText?.trim().orEmpty()
+        val siblings = hr.parent?.childNodes() ?: return null
+        val tail = (siblings.getOrNull(siblings.indexOf(hr) + 1) as? HtmlText)?.wholeText?.trim().orEmpty()
         if (tail.isBlank()) return null
         // NBSP 不算 Kotlin 认的空白字符，上面的 trim() 不会把它吃掉。
         // 结构对了但分隔符不是 NBSP（模板微调过）时，别把整行当座位号，退一步按空白切最后一段。
@@ -107,8 +136,10 @@ object LibraryPages {
     }
 
     /** 预约卡的状态：`.cta-button` 里第一个无 class 的 `<h3>`。 */
-    private fun statusOf(card: Element): String? =
-        card.selectFirst("div.cta-button h3:not([class])")?.text()?.trim()?.takeIf { it.isNotBlank() }
+    private fun statusOf(card: HtmlElement): String? =
+        card.elements().filter { it.tag == "div" && it.hasClass("cta-button") }
+            .flatMap { it.elements() }.firstOrNull { it.tag == "h3" && !it.hasAttr("class") }
+            ?.text()?.trim()?.takeIf { it.isNotBlank() }
 
     /** 卡片上的日期：`2026-08-22`，也认 `2026/8/22`、`2026年8月22日`。 */
     private val CARD_DATE = Regex("""(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})""")
@@ -119,25 +150,26 @@ object LibraryPages {
      */
     fun parseCards(html: String, finalUrl: String): List<LibraryCard> {
         if (html.length < 50) return emptyList()
-        val doc = Jsoup.parse(html, finalUrl)
-        return doc.select("div.well, div.notwell").mapNotNull { card ->
-            val heads = (card.selectFirst("div.cta-contents") ?: card).select("h4").map { it.text().trim() }
+        val doc = HtmlDom.parseDocument(html)
+        return doc.cards().mapNotNull { card ->
+            val contents = card.elements().firstOrNull { it.tag == "div" && it.hasClass("cta-contents") } ?: card
+            val heads = contents.elements().filter { it.tag == "h4" }.map { it.text().trim() }.toList()
             val date = heads.firstNotNullOfOrNull { CARD_DATE.find(it) }?.destructured
                 ?.let { (y, m, d) -> "$y-${m.padStart(2, '0')}-${d.padStart(2, '0')}" } ?: return@mapNotNull null
             // 馆名是日期下面那行 h4；「我想换座」那行是链接
             val place = heads.firstOrNull { h -> h.isNotBlank() && CARD_DATE.find(h) == null && "换座" !in h && ':' !in h && '：' !in h }
             val (area, seat) = seatLine(card) ?: (null to "")
             LibraryCard(date, place.orEmpty(), area.orEmpty(), seat, statusOf(card).orEmpty())
-        }.distinctBy { it.key }
+        }.distinctBy { it.key }.toList()
     }
 
     /** 从整页 HTML 里扫 `showConfirmModal(…)`。WebVPN 会把引号实体化，先反转义再扫。 */
     fun actionsFromConfirmModal(html: String, finalUrl: String): MutableMap<String, String> {
-        val normalized = org.jsoup.parser.Parser.unescapeEntities(html, false)
+        val normalized = HtmlDom.decodeEntities(html)
         val out = linkedMapOf<String, String>()
         CONFIRM_MODAL_REGEX.findAll(normalized).forEach { m ->
             val label = labelOfAction(m.groupValues[1]) ?: return@forEach
-            buildActionUrl(m.groupValues[1], m.groupValues[2])?.let { out.putIfAbsent(label, it) }
+            buildActionUrl(m.groupValues[1], m.groupValues[2])?.let { out.getOrPut(label) { it } }
         }
         if (out.isEmpty()) {
             // 页面没内联 JS（有的模板把 ri 放在地址上），退一步从 URL 里取。
@@ -216,13 +248,13 @@ object LibraryPages {
 
     /** 模板认不出时的文本启发式：页面可能列了多条预约（含已取消），只取第一条活跃的。 */
     private fun parseActiveBooking(
-        doc: Document, bodyText: String, html: String, knownAreaNames: Set<String>,
+        doc: HtmlElement, bodyText: String, finalUrl: String, knownAreaNames: Set<String>,
     ): MyBookingInfo? {
         val statusMatches = Regex("""预约状态[:：]\s*(\S+)""").findAll(bodyText).toList()
         if (statusMatches.isEmpty()) {
             val seatId = SEAT_ID_REGEX.find(bodyText)?.value ?: return null
             val area = knownAreaNames.firstOrNull { it in bodyText }
-            return MyBookingInfo(seatId, area, null, parseActionsFromHtml(doc, html))
+            return MyBookingInfo(seatId, area, null, parseActionsFromHtml(doc, finalUrl))
         }
         var blockStart = 0
         for (statusMatch in statusMatches) {
@@ -233,7 +265,7 @@ object LibraryPages {
             if (status in INACTIVE_BOOKING_STATUSES) continue
             val seatId = SEAT_ID_REGEX.findAll(blockText).lastOrNull()?.value ?: continue
             val area = knownAreaNames.firstOrNull { it in blockText }
-            return MyBookingInfo(seatId, area, status, parseActionsFromHtml(doc, html))
+            return MyBookingInfo(seatId, area, status, parseActionsFromHtml(doc, finalUrl))
         }
         return null
     }
@@ -242,30 +274,38 @@ object LibraryPages {
      * 从 DOM 里找操作按钮的真实 URL。按钮多是 `href="#"` 的 JS 按钮：依次看 data-*、onclick、href，
      * 再看 form，最后从 script 里捞。
      */
-    fun parseActionsFromHtml(doc: Document, html: String): MutableMap<String, String> {
+    private fun parseActionsFromHtml(doc: HtmlElement, finalUrl: String): MutableMap<String, String> {
         val actionUrls = linkedMapOf<String, String>()
         val navTexts = setOf("座位预约", "我预约的座位", "我预约的图书", "跨校", "提存", "典藏", "意见反馈",
             "资料修改", "活动查询", "注销", "常见问题", "其他功能", "Toggle navigation", "首页",
             "English version", "确认操作", "确认", "取消", "×")
 
-        doc.body()?.select("a[href], button[onclick], a[onclick], a[data-href], a[data-url]")?.forEach { el ->
+        val base = casUrlOrNull(finalUrl)
+        fun absolute(path: String): String =
+            if (path.isBlank() || path.startsWith("#")) "" else base?.casResolve(path)?.toString().orEmpty()
+        doc.selectFirst("body")?.elements()?.filter { el ->
+            (el.tag == "a" && listOf("href", "onclick", "data-href", "data-url").any(el::hasAttr)) ||
+                (el.tag == "button" && el.hasAttr("onclick"))
+        }?.forEach { el ->
             val text = el.text().trim()
             if (text.isBlank() || text in navTexts || text.length > 15) return@forEach
             if ("logout" in (el.attr("href") + el.attr("onclick")).lowercase()) return@forEach
             val realUrl = el.attr("data-href").ifBlank { null }
                 ?: el.attr("data-url").ifBlank { null }
                 ?: el.attr("data-action").ifBlank { null }
-                ?: extractUrlFromOnclick(org.jsoup.parser.Parser.unescapeEntities(el.attr("onclick"), false))
-                ?: el.attr("abs:href").let { href ->
+                ?: extractUrlFromOnclick(HtmlDom.decodeEntities(el.attr("onclick")))
+                ?: absolute(el.attr("href")).let { href ->
                     if (href.isBlank() || href.endsWith("#") || href == "#" || "javascript:" in href) null else href
                 }
             val label = classifyActionLabel(text) ?: return@forEach
             if (realUrl != null) actionUrls[label] = realUrl
         }
 
-        doc.select("form[action]").forEach { form ->
-            val action = form.attr("abs:action").ifBlank { return@forEach }
-            val submitText = form.select("button[type=submit], input[type=submit]").firstOrNull()?.let {
+        doc.elements().filter { it.tag == "form" && it.hasAttr("action") }.forEach { form ->
+            val action = absolute(form.attr("action")).ifBlank { return@forEach }
+            val submitText = form.elements().firstOrNull {
+                (it.tag == "button" || it.tag == "input") && it.attr("type").equals("submit", true)
+            }?.let {
                 it.text().ifBlank { it.attr("value") }
             } ?: return@forEach
             val label = classifyActionLabel(submitText)
@@ -273,7 +313,7 @@ object LibraryPages {
         }
 
         if (actionUrls.isEmpty() || "取消预约" !in actionUrls) {
-            extractActionsFromScripts(doc).forEach { (label, url) -> actionUrls.putIfAbsent(label, url) }
+            extractActionsFromScripts(doc).forEach { (label, url) -> actionUrls.getOrPut(label) { url } }
         }
         return actionUrls
     }
@@ -303,20 +343,19 @@ object LibraryPages {
         return null
     }
 
-    private fun extractActionsFromScripts(doc: Document): Map<String, String> {
+    private fun extractActionsFromScripts(doc: HtmlElement): Map<String, String> {
         val found = linkedMapOf<String, String>()
-        doc.select("script").forEach { script ->
-            val code = script.data()
+        doc.elements().mapNotNull { it.scriptData }.forEach { code ->
             if (code.length < 20) return@forEach
             CONFIRM_MODAL_REGEX.findAll(code).forEach { m ->
                 val label = labelOfAction(m.groupValues[1]) ?: return@forEach
-                buildActionUrl(m.groupValues[1], m.groupValues[2])?.let { found.putIfAbsent(label, it) }
+                buildActionUrl(m.groupValues[1], m.groupValues[2])?.let { found.getOrPut(label) { it } }
             }
             // url = "/my/?cancel=1&ri=" + 123
             Regex("""['"](/my/\?(?:cancel|firstruguan|midleave|midreturn)=1&ri=)\s*['"]?\s*\+?\s*['"]?(\d+)""")
                 .findAll(code).forEach { m ->
                     val full = "$BASE_URL${m.groupValues[1]}${m.groupValues[2]}"
-                    labelOfActionUrl(full)?.let { found.putIfAbsent(it, full) }
+                    labelOfActionUrl(full)?.let { found.getOrPut(it) { full } }
                 }
         }
         return found
@@ -328,10 +367,10 @@ object LibraryPages {
      * 预约页失败时的原因。认不出返回 null，调用方再判登录失效 / 未知原因。
      */
     fun bookingFailureReason(html: String): String? {
-        val doc = Jsoup.parse(html)
-        val alertText = extractAlertText(doc, ".alert, .error, .msg, .message, .warn, .notice, #msg, .tip")
+        val doc = HtmlDom.parseDocument(html)
+        val alertText = extractAlertText(doc, includeWarnings = true)
         if (alertText.isNotBlank()) return alertText
-        val bodyText = doc.body()?.text() ?: ""
+        val bodyText = doc.selectFirst("body")?.text().orEmpty()
         return when {
             "30分钟" in bodyText || "30 min" in bodyText -> "30 分钟内不能重复预约\n‣ 取消后 30 分钟内不能重新预约"
             "已被预约" in bodyText || "已被占" in bodyText -> "该座位已被他人预约\n‣ 已自动刷新座位列表"
@@ -346,10 +385,14 @@ object LibraryPages {
      * 学校页面的提示框是 Bootstrap 风格：`<div class="alert"><button class="close">×</button>正文</div>`。
      * 直接对整个容器 `.text()` 会把关闭按钮上的 "×" 也拼进来——先把关闭按钮摘掉再取文字。
      */
-    fun extractAlertText(doc: Document, selector: String): String {
-        val elements = doc.select(selector)
-        elements.select(".close, [data-dismiss], button").remove()
-        return elements.text().trim().trimStart('×', '✕', '✗').trim()
+    fun extractAlertText(doc: HtmlElement, includeWarnings: Boolean = false): String {
+        val classes = if (includeWarnings) listOf("alert", "error", "msg", "message", "warn", "notice", "tip")
+            else listOf("alert", "msg", "message", "success", "error")
+        return doc.elements().filter { el ->
+            classes.any(el::hasClass) || (includeWarnings && el.attr("id") == "msg")
+        }.joinToString(" ") { el ->
+            el.textExcluding { it.hasClass("close") || it.hasAttr("data-dismiss") || it.tag == "button" }
+        }.trim().trimStart('×', '✕', '✗').trim()
     }
 
     // ── 平面图 ──
@@ -361,9 +404,9 @@ object LibraryPages {
      * 这里 2 才是空闲，0 已预约、1 使用中、3 中途离开、-1 取消。`cancel` 是图上「返回上一级」
      * 那个按钮的矩形，`spacecancel` 同类，都不是座位，丢掉。
      */
-    fun parseSeatLayout(body: String): SeatLayout {
-        // 不用 org.json：它在 JVM 单测里是 android.jar 的桩，一调就抛。
-        val json = AppJson.parseToJsonElement(body).jsonObject
+    fun parseSeatLayout(body: String): SeatLayout = parseSeatLayout(AppJson.parseToJsonElement(body).jsonObject)
+
+    fun parseSeatLayout(json: kotlinx.serialization.json.JsonObject): SeatLayout {
         val seats = ArrayList<PlanSeat>()
         for ((id, value) in json.entries) {
             if (id.isBlank() || id == "cancel" || id == "spacecancel") continue
@@ -372,7 +415,7 @@ object LibraryPages {
             if (arr.size < 4) continue
             fun at(i: Int): String? = arr[i].takeIf { it.isPrimitive }?.stringValue?.trim()
             val nums = (0 until 4).map { at(it)?.toFloatOrNull() }
-            if (nums.any { it == null }) continue
+            if (nums.any { it == null || !it.isFinite() }) continue
             val (l, t, w, h) = nums.map { it!! }
             if (w <= 0f || h <= 0f) continue
             val status = if (arr.size >= 5) at(4)?.toIntOrNull() ?: PlanSeat.FREE else PlanSeat.FREE

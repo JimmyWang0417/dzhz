@@ -31,6 +31,12 @@ class HtmlElement internal constructor(
     fun childNodes(): List<HtmlNode> = nodes
 
     fun normalName(): String = tag
+    fun hasAttr(name: String): Boolean = name.lowercase() in attributes
+
+    /** Raw script text is opt-in. Never evaluate it or include it in visible text. */
+    var scriptData: String? = null
+        internal set
+
     fun attr(name: String): String = attributes[name.lowercase()].orEmpty()
     fun children(): List<HtmlElement> = nodes.filterIsInstance<HtmlElement>()
 
@@ -54,9 +60,12 @@ class HtmlElement internal constructor(
     }
 
     /** 合并行内文本，折叠空白，并在块级元素和换行处插入空格。 */
-    fun text(): String = buildString { appendText(this@HtmlElement, false) }.trim { it <= ' ' }
+    fun text(): String = textExcluding { false }
 
-    private fun StringBuilder.appendText(element: HtmlElement, preserveWhitespace: Boolean) {
+    fun textExcluding(skip: (HtmlElement) -> Boolean): String =
+        buildString { appendText(this@HtmlElement, false, skip) }.trim { it <= ' ' }
+
+    private fun StringBuilder.appendText(element: HtmlElement, preserveWhitespace: Boolean, skip: (HtmlElement) -> Boolean) {
         val preserve = preserveWhitespace || element.tag in PRESERVE_WHITESPACE
         for (child in element.nodes) {
             when (child) {
@@ -74,9 +83,10 @@ class HtmlElement internal constructor(
                     }
                 }
                 is HtmlElement -> {
+                    if (skip(child)) continue
                     val block = child.tag in BLOCK_TAGS
                     if (block || child.tag == "br") appendSpace()
-                    appendText(child, preserve)
+                    appendText(child, preserve, skip)
                     if (block) appendSpace()
                 }
             }
@@ -139,7 +149,9 @@ object HtmlDom {
     /** 保留头部、标题和正文元素，供需要查询整页的调用方使用。 */
     fun parseDocument(html: String): HtmlElement = parse(html, bodyOnly = false)
 
-    private fun parse(html: String, bodyOnly: Boolean): HtmlElement {
+    fun parseWithScriptData(html: String): HtmlElement = parse(html, bodyOnly = false, keepScripts = true)
+
+    private fun parse(html: String, bodyOnly: Boolean, keepScripts: Boolean = false): HtmlElement {
         val root = HtmlElement(if (bodyOnly) "body" else "#root")
         val stack = ArrayList<HtmlElement>().apply { add(root) }
         var i = 0
@@ -221,6 +233,7 @@ object HtmlDom {
                 val element = HtmlElement(tag, parseAttributes(attrText), parent)
                 parent.nodes += element
                 val end = findRawTextEnd(html, tag, i)
+                if (keepScripts && tag == "script") element.scriptData = html.substring(i, end)
                 if (tag in TEXT_TAGS && end > i) {
                     val contents = if (tag == "textarea" && html.getOrNull(i) == '\n') i + 1 else i
                     element.nodes += HtmlText(decodeEntities(html.substring(contents, end)))
@@ -324,7 +337,7 @@ object HtmlDom {
 
     private val ENTITY = Regex("&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});?")
 
-    private fun decodeEntities(s: String): String {
+    fun decodeEntities(s: String): String {
         if ('&' !in s) return s
         return ENTITY.replace(s) { m ->
             val body = m.groupValues[1]

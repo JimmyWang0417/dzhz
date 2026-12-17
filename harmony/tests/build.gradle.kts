@@ -31,6 +31,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../shared/data/src/jvmTest/kotlin") {
         include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")
         include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")
+        include("**/library/LibraryPagesTest.kt", "**/library/LibraryPortableTest.kt")
         include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
         include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
     }

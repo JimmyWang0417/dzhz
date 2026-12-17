@@ -4,7 +4,6 @@ import com.xjtu.toolbox.library.*
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeStringOrNull
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,16 +30,8 @@ internal class PhoneLibrary : LibrarySource {
         return html
     }
 
-    private suspend fun identify(): LibraryCampus? {
-        val html = request("/modify")
-        val select = Regex("""<select[^>]*\bid=['"]rplace['"][^>]*>([\s\S]*?)</select>""")
-            .find(html)?.groupValues?.get(1) ?: throw Expired()
-        val option = Regex("""<option\b[^>]*\bselected\b[^>]*>""").find(select)?.value ?: return null
-        return LibraryCampus.byId(Regex("""\bvalue=['"]([^'"]+)['"]""").find(option)?.groupValues?.get(1))
-    }
-
     override suspend fun campus(): LibraryCampus? = session.withLock {
-        current = identify()
+        current = LibraryPages.selectedCampus(request("/modify"))
         current
     }
 
@@ -90,44 +81,20 @@ internal class PhoneLibrary : LibrarySource {
         return SeatResult.Success(list, stats)
     }
 
-    override suspend fun seatLayout(areaCode: String) = SeatLayout(queryArea(areaCode, true).mapNotNull { (id, value) ->
-        if (id.isBlank() || id == "cancel" || id == "spacecancel") return@mapNotNull null
-        val fields = value as? JsonArray ?: return@mapNotNull null
-        if (fields.size < 4) return@mapNotNull null
-        val numbers = fields.take(4).map { it.safeStringOrNull()?.toFloatOrNull()?.takeIf(Float::isFinite) ?: return@mapNotNull null }
-        val (x, y, w, h) = numbers
-        if (w <= 0 || h <= 0) return@mapNotNull null
-        val state = if (fields.size == 4) PlanSeat.FREE else fields[4].safeInt(PlanSeat.CANCELLED)
-        PlanSeat(id, x, y, w, h, state)
-    })
+    override suspend fun seatLayout(areaCode: String) = LibraryPages.parseSeatLayout(queryArea(areaCode, true))
 
     // The shared renderer has vector plans for all 33 catalogued areas. No JPEG
     // transfer is required. In particular, never invent coordinates or live status.
     override suspend fun planBase(areaCode: String): ByteArray? = null
     override suspend fun planTiles(areaCode: String) = emptyMap<Int, ByteArray>()
 
-    override suspend fun myBooking(): Result<MyBookingInfo?> = try {
-        val html = request("/my/")
-        val card = Regex("""<div\b[^>]*class=["']well["'][^>]*>""").find(html)
-        if (card == null) {
-            check("notwell" in html || listOf("暂无预约", "没有预约", "无预约").any { it in html }) { "未能确认当前预约" }
-            Result.success(null)
-        } else {
-            val part = html.substring(card.range.last + 1).substringBefore("notwell")
-            val line = Regex("""<hr\b[^>]*>([^<]+)""").find(part)?.groupValues?.get(1)
-                ?.replace("&nbsp;", " ")?.replace('\u00a0', ' ')?.trim() ?: error("未能读取预约位置")
-            check(' ' in line)
-            val status = Regex("""<h3>\s*([^<]+)</h3>""").find(part)?.groupValues?.get(1)?.trim()
-            Result.success(MyBookingInfo(line.substringAfterLast(' '), line.substringBeforeLast(' ').trim(), status, emptyMap()))
-        }
-    } catch (e: CancellationException) { throw e }
-      catch (e: Exception) { Result.failure(e) }
+    override suspend fun myBooking(): Result<MyBookingInfo?> = LibraryBookingQuery.fetch(
+        knownAreaNames = labels.values.toSet(),
+        read = { path -> LibraryBookingQuery.Page(request(path), LIBRARY + path) },
+    )
 
-    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus {
-        val seat = (seats(qr.areaCode) as? SeatResult.Success)?.seats?.find { it.seatId == qr.seat }
-            ?: return LibrarySeatStatus.NotFound
-        return LibrarySeatStatus.Known(if (seat.available) "座位空闲" else "座位已用")
-    }
+    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus =
+        LibrarySeatPage.checked(request(qr.availabilityPath()))
 
     override fun areaStats() = stats
     override fun areaNameOf(areaCode: String) = labels[areaCode] ?: areaCode
