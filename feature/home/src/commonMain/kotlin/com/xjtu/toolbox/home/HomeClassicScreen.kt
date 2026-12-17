@@ -244,8 +244,12 @@ private fun HomeIndexCard(
     sections: List<IndexCategorySection>,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        if (isWideLayout()) {
+    val wide = isWideLayout()
+    // 并排与否按卡片实际宽度定：导航占掉一截后每组不够 300dp，入口名会拆成一字一行（#1040）
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    val sideBySide = wide && maxWidth >= IndexSectionMinWidth * 2 + 14.dp
+    Column(Modifier.fillMaxWidth()) {
+        if (sideBySide) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 balancedColumns(sections.size) { 2 + (sections[it].rows.size + 1) / 2 }.forEach { column ->
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -260,7 +264,11 @@ private fun HomeIndexCard(
             }
         }
     }
+    }
 }
+
+/** 分类卡并排时每张至少的宽度：一排两个入口，标题还能放下四个字。 */
+private val IndexSectionMinWidth = 300.dp
 
 @Composable
 private fun ServiceSection(section: IndexCategorySection) {

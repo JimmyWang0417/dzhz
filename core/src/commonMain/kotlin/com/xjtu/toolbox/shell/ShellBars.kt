@@ -271,6 +271,7 @@ fun ShellNavigationRail(
     railState: NavigationRailState,
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     // 缓存住：TextStyles 里是 14 个 MutableState，`copy` 一次就是 14 个新 state、一个新实例。
     // 不只是每次重组白分配——嵌套的 MiuixTheme 拿到的参数每次都「变了」，它内部会把 14 个字段
@@ -296,6 +297,7 @@ fun ShellNavigationRail(
             NavigationRail(
                 color = MiuixTheme.colorScheme.surface,
                 state = railState,
+                modifier = modifier,
                 expandContentDescription = "展开导航栏",
                 collapseContentDescription = "收起导航栏",
             ) {

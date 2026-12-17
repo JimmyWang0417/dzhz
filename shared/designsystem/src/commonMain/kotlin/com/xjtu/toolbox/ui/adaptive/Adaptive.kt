@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ui.adaptive
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -164,8 +165,44 @@ fun LazyStaggeredGridScope.fullLineItem(
 ) = item(key = key, contentType = contentType, span = StaggeredGridItemSpan.FullLine, content = content)
 
 /**
+ * 分栏之间那条竖分隔线按 1dp 算（miuix `VerticalDivider` 默认比它细，多算一点不碍事）。
+ */
+val PaneDividerWidth = 1.dp
+
+/**
+ * [available] 宽度里能否并排放下 [paneWidth] 宽的副栏、一条分隔线和至少 [minMainWidth] 宽的主栏。
+ */
+fun fitsSidePane(available: Dp, paneWidth: Dp, minMainWidth: Dp): Boolean =
+    available >= paneWidth + PaneDividerWidth + minMainWidth
+
+/**
+ * 按本页**实际拿到的宽度**决定单栏还是双栏（#1040），结论交给 [content]。
+ *
+ * 全局 [isWideLayout] 只看窗口：窗口够宽，页面却可能被左侧导航、分屏分走一大块。
+ * 只看它分栏，导航一展开右栏就被挤到零宽。这里先看全局开关（手机、平板竖屏仍是单栏），
+ * 再看本页宽度放不放得下 [paneWidth] 的副栏和至少 [minMainWidth] 的主栏，规则同 Material 3
+ * 的 ListDetailPaneScaffold：副栏给偏好宽度，主栏拿剩下的，放不下就单栏。
+ *
+ * 页面里只有单栏才有的行为（点开弹详情、返回先退一层）都按这个结论走，不要再另读全局开关。
+ * 选中项放在页面自己的状态里，单栏、双栏来回切换时不会丢。
+ */
+@Composable
+fun AdaptivePanes(
+    paneWidth: Dp,
+    minMainWidth: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (twoPane: Boolean) -> Unit,
+) {
+    val wide = isWideLayout()
+    BoxWithConstraints(modifier) {
+        content(wide && fitsSidePane(maxWidth, paneWidth, minMainWidth))
+    }
+}
+
+/**
  * 宽屏时把一段本来是「一竖条卡片」的普通 Column 内容排成两栏：[first] 在左、[second] 在右，
  * 两栏各自从上往下排；窄屏按 first、second 的顺序竖着排，和原来一样。
+ * 宽屏但本页实际宽度放不下两栏各 [minColumnWidth] 时，也竖着排。
  *
  * 给不在 Lazy 列表里、用 verticalScroll 的页面用（WebVPN、校历、体测这类内容不多的页）。
  */
@@ -179,29 +216,34 @@ fun AdaptiveTwoColumns(
     verticalSpacing: Dp = 0.dp,
     firstWeight: Float = 1f,
     secondWeight: Float = 1f,
+    /** 每一栏至少要有的宽度，放不下就竖着排。 */
+    minColumnWidth: Dp = 300.dp,
 ) {
-    if (!isWideLayout()) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {
-            first()
-            second()
+    val wide = isWideLayout()
+    BoxWithConstraints(modifier) {
+        if (!wide || maxWidth < minColumnWidth * 2 + spacing) {
+            Column(verticalArrangement = Arrangement.spacedBy(verticalSpacing)) {
+                first()
+                second()
+            }
+            return@BoxWithConstraints
         }
-        return
-    }
-    Row(
-        modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = WideContentMaxWidth),
-        horizontalArrangement = Arrangement.spacedBy(spacing),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(Modifier.weight(firstWeight), verticalArrangement = Arrangement.spacedBy(verticalSpacing)) { first() }
-        Column(Modifier.weight(secondWeight), verticalArrangement = Arrangement.spacedBy(verticalSpacing)) { second() }
+        Row(
+            Modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = WideContentMaxWidth),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(firstWeight), verticalArrangement = Arrangement.spacedBy(verticalSpacing)) { first() }
+            Column(Modifier.weight(secondWeight), verticalArrangement = Arrangement.spacedBy(verticalSpacing)) { second() }
+        }
     }
 }
 
 /**
- * 「左列表 + 右详情」分屏。
+ * 「左列表 + 右详情」分屏。[twoPane] 由页面用 [AdaptivePanes] 算好传进来。
  *
- * 宽屏：左栏固定 [listWidth]，一条分隔线，右栏占满剩余宽度。
- * 窄屏：只渲染 [list]——怎么进详情（弹窗 / 全屏 Dialog / push 一页）由各页面保持自己原来的逻辑，
+ * 双栏：左栏固定 [listWidth]，一条分隔线，右栏占满剩余宽度。
+ * 单栏：只渲染 [list]——怎么进详情（弹窗 / 全屏 Dialog / push 一页）由各页面保持自己原来的逻辑，
  * 这里不替它们决定。
  *
  * 返回键的统一约定：**详情有内容时先清详情，再走原返回逻辑**，由各页面自己写 `BackHandler`，
@@ -209,12 +251,13 @@ fun AdaptiveTwoColumns(
  */
 @Composable
 fun TwoPane(
+    twoPane: Boolean,
     list: @Composable () -> Unit,
     detail: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     listWidth: Dp = 360.dp,
 ) {
-    if (!isWideLayout()) {
+    if (!twoPane) {
         list()
         return
     }

@@ -2,7 +2,11 @@ package com.xjtu.toolbox.shell
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +30,9 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalDensity
@@ -37,6 +46,7 @@ import com.xjtu.toolbox.ui.currentWindowSize
 import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.platform.BackHandler
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
+import top.yukonga.miuix.kmp.basic.NavigationRailDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -122,9 +132,22 @@ fun AppShell(
             ),
             label = "railProgress",
         )
+        // 窗口不到 840dp 时，展开的侧栏盖在页面上面，不再挤占页面宽度（#1040）：
+        // 640dp 宽的窗口展开侧栏推开内容，页面只剩 400dp，分栏页的右栏被挤到零宽。
+        // 这一档左边只留收起宽度的占位，展开、收起时页面宽度不变；更宽的窗口照旧推开内容。
+        val overlayRail = isWide && railOverlaysContent(currentWindowSize())
+        // 只在显隐切换时重组，不随动画每帧重组整个壳
+        val scrimShown by remember { derivedStateOf { railState.isExpanded || railProgress.value > 0.001f } }
+        if (overlayRail) {
+            BackHandler(enabled = railState.isExpanded) { railState.collapse() }
+            // 浮层侧栏里选了一格就收起来，和抽屉一样
+            LaunchedEffect(nav.selected?.id) { railState.collapse() }
+        }
         // Row 包 Scaffold：侧栏放在 Scaffold 外面，才不会随各 tab 顶栏高度变化上下跳
         Row(Modifier.fillMaxSize()) {
-            if (isWide) {
+            if (overlayRail) {
+                Spacer(Modifier.width(NavigationRailDefaults.MinWidth).fillMaxHeight())
+            } else if (isWide) {
                 ShellNavigationRail(nav, railState, tabArt, barAccessory)
             }
             Scaffold(
@@ -132,7 +155,7 @@ fun AppShell(
                     .weight(1f)
                     .fillMaxHeight()
                     .then(if (isWide) Modifier.clipToBounds() else Modifier)
-                    .then(if (isWide) Modifier.railSettledWidth(railState, railProgress) else Modifier),
+                    .then(if (isWide && !overlayRail) Modifier.railSettledWidth(railState, railProgress) else Modifier),
                 containerColor = if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface,
                 contentWindowInsets = contentWindowInsets,
                 snackbarHost = snackbarHost,
@@ -258,6 +281,20 @@ fun AppShell(
             }
         }
 
+        if (overlayRail) {
+            // 遮罩随侧栏展开渐显，点一下收起；完全收起后撤掉，不挡页面的点击
+            if (scrimShown) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = railProgress.value }
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .pointerInput(railState) { detectTapGestures { railState.collapse() } },
+                )
+            }
+            ShellNavigationRail(nav, railState, tabArt, barAccessory, Modifier.align(Alignment.CenterStart))
+        }
+
         if (isWide) railOverlay?.invoke(handles)
 
         // 盖满整屏的浮层（搜索、扫一扫）放在最外层，不放进 Scaffold 的内容区：
@@ -297,3 +334,9 @@ private class BarGeometry {
     var barBottom: Float? = null
     var hostTop: Float = 0f
 }
+
+/**
+ * 展开的侧栏是否盖在页面上面（#1040）。窗口不到 840dp（Medium 档）时推开内容，页面会只剩一半宽，
+ * 这一档改成浮层；Expanded 档宽度富余，展开照旧推开内容。规则同 Material 3 的 modal 展开侧栏。
+ */
+fun railOverlaysContent(windowSize: WindowSize): Boolean = windowSize != WindowSize.Expanded

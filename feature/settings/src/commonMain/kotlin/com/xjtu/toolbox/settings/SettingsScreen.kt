@@ -588,7 +588,13 @@ fun SettingsScreen(
     // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
     // 返回目标按「关于」分类自己的位置定：开发者选项追加到末尾后，groups.lastIndex 可能指向它（#843 CodeRabbit）
-    val backToAbout = !com.xjtu.toolbox.ui.isWideLayout()
+    // 分不分两栏按本页实际宽度定：导航占掉一截后右栏不够 360dp，就改回点分类进子页（#1040）
+    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+        paneWidth = SettingsGroupPaneWidth,
+        minMainWidth = 360.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) { twoPane ->
+    val backToAbout = !twoPane
     val aboutGroupIndex = groups.indexOfFirst { it.title == "关于" }.coerceAtLeast(0)
     val aboutChild = page in ABOUT_CHILD_PAGES
     val groupPage = when {
@@ -618,6 +624,7 @@ fun SettingsScreen(
     Box(Modifier.fillMaxSize()) {
         SettingsHome(
             groups, onBack,
+            twoPane = twoPane,
             onOpenAccounts = onOpenAccounts,
             onOpenGroup = { page = it },
             onOpenFullPage = { page = groups[it].fullPageTarget },
@@ -708,12 +715,17 @@ fun SettingsScreen(
             host.developerPage?.invoke({ page = NO_PAGE })
         }
     }
+    }
 }
+
+/** 双栏时左边分类列表的宽度。 */
+private val SettingsGroupPaneWidth = 240.dp
 
 @Composable
 private fun SettingsHome(
     groups: List<SettingsGroup>,
     onBack: () -> Unit,
+    twoPane: Boolean,
     onOpenGroup: (Int) -> Unit,
     onOpenFullPage: (Int) -> Unit,
     onOpenAccounts: (() -> Unit)?,
@@ -736,14 +748,15 @@ private fun SettingsHome(
 
         // 宽屏：左栏组名列表 + 右栏选中组。选中项 rememberSaveable，跨旋转不丢。
         var selectedGroup by rememberSaveable { mutableIntStateOf(0) }
-        if (com.xjtu.toolbox.ui.isWideLayout()) {
+        if (twoPane) {
             com.xjtu.toolbox.ui.adaptive.TwoPane(
+                twoPane = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .background(pageBackgroundColor)
                     
                     ,
-                listWidth = 240.dp,
+                listWidth = SettingsGroupPaneWidth,
                 list = {
                     Column(
                         Modifier

@@ -113,6 +113,12 @@ import com.xjtu.toolbox.ui.overlay.MorphSourceTracker
 
 private val scheduleSidePaneWidth = 360.dp
 
+/**
+ * 常驻右栏时周表至少要留的宽度：56dp 时间轴加七列，每列约 55dp，课名还能看清两三个字。
+ * 放不下就不常驻右栏，点课弹详情（#1040）。
+ */
+private val scheduleMinWeekWidth = 440.dp
+
 @Composable
 fun ScheduleScreen(
     /** 宿主槽位（见 [ScheduleHost]）：本地落盘、教务会话、分享面板，以及考勤 / 思源学堂 / 教室座位数那几档「只有某些端才有」的能力。 */
@@ -135,8 +141,8 @@ fun ScheduleScreen(
     /** 系统日历开关与 ICS 导入面板（只有能读系统日历的端传）：选中的 ICS 正文交给 [onIcs]。 */
     systemCalendarPanel: (@Composable (onIcs: (String) -> Unit, onDismiss: () -> Unit) -> Unit)? = null,
 ) {
-    // 大屏适配由屏内 Composable 自己根据 currentWindowSize() 判断
-    val isWideLayout = com.xjtu.toolbox.ui.isWideLayout()
+    // 常驻右栏与否按课表实际拿到的宽度定（见下面 AdaptivePanes），这里只拿窗口的结论当第一帧的初值
+    val windowWide = com.xjtu.toolbox.ui.isWideLayout()
     // 「会话过期」走 :core 既有的那条缝（`:app` 在 AppRoot 顶层注入过一次），本屏不另造一格。
     val authExpiry = LocalAuthExpiry.current
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
@@ -171,7 +177,9 @@ fun ScheduleScreen(
     }
     // 默认落在今日（设置里打开「默认打开周视图」则落在周视图，#610）；本次会话里切走再回来还停在自己选的那栏
     val selectedTabState = rememberSaveable { mutableIntStateOf(if (host.openWeekViewByDefault) 1 else 0) }
-    val s = remember(vm, host) { ScheduleScreenState(vm, host, scope, snackbarHostState, selectedTabState) }
+    val s = remember(vm, host) {
+        ScheduleScreenState(vm, host, scope, snackbarHostState, selectedTabState).also { it.twoPane = windowWide }
+    }
     // 系统日历：页面在前台时监听日历库（日历 App 里增删改、账户同步完），变了就重读；退到后台即注销
     LaunchedEffect(vm, lifecycleOwner, s.calendarWatch) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.watchSystemCalendar() }
@@ -196,7 +204,7 @@ fun ScheduleScreen(
     // 今日 / 周 / 学期三格分段条，挂在可折叠大标题顶栏下方
     val headerBottomContent: (@Composable () -> Unit) = {
         // 顶栏横跨整个页面，日程分段条和选周菜单只占课表栏。
-        val detailsWidth = if (isWideLayout) scheduleSidePaneWidth + DividerDefaults.Thickness else 0.dp
+        val detailsWidth = if (s.twoPane) scheduleSidePaneWidth + DividerDefaults.Thickness else 0.dp
         ScheduleTabStrip(s, d, Modifier.padding(end = detailsWidth))
     }
 
@@ -224,8 +232,16 @@ fun ScheduleScreen(
     ) { _ ->
         // 手机上点课弹详情：课格、时间轴卡片、学期列表卡片点下去时登记自己，详情弹层从它长出来（见 MorphSheet）。
         // 宽屏详情在常驻右栏，不弹层，元素也就不用报位置
-        CompositionLocalProvider(LocalMorphSourceTracker provides s.morphTracker.takeIf { !isWideLayout }) {
-            ScheduleBody(s, d, contentBottomPadding, contentTopPadding, topAppBarScrollBehavior, onNavigate, isWideLayout)
+        com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+            paneWidth = scheduleSidePaneWidth,
+            minMainWidth = scheduleMinWeekWidth,
+            modifier = Modifier.fillMaxSize(),
+        ) { twoPane ->
+            // 顶栏的选周条、弹层也跟着这一个结论走
+            SideEffect { s.twoPane = twoPane }
+            CompositionLocalProvider(LocalMorphSourceTracker provides s.morphTracker.takeIf { !twoPane }) {
+                ScheduleBody(s, d, contentBottomPadding, contentTopPadding, topAppBarScrollBehavior, onNavigate, twoPane)
+            }
         }
     }
 
@@ -235,9 +251,8 @@ fun ScheduleScreen(
     // 今日 / 学期两级点课打开的详情，用的是跟周视图完全同一个弹窗——
     // 下钻能力不能因为从哪一级点进来而不同。
     // 宽屏不走这一支：右栏已经在展示同一份选中，再弹一次就是两份。
-    SideEffect { s.wide = isWideLayout }
     // 一张在收起（缩回自己的元素）时又点了另一门课：两张各自对着自己的元素，旧的收完再移出（见 DetailSheets）
-    if (!isWideLayout) s.unifiedSheets.entries.forEach { entry ->
+    if (!s.twoPane) s.unifiedSheets.entries.forEach { entry ->
         key(entry) {
             CourseDetailDialog(
                 host = host,
@@ -283,8 +298,9 @@ private class ScheduleScreenState(
     val examSheets = DetailSheets<ExamItem>()
     /** 点开的系统日历日程（从日历格 / 时间轴卡片长出来；全天那一行、「接下来」里的从底边滑上来）。 */
     val calendarSheets = DetailSheets<SystemCalendarEvent>()
-    /** 宽屏：详情在常驻右栏，不弹层。 */
-    var wide = false
+    /** 详情在常驻右栏，不弹层。按课表实际宽度算（见 [com.xjtu.toolbox.ui.adaptive.AdaptivePanes]）。 */
+    var twoPane by mutableStateOf(false)
+    private val wide get() = twoPane
     /** 手机上点课时元素在这里登记自己（见 MorphSourceTracker）。 */
     val morphTracker = MorphSourceTracker()
     var showWeekPicker by mutableStateOf(false)
