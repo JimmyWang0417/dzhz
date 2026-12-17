@@ -1,15 +1,23 @@
 package com.xjtu.toolbox.widget
 
 import android.appwidget.AppWidgetHostView
+import android.content.Context
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View.MeasureSpec
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.StackView
 import android.widget.TextView
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.util.CampusZoneId
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,24 +50,74 @@ class StackWidgetTest {
 
     @Test
     fun remoteViewsRenderAndAdvanceInTheConfiguredOrder() {
-        val cards = mapOf(
-            StackWidgetCard.TODO to StackWidgetUpdater.CardText("实验报告", "今天 22:00"),
-            StackWidgetCard.BALANCE to StackWidgetUpdater.CardText("¥42.00", ""),
-        )
-        val view = StackWidgetUpdater.build(context, 101, selected, cards)
+        val order = selected + StackWidgetCard.SCHEDULE
+        val view = StackWidgetUpdater.build(context, 101, order, stackWidgetExamplePages(context))
             .apply(context, AppWidgetHostView(context))
+        view.measure(
+            MeasureSpec.makeMeasureSpec(340, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(150, MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, 340, 150)
         val stack = view.findViewById<StackView>(R.id.widget_stack_pages)
-        assertEquals(2, stack.adapter.count)
+        assertEquals(340, stack.width)
+        assertEquals(150, stack.height)
+        assertEquals(3, stack.adapter.count)
+        fun swipe(from: Float, to: Float) {
+            val downTime = SystemClock.uptimeMillis()
+            fun send(action: Int, y: Float, elapsed: Long) {
+                val event = MotionEvent.obtain(downTime, downTime + elapsed, action, 150f, y, 0)
+                try {
+                    stack.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            send(MotionEvent.ACTION_DOWN, from, 0)
+            send(MotionEvent.ACTION_MOVE, (from + to) / 2, 60)
+            send(MotionEvent.ACTION_MOVE, to, 120)
+            send(MotionEvent.ACTION_UP, to, 140)
+        }
         fun currentText(): String {
-            val card = stack.adapter.getItem(stack.displayedChild) as RemoteViews
-            return card.apply(context, FrameLayout(context))
-                .findViewById<TextView>(R.id.widget_stack_main).text.toString()
+            val index = stack.displayedChild % stack.adapter.count
+            val card = stack.adapter.getItem(index) as RemoteViews
+            val row = card.apply(context, FrameLayout(context))
+            for ((width, height) in listOf(250 to 110, 340 to 150)) {
+                row.measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST),
+                )
+                assertEquals(width, row.measuredWidth)
+                assertEquals(height, row.measuredHeight)
+            }
+            val textId = when (order[index]) {
+                StackWidgetCard.TODO -> R.id.widget_todo_title
+                StackWidgetCard.BALANCE -> R.id.widget_card_balance
+                StackWidgetCard.SCHEDULE -> R.id.widget_course_desc
+            }
+            return row.findViewById<TextView>(textId).text.toString()
         }
         assertEquals("实验报告", currentText())
-        stack.showNext()
+        swipe(from = 25f, to = 125f)
         assertEquals("¥42.00", currentText())
-        stack.showPrevious()
+        stack.showNext()
+        assertEquals("高等数学", currentText())
+        stack.showNext()
         assertEquals("实验报告", currentText())
+        swipe(from = 125f, to = 25f)
+        assertEquals("高等数学", currentText())
+    }
+
+    @Test
+    fun balancePageFitsItsOriginalMealTotalsInACompactSlot() {
+        val page = stackWidgetExamplePages(context, 225f, 99f).getValue(StackWidgetCard.BALANCE)
+            .apply(context, FrameLayout(context)) as ViewGroup
+        page.measure(MeasureSpec.makeMeasureSpec(225, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(99, MeasureSpec.EXACTLY))
+        page.layout(0, 0, 225, 99)
+        val spending = page.findViewById<TextView>(R.id.widget_card_today)
+        val bounds = Rect(0, 0, spending.width, spending.height)
+        page.offsetDescendantRectToMyCoords(spending, bounds)
+        assertTrue(spending.text.endsWith("晚 5.50"))
+        assertTrue("Spending totals clipped: $bounds", bounds.bottom <= page.height - page.paddingBottom)
     }
 
     @Test
@@ -105,4 +163,28 @@ class StackWidgetTest {
             StackWidgetUpdater.nextRefreshAt(now, emptyList(), null, null),
         )
     }
+}
+
+internal fun stackWidgetExamplePages(
+    context: Context, width: Float = 306f, height: Float = 135f,
+): Map<StackWidgetCard, RemoteViews> {
+    val now = LocalDateTime.of(2026, 12, 17, 19, 6).atZone(CampusZoneId).toInstant().toEpochMilli()
+    val date = WidgetTwoDayData(
+        "17", "12月", "周四", "第 16 周",
+        today = listOf(WidgetCourse("高等数学", "教学楼 207", 840, 930, 0xFF5681DB.toInt())),
+        tomorrow = listOf(WidgetCourse("大学物理", "教学楼 305", 480, 570, 0xFF8C5BC2.toInt())),
+        todayEmpty = EmptyState("今天没课"),
+        tomorrowEmpty = EmptyState("明天没课"),
+    )
+    val todos = listOf(
+        InboxItem("1", "manual", "实验课", "实验报告", expiresAt = now + 3 * 60 * 60 * 1000),
+        InboxItem("2", "manual", "英语", "完成阅读", expiresAt = now + 24 * 60 * 60 * 1000),
+    )
+    return mapOf(
+        StackWidgetCard.SCHEDULE to ScheduleWidgetUpdater.buildStackPage(context, date, width, height, 1f),
+        StackWidgetCard.TODO to TodoWidgetUpdater.buildContent(context, todos, now, width, height, 1f),
+        StackWidgetCard.BALANCE to CampusCardWidgetUpdater.buildStackPage(
+            context, CampusCardWidgetUpdater.Content(42f, 18.5f, 4f, 9f, 5.5f, now), height, 1f,
+        ),
+    )
 }

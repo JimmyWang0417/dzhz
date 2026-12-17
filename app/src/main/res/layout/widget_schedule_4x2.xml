@@ -95,6 +95,15 @@
             android:fastScrollEnabled="false"
             android:scrollbars="none" />
 
+        <LinearLayout
+            android:id="@+id/widget_stack_schedule_today"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
         <!-- 没课：醒目的标题（今天没课 / 节日名）+ 一行提示（明天几节 / 下一节课） -->
         <LinearLayout
             android:id="@+id/widget_empty"
@@ -158,6 +167,15 @@
             android:dividerHeight="7dp"
             android:fastScrollEnabled="false"
             android:scrollbars="none" />
+
+        <LinearLayout
+            android:id="@+id/widget_stack_schedule_tomorrow"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/widget_empty_next"

@@ -345,11 +345,7 @@ object ScheduleWidgetUpdater {
 
     /** 4x2：今天 | 明天 两栏，没有任何翻页控件，不受 2x2 浏览状态影响。 */
     private fun buildLargeViews(context: Context, data: WidgetTwoDayData, appWidgetId: Int): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_schedule_4x2)
-        views.setTextViewText(R.id.widget_date_day, data.dayNumber)
-        views.setTextViewText(R.id.widget_date_month, data.monthText)
-        views.setTextViewText(R.id.widget_date_dow, data.dowText)
-        views.setTextViewText(R.id.widget_week, data.weekText)
+        val views = buildLargeContent(context, data)
         views.setOnClickPendingIntent(R.id.widget_root, buildLaunchPendingIntent(context))
 
         listOf(
@@ -364,13 +360,42 @@ object ScheduleWidgetUpdater {
             views.setPendingIntentTemplate(listId, buildLaunchPendingIntent(context))
         }
 
+        scrollToUpcoming(views, R.id.widget_course_list, data.today)
+        return views
+    }
+
+    private fun buildLargeContent(context: Context, data: WidgetTwoDayData): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_schedule_4x2)
+        views.setTextViewText(R.id.widget_date_day, data.dayNumber)
+        views.setTextViewText(R.id.widget_date_month, data.monthText)
+        views.setTextViewText(R.id.widget_date_dow, data.dowText)
+        views.setTextViewText(R.id.widget_week, data.weekText)
         bindEmpty(views, R.id.widget_empty, R.id.widget_empty_title, R.id.widget_empty_detail, data.todayEmpty, data.today.isEmpty())
         bindEmpty(
             views, R.id.widget_empty_next, R.id.widget_empty_next_title, R.id.widget_empty_next_detail,
             data.tomorrowEmpty, data.tomorrow.isEmpty(),
         )
-        scrollToUpcoming(views, R.id.widget_course_list, data.today)
         return views
+    }
+
+    internal fun buildStackPage(
+        context: Context, data: WidgetTwoDayData, width: Float, height: Float, scale: Float,
+    ): RemoteViews = buildLargeContent(context, data).apply {
+        val layout = R.layout.widget_schedule_4x2
+        WidgetScale.apply(context, this, layout, scale)
+        // 垂直手势交给外层翻页。沿用日程双栏和课程条目，但用静态条目填充。
+        fun bindCourses(listId: Int, rowsId: Int, courses: List<WidgetCourse>) {
+            setViewVisibility(listId, View.GONE)
+            setViewVisibility(rowsId, if (courses.isEmpty()) View.GONE else View.VISIBLE)
+            removeAllViews(rowsId)
+            val rows = WidgetScale.rows(context, layout, listId, width, height, scale)
+            val first = courses.indexOfFirst { !it.done }.coerceAtLeast(0)
+            courses.drop(first.coerceAtMost((courses.size - rows).coerceAtLeast(0))).take(rows).forEach { course ->
+                addView(rowsId, buildScheduleWidgetRow(context, course, WidgetSize.LARGE, scale))
+            }
+        }
+        bindCourses(R.id.widget_course_list, R.id.widget_stack_schedule_today, data.today)
+        bindCourses(R.id.widget_course_list_next, R.id.widget_stack_schedule_tomorrow, data.tomorrow)
     }
 
     /**
@@ -384,6 +409,8 @@ object ScheduleWidgetUpdater {
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
         return twoDayData(today, loadTerm(context))
     }
+
+    internal fun emptyTwoDayData(today: LocalDate): WidgetTwoDayData = twoDayData(today, null)
 
     private fun twoDayData(today: LocalDate, term: TermSchedule?): WidgetTwoDayData {
         val tomorrow = today.plusDays(1)

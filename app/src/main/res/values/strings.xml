@@ -23,7 +23,6 @@
     <string name="stack_widget_name">可翻页卡片（4×2）</string>
     <string name="stack_widget_desc">上下滑动切换日程、校园卡余额和待办</string>
     <string name="stack_widget_configure">编辑卡片</string>
-    <string name="stack_widget_schedule">今日日程</string>
+    <string name="stack_widget_schedule">课表（日程）</string>
     <string name="stack_widget_balance">校园卡余额</string>
-    <string name="stack_widget_hint">上下滑动切换卡片</string>
 </resources>

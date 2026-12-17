@@ -14,14 +14,11 @@ import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.restoreIfNeeded
-import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
-import com.xjtu.toolbox.util.campusClockText
-import com.xjtu.toolbox.util.minuteOfDayText
 import java.time.Instant
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicBoolean
@@ -97,28 +94,36 @@ internal object StackWidgetUpdater {
             runCatching { ScheduleWidgetUpdater.loadTwoDayData(context) }.getOrNull()
         } else null
         val todoSnapshot = if (!demo && StackWidgetCard.TODO in needed) runCatching { InboxStore.load() }.getOrNull() else null
-        val cards = needed.associateWith { card ->
-            when (card) {
-                StackWidgetCard.SCHEDULE -> scheduleCard(schedule)
-                StackWidgetCard.BALANCE -> balance(context)
-                StackWidgetCard.TODO -> {
-                    val todos = todoSnapshot?.let { InboxRules.todos(it, now) }.orEmpty()
-                    if (todos.isEmpty()) CardText("暂无待办", "打开收纳查看或添加待办")
-                    else CardText(
-                        TodoWidgetUpdater.itemTitle(todos.first()),
-                        listOfNotNull(
-                            TodoWidgetUpdater.dueLabel(todos.first().expiresAt, now).takeIf { it.isNotEmpty() },
-                            (todos.size - 1).takeIf { it > 0 }?.let { "另有 ${it} 项待办" },
-                        ).joinToString(" · "),
-                    )
-                }
-            }
-        }
+        val todos = todoSnapshot?.let { InboxRules.todos(it, now) }.orEmpty()
+        val balance = if (StackWidgetCard.BALANCE in needed) {
+            runCatching { CampusCardWidgetUpdater.loadContent(context) }
+                .getOrDefault(CampusCardWidgetUpdater.Content(balance = -1f))
+        } else null
         val isCurrent = { epoch == AccountContext.switchEpoch && generation == DemoOptions.generation }
         var published: Set<Int> = emptySet()
         DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context) }) {
             published = publishInstances(active, isCurrent) { id ->
-                manager.updateAppWidget(id, build(context, id, orders.getValue(id), cards))
+                val order = orders.getValue(id)
+                val sizes = WidgetScale.sizes(manager, id)
+                val width = sizes.minOfOrNull { it.width } ?: 250f
+                val height = sizes.minOfOrNull { it.height } ?: 110f
+                val scale = WidgetScale.of(context, manager, id, width, height)
+                // Android StackView reserves roughly a tenth for its stacked cards.
+                val cards = order.associateWith { card ->
+                    when (card) {
+                        StackWidgetCard.SCHEDULE -> ScheduleWidgetUpdater.buildStackPage(
+                            context, schedule ?: ScheduleWidgetUpdater.emptyTwoDayData(nowAt.toLocalDate()),
+                            width * 0.9f, height * 0.9f, scale,
+                        )
+                        StackWidgetCard.BALANCE -> CampusCardWidgetUpdater.buildStackPage(
+                            context, checkNotNull(balance), height * 0.9f, scale,
+                        )
+                        StackWidgetCard.TODO -> TodoWidgetUpdater.buildContent(
+                            context, todos, now, width * 0.9f, height * 0.9f, scale,
+                        )
+                    }
+                }
+                manager.updateAppWidget(id, build(context, id, order, cards))
             }
             if (isCurrent()) {
                 val retryAt = (System.currentTimeMillis() + 60_000).takeIf { published.size < active.size }
@@ -157,42 +162,17 @@ internal object StackWidgetUpdater {
         retryAt ?: Long.MAX_VALUE,
     )
 
-    private fun scheduleCard(data: WidgetTwoDayData?): CardText {
-        if (data == null) return CardText("还没有课表", "打开 App 同步日程")
-        val upcoming = data.today.filterNot { it.done }
-        val next = upcoming.firstOrNull() ?: data.today.lastOrNull()
-            ?: return CardText(data.todayEmpty.title, data.todayEmpty.detail)
-        val time = next.timeText.ifBlank { minuteOfDayText(next.startMinute) }
-        return CardText(
-            next.name,
-            listOf(time, next.location, if (next.done) "已结束" else "")
-                .filter { it.isNotBlank() }.joinToString(" · "),
-        )
-    }
-
-    private fun balance(context: Context): CardText {
-        val demo = DemoOptions.schedule
-        val prefs = if (demo == null) runCatching { CampusCardCache.cardPrefs(context) }.getOrNull() else null
-        val balance = demo?.student?.cardInfo?.balance?.toFloat() ?: prefs?.getFloat("card_balance_cache", -1f) ?: -1f
-        if (balance < 0f) return CardText("余额未同步", "打开校园卡查看")
-        val updated = prefs?.getLong("card_cache_time", 0L) ?: 0L
-        return CardText("¥%.2f".format(balance), if (updated == 0L) "" else "更新于 ${campusClockText(updated)}")
-    }
-
     internal fun build(
         context: Context,
         id: Int,
         order: List<StackWidgetCard>,
-        cards: Map<StackWidgetCard, CardText>,
+        cards: Map<StackWidgetCard, RemoteViews>,
     ): RemoteViews {
         val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-        order.forEachIndexed { index, card ->
-            val text = cards.getValue(card)
+        order.forEach { card ->
             val item = RemoteViews(context.packageName, R.layout.widget_stack_card).apply {
-                setTextViewText(R.id.widget_stack_title, context.getString(card.label))
-                setTextViewText(R.id.widget_stack_main, text.main)
-                setTextViewText(R.id.widget_stack_detail, text.detail)
-                setTextViewText(R.id.widget_stack_position, if (order.size > 1) "${index + 1} / ${order.size}" else "")
+                removeAllViews(R.id.widget_stack_content)
+                addView(R.id.widget_stack_content, cards.getValue(card))
                 setOnClickFillInIntent(R.id.widget_stack_card, Intent().putExtra(EXTRA_CARD, card.key))
             }
             items.addItem(card.ordinal.toLong(), item)
@@ -218,6 +198,4 @@ internal object StackWidgetUpdater {
             setOnClickPendingIntent(R.id.widget_stack_configure, config)
         }
     }
-
-    internal data class CardText(val main: String, val detail: String)
 }

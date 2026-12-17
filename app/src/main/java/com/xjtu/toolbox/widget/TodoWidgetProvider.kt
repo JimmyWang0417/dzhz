@@ -8,6 +8,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
@@ -85,11 +86,6 @@ object TodoWidgetUpdater {
             context, TodoWidgetProvider::class.java, RequestCodes.TODO_WIDGET_ROLLOVER,
             minOf(WidgetRollover.nextMidnight(), nextChange?.plus(1_000) ?: Long.MAX_VALUE),
         )
-        val courseColors = courseColorMap(todos.mapNotNull { it.colorCourse })
-        // 思源学堂作业和自建作业按课程上色，自建待办用自己挑的色，其余按分类
-        fun accent(item: InboxItem) = item.colorCourse?.let { courseColors.colorOf(it).toArgb() }
-            ?: item.colorArgb ?: InboxCategories.argb(item.category)
-
         val launchIntent = MainActivity.internalLaunchIntent(context, AppRoute.Inbox.id)
         val pendingIntent = PendingIntent.getActivity(context, RequestCodes.TODO_WIDGET,launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
@@ -99,20 +95,9 @@ object TodoWidgetUpdater {
                 runCatching {
                     val views = WidgetScale.responsive(appWidgetManager, id) { w, h ->
                         val scale = WidgetScale.of(context, appWidgetManager, id, w, h)
-                        val views = RemoteViews(context.packageName, R.layout.widget_todo)
-                        WidgetScale.apply(context, views, R.layout.widget_todo, scale)
-                        views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
-                        val rows = WidgetScale.rows(context, R.layout.widget_todo, R.id.widget_todo_list, w, h, scale)
-                        // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
-                        views.removeAllViews(R.id.widget_todo_list)
-                        todos.take(rows).forEachIndexed { i, item ->
-                            views.addView(R.id.widget_todo_list, row(context, item, i, now, accent(item), scale))
+                        buildContent(context, todos, now, w, h, scale, rowClicks = true).apply {
+                            setOnClickPendingIntent(R.id.widget_todo_root, pendingIntent)
                         }
-                        val empty = todos.isEmpty()
-                        views.setViewVisibility(R.id.widget_todo_list, if (empty) View.GONE else View.VISIBLE)
-                        views.setViewVisibility(R.id.widget_todo_empty, if (empty) View.VISIBLE else View.GONE)
-                        views.setOnClickPendingIntent(R.id.widget_todo_root, pendingIntent)
-                        views
                     }
                     appWidgetManager.updateAppWidget(id, views)
                 }.onFailure {
@@ -125,7 +110,35 @@ object TodoWidgetUpdater {
         }
     }
 
-    private fun row(context: Context, item: InboxItem, index: Int, now: Long, accent: Int, scale: Float): RemoteViews {
+    internal fun buildContent(
+        context: Context, todos: List<InboxItem>, now: Long, w: Float, h: Float, scale: Float,
+        rowClicks: Boolean = false,
+    ): RemoteViews {
+        val courseColors = courseColorMap(todos.mapNotNull { it.colorCourse })
+        // 思源学堂作业和自建作业按课程上色，自建待办用自己挑的色，其余按分类
+        fun accent(item: InboxItem) = item.colorCourse?.let { courseColors.colorOf(it).toArgb() }
+            ?: item.colorArgb ?: InboxCategories.argb(item.category)
+
+        val views = RemoteViews(context.packageName, R.layout.widget_todo)
+        WidgetScale.apply(context, views, R.layout.widget_todo, scale)
+        if (!rowClicks) {
+            views.setViewLayoutMargin(R.id.widget_todo_count, RemoteViews.MARGIN_END, 48f, TypedValue.COMPLEX_UNIT_DIP)
+        }
+        views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
+        val rowHeight = if (rowClicks) h else h - 8f * scale
+        val rows = WidgetScale.rows(context, R.layout.widget_todo, R.id.widget_todo_list, w, rowHeight, scale)
+        // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
+        views.removeAllViews(R.id.widget_todo_list)
+        todos.take(rows).forEachIndexed { i, item ->
+            views.addView(R.id.widget_todo_list, row(context, item, i, now, accent(item), scale, rowClicks))
+        }
+        val empty = todos.isEmpty()
+        views.setViewVisibility(R.id.widget_todo_list, if (empty) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_todo_empty, if (empty) View.VISIBLE else View.GONE)
+        return views
+    }
+
+    private fun row(context: Context, item: InboxItem, index: Int, now: Long, accent: Int, scale: Float, clickable: Boolean): RemoteViews {
         val row = RemoteViews(context.packageName, R.layout.widget_todo_row)
         WidgetScale.apply(context, row, R.layout.widget_todo_row, scale)
         row.setColorBlock(R.id.widget_todo_accent, accent, cornerDp = 2f) // 不对共用的形状图着色，见 setColorBlock
@@ -134,7 +147,7 @@ object TodoWidgetUpdater {
         row.setTextViewText(R.id.widget_todo_title, itemTitle(item))
         row.setTextViewText(R.id.widget_todo_due, dueLabel(item.expiresAt, now))
         // 点单条直接进它自己的页面，没有专属页面的回收纳箱
-        row.setOnClickPendingIntent(
+        if (clickable) row.setOnClickPendingIntent(
             R.id.widget_todo_row,
             PendingIntent.getActivity(
                 context,
