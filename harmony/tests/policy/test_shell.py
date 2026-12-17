@@ -119,7 +119,14 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('focusFileUri = current.focusFileUri', app)
         self.assertIn('agent.receiveSharedText(', app)
         self.assertIn('SettingsRow.HAPTICS', app)
-        self.assertIn('LocalIsWideLayout provides calculateIsWideLayout()', app)
+        shared_root = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileAppRoot.kt').read_text()
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt').read_text()
+        self.assertIn('LocalIsWideLayout provides calculateIsWideLayout()', shared_root)
+        self.assertIn('rememberNavBackStack<AppRoute>', shared_root)
+        for host in (android, app):
+            for entry in ('MobileAppRoot(', 'MobileWindow(', 'FirstRunLogin(', 'mobileAgreementAccepted('):
+                self.assertIn(entry, host)
+            self.assertNotIn('rememberNavBackStack', host)
         self.assertIn('AgentShareStore(', (kotlin / 'PhoneAgent.kt').read_text())
         self.assertNotIn('object ZyxfApi', study)
         for old in ('RemoteCommunicationKit', 'studyDownload', 'defaultFilePathUri', 'zyxf.top'):

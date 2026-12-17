@@ -64,7 +64,7 @@ class CredentialStore(context: Context) {
 
     /** 标记用户已同意用户协议 */
     fun acceptEula() {
-        appPrefs.edit().putInt(KEY_EULA_VERSION, CURRENT_EULA_VERSION).apply()
+        com.xjtu.toolbox.onboarding.FirstRunOnboarding(settings).acceptEula()
     }
 
     /** 用户是否已看过指定版本的更新公告（旧 API，仅 AutoUpdate 弹窗仍在用） */
@@ -268,7 +268,7 @@ class CredentialStore(context: Context) {
          * 用户协议版本号，更新协议内容时递增。
          * 4：新增崩溃日志匿名上报的说明（[com.xjtu.toolbox.error.CrashReporter]）。
          */
-        const val CURRENT_EULA_VERSION = 4
+        const val CURRENT_EULA_VERSION = SettingsStore.EULA_VERSION
 
         private const val KEY_UPDATE_CHANNEL = "update_channel"
         private const val KEY_UPDATE_TRACK = "update_track"

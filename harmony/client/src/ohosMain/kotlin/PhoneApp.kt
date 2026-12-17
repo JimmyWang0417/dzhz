@@ -31,16 +31,12 @@ import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.showsBeforeLogin
-import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.platform.LocalPhoneBack
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
 import com.xjtu.toolbox.tips.TipsScreen
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.theme.*
@@ -89,225 +85,211 @@ private fun rememberPageOwner(): PageOwner {
 @Composable
 internal fun PhoneApp() {
     val settings = remember { SettingsStore() }
-    var accepted by remember { mutableStateOf(settings.eulaAccepted) }
-    var onboard by remember { mutableStateOf(false) }
-    if (!accepted) {
-        // No launch intent, model service or campus request before the first-run screen.
-        XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
-            settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
-            com.xjtu.toolbox.legal.EulaScreen {
-                settings.eulaAccepted = true
-                onboard = true
-                accepted = true
-            }
-        }
-        return
-    }
-    val accounts = mobileAccounts
-    val vpn = remember { CampusWebVpnCodec(::aesCfb128) }
-    val identity by accounts.state.collectAsState()
-    LaunchedEffect(accounts) { accounts.restore() }
-    val active = identity.active
-    val accountType = active?.accountType ?: AccountType.UNDERGRADUATE
     var appearance by remember { mutableIntStateOf(0) }
-    val bar = remember(appearance, accountType) {
-        BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType, rules))
-    }
-    val tabs = remember(bar) { androidShellTabs(bar) }
-    val mainTabs = androidx.compose.runtime.saveable.rememberSaveable(saver = MainTabState.Saver) {
-        MainTabState(BottomBarTabs.defaultTab(settings.defaultTab, tabs.ids)).also { it.bar = bar }
-    }
-    BindMobileTabs(mainTabs, bar)
-    val backStack = rememberNavBackStack<AppRoute>(AppRoute.Main)
-    val navigator = remember(backStack) { AppNavigator(backStack) }
-    val target = if (navigator.current == AppRoute.Main) bar.selectedOf(mainTabs.selectedId).shellTab().target
-        else ShellTarget.App(navigator.current)
-    val siteUsage = remember { com.xjtu.toolbox.data.SiteUsageStore() }
-    val scope = rememberCoroutineScope()
-    val epoch = identity.epoch
-    var busy by remember { mutableStateOf(false) }
-    var loginError by remember { mutableStateOf<String?>(null) }
-    val retryStorage: (() -> Unit)? = if (identity.unavailable) {
-        { scope.action { accounts.restore() } }
-    } else null
-    val loggedIn = active != null
-    val committedEpoch by accounts.committedEpoch.collectAsState()
-    val homeAccount = active?.takeIf { committedEpoch == epoch && epoch == AccountContext.switchEpoch && it.accountId == AccountContext.activeAccountId }
-    LaunchedEffect(epoch, active?.accountId, identity.ready, identity.unavailable) {
-        if (loggedIn && identity.ready && !identity.unavailable) {
-            try {
-                accounts.refreshProfile(epoch)
-            } catch (_: com.xjtu.toolbox.platform.SecureStoreUnavailable) {
-                // The shared account notice exposes the retry.
-            }
-        }
-    }
-    val http = remember(epoch) { campusTransport(epoch, interactive = false) }
-    val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
-    val announcements = remember { PhoneBulletins() }
-    LaunchedEffect(announcements) { announcements.load() }
-    val lmsIdentity = remember(epoch) { LmsIdentity() }
-    val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
-    val teaching = remember(epoch) { Teaching(http) }
-    val schedule = remember(epoch, active?.accountId, loggedIn) {
-        PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
-    }
-    val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
-    val agentOwner = remember(agent) { PageOwner() }
-    DisposableEffect(agentOwner) {
-        onDispose {
-            // Compose and incoming intents own these signals on main. Never race them
-            // against cleanup in the credential store's IO dispatcher.
-            AgentShareInbox.consumeOpen()
-            AgentPendingPrompt.consume()?.abandon?.invoke()
-            agentOwner.viewModelStore.clear()
-        }
-    }
-    val studyOwner = remember(epoch, active?.accountId) { PageOwner() }
-    DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
-    val studyScope = key(studyOwner) { rememberCoroutineScope() }
-    val studyHost = remember(studyOwner) { HarmonyStudyHost(epoch, active?.accountId, studyScope) }
-    val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
-        ZyxfBrowseViewModel(studyHost)
-    }
-    var homeSettings by remember { mutableStateOf(false) }
-    val search = key(epoch) { rememberMobileHomeSearch() }
-    fun back() {
-        if (!navigator.popBackStack()) mainTabs.select(BottomTab.HOME)
-    }
-    fun select(tab: ShellTab) {
-        if (tab.target != firstPage) {
-            search.expanded = false
-            search.keyboard?.hide()
-        }
-        navigator.selectBarTab(mainTabs, tab.id)
-    }
-    fun external(url: String) { scope.action { Host.call("external", url) } }
-    suspend fun browse(op: String, url: String) {
-        lmsIdentity.beginWeb()
-        try { Host.call(op, url) } finally { lmsIdentity.endWeb() }
-    }
-    fun web(url: String) { scope.action { browse("web", url) } }
-    fun open(route: AppRoute) {
-        search.keyboard?.hide()
-        mobileRoutePolicy.open(
-            route, demo = false, demoActive = false,
-            isOnline = ::defaultNetworkOnline,
-            hasCredentials = { loggedIn },
-            recordOpenUsage = ::recordMobileOpen,
-            recordSiteUse = siteUsage::recordSiteUse,
-            recordLanded = null,
-            notify = { com.xjtu.toolbox.platform.showBriefMessage(it) },
-        ) { destination ->
-            when {
-                destination in nativePages || destination is AppRoute.Lms ||
-                    destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager -> {
-                    if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
-                        search.expanded = false
-                    }
-                    navigator.land(mainTabs, destination) { Host.notify("此功能暂未适配鸿蒙") }
-                }
-                destination == AppServices.XJTU_LINKS -> scope.action {
-                    Host.call("web", AppServices.XJTU_LINKS.url, "static-link")
-                }
-                destination is AppRoute.Browser -> web(destination.url)
-                else -> Host.notify("此功能暂未适配鸿蒙")
-            }
-        }
-    }
-    LaunchedEffect(onboard, identity.ready, identity.unavailable, loggedIn) {
-        if (onboard && identity.ready && !identity.unavailable) {
-            onboard = false
-            if (!loggedIn) open(AppRoute.Accounts)
-        }
-    }
-    fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
-    val handleIntent by rememberUpdatedState<(Host.Intent) -> Unit> { intent ->
-        if (agent.isCurrentAccount() && (intent.epoch == null || intent.epoch == epoch)) {
-            if (intent.shared) {
-                if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
-            } else {
-                val link = com.xjtu.toolbox.nav.XjtuDeepLink.parse(intent.text)
-                if (link == null) Host.notify("无法识别该链接")
-                else {
-                    link.prompt?.takeIf { it.isNotBlank() }?.let {
-                        AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
-                            it, draftOnly = true, isCurrent = agent::isCurrentAccount,
-                        ))
-                    }
-                    open(link.route)
-                }
-            }
-        }
-    }
-    // collectAsState may change before the new agent and handler are composed. Only
-    // acknowledge a snapshot after applyChanges has disposed the previous owner.
-    val committedIdentity = remember { MutableStateFlow<AccountSnapshot?>(null) }
-    val composedIdentity = identity
-    SideEffect {
-        if (composedIdentity.ready && !composedIdentity.unavailable) Host.restored = true
-        committedIdentity.value = composedIdentity
-    }
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            val intent = Host.nextIntent()
-            // Wait across restoration and switch publication without cancelling a receive.
-            committedIdentity.combine(accounts.state) { applied, live ->
-                applied == live && live.ready && !live.unavailable &&
-                    live.epoch == AccountContext.switchEpoch
-            }.first { it }
-            handleIntent(intent)
-        }
-    }
-    fun login(username: String, password: String) {
-        if (busy || !identity.ready || identity.unavailable) return
-        busy = true
-        loginError = null
-        scope.launch {
-            try {
-                accounts.loginFromProfile(username, password, accountType)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                loginError = when (error) {
-                    is PasswordInvalidatedException -> "学号或密码错误，请检查后再试"
-                    else -> com.xjtu.toolbox.error.FriendlyError.of(error, "登录")
-                }
-            } finally { busy = false }
-        }
-    }
-    val host = remember(agent) { PhoneSettings(agent, ::web) { appearance++ } }
-    val nav = ShellNavState(tabs, { target }, ::select,
-        accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
-        returningOf = { mainTabs.returning })
-    val searchingHome = target == firstPage && search.expanded
-    val dispatcher = LocalPhoneBack.current
-    val exit = remember { MobileExit() }
-    val backAction by rememberUpdatedState<() -> Boolean> {
-        when {
-            searchingHome -> { search.expanded = false; true }
-            navigator.popBackStack() -> true
-            else -> mainTabs.consumeBack(bar, exit)
-        }
-    }
-    DisposableEffect(dispatcher) {
-        val unregister = dispatcher.register { backAction() }
-        onDispose { unregister() }
-    }
+    // Read the revision here so preference writes also recompose the theme itself.
+    val revision = appearance
+    val onboarding = remember { com.xjtu.toolbox.onboarding.FirstRunOnboarding(settings) }
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
         settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
-        val glass = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING
-        CompositionLocalProvider(
-            LocalGlassStyle provides glass,
-            LocalIsWideLayout provides calculateIsWideLayout(),
-        ) {
-            // Keep sheets and menus above the entire shell, outside its glass sampling layer.
-            com.xjtu.toolbox.ui.overlay.OverlayHost(
-                modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
-                predictiveBack = false,
-            ) {
-                MfaDialogHost(accounts.mfa)
-                key(epoch, active?.accountId) {
+        if (!mobileAgreementAccepted({ settings.eulaAccepted }, onboarding::acceptEula)) return@XJTUToolBoxTheme
+        val accounts = mobileAccounts
+        val vpn = remember { CampusWebVpnCodec(::aesCfb128) }
+        val identity by accounts.state.collectAsState()
+        LaunchedEffect(accounts) { accounts.restore() }
+        val active = identity.active
+        val accountType = active?.accountType ?: AccountType.UNDERGRADUATE
+        val bar = remember(revision, accountType) {
+            BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType, rules))
+        }
+        val tabs = remember(bar) { androidShellTabs(bar) }
+        // The receiver belongs to the window. A switch may replace every page while a
+        // cold-start intent is waiting for the first committed, usable account snapshot.
+        val handlers = remember {
+            MutableStateFlow<Pair<AccountSnapshot, (Host.Intent) -> Unit>?>(null)
+        }
+        LaunchedEffect(accounts) {
+            while (isActive) {
+                val intent = Host.nextIntent()
+                val destination = handlers.combine(accounts.state) { applied, live ->
+                    applied?.takeIf {
+                        it.first == live && live.ready && !live.unavailable &&
+                            live.epoch == AccountContext.switchEpoch
+                    }
+                }.first { it != null }
+                checkNotNull(destination).second(intent)
+            }
+        }
+        val epoch = identity.epoch
+        val windowScope = rememberCoroutineScope()
+        MobileAppRoot(
+            session = epoch to active?.accountId,
+            initialTab = { BottomBarTabs.defaultTab(settings.defaultTab, tabs.ids) },
+            initialBar = { bar },
+        ) { navigator, mainTabs ->
+            BindMobileTabs(mainTabs, bar)
+            val scope = rememberCoroutineScope()
+            val target = if (navigator.current == AppRoute.Main) bar.selectedOf(mainTabs.selectedId).shellTab().target
+                else ShellTarget.App(navigator.current)
+            val siteUsage = remember { com.xjtu.toolbox.data.SiteUsageStore() }
+            var busy by remember { mutableStateOf(false) }
+            var loginError by remember { mutableStateOf<String?>(null) }
+            val retryStorage: (() -> Unit)? = if (identity.unavailable) {
+                { windowScope.action { accounts.restore() } }
+            } else null
+            val loggedIn = active != null
+            val committedEpoch by accounts.committedEpoch.collectAsState()
+            val homeAccount = active?.takeIf { committedEpoch == epoch && epoch == AccountContext.switchEpoch && it.accountId == AccountContext.activeAccountId }
+            LaunchedEffect(epoch, active?.accountId, identity.ready, identity.unavailable) {
+                if (loggedIn && identity.ready && !identity.unavailable) {
+                    try {
+                        accounts.refreshProfile(epoch)
+                    } catch (_: com.xjtu.toolbox.platform.SecureStoreUnavailable) {
+                        // The shared account notice exposes the retry.
+                    }
+                }
+            }
+            val http = remember(epoch) { campusTransport(epoch, interactive = false) }
+            val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
+            val announcements = remember { PhoneBulletins() }
+            LaunchedEffect(announcements) { announcements.load() }
+            val lmsIdentity = remember(epoch) { LmsIdentity() }
+            val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
+            val teaching = remember(epoch) { Teaching(http) }
+            val schedule = remember(epoch, active?.accountId, loggedIn) {
+                PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
+            }
+            val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
+            val agentOwner = remember(agent) { PageOwner() }
+            DisposableEffect(agentOwner) {
+                onDispose {
+                    // Compose and incoming intents own these signals on main. Never race them
+                    // against cleanup in the credential store's IO dispatcher.
+                    AgentShareInbox.consumeOpen()
+                    AgentPendingPrompt.consume()?.abandon?.invoke()
+                    agentOwner.viewModelStore.clear()
+                }
+            }
+            val studyOwner = remember(epoch, active?.accountId) { PageOwner() }
+            DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
+            val studyScope = key(studyOwner) { rememberCoroutineScope() }
+            val studyHost = remember(studyOwner) { HarmonyStudyHost(epoch, active?.accountId, studyScope) }
+            val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
+                ZyxfBrowseViewModel(studyHost)
+            }
+            var homeSettings by remember { mutableStateOf(false) }
+            val search = key(epoch) { rememberMobileHomeSearch() }
+            fun back() {
+                if (!navigator.popBackStack()) mainTabs.select(BottomTab.HOME)
+            }
+            fun select(tab: ShellTab) {
+                if (tab.target != firstPage) {
+                    search.expanded = false
+                    search.keyboard?.hide()
+                }
+                navigator.selectBarTab(mainTabs, tab.id)
+            }
+            fun external(url: String) { scope.action { Host.call("external", url) } }
+            suspend fun browse(op: String, url: String) {
+                lmsIdentity.beginWeb()
+                try { Host.call(op, url) } finally { lmsIdentity.endWeb() }
+            }
+            fun web(url: String) { scope.action { browse("web", url) } }
+            fun open(route: AppRoute) {
+                search.keyboard?.hide()
+                mobileRoutePolicy.open(
+                    route, demo = false, demoActive = false,
+                    isOnline = ::defaultNetworkOnline,
+                    hasCredentials = { loggedIn },
+                    recordOpenUsage = ::recordMobileOpen,
+                    recordSiteUse = siteUsage::recordSiteUse,
+                    recordLanded = null,
+                    notify = { com.xjtu.toolbox.platform.showBriefMessage(it) },
+                ) { destination ->
+                    when {
+                        destination in nativePages || destination is AppRoute.Lms ||
+                            destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager -> {
+                            if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
+                                search.expanded = false
+                            }
+                            navigator.land(mainTabs, destination) { Host.notify("此功能暂未适配鸿蒙") }
+                        }
+                        destination == AppServices.XJTU_LINKS -> scope.action {
+                            Host.call("web", AppServices.XJTU_LINKS.url, "static-link")
+                        }
+                        destination is AppRoute.Browser -> web(destination.url)
+                        else -> Host.notify("此功能暂未适配鸿蒙")
+                    }
+                }
+            }
+            FirstRunLogin(onboarding, identity.ready && !identity.unavailable, { loggedIn }, ::open)
+            fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
+            val handleIntent: (Host.Intent) -> Unit = { intent ->
+                if (agent.isCurrentAccount() && (intent.epoch == null || intent.epoch == epoch)) {
+                    if (intent.shared) {
+                        if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
+                    } else {
+                        val link = com.xjtu.toolbox.nav.XjtuDeepLink.parse(intent.text)
+                        if (link == null) Host.notify("无法识别该链接")
+                        else {
+                            link.prompt?.takeIf { it.isNotBlank() }?.let {
+                                AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
+                                    it, draftOnly = true, isCurrent = agent::isCurrentAccount,
+                                ))
+                            }
+                            open(link.route)
+                        }
+                    }
+                }
+            }
+            // Publish only after old page owners have disposed and cleared their signals.
+            val composedIdentity = identity
+            SideEffect {
+                if (composedIdentity.ready && !composedIdentity.unavailable) Host.restored = true
+                handlers.value = composedIdentity to handleIntent
+            }
+            fun login(username: String, password: String) {
+                if (busy || !identity.ready || identity.unavailable) return
+                busy = true
+                loginError = null
+                windowScope.launch {
+                    try {
+                        accounts.loginFromProfile(username, password, accountType)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        loginError = when (error) {
+                            is PasswordInvalidatedException -> "学号或密码错误，请检查后再试"
+                            else -> com.xjtu.toolbox.error.FriendlyError.of(error, "登录")
+                        }
+                    } finally { busy = false }
+                }
+            }
+            val host = remember(agent) { PhoneSettings(agent, ::web) { appearance++ } }
+            val nav = ShellNavState(tabs, { target }, ::select,
+                accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
+                returningOf = { mainTabs.returning })
+            val searchingHome = target == firstPage && search.expanded
+            val dispatcher = LocalPhoneBack.current
+            val exit = remember { MobileExit() }
+            val backAction by rememberUpdatedState<() -> Boolean> {
+                when {
+                    searchingHome -> { search.expanded = false; true }
+                    navigator.popBackStack() -> true
+                    else -> mainTabs.consumeBack(bar, exit)
+                }
+            }
+            DisposableEffect(dispatcher) {
+                val unregister = dispatcher.register { backAction() }
+                onDispose { unregister() }
+            }
+            MobileWindow(settings.navBarStyle, settings.reducedEffects) {
+                val glass = LocalGlassStyle.current
+                // Keep sheets and menus above the entire shell, outside its glass sampling layer.
+                com.xjtu.toolbox.ui.overlay.OverlayHost(
+                    modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
+                    predictiveBack = false,
+                ) {
+                    MfaDialogHost(accounts.mfa)
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
                     // replace that host, so keep each tab's store and saveable state above it.
                     val campusCard = remember { PhoneCard(foreground, epoch, active?.accountId) }
@@ -389,7 +371,7 @@ internal fun PhoneApp() {
                                                 )
                                             },
                                             onNavigate = ::open, onLogin = ::login,
-                                            onLogout = { scope.action { accounts.logout() } },
+                                            onLogout = { windowScope.action { accounts.logout() } },
                                             scrollBehavior = scrollBehavior, contentTopPadding = top,
                                             extraBottomPadding = bottom, isLoggingIn = busy,
                                             canLogin = identity.ready && !identity.unavailable,
@@ -592,8 +574,8 @@ internal fun PhoneApp() {
                             else savedTabs.SaveableStateProvider(tab.id, render)
                         },
                     )
+                    HomeSettingsSheet(homeSettings, { homeSettings = false }, showTips = true)
                 }
-                HomeSettingsSheet(homeSettings, { homeSettings = false }, showTips = true)
             }
         }
     }

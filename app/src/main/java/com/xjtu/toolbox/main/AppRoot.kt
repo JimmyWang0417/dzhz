@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.main
 
-import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.dev.DemoOptions
 import android.content.Context
@@ -36,7 +35,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,17 +59,14 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.card.refreshCampusCardCache
 import com.xjtu.toolbox.data.AppearanceSettings
 import com.xjtu.toolbox.data.CredentialStore
-import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.nav.AppNavHost
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.androidNavigator
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.onboarding.OnboardingStore
+import com.xjtu.toolbox.onboarding.FirstRunOnboarding
 import com.xjtu.toolbox.pay.PaymentCodeDialog
 import com.xjtu.toolbox.shell.rememberSharedPageWallpaper
 import com.xjtu.toolbox.shell.forRoute
-import com.xjtu.toolbox.ui.LocalIsWideLayout
-import com.xjtu.toolbox.ui.calculateIsWideLayout
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
@@ -91,7 +86,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.coroutines.resume
 
@@ -121,8 +115,16 @@ fun AppRoot(
         return
     }
     val session = demo ?: loginState.accountId
-    AccountPageScope(session, demo != null) {
-        AppSessionContent(viewModel, demo, initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed, onReady)
+    val hostView = LocalView.current
+    MobileAppRoot(
+        session = session,
+        initialTab = { viewModel.credentialStore.defaultTab },
+        initialBar = { BarTab.barOf(viewModel.credentialStore.bottomTabs) },
+        demo = demo != null,
+        focusOwner = hostView,
+        createNavigator = { androidNavigator(it, hostView) },
+    ) { navigator, tabs ->
+        AppSessionContent(viewModel, demo, navigator, tabs, initialRoute, onInitialRouteConsumed, initialTab, onInitialTabConsumed, onReady)
     }
 }
 
@@ -130,6 +132,8 @@ fun AppRoot(
 private fun AppSessionContent(
     viewModel: AppLoginStateViewModel,
     demo: DemoScheduleHost?,
+    navigator: com.xjtu.toolbox.nav.AppNavigator,
+    tabs: MainTabState,
     initialRoute: AppRoute?,
     onInitialRouteConsumed: () -> Unit,
     initialTab: BottomTab?,
@@ -151,13 +155,7 @@ private fun AppSessionContent(
         }
     }
 
-    // 类型参数必须写父类型，否则推断成 AppRoute.Main，存盘时序列化失败
-    val backStack = if (demo == null) rememberNavBackStack<AppRoute>(AppRoute.Main)
-    else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
-    val hostView = LocalView.current
-    val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
-    val tabs = rememberSessionTabs(credentialStore, demo != null)
-
+    val backStack = navigator.backStack
     val router = remember(navigator, tabs) {
         AppRouter(navigator, tabs, loginState, credentialStore, context.applicationContext, demo = demo != null)
     }
@@ -170,16 +168,10 @@ private fun AppSessionContent(
     if (demo == null) MainHandoffEffect(restore.gateReady, router)
 
     // 用户协议：同意前不渲染主界面
-    var eulaAccepted by remember { mutableStateOf(credentialStore.isEulaAccepted()) }
-    if (!eulaAccepted) {
-        EulaScreen(onAccept = {
-            credentialStore.acceptEula()
-            eulaAccepted = true
-        })
-        return
-    }
+    val onboarding = remember { FirstRunOnboarding() }
+    if (!mobileAgreementAccepted(credentialStore::isEulaAccepted, onboarding::acceptEula)) return
 
-    if (demo == null) FirstRunLogin(restore.gateReady, loginState, router)
+    if (demo == null) FirstRunLogin(onboarding, restore.gateReady, { loginState.hasCredentials }, router::open)
 
     val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
     if (notices != null) LaunchNoticeDialogs(notices)
@@ -206,75 +198,74 @@ private fun AppSessionContent(
         com.xjtu.toolbox.auth.LocalAuthExpiry provides com.xjtu.toolbox.auth.AuthExpiryHandler { route, onBack ->
             loginState.handleAuthExpired(route, onBack)
         },
-        LocalIsWideLayout provides calculateIsWideLayout(),
-        LocalGlassStyle provides (navStyle == CredentialStore.NAV_STYLE_FLOATING),
-        com.xjtu.toolbox.ui.components.LocalReducedEffects provides reducedEffects,
     ) {
-        // 小游戏排行榜的弹窗（上榜询问、榜单），同理挂在导航外层
-        if (demo == null) LeaderboardHost()
+        MobileWindow(navStyle, reducedEffects) {
+            // 小游戏排行榜的弹窗（上榜询问、榜单），同理挂在导航外层
+            if (demo == null) LeaderboardHost()
 
-        // 子页的依赖只建一次：底栏格按它缓存页面条目
-        val currentOpenWithWebVpn by rememberUpdatedState(openWithWebVpn)
-        val pageDeps = remember(router, loginState, credentialStore) {
-            AppPageDeps(router, loginState, credentialStore, viewModel.accountManager, demo = demo) { currentOpenWithWebVpn(it) }
-        }
-        // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
-        LaunchedEffect(DemoOptions.openDeveloperPage) {
-            if (demo != null && DemoOptions.openDeveloperPage) router.open(AppRoute.Settings)
-        }
-        val topRoute by remember(backStack) {
-            androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
-        }
-        val pidaiStage = rememberPidaiStage(
-            top = { topRoute },
-            // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
-            tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
-        )
-        val qrLoginOverlay = remember { mutableStateOf(false) }
-        MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
-        // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
-        androidx.compose.runtime.SideEffect {
-            router.pidaiOverlay = {
-                val elsewhere = topRoute != null || tabs.selectedId != BottomTab.HOME.name
-                if (elsewhere) pidaiStage.hover = true
-                elsewhere
+            // 子页的依赖只建一次：底栏格按它缓存页面条目
+            val currentOpenWithWebVpn by rememberUpdatedState(openWithWebVpn)
+            val pageDeps = remember(router, loginState, credentialStore) {
+                AppPageDeps(router, loginState, credentialStore, viewModel.accountManager, demo = demo) { currentOpenWithWebVpn(it) }
             }
-        }
-        ProvidePidaiStage(pidaiStage) {
-        // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
-        // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算；玻璃风格下它还是子页悬浮球的采样源
-        val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
-        Box(
-            Modifier.fillMaxSize().feedPidaiTouch()
-                .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
-        ) {
-        AppNavHost(backStack = backStack, deps = pageDeps) {
-            MainScreen(
-                router = router,
-                tabs = tabs,
-                onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
-                pageDeps = pageDeps,
-                loginState = loginState,
-                credentialStore = credentialStore,
-                accountManager = viewModel.accountManager,
-                isRestoring = restore.isRestoring,
-                restoreStep = restore.step,
-                onWarmupRequest = { restore.warmup(force = true) },
-                heroBulletins = notices?.heroBulletins.orEmpty(),
-                onHeroBulletinTap = { notices?.onHeroTap(it) },
-                onHeroBulletinDismiss = { notices?.dismissHero(it) },
+            // 栈顶子页（栈底主界面为 null）：子页上放悬浮小岱球，小岱也据此知道没登记快照的页叫什么
+            LaunchedEffect(DemoOptions.openDeveloperPage) {
+                if (demo != null && DemoOptions.openDeveloperPage) router.open(AppRoute.Settings)
+            }
+            val topRoute by remember(backStack) {
+                androidx.compose.runtime.derivedStateOf { (backStack.lastOrNull() as? AppRoute)?.takeIf { it != AppRoute.Main } }
+            }
+            val pidaiStage = rememberPidaiStage(
+                top = { topRoute },
+                // 首页上点球是直接进小岱页，没有「这一页」；小岱页自己也不算
+                tabTitle = { tabs.bar.firstOrNull { it.id == tabs.selectedId && it.core != BottomTab.HOME && it.core != BottomTab.PIDAI }?.label },
             )
-        }
-        // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
-        com.xjtu.toolbox.plugin.PluginPageOverlayHost(AppWindow.MAIN)
-        }
+            val qrLoginOverlay = remember { mutableStateOf(false) }
+            MainWallpaperEffect(tabs, topRoute, pidaiStage, qrLoginOverlay)
+            // 在首页以外（子页、别的底栏页）要打开小岱：弹大半屏，不整页跳
+            androidx.compose.runtime.SideEffect {
+                router.pidaiOverlay = {
+                    val elsewhere = topRoute != null || tabs.selectedId != BottomTab.HOME.name
+                    if (elsewhere) pidaiStage.hover = true
+                    elsewhere
+                }
+            }
+            ProvidePidaiStage(pidaiStage) {
+            // 别在这里套 Scaffold 给弹窗当宿主：SubcomposeLayout 会让整棵导航树被丢弃重建。
+            // 外面这层 Box 喂手指位置给屁岱的眼睛，全 App 所有页面都算；玻璃风格下它还是子页悬浮球的采样源
+            val pageBackdrop = if (LocalGlassStyle.current) com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop() else null
+            Box(
+                Modifier.fillMaxSize().feedPidaiTouch()
+                    .then(if (pageBackdrop != null) Modifier.couiBackdrop(pageBackdrop) else Modifier),
+            ) {
+            AppNavHost(backStack = backStack, deps = pageDeps) {
+                MainScreen(
+                    router = router,
+                    tabs = tabs,
+                    onQrLoginOverlayChanged = { qrLoginOverlay.value = it },
+                    pageDeps = pageDeps,
+                    loginState = loginState,
+                    credentialStore = credentialStore,
+                    accountManager = viewModel.accountManager,
+                    isRestoring = restore.isRestoring,
+                    restoreStep = restore.step,
+                    onWarmupRequest = { restore.warmup(force = true) },
+                    heroBulletins = notices?.heroBulletins.orEmpty(),
+                    onHeroBulletinTap = { notices?.onHeroTap(it) },
+                    onHeroBulletinDismiss = { notices?.dismissHero(it) },
+                )
+            }
+            // 插件页是覆盖层，不进返回栈；账号切换时上面已经关掉。只画在主界面打开的那些
+            com.xjtu.toolbox.plugin.PluginPageOverlayHost(AppWindow.MAIN)
+            }
 
-        // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
-        PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
-        // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
-        BriefMessageHost(dockVisible = topRoute == null)
+            // 子页上的悬浮小岱球 + 大半屏小岱：盖在所有页面之上
+            PidaiStageHost(pidaiStage, topRoute, loginState, pageBackdrop, router::open, demo = demo != null)
+            // 全 App 的短提示（showBriefMessage）：盖在所有页面之上，主界面露着时让开 dock
+            BriefMessageHost(dockVisible = topRoute == null)
+            }
+            WindowOverlays(mainWindow, loginState)
         }
-        WindowOverlays(mainWindow, loginState)
     }
 }
 
@@ -292,32 +283,6 @@ private fun MainHandoffEffect(gateReady: Boolean, router: AppRouter) {
             is MainHandoff.Request.Route -> router.open(request.route)
             is MainHandoff.Request.Tab -> router.selectTab(request.tab)
         }
-    }
-}
-
-@Composable
-private fun rememberSessionTabs(credentialStore: CredentialStore, demo: Boolean): MainTabState {
-    val tabs = if (!demo) rememberSaveable(saver = MainTabState.Saver) {
-        MainTabState(credentialStore.defaultTab)
-    } else remember {
-        MainTabState(credentialStore.defaultTab).apply {
-            val tab = BarTab.barOf(credentialStore.bottomTabs).firstOrNull { it.id == selectedId }
-            if (!isDemoTabAvailable(tab)) jumpHome()
-        }
-    }
-    // 启动意图在 MainScreen 收集设置之前就要按底栏分流，这里先填一次
-    remember(tabs) { tabs.bar = BarTab.barOf(credentialStore.bottomTabs) }
-    return tabs
-}
-
-@Composable
-private fun FirstRunLogin(gateReady: Boolean, loginState: AppLoginState, router: AppRouter) {
-    val context = LocalContext.current
-    // 首启直接送新用户去登录；等 gateReady 免得把老用户误判成新用户
-    LaunchedEffect(gateReady) {
-        if (!gateReady || !OnboardingStore.needsFirstRunLogin(context)) return@LaunchedEffect
-        OnboardingStore.markDone(context)
-        if (!loginState.hasCredentials) router.open(AppRoute.Accounts)
     }
 }
 

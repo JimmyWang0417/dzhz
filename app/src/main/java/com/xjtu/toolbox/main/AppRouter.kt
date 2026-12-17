@@ -140,8 +140,3 @@ internal fun recordStandaloneOpen(credentialStore: CredentialStore, route: AppRo
     route.loginType?.let { recordSiteUse(credentialStore, it) }
     recordLanded(route)
 }
-
-internal fun isDemoTabAvailable(tab: BarTab?): Boolean = when (tab?.core) {
-    BottomTab.HOME, BottomTab.COURSES, BottomTab.PROFILE -> true
-    else -> tab?.route?.let(mobileRoutePolicy::isAvailableInDemo) == true
-}

@@ -240,8 +240,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
 
     /** 桌面 / 网页是否同意过当前版本的用户协议（版本号与 `:app` 的 `CredentialStore.CURRENT_EULA_VERSION` 同步）。 */
     var eulaAccepted: Boolean
-        get() = store.getInt(KEY_EULA_VERSION, 0) >= EULA_VERSION
+        get() = acceptedEulaVersion >= EULA_VERSION
         set(value) = store.putInt(KEY_EULA_VERSION, if (value) EULA_VERSION else 0)
+
+    internal val hasAcceptedAnyEula: Boolean
+        get() = acceptedEulaVersion > 0
+
+    private val acceptedEulaVersion: Int
+        get() = store.getInt(KEY_EULA_VERSION, 0)
 
     /** 当前学期课表从哪个系统拉，取值见 `ScheduleSource.key`。 */
     var scheduleSource: String
