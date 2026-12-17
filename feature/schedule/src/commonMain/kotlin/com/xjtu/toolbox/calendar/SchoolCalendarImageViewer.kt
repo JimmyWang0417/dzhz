@@ -1,7 +1,5 @@
 package com.xjtu.toolbox.calendar
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,40 +20,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.components.ZoomableBox
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 校历图片加载状态：原图字节（下载用）+ 按屏宽采样后的位图（显示用）。 */
-/** [fromDisk] = 本机缓存里读的，不是这次下载的：直接显示，不播铺开动画（#948）。 */
-class LoadedCalendarImage(val image: SchoolCalendarImage, val bytes: ByteArray, val bitmap: Bitmap, val fromDisk: Boolean = false)
-
-/**
- * 解码成显示用位图。原图约 4600×2000，全尺寸解码要 30 多 MB，
- * 这里压到最长边不超过 [maxSide]（放大到 3 倍仍然清楚），下载保存的仍是原图。
- */
-fun decodeCalendarBitmap(bytes: ByteArray, maxSide: Int = 2400): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-}
 
 /**
  * 校历页里的「教务处校历原图」卡片，点击全屏查看。
@@ -64,7 +42,7 @@ fun decodeCalendarBitmap(bytes: ByteArray, maxSide: Int = 2400): Bitmap? {
  * 不会最后突然撑开、把下面的内容往下推（#551）。
  */
 @Composable
-fun SchoolCalendarImageCard(
+internal fun SchoolCalendarImageCard(
     image: SchoolCalendarImage,
     loaded: LoadedCalendarImage?,
     placeholderRatio: Float,
@@ -106,9 +84,8 @@ fun SchoolCalendarImageCard(
                     .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
             ) {
                 if (loaded != null) {
-                    val bitmap = remember(loaded) { loaded.bitmap.asImageBitmap() }
                     Image(
-                        bitmap = bitmap,
+                        bitmap = loaded.bitmap,
                         contentDescription = image.label,
                         contentScale = ContentScale.FillWidth,
                         modifier = Modifier
@@ -125,11 +102,13 @@ fun SchoolCalendarImageCard(
 
 /** 全屏查看：双指缩放 / 拖动，双击在 1 倍和 2.5 倍之间切换；右上角保存原图到下载管理。 */
 @Composable
-fun SchoolCalendarImageViewer(loaded: LoadedCalendarImage, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+internal fun SchoolCalendarImageViewer(
+    loaded: LoadedCalendarImage,
+    onDismiss: () -> Unit,
+    save: suspend (SchoolCalendarImage, ByteArray) -> CalendarImageSaveResult,
+) {
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
-    val bitmap = remember(loaded) { loaded.bitmap.asImageBitmap() }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -138,7 +117,7 @@ fun SchoolCalendarImageViewer(loaded: LoadedCalendarImage, onDismiss: () -> Unit
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             ZoomableBox(Modifier.fillMaxSize(), key = loaded) { zoom ->
                 Image(
-                    bitmap = bitmap,
+                    bitmap = loaded.bitmap,
                     contentDescription = loaded.image.label,
                     contentScale = ContentScale.Fit,
                     modifier = zoom,
@@ -165,17 +144,20 @@ fun SchoolCalendarImageViewer(loaded: LoadedCalendarImage, onDismiss: () -> Unit
                     onClick = {
                         saving = true
                         scope.launch {
-                            val uri = withContext(Dispatchers.IO) {
-                                LmsDownloadStore.saveBytes(
-                                    context,
-                                    loaded.image.fileName,
-                                    loaded.image.mimeType,
-                                    loaded.bytes,
-                                    LmsDownloadStore.CATEGORY_OTHER,
-                                )
+                            try {
+                                when (save(loaded.image, loaded.bytes)) {
+                                    CalendarImageSaveResult.Saved -> showBriefMessage("已保存到下载管理")
+                                    CalendarImageSaveResult.SavedWithoutRecord -> showBriefMessage("文件已保存，下载记录写入失败")
+                                    CalendarImageSaveResult.Failed -> showBriefMessage("保存失败")
+                                    CalendarImageSaveResult.Cancelled -> Unit
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                showBriefMessage("保存失败")
+                            } finally {
+                                saving = false
                             }
-                            saving = false
-                            com.xjtu.toolbox.platform.showBriefMessage(if (uri != null) "已保存到下载管理" else "保存失败")
                         }
                     },
                 ) {

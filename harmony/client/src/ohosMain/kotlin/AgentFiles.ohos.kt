@@ -45,23 +45,6 @@ private fun ensurePrivateDirectory(path: String) {
     }
 }
 
-private fun readAgentFile(path: String, maxBytes: Int): ByteArray? {
-    val fd = open(path, O_RDONLY or O_NOFOLLOW)
-    if (fd < 0) return null
-    val file = fdopen(fd, "rb") ?: run { close(fd); return null }
-    try {
-        if (fseek(file, 0, SEEK_END) != 0) return null
-        val size = ftell(file)
-        if (size !in 1L..maxBytes.toLong()) return null
-        rewind(file)
-        val bytes = ByteArray(size.toInt())
-        val count = bytes.usePinned { fread(it.addressOf(0), 1uL, size.toULong(), file) }
-        return bytes.takeIf { count == size.toULong() }
-    } finally {
-        fclose(file)
-    }
-}
-
 internal fun deleteAgentAccountFiles(accountId: String) {
     val conversations = accountDirectory("sessions", accountId)
     val photos = accountDirectory("images", accountId)
@@ -84,7 +67,7 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
     }
 
     override fun read(name: String): String? =
-        if (current() && sessionName(name)) readAgentFile("$sessions/$name", maxConversationBytes)?.decodeToString()
+        if (current() && sessionName(name)) readPrivateFile("$sessions/$name", maxConversationBytes)?.decodeToString()
         else null
 
     override fun replace(name: String, contents: String) = mobileAccounts.withIdentityLock {
@@ -114,7 +97,7 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
     }
 
     fun imageBytes(path: String): ByteArray? =
-        if (current() && allowedImage(path)) readAgentFile(path, jpegLimit) else null
+        if (current() && allowedImage(path)) readPrivateFile(path, jpegLimit) else null
 
     fun imageExists(path: String): Boolean = memScoped {
         val info = alloc<stat>()

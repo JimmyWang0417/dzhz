@@ -32,6 +32,7 @@ import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
+import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.coupon.CouponScreen
@@ -908,7 +909,14 @@ internal fun PhoneApp() {
                                             source = remember(epoch) { accounts.schoolCourses(epoch) },
                                             onBack = ::back,
                                         )
-                                        current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(publicFeeds.calendar, ::back)
+                                        current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
+                                            publicFeeds.calendar, ::back,
+                                            calendarImage = { year ->
+                                                SchoolCalendarImageSlot(year, PhoneCalendarImages) { image, bytes ->
+                                                    exportCalendarImage(image, bytes, studyHost.files, studyHost::isCurrent)
+                                                }
+                                            },
+                                        )
                                         current == AppRoute.JwappScore -> {
                                             val scores = remember { KtorScores(accounts, epoch) }
                                             JwappScoreScreen(

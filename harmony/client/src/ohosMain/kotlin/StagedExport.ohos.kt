@@ -8,6 +8,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import platform.posix.O_NOFOLLOW
+import platform.posix.O_RDONLY
+import platform.posix.SEEK_END
+import platform.posix.close
+import platform.posix.fdopen
+import platform.posix.fread
+import platform.posix.fseek
+import platform.posix.ftell
+import platform.posix.open
+import platform.posix.rewind
 import platform.posix.fclose
 import platform.posix.fflush
 import platform.posix.fileno
@@ -33,6 +43,23 @@ internal suspend fun <T> withStagedExport(bytes: ByteArray, use: suspend (String
         return use(token)
     } finally {
         if (ownsStage) unlink(path)
+    }
+}
+
+internal fun readPrivateFile(path: String, maxBytes: Int): ByteArray? {
+    val fd = open(path, O_RDONLY or O_NOFOLLOW)
+    if (fd < 0) return null
+    val file = fdopen(fd, "rb") ?: run { close(fd); return null }
+    try {
+        if (fseek(file, 0, SEEK_END) != 0) return null
+        val size = ftell(file)
+        if (size !in 1L..maxBytes.toLong()) return null
+        rewind(file)
+        val bytes = ByteArray(size.toInt())
+        val count = bytes.usePinned { fread(it.addressOf(0), 1uL, size.toULong(), file) }
+        return bytes.takeIf { count == size.toULong() }
+    } finally {
+        fclose(file)
     }
 }
 
