@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -58,6 +59,12 @@ class StackWidgetTest {
             MeasureSpec.makeMeasureSpec(150, MeasureSpec.EXACTLY),
         )
         view.layout(0, 0, 340, 150)
+        assertEquals(R.id.widget_stack_surface, view.id)
+        assertTrue(view.clipToOutline)
+        val rightCover = view.findViewById<View>(R.id.widget_stack_cover_right)
+        val topCover = view.findViewById<View>(R.id.widget_stack_cover_top)
+        assertTrue(rightCover.width > 0 && !rightCover.isClickable)
+        assertTrue(topCover.height > 0 && !topCover.isClickable)
         val stack = view.findViewById<StackView>(R.id.widget_stack_pages)
         assertEquals(340, stack.width)
         assertEquals(150, stack.height)

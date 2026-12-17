@@ -2,7 +2,8 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_stack_card"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/widget_surface">
 
     <!-- StackView measures its rows with AT_MOST. Anchor the existing widget
          to all four edges so the page fills the space regardless of content. -->

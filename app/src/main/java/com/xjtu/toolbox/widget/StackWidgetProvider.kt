@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.util.TypedValue
 import android.widget.RemoteViews
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
@@ -123,7 +124,10 @@ internal object StackWidgetUpdater {
                         )
                     }
                 }
-                manager.updateAppWidget(id, build(context, id, order, cards))
+                val views = WidgetScale.responsive(manager, id) { w, h ->
+                    build(context, id, order, cards, w.takeIf { it > 0 } ?: 340f, h.takeIf { it > 0 } ?: 150f)
+                }
+                manager.updateAppWidget(id, views)
             }
             if (isCurrent()) {
                 val retryAt = (System.currentTimeMillis() + 60_000).takeIf { published.size < active.size }
@@ -167,6 +171,8 @@ internal object StackWidgetUpdater {
         id: Int,
         order: List<StackWidgetCard>,
         cards: Map<StackWidgetCard, RemoteViews>,
+        width: Float = 340f,
+        height: Float = 150f,
     ): RemoteViews {
         val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
         order.forEach { card ->
@@ -192,6 +198,9 @@ internal object StackWidgetUpdater {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return RemoteViews(context.packageName, R.layout.widget_stack).apply {
+            // StackView shifts backing pages right and up. Cover those strips without handling touch.
+            setViewLayoutWidth(R.id.widget_stack_cover_right, width * 0.1f + 6f, TypedValue.COMPLEX_UNIT_DIP)
+            setViewLayoutHeight(R.id.widget_stack_cover_top, height * 0.1f + 4f, TypedValue.COMPLEX_UNIT_DIP)
             setRemoteAdapter(R.id.widget_stack_pages, items.build())
             setEmptyView(R.id.widget_stack_pages, R.id.widget_stack_empty)
             setPendingIntentTemplate(R.id.widget_stack_pages, open)
