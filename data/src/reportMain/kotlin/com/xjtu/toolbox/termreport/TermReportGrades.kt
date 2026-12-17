@@ -48,7 +48,7 @@ object TermReportGrades {
         val complete get() = expected.isNotEmpty() && missing.isEmpty()
     }
 
-    suspend fun progress(env: TermReportEnv, account: String?, term: KnownTerm, includeRecorded: Boolean = true): Progress =
+    suspend fun progress(env: ReportAnalysisEnv, account: String?, term: KnownTerm, includeRecorded: Boolean = true): Progress =
         progress(env.cache(account), account, term, includeRecorded)
 
     /** [cache] 是这个账号的 JSON 缓存（后台查成绩时手里只有它）。 */
@@ -56,7 +56,7 @@ object TermReportGrades {
      * [includeRecorded]：要不要算上后台查成绩时记下的「已出分」。判断「该不该提醒」要算上；
      * 判断「这份报告用的成绩齐不齐」不能算——后台记下的不一定已经进了成绩缓存。
      */
-    suspend fun progress(cache: ScheduleCacheStore, account: String?, term: KnownTerm, includeRecorded: Boolean = true): Progress = withContext(Dispatchers.IO) {
+    suspend fun progress(cache: ScheduleCacheStore, account: String?, term: KnownTerm, includeRecorded: Boolean = true): Progress = withContext(Dispatchers.Default) {
         val courses = runCatching { ScheduleCache.readCourses(cache, term.code) }.getOrNull().orEmpty()
         val credits = runCatching { ScheduleCache.readCredits(cache, term.code) }.getOrDefault(emptyMap())
         val cached = runCatching { StoreJwappScoreCache(cache).read(Long.MAX_VALUE) }.getOrNull().orEmpty()
@@ -90,7 +90,7 @@ object TermReportGrades {
      */
     suspend fun ensureCredits(cache: ScheduleCacheStore, source: JwxtScheduleSource?, term: KnownTerm, today: LocalDate = todayOnCampus()) {
         source ?: return
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.Default) {
             val courses = runCatching { ScheduleCache.readCourses(cache, term.code) }.getOrNull().orEmpty()
             val known = ScheduleCache.readCredits(cache, term.code)
             // 查过但没查到学分的课，一周内不再问：后台每 6 小时一轮、每次打开页面都会走到这里
@@ -141,7 +141,7 @@ object TermReportGrades {
     }
 
     /** 后台见过、成绩缓存里还没有的分（刚出的）：生成前要重拉一次成绩，不然会漏掉。 */
-    suspend fun cacheBehind(cache: ScheduleCacheStore, account: String?, termCode: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun cacheBehind(cache: ScheduleCacheStore, account: String?, termCode: String): Boolean = withContext(Dispatchers.Default) {
         val cached = runCatching { StoreJwappScoreCache(cache).read(Long.MAX_VALUE) }.getOrNull().orEmpty()
         // 后台那路（移动教务粗分）个别条目没课程号、记的是课名；缓存里合并了精确成绩后同一门有了课程号。
         // 两种身份都算上，不然差集永远非空，每次打开都重拉成绩
@@ -186,8 +186,9 @@ object TermReportGrades {
         account: String?,
         source: JwxtScheduleSource?,
         today: LocalDate = todayOnCampus(),
+        status: suspend (LocalDate) -> TermStatus,
     ): ReportReminder? {
-        val term = termStatus(today).allEnded.firstOrNull { !it.code.endsWith("-3") } ?: return null
+        val term = status(today).allEnded.firstOrNull { !it.code.endsWith("-3") } ?: return null
         val state = notified(account, term.code)
         if (state == Notified.COMPLETE) return null
         // 学期结束太久才装上盒子的，不补发第一条；已经发过第一条的，成绩再晚出齐也要告诉一声
@@ -198,5 +199,3 @@ object TermReportGrades {
         return ReportReminder(title, text) { markNotified(account, term.code, next) }
     }
 }
-
-/** 一条待发的总结提醒：发出去之后调 [commit] 记下「已提醒」。 */

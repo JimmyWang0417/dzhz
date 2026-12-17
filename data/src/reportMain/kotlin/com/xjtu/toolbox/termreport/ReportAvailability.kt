@@ -30,4 +30,5 @@ val MISSING_LABEL_KEYS = mapOf(
 
 data class FillStep(val key: String, val label: String, val state: FillState = FillState.WAITING, val note: String = "")
 
+/** 一条待发的总结提醒，发出后由共享流程调用 commit。 */
 class ReportReminder(val title: String, val text: String, val commit: () -> Unit)

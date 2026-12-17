@@ -1,15 +1,27 @@
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.attendance.AppAttendanceSource
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.home.HomeStat
-import java.io.File
+import com.xjtu.toolbox.card.AppCampusCardSource
+import com.xjtu.toolbox.fitness.FitnessApi
+import com.xjtu.toolbox.jwapp.CjcxApi
+import com.xjtu.toolbox.jwapp.JwappApi
+import com.xjtu.toolbox.jwapp.TermScore
+import com.xjtu.toolbox.jwapp.withPreciseScores
+import com.xjtu.toolbox.schedule.JwxtScheduleApi
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.schedule.ScheduleSourceRouter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 
 /** JVM 宿主在共享统计接口之外提供原有补齐会话和文件目录。 */
-interface TermReportEnv : ReportAnalysisEnv {
+interface TermReportEnv : ReportFillEnv {
     override val reportAccountId get() = AccountContext.activeAccountId
     override val reportAccountType get() = AccountContext.activeAccountType
     override val reportDispatcher get() = Dispatchers.IO
@@ -22,7 +34,32 @@ interface TermReportEnv : ReportAnalysisEnv {
     /** 存放生成过的总结（HTML）的目录。 */
     fun reportsDir(account: String?): File
 
-    fun saveFitness(stat: HomeStat, account: String?)
+    override val postgraduateAttendance: Boolean
+        get() = runCatching { AccountStore().activeAccount()?.accountType == AccountType.POSTGRADUATE }
+            .getOrDefault(reportAccountType == AccountType.POSTGRADUATE)
+
+    override suspend fun attendanceForReport() = site(LoginType.ATTENDANCE)?.let(::AppAttendanceSource)
+
+    override suspend fun campusCardForReport() = site(LoginType.CAMPUS_CARD)?.let { AppCampusCardSource(it) }
+
+    override suspend fun fitnessForReport() = site(LoginType.FITNESS)?.let(::FitnessApi)
+
+    override suspend fun scheduleForReport() = site(LoginType.JWXT)?.let(::JwxtScheduleApi)
+
+    override suspend fun gradesForReport(): List<TermScore>? {
+        val jwapp = site(LoginType.JWAPP) ?: return null
+        val precise = runCatching { site(LoginType.JWXT)?.let { CjcxApi(it).getAllScores() } }
+            .onFailure { if (it is CancellationException) throw it }.getOrNull()
+        return JwappApi(jwapp).getGrade().withPreciseScores(precise)
+    }
+
+    override suspend fun fillReportSchedule(cache: ScheduleCacheStore, code: String, isCurrent: () -> Boolean): Boolean {
+        val source = scheduleForReport() ?: return false
+        ScheduleSourceRouter.ensureCached(cache, source, manager(), code, isCurrent = isCurrent)
+        return true
+    }
+
+    override fun rememberReportTerm(term: KnownTerm) = rememberResolved(term)
 
     /** 后台可用的站点会话：没登录或需要验证时为 null，补齐就跳过这一项。 */
     suspend fun site(type: LoginType): SiteSession?

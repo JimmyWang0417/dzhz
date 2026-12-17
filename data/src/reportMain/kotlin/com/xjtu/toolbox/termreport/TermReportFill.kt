@@ -2,36 +2,25 @@ package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.account.AccountStore
-import com.xjtu.toolbox.attendance.AttendanceApi
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
-import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.auth.LoginType
-import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.uniqueKey
 import com.xjtu.toolbox.card.allTransactions
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.fitness.FitnessApi
 import com.xjtu.toolbox.fitness.FitnessYear
 import com.xjtu.toolbox.fitness.hasResults
 import com.xjtu.toolbox.fitness.orderedFitnessYears
 import com.xjtu.toolbox.home.fitnessHomeStat
-import com.xjtu.toolbox.jwapp.CjcxApi
-import com.xjtu.toolbox.jwapp.JwappApi
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
-import com.xjtu.toolbox.jwapp.withPreciseScores
-import com.xjtu.toolbox.schedule.JwxtScheduleApi
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.ScheduleSourceRouter
 import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.schedule.writeAs
 import com.xjtu.toolbox.util.CampusTimeZone
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.time.Clock
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.atStartOfDayIn
@@ -45,23 +34,19 @@ private const val TAG = "TermReportFill"
  * 校园卡流水（整学期）、体测。[plan] 只看本地缓存、不联网；[run] 逐项去拉，每项单独超时、
  * 单独失败，拉不到的那块照旧用本机已有的（或在总结里提示去对应页面加载）。
  */
-class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) {
-    private val account = AccountContext.activeAccountId
+class TermDataFill(private val env: ReportFillEnv, private val term: KnownTerm) {
+    private val account = env.reportAccountId
     private val accountEpoch = AccountContext.switchEpoch
     private val cache = env.cache(account)
     /** 学期最后一天结束的时刻：整学期考勤要在这之后全量扫过才算全。 */
     private val termOverMillis = term.endDate.plus(1, DateTimeUnit.DAY).atStartOfDayIn(CampusTimeZone).toEpochMilliseconds()
 
-    private val postgraduate: Boolean
-        get() = runCatching { AccountStore().activeAccount()?.accountType == AccountType.POSTGRADUATE }
-            .getOrDefault(AccountContext.activeAccountType == AccountType.POSTGRADUATE)
-
     /** 哪几块需要补。只读本地，很快。 */
-    suspend fun plan(): List<FillStep> = withContext(Dispatchers.IO) {
+    suspend fun plan(): List<FillStep> = withContext(env.reportDispatcher) {
         val unavailable = unavailableBlocks(account, term.code)
         buildList {
             if (ScheduleCache.readCourses(cache, term.code).isNullOrEmpty()) add(FillStep(SCHEDULE, "课表"))
-            val shard = AttendanceRecordStore.load(postgraduate, term.code, account)
+            val shard = AttendanceRecordStore.load(env.postgraduateAttendance, term.code, account)
             if (shard == null || shard.fullScanAt < termOverMillis) add(FillStep(ATTENDANCE, "考勤记录"))
             val gradeAge = cache.ageMsOfJson(GRADE_KEY)
             // 后台查成绩时见过、缓存里还没有的分（刚出的）：不管缓存新旧都重拉一次
@@ -73,33 +58,33 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
 
     private suspend fun cardCovered(): Boolean {
         if (termCardTransactions(env, account, term.code) != null) return true
-        val snap = runCatching { env.cardSnapshot(account) }.getOrNull() ?: return false
+        val snap = try {
+            env.cardSnapshot(account)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } ?: return false
         return snap.transactionsComplete && snap.rangeStart.isNotBlank() &&
             snap.rangeStart <= term.start && snap.rangeEnd >= term.end
     }
 
     /** 拉一项；返回完成后的状态说明。异常照常抛，由 [runStep] 统一兜。 */
-    private suspend fun fetch(key: String): Pair<FillState, String> = withContext(Dispatchers.IO) {
+    private suspend fun fetch(key: String): Pair<FillState, String> = withContext(env.reportDispatcher) {
         when (key) {
             SCHEDULE -> {
-                val site = env.site(LoginType.JWXT) ?: return@withContext notLoggedIn()
-                ScheduleSourceRouter.ensureCached(
-                    cache, JwxtScheduleApi(site), env.manager(), term.code,
-                    // 补课表期间切了账号：不把可能用新账号会话取到的结果写进旧账号缓存
-                    isCurrent = { !accountChanged() },
-                )
+                if (!env.fillReportSchedule(cache, term.code) { !accountChanged() }) return@withContext notLoggedIn()
                 if (accountChanged()) return@withContext switchedAccount()
                 val n = ScheduleCache.readCourses(cache, term.code)?.size ?: 0
                 if (n > 0) FillState.DONE to "$n 条课程" else FillState.UNAVAILABLE to "教务里这学期没有课"
             }
             ATTENDANCE -> {
-                val site = env.site(LoginType.ATTENDANCE) ?: return@withContext notLoggedIn()
-                val api = AttendanceApi(site)
+                val api = env.attendanceForReport() ?: return@withContext notLoggedIn()
                 val t = api.getTermList().firstOrNull { it.code == term.code }
                     ?: return@withContext FillState.UNAVAILABLE to "考勤系统里没有这个学期"
                 val records = api.getWaterRecords(t.bh, t.startDate.ifBlank { term.start }, t.endDate.ifBlank { term.end })
                 if (accountChanged()) return@withContext switchedAccount()
-                val pg = postgraduate
+                val pg = env.postgraduateAttendance
                 AttendanceRecordStore.save(
                     pg,
                     AttendanceRecordStore.mergedShard(
@@ -107,14 +92,14 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                         fresh = records,
                         cached = AttendanceRecordStore.load(pg, term.code, account),
                         fullScan = true,
-                        now = System.currentTimeMillis(),
+                        now = Clock.System.now().toEpochMilliseconds(),
                     ),
                     account,
                 )
                 FillState.DONE to "${records.size} 条"
             }
             GRADES -> {
-                val terms = fetchAllGrades(env) ?: return@withContext notLoggedIn()
+                val terms = env.gradesForReport() ?: return@withContext notLoggedIn()
                 if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
                 if (accountChanged()) return@withContext switchedAccount()
                 StoreJwappScoreCache(cache).write(terms)
@@ -122,8 +107,8 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
                 if (n > 0) FillState.DONE to "这学期 $n 门" else FillState.SKIPPED to "这学期成绩还没出"
             }
             CARD -> {
-                val site = env.site(LoginType.CAMPUS_CARD) ?: return@withContext notLoggedIn()
-                val txs = AppCampusCardSource(site).allTransactions(term.startDate, term.endDate, maxPages = 400, allowIncomplete = false)
+                val source = env.campusCardForReport() ?: return@withContext notLoggedIn()
+                val txs = source.allTransactions(term.startDate, term.endDate, maxPages = 400, allowIncomplete = false)
                 if (accountChanged()) return@withContext switchedAccount()
                 cache.writeAs(cardKey(term.code), txs)
                 FillState.DONE to "${txs.size} 笔"
@@ -140,8 +125,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
 
     private suspend fun fetchFitness(): Pair<FillState, String> {
         if (accountChanged()) return switchedAccount()
-        val site = env.site(LoginType.FITNESS) ?: return notLoggedIn()
-        val api = FitnessApi(site)
+        val api = env.fitnessForReport() ?: return notLoggedIn()
         if (accountChanged()) return switchedAccount()
         val years = api.years()
         val matched = matchingTermFitnessYears(years, term.code)
@@ -155,7 +139,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "体测 ${y.yearNum} 成绩拉取失败：${e.javaClass.simpleName} ${e.message}")
+                Log.w(TAG, "体测 ${y.yearNum} 成绩拉取失败：${e::class.simpleName} ${e.message}")
                 failed = true
                 null
             }
@@ -196,7 +180,7 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        Log.w(TAG, "${step.key} 补齐失败：${e.javaClass.simpleName} ${e.message}")
+        Log.w(TAG, "${step.key} 补齐失败：${e::class.simpleName} ${e.message}")
         step.copy(state = FillState.FAILED, note = FriendlyError.of(e, "加载${step.label}"))
     }
 
@@ -218,27 +202,16 @@ class TermDataFill(private val env: TermReportEnv, private val term: KnownTerm) 
 }
 
 /**
- * 拉全部学期的成绩（学期总结、年度总结共用）。没登录返回 null。
- * 和成绩页一样换上 xscjcx 的精确总评（等级制也有具体分），否则会把成绩页存的精确分覆盖掉。
- */
-internal suspend fun fetchAllGrades(env: TermReportEnv): List<com.xjtu.toolbox.jwapp.TermScore>? {
-    val site = env.site(LoginType.JWAPP) ?: return null
-    val precise = runCatching { env.site(LoginType.JWXT)?.let { CjcxApi(it).getAllScores() } }
-        .onFailure { if (it is CancellationException) throw it }.getOrNull()
-    return JwappApi(site).getGrade().withPreciseScores(precise)
-}
-
-/**
  * 年度总结生成前补两块：整年的校园卡流水（学期之间的假期，学期总结不会去拉）、成绩。
  * 流水按「上次补到哪天」接着补：第一次拉一整年，之后只拉最近几天，合并去重。
  */
-class YearDataFill(private val env: TermReportEnv, private val year: Int, private val today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) {
-    private val account = AccountContext.activeAccountId
+class YearDataFill(private val env: ReportFillEnv, private val year: Int, private val today: LocalDate = com.xjtu.toolbox.util.todayOnCampus()) {
+    private val account = env.reportAccountId
     private val accountEpoch = AccountContext.switchEpoch
     private val cache = env.cache(account)
     private val until = YearReportSchedule.until(year, today)
 
-    suspend fun plan(): List<FillStep> = withContext(Dispatchers.IO) {
+    suspend fun plan(): List<FillStep> = withContext(env.reportDispatcher) {
         buildList {
             val card = yearCardCache(env, account, year)
             if (card == null || card.until < until.toString()) add(FillStep(TermDataFill.CARD, "这一年的校园卡流水"))
@@ -247,7 +220,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             // 「你和这些同学」要年级和学制：智慧社区档案平时就有，换包清了缓存才需要现拉
             if (env.studentYears(account) == null) add(FillStep(PROFILE, "个人档案（年级、学制）"))
             // 今年涉及的学期课表没缓存（没在课表里点开过）就去教务补；内置表还没追加的学年，学期本身也问教务
-            val known = knownTermsWithHistory().map { it.code }.toSet()
+            val known = env.reportTerms(history = true).map { it.code }.toSet()
             // 小学期可能问不到（研究生通常没有、教务没给）：不在表里就不强求，不然这一步每次都出现、每次白跑
             val lacking = yearTermCodes().any { code ->
                 if (code !in known) !code.endsWith("-3") else ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null
@@ -269,13 +242,13 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
             .filter { code -> enrolled == null || code.take(4).toInt() >= enrolled }
     }
 
-    private suspend fun fetch(key: String): Pair<FillState, String> = withContext(Dispatchers.IO) {
+    private suspend fun fetch(key: String): Pair<FillState, String> = withContext(env.reportDispatcher) {
         when (key) {
             TERMS -> {
-                val site = env.site(LoginType.JWXT) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                if (env.scheduleForReport() == null) return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 var terms = 0
                 var schedules = 0
-                val knownCodes = knownTermsWithHistory().map { it.code }.toSet()
+                val knownCodes = env.reportTerms(history = true).map { it.code }.toSet()
                 for (code in yearTermCodes()) {
                     if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                     val known = code in knownCodes
@@ -284,8 +257,8 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
                     if (!known) terms++
                     if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) == null) {
                         runCatching {
-                            ScheduleSourceRouter.ensureCached(cache, JwxtScheduleApi(site), env.manager(), code, isCurrent = { !accountChanged() })
-                        }
+                            env.fillReportSchedule(cache, code) { !accountChanged() }
+                        }.onFailure { if (it is CancellationException) throw it }
                         if (ScheduleCache.readCourses(cache, code, rememberCourseNames = false) != null) schedules++
                     }
                 }
@@ -294,12 +267,12 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
                     .joinToString("、").ifBlank { "都齐了" }
             }
             TermDataFill.CARD -> {
-                val site = env.site(LoginType.CAMPUS_CARD) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                val source = env.campusCardForReport() ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 val old = yearCardCache(env, account, year)
                 // 接着上次补：往前多拉一周，免得那天下午的几笔漏掉
                 val start = old?.until?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                     ?.minus(7, DateTimeUnit.DAY)?.coerceAtLeast(LocalDate(year, 1, 1)) ?: LocalDate(year, 1, 1)
-                val fresh = AppCampusCardSource(site).allTransactions(start, until, maxPages = 800, allowIncomplete = false)
+                val fresh = source.allTransactions(start, until, maxPages = 800, allowIncomplete = false)
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                 val merged = (old?.txs.orEmpty() + fresh).distinctBy { it.uniqueKey() }.sortedBy { it.time }
                 // 记「完整覆盖到哪天」，不是查询截止日：当天还没过完，下午的消费下次还得补
@@ -313,7 +286,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
                 FillState.DONE to "${y.grade} 级 · ${y.schoolingYears} 年制"
             }
             TermDataFill.GRADES -> {
-                val terms = fetchAllGrades(env) ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
+                val terms = env.gradesForReport() ?: return@withContext FillState.SKIPPED to "没登录或需要验证，先用本机已有的"
                 if (terms.isEmpty()) return@withContext FillState.SKIPPED to "教务没有返回成绩"
                 if (accountChanged()) return@withContext FillState.SKIPPED to "账号已切换，本轮跳过"
                 StoreJwappScoreCache(cache).write(terms)
@@ -339,7 +312,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {
-        Log.w(TAG, "year ${step.key} 补齐失败：${e.javaClass.simpleName} ${e.message}")
+        Log.w(TAG, "year ${step.key} 补齐失败：${e::class.simpleName} ${e.message}")
         step.copy(state = FillState.FAILED, note = FriendlyError.of(e, "加载${step.label}"))
     }
 }
@@ -349,15 +322,14 @@ fun termNameOf(code: String): String = reportTermName(code)
 /**
  * 按学期码找学期：先看校历 / 本机记过的，没有就问教务要开学日和周数。调试版指定学期时用。
  */
-suspend fun resolveTerm(env: TermReportEnv, code: String): KnownTerm? {
-    knownTerms().firstOrNull { it.code == code }?.let { return it }
+suspend fun resolveTerm(env: ReportFillEnv, code: String): KnownTerm? {
+    env.reportTerms(history = false).firstOrNull { it.code == code }?.let { return it }
     return runCatching {
-        withContext(Dispatchers.IO) {
-            val site = env.site(LoginType.JWXT) ?: return@withContext null
-            val api = JwxtScheduleApi(site)
+        withContext(env.reportDispatcher) {
+            val api = env.scheduleForReport() ?: return@withContext null
             val start: LocalDate = api.termStartDate(code)
             val weeks = api.termWeeksOf(code) ?: if (code.endsWith("-3")) 4 else 18
             KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
         }
-    }.getOrNull()?.also(::rememberResolved)
+    }.onFailure { if (it is CancellationException) throw it }.getOrNull()?.also(env::rememberReportTerm)
 }

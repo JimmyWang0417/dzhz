@@ -424,7 +424,9 @@ class ReminderChecks(
         if (host.account != account || AccountContext.switchEpoch != epoch) return
         val reminder = runCatching {
             val source = host.site(LoginType.JWXT)?.let { com.xjtu.toolbox.schedule.JwxtScheduleApi(it) }
-            com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source)
+            com.xjtu.toolbox.termreport.TermReportGrades.notificationAfterGrades(host.cache, account, source) {
+                com.xjtu.toolbox.termreport.termStatus(it)
+            }
         }.getOrNull() ?: return
         host.publishIfCurrent {
             if (host.account == account && AccountContext.switchEpoch == epoch &&
