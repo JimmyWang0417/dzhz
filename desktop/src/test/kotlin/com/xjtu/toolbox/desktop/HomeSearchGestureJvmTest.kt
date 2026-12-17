@@ -16,6 +16,7 @@ import com.xjtu.toolbox.home.HomeCardGroupScreen
 import com.xjtu.toolbox.home.HomeHost
 import com.xjtu.toolbox.platform.dataRootOverride
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import javax.swing.SwingUtilities
@@ -50,14 +51,22 @@ class HomeSearchGestureJvmTest {
         }
         lateinit var scene: ImageComposeScene
         var longPressMillis = 0L
+        // 长按超时走场景协程上的 delay。用虚拟时钟由测试推进：真实时钟下慢机器（macOS CI）上
+        // 超时回调可能晚于抬手才跑，长按被当成点击
+        val clock = StandardTestDispatcher()
+        fun settle() {
+            clock.scheduler.runCurrent()
+            scene.render(System.nanoTime())
+            clock.scheduler.runCurrent()
+        }
         SwingUtilities.invokeAndWait {
-            scene = ImageComposeScene(412, 915, Density(1f)) {
+            scene = ImageComposeScene(412, 915, Density(1f), coroutineContext = clock) {
                 XJTUToolBoxTheme {
                     longPressMillis = LocalViewConfiguration.current.longPressTimeoutMillis
                     HomeCardGroupScreen(host, topActions = {}, searching = searching, searchContent = {})
                 }
             }
-            scene.render(System.nanoTime())
+            settle()
         }
 
         fun SemanticsNode.hasEditTitle(): Boolean =
@@ -66,12 +75,14 @@ class HomeSearchGestureJvmTest {
 
         try {
             val blank = Offset(3f, 680f)
-            SwingUtilities.invokeAndWait { scene.sendPointerEvent(PointerEventType.Press, blank, type = PointerType.Touch) }
-            Thread.sleep(longPressMillis + 100L)
             var editing = false
             SwingUtilities.invokeAndWait {
+                scene.sendPointerEvent(PointerEventType.Press, blank, type = PointerType.Touch)
+                settle()
+                clock.scheduler.advanceTimeBy(longPressMillis + 100L)
+                settle()
                 scene.sendPointerEvent(PointerEventType.Release, blank, type = PointerType.Touch)
-                scene.render(System.nanoTime())
+                settle()
                 editing = scene.semanticsOwners.any { it.rootSemanticsNode.hasEditTitle() }
             }
             return editing

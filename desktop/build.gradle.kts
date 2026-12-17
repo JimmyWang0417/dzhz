@@ -76,6 +76,8 @@ dependencies {
     // 黄页是 Ktor 接口 ⇒ 用 MockEngine 喂假响应。
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.zxing.core)
+    // 手势测试用虚拟时钟推进长按超时
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 /** `./gradlew :desktop:run` —— 真窗口。 */
