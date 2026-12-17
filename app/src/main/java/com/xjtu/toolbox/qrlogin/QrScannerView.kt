@@ -84,7 +84,7 @@ fun QrScannerView(
                         return@setAnalyzer
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    val repair = now - lastRepairAt.get() >= REPAIR_INTERVAL_MS
+                    val repair = now - lastRepairAt.get() >= QrFrameDecoder.REPAIR_INTERVAL_MS
                     if (repair) lastRepairAt.set(now)
                     val text = decodeQr(proxy, repair)
                     proxy.close()
@@ -119,5 +119,3 @@ private fun decodeQr(proxy: ImageProxy, repair: Boolean): String? {
         QrFrameDecoder.decode(data, plane.rowStride, proxy.width, proxy.height, repair)
     }.getOrNull()
 }
-
-private const val REPAIR_INTERVAL_MS = 300L

@@ -1,21 +1,20 @@
 package com.xjtu.toolbox.qrlogin
 
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.NotFoundException
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.BitMatrix
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
-import com.google.zxing.qrcode.detector.FinderPattern
+import com.xjtu.toolbox.platform.qr.QrDecoder
+import com.xjtu.toolbox.platform.qr.QrDetector
+import com.xjtu.toolbox.platform.qr.QrFinderPatternFinder
+import com.xjtu.toolbox.platform.qr.QrHybridBinarizer
+import com.xjtu.toolbox.platform.qr.QrNotFoundException
+import com.xjtu.toolbox.platform.qr.QrPlanarYuvLuminanceSource
+import com.xjtu.toolbox.platform.qr.QrBitMatrix as BitMatrix
+import com.xjtu.toolbox.platform.qr.QrFinderPattern as FinderPattern
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * 一帧灰度图 → 二维码文本。纯 JVM，不碰 Android，便于拿照片做单元测试。
+ * 一帧灰度图 → 二维码文本。复用共享的 Kotlin ZXing 移植和移动端定位块修复。
  *
  * 两步：
  * 1. 常规 zxing 解码。
@@ -30,48 +29,52 @@ import kotlin.math.roundToInt
  */
 object QrFrameDecoder {
 
-    private val hints = mapOf(
-        DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE),
-        // 分享码那种上千字的码是 25 版以上，模块密、容错只有 L 级，不开 TRY_HARDER 基本扫不出来
-        DecodeHintType.TRY_HARDER to true,
-    )
+    const val REPAIR_INTERVAL_MS = 300L
 
     /**
      * @param luma Y 平面；每行 [rowStride] 字节，前 [width] 个是有效像素。
      *   CameraX 的 Y 平面行尾常有填充，按 width 当行宽读会整幅错位。
      */
     fun decode(luma: ByteArray, rowStride: Int, width: Int, height: Int, repair: Boolean = true): String? {
-        val source = PlanarYUVLuminanceSource(luma, rowStride, height, 0, 0, width, height, false)
+        // 最后一行不要求尾部填充。先按 Long 验证范围再分配矩阵。
+        if (width <= 0 || height <= 0 || rowStride < width ||
+            (height - 1L) * rowStride + width > luma.size) return null
+        val source = QrPlanarYuvLuminanceSource(luma, rowStride, height, 0, 0, width, height)
         val matrix = try {
-            HybridBinarizer(source).blackMatrix
-        } catch (_: NotFoundException) {
+            QrHybridBinarizer(source).blackMatrix()
+        } catch (_: QrNotFoundException) {
             return null
         }
         decodeMatrix(matrix)?.let { return it }
         return if (repair) decodeWithRepairedFinder(matrix) else null
     }
 
-    /** ARGB 像素（Bitmap.getPixels 的结果）→ 灰度再解。相册选图用。 */
-    fun decodeArgb(pixels: IntArray, width: Int, height: Int): String? {
-        val luma = ByteArray(width * height)
-        for (i in luma.indices) {
-            val p = pixels[i]
-            val r = (p shr 16) and 0xff
-            val g = (p shr 8) and 0xff
-            val b = p and 0xff
-            luma[i] = ((r * 299 + g * 587 + b * 114) / 1000).toByte()
+    fun decodeArgb(pixels: IntArray, width: Int, height: Int, repair: Boolean = true): String? {
+        if (width <= 0 || height <= 0) return null
+        if (pixels.size < width.toLong() * height) return null
+        return try {
+            val luma = ByteArray(width * height)
+            for (i in luma.indices) {
+                val p = pixels[i]
+                val r = (p shr 16) and 0xff
+                val g = (p shr 8) and 0xff
+                val b = p and 0xff
+                luma[i] = ((r * 299 + g * 587 + b * 114) / 1000).toByte()
+            }
+            decode(luma, width, width, height, repair)
+        } catch (_: Exception) {
+            null
         }
-        return decode(luma, width, width, height)
     }
 
     private fun decodeMatrix(matrix: BitMatrix): String? = try {
-        QRCodeReader().decode(BinaryBitmap(MatrixBinarizer(matrix)), hints).text
+        QrDecoder().decode(QrDetector(matrix).detect(tryHarder = true).bits)
     } catch (_: Exception) {
         null
     }
 
     private fun decodeWithRepairedFinder(matrix: BitMatrix): String? {
-        val candidates = com.google.zxing.qrcode.detector.FinderCandidates.of(matrix, hints)
+        val candidates = QrFinderPatternFinder(matrix).candidates()
         if (candidates.size < 2) return null
         // 两两配对：模块大小相近、隔得够远的才可能是同一个码的两个定位块
         val sorted = candidates.sortedByDescending { it.count }.take(MAX_CANDIDATES)
@@ -86,7 +89,7 @@ object QrFrameDecoder {
             if (dist < m * 12f) continue
             for (third in thirdCorners(a, b)) {
                 if (tries++ >= MAX_TRIES) return null
-                val patched = matrix.clone()
+                val patched = matrix.copy()
                 val ok = paintFinder(patched, third.first, third.second, m, a, b)
                 if (!ok) continue
                 decodeMatrix(patched)?.let { return it }
@@ -227,20 +230,6 @@ object QrFrameDecoder {
         val half = hypot(b.x - a.x, b.y - a.y) / 2f
         return abs(hypot(cx - mx, cy - my) - half) < half * 0.05f &&
             abs(hypot(cx - a.x, cy - a.y) - hypot(cx - b.x, cy - b.y)) < half * 0.05f
-    }
-
-    /** 把已经二值化好的矩阵原样交给 zxing，不再二值化一遍。 */
-    private class MatrixBinarizer(private val matrix: BitMatrix) :
-        com.google.zxing.Binarizer(DummySource(matrix.width, matrix.height)) {
-        override fun getBlackRow(y: Int, row: com.google.zxing.common.BitArray?): com.google.zxing.common.BitArray =
-            matrix.getRow(y, row)
-        override fun getBlackMatrix(): BitMatrix = matrix
-        override fun createBinarizer(source: com.google.zxing.LuminanceSource) = this
-    }
-
-    private class DummySource(w: Int, h: Int) : com.google.zxing.LuminanceSource(w, h) {
-        override fun getRow(y: Int, row: ByteArray?): ByteArray = row ?: ByteArray(width)
-        override fun getMatrix(): ByteArray = ByteArray(width * height)
     }
 
     private const val SQRT2 = 1.4142135f

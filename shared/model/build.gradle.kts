@@ -15,6 +15,8 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.zxing.core)
         }
+        // 直接读取上游桌贴样本，不复制图片或引入 Android 测试依赖。
+        named("jvmTest") { resources.srcDir(rootProject.file("app/src/test/resources/qr")) }
         jvmMain.dependencies {
             implementation(libs.zxing.core)
         }
