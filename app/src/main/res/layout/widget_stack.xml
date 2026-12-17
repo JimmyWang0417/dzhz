@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <StackView
+        android:id="@+id/widget_stack_pages"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:loopViews="true" />
+
+    <TextView
+        android:id="@+id/widget_stack_empty"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_schedule_widget"
+        android:gravity="center"
+        android:text="@string/stack_widget_name"
+        android:textColor="@color/widget_on_surface"
+        android:textSize="14sp" />
+
+    <ImageView
+        android:id="@+id/widget_stack_configure"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="12dp"
+        android:layout_marginTop="4dp"
+        android:contentDescription="@string/stack_widget_configure"
+        android:padding="14dp"
+        android:src="@drawable/ic_widget_stack_settings"
+        android:tint="@color/widget_on_surface_secondary" />
+</FrameLayout>

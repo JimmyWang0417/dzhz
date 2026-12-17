@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.inbox.InboxCategories
+import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
@@ -48,6 +49,15 @@ object TodoWidgetUpdater {
         }
     }
 
+    internal fun itemTitle(item: InboxItem): String =
+        if (item.title == item.source && item.body.isNotBlank()) item.body else item.title
+
+    internal fun nextChange(inbox: InboxData?, now: Long): Long? =
+        inbox?.todos?.values?.flatten().orEmpty()
+            .flatMap { listOf(it.expiresAt, it.availableAt) }
+            .filter { it > now }
+            .minOrNull()
+
     fun requestUpdate(context: Context) {
         val app = context.applicationContext
         launchWidgetUpdate {
@@ -55,6 +65,7 @@ object TodoWidgetUpdater {
             val ids = manager.getAppWidgetIds(ComponentName(app, TodoWidgetProvider::class.java))
             if (ids.isNotEmpty()) update(app, manager, ids)
         }
+        StackWidgetUpdater.requestUpdate(app)
     }
 
     /** 读缓存到提交整段加锁：改尺寸的重排和数据变化的重画交错时，先读到旧数据的那次不会后提交。 */
@@ -69,10 +80,7 @@ object TodoWidgetUpdater {
         val inbox = if (demo) null else InboxStore.load()
         val todos = if (inbox == null) emptyList() else InboxRules.todos(inbox, now)
         // 过零点「今天 / 明天」要换，到期的要消失、定时出现的要出来：约到最近的那个时刻再画一次（#1011）
-        val nextChange = inbox?.todos?.values?.flatten().orEmpty()
-            .flatMap { listOf(it.expiresAt, it.availableAt) }
-            .filter { it > now }
-            .minOrNull()
+        val nextChange = nextChange(inbox, now)
         WidgetRollover.schedule(
             context, TodoWidgetProvider::class.java, RequestCodes.TODO_WIDGET_ROLLOVER,
             minOf(WidgetRollover.nextMidnight(), nextChange?.plus(1_000) ?: Long.MAX_VALUE),
@@ -123,7 +131,7 @@ object TodoWidgetUpdater {
         row.setColorBlock(R.id.widget_todo_accent, accent, cornerDp = 2f) // 不对共用的形状图着色，见 setColorBlock
         row.setTextViewText(R.id.widget_todo_source, item.source)
         // 学校不少待办的标题就是系统名，这时拿正文当标题
-        row.setTextViewText(R.id.widget_todo_title, if (item.title == item.source && item.body.isNotBlank()) item.body else item.title)
+        row.setTextViewText(R.id.widget_todo_title, itemTitle(item))
         row.setTextViewText(R.id.widget_todo_due, dueLabel(item.expiresAt, now))
         // 点单条直接进它自己的页面，没有专属页面的回收纳箱
         row.setOnClickPendingIntent(

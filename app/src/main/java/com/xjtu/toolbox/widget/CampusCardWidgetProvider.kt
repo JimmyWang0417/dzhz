@@ -25,6 +25,7 @@ object CampusCardWidgetUpdater {
         }
         // 智能卡片里的余额也来自这份缓存
         if (refreshSmartWidget) SmartWidgetUpdater.requestUpdate(context)
+        StackWidgetUpdater.requestUpdate(app)
     }
 
     fun update(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {

@@ -20,4 +20,10 @@
     <string name="todo_widget_desc">显示最近 4 条待办，作业按科目上色</string>
     <string name="todo_widget_empty_title">没有待办</string>
     <string name="todo_widget_empty_detail">作业截止、学校事务都会出现在这里</string>
+    <string name="stack_widget_name">可翻页卡片（4×2）</string>
+    <string name="stack_widget_desc">上下滑动切换日程、校园卡余额和待办</string>
+    <string name="stack_widget_configure">编辑卡片</string>
+    <string name="stack_widget_schedule">今日日程</string>
+    <string name="stack_widget_balance">校园卡余额</string>
+    <string name="stack_widget_hint">上下滑动切换卡片</string>
 </resources>
