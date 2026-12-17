@@ -78,6 +78,7 @@ fun rememberMobileHome(
     quickSuggestions: List<String>? = null,
     demo: Boolean = false,
     demoName: String? = null,
+    refresh: MobileHomeRefresh? = null,
     formatBalance: (Float) -> String = { formatFixed(it, 2) },
 ): HomeHost {
     val todayNow = rememberUpdatedState(today)
@@ -103,7 +104,7 @@ fun rememberMobileHome(
     val dismissNow = rememberUpdatedState(onBulletinDismiss)
     val openBulletinUrlNow = rememberUpdatedState(openBulletinUrl)
 
-    return remember(demo) {
+    return remember(demo, refresh) {
         object : MobileHomeEntry(
             today = { todayNow.value },
             demo = demo,
@@ -113,6 +114,9 @@ fun rememberMobileHome(
             settings = { settingsNow.value() },
             dial = { dialNow.value(it) },
         ) {
+            override val canPullRefresh get() = !demo && refresh != null
+            override val pullRefreshing get() = refresh?.refreshing == true
+            override fun onPullRefresh() { if (canPullRefresh) refresh?.request(force = true) }
             override val audience get() = audienceNow.value
             override val greetingName get() = greetingNow.value
             override val weekNumber get() = weekNow.value

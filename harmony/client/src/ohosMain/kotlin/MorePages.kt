@@ -20,6 +20,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
+import com.xjtu.toolbox.home.PublicHomeFeeds
+import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
@@ -42,12 +44,23 @@ internal val campusPublicClient by lazy {
     }
 }
 
+private val busApi by lazy { BusApi(campusPublicClient) }
+
+internal fun publicHomeFeeds(cache: ScheduleCacheStore) = PublicHomeFeeds(
+    bus = busApi,
+    calendar = SchoolCalendarSourceCore(
+        legacyBody = { keyValueStore("phone").getString("calendar") },
+    ) { publicRequest(it) },
+    yellowPage = mobileYellowPageApi(campusPublicClient, cache),
+    rooms = publicRoomSource(campusPublicClient),
+)
+
 @Composable
 internal fun MorePage(
     route: AppRoute,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
-    cache: ScheduleCacheStore,
+    publicFeeds: PublicHomeFeeds,
     accountType: AccountType,
     onAskAgent: (com.xjtu.toolbox.agent.AgentForward) -> Unit,
 ) {
@@ -74,9 +87,9 @@ internal fun MorePage(
                 },
             )
         }
-        AppRoute.CampusBus -> BusScreen(remember { BusApi(campusPublicClient) }, onBack)
+        AppRoute.CampusBus -> BusScreen(publicFeeds.bus, onBack)
         AppRoute.YellowPage -> YellowPageScreen(
-            api = remember(cache) { mobileYellowPageApi(campusPublicClient, cache) },
+            api = publicFeeds.yellowPage,
             onBack = onBack,
         )
         AppRoute.Notification -> NotificationScreen(remember { PhoneNotices() }, onBack, onNavigate, onAskAgent = onAskAgent)
@@ -93,7 +106,7 @@ internal fun MorePage(
             val settings = remember { SettingsStore() }
             val legacyRead = remember { hints.getBoolean("rooms", false) }
             EmptyRoomScreen(
-                source = remember { publicRoomSource(campusPublicClient) },
+                source = publicFeeds.rooms,
                 accountType = accountType,
                 onBack = onBack,
                 showCdnTip = !settings.hasReadEmptyRoomCdnTip && !legacyRead,

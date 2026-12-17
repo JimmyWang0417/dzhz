@@ -38,7 +38,8 @@ object HomeStatsRefresher {
     private const val DAY = 24L * 60 * 60 * 1000L
 
     /** 卡片明细最多给几条：4×4 的大卡放得下这么多，小卡按高度能放几条就画几条。 */
-    private const val TILE_LINES = 8
+    private const val TILE_LINES = PublicHomeCards.TILE_LINES
+    private val publicCards = PublicHomeCards()
 
     private val runLock = Mutex()
 
@@ -79,56 +80,12 @@ object HomeStatsRefresher {
      * @param ttlNow 随状态变的 TTL，默认就是 [ttlMs]。
      */
     private class Source(
-        val route: AppRoute,
-        val ttlMs: Long,
-        val loginType: LoginType?,
-        val ttlNow: () -> Long = { ttlMs },
+        override val route: AppRoute,
+        override val ttlMs: Long,
+        override val loginType: LoginType?,
+        override val ttlNow: () -> Long = { ttlMs },
         val fetch: suspend (Context, SiteSession?) -> HomeStat?,
-    )
-
-    /**
-     * 一轮里的先后：整轮串行，排前面的先出结果。
-     * 首页最常看的（成绩、课程、图书馆座位、校园卡）在前；不常看或经常连不上的
-     * （刷卡记录）靠后；加餐券最后。不在表里的排最末。
-     */
-    private val runOrder: List<AppRoute> = listOf(
-        AppRoute.CampusCard, AppRoute.Attendance, AppRoute.Fitness, AppRoute.JwappScore, AppRoute.Library, AppRoute.Lms(),
-        AppRoute.Judge, AppRoute.Notification,
-        AppRoute.Iclassface, AppRoute.Coupon, AppRoute.EmptyRoom,
-    )
-
-    /**
-     * 此刻（当前或下一节）空着的教室，用户在空教室页常看的楼排前面。只认 CDN 的当天表，
-     * 和空教室页共用同一份磁盘缓存：页里已经查过今天的表就直接用，不再下一遍；
-     * 晚上 22 点后没有节次可看就不出。
-     */
-    private fun emptyRoomOverview(context: Context): HomeStat? {
-        val now = com.xjtu.toolbox.util.nowOnCampus()
-        val minute = now.hour * 60 + now.minute
-        val section = com.xjtu.toolbox.schedule.XjtuTime.getAllTimes()
-            .firstOrNull { (_, t) -> t.end.hour * 60 + t.end.minute > minute }?.first ?: return null
-        val prefs = com.xjtu.toolbox.platform.keyValueStore("empty_room")
-        val campus = prefs.getString("empty_room_last_campus")?.takeIf { it in com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS }
-            ?: "兴庆校区"
-        val buildings = com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS[campus].orEmpty()
-        val rooms = runCatching {
-            com.xjtu.toolbox.emptyroom.EmptyRoomApi(com.xjtu.toolbox.emptyroom.EmptyRoomCache(context))
-                .getEmptyRoomsMulti(campus, buildings.toSet())
-        }.getOrNull() ?: return null
-        val free = rooms.filter { it.status.getOrNull(section - 1) == 0 }
-        if (free.isEmpty()) return null
-        val favorites = prefs.getString("empty_room_last_buildings_$campus").orEmpty().split('|')
-        fun freeUntil(room: com.xjtu.toolbox.emptyroom.RoomInfo): Int =
-            (section..room.status.size).takeWhile { room.status[it - 1] == 0 }.lastOrNull() ?: section
-        val picks = free.sortedWith(compareByDescending<com.xjtu.toolbox.emptyroom.RoomInfo> { r -> favorites.any { r.name.startsWith(it) && it.isNotBlank() } }
-            .thenByDescending { freeUntil(it) }.thenBy { it.name }).take(TILE_LINES)
-        // 大字是空着的间数，明细列具体教室：卡片多大都有一个一眼能读的数
-        return HomeStat(
-            "${free.size} 间",
-            "${campus.removeSuffix("校区")} · 第 $section 节空闲",
-            picks.map { r -> HomeLine(r.name, "app:${AppRoute.EmptyRoom.id}", "空至第 ${freeUntil(r)} 节") },
-        )
-    }
+    ) : MobileHomeFeed
 
     /**
      * 首页各卡片的状态源。`manager` 只在需要「整条会话」的源里用（学业进度要按培养方案取一遍），
@@ -139,25 +96,8 @@ object HomeStatsRefresher {
 
     private fun sources(manager: SessionManager?): List<Source> = listOf(
         // 校车：下一班 + 余座。10 分钟一刷够用（班次表本身是按点走的），不登录取公开信息。
-        Source(AppRoute.CampusBus, 10 * 60 * 1000L, null) { _, _ ->
-            withContext(Dispatchers.IO) {
-                val runs = runCatching {
-                    com.xjtu.toolbox.bus.appBusApi.runs(com.xjtu.toolbox.util.todayOnCampus())
-                }.getOrNull() ?: return@withContext null
-                if (runs.isEmpty()) return@withContext null
-                // 「现在几点」用校区时区（和校车页同一套），不跟设备时区走
-                val nowMinutes = with(Clock.System.now()
-                    .toLocalDateTime(com.xjtu.toolbox.util.CampusTimeZone).time) { hour * 60 + minute }
-                fun minutes(run: com.xjtu.toolbox.bus.BusRun): Int {
-                    val h = run.time.substringBefore(':').toIntOrNull() ?: 0
-                    val m = run.time.substringAfter(':', "0").toIntOrNull() ?: 0
-                    return h * 60 + m
-                }
-                val next = runs.filter { minutes(it) >= nowMinutes }.minByOrNull(::minutes)
-                    ?: runs.minByOrNull(::minutes)
-                    ?: return@withContext null
-                HomeStat(next.time, "${next.from} → ${next.to} · 余 ${next.seatsLeft} 座")
-            }
+        Source(AppRoute.CampusBus, PublicHomeCards.BUS_MS, null) { _, _ ->
+            withContext(Dispatchers.IO) { publicCards.bus(com.xjtu.toolbox.bus.appBusApi) }
         },
         // 学业进度：已修学分 / 要求学分。按天刷（培养方案不会一天变几次），要登录教务。
         Source(AppRoute.DegreeProgress, 1 * DAY, LoginType.JWXT) { ctx, _ ->
@@ -176,18 +116,11 @@ object HomeStatsRefresher {
                 HomeStat(value, "${raw.planName} · 已修学分")
             }
         },
-        Source(AppRoute.YellowPage, 7 * DAY, null) { ctx, _ ->
-            val data = com.xjtu.toolbox.yellowpage.appYellowPageApi(ctx, roundAccount).getData()
-            HomeStat("${data.departments.size} 个机构", "常用校内电话")
+        Source(AppRoute.YellowPage, PublicHomeCards.YELLOW_PAGE_MS, null) { ctx, _ ->
+            publicCards.yellowPage(com.xjtu.toolbox.yellowpage.appYellowPageApi(ctx, roundAccount))
         },
-        Source(AppRoute.SchoolCalendar, 1 * DAY, null) { _, _ ->
-            val terms = com.xjtu.toolbox.calendar.SchoolCalendarApi().terms()
-            val today = com.xjtu.toolbox.util.todayOnCampus()
-            val term = terms.firstOrNull { it.currentWeek(today) > 0 } ?: terms.firstOrNull { it.startDate > today }
-                ?: return@Source null
-            val events = term.events.filter { it.endDate >= today }.sortedBy { it.startDate }.take(TILE_LINES)
-            HomeStat(term.currentWeek(today).takeIf { it > 0 }?.let { "第 $it 周" } ?: "学期未开始", term.termName,
-                events.map { HomeLine("${it.startDate.monthNumber}/${it.startDate.dayOfMonth} · ${it.name}") })
+        Source(AppRoute.SchoolCalendar, PublicHomeCards.CALENDAR_MS, null) { _, _ ->
+            publicCards.calendar(com.xjtu.toolbox.calendar.SchoolCalendarApi())
         },
         // 学期总结卡：刚结束的学期还没生成时亮「已就绪」，进入新学期也照样提醒
         Source(AppRoute.TermReport, 1 * DAY, null) { ctx, _ ->
@@ -392,8 +325,11 @@ object HomeStatsRefresher {
         },
 
         // 空教室：读 CDN 的当天占用表（不用登录），算出此刻空着哪些教室。十分钟一算，表本身当天只下一次。
-        Source(AppRoute.EmptyRoom, 10 * 60 * 1000L, null) { ctx, _ ->
-            withContext(Dispatchers.IO) { emptyRoomOverview(ctx) }
+        Source(AppRoute.EmptyRoom, PublicHomeCards.ROOM_MS, null) { ctx, _ ->
+            val source = com.xjtu.toolbox.emptyroom.AppEmptyRoomSource(
+                null, com.xjtu.toolbox.emptyroom.EmptyRoomCache(ctx),
+            )
+            withContext(Dispatchers.IO) { publicCards.emptyRoom(source) }
         },
 
         // 教务通知：来源跟用户在设置里勾的一致，小组件和系统通知共用。
@@ -557,7 +493,7 @@ object HomeStatsRefresher {
             firstRunInProcess = false
             val existing = HomeStats.collect(context, null).keys
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
-            for (s in sources(manager).sortedWith(compareBy<Source> { it.loginType != null }.thenBy { runOrder.indexOf(it.route).let { i -> if (i < 0) Int.MAX_VALUE else i } })) {
+            for (s in MobileHomeFeed.ordered(sources(manager))) {
                 if (s.loginType != null && !canLogin) continue
                 if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
                 val last = stamps[s.route.id] ?: 0L
@@ -565,9 +501,9 @@ object HomeStatsRefresher {
                 // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到共享下限。
                 // 但绝不为它新登录——要登录的源只在会话近期确认有效（取数不会登录）时提前取，
                 // 否则照原有效期走，失败退避也原样保留：会话坏了时下拉 / 进出页面不会变成连环登录（统一认证会限流）
-                val early = (force || s.route.id == focus?.id) &&
-                    (s.loginType == null || manager?.getSiteOrNull(s.loginType.siteKey())?.recentlyValidated == true)
-                val ttl = HomeRefreshPolicy.interval(s.ttlNow(), early)
+                val ttl = s.interval(force, focus) { type ->
+                    manager?.getSiteOrNull(type.siteKey())?.recentlyValidated == true
+                }
                 if (!HomeRefreshPolicy.due(now, last, ttl, coldStart && !hasContent)) {
                     Log.d(TAG, "${s.route.id}: 未到期，跳过（距上次 ${(now - last) / 60000} 分钟，TTL ${ttl / 60000} 分钟）")
                     continue

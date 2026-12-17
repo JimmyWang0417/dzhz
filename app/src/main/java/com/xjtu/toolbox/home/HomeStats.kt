@@ -80,10 +80,10 @@ object HomeStats {
     }
 
     /** 失败后的重试间隔。见 [markFailed]。 */
-    const val FAILURE_RETRY_MS = 30L * 60 * 1000L
+    const val FAILURE_RETRY_MS = HomeRefreshPolicy.FAILURE_RETRY_MS
 
     /** 「拉成功但没数据」的重试间隔。见 [markEmpty]。 */
-    const val EMPTY_RETRY_MS = 1L * 60 * 60 * 1000L
+    const val EMPTY_RETRY_MS = HomeRefreshPolicy.EMPTY_RETRY_MS
 
     fun markFetched(context: Context, route: AppRoute, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching { DataCache(context, accountId).put(stampKey(route.id), System.currentTimeMillis().toString()) }
@@ -99,7 +99,7 @@ object HomeStats {
      */
     fun markFailed(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
-            val fakeLast = System.currentTimeMillis() - ttlMs + FAILURE_RETRY_MS
+            val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = true)
             DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
         }
     }
@@ -113,7 +113,7 @@ object HomeStats {
      */
     fun markEmpty(context: Context, route: AppRoute, ttlMs: Long, accountId: String? = com.xjtu.toolbox.account.AccountContext.activeAccountId) {
         runCatching {
-            val fakeLast = System.currentTimeMillis() - ttlMs + EMPTY_RETRY_MS
+            val fakeLast = HomeRefreshPolicy.retryStamp(System.currentTimeMillis(), ttlMs, failed = false)
             DataCache(context, accountId).put(stampKey(route.id), fakeLast.toString())
         }
     }

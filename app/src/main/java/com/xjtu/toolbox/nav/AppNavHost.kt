@@ -233,14 +233,10 @@ fun AppNavHost(
  */
 @Composable
 private fun RefreshHomeOnReturn(backStack: NavBackStack) {
-    androidx.compose.runtime.LaunchedEffect(backStack) {
-        var lastTop: AppRoute? = null
-        androidx.compose.runtime.snapshotFlow { backStack.lastOrNull() as? AppRoute }.collect { top ->
-            val from = lastTop
-            lastTop = top
-            if (top is AppRoute.Main && from != null) refreshHomeAfterLeaving(from)
-        }
-    }
+    com.xjtu.toolbox.home.RefreshHomeOnReturn(
+        current = { backStack.lastOrNull() as? AppRoute },
+        onReturn = ::refreshHomeAfterLeaving,
+    )
 }
 
 /**

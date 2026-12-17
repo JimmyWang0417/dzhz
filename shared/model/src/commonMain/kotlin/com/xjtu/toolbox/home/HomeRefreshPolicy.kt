@@ -2,6 +2,12 @@ package com.xjtu.toolbox.home
 
 /** 首页和收纳共用的源有效期。调用方只在已具备登录条件时请求提前刷新。 */
 object HomeRefreshPolicy {
+    const val FAILURE_RETRY_MS = 30L * 60 * 1000
+    const val EMPTY_RETRY_MS = 60L * 60 * 1000
+
+    fun retryStamp(now: Long, ttlMs: Long, failed: Boolean): Long =
+        now - ttlMs + if (failed) FAILURE_RETRY_MS else EMPTY_RETRY_MS
+
     const val NOTICES_MS = 4 * 60 * 60 * 1000L
     const val LMS_MS = 24 * 60 * 60 * 1000L
     private const val FORCE_MIN_MS = 30_000L

@@ -1,0 +1,84 @@
+package com.xjtu.toolbox.home
+
+import com.xjtu.toolbox.bus.BusRun
+import com.xjtu.toolbox.bus.BusSource
+import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.emptyroom.CAMPUS_BUILDINGS
+import com.xjtu.toolbox.emptyroom.EmptyRoomSource
+import com.xjtu.toolbox.emptyroom.RoomInfo
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.schedule.XjtuTime
+import com.xjtu.toolbox.util.nowOnCampus
+import com.xjtu.toolbox.yellowpage.YellowPageSource
+import kotlinx.datetime.LocalDateTime
+
+/** 公开卡片与详情页使用相同的数据源。时间和楼栋偏好均按校园口径读取。 */
+class PublicHomeCards(
+    private val now: () -> LocalDateTime = { nowOnCampus() },
+    private val roomPrefs: () -> KeyValueStore = { keyValueStore("empty_room") },
+) {
+    companion object {
+        const val TILE_LINES = 8
+        const val ROOM_MS = 10 * 60 * 1000L
+        const val BUS_MS = 10 * 60 * 1000L
+        const val CALENDAR_MS = 24 * 60 * 60 * 1000L
+        const val YELLOW_PAGE_MS = 7 * CALENDAR_MS
+    }
+
+    suspend fun bus(source: BusSource): HomeStat? {
+        val runs = source.runs(now().date)
+        val time = now()
+        val nowMinutes = time.hour * 60 + time.minute
+        fun minutes(run: BusRun): Int {
+            val h = run.time.substringBefore(':').toIntOrNull() ?: 0
+            val m = run.time.substringAfter(':', "0").toIntOrNull() ?: 0
+            return h * 60 + m
+        }
+        val next = runs.filter { minutes(it) >= nowMinutes }.minByOrNull(::minutes)
+            ?: runs.minByOrNull(::minutes)
+            ?: return null
+        return HomeStat(next.time, "${next.from} → ${next.to} · 余 ${next.seatsLeft} 座")
+    }
+
+    suspend fun calendar(source: SchoolCalendarSource): HomeStat? {
+        val terms = source.terms()
+        val today = now().date
+        val term = terms.firstOrNull { it.currentWeek(today) > 0 } ?: terms.firstOrNull { it.startDate > today }
+            ?: return null
+        val events = term.events.filter { it.endDate >= today }.sortedBy { it.startDate }.take(TILE_LINES)
+        return HomeStat(term.currentWeek(today).takeIf { it > 0 }?.let { "第 $it 周" } ?: "学期未开始", term.termName,
+            events.map { HomeLine("${it.startDate.monthNumber}/${it.startDate.dayOfMonth} · ${it.name}") })
+    }
+
+    suspend fun yellowPage(source: YellowPageSource): HomeStat {
+        val data = source.getData()
+        return HomeStat("${data.departments.size} 个机构", "常用校内电话")
+    }
+
+    suspend fun emptyRoom(source: EmptyRoomSource): HomeStat? {
+        val now = now()
+        val minute = now.hour * 60 + now.minute
+        val section = XjtuTime.getAllTimes()
+            .firstOrNull { (_, t) -> t.end.hour * 60 + t.end.minute > minute }?.first ?: return null
+        val prefs = roomPrefs()
+        val campus = prefs.getString("empty_room_last_campus")?.takeIf { it in CAMPUS_BUILDINGS }
+            ?: "兴庆校区"
+        val buildings = CAMPUS_BUILDINGS[campus].orEmpty()
+        val rooms = source.rooms(campus, buildings.toSet(), now.date.toString(), false, false) { _, _ -> }
+        val free = rooms.filter { it.status.getOrNull(section - 1) == 0 }
+        if (free.isEmpty()) return null
+        val favorites = prefs.getString("empty_room_last_buildings_$campus").orEmpty().split('|')
+        fun freeUntil(room: RoomInfo): Int =
+            (section..room.status.size).takeWhile { room.status[it - 1] == 0 }.lastOrNull() ?: section
+        val picks = free.sortedWith(compareByDescending<RoomInfo> { r -> favorites.any { r.name.startsWith(it) && it.isNotBlank() } }
+            .thenByDescending { freeUntil(it) }.thenBy { it.name }).take(TILE_LINES)
+        // 大字是空着的间数，明细列具体教室：卡片多大都有一个一眼能读的数
+        return HomeStat(
+            "${free.size} 间",
+            "${campus.removeSuffix("校区")} · 第 $section 节空闲",
+            picks.map { r -> HomeLine(r.name, "app:${AppRoute.EmptyRoom.id}", "空至第 ${freeUntil(r)} 节") },
+        )
+    }
+}

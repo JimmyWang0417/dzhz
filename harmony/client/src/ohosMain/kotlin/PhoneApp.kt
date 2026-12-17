@@ -17,7 +17,6 @@ import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
-import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
@@ -171,6 +170,17 @@ internal fun PhoneApp() {
             val schedule = remember(epoch, active?.accountId, loggedIn) {
                 PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
             }
+            val publicFeeds = remember(schedule) { publicHomeFeeds(schedule.screenCache) }
+            val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
+            val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
+            val publicStats = rememberPublicHomeStats(
+                feeds = publicFeeds,
+                requests = homeRefresh,
+                enabled = homeReady,
+                isCurrent = schedule.captureSession(),
+                isOnline = ::defaultNetworkOnline,
+                currentRoute = { navigator.current },
+            )
             val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
             val agentOwner = remember(agent) { PageOwner() }
             DisposableEffect(agentOwner) {
@@ -416,6 +426,7 @@ internal fun PhoneApp() {
                                         // has no collapse limit and consumes every upward drag.
                                         current == AppRoute.Main -> MobileHomePage(
                                             host = PhoneHome(
+                                                publicStats, homeRefresh.takeIf { homeReady },
                                                 homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
                                                 homeAccount?.nickname,
                                                 schedule.takeIf { homeAccount != null }, campusCard, announcements, ::external, ::open,
@@ -485,12 +496,7 @@ internal fun PhoneApp() {
                                             source = remember(epoch) { accounts.schoolCourses(epoch) },
                                             onBack = ::back,
                                         )
-                                        current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-                                            remember {
-                                                SchoolCalendarSourceCore(
-                                                    legacyBody = { keyValueStore("phone").getString("calendar") },
-                                                ) { publicRequest(it) }
-                                            }, ::back)
+                                        current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(publicFeeds.calendar, ::back)
                                         current == AppRoute.JwappScore -> {
                                             val scores = remember { KtorScores(accounts, epoch) }
                                             JwappScoreScreen(
@@ -545,7 +551,7 @@ internal fun PhoneApp() {
                                             focusFileUri = current.focusFileUri,
                                             dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
                                         )
-                                        current in moreRoutes -> MorePage(current, ::back, ::open, schedule.screenCache, accountType, ::forwardToAgent)
+                                        current in moreRoutes -> MorePage(current, ::back, ::open, publicFeeds, accountType, ::forwardToAgent)
                                     }
                                 }
                             }
@@ -584,6 +590,8 @@ internal fun PhoneApp() {
 
 @Composable
 private fun PhoneHome(
+    publicStats: Map<String, HomeStat>,
+    refresh: MobileHomeRefresh?,
     audience: AccountType,
     nickname: String?,
     schedule: PhoneScheduleHost?,
@@ -622,9 +630,10 @@ private fun PhoneHome(
         )
     }
     val snapshot = schedule?.takeIf { sessionReady }?.let { campusCard.homeSnapshot(it.accountId) }
-    val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision) {
-        if (schedule == null || !sessionReady) emptyMap()
+    val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision, publicStats) {
+        if (schedule == null || !sessionReady) publicStats
         else buildMap {
+            putAll(publicStats)
             val cache = schedule.screenCache
             putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date, rememberCourseNames = false))
             if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
@@ -634,6 +643,7 @@ private fun PhoneHome(
     val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
     return key(schedule, dial) {
         rememberMobileHome(
+            refresh = refresh,
             today = now.date,
             audience = audience,
             nickname = nickname,

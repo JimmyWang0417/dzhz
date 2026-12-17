@@ -182,7 +182,7 @@ class ShellChecks(unittest.TestCase):
             self.assertIn('MobileHomePage(', code)
             for duplicated in ('ServiceSearchContent(', 'HomeTopActions(', 'HomeSettingsSheet('):
                 self.assertNotIn(duplicated, code)
-        for entry in [common / 'calendar/SchoolCalendarApi.kt', kotlin / 'PhoneApp.kt']:
+        for entry in [common / 'calendar/SchoolCalendarApi.kt', kotlin / 'MorePages.kt']:
             self.assertIn('SchoolCalendarSourceCore(', entry.read_text())
         self.assertIn('CdnRoomSource(', (common / 'emptyroom/AppEmptyRoomSource.kt').read_text())
         self.assertIn('publicRoomSource(', (kotlin / 'MorePages.kt').read_text())
