@@ -731,6 +731,8 @@ abstract class SiteSession(
 
     private fun isTextualResponse(response: Response): Boolean {
         val ct = response.header("Content-Type")?.lowercase() ?: return true
+        // docx/pptx/xlsx（vnd.openxmlformats-officedocument.*）、odt 等类型名里也带 xml、text，但它们是二进制附件
+        if ("officedocument" in ct || "opendocument" in ct) return false
         return "json" in ct || "html" in ct || "text" in ct || "xml" in ct || "javascript" in ct
     }
 
