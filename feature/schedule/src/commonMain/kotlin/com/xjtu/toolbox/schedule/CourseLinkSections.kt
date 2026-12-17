@@ -107,10 +107,12 @@ fun CourseLinkSections(
     }
     // 考勤跟角标共用开关：要单独登录一次考勤站点，没开的人不该为点开一门课付这个代价。
     val attendanceEnabled = ScheduleCapability.ATTENDANCE in host.honored && host.attendanceBadgeEnabled
-    var record by remember(course.courseCode, occurrence?.week) {
+    // 键要能区分课：宽屏右栏切换选中的课时这块会被复用；只用课程号的话，网页端（课程号都为空）
+    // 或同一门课一周两次时，会一直显示上一节课的考勤。
+    var record by remember(course, occurrence) {
         mutableStateOf<com.xjtu.toolbox.attendance.AttendanceWaterRecord?>(null)
     }
-    LaunchedEffect(course.courseCode, occurrence?.week, attendanceEnabled, termCode) {
+    LaunchedEffect(course, occurrence, attendanceEnabled, termCode) {
         val week = occurrence?.week ?: return@LaunchedEffect
         if (!attendanceEnabled) return@LaunchedEffect
         // 用户点开了详情正在等，豁免站点级失败冷却。

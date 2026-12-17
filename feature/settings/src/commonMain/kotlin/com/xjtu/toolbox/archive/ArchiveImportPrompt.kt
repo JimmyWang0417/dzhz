@@ -77,7 +77,7 @@ object ArchiveImportPrompt {
         return if (skipped > 0) "有 $skipped 条在本机用不上，会跳过。" else ""
     }
 
-    // ── 兼容旧调用（[ArchiveImportPlan.summary]）──
+    // ── 按档位给出差异摘要（[ArchiveImportPlan.summary] 与网页换档位时都用它）──
     fun diffSummary(mode: ArchiveImportMode, diff: ArchiveImportDiff): String =
         if (mode == ArchiveImportMode.MIRROR) mirrorSummary(diff) else mergeSummary(diff)
 }

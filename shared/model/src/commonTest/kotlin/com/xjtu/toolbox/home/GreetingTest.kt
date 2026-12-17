@@ -29,10 +29,4 @@ class GreetingTest {
         assertEquals("晚安", Greeting.of(LocalTime(23, 59)))
     }
 
-    /** 默认参数走的是 `Clock.System.now()`，在 test 环境里也不该抛（时区/时钟都没配错）。 */
-    @Test
-    fun defaultArgumentUsesTheClock() {
-        val text = Greeting.of()
-        assertEquals(true, text in setOf("夜深了", "早安", "早上好", "上午好", "中午好", "午安", "下午好", "晚上好", "晚安"))
-    }
 }

@@ -15,7 +15,7 @@ class VenueSession : CasSiteSession(SITE_KEY, "场馆预订", mustUseWebVpn = fa
      */
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean =
         super.isAuthFailureResponse(response, bodyPreview) ||
-            response.request.url.encodedPath.startsWith("/web/login/") ||
+            com.xjtu.toolbox.webvpn.WebVpnUtil.originalPath(response.request.url).startsWith("/web/login/") ||
             bodyPreview?.contains(NOT_LOGGED_IN) == true
 
     companion object {

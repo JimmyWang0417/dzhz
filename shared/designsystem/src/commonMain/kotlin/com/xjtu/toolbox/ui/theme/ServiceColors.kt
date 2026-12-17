@@ -15,14 +15,10 @@ private enum class ServiceAccent(val light: Color, val dark: Color) {
 
 /**
  * 插件页自己声明的颜色（清单里的 `pages[].iconColor`，`#RRGGBB`）。
- * 解析不了就返回 null，调用方退回默认色。
+ * 解析不了就返回 null，调用方退回默认色。和课程配色同一个解析器：只认十六进制字符，
+ * 不会把 `"+12345"`、`"-12345"` 这种 `toLongOrNull(16)` 放过的写法当成颜色。
  */
-fun serviceColorOverride(hex: String): Color? {
-    val text = hex.trim().removePrefix("#")
-    if (text.length != 6) return null
-    val rgb = text.toLongOrNull(16) ?: return null
-    return Color(0xFF000000L or rgb)
-}
+fun serviceColorOverride(hex: String): Color? = com.xjtu.toolbox.schedule.CourseColors.parseHex(hex)
 
 /** 功能入口的分组配色。通知公告使用语义红色。 */
 @Composable

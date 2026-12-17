@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  待办小组件的一行：左边一道色条（作业按科目取课表的课程色，其余按分类色，setColorFilter 着色），
-  科目、标题，右边截止时间。由代码逐行 addView 进 widget_todo_list。
+  待办小组件的一行：左边一道色条（作业按科目取课表的课程色，其余按分类色，纯色背景 + 轮廓圆角，
+  见 WidgetColorBlock.kt 的 setColorBlock），科目、标题，右边截止时间。由代码逐行 addView 进 widget_todo_list。
+  clipToOutline 必须开，轮廓半径才会把色条裁成圆头（#966）。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_todo_row"
@@ -15,6 +16,7 @@
         android:id="@+id/widget_todo_accent"
         android:layout_width="3dp"
         android:layout_height="14dp"
+        android:clipToOutline="true"
         android:importantForAccessibility="no" />
 
     <TextView

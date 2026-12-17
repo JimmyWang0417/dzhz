@@ -7,6 +7,9 @@ dependencies {
     compileOnly("com.android.tools.build:gradle-api:${libs.versions.agp.get()}")
     compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
     compileOnly("org.jetbrains.compose:compose-gradle-plugin:${libs.versions.composeMultiplatform.get()}")
+    // ComposeLookaheadPatch 写 ASM 访问器；运行期用 AGP 自带的那份。版本与 AGP 依赖的一致（buildEnvironment 可查），
+    // 构建机缓存里本来就有，不用再从 Maven Central 下载（新版本曾被限流 429）
+    compileOnly("org.ow2.asm:asm:9.9")
 }
 
 kotlin {
@@ -29,6 +32,10 @@ gradlePlugin {
         register("kmpCompose") {
             id = "toolbox.kmp.compose"
             implementationClass = "KmpComposeConventionPlugin"
+        }
+        register("composeLookaheadPatch") {
+            id = "toolbox.compose.lookahead-patch"
+            implementationClass = "ComposeLookaheadPatchPlugin"
         }
     }
 }

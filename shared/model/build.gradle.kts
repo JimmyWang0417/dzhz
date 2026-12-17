@@ -6,6 +6,8 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            // 拼音搜索匹配：各功能模块经 :shared:model 拿到 matchesSearch
+            api(libs.kmp.pinyin)
             // ⚠️ 唯一例外：`InboxStore.version` 是 Compose 快照状态（界面靠它重组），只要 runtime，不开 Compose 编译器插件。
             implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
         }

@@ -103,7 +103,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
  * - 书架（含阅读进度与「移出」）；
  * - 全文库（关键词检索 / 中图法分类浏览交替）。
  *
- * 两栏的内容区就是下面那两个 `internal` 组合函数（`:app` 的 `TextbookScreen` 也调它们，
+ * 两栏的内容区就是下面那两个 `internal` 组合函数（`:feature:jiaocai` 的 `TextbookScreen` 也调它们，
  * 一份代码两处用）—— 桌面端这条路由只画这两栏，不假装有「查教材」那一栏（它的取数还在
  * `jiaocai` 域里）。默认落在**全文库**那一栏，与 `:app` 的 `initialTab = 2` 同一条口径。
  */
@@ -116,8 +116,8 @@ fun Jiaocai1LibraryScreen(
     onImportPdf: (() -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
-    // 与 `:app` 的 TextbookScreen 同一条口径：两个 ViewModel 的会话过期都交给导航层
-    // （`:core` 的 [LocalAuthExpiry]，见那个端口的 KDoc）。
+    // 与 `:feature:jiaocai` 的 TextbookScreen 同一条口径：两个 ViewModel 的会话过期都交给导航层
+    // （`:shared:navigation` 的 [LocalAuthExpiry]，见那个端口的 KDoc）。
     if (vm.authExpired) {
         LaunchedEffect(vm) {
             vm.authExpired = false
@@ -231,7 +231,6 @@ fun Jiaocai1BrowseContent(
             books = vm.books,
             result = vm.result,
             loading = vm.loading,
-            loadingMore = vm.loadingMore,
             moreFailed = vm.moreFailed,
             error = vm.error,
             images = images,
@@ -517,7 +516,6 @@ private fun SearchTab(
     books: List<Jiaocai1Book>,
     result: Jiaocai1SearchResult?,
     loading: Boolean,
-    @Suppress("UNUSED_PARAMETER") loadingMore: Boolean,
     moreFailed: Boolean,
     error: String?,
     images: Jiaocai1PageImages,

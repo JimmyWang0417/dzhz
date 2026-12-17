@@ -185,7 +185,7 @@ class SettingsStoreTest {
 
     @Test
     fun `老值一次性读成规范值：存的是 BottomTab 名字，升级上来不用重设`() {
-        // 规范化在**各端读的时候**做（`:app` 的 BottomBarTabs、桌面的 desktopStartTarget、浏览器的 webStartTarget）：
+        // 规范化在**各端读的时候**做（`:shared:navigation` 的 BottomBarTabs、桌面的 desktopStartTarget、浏览器的 webStartTarget）：
         // 属性本身不翻译 —— 底栏格里还有 `notification`、`library` 这类路由 id，翻译在属性里做会把它们吃掉。
         assertEquals("home", SettingsStore.normalizeDefaultTab("HOME"))
         assertEquals("schedule", SettingsStore.normalizeDefaultTab("COURSES"))

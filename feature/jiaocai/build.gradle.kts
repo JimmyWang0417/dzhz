@@ -6,16 +6,14 @@ plugins {
 
 kotlin {
     sourceSets {
+        androidMain.dependencies {
+            implementation("androidx.input:input-motionprediction:1.0.0")
+        }
         commonMain.dependencies {
             api(project(":shared:model"))
             api(project(":shared:navigation"))
             api(project(":shared:designsystem"))
             api(project(":shared:network"))
-        }
-        androidMain.dependencies {
-            implementation(libs.androidx.ink.brush)
-            implementation(libs.androidx.ink.rendering)
-            implementation(libs.androidx.ink.strokes)
         }
         jvmTest.dependencies {
             // 教材全文库那一族的 serve 支（`ServeJiaocai1Api`）要喂假响应；

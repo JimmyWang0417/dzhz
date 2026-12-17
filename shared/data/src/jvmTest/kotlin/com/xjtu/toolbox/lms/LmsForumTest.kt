@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.util.AppJson
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -170,37 +171,28 @@ class LmsForumTest {
         }
         """.trimIndent()
 
-        val json = parseJson(sampleJson)
-        val resultObj = json["result"]?.jsonObject
-        assertNotNull(resultObj)
-
-        val topicsArray = resultObj!!["topics"]
-        assertNotNull(topicsArray)
-
-        val topic1 = LmsForumTopic(
-            id = 30001,
-            categoryId = 20001,
-            title = "测试讨论主题一",
-            content = "<p>测试帖子正文内容1</p>",
-            createdAt = "2026-10-09T14:33:15Z",
-            createdBy = LmsForumUser(id = 101, name = "测试学生A", role = "student"),
-            replyCount = 1,
-            likeCount = 0,
-            currentUserRead = true,
-            userVisitsNumber = 10,
-            uploads = listOf(
-                LmsUpload(id = 50001, name = "mock_attachment_1.png", type = "image", size = 102400)
-            )
-        )
-
+        // 真跑生产解析（以前这里手搓了一个 LmsForumTopic 再断言它自己，解析坏了也照样绿）
+        val topics = parseJson(sampleJson)["result"]!!.jsonObject["topics"]!!.jsonArray
+            .map { extractForumTopic(it.jsonObject, categoryId = 20001) }
+        assertEquals(2, topics.size)
+        val topic1 = topics[0]
+        assertEquals(30001, topic1.id)
+        assertEquals(20001, topic1.categoryId)
         assertEquals("测试讨论主题一", topic1.title)
         assertEquals("测试学生A", topic1.createdBy.name)
         assertEquals("学生", topic1.createdBy.roleLabel)
         assertEquals(1, topic1.replyCount)
         assertEquals(10, topic1.userVisitsNumber)
+        assertTrue(topic1.currentUserRead)
         assertEquals(1, topic1.uploads.size)
         assertEquals("mock_attachment_1.png", topic1.uploads.first().name)
         assertFalse(topic1.isTopped)
+        // 第二条缺了 nickname / updated_at / 置顶字段：照样解析，取缺省值
+        val topic2 = topics[1]
+        assertEquals("测试讨论主题二", topic2.title)
+        assertNull(topic2.updatedAt)
+        assertTrue(topic2.uploads.isEmpty())
+        assertFalse(topic2.isTopped)
     }
 
     @Test
@@ -240,34 +232,19 @@ class LmsForumTest {
         }
         """.trimIndent()
 
-        val json = parseJson(replyJson)
-        val list = json["result"]
-        assertNotNull(list)
-
-        val reply = LmsForumReply(
-            id = 40001,
-            topicId = 30001,
-            content = "<p>测试回帖正文解答</p>",
-            createdAt = "2026-10-10T07:38:00Z",
-            createdBy = LmsForumUser(id = 103, name = "测试学生C", userNo = "2026000001"),
-            likeCount = 1,
-            currentUserLiked = true,
-            comments = listOf(
-                LmsForumComment(
-                    id = 501,
-                    content = "<p>收到回复，谢谢！</p>",
-                    createdAt = "2026-10-10T08:00:00Z",
-                    createdBy = LmsForumUser(id = 101, name = "测试学生A")
-                )
-            )
-        )
-
+        val replies = parseJson(replyJson)["result"]!!.jsonArray
+            .map { extractForumReply(it.jsonObject, topicId = 30001) }
+        assertEquals(1, replies.size)
+        val reply = replies.single()
         assertEquals(40001, reply.id)
+        assertEquals(30001, reply.topicId)
+        assertEquals("<p>测试回帖正文解答</p>", reply.content)
         assertEquals("测试学生C", reply.createdBy.name)
         assertEquals("2026000001", reply.createdBy.userNo)
         assertTrue(reply.currentUserLiked)
         assertEquals(1, reply.likeCount)
         assertEquals(1, reply.comments.size)
         assertEquals("测试学生A", reply.comments.first().createdBy.name)
+        assertEquals("<p>收到回复，谢谢！</p>", reply.comments.first().content)
     }
 }

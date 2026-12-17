@@ -60,9 +60,9 @@ class YearSeasonsTest {
     @Test
     fun swipeAfterMidnightIsNotEarlyRising() {
         val line = traces(txs = listOf(meal(day, "00:20"))).line(day, mutableSetOf())!!
-        assertFalse("起得真早" in line, line)
+        assertFalse("天大概刚亮" in line, line)
         assertTrue(line.startsWith("凌晨 0 点还在刷卡"), line)
-        assertTrue(traces(txs = listOf(meal(day, "07:05"))).line(day, mutableSetOf())!!.contains("起得真早"))
+        assertTrue(traces(txs = listOf(meal(day, "07:05"))).line(day, mutableSetOf())!!.contains("天大概刚亮"))
     }
 
     @Test
@@ -87,7 +87,7 @@ class YearSeasonsTest {
 
     @Test
     fun firstClassBeatsFestivalsForASlot() {
-        val days = listOf(LocalDate(2026, 3, 3), LocalDate(2026, 4, 5), LocalDate(2026, 5, 1), LocalDate(2026, 3, 30))
+        val days = listOf(LocalDate(2026, 3, 3), LocalDate(2026, 5, 1), LocalDate(2026, 3, 30))
         val courses = YearCourses(
             courses = 1, sections = 2, perMonth = List(12) { 0 }, early = 0,
             topTeacher = null, topBuilding = null, topCourse = null, firstClass = LocalDate(2026, 3, 2) to "大学物理",
@@ -99,6 +99,49 @@ class YearSeasonsTest {
         val spring = list.first { it.key == SeasonKey.SPRING }
         assertTrue(spring.items.any { it.title == "今年第一节课" }, "节日再多也不能把第一节课挤掉：${spring.items.map { it.title }}")
         assertTrue(spring.items.first { it.title == "今年第一节课" }.priority > spring.items.filter { it.title == "元宵" }.maxOf { it.priority })
+    }
+
+    @Test
+    fun kaoyanOnlyShownForGraduatingCohort() {
+        val dec = LocalDate(2026, 12, 26)
+        val kaoyanDay = LocalDate(2026, 12, 19)
+        val nonGrad = seasons(
+            year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
+            traces = traces(txs = listOf(meal(kaoyanDay, "12:00"))), specialDays = emptyList(),
+            includeKaoyan = false,
+        ).first { it.key == SeasonKey.WINTER_END }
+        assertFalse(nonGrad.items.any { it.title == "考研" }, "非毕业年级不展示考研")
+
+        val grad = seasons(
+            year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
+            traces = traces(txs = listOf(meal(kaoyanDay, "12:00"))), specialDays = emptyList(),
+            includeKaoyan = true,
+        ).first { it.key == SeasonKey.WINTER_END }
+        assertTrue(grad.items.any { it.title == "考研" }, "毕业年级展示考研")
+
+        val gaokaoDay = LocalDate(2026, 6, 7)
+        val nonFresh = seasons(
+            year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
+            traces = traces(txs = listOf(meal(gaokaoDay, "12:00"))), specialDays = emptyList(),
+            includeGaokao = false,
+        ).first { it.key == SeasonKey.SUMMER }
+        assertFalse(nonFresh.items.any { it.title == "高考" }, "非大一新生不展示高考")
+
+        val fresh = seasons(
+            year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
+            traces = traces(txs = listOf(meal(gaokaoDay, "12:00"))), specialDays = emptyList(),
+            includeGaokao = true, isNewIntake = true,
+        )
+        assertTrue(fresh.first { it.key == SeasonKey.SUMMER }.items.any { it.title == "高考" }, "大一新生展示高考")
+        val freshOpening = fresh.first { it.key == SeasonKey.AUTUMN }.items.first { it.title == "开学典礼" }.line
+        assertTrue("7101 个人里的一个" in freshOpening, "大一新生开学典礼不串辈：$freshOpening")
+        val seniorOpening = nonFresh.let {
+            seasons(
+                year = 2026, until = dec, courses = null, card = null, txs = emptyList(),
+                traces = traces(), specialDays = emptyList(),
+            ).first { s -> s.key == SeasonKey.AUTUMN }.items.first { item -> item.title == "开学典礼" }.line
+        }
+        assertTrue("学号又老了一届" in seniorOpening, "老生展示学号老了一届：$seniorOpening")
     }
 
     @Test

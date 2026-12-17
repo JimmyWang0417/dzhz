@@ -49,7 +49,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.6",
-            includePreview = false,
+            track = UpdateTrack.STABLE,
         )
 
         assertNotNull(result)
@@ -67,7 +67,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.7",
-            includePreview = true,
+            track = UpdateTrack.BETA,
         )
 
         assertNotNull(result)
@@ -76,40 +76,64 @@ class AppUpdaterPickReleaseTest {
     }
 
     @Test
-    fun pickRelease_betaTrackSkipsDev_devTrackIncludesDev() {
+    fun pickRelease_betaTrackSkipsDev_devTrackOnlyTakesDevApp() {
         val releases = buildJsonArray {
             add(buildReleaseJson(tagName = "v6.3.0", name = "v6.3.0", prerelease = false))
-            add(buildReleaseJson(tagName = "v6.3.1-dev.3", name = "6.3.1-dev.3", prerelease = true))
+            // 同包名旧开发版（含过渡版）：主应用的包
+            add(buildReleaseJson(tagName = "legacy-dev-transition", name = "6.3.1-dev.3", prerelease = true))
+            // Dev 应用（#926）：name 带 Dev- 前缀，tag 仍是 vX.Y.Z-dev.N
+            add(buildReleaseJson(tagName = "v6.3.1-dev.4", name = "Dev-6.3.1-dev.4", prerelease = true))
+            add(buildReleaseJson(tagName = "v6.3.1-beta.1", name = "6.3.1-beta.1", prerelease = true))
         }
 
         // stable 只看正式版
-        val stablePick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.STABLE)
-        assertEquals("6.3.0", stablePick!!.version)
+        assertEquals("6.3.0", AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.STABLE)!!.version)
 
-        // beta 不接收 dev，回落到 6.3.0
-        val betaPick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.BETA)
-        assertEquals("6.3.0", betaPick!!.version)
+        // beta 两种 dev 都不收
+        assertEquals("6.3.1-beta.1", AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.BETA)!!.version)
 
-        // dev 能收到 6.3.1-dev.3
-        val devPick = AppUpdater.pickRelease(releases, "6.3.0", UpdateTrack.DEV)
-        assertEquals("6.3.1-dev.3", devPick!!.version)
+        // Dev 应用只收 Dev- 包，版本号去掉前缀；正式版、beta、旧开发版都是主应用的包，装上去是另一个应用
+        val devPick = AppUpdater.pickRelease(releases, "6.3.1-dev.2", UpdateTrack.DEV)!!
+        assertEquals("6.3.1-dev.4", devPick.version)
         assertTrue(devPick.isPreview)
 
-        // 同基号下 beta 不进 dev 轨道：beta 是 dev 某次提交切出来的快照，比同核心最新的 dev 旧。
-        // 以前这里断言「dev 平滑升到 beta」——那正是 #725 里 beta/dev 横跳的根源，现已改成只收 dev。
-        val mixed = buildJsonArray {
-            add(buildReleaseJson(tagName = "v6.3.1-dev.5", name = "6.3.1-dev.5", prerelease = true))
-            add(buildReleaseJson(tagName = "v6.3.1-beta.1", name = "6.3.1-beta.1", prerelease = true))
+        val noDevApp = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.3.2", name = "v6.3.2", prerelease = false))
+            add(buildReleaseJson(tagName = "legacy-dev-transition", name = "6.3.1-dev.3", prerelease = true))
         }
-        val devPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-dev.4", UpdateTrack.DEV)
-        assertEquals("6.3.1-dev.5", devPickMixed!!.version)
-        // beta 轨道照旧只收 beta，dev 依旧被跳过
-        val betaPickMixed = AppUpdater.pickRelease(mixed, "6.3.1-beta.1", UpdateTrack.BETA)
-        assertEquals("6.3.1-beta.1", betaPickMixed!!.version)
+        assertNull(AppUpdater.pickRelease(noDevApp, "6.3.1-dev.2", UpdateTrack.DEV))
     }
 
     @Test
-    fun devTrackTreatsNewerDevAsUpdateOverInstalledBeta() {
+    fun devAppReleasesAreInvisibleToLegacyClients() {
+        // 旧客户端把 name 整个当版本号：Dev- 前缀让核心号解析成 0，同包名旧开发版永远不会把 Dev 包当更新，
+        // 只会收到过渡版（名字是正常的 X.Y.Z-dev.N）
+        val legacyCurrent = "6.3.1-dev.2"
+        assertTrue(com.xjtu.toolbox.bulletin.BulletinRules.compareVersions(legacyCurrent, "Dev-6.3.1-dev.40") > 0)
+        assertTrue(com.xjtu.toolbox.bulletin.BulletinRules.compareVersions(legacyCurrent, "Dev-9.0.0-dev.1") > 0)
+        assertTrue(com.xjtu.toolbox.bulletin.BulletinRules.compareVersions(legacyCurrent, "6.3.1-dev.3") < 0)
+        // 名字里仍带 -dev.，旧测试版照旧当 dev 跳过
+        assertTrue(AppUpdater.isDevPrerelease("Dev-6.3.1-dev.40", "v6.3.1-dev.40"))
+
+        assertEquals("6.3.1-dev.4", AppUpdater.devAppVersion("Dev-6.3.1-dev.4"))
+        assertNull(AppUpdater.devAppVersion("6.3.1-dev.4"))
+        assertNull(AppUpdater.devAppVersion("Dev-"))
+    }
+
+    @Test
+    fun trackIsBoundToPackage() {
+        // 主应用：只能选正式版 / 测试版，同包名旧开发版留下的 dev 回到 beta
+        assertEquals(listOf(UpdateTrack.STABLE, UpdateTrack.BETA), UpdateTrack.selectable(isDevApp = false))
+        assertEquals(UpdateTrack.BETA, UpdateTrack.effective(UpdateTrack.DEV, isDevApp = false))
+        assertEquals(UpdateTrack.STABLE, UpdateTrack.effective(UpdateTrack.STABLE, isDevApp = false))
+        assertEquals(UpdateTrack.BETA, UpdateTrack.effective(UpdateTrack.BETA, isDevApp = false))
+        // Dev 应用：固定开发版
+        assertEquals(listOf(UpdateTrack.DEV), UpdateTrack.selectable(isDevApp = true))
+        for (t in UpdateTrack.entries) assertEquals(UpdateTrack.DEV, UpdateTrack.effective(t, isDevApp = true))
+    }
+
+    @Test
+    fun devTrackComparesDevBuildsBySequence() {
         fun info(version: String, isPreview: Boolean = true) = AppUpdateInfo(
             version = version,
             notes = "",
@@ -118,17 +142,70 @@ class AppUpdaterPickReleaseTest {
             isPreview = isPreview,
         )
 
-        // 装 beta.2、切到 dev 轨道：同核心的 dev 不落后于 beta（beta 是 dev 的快照），应当提示更新
-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-beta.2", info("6.3.1-dev.9"), UpdateTrack.DEV))
-        // 反向：本机已是更新的 dev 时，同核心的 beta 不能把用户拉回去
-        assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-beta.2"), UpdateTrack.DEV))
-        // 跨核心仍按核心号：核心更高的 beta 比本机的 dev 新
-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.2-beta.1"), UpdateTrack.DEV))
-        // 同核心的正式版仍高于任何预发布（晋升正常）
-        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1", isPreview = false), UpdateTrack.DEV))
-        // dev 之间照常按序号比
         assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.1-dev.10"), UpdateTrack.DEV))
         assertFalse(AppUpdater.isNewerUpdate("6.3.1-dev.10", info("6.3.1-dev.9"), UpdateTrack.DEV))
+        assertTrue(AppUpdater.isNewerUpdate("6.3.1-dev.9", info("6.3.2-dev.1"), UpdateTrack.DEV))
+    }
+
+    @Test
+    fun versionCodeWinsWhenBothSidesHaveOne() {
+        fun info(version: String, code: Int) = AppUpdateInfo(
+            version = version,
+            notes = "",
+            downloadUrl = "https://example.com/$version.apk",
+            releaseUrl = "https://example.com/$version",
+            versionCode = code,
+        )
+        // 显示版本号给高后回调（6.6.6 → 6.5.1）：versionCode 更大就是更新
+        assertTrue(AppUpdater.isNewerUpdate("6.6.6", info("6.5.1", 110), currentVersionCode = 109))
+        // 版本名更高但 versionCode 更低：装不上，不提示
+        assertFalse(AppUpdater.isNewerUpdate("6.5.0", info("6.6.0", 108), currentVersionCode = 109))
+        // 同码：回退到版本名（同一核心版本内连续的预发布不改 versionCode）
+        assertTrue(AppUpdater.isNewerUpdate("6.6.6-beta.1", info("6.6.6-beta.2", 109), currentVersionCode = 109))
+        assertFalse(AppUpdater.isNewerUpdate("6.6.6-beta.2", info("6.6.6-beta.1", 109), currentVersionCode = 109))
+        // 远端没给（历史 Release）或本机没有：回退到版本名
+        assertTrue(AppUpdater.isNewerUpdate("6.5.0", info("6.6.0", 0), currentVersionCode = 109))
+        assertFalse(AppUpdater.isNewerUpdate("6.6.0", info("6.5.0", 0), currentVersionCode = 109))
+        assertTrue(AppUpdater.isNewerUpdate("6.5.0", info("6.6.0", 108), currentVersionCode = 0))
+        // 过渡版（旧开发版同包名，名字 dev）→ 同码的 beta：dev < beta，照常提示
+        assertTrue(AppUpdater.isNewerUpdate("6.6.6-dev.30", info("6.6.6-beta.5", 109), UpdateTrack.BETA, currentVersionCode = 109))
+    }
+
+    @Test
+    fun releaseBodyCarriesVersionCode() {
+        assertEquals(109, AppUpdater.parseVersionCode("说明\n\n<!-- versionCode: 109 -->"))
+        assertEquals(110, AppUpdater.parseVersionCode("<!--versionCode:110-->"))
+        assertEquals(0, AppUpdater.parseVersionCode("没有标记"))
+
+        // GitHub 上挑最新：versionCode 不同就按它，版本名回调过也不影响
+        val releases = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.6.6", body = "<!-- versionCode: 109 -->"))
+            add(buildReleaseJson(tagName = "v6.5.1", body = "<!-- versionCode: 110 -->"))
+        }
+        val picked = AppUpdater.pickRelease(releases, "6.6.6", UpdateTrack.STABLE)!!
+        assertEquals("6.5.1", picked.version)
+        assertEquals(110, picked.versionCode)
+        // 带码的修复包（版本名回调到 6.5.1）、同名当前包、没带码的历史 Release 混在一起：
+        // 不论 GitHub 返回顺序如何都选中修复包，且它算本机（6.6.6 / 109）的更新
+        val fix = buildReleaseJson(tagName = "v6.5.1", body = "<!-- versionCode: 110 -->")
+        val same = buildReleaseJson(tagName = "v6.6.6", body = "<!-- versionCode: 109 -->")
+        val historic = buildReleaseJson(tagName = "v6.6.0")
+        val orders = listOf(
+            listOf(fix, same, historic), listOf(fix, historic, same), listOf(same, fix, historic),
+            listOf(same, historic, fix), listOf(historic, fix, same), listOf(historic, same, fix),
+        )
+        for (ordered in orders) {
+            val pick = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.6.6", UpdateTrack.STABLE)!!
+            assertEquals("6.5.1", pick.version)
+            assertTrue(AppUpdater.isNewerUpdate("6.6.6", pick, currentVersionCode = 109))
+        }
+
+        // 历史 Release 没有标记：仍按版本名
+        val legacy = buildJsonArray {
+            add(buildReleaseJson(tagName = "v6.3.0"))
+            add(buildReleaseJson(tagName = "v6.2.0"))
+        }
+        assertEquals("6.3.0", AppUpdater.pickRelease(legacy, "6.2.0", UpdateTrack.STABLE)!!.version)
     }
 
     @Test
@@ -166,7 +243,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.7",
-            includePreview = true,
+            track = UpdateTrack.BETA,
         )
 
         assertNotNull(result)
@@ -178,7 +255,7 @@ class AppUpdaterPickReleaseTest {
         val stable = buildReleaseJson("v6.3.0", publishedAt = "2026-11-30T12:27:30Z")
         val preview = buildReleaseJson("6.3.0-beta.4", "6.3.0-beta.4", prerelease = true, publishedAt = "2026-11-30T12:28:43Z")
         for (ordered in listOf(listOf(stable, preview), listOf(preview, stable))) {
-            val picked = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.3.0-beta.4", includePreview = true)!!
+            val picked = AppUpdater.pickRelease(kotlinx.serialization.json.JsonArray(ordered), "6.3.0-beta.4", UpdateTrack.BETA)!!
             assertEquals("6.3.0", picked.version)
             assertFalse(picked.isPreview)
             assertTrue(AppUpdater.isNewerUpdate("6.3.0-beta.4", picked))
@@ -211,7 +288,7 @@ class AppUpdaterPickReleaseTest {
         val result = AppUpdater.pickRelease(
             releases = releases,
             currentVersion = "4.9.6",
-            includePreview = true,
+            track = UpdateTrack.BETA,
         )
 
         assertNotNull(result)
@@ -290,6 +367,12 @@ class AppUpdaterPickReleaseTest {
         assertEquals("6.3.0", AppUpdater.pickNewestManifest(preview, stable)!!.versionName)
         assertEquals("6.3.1-beta.1", AppUpdater.pickNewestManifest(stable, nextPreview)!!.versionName)
         assertEquals("6.3.0", AppUpdater.pickNewestManifest(stable, null)!!.versionName)
+
+        // versionCode 不同就按它（#1021）：版本名回调后，code 更大的那份才是新的
+        val rolledBack = stable.copy(versionName = "6.2.9", versionCode = 110)
+        assertEquals("6.2.9", AppUpdater.pickNewestManifest(stable.copy(versionCode = 109), rolledBack)!!.versionName)
+        // 同码回退到版本名
+        assertEquals("6.3.0", AppUpdater.pickNewestManifest(stable.copy(versionCode = 109), preview.copy(versionCode = 109))!!.versionName)
     }
 
     @Test

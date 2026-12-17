@@ -31,6 +31,14 @@ class FeedbackStoreJvmTest {
     }
 
     @Test
+    fun `版本评价不进「我提过的」：旧版本记下的也滤掉，下次写账本时不再存`() {
+        FeedbackStore.addTicket(FeedbackStore.Ticket("T1000000000", "版本评价", "旧版本记下的评价", 1L))
+        FeedbackStore.addTicket(FeedbackStore.Ticket("T2000000000", "有bug", "课表打不开", 2L))
+        assertEquals(listOf("T2000000000"), FeedbackStore.tickets().map { it.id })
+        assertFalse("版本评价" in raw.getString("tickets")!!, "写账本时已经丢掉：${raw.getString("tickets")}")
+    }
+
+    @Test
     fun `新回复：看过算已读，回复内容变了重新算`() {
         val first = mapOf("T1" to FeedbackReply("收到", "", ""), "T2" to FeedbackReply("已修", "", ""))
         assertEquals(setOf("T1", "T2"), FeedbackStore.unread(first))
@@ -46,7 +54,7 @@ class FeedbackStoreJvmTest {
         assertEquals("有bug", FeedbackStore.normalizeCategory("功能坏了"))
         assertEquals("待改进", FeedbackStore.normalizeCategory("有点难用"))
         assertEquals("新点子", FeedbackStore.normalizeCategory("想要新功能"))
-        assertEquals("其他", FeedbackStore.normalizeCategory("版本评价"))
+        assertEquals("其他", FeedbackStore.normalizeCategory("认不出的分类"))
         assertEquals("有bug", FeedbackStore.normalizeCategory("有bug"))
     }
 

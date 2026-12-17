@@ -3,6 +3,7 @@ package com.xjtu.toolbox.notification
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.auth.AccessMode
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusProbe
@@ -61,6 +62,7 @@ internal object HeadlessSessions {
             headless?.takeIf { headlessAccountId == account.accountId }?.let { return it }
 
             val manager = SessionManager()
+            manager.setAllSitesViaWebVpn(SettingsStore().allSitesViaWebVpn)
             // 与前台那份同一个钩子：真换了账号就丢掉一网通办令牌（见 AppLoginState 里的同名赋值）。
             CampusProbe.attach(manager)
             with(manager) {
@@ -79,7 +81,7 @@ internal object HeadlessSessions {
                 XJTULogin.AccountType.UNDERGRADUATE
             }
             manager.fpVisitorId = account.fpVisitorId
-            manager.cachedRsaKey = account.rsaPublicKey
+            manager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
             AccountContext.activeAccountId = account.accountId
             // 后台临时会话也算「当前账号」：路由表（:core 的 nav/AppRoute）读这个身份
             AccountContext.activeAccountType = account.accountType
@@ -95,6 +97,8 @@ internal object HeadlessSessions {
      * 每轮都重判一次，两次后台任务之间可能换过网。判不出来（没网）就别动，按上次的走。
      */
     private suspend fun pickAccessMode(manager: SessionManager) {
+        // 两轮后台任务之间用户可能改过设置
+        manager.setAllSitesViaWebVpn(SettingsStore().allSitesViaWebVpn)
         val onCampus = when (SettingsStore().networkMode) {
             SettingsStore.NETWORK_DIRECT -> true
             SettingsStore.NETWORK_VPN -> false

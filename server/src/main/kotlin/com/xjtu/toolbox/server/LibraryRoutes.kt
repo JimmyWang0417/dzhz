@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.error.SessionExpiredFailure
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.auth.SessionExpiredException
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.library.BookResult
@@ -53,13 +55,29 @@ internal fun Route.libraryRoutes(session: ServeSession) {
             // —— 与 campus-api 同一条限制（见文件头 KDoc）
             try {
                 val api = session.libraryApi()
+                // 有楼层没拉到时为 false：客户端据此知道这份区域表不全，不能拿来判「外校区」
+                var complete = true
                 val codeToName = if (floor != null) {
                     api.getFloorAreas(floor)
                 } else {
                     // 缺省 = 当前校区全部楼层（与 LibrarySource.warmCampusAreas 同一个形状：逐层拉一次）
                     val campus = api.getCurrentCampus() ?: LibraryCampus.XINGQING
                     linkedMapOf<String, String>().apply {
-                        campus.floorCodes.forEach { f -> api.getFloorAreas(f).forEach { (code, name) -> putIfAbsent(code, name) } }
+                        // 逐层各自容错：一层拉不到只少那一层，不让整个请求失败（并标 complete = false）。
+                        // 会话失效与取消照常抛出：前者走下面的 401，后者不能被吞。
+                        campus.floorCodes.forEach { f ->
+                            val rows = try {
+                                api.getFloorAreas(f)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                // SessionExpiredFailure 是接口，不能直接 catch：在这里判出来再抛
+                                if (e is SessionExpiredFailure) throw e
+                                complete = false
+                                null
+                            }
+                            rows?.forEach { (code, name) -> putIfAbsent(code, name) }
+                        }
                     }
                 }
                 val stats = api.cachedAreaStats
@@ -77,6 +95,7 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                         LibraryAreasData(
                             floor = floor,
                             areaCount = areas.size,
+                            complete = complete,
                             areas = areas,
                             totals = stats.mapValues { (_, s) -> AreaTotals(s.available, s.total) },
                         ),
@@ -109,9 +128,8 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                             ),
                         )
                     }
-                    is SeatResult.AuthError -> call.respondUpstreamFailure(
-                        RuntimeException("图书馆会话已失效，请重新登录"), "加载座位",
-                    )
+                    // 会话失效回 401（与其它路由同一口径），网页据此弹重新登录，而不是当成上游故障报 502
+                    is SeatResult.AuthError -> call.respondLoginRequired()
                     is SeatResult.Error -> call.respondUpstreamFailure(RuntimeException(result.message), "加载座位")
                 }
             } catch (e: Exception) {
@@ -203,12 +221,9 @@ internal fun Route.libraryRoutes(session: ServeSession) {
                         return@post call.respondUpstreamFailure(e, "切换校区")
                     }
                     if (!switched) {
-                        // `:data` 的 switchCampus 把「没提交上 / 上游没确认」都吞成 false ⇒ 只能算上游那一层
-                        // 出了问题（502 的含义正是「稍后重试可能就成」）。
-                        return@post call.respondUpstreamFailure(
-                            IllegalStateException("图书馆没有确认这次校区切换"),
-                            "切换校区",
-                        )
+                        // false 是确定没切（表单没拿到、学校拒绝）⇒ 409；提交那一发出错（结果不明）走上面的 502，
+                        // 客户端据此区分「没切」与「不知道切没切」
+                        return@post call.respondActionRejected("图书馆没有接受这次校区切换，请稍后再试")
                     }
                     call.respond(
                         ApiEnvelope.ok(LibraryActionResult(ok = true, message = "✓ 已切换到${campus.displayName}校区")),
@@ -331,6 +346,8 @@ internal data class LibraryCampusDto(val code: String, val name: String)
 internal data class LibraryAreasData(
     val floor: String? = null,
     val areaCount: Int,
+    /** 每一层都拉到了才为 true；有楼层失败时区域表不全，客户端不能据此判「外校区」。 */
+    val complete: Boolean = true,
     val areas: List<AreaRow>,
     /** 区域码 → 空座/总数；只有 `scount` 里**有统计**的区域才在（`:data` 同判据）。 */
     val totals: Map<String, AreaTotals>,

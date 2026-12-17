@@ -2,7 +2,6 @@ package com.xjtu.toolbox.jiaocai1
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -38,6 +38,8 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -214,12 +218,23 @@ internal fun AnnotatedTextbookPage(
     label: String,
     pageId: String,
     controls: TextbookPenControls,
-    zoom: () -> Float,
 ) {
     val editor = remember(controls, pageId) { controls.editorFor(pageId) }
     var noteEditor by remember(editor) { mutableStateOf<NoteEditor?>(null) }
     val draft = remember(editor) { TextbookStrokeDraft() }
+    val predictor = rememberTextbookStrokePredictor()
+    var pageCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     LaunchedEffect(editor) { editor.load() }
+    if (predictor != null) {
+        LaunchedEffect(draft) {
+            snapshotFlow { draft.prediction }.collectLatest { prediction ->
+                if (prediction != null) {
+                    delay(32)
+                    if (draft.prediction === prediction) draft.prediction = null
+                }
+            }
+        }
+    }
 
     val acceptPen by rememberUpdatedState(editor.marks != null && noteEditor == null)
     val finishPen by rememberUpdatedState<(TextbookStrokeDraft) -> Unit> { stroke ->
@@ -261,11 +276,10 @@ internal fun AnnotatedTextbookPage(
         label = label,
         marks = editor.marks.orEmpty(),
         draft = draft,
-        zoom = zoom,
         freehandHighlight = controls.palette != null,
         error = editor.error,
-        pen = Modifier.textbookPenInput(
-            draft, controls, { acceptPen }, { editor.marks.orEmpty() },
+        pen = Modifier.onGloballyPositioned { pageCoordinates = it }.textbookPenInput(
+            draft, controls, predictor, { pageCoordinates }, { acceptPen }, { editor.marks.orEmpty() },
             startPen = { controls.selectPage(pageId, label) },
             finishPen = { finishPen(it) },
         ),
@@ -288,12 +302,11 @@ private fun TextbookAnnotationCanvas(
     label: String,
     marks: List<Jiaocai1Annotation>,
     draft: TextbookStrokeDraft,
-    zoom: () -> Float,
     freehandHighlight: Boolean,
     error: String?,
     pen: Modifier,
 ) {
-    val inkRenderer = remember(freehandHighlight) { if (freehandHighlight) createTextbookInkRenderer() else null }
+    val strokes = remember { TextbookStrokeCache() }
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val frame = fitTextbookPage(
             IntSize(constraints.maxWidth, constraints.maxHeight),
@@ -308,15 +321,11 @@ private fun TextbookAnnotationCanvas(
             ) {
                 Image(bitmap, label, Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
                 Canvas(Modifier.matchParentSize()) {
-                    val pageZoom = if (inkRenderer != null) zoom() else 1f
+                    strokes.retain(size, marks.map { it.id })
                     marks.forEach { mark ->
                         if (mark.id !in draft.erased) {
-                            if (inkRenderer != null && mark.argb != null) {
-                                inkRenderer.draw(
-                                    this, mark.kind, mark.points, mark.argb, mark.pressures, mark.id, mark.strokeWidthPercent, pageZoom,
-                                )
-                            } else {
-                                drawAnnotation(mark.kind, mark.points, mark.argb, mark.pressures, mark.strokeWidthPercent)
+                            drawAnnotation(mark.kind, mark.points, mark.argb, mark.pressures, mark.strokeWidthPercent) { width, build ->
+                                strokes.path(mark.id, mark.points, mark.pressures, width, build)
                             }
                         }
                     }
@@ -326,16 +335,16 @@ private fun TextbookAnnotationCanvas(
                         else -> null
                     }
                     if (preview != null && draft.points.isNotEmpty()) {
-                        val color = draft.argb
-                        if (inkRenderer != null && color != null) {
-                            inkRenderer.draw(
-                                this, preview, draft.points, color, draft.pressures, draft.key, draft.strokeWidthPercent, pageZoom,
-                            )
-                        } else {
-                            drawAnnotation(
-                                preview, draft.points, color, if (freehandHighlight) draft.pressures else emptyList(), draft.strokeWidthPercent,
-                            )
+                        val prediction = draft.prediction?.point
+                        val points = if (prediction == null) draft.points else draft.points + prediction
+                        val pressures = when {
+                            !freehandHighlight -> emptyList()
+                            prediction == null -> draft.pressures
+                            else -> draft.pressures + draft.pressures.last()
                         }
+                        drawAnnotation(
+                            preview, points, draft.argb, pressures, draft.strokeWidthPercent,
+                        )
                     }
                 }
             }
@@ -361,13 +370,16 @@ private fun TextbookNoteEditor(target: NoteEditor, onDismiss: () -> Unit, onSave
     }
 }
 
+// 每次预测都有独立的生命周期，即使页面裁剪后坐标与上一帧相同。
+private class TextbookStrokePreview(val point: Offset)
+
 private class TextbookStrokeDraft {
     val points = mutableStateListOf<Offset>()
     val pressures = mutableStateListOf<Float>()
     val erased = mutableStateMapOf<String, Unit>()
+    // 预测只参与这一帧的预览。保存和擦除始终使用真实采样点。
+    var prediction by mutableStateOf<TextbookStrokePreview?>(null)
     var activeTool by mutableStateOf<TextbookPenTool?>(null)
-        private set
-    var key: Any = Any()
         private set
     var argb: Int? = null
         private set
@@ -383,7 +395,6 @@ private class TextbookStrokeDraft {
                 right = mark.points.maxOf { it.x }, bottom = mark.points.maxOf { it.y },
             )
         }
-        key = Any()
         argb = color
         strokeWidthPercent = widthPercent
         activeTool = tool
@@ -407,7 +418,6 @@ private class TextbookStrokeDraft {
         }
         if (previous != null && (point - previous).getDistanceSquared() <= 0.00000025f) return
         if (points.size == JIAOCAI_MAX_STROKE_POINTS) {
-            key = Any()
             for (index in points.lastIndex downTo 1) {
                 if (index % 2 == 0) continue
                 points.removeAt(index)
@@ -419,6 +429,7 @@ private class TextbookStrokeDraft {
     }
 
     fun clear() {
+        prediction = null
         activeTool = null
         points.clear()
         pressures.clear()
@@ -430,16 +441,19 @@ private class TextbookStrokeDraft {
 private fun Modifier.textbookPenInput(
     draft: TextbookStrokeDraft,
     controls: TextbookPenControls,
+    predictor: TextbookStrokePredictor?,
+    coordinates: () -> LayoutCoordinates?,
     acceptPen: () -> Boolean,
     marks: () -> List<Jiaocai1Annotation>,
     startPen: () -> Unit,
     finishPen: (TextbookStrokeDraft) -> Unit,
-): Modifier = pointerInput(draft, controls, controls.tool) {
+): Modifier = pointerInput(draft, controls, controls.tool, predictor) {
     val penMode = controls.tool ?: return@pointerInput
-    awaitEachGesture {
+    // 一笔结束就重新等笔尖按下。手掌或另一根手指可能一直没离开屏幕。
+    awaitPointerEventScope {
         var pen: PointerId? = null
         try {
-            do {
+            while (true) {
                 val event = awaitPointerEvent()
                 val activePen = pen
                 val change = when {
@@ -448,11 +462,12 @@ private fun Modifier.textbookPenInput(
                     else -> null
                 }
                 if (change != null) {
-                    // 系统收走了这次触摸（边缘返回手势、弹窗抢焦点、父视图拦截）：Compose 补发一个「全部抬起」，
-                    // 和真抬笔的区别是它一来就已被消费、时间戳没往前走。这半笔不算数，不落盘
-                    if (activePen != null && !change.pressed && change.isConsumed &&
-                        change.uptimeMillis == change.previousUptimeMillis
-                    ) break
+                    if (activePen != null && !change.pressed && event.isTextbookStrokeCancelled(change)) {
+                        draft.clear()
+                        predictor?.reset()
+                        pen = null
+                        continue
+                    }
                     if (activePen == null) {
                         pen = change.id
                         val tool = if (change.type == PointerType.Eraser) TextbookPenTool.Erase else penMode
@@ -474,11 +489,20 @@ private fun Modifier.textbookPenInput(
                     draft.add(normalizedPagePoint(change.position, size), pressure, size)
                     if (!change.pressed) {
                         finishPen(draft)
-                        break
+                        draft.clear()
+                        predictor?.reset()
+                        pen = null
+                    } else if (draft.activeTool == TextbookPenTool.Ink ||
+                        (draft.activeTool == TextbookPenTool.Highlight && controls.palette != null)
+                    ) {
+                        draft.prediction = predictor?.predict(event, change, coordinates())?.let {
+                            TextbookStrokePreview(normalizedPagePoint(it, size))
+                        }
                     }
                 }
-            } while (event.changes.any { it.pressed })
+            }
         } finally {
+            predictor?.reset()
             draft.clear()
         }
     }
@@ -495,6 +519,8 @@ private fun DrawScope.drawAnnotation(
     argb: Int?,
     pressures: List<Float>,
     strokeWidthPercent: Float?,
+    /** 已落盘的笔迹传缓存进来；草稿每帧都在变，直接现建。 */
+    cachedPath: (width: Float, build: () -> Path) -> Path = { _, build -> build() },
 ) {
     val start = renderedPagePoint(points.first(), size)
     if (kind == Jiaocai1AnnotationKind.Note) {
@@ -525,24 +551,16 @@ private fun DrawScope.drawAnnotation(
         drawCircle(color, fallbackDotRadius(width, kind, strokeWidthPercent, pressures.firstOrNull()), start)
         return
     }
-    if (pressures.size == points.size && !highlighter) {
-        for (index in 1 until points.size) {
-            drawLine(
-                color,
-                renderedPagePoint(points[index - 1], size),
-                renderedPagePoint(points[index], size),
-                strokeWidth = width * (0.55f + (pressures[index - 1] + pressures[index]) * 0.55f),
-                cap = StrokeCap.Round,
+    if (!usesSmoothCenterline(kind, points.size, pressures.size)) {
+        val path = cachedPath(width) {
+            pressureStrokeOutline(
+                points.map { renderedPagePoint(it, size) },
+                pressures.map { pressureHalfWidth(width, it) },
             )
         }
+        drawPath(path, color)
     } else {
-        val path = Path().apply {
-            moveTo(start.x, start.y)
-            for (index in 1 until points.size) {
-                val point = renderedPagePoint(points[index], size)
-                lineTo(point.x, point.y)
-            }
-        }
+        val path = cachedPath(width) { smoothStrokePath(points.map { renderedPagePoint(it, size) }) }
         drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
@@ -553,13 +571,14 @@ internal fun fallbackDotRadius(
     strokeWidthPercent: Float?,
     pressure: Float?,
 ): Float {
-    val pressureScale = if (kind == Jiaocai1AnnotationKind.Ink && strokeWidthPercent != null && pressure != null) {
-        0.55f + pressure * 1.1f
-    } else {
-        1f
+    if (kind == Jiaocai1AnnotationKind.Ink && strokeWidthPercent != null && pressure != null) {
+        return pressureHalfWidth(width, pressure)
     }
-    return width * pressureScale / 2f
+    return width / 2f
 }
+
+/** 压感 0..1 映射到 0.55..1.65 倍笔宽，取一半作半径。 */
+internal fun pressureHalfWidth(width: Float, pressure: Float): Float = width * (0.55f + pressure * 1.1f) / 2f
 
 internal fun legacyEraseTarget(marks: List<Jiaocai1Annotation>, start: Offset, end: Offset): String? {
     if ((end - start).getDistance() >= 0.025f) return null
@@ -591,15 +610,26 @@ internal fun Jiaocai1Annotation.isNear(pagePoint: Offset, size: Size, threshold:
             point.y in (minOf(start.y, end.y) - threshold)..(maxOf(start.y, end.y) + threshold)
     }
     if (points.size == 1) return (point - renderedPagePoint(points.first(), size)).getDistance() < threshold
+    // 画成平滑曲线的笔迹沿同一条曲线算距离；压感钢笔画的就是过各点的折线轮廓
+    if (usesSmoothCenterline(kind, points.size, pressures.size)) {
+        // 展平误差取命中半径的 1/8：像素页面和 1×1 归一化页面（legacyEraseTarget）都适用
+        return forEachSmoothSegment(points, threshold / 8f, { renderedPagePoint(it, size) }) { from, to ->
+            distanceToSegment(point, from, to) < threshold
+        }
+    }
     for (index in 1 until points.size) {
         val start = renderedPagePoint(points[index - 1], size)
-        val direction = renderedPagePoint(points[index], size) - start
-        val relative = point - start
-        val length = direction.getDistanceSquared()
-        val progress = if (length > 0f) {
-            ((relative.x * direction.x + relative.y * direction.y) / length).coerceIn(0f, 1f)
-        } else 0f
-        if ((relative - direction * progress).getDistance() < threshold) return true
+        if (distanceToSegment(point, start, renderedPagePoint(points[index], size)) < threshold) return true
     }
     return false
+}
+
+private fun distanceToSegment(point: Offset, start: Offset, end: Offset): Float {
+    val direction = end - start
+    val relative = point - start
+    val length = direction.getDistanceSquared()
+    val progress = if (length > 0f) {
+        ((relative.x * direction.x + relative.y * direction.y) / length).coerceIn(0f, 1f)
+    } else 0f
+    return (relative - direction * progress).getDistance()
 }

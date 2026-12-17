@@ -60,7 +60,7 @@ import com.xjtu.toolbox.ui.theme.SemanticColors
  */
 @Composable
 fun TranscriptScreen(
-    /** 本端的取数（Android / 桌面 = `:data` 的 `AppTranscriptSource`；serve 模式 = `:core` 的 `CampusTranscriptApi`）。 */
+    /** 本端的取数（Android / 桌面 = `:data` 的 `AppTranscriptSource`；serve 模式 = `:shared:network` 的 `CampusTranscriptApi`）。 */
     source: TranscriptSource,
     onBack: () -> Unit,
     // 现在只有成绩单一种文件，先把参数留出来；P2 接了文件列表页以后，

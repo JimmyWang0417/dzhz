@@ -47,7 +47,28 @@ fun campusDateTimeOf(epochMs: Long): LocalDateTime = Instant.fromEpochMillisecon
 fun campusEpochMsOf(at: LocalDateTime): Long = at.toInstant(CampusTimeZone).toEpochMilliseconds()
 
 /** epoch 毫秒 → 北京时间 `HH:mm`。 */
-fun campusClockText(epochMs: Long): String = campusDateTimeOf(epochMs).let { "${pad2(it.hour)}:${pad2(it.minute)}" }
+fun campusClockText(epochMs: Long): String = campusDateTimeOf(epochMs).let { "${formatTwoDigits(it.hour)}:${formatTwoDigits(it.minute)}" }
+
+/**
+ * 一天中的第几分钟 → `HH:mm`，即 `"%02d:%02d".format(m / 60, m % 60)`。
+ * 不钳制：`1440` 照写 `24:00`；要把 24:00 显示成别的（如首页 Hero）自己先处理。
+ */
+fun minuteOfDayText(minutes: Int): String = "${formatTwoDigits(minutes / 60)}:${formatTwoDigits(minutes % 60)}"
+
+/** 「一」…「日」，下标 0 是周一（= ISO 1）；自己拼「周」「星期」或单字表头用。 */
+val WEEKDAY_CHARS_ZH: List<String> = listOf("一", "二", "三", "四", "五", "六", "日")
+
+/** 「周一」…「周日」，下标 0 是周一（= ISO 1）。 */
+val WEEKDAY_NAMES_ZH: List<String> = WEEKDAY_CHARS_ZH.map { "周$it" }
+
+/** 「星期一」…「星期日」，下标 0 是周一（= ISO 1）。 */
+val WEEKDAY_NAMES_XINGQI_ZH: List<String> = WEEKDAY_CHARS_ZH.map { "星期$it" }
+
+/** ISO 周几（1 = 周一 … 7 = 周日）→「周一」…「周日」；越界给空串。 */
+fun weekdayZh(isoDay: Int): String = WEEKDAY_NAMES_ZH.getOrElse(isoDay - 1) { "" }
+
+/** ISO 周几（1 = 周一 … 7 = 周日）→「星期一」…「星期日」；越界给空串。 */
+fun weekdayXingqiZh(isoDay: Int): String = WEEKDAY_NAMES_XINGQI_ZH.getOrElse(isoDay - 1) { "" }
 
 /** 本机时区此刻的 UTC 偏移和北京时间一样吗；不一样时显示「已按北京时间显示」。 */
 fun isDeviceOnCampusTime(clock: Clock = Clock.System, deviceZone: TimeZone = TimeZone.currentSystemDefault()): Boolean {
@@ -58,5 +79,3 @@ fun isDeviceOnCampusTime(clock: Clock = Clock.System, deviceZone: TimeZone = Tim
 /** 本机不在北京时间时给的一行提示；在北京时间就是 null。 */
 fun campusTimeHint(clock: Clock = Clock.System, deviceZone: TimeZone = TimeZone.currentSystemDefault()): String? =
     if (isDeviceOnCampusTime(clock, deviceZone)) null else "已按北京时间显示"
-
-private fun pad2(v: Int) = v.toString().padStart(2, '0')

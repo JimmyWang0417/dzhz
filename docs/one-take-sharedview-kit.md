@@ -2,6 +2,9 @@
 
 「首页卡片 → 功能页」的无缝转场：支持的 ROM 走系统级 SharedViewKit，其余回落到 Compose 放大转场。
 
+> **状态：** 实验性，默认关（#964）。设置 → 外观 →「一镜到底（实验性）」打开后才走 KIT，ROM 不支持时开关置灰。
+> 各家 ROM 效果参差，默认一律走我们自己的放大转场。
+
 覆盖的入口：
 
 - 首页公告堆叠条「查看详情」→ 站内公告详情
@@ -15,23 +18,24 @@
 
 | 条件 | 走哪条路 | 效果 |
 |---|---|---|
-| ROM 声明支持 SharedViewKit（`isViewAnimationSupported() > 0`）、目标页可独立托管、有凭据、非离线页有网 | `KitOneTake` → `SeamlessPageActivity`（独立 Activity，`ActivityOptions`） | ROM 系统级一镜到底：卡片/图标快照长成页面，返回缩回原卡片 |
-| 站点会话还没连上（有凭据） | 同上，宿主先画骨架再补登录 | **转场立刻播**；骨架后面 `ensureSite`（超时 60s / 多跳 180s），连上后才压真实页面 |
+| 设置里打开了「一镜到底（实验性）」、ROM 声明支持 SharedViewKit（`isViewAnimationSupported() > 0`）、目标页可独立托管且不在底栏上、有凭据、非离线页有网 | `KitOneTake` → `SeamlessPageActivity`（独立 Activity，`ActivityOptions`） | ROM 系统级一镜到底：卡片/图标快照长成页面，返回缩回原卡片 |
+| 站点会话还没连上（有凭据） | 同上，页面条目自带的登录门禁在页内补登 | **转场立刻播**；页内等 15 秒，超时与失败就地显示原因和重试 |
 | 一个凭据都没有 / 页面要联网但没网且没有缓存 / 页面维护中 | 原 Compose 路由（`AppRouter.open` 提示 / 自动登录） | 保留原来的提示，不把人送进一页空白 |
-| 底栏语义路由（日程 / 小岱 / 学辅）、付款码覆盖层、`Main` | 原路径 | 保持切 tab / 覆盖层语义 |
-| 不支持 ROM / 截图失败 / `makeViewAnimationOptions()` 返回 null / 已有启动在进行 | 原 Compose 路由 | 仓库现有放大转场：窗口从卡片矩形长到全屏，返回叠回源快照 |
+| 用户放在底栏上的页面、付款码覆盖层、`Main` | 原路径 | 保持切 tab / 覆盖层语义（#964） |
+| 开关没开 / 不支持 ROM / 截图失败 / `makeViewAnimationOptions()` 返回 null / 已有启动在进行 | 原 Compose 路由 | 仓库现有放大转场：窗口从卡片矩形长到全屏，返回叠回源快照 |
 
 判定在点击处完成；KIT 失败路径**恰好回落一次**（主线程），不会出现「点不动」或两套动画叠加。
-点击处的门只判「注定开不了」的静态条件（[SeamlessOpener](../app/src/main/java/com/xjtu/toolbox/sharedview/SeamlessOpener.kt) 的 `canHostWithKit`），
-「会话准备好没有」交给宿主——见 `SeamlessPageActivity` 的 `Preparation`。
+点击处的门只判「注定开不了」的静态条件（[SeamlessOpener](../app/src/main/java/com/xjtu/toolbox/sharedview/SeamlessOpener.kt) 的 `canHost`），
+「会话准备好没有」交给页面自己的登录门禁。
 
 ## 2. 关键文件
 
 | 层 | 文件 |
 |---|---|
 | KIT 桥（只 `:app`） | `app/src/main/java/com/xjtu/toolbox/sharedview/KitOneTake.kt` |
-| 页面宿主 Activity / 会话准备状态机 | `app/src/main/java/com/xjtu/toolbox/sharedview/SeamlessPageActivity.kt` |
-| 骨架屏 / 失败态 | `app/src/main/java/com/xjtu/toolbox/sharedview/SeamlessPageSkeleton.kt` |
+| 独立窗口宿主 Activity | `app/src/main/java/com/xjtu/toolbox/sharedview/SeamlessPageActivity.kt` |
+| 底板取色 | `app/src/main/java/com/xjtu/toolbox/sharedview/KitMaskColor.kt` |
+| 设置开关 | `app/src/main/java/com/xjtu/toolbox/sharedview/SeamlessPreference.kt` |
 | 进程级会话 | `app/src/main/java/com/xjtu/toolbox/auth/ProcessLoginState.kt` |
 | 路由 / 可托管判断 | `shared/navigation/.../AppRoute.kt`、`app/.../nav/AppNavHost.kt`（`isStandaloneHostable`） |
 | 起点几何与通用入口 | `shared/navigation/.../SeamlessCardSource.kt`（`LocalSeamlessOpener`、`rememberSeamlessOrigin`） |
@@ -54,21 +58,19 @@
 - MFA、自动登录弹窗、付款码覆盖层、排行榜弹窗都在宿主里重放
 - 页面内的二级跳转在宿主自己的返回栈里；退到栈底 `finish()` 触发 ROM 关闭动画
 
-**会话准备（`Preparation`）**：宿主拿到路由后先判一次——已登录 / 不需要登录就直达；否则先画 `SeamlessPageSkeleton`
-（主题底色铺满 + 顶栏/卡片/列表占位 + 真返回键），在骨架后面跑 `ensureSite`。成功后才创建 `NavDisplay` 去组合
-`appPageEntries`；那些 `WithSite(...)` 的 entry 在拿不到会话时会 `back()`，所以必须等连接完成再组合。失败时显示
-`SeamlessPageFailure`（原因 + 重试 + 返回），返回即 `finish()`，接 ROM 的缩回动画。
+**会话**：宿主不再单独准备会话。需要登录的页面和主界面一样先进页、在页内登录；登录任务挂在进程级登录状态上，
+关掉独立窗口不取消，重开接回同一份。
 
 ## 4. KIT 侧的硬约束（实现时已满足）
 
 - 目标必须是**独立 Activity**、同一 task；关闭动画绑在该 Activity 的 `finish()` 上。
-- 目标页首帧必须不透明全屏，不能有自定义 window enter/exit 转场——补登录时的骨架屏就是首帧（见上一节）。
+- 目标页首帧必须不透明全屏，不能有自定义 window enter/exit 转场。
 - 源是 Compose 页面，没有单独 View，所以用 **Bitmap 源**：`PixelCopy` 截取卡片/图标窗口矩形（保留玻璃、底色等真实像素）。
 - 单位：`radius/bounds` 都是 **px**（卡片 20dp / 行 15dp / 图标 `iconSize*0.31`，宿主按 density 换算）。
 - 坐标系：读 `getViewAnimationExtras()[EXTRA_BOUNDS]` 的 `rect|WINDOW|...` 元数据决定 SCREEN/WINDOW，不按机型硬编码。
 - extras：只写 ROM 声明支持的 key（当前只用 `EXTRA_BLUR`）。
 - **底板填充色（`sharedView.color`）必须自己传，且要取源元素自己的底色**：底板是比源元素大一圈的圆角矩形，动画打开 / 返回时会从卡片四周露出来。不传时由 ROM 自动取色，它挑的是源截图里最显眼的颜色——卡片里的图标（比如公告的红色铃铛）会被当成底色，返回动画收尾回弹段就在卡片底下露出一圈红；取页面底色又会在渐变背景上露出一块与卡片无关的板子。现在的做法：`KitMaskColor` 在源元素截图里贴着圆角矩形内边取一圈像素（避开中间内容，圆角外的页面底色不参与），去极值后逐通道求均值——卡片得到自己的背景色（当前浅色配置约 `#F5F6F7`），常用功能图标得到图标那块浅色底（红铃铛约 `#FBE1DE`，每个图标不同），经 `ViewAnimationConfig.setColor` 写进 Bundle；取不到色时不传，交给 ROM 兜底。
-- **截图圆角外那圈页面像素刷成底板同色**：源截图是矩形的，圆角外还带着点击那一刻的页面像素；动画里底板和截图错开时，这些像素会在底板与卡片之间露出一圈白边。拿到底板色后把圆角外区域填成同色，接缝就看不出来了。
+- **截图圆角外的四个角清成透明**：源截图是矩形的，圆角外还带着点击那一刻的页面像素。早先刷成底板同色，但有的 ROM 放大时不按圆角裁截图，会露出卡片外的直角方框，所以改为清成透明（#964）。
 - 宿主 Activity 关掉预测式返回（manifest `android:enableOnBackInvokedCallback="false"`），避免系统跨 Activity 预测返回与 ROM 关闭动画打架；系统返回交给 Compose 返回栈处理，退到底 `finish()`。
 
 ## 5. 真机验证清单
@@ -87,7 +89,8 @@ adb logcat -c && adb logcat -s KitOneTake SharedViewKit
 #   topResumedActivity = .../SeamlessPageActivity
 # 返回：
 #   KIT animation start/end, mode=1，回到 MainActivity
-# 需登录但站点还没连上时点卡片：应当出现 start KIT，宿主先是骨架，随后自动登录并显示页面
+# 先在设置 → 外观打开「一镜到底（实验性）」
+# 需登录但站点还没连上时点卡片：应当出现 start KIT，页面在页内补登
 # （只有一个凭据都没有 / 页面要联网但没网 / 维护中 才走原提示）
 ```
 
@@ -96,7 +99,7 @@ adb logcat -c && adb logcat -s KitOneTake SharedViewKit
 ## 6. 已知限制 / 风险
 
 1. **覆盖率**：仅声明支持且 `isFeatureEnabled()` 打开的 ROM 走 KIT；模拟器、旧机型全部走 Compose 回落。
-2. **补登录期间**：骨架最长等到 `autoLoginTimeoutMs`（60s / 多跳 180s）；失败留错误页 + 重试，不再回到「先等 Snackbar 再点一次」。MFA 弹窗由宿主自己的 `MfaDialogHost` 接；主界面此时处于 stopped，不会重复收 `activeMfaRequest`。
+2. **补登录期间**：页内等 15 秒，超时与失败就地显示原因和重试。MFA 弹窗由宿主自己的 `MfaDialogHost` 接；主界面此时处于 stopped，不会重复收 `activeMfaRequest`。
 3. **半遮挡卡片**：卡片被列表视口裁切时 `PixelCopy` 可能失败 → 自动回落；尚未做 demo 里「返回前滚动入视」的兜底。
 4. **通用宿主仍是第二套 Compose 根**：页面里「回到首页」这类路由（`AppRoute.Main`）不会关闭宿主（极少见）；页面内二级跳转都在宿主自己的返回栈里，不回到主界面栈。
 5. **依赖与许可**：`gsai.sdk:sharedview-kit` 来自联盟内测 Nexus（HTTP、`allowInsecureProtocol`），版本已钉死 `1.0.0.5`；闭源 AAR + GPL-3.0 发行需维护者/法务确认，CI 需能访问该仓库。

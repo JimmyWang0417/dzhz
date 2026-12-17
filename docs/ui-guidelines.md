@@ -47,3 +47,47 @@
 ### 迁移
 
 按页面逐步迁：改到哪一页，顺手把那一页的手写圆角、字号换成命名刻度。先迁业务页里表示状态的硬编码颜色（已迁：空闲教室「其它使用」、小岱的考勤 / 成绩 / 空闲教室卡、账号页「演示」标签）。
+
+## 页面与 MIUIX 组件
+
+组件库是 MIUIX，版本见 `gradle/libs.versions.toml` 的 `miuix`，API 以 [原仓库](https://github.com/compose-miuix-ui/miuix) 为准。写新页面先照下面的样板页，再查库。
+
+| 样板页 | 看什么 |
+|---|---|
+| `feature/attendance/.../AttendanceScreen.kt` | 列表、下拉刷新、顶栏下的分段胶囊、对话框 |
+| `feature/settings/.../SettingsScreen.kt` | 设置行、底部浮层 |
+| `feature/campus/.../card/CampusCardScreen.kt` | 顶栏菜单（`actions`）、多列表页 |
+
+- 页面一律用 `PageScaffold`（`shared/designsystem/.../ui/glass/PageScaffold.kt`），不直接用 MIUIX 的 `Scaffold`、`TopAppBar`。大标题要随滚动折叠就传 `scrollBehavior`，不传则钉住。
+- 浮层（`OverlayDialog`、`OverlayBottomSheet`、`OverlayDropdownPreference` 等）写在 `PageScaffold` 的内容作用域里，写在外面可能弹不出来；只想限制在当前页面范围内时传 `renderInRootScaffold = false`。
+- 短确认用 `OverlayDialog`；操作单、改名、编辑表单用 `OverlayBottomSheet`。
+- 设置行用 `SwitchPreference`、`ArrowPreference`、`OverlayDropdownPreference`。主滚动容器加 `overScrollVertical()`。MIUIX 有对应组件时不用 Material 组件。
+- 卡片底色用 `AppCardColor`，卡内嵌块用 `AppInsetColor`，其余取 `MiuixTheme.colorScheme`；状态色、分组色见上文「颜色」。
+- 选色用 `AppColorPicker`。MIUIX 的 `ColorPalette`、`ColorPicker` 内置透明度滑条且无法关闭，而颜色只存 `#RRGGBB`，拖出半透明色后色块与 Hex 对不上（#311）。
+
+## COUI 玻璃件
+
+顶栏圆钮、底栏、小岱球、浮层这些玻璃件由 COUI 浮层渲染器画（`shared/designsystem/.../ui/glass/coui/`）。它们的投影画在自身边界外 20–30dp，内部是几层分开合成的（投影、按外扩矩形裁出的 `Src` 材质贴片、焦散），背景从页面采样层取。
+
+### 外层不做整体效果
+
+**玻璃件的祖先上，比它投影范围小的容器不做透明度、缩放、模糊、裁切。** 外层做了只有两种结局：
+
+- 整层离屏（透明度 < 1 的默认合成、`RenderEffect`、混合模式、`clip`）：离屏图只有容器那么大，投影被裁成矩形；
+- 改用 `ModulateAlpha` 逐层乘透明度：不裁了，但投影和贴片分别变淡再叠，贴片边界露出矩形断层（#983）。
+
+常见的踩法：`AnimatedContent` / `AnimatedVisibility` / `Crossfade` 的默认淡入淡出、`Modifier.alpha`、`graphicsLayer { alpha }`。
+
+要整体淡入淡出或缩放，用 `ProvideGlassHostTransform(scale, alpha) { … }` 交给玻璃件，渲染器把它乘进每个主体，在着色器里按同一份透明度画投影、材质和内容；嵌套的几层相乘。`AnimatedContent` 切换玻璃件时，容器用 `EnterTransition.None` + `ExitTransition.None`，透明度和缩放用 `transition.animateFloat` 算出来交给宿主变换，退场那组会留到这些子动画走完才移除（例子：`HomeTopBar` 的 `GlassBarSwap`）。
+
+整页大小的离屏不受限制：导航转场让底下整页变淡时投影本来就在屏幕内，裁不到。
+
+没有渲染器的兜底件（经典风格、桌面、网页）没有画在边界外的投影，用 `Modifier.glassHostLayer(...)` 读同一份宿主变换、整体套图层即可。
+
+自己画投影的普通控件同理：透明度、缩放和投影放在同一个 `graphicsLayer` 里（`shadowElevation` + `alpha`），阴影由父层画在这层外面、跟着一起淡；拆成「外层设透明度 + 里层出投影」两层就会被裁。
+
+`GlassHostGuardTest`（`shared/designsystem` 的 jvmTest）扫全仓源码，近似地拦这一条：同一个函数里套在玻璃件外面的淡入淡出、缩放、`graphicsLayer` 效果、模糊、裁切看得到；玻璃件自己的 `modifier` 实参也查。看不到的：跨函数传进来的内容、先存进局部变量再用的修饰（`val fade = Modifier.alpha(a)` 后 `Box(fade)`）、别处定义的具名转场（`Glass…Swap` 之外）。检查没报不等于没套，写的时候照规矩来。
+
+### 采样补底色
+
+页面底色常画在采样层外面、正文自己又不透底时，玻璃件采到透明像素：圆钮发灰、模糊散不开、材质补丁把采样区刷黑（#878、#980）。补法统一是采样源的 `setBase(color)`：只进采样、不上屏。页面采样层（`CouiPageBackdrop`）和底栏采样源（`CouiGlassBarBackdrop`）各自写自己那层采样的底色。安卓上页面和底栏默认是两个采样层（各自 `rememberCouiBackdrop()`），要分别调 `setBase`；只有底栏 `asPageBackdrop()` 给出的页面视图和底栏共用一层。

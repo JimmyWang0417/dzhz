@@ -100,7 +100,7 @@ class CredentialStore(context: Context) {
             appPrefs.edit().putLong(KEY_LAST_AUTO_UPDATE_CHECK_AT, value).apply()
         }
 
-    // ── 设置页持久化：实现在 `:core` 的 `SettingsStore`（同一个 `app_settings` 文件），这里只留转发 ──
+    // ── 设置页持久化：实现在 `:shared:model` 的 `SettingsStore`（同一个 `app_settings` 文件），这里只留转发 ──
     private val settings by lazy { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) }
 
 
@@ -176,6 +176,10 @@ class CredentialStore(context: Context) {
         get() = settings.networkMode
         set(value) { settings.networkMode = value }
 
+    /** 实验开关「校外全部经 WebVPN」，见 [SettingsStore.allSitesViaWebVpn]。 */
+    val allSitesViaWebVpn: Boolean
+        get() = settings.allSitesViaWebVpn
+
     var updateChannel: String
         // 存过的 gitee / aliyun 等旧值由 normalizeChannel 落到默认渠道
         get() = AppUpdater.normalizeChannel(appPrefs.getString(KEY_UPDATE_CHANNEL, null))
@@ -185,40 +189,45 @@ class CredentialStore(context: Context) {
      * 更新版本轨道：正式版（stable）/ 测试版（beta）/ 开发版（dev）。
      * 旧配置 `receive_preview_updates` 自动迁移：true → beta，false → stable；
      * 从未配置过时按当前安装包版本自动推断（dev 包默认 dev，beta 包默认 beta，正式包默认 stable）。
+     * 最后按安装包落到能用的那条（[com.xjtu.toolbox.update.UpdateTrack.effective]）：
+     * Dev 应用固定 dev，主应用里的 dev 回到 beta（#926）。
      */
     var updateTrack: com.xjtu.toolbox.update.UpdateTrack
-        get() {
-            val saved = appPrefs.getString(KEY_UPDATE_TRACK, null)
-            if (!saved.isNullOrBlank()) return com.xjtu.toolbox.update.UpdateTrack.fromKey(saved)
-            if (appPrefs.contains(KEY_RECEIVE_PREVIEW)) {
-                return if (appPrefs.getBoolean(KEY_RECEIVE_PREVIEW, false)) {
-                    com.xjtu.toolbox.update.UpdateTrack.BETA
-                } else {
-                    com.xjtu.toolbox.update.UpdateTrack.STABLE
-                }
-            }
-            return com.xjtu.toolbox.update.UpdateTrack.defaultForVersion(
-                BuildConfig.VERSION_NAME,
-                BuildConfig.IS_PREVIEW,
-            )
-        }
+        get() = com.xjtu.toolbox.update.UpdateTrack.effective(storedUpdateTrack(), BuildConfig.IS_DEV_APP)
         set(value) {
+            val track = com.xjtu.toolbox.update.UpdateTrack.effective(value, BuildConfig.IS_DEV_APP)
             appPrefs.edit()
-                .putString(KEY_UPDATE_TRACK, value.key)
-                .putBoolean(KEY_RECEIVE_PREVIEW, value.includesBeta)
+                .putString(KEY_UPDATE_TRACK, track.key)
+                .putBoolean(KEY_RECEIVE_PREVIEW, track.includesBeta)
                 .apply()
         }
 
-    /** 兼容旧调用：等价于 [updateTrack] 是否包含测试版/开发版。 */
-    var receivePreviewUpdates: Boolean
-        get() = updateTrack.includesBeta
-        set(value) {
-            updateTrack = if (value) {
+    private fun storedUpdateTrack(): com.xjtu.toolbox.update.UpdateTrack {
+        val saved = appPrefs.getString(KEY_UPDATE_TRACK, null)
+        if (!saved.isNullOrBlank()) return com.xjtu.toolbox.update.UpdateTrack.fromKey(saved)
+        if (appPrefs.contains(KEY_RECEIVE_PREVIEW)) {
+            return if (appPrefs.getBoolean(KEY_RECEIVE_PREVIEW, false)) {
                 com.xjtu.toolbox.update.UpdateTrack.BETA
             } else {
                 com.xjtu.toolbox.update.UpdateTrack.STABLE
             }
         }
+        return com.xjtu.toolbox.update.UpdateTrack.defaultForVersion(
+            BuildConfig.VERSION_NAME,
+            BuildConfig.IS_PREVIEW,
+        )
+    }
+
+    /**
+     * 同包名的旧开发版升上来（过渡版或之后的 beta / 正式版）时，把留下的 dev 轨道落成 beta 存好。
+     * 只在真的改了时返回 true，调用方据此提示一次「开发版已改为独立应用」。
+     */
+    fun migrateLegacyDevTrack(): Boolean {
+        if (BuildConfig.IS_DEV_APP) return false
+        if (storedUpdateTrack() != com.xjtu.toolbox.update.UpdateTrack.DEV) return false
+        updateTrack = com.xjtu.toolbox.update.UpdateTrack.BETA
+        return true
+    }
 
     var accountType: AccountType
         get() = AccountType.fromKey(appPrefs.getString(KEY_ACCOUNT_TYPE, AccountType.UNDERGRADUATE.key))

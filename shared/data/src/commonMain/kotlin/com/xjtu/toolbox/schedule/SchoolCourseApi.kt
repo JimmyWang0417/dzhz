@@ -20,6 +20,8 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeDouble
 import okhttp3.FormBody
 import okhttp3.Request
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val TAG = "SchoolCourseApi"
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
@@ -69,10 +71,17 @@ class SchoolCourseApi(private val site: SiteSession) {
 
         val body = execute(request)
         val json = body.safeParseJsonObject()
-        return json.obj("datas")
+        val code = json.obj("datas")
             ?.obj("dqxnxq")
-            ?.arr("rows")?.get(0)?.jsonObject
-            ?.get("DM")?.stringValue ?: ""
+            ?.arr("rows")?.firstOrNull()?.jsonObject
+            ?.get("DM")?.stringValue?.trim().orEmpty()
+        if (code.isNotEmpty()) return code
+        // 假期里教务可能没配「当前学期」（rows 是空数组）：按日期推算，与 JwxtScheduleApi.currentTerm 同一口径。
+        // 之前对空数组 get(0) 越界，serve 的 /api/jwxt/term 和省略 term 的接口在假期全挂（#1025）
+        val today = com.xjtu.toolbox.util.todayOnCampus()
+        val year = XjtuTime.currentAcademicYear(today)
+        return (XjtuTime.expectedTermCode(today) ?: "$year-${year + 1}-2")
+            .also { Log.w("SchoolCourseApi", "教务未配置当前学期，按日期推算为 $it") }
     }
 
     /** 获取所有学期列表 */
@@ -119,28 +128,6 @@ class SchoolCourseApi(private val site: SiteSession) {
                 name = obj.get("name").stringValue
             )
         }.sortedBy { it.name }
-    }
-
-    /** 获取校区列表 */
-    fun getCampusList(): List<CampusOption> {
-        // 硬编码（数据稳定，避免多余请求）
-        return listOf(
-            CampusOption("1", "兴庆校区"),
-            CampusOption("2", "雁塔校区"),
-            CampusOption("3", "曲江校区"),
-            CampusOption("4", "苏州校区"),
-            CampusOption("5", "创新港校区")
-        )
-    }
-
-    /** 获取校公选课类别列表 */
-    fun getElectiveCategories(): List<ElectiveCategoryOption> {
-        // 硬编码（数据稳定）
-        return listOf(
-            ElectiveCategoryOption("06", "基础通识类选修课"),
-            ElectiveCategoryOption("07", "基础通识类核心课"),
-            ElectiveCategoryOption("08", "钱学森学院特色课")
-        )
     }
 
     // ── 核心查询 ──
@@ -335,6 +322,8 @@ class SchoolCourseApi(private val site: SiteSession) {
             .header("Referer", kcbcxReferer)
             .build()
 
-    private suspend fun execute(request: Request): String =
+    /** 请求和读响应体都放到 IO：调用方（ViewModel）在主线程，读 body 也是网络读，放主线程会被 StrictMode 拦下。 */
+    private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         site.executeWithReAuth(request).use { it.body?.string().orEmpty() }
+    }
 }

@@ -86,11 +86,6 @@ class SportsRunQueryUiTest {
         return vm
     }
 
-    private fun capture(name: String) {
-        val file = File("build/reports/sports-ui/run-query-$name.png").apply { parentFile.mkdirs() }
-        file.outputStream().use { compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
     @Test fun recordFiltersDefaultToAllAndMonthlySummariesOpenWithoutRemoteDetails() {
         val vm = content()
         compose.onNodeWithText("乐跑记录").performClick()
@@ -109,7 +104,6 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("清除筛选").performClick()
         compose.onNodeWithText("全部").assertIsSelected()
         compose.onNodeWithText("10 条记录").assertIsDisplayed()
-        capture("records-light")
     }
 
     @Test fun changingTermClearsThePreviousTermFiltersAndRulesReturnToTheSameView() {
@@ -123,7 +117,6 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText("B 类记录").performClick()
         compose.onNodeWithContentDescription("学校乐跑规则").performClick()
         compose.onNodeWithText("计次与进度").assertIsDisplayed()
-        capture("rules-light")
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNode(hasText("乐跑记录") and isSelectable()).assertIsSelected()
         compose.onNodeWithText("B 类记录").assertIsSelected()
@@ -185,18 +178,7 @@ class SportsRunQueryUiTest {
     @Test fun lightOverviewRendersTheProgressAndWeekCalendarWithoutOverflow() {
         content()
         compose.onNodeWithText("学期进度").assertIsDisplayed()
-        capture("overview-light")
         compose.onNodeWithContentDescription("第1周，A类4次，B类0次").performScrollTo().assertIsDisplayed()
-        capture("calendar-light")
-    }
-
-    @Test fun darkRecordsAndSummaryUseTheSameTheme() {
-        content(dark = true)
-        capture("overview-dark")
-        compose.onNodeWithText("乐跑记录").performClick()
-        capture("records-dark")
-        compose.onNodeWithText("11月23日").performScrollTo().performClick()
-        capture("summary-dark")
     }
 
     @Test fun largeFontTermCalendarAndLongRulesStayWithinTheViewport() {
@@ -205,14 +187,11 @@ class SportsRunQueryUiTest {
         compose.onNodeWithText(terms.first().name).assertIsDisplayed()
         val term = compose.onNodeWithText(terms.first().name).getUnclippedBoundsInRoot()
         assertTrue(term.left >= viewport.left && term.right <= viewport.right)
-        capture("overview-large")
         compose.onNodeWithContentDescription("第14周，A类0次，B类0次").performScrollTo().assertIsDisplayed().performClick()
-        capture("calendar-large")
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         compose.onNodeWithContentDescription("学校乐跑规则").performClick()
         compose.onNodeWithText("跑步提示").performScrollTo().assertIsDisplayed()
         val hint = compose.onNodeWithText("最终计次以学校返回的数据为准。").getUnclippedBoundsInRoot()
         assertTrue(hint.left >= viewport.left && hint.right <= viewport.right)
-        capture("rules-large")
     }
 }

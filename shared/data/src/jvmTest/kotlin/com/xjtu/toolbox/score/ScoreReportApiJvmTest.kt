@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.score
 
-import com.xjtu.toolbox.auth.withJwxtLogin
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,7 +12,7 @@ class ScoreReportApiJvmTest {
 
     @Test
     fun `成绩报表：会话 id、总页数、逐页解析与跳过的行`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = ScoreReportApi(site)
             val grades = runBlocking { api.getReportedGrade(JwxtFakeUpstream.STUDENT_ID) }
 
@@ -35,7 +36,7 @@ class ScoreReportApiJvmTest {
 
     @Test
     fun `端口适配器：学号闭在适配器里，学期代码降序就是时间降序`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val source: ScoreReportSource = scoreReportSource(site, JwxtFakeUpstream.STUDENT_ID)
             val grades = runBlocking { source.grades() }
 

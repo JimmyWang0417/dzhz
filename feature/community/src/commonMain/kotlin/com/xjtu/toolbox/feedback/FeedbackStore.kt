@@ -27,6 +27,12 @@ open class FeedbackStore(private val preferencesName: String) {
     /** 工单号：10 位大写十六进制。 */
     fun newTicket(): String = "T" + randomHex(10).uppercase()
 
+    /**
+     * 「我提过的」工单，最新在前。
+     *
+     * 版本评价不算工单（后台只确认已读、不回复），旧版本记在本地的那些（分类 `版本评价`）在这里滤掉；
+     * 下一次 [addTicket] 重写账本时它们也就不再存。
+     */
     fun tickets(): List<Ticket> {
         val raw = store.getString(K_TICKETS) ?: return emptyList()
         val arr = runCatching { AppJson.parseToJsonElement(raw).jsonArray }.getOrNull() ?: return emptyList()
@@ -38,7 +44,8 @@ open class FeedbackStore(private val preferencesName: String) {
                 content = o.text("content"),
                 createdAt = o.text("at").toLongOrNull() ?: 0L,
             )
-        }.sortedByDescending { it.createdAt }
+        }.filterNot { it.category.trim().startsWith(VERSION_RATING) }
+            .sortedByDescending { it.createdAt }
     }
 
     /** 不设上限：这是用户查回复的唯一地方，删掉旧的等于把回复一起丢了。 */
@@ -176,7 +183,7 @@ open class FeedbackStore(private val preferencesName: String) {
         return (v as? JsonPrimitive)?.content.orEmpty()
     }
 
-    /** 反馈的四类。旧版的「功能坏了 / 有点难用 / 想要新功能」和本地的「版本评价」归进来，认不出的算「其他」。 */
+    /** 反馈的四类。旧版的「功能坏了 / 有点难用 / 想要新功能」归进来，认不出的算「其他」。 */
     val CATEGORIES = listOf("有bug", "待改进", "新点子", "其他")
 
     fun normalizeCategory(raw: String): String = when (raw.trim()) {
@@ -189,6 +196,8 @@ open class FeedbackStore(private val preferencesName: String) {
     companion object : FeedbackStore("feedback") {
         val demo = FeedbackStore("feedback_demo")
         private const val K_TICKETS = "tickets"
+        /** 版本评价的分类前缀，见 [tickets]。 */
+        private const val VERSION_RATING = "版本评价"
         private const val K_READ = "read_replies"
         private const val K_PROMPT_AT = "prompt_last_at"
         private const val K_PROMPT_DONE = "prompt_done_version"

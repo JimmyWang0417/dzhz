@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.awt.Desktop
 import java.net.URI
+import java.util.concurrent.Executors
 import kotlin.system.exitProcess
 
 
@@ -47,6 +48,8 @@ fun main(args: Array<String>) {
     if (command != null && DesktopActivation.submit(command)) exitProcess(0)
     if (command is ActivationCommand.Quit) exitProcess(0) // 没人在跑，也就没什么可退的
     val deepLink: AppRoute? = (command as? ActivationCommand.Open)?.route
+    // 安装器写的开机自启命令带 `--background`：开机时最小化启动，不弹到用户脸上（#1014）
+    val startInBackground = args.any { it.equals("--background", ignoreCase = true) }
 
     // ── 单实例闸门（B-13）──
     //
@@ -74,9 +77,30 @@ fun main(args: Array<String>) {
         )
         DesktopReminderService(auth, appScope).start()
     }
+    // macOS 的 `xjtu://` 不走命令行参数，而是 Apple Event 送进已在运行的那个进程（见 DesktopOpenUri）。
+    // 写者直接跳；只读实例（`open -n` 之类多开出来的）把它转给写者，自己不碰存储。
+    // 回调跑在 AppKit / AWT 线程上，而转交要轮询等写者签收（最多几秒），所以交给一条后台单线程按收到的顺序处理，不卡界面，
+    // 也不会让先到的那条晚些回退、盖掉后到的页面；写者没签收（已退出、卡住）就在本实例里跳过去：只读实例看页面不写盘，链接不能静默丢掉。
+    val forwarder by lazy {
+        Executors.newSingleThreadExecutor { Thread(it, "open-uri-forward").apply { isDaemon = true } }
+    }
+    DesktopOpenUri.install(onOpen = { route ->
+        if (lock.isOwner) {
+            pendingRoute = route
+        } else {
+            forwarder.execute {
+                if (!DesktopActivation.submit(ActivationCommand.Open(route))) pendingRoute = route
+            }
+        }
+    })
 
     // 启动时只跑一次的事放在组合之外：写在 application {} 里每次重组都会再跑
-    val archiveError = runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
+    // 只读实例不导入：键值写入会被写闸静默丢掉，导入标记却照样记下，之后这份存档就再也不导了（#1014）
+    val archiveError = if (lock.isOwner) {
+        runCatching { DesktopArchiveHost.maybeImportPendingArchive() }.exceptionOrNull()
+    } else {
+        null
+    }
     DesktopFeedback.install()
     // 小游戏全服榜：桌面没有 BuildConfig，直接用正式环境（公开地址，不是密钥）
     com.xjtu.toolbox.game.board.LeaderboardApi.install(com.xjtu.toolbox.game.board.LeaderboardApi.DEFAULT_BASE_URL)
@@ -93,13 +117,26 @@ fun main(args: Array<String>) {
         // 会话管家在 main 里建好（提醒排程也用它），组合里只是引用，不重新 new：
         // 重新 new 会换掉站点会话与登录状态，等于每重组一次就掉一次登录。
         // （见上面的 `val auth = DesktopAuth()`）
+        val windowState = rememberWindowState(
+            size = initialSize,
+            position = WindowPosition(Alignment.Center),
+            isMinimized = startInBackground && deepLink == null,
+        )
         Window(
             onCloseRequest = ::exitApplication,
             // 只读那一档在窗口标题上也要看得出来（横幅可能被滚走，标题栏一直在）
             title = "岱宗盒子" + if (readOnlyReason == null) "" else "（只读）",
-            state = rememberWindowState(size = initialSize, position = WindowPosition(Alignment.Center)),
+            state = windowState,
         ) {
             LaunchedEffect(Unit) { window.minimumSize = Dimension(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT) }
+            // 点通知 / 深链：除了切页面，还要把窗口还原、提到前台，否则最小化时看着像没反应（#1014）
+            LaunchedEffect(pendingRoute) {
+                if (pendingRoute != null) {
+                    windowState.isMinimized = false
+                    window.toFront()
+                    window.requestFocus()
+                }
+            }
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                 XJTUToolBoxTheme {
                     ToolboxDesktopApp(

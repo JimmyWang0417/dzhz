@@ -21,25 +21,25 @@ internal object NoticeWatchStore {
 
     fun state(): NoticeWatchState = state
 
-    fun isEnabled(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = state.enabled
+    fun isEnabled(): Boolean = state.enabled
 
-    fun setEnabled(@Suppress("UNUSED_PARAMETER") context: Context, value: Boolean) { state.enabled = value }
+    fun setEnabled(value: Boolean) { state.enabled = value }
 
-    fun sources(@Suppress("UNUSED_PARAMETER") context: Context): Set<NotificationSource> = state.sources()
+    fun sources(): Set<NotificationSource> = state.sources()
 
-    fun setSources(@Suppress("UNUSED_PARAMETER") context: Context, sources: Set<NotificationSource>) = state.setSources(sources)
+    fun setSources(sources: Set<NotificationSource>) = state.setSources(sources)
 
-    fun sourceSummary(@Suppress("UNUSED_PARAMETER") context: Context): String = state.sourceSummary()
+    fun sourceSummary(): String = state.sourceSummary()
 
-    fun keywords(@Suppress("UNUSED_PARAMETER") context: Context): List<String> = state.keywords()
+    fun keywords(): List<String> = state.keywords()
 
-    fun aiTagsEnabled(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = state.aiTagsEnabled
+    fun aiTagsEnabled(): Boolean = state.aiTagsEnabled
 
-    fun setAiTagsEnabled(@Suppress("UNUSED_PARAMETER") context: Context, value: Boolean) { state.aiTagsEnabled = value }
+    fun setAiTagsEnabled(value: Boolean) { state.aiTagsEnabled = value }
 
-    fun keywordsRaw(@Suppress("UNUSED_PARAMETER") context: Context): String = state.keywordsRaw()
+    fun keywordsRaw(): String = state.keywordsRaw()
 
-    fun setKeywords(@Suppress("UNUSED_PARAMETER") context: Context, raw: String) = state.setKeywords(raw)
+    fun setKeywords(raw: String) = state.setKeywords(raw)
 
     fun lastSyncAt(context: Context): Long = prefs(context).getLong(KEY_LAST_SYNC, 0L)
 

@@ -51,6 +51,9 @@ interface TermReportEnv {
     /** 本机存的年级、学制（智慧社区档案或个人档案页的公开字段）；这一端没有就 null。 */
     fun studentYears(account: String?): StudentYears? = null
 
+    /** 学籍里的出生日期；读不到（桌面、serve、没拉过个人资料）是 null，报告就不提生日。 */
+    fun birthday(account: String?): LocalDate? = null
+
     /** 本机没有时静默现拉一次（不发验证码、不弹窗）；拉不到 null。 */
     suspend fun refreshStudentYears(account: String?): StudentYears? = null
 }

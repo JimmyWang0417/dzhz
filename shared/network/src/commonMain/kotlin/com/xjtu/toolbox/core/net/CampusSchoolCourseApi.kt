@@ -24,11 +24,11 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** 全校课表的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `SchoolCourseApi`）。 */
+/** 全校课表的 campus-api 版取数：给 Web 端用（Android 端走 `:shared:data` 的 `SchoolCourseApi`）。 */
 class CampusSchoolCourseApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : SchoolCourseSource {
 
@@ -151,6 +151,8 @@ class CampusSchoolCourseApi(
             "code" to query.courseCode,
             "teacher" to query.teacher,
             "campus" to query.campusCode,
+            // 「上课班级」筛选：以前 serve 这一路没带，屏上的输入被静默丢掉、返回没过滤的结果
+            "classGroup" to query.className,
             "weekday" to query.weekday.takeIf { it > 0 }?.toString().orEmpty(),
             "from" to query.startSection.takeIf { it > 0 }?.toString().orEmpty(),
             "to" to query.endSection.takeIf { it > 0 }?.toString().orEmpty(),

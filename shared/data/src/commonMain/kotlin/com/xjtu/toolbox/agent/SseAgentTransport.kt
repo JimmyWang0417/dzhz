@@ -255,10 +255,8 @@ class SseAgentTransport : AgentTransport {
         var completed = false
         var totalTokens: Long? = null
 
-        fun JsonObject.str(key: String): String =
-            (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
-        fun indexOf(ev: JsonObject): Int? = ev.int("output_index") ?: indexOfItem[ev.str("item_id")]
+        fun indexOf(ev: JsonObject): Int? = ev.int("output_index") ?: indexOfItem[ev.stringField("item_id")]
 
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -272,18 +270,18 @@ class SseAgentTransport : AgentTransport {
             val data = line.substring(5).trim()
             if (data == "[DONE]") break
             val ev = runCatching { AppJson.parseToJsonElement(data).jsonObject }.getOrNull() ?: continue
-            when (val type = ev.str("type")) {
+            when (val type = ev.stringField("type")) {
                 "response.output_text.delta" -> {
-                    val frag = ev.str("delta")
+                    val frag = ev.stringField("delta")
                     if (frag.isNotEmpty()) {
                         contentSb.append(frag)
                         withContext(callbackDispatcher) { onDelta(frag) }
                     }
                 }
                 "response.reasoning_summary_text.delta", "response.reasoning_text.delta" -> {
-                    val frag = ev.str("delta")
+                    val frag = ev.stringField("delta")
                     if (frag.isNotEmpty()) {
-                        val part = ev.str("item_id") + ":" + (ev.int("summary_index") ?: ev.int("content_index") ?: 0)
+                        val part = ev.stringField("item_id") + ":" + (ev.int("summary_index") ?: ev.int("content_index") ?: 0)
                         val text = if (lastSummaryPart != null && part != lastSummaryPart && reasoningSb.isNotEmpty()) "\n\n$frag" else frag
                         lastSummaryPart = part
                         reasoningSb.append(text)
@@ -292,30 +290,30 @@ class SseAgentTransport : AgentTransport {
                 }
                 "response.output_item.added", "response.output_item.done" -> {
                     val item = ev.obj("item")
-                    if (item != null && item.str("type") == "function_call") {
+                    if (item != null && item.stringField("type") == "function_call") {
                         val idx = ev.int("output_index") ?: calls.size
                         val acc = calls.getOrPut(idx) { ToolCallAcc() }
-                        item.str("call_id").takeIf { it.isNotBlank() }?.let { acc.id = it }
-                        item.str("name").takeIf { it.isNotBlank() }?.let { acc.name = it }
-                        item.str("id").takeIf { it.isNotBlank() }?.let { indexOfItem[it] = idx }
+                        item.stringField("call_id").takeIf { it.isNotBlank() }?.let { acc.id = it }
+                        item.stringField("name").takeIf { it.isNotBlank() }?.let { acc.name = it }
+                        item.stringField("id").takeIf { it.isNotBlank() }?.let { indexOfItem[it] = idx }
                         if (type == "response.output_item.done") {
-                            item.str("arguments").takeIf { it.isNotEmpty() }?.let { acc.args.setLength(0); acc.args.append(it) }
+                            item.stringField("arguments").takeIf { it.isNotEmpty() }?.let { acc.args.setLength(0); acc.args.append(it) }
                         }
                     }
                 }
                 "response.function_call_arguments.delta" -> {
-                    indexOf(ev)?.let { calls.getOrPut(it) { ToolCallAcc() }.args.append(ev.str("delta")) }
+                    indexOf(ev)?.let { calls.getOrPut(it) { ToolCallAcc() }.args.append(ev.stringField("delta")) }
                 }
                 "response.function_call_arguments.done" -> {
                     val idx = indexOf(ev)
-                    val args = ev.str("arguments")
+                    val args = ev.stringField("arguments")
                     if (idx != null && args.isNotEmpty()) calls.getOrPut(idx) { ToolCallAcc() }.args.apply { setLength(0); append(args) }
                 }
                 "response.completed", "response.incomplete" -> {
                     val r = ev.obj("response")
                     (r?.obj("usage")?.get("total_tokens") as? JsonPrimitive)?.longOrNull?.let { totalTokens = it }
                     finishReason = when {
-                        type == "response.incomplete" -> when (r?.obj("incomplete_details")?.str("reason")) {
+                        type == "response.incomplete" -> when (r?.obj("incomplete_details")?.stringField("reason")) {
                             "content_filter" -> "content_filter"
                             else -> "length"
                         }
@@ -326,9 +324,9 @@ class SseAgentTransport : AgentTransport {
                     break
                 }
                 "response.failed", "error" -> {
-                    val msg = ev.obj("response")?.obj("error")?.str("message")?.takeIf { it.isNotBlank() }
-                        ?: ev.str("message").takeIf { it.isNotBlank() }
-                        ?: ev.obj("error")?.str("message")?.takeIf { it.isNotBlank() }
+                    val msg = ev.obj("response")?.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
+                        ?: ev.stringField("message").takeIf { it.isNotBlank() }
+                        ?: ev.obj("error")?.stringField("message")?.takeIf { it.isNotBlank() }
                         ?: "未知错误"
                     throw RuntimeException("LLM 请求失败：$msg")
                 }

@@ -15,7 +15,7 @@
 
 也就是说「把采样源换成 `emptyBackdrop()`」只省掉采样那一趟，离屏层一分没省。所以 fork 一份，
 加一个 `sampling` 开关，把这一档的离屏层与 renderEffect 一起关掉，而高光（`Highlight`）与投影
-（`Shadow`）的绘制代码**一个字不改**——观感与采样版逐像素一致。
+（`Shadow`）的绘制结果不变——观感与采样版逐像素一致。
 
 顶替方式（不需要改任何调用点）：根 `build.gradle.kts` 里
 
@@ -29,7 +29,7 @@ configurations.configureEach {
 
 ## 相对上游 2.0.1 改了什么
 
-到目前为止**只有为了让构建跑起来的三处**，绘制逻辑一行未动：
+第 1–3 条只是为了让构建跑起来，不影响绘制；第 4 条改了折射绘制：
 
 1. 去掉 `@Language("AGSL")` 注解（`RuntimeShader.kt`、`RuntimeShaderCache.kt`、`effects/RenderEffect.kt`、
    `internal/Shaders.kt`、两个 `setFloatUniform` 无所谓）。那个注解来自 `org.jetbrains:annotations`，

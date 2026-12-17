@@ -34,7 +34,7 @@ class SsSession : CasSiteSession(SITE_KEY, "智慧社区", mustUseWebVpn = false
             val appId = client.newCall(Request.Builder().url(APP_INDEX).get().build()).execute().use { resp ->
                 val body = resp.body.string()
                 if (XJTULogin.isSafetyVerifyPage(body)) throw SafetyVerifyRequiredException(resp, body)
-                if (resp.request.url.host != HOST) throw IOException("智慧社区登录没有完成，请重新登录")
+                if (com.xjtu.toolbox.webvpn.WebVpnUtil.originalHost(resp.request.url) != HOST) throw IOException("智慧社区登录没有完成，请重新登录")
                 APP_ID_IN_PAGE.find(body)?.groupValues?.get(1) ?: DEFAULT_APP_ID
             }
             // 页面脚本（spriteFrame.js）启动时的两步：先取角色配置，再取菜单——后者把默认角色写进会话
@@ -73,7 +73,7 @@ class SsSession : CasSiteSession(SITE_KEY, "智慧社区", mustUseWebVpn = false
                 .post(FormBody.Builder().add("data", data).build())
                 .build()
             return client.newCall(req).execute().use { resp ->
-                resp.code == 200 && resp.request.url.host == HOST && OK_CODE.containsMatchIn(resp.body.string())
+                resp.code == 200 && com.xjtu.toolbox.webvpn.WebVpnUtil.originalHost(resp.request.url) == HOST && OK_CODE.containsMatchIn(resp.body.string())
             }
         }
     }

@@ -29,7 +29,7 @@ import javax.net.ssl.SSLContext
  * 这条只在 CI 复现（CI runner 的 JDK 是 444，本机的是 644）。
  *
  * 先试 POSIX（`rw-------`），失败就回落到 [File.setWritable]（Windows / 非 POSIX 文件系统）；两者都不往外抛。
- * public 而非 internal：钉它的用例在 `:shared:data:jvmTest`，而 internal 跨 Gradle 模块不可见。
+ * 钉它的用例是本模块的 `MakeWritableTest`；public 是因为 [FakeUpstreamFront] 的调用方在别的模块。
  */
 fun makeWritable(path: Path) {
     // 两处都要吞掉异常：权限改不动时，让下面那句 keytool 自己报出它读得懂的错误，而不是在这里崩掉。

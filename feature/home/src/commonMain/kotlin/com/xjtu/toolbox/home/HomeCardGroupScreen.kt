@@ -1,12 +1,8 @@
 package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.ui.components.LocalWallpaperGlass
-import com.xjtu.toolbox.ui.components.LiquidGlassBlur
-import com.xjtu.toolbox.tips.HomeTipRow
-import com.xjtu.toolbox.tips.TipsStore
-import com.xjtu.toolbox.bulletin.BulletinLevel
-import com.xjtu.toolbox.bulletin.Bulletin
-import com.xjtu.toolbox.bulletin.HeroRowInk
+import com.xjtu.toolbox.ui.components.cardFrostRadius
+import com.xjtu.toolbox.ui.components.wallpaperGlassHasDetail
 import com.xjtu.toolbox.ui.components.rememberWallpaperCover
 import com.xjtu.toolbox.ui.components.WallpaperGlassBlur
 import com.xjtu.toolbox.ui.components.rememberWallpaperGlass
@@ -76,7 +72,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -94,9 +89,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
-import com.xjtu.toolbox.bulletin.BulletinNoticePanel
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.settings.SettingsStore
 // 两个同名 revision：一个是本页布局自己的（com.xjtu.toolbox.home），一个是全应用设置那套
@@ -106,10 +99,7 @@ import com.xjtu.toolbox.ui.components.GapNote
 import com.xjtu.toolbox.ui.components.HeroCustomBackground
 import com.xjtu.toolbox.ui.components.WallpaperGlass
 import com.xjtu.toolbox.ui.components.LocalPageVisible
-import com.xjtu.toolbox.ui.components.enterOnce
-import com.xjtu.toolbox.ui.components.rememberLiquidMood
 import com.xjtu.toolbox.ui.glass.rememberCouiPageBackdrop
-import com.xjtu.toolbox.ui.theme.EditorialRule
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -156,10 +146,7 @@ fun HomeCardGroupScreen(
     scrollState: ScrollState = rememberScrollState(),
 ) {
     val honored = host.honoredCards
-    // 用目录全量：图标配色按它在目录里的下标取，过滤会让配色挪位。
-    val catalog = remember(host.audience, host.extraServices) {
-        AppServices.homeFor(host.audience) + host.extraServices
-    }
+    val catalog = rememberHomeCatalog(host)
 
     // ── 布局与主页设置 ──
     val layoutStore = remember { HomeLayoutStore() }
@@ -220,11 +207,7 @@ fun HomeCardGroupScreen(
     // 有宿主给的按钮才有折叠顶栏（桌面、Web 的壳有自己的顶栏）
     val collapsible = topActions != null
     val masthead = HomeCard.GREETING in honored
-    val barPx = with(density) { BAR_HEIGHT.toPx() }
-    var mastheadPx by remember { mutableIntStateOf(0) }
-    // 刊头先让出一栏高度、再画在顶栏下面，所以滑完整个刊头才算折叠完成
-    val rangePx = if (masthead && mastheadPx > 0) mastheadPx.toFloat().coerceAtLeast(barPx) else barPx
-    val progress = { (scroll.value / rangePx).coerceIn(0f, 1f) }
+    val collapse = rememberMastheadCollapse(scroll, masthead)
 
     val pageBackdrop = rememberCouiPageBackdrop()
     val staging = rememberGroupStaging(visibleGroups, editShown, scroll, density)
@@ -265,7 +248,7 @@ fun HomeCardGroupScreen(
                 .then(if (collapsible) pageBackdrop?.recordInto(Modifier) ?: Modifier else Modifier),
         ) {
             CardGroupBackground(look)
-            CardGroupScroll(env, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible, masthead) { mastheadPx = it }
+            CardGroupScroll(env, scrollBehavior, contentTopPadding, extraBottomPadding, collapsible, masthead, collapse)
             HomeSearchLayer(searching, contentTopPadding + BAR_HEIGHT, searchContent)
         }
 
@@ -274,7 +257,7 @@ fun HomeCardGroupScreen(
         // 两套布局切换时它不该跟着换，功能区只换头卡以下。
         if (collapsible || editShown) {
             HomeTopBar(
-                progress = progress,
+                progress = collapse.progress,
                 topInset = contentTopPadding,
                 pageBackdrop = pageBackdrop.takeIf { collapsible },
                 onTapCollapsed = { scope.launch { scroll.animateScrollTo(0) } },
@@ -287,6 +270,7 @@ fun HomeCardGroupScreen(
                 // 手上的草稿原样留着，关掉抽屉接着摆
                 onHomeSettings = { host.onOpenHomeSettings() },
                 alignWithGreeting = masthead,
+                refreshing = host.pullRefreshing,
             )
         }
 
@@ -320,15 +304,14 @@ fun HomeCardGroupScreen(
 
 @Composable
 private fun rememberCardFaces(host: HomeHost, catalog: List<AppService>, honored: Set<HomeCard>): State<Map<String, HomeServiceRow>> {
-    // 配色随应用主题变化，不能放进 remember。
-    val colorByKey = catalog.associate { it.route.id to serviceTint(it) }
+    val colorByKey = serviceTints(catalog)
     // 功能状态就地附在组件里，不另设展示区。这一端打不开的入口直接不进 faces，它那些块就自然不画
     // （桌面、Web 各自声明能开哪些）。
     // 按宿主记住、状态变了才重算：卡面数据里带着点击闭包，每次重组都新建的话几十张卡永远「参数变了」，
-    // 进出编辑态、页面露出这类与卡面无关的变化也会让每张卡整块重组。宿主换了（切账号）就整份重建，
-    // 不会留住旧闭包。
-    // 点击闭包按入口只建一次：状态刷新时只有数据真变了的那几张卡参数不同，其余照旧跳过
-    val clicks = remember(host, catalog) { TileClicks.of(host, catalog) }
+    // 进出编辑态、页面露出这类与卡面无关的变化也会让每张卡整块重组。宿主换了（切账号）就整份重建。
+    // 点击闭包按入口只建一次、经宿主的最新值转发（见 rememberTileClicks）：状态刷新时只有数据真变了的
+    // 那几张卡参数不同，其余照旧跳过
+    val clicks = rememberTileClicks(host, catalog)
     return remember(host, catalog, colorByKey, honored, clicks) {
         derivedStateOf { buildFaces(host, catalog, colorByKey, honored, clicks) }
     }
@@ -400,7 +383,7 @@ private fun rememberCardGroupLook(
      * 那时卡片能折 / 能糊的东西也已经被抹平：再跑一遍模糊与折射，画出来的和「薄色底」几乎
      * 分不出，而这两层是全页最贵的。所以按纯色 / 渐变同一套处理（2026-11 按需求补的这一档）。
      */
-    val wallpaperBlurredOut = hasWallpaper && backgroundBlur >= SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
+    val wallpaperBlurredOut = hasWallpaper && !wallpaperGlassHasDetail(backgroundBlur)
     /**
      * 卡片那层玻璃**还能不能看出模糊 / 折射**：有壁纸、且壁纸还有细节。
      *
@@ -436,7 +419,7 @@ private fun rememberCardGroupLook(
         clearLayer,
         // 卡片不采样（纯色，或壁纸已被糊平）时不抓
         enabled = recordTileLayer,
-        frostRadius = if (material == HomeCardMaterial.Refraction) LiquidGlassBlur else WallpaperGlassBlur,
+        frostRadius = cardFrostRadius(material == HomeCardMaterial.Refraction),
     )
     val clearBackdrop = rememberLayerBackdrop(clearLayer, onDraw = glass.recordBackground)
         .also { it.onRecorded = glass::markDirty }
@@ -633,7 +616,7 @@ private fun CardGroupScroll(
     extraBottomPadding: Dp,
     collapsible: Boolean,
     masthead: Boolean,
-    onMastheadHeight: (Int) -> Unit,
+    collapse: MastheadCollapse,
 ) {
     val board = env.board
     val host = env.host
@@ -664,40 +647,8 @@ private fun CardGroupScroll(
         Spacer(Modifier.height(contentTopPadding))
         // 编辑态把刊头与头卡压暗，视线落到卡片组上
         val dim = Modifier.graphicsLayer { alpha = 1f - 0.6f * motion.editProgress() }
-        if (masthead) {
-            // 顶栏那一排按钮先占住最上面，刊头大字从它下面开始
-            if (collapsible) Spacer(Modifier.height(BAR_HEIGHT))
-            EditorialMasthead(
-                greeting = Greeting.of(),
-                name = host.greetingName,
-                dateLabel = host.dateLabel + SolarTerms.today()?.let { " · $it" }.orEmpty(),
-                weekNumber = if (HomeCard.WEEK_NUMBER in env.honored) host.weekNumber else 0,
-                status = host.statusLine,
-                channelBadge = host.channelBadge,
-                onChannelBadgeTap = host.onChannelBadgeTap,
-                modifier = Modifier.enterOnce(0).onSizeChanged { onMastheadHeight(it.height) }.then(dim),
-            )
-        } else if (collapsible) {
-            Spacer(Modifier.height(BAR_HEIGHT))
-        }
-
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = if (masthead) 6.dp else 8.dp)
-                .then(dim)
-        ) {
-            // 通知、小贴士不再各占一张卡：并进头卡当一行，有通知时不出贴士
-            val notices = host.bulletins.takeIf { HomeCard.BULLETIN_BAR in env.honored }.orEmpty()
-            EditorialFrontPage(
-                modifier = Modifier.enterOnce(0),
-                host = host,
-                inbox = host.inbox.takeIf { HomeCard.INBOX in env.honored },
-                notices = notices,
-                tips = notices.isEmpty() && HomeCard.TIPS in env.honored,
-            )
-        }
+        HomeMastheadSection(host, env.honored, masthead, collapsible, collapse, modifier = dim)
+        HomeFrontSection(host, env.honored, masthead, modifier = dim)
 
         CardGroupBoardColumn(env)
 
@@ -987,53 +938,6 @@ private fun defaultGroupIds(): Set<String> =
 
 private fun newGroupId(): String = "custom-" + kotlin.random.Random.nextInt(100000, 999999)
 
-/** 今日安排只放时间相关的信息；所有功能及其状态统一放在下面的卡片组里。 */
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun EditorialFrontPage(
-    modifier: Modifier = Modifier,
-    host: HomeHost,
-    inbox: HomeInboxSummary?,
-    notices: List<Bulletin> = emptyList(),
-    tips: Boolean = false,
-) {
-    val tip = if (tips) {
-        remember(TipsStore.revision, host.openableRouteIds) { TipsStore.today(openableRouteIds = host.openableRouteIds) }
-    } else null
-    // 必须处理的通知排在最上面，其余的和贴士垫底
-    val urgent = notices.filter { it.level == BulletinLevel.CRITICAL || it.level == BulletinLevel.FORCE_UPDATE }
-    val routine = notices - urgent.toSet()
-    val scheduled = host.nextUp.takeIf { HomeCard.NEXT_UP in host.honoredCards }
-    // 待办截止比下一节课 / 日程还早，就让它顶上「下一项」，待办那一行不再重复它
-    val dueLead = HomeHero.dueLead(scheduled, inbox?.nextDue)
-    val nextUp = dueLead ?: scheduled
-    @Suppress("NAME_SHADOWING")
-    val inbox = if (dueLead != null) inbox?.copy(nextTodo = null) else inbox
-    val exam = host.glances.takeIf { HomeCard.GLANCE in host.honoredCards }
-        ?.firstOrNull { it.route == AppRoute.Schedule }
-    if (nextUp == null && inbox == null && exam == null && notices.isEmpty() && tip == null) return
-
-    val look = rememberHeroLook()
-    var showAppearance by remember { mutableStateOf(false) }
-    val configure = { showAppearance = true }
-    val mood = rememberLiquidMood(nextUp?.startAt, examSoon = exam != null, appearance = look.appearance)
-    Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().liquidPaper()) {
-            HeroWallpaper(look.appearance, mood, animated = !showAppearance, modifier = Modifier.matchParentSize())
-            HeroBriefing(
-                host, look, nextUp, exam, inbox,
-                onConfigure = configure,
-                urgent = urgent,
-                routine = routine,
-                tip = tip?.let { t -> { HomeTipRow(t, host::onRoute, remember(look) { HeroRowInk(look.ink, look.muted, look.rule) }) } },
-            )
-        }
-    }
-    if (showAppearance) {
-        HeroAppearanceDialogHost(host, look, nextUp?.startAt, examSoon = exam != null, onDismiss = { showAppearance = false })
-    }
-}
-
 // ── 编辑态的弹窗与幽灵块 ──
 
 /**
@@ -1193,22 +1097,6 @@ private fun AddGroupRow(onClick: () -> Unit) {
     }
 }
 
-/** 每个入口的两种打开方式，按入口建一次，卡面数据刷新时沿用同一组闭包。 */
-private class TileClicks(
-    val open: () -> Unit,
-    /** 一镜到底：把「从这一块出发」的矩形交给宿主，ROM 支持 SharedViewKit 时走系统转场，不支持就落回 [open]。 */
-    val openFrom: (SeamlessCardSource) -> Unit,
-) {
-    companion object {
-        fun of(host: HomeHost, catalog: List<AppService>): Map<String, TileClicks> = catalog.associate { service ->
-            service.route.id to TileClicks(
-                open = { host.onRoute(service.route) },
-                openFrom = { source -> host.onRouteSeamless(service.route, source) },
-            )
-        }
-    }
-}
-
 /** 每个功能入口的卡面数据（状态、明细、配色、点击）；读宿主的状态与速览，放在 derivedStateOf 里算。 */
 private fun buildFaces(
     host: HomeHost,
@@ -1232,22 +1120,12 @@ private fun buildFaces(
                 stat?.value ?: glance?.let { g -> g.number?.let { yuanText(it.toFloat()) } ?: g.value }
             } else null
             val shown = value?.let { HomeStat(it, stat?.detail ?: glance?.caption) }
-            val click = clicks.getValue(id)
-            id to HomeServiceRow(
-                key = id,
-                icon = HomeIcons.of(service.route, service.iconName),
-                title = service.title,
-                subtitle = service.subtitle,
-                color = colorByKey[id] ?: Color.Unspecified,
-                onClick = click.open,
-                onSeamlessClick = click.openFrom,
+            id to serviceRow(service, colorByKey[id], clicks.getValue(id)).copy(
                 stat = shown?.value,
                 statDetail = shown?.detail,
                 onLink = host::onOpenLink,
                 tone = glance?.tone ?: HomeTone.NORMAL,
                 lines = if (withStats) HomeCards.linesOf(id, stats) else emptyList(),
-                // 插件页没有状态可给：大字放页面标题，小字放插件名
-                heroIsTitle = service.pluginPage,
             )
         }
 }

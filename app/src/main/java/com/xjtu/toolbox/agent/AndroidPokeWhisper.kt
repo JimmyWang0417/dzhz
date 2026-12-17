@@ -52,7 +52,7 @@ import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** 「戳一下底栏屁岱」的回应气泡 —— `:core` 的 `ChatPanel` 用 `pokeWhisper` 槽位把它插进来。 */
+/** 「戳一下底栏屁岱」的回应气泡 —— `:feature:agent` 的 `ChatPanel` 用 `pokeWhisper` 槽位把它插进来。 */
 @Composable
 internal fun AndroidPokeWhisper(modifier: Modifier = Modifier) {
     val host = ProactiveBubbleHost

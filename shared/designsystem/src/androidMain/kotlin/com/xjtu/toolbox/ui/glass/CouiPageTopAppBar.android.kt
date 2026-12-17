@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -174,7 +176,8 @@ private class AndroidCouiTopBarScrollBehavior(
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             if (reporters == 0) {
                 stepped = false
-                contentScrollPx = (contentScrollPx - consumed.y).coerceIn(0f, deadPx + scrolledUnderPx)
+                // 估算计数不再封顶，只在计算 backgroundFraction 时截断，避免滚深后往回滑一点就被误判回顶撤雾
+                contentScrollPx = (contentScrollPx - consumed.y).coerceAtLeast(0f)
             } else if (source == NestedScrollSource.UserInput) {
                 if (!dragging) {
                     dragging = true
@@ -397,6 +400,9 @@ private fun CouiPageBar(
     // bottomContent（分段控件、分类胶囊）放进 COUI 表面里：底色从标题一直铺到它下沿再淡出，
     // 它采的是顶栏那层背景（和顶栏圆钮同一个源），和标题是一整块。放在表面外面的话，
     // 渐隐在标题行下沿就到头了，切换条底下直接是清晰的正文，像单独浮着的一块。
+    // 安全区 = 系统那份 + 容器自己顶上那一截（见 LocalContainerTopInset）。面板消费掉了状态栏，
+    // 扣完剩下的正好是把手高度；整页时容器那截为 0，和原版默认值一样
+    val windowInsets = CouiTopAppBarDefaults.windowInsets.add(WindowInsets(top = LocalContainerTopInset.current))
     if (pinned) {
         TopAppBar(
             modifier = modifier,
@@ -406,6 +412,7 @@ private fun CouiPageBar(
             actions = actions,
             dark = dark,
             colors = colors,
+            windowInsets = windowInsets,
             backdrop = backdrop,
             bottomContent = bottomContent,
             backgroundAlpha = backgroundAlpha,
@@ -419,6 +426,7 @@ private fun CouiPageBar(
             scrollBehavior = behavior,
             dark = dark,
             colors = colors,
+            windowInsets = windowInsets,
             expandedHeight = expandedHeight,
             backdrop = backdrop,
             bottomContent = bottomContent,

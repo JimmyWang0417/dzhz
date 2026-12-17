@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -12,8 +13,6 @@ internal object PidaiPushLog {
     /** 通知栏正文预览的最大字数。 */
     private const val PREVIEW_CHARS = 30
 
-    private val WEEKDAYS = listOf("一", "二", "三", "四", "五", "六", "日")
-
     /** 推送种类，由任务 key 推出：早报、晚间预告或用户交代的定时任务。 */
     fun kindOf(key: String): String = when {
         key == "morning" -> "今日简报"
@@ -24,7 +23,7 @@ internal object PidaiPushLog {
 
     /** 气泡首行：标题，第二行日期时间与种类，记录多了也分得清是哪天哪一条。 */
     internal fun header(title: String, kind: String, at: java.time.ZonedDateTime): String =
-        "**$title**\n\n_${at.monthValue}月${at.dayOfMonth}日 周${WEEKDAYS[at.dayOfWeek.value - 1]} " +
+        "**$title**\n\n_${at.monthValue}月${at.dayOfMonth}日 ${weekdayZh(at.dayOfWeek.value)} " +
             "%02d:%02d · ${kind}_".format(at.hour, at.minute)
 
     /** @return 这条记录的时间戳（点通知时据此定位），写盘失败返回 null。 */

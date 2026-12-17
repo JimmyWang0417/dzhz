@@ -10,7 +10,7 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
-/** 匹配交友在 Android 上的宿主面 —— 这一端有什么（见 `:core` 的 [MatchHost]）。 */
+/** 匹配交友在 Android 上的宿主面 —— 这一端有什么（见 `:shared:model` 的 [MatchHost]）。 */
 internal class AppMatchHost(private val context: Context) : MatchHost {
 
     /** 与 `AppScheduleHost.cache` 同一个 `DataCache`（`accountId` 为 null = 当前账号）。 */

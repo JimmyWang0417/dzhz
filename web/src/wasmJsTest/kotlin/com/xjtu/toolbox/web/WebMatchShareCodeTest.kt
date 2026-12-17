@@ -42,11 +42,7 @@ class WebMatchShareCodeTest {
     )
 
     @Test
-    fun `这一端的两条缝都在：codecAvailable 是 true`() {
-        assertTrue(
-            MatchProfile.codecAvailable,
-            "wasmJs 上 deflate 与 Base64 两条缝都该在（D12 ②）；不在的话分享码生成与解析都不可用",
-        )
+    fun `deflate 与 Base64 两条缝在 wasm 上能用`() {
         // 两条缝本身也各走一发：压了能解、编了能解。
         val raw = "阿离 的课表".encodeToByteArray()
         val packed = assertNotNull(deflateBytes(raw), "这一端压不出来")

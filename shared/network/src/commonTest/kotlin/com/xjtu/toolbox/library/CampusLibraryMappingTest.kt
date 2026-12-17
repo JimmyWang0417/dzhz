@@ -137,8 +137,9 @@ class CampusLibraryMappingTest {
         assertEquals("never-seen", api.areaNameOf("never-seen"))
         assertEquals("xingqing2floor", api.floorOfArea("north2east"))
         assertNull(api.floorOfArea("never-seen"))
+        // 只翻过一层楼、还没预热整个校区：不下「外校区」的结论（以前会把本校区别的楼层误判出去、拦下换座）
         assertFalse(api.isForeignArea("北楼二层外文库（东）"))
-        assertTrue(api.isForeignArea("雁塔 一楼"))
+        assertFalse(api.isForeignArea("雁塔 一楼"))
     }
 
     @Test
@@ -154,6 +155,16 @@ class CampusLibraryMappingTest {
         assertEquals(AreaStats(available = 29, total = 108), api.areaStats()["south2"])
         assertFalse(api.isForeignArea("南楼二层大厅"))
         assertTrue(api.isForeignArea("别的校区的区域"))
+    }
+
+    @Test
+    fun partialAreaTableDoesNotCountAsWarmed() = runTest {
+        // serve 有楼层没拉到时回 complete=false：区域表不全，不能拿它判「外校区」去拦换座
+        val partial = areasCampusWidePayload.replace("\"areaCount\":1,", "\"areaCount\":1,\"complete\":false,")
+        val api = apiFor("/api/library/areas" to partial)
+        api.warmCampusAreas(LibraryCampus.XINGQING)
+        assertEquals("南楼二层大厅", api.areaNameOf("south2"))
+        assertFalse(api.isForeignArea("别的楼层的区域"))
     }
 
     @Test

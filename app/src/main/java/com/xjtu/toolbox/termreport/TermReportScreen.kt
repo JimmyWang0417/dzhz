@@ -148,6 +148,8 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
     val account = AccountContext.activeAccountId
     val viewer = viewModel(key = "term-report:${account.orEmpty()}") { TermReportViewerState() }
     val viewing = viewer.viewing
+    // 首次打开先过隐私授权；不同意就退出手账
+    com.xjtu.toolbox.ui.components.ReportPrivacyNotice(onDecline = onBack)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     /** 结果读到后才清掉待补项，返回较早或重算被打断时仍可重试。 */
@@ -222,16 +224,22 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     showBriefMessage("没找到这个学期，暂时无法刷新")
                     return@launch
                 }
+                var pendingFill: List<FillStep>? = null
                 if (pendingSource != null) {
                     val ready = withTimeoutOrNull(2_500L) {
                         // 子页面可能还在写缓存，只等用户刚去加载的这一项。
                         while (!cachedReportHasBlock(env, term, pendingSource, account)) delay(200)
                         true
                     }
-                    if (ready != true || AccountContext.activeAccountId != account) return@launch
+                    if (AccountContext.activeAccountId != account) return@launch
+                    if (ready != true) {
+                        // 体测页只把最新那一条推到首页，往年学期等不到：按这学期去拉一次（刚在体测页登录过）
+                        if (pendingSource != AppRoute.Fitness) return@launch
+                        pendingFill = listOf(FillStep(TermDataFill.FITNESS, "体测"))
+                    }
                 }
-                val filler = if (fillMissing) TermDataFill(env, term) else null
-                val plan = filler?.plan().orEmpty()
+                val filler = if (fillMissing || pendingFill != null) TermDataFill(env, term) else null
+                val plan = pendingFill ?: filler?.plan().orEmpty()
                 if (filler != null && plan.isNotEmpty()) {
                     var steps = plan
                     fillSteps = steps
@@ -249,6 +257,9 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                     job.join() // 点了「跳过」只取消这个子任务，这里照常往下生成
                     fillJob = null
                     fillSteps = null
+                    // 回来补拉没成，下面会因为这块还缺着而静默返回：先说一声为什么
+                    if (pendingFill != null) steps.firstOrNull()?.takeIf { it.state != FillState.DONE }
+                        ?.let { showBriefMessage("体测没补上：${it.note.ifBlank { "已跳过" }}") }
                 }
                 runCatching {
                     val r = loadTermReport(env, term, refreshProjectStory = fillMissing)
@@ -521,9 +532,9 @@ fun TermReportScreen(onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
                             }
                         }
                         else -> {
-                            Big("${ended.name}\n结束啦")
-                            Body("这学期的课、考勤、成绩，还有吃过的每一顿饭，都替你记着呢。来看看吧。")
-                            Pill("开始回顾", enabled = !busy) { show(ended) }
+                            Big("${ended.name}\n结束了")
+                            Body("这学期的课表、考勤、成绩和食堂三餐，都整理进这几页手账里了。")
+                            Pill("打开手账", enabled = !busy) { show(ended) }
                             progress?.takeIf { it.term.code == ended.code && !it.complete && it.expected.isNotEmpty() }?.let {
                                 Small("还有 ${it.missing.size} 门成绩没出，出齐时会通知你，刷新一下就能补上")
                             }
@@ -665,7 +676,7 @@ private fun YearCard(year: Int, saved: Boolean, enabled: Boolean, onOpen: () -> 
             MONTH_DOT_COLORS.forEach { c -> Box(Modifier.size(10.dp).clip(CircleShape).background(c)) }
         }
         Text("$year", color = ink, fontSize = 56.sp, fontWeight = FontWeight.Black, lineHeight = 58.sp)
-        Text(if (saved) "年度手账 · 点开回看" else "年度手账好了，来翻翻这一年", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
+        Text(if (saved) "年度手账 · 点开回看" else "年度手账写好了，坐下来慢慢翻吧", color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
         if (saved) {
             Text("重新计算", color = ink.copy(alpha = 0.55f), fontSize = 13.sp,
                 modifier = Modifier.clip(CircleShape).clickable(enabled = enabled, onClick = onRefresh).padding(vertical = 4.dp))
@@ -701,7 +712,7 @@ private fun YearTeaser(year: Int, month: Int, daysLeft: Int) {
             "年度手账 12 月 26 日揭晓 · " + if (daysLeft == 1) "明天就能看" else "还有 $daysLeft 天",
             color = ink.copy(alpha = 0.75f), fontSize = 14.sp,
         )
-        Text("一年从冬天开始，也在冬天结束", color = Color(0xFFD9534F), fontSize = 15.sp, fontFamily = FontFamily.Serif)
+        Text("在交大走过的这一年，快要装订成册了", color = Color(0xFFD9534F), fontSize = 15.sp, fontFamily = FontFamily.Serif)
     }
 }
 
@@ -812,18 +823,18 @@ private fun ReportViewer(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
-    // 背景音乐默认关；第一次打开才去取直链，带加载态与失败回弹提示
-    var musicOn by remember { mutableStateOf(false) }
-    var musicUsed by remember { mutableStateOf(false) }
+    // 背景音乐默认开；进页自动取直链播放，自动加载失败时静默回退到关闭态，手动点开失败才弹提示
+    var musicOn by remember { mutableStateOf(true) }
+    var musicManual by remember { mutableStateOf(false) }
     var musicState by remember { mutableStateOf(MusicState.OFF) }
-    if (musicUsed) key(v.year != null) {
+    key(v.year != null) {
         // 学期、年度各一首；换了一份看，播放器跟着换
         BackgroundMusic(
             songId = if (v.year != null) YEAR_SONG_ID else TERM_SONG_ID,
             playing = musicOn,
             onStateChange = { musicState = it },
             onFailed = {
-                if (musicOn) showBriefMessage("背景音乐加载失败，请稍后重试")
+                if (musicOn && musicManual) showBriefMessage("背景音乐加载失败，请稍后重试")
                 musicOn = false
                 musicState = MusicState.OFF
             },
@@ -942,7 +953,7 @@ private fun ReportViewer(
                         label = if (musicOn) "关闭背景音乐" else "打开背景音乐",
                         tint = if (musicState == MusicState.PLAYING) Color(0xFFFDE68A) else Color.White,
                     ) {
-                        musicUsed = true
+                        musicManual = true
                         musicOn = !musicOn
                     }
                     // 章节目录（页面上不再常驻页码胶囊）

@@ -6,7 +6,9 @@ import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.stringValue
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -72,7 +74,7 @@ fun countWorkDays(start: LocalDate, end: LocalDate): Int {
     var count = 0
     while (day <= end) {
         if (!day.isWeekend()) count++
-        day = day.plusDays(1)
+        day = day.plus(1, DateTimeUnit.DAY)
     }
     return count
 }

@@ -150,7 +150,14 @@ fun GithubMarkdown(
     @Composable
     fun TextPart(text: String, textModifier: Modifier) {
         val linked = remember(text, knownRefs) { linkIssues(linkMentions(linkGithubRefs(githubHtmlToMarkdown(text))), knownRefs) }
-        Markdown(linked, markdownColors, typography, textModifier, components = components, imageTransformer = Coil3ImageTransformerImpl, annotator = annotator)
+        // 渲染库默认在后台线程解析：头一帧只有一个空 Box，解析完才出正文；内容一变（`#编号` 查回来换成链接）
+        // 又退回空 Box 再画一遍。帖子页一镜到底时主帖卡头几帧没正文、随后猛地长高，染色时整段闪一下。
+        // 所以首帧当场解析（GitHub 正文上限 64 KB，解析比随后的排版还便宜），之后的更新留着旧结果直到新结果出来
+        Markdown(
+            linked, markdownColors, typography, textModifier,
+            components = components, imageTransformer = Coil3ImageTransformerImpl, annotator = annotator,
+            retainState = true, immediate = true,
+        )
     }
     // 独占一行的图片拆出来自己画（渲染库把图片当行内元素，尺寸一变整段重排）；`<details>` 拆成可折叠的卡片
     val parts = remember(markdown) { splitPostParts(markdown) }
@@ -182,6 +189,18 @@ interface IssueRefs {
 }
 
 val LocalIssueRefs = staticCompositionLocalOf<IssueRefs?> { null }
+
+/**
+ * 正文里某张图额外挂的修饰（按图片地址给）：帖子详情用它把首图接到列表缩略图的「一镜到底」上。
+ * 返回的修饰挂在图片外框上，量的是图片真实占的大小。
+ */
+val LocalMarkdownImageModifier = staticCompositionLocalOf<(@Composable (url: String) -> Modifier)?> { null }
+
+/**
+ * 正文图片的内存缓存占位键：列表缩略图按图片地址存了一份，详情里同一张图在大图到之前先拿它垫着，
+ * 一打开就有图，不闪加载圈。
+ */
+fun markdownThumbCacheKey(url: String) = "thumb:$url"
 
 internal sealed interface PostPart {
     data class Text(val markdown: String) : PostPart
@@ -511,12 +530,16 @@ private fun PostImage(image: PostPart.Image) {
     // 按屏宽解码、高不限（#384）：不给尺寸时 Coil 按首帧那块 180dp 高的占位去缩图，
     // 盒子按真实比例撑开后显示的还是那张小图，于是发糊
     val decodeWidth = LocalWindowInfo.current.containerSize.width.coerceAtLeast(1)
+    // 列表里的缩略图已在内存里：大图到之前先用它垫着，就不转圈
+    var placeholder by remember(image.url) { mutableStateOf(false) }
+    val extra = LocalMarkdownImageModifier.current?.invoke(image.url) ?: Modifier
     Box(
         Modifier
             .then(if (image.width != null && image.width > 0) Modifier.widthIn(max = image.width.dp) else Modifier)
             .fillMaxWidth()
             .animateContentSize()
             .then(ratio?.let { Modifier.aspectRatio(it.coerceIn(0.25f, 4f)) } ?: Modifier.height(180.dp))
+            .then(extra)
             .clip(RoundedCornerShape(12.dp))
             .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.05f))
             .clickable(enabled = status != ImageStatus.LOADING) {
@@ -527,10 +550,12 @@ private fun PostImage(image: PostPart.Image) {
         key(attempt) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalPlatformContext.current).data(image.url).crossfade(true)
+                    .placeholderMemoryCacheKey(markdownThumbCacheKey(image.url))
                     .size(CoilSize(Dimension(decodeWidth), Dimension.Undefined)).build(),
                 contentDescription = image.alt.ifBlank { null },
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+                onLoading = { state -> placeholder = state.painter != null },
                 onError = { status = ImageStatus.FAILED },
                 onSuccess = { state ->
                     status = ImageStatus.READY
@@ -542,7 +567,7 @@ private fun PostImage(image: PostPart.Image) {
             )
         }
         when (status) {
-            ImageStatus.LOADING -> CircularProgressIndicator(size = 24.dp)
+            ImageStatus.LOADING -> if (!placeholder) CircularProgressIndicator(size = 24.dp)
             ImageStatus.FAILED -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.BrokenImage, contentDescription = null, tint = summary)
                 Text("图片加载失败，点按重试", style = MiuixTheme.textStyles.footnote1, color = summary)
@@ -735,8 +760,8 @@ private fun mapOutsideCodeIn(markdown: String, transform: (text: String, line: S
 private val ISSUE_REF = Regex("""(^|[\s(（，。、：；！？])#(\d{1,7})(?![\w-])""")
 private val GH_REF = Regex("""(^|[\s(（，。、：；！？])GH-(\d{1,7})(?![\w-])""")
 
-/** 正文里出现的 `#编号`、`GH-编号`，代码里的不算。 */
-internal fun issueNumbersIn(markdown: String): Set<Int> {
+/** 正文里出现的 `#编号`、`GH-编号`，代码里的不算。社区列表拿它给 [IssueRefs] 预取。 */
+fun issueNumbersIn(markdown: String): Set<Int> {
     if ('#' !in markdown && "GH-" !in markdown) return emptySet()
     val found = linkedSetOf<Int>()
     mapOutsideCode(markdown) { text ->

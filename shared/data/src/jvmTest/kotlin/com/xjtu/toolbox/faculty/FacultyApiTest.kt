@@ -40,7 +40,7 @@ class FacultyApiTest {
             "https://chem.xjtu.edu.cn/szdw1/jsml.htm",
             "https://faculty.xjtu.edu.cn/search.jsp",
             "https://gr.xjtu.edu.cn/system/resource/tsites/x.jsp",
-        ).forEach { assertEquals(it, it, FacultyApi.normalizeHomepage(it)) }
+        ).forEach { assertEquals(it, FacultyApi.normalizeHomepage(it)) }
     }
 
     @Test

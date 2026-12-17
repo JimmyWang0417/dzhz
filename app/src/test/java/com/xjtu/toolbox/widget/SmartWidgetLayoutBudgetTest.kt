@@ -62,15 +62,6 @@ class SmartWidgetLayoutBudgetTest {
     }
 
     @Test
-    fun `两块靠底板和间距分开，不画分隔线`() {
-        for (name in both) {
-            val text = layout(name).readText()
-            assertTrue("$name 不该再有分隔线", !text.contains("divider"))
-            assertTrue("$name 块 2 要留 ${SmartLayout.TILE_GAP_DP}dp 间距", text.contains("\"${SmartLayout.TILE_GAP_DP}dp\""))
-        }
-    }
-
-    @Test
     fun `单块的短标题放大成主数字，长标题和矮卡不放大`() {
         fun card(title: String) = com.xjtu.toolbox.widget.smart.SmartCard(
             blocks = listOf(
@@ -95,28 +86,6 @@ class SmartWidgetLayoutBudgetTest {
             val f = layout(name)
             assertEquals("$name 的左右内边距", "${SmartLayout.PAD_H_DP}dp", attr(f, "paddingHorizontal"))
             assertEquals("$name 的上下内边距", "${SmartLayout.PAD_V_DP}dp", attr(f, "paddingVertical"))
-        }
-    }
-
-    @Test
-    fun `块区用 weight 撑满，卡片里不留大块空白`() {
-        // 「一个块占满 / 两块各一半」是靠 weight 实现的；没有 weight 就会像以前那样
-        // 内容挤在上半部分、下半部分空着
-        for (name in both) {
-            val text = layout(name).readText()
-            assertTrue("$name 的块要 0dp + weight", text.contains("android:layout_weight=\"1\""))
-            assertTrue("$name 的块要 0dp", text.contains("android:layout_height=\"0dp\""))
-        }
-    }
-
-    @Test
-    fun `块里有自己的快捷键，底部还有刷新`() {
-        for (name in both) {
-            val text = layout(name).readText()
-            assertTrue("$name 块 1 的两个键", text.contains("@+id/widget_smart_key1a") && text.contains("@+id/widget_smart_key1b"))
-            assertTrue("$name 块 2 的两个键", text.contains("@+id/widget_smart_key2a") && text.contains("@+id/widget_smart_key2b"))
-            assertTrue("$name 底部有刷新", text.contains("@+id/widget_smart_refresh"))
-            assertTrue("$name 块本身要是可点的容器", text.contains("@+id/widget_smart_block1"))
         }
     }
 

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.card.Transaction
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.LocalDate
 
 /**
@@ -59,8 +60,8 @@ fun TermReport.persona(): Persona? {
     val rest = ranked.drop(2).map { it.second }.average().toFloat()
     val standsOut = ranked[1].second - rest >= 0.15f
     return Persona(
-        desc = if (standsOut) "这学期最突出的两项是「$a」和「$b」：${PERSONA_LINES[a]}，${PERSONA_LINES[b]}。"
-        else "这学期几项都差不多，没有特别偏的一项。",
+        desc = if (standsOut) "${PERSONA_LINES[a]}，${PERSONA_LINES[b]}——这就是你这学期的日常节奏"
+        else "上课、吃饭和自习都被你照顾得很周全，把校园里的日子过得很匀称",
         axes = axes,
     )
 }
@@ -92,9 +93,8 @@ fun TermReport.keyword(): String =
     persona()?.axes?.maxByOrNull { it.second }?.let { AXIS_STYLE[it.first]?.third }
         ?: if ((courses?.earlyClasses ?: 0) >= 40) "早起" else "日常"
 
-private val WEEKDAYS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-fun weekdayName(index: Int) = WEEKDAYS.getOrElse(index) { "" }
+/** 下标 0 = 周一；越界给空串。 */
+fun weekdayName(index: Int) = weekdayZh(index + 1)
 
 /** 「12 月 21 日」 */
 fun LocalDate.md() = "$monthNumber 月 $dayOfMonth 日"
@@ -195,9 +195,6 @@ fun TermReport.titleCandidates(): List<TermTitle> {
                 add(listOf("考试周连轴转"), "这学期考了 ${s.exams} 场试", s.exams / 8.0, 0.95)
             }
         }
-        major?.let { m ->
-            add(listOf("新的起点"), "转入「${m.to}」", 1.35, 1.2)
-        }
     }.sortedByDescending { it.weight }
 }
 
@@ -211,15 +208,15 @@ fun TermReport.mainTitle(): TermTitle {
     if (eligible.isNotEmpty()) return eligible.first()
     return all.firstOrNull { it.score >= 0.5 }
         ?: if (courses == null && card == null && grades == null) {
-            TermTitle("安静的一学期", "这学期盒子里记下的事不多，下学期多来坐坐", 1.0)
+            TermTitle("安静的一学期", "这学期盒子里留下的记录不多，假期好好歇一歇", 1.0)
         } else {
-            TermTitle("每一项都稳稳的", "每一项都稳稳的，没有短板", 1.0)
+            TermTitle("每一项都稳稳的", "上课、吃饭、作息都按着自己的步子来", 1.0)
         }
 }
 
 /** 学期之最：只挑算得出来的，最多 6 条，保证尾页海报排版松弛有呼吸感。 */
 fun TermReport.highlights(): List<String> = buildList {
-    major?.let { add("换了新赛道：从「${it.from}」来到「${it.to}」") }
+    major?.let { add("来到新专业：从「${it.from}」到「${it.to}」") }
     grades?.best?.let { add("最高分：${it.courseName} ${scoreLabel(it)}") }
     courses?.let { c ->
         if (c.busiestDay.second >= 8) add("最满的一天上了 ${c.busiestDay.second} 节课（${weekdayName(c.busiestDay.first)}）")
@@ -242,7 +239,7 @@ fun TermReport.highlights(): List<String> = buildList {
     usage?.topFeatures?.firstOrNull()?.let { add("最常打开：${it.first}（${it.second} 次）") }
     agent?.peakHour?.let { add("最常在 $it 点找小岱") }
     games?.favorite?.let { add("最爱玩：$it") }
-    todos?.takeIf { it.created >= 5 }?.let { add("待办完成率 ${(it.rate * 100).toInt()}%") }
+    todos?.takeIf { it.created >= 5 && it.rate >= 0.5f }?.let { add("待办完成率 ${(it.rate * 100).toInt()}%") }
 }.take(6)
 
 /**
@@ -250,23 +247,24 @@ fun TermReport.highlights(): List<String> = buildList {
  * 每条是（大字、说明）。
  */
 fun TermReport.eggs(): List<Pair<String, String>> = buildList {
+    birthday?.let { add(it.date.md() to it.line) }
     card?.longestMealDay?.let { (d, first, last) ->
-        add(d.md() to "你从 $first 吃到了 $last，那一天一定很忙")
+        add(d.md() to "从 $first 到 $last 都在学校解决三餐，那天在外头忙了一整天")
     }
     card?.meal?.latest?.takeIf { (mealMinutes(it) ?: 0) >= 24 * 60 }?.let {
-        add(it.stamp() to "凌晨还在「${it.displayMerchant}」吃了一顿，那晚在忙什么？")
+        add(it.stamp() to "凌晨还在「${it.displayMerchant}」吃了一顿热的，还好没饿着肚子熬夜")
     }
     card?.meal?.earliest?.takeIf { (mealMinutes(it) ?: 24 * 60) < 6 * 60 + 40 }?.let {
         add(it.stamp() to "天还没亮透，你已经在「${it.displayMerchant}」吃上了")
     }
     library?.topSeat?.takeIf { it.second >= 8 }?.let { (s, n) ->
-        add("$n 次" to "图书馆的「$s」你坐了 $n 次，那张桌子快成你的工位了")
+        add("$n 次" to "图书馆的「$s」你坐了 $n 次，那张桌子快成你的固定工位了")
     }
     library?.earliestIn?.takeIf { it < "07:30" }?.let { t ->
         add(t to "最早 $t 就进馆签到了，图书馆的灯大概刚亮不久")
     }
     study?.examPeak?.takeIf { it.second >= 2 }?.let { (d, n) ->
-        add("一天 $n 场" to "${d.md()} 连考 $n 场试，走出考场那刻一定特别痛快")
+        add("一天 $n 场" to "${d.md()} 连考 $n 场试，交卷走出考场那刻总算松了一大口气")
     }
     attendance?.takeIf { it.late == 0 && it.absent == 0 && it.total >= 30 }?.let {
         add("满勤" to "${it.total} 次打卡，没缺过一次，也没迟到过一次")
@@ -275,21 +273,21 @@ fun TermReport.eggs(): List<Pair<String, String>> = buildList {
         add("最满的一天" to "有一个${weekdayName(it.busiestDay.first)}，你上满了 ${it.busiestDay.second} 节课，下课那顿饭应该吃得特别香")
     }
     card?.meal?.stall?.takeIf { it.second >= 30 }?.let { (s, n) ->
-        add("$n 次" to "「$s」你一共吃了 $n 次，老板该给你办张会员卡了")
+        add("$n 次" to "「$s」你一共吃了 $n 次，档口师傅大概都眼熟你了")
     }
     card?.meal?.drinks?.takeIf { it >= 40 }?.let { n ->
-        add("$n 杯" to "这学期一共喝了 $n 杯饮品")
+        add("$n 杯" to "一共买了 $n 杯饮品，困了累了全靠这一口续着")
     }
     usage?.busiestDay?.takeIf { it.second >= 25 }?.let { (d, n) ->
-        add(d.md() to "这一天你打开了岱宗盒子 $n 次，是在等成绩还是在抢课？")
+        add(d.md() to "这一天你打开了岱宗盒子 $n 次，是在等出分还是在看课表？")
     }
     games?.longestDay?.takeIf { it.second >= 2 * 3600 }?.let { (d, s) ->
-        add(d.md() to "这天小游戏玩了 ${s / 60} 分钟，快乐是真的快乐")
+        add(d.md() to "这天你在小游戏里泡了 ${s / 60} 分钟，偶尔把正事放一放、专心玩上一场也挺开心的")
     }
     card?.quietStreak?.takeIf { it.second >= 10 }?.let { (d, n) ->
-        add("$n 天" to "从 ${d.md()} 起，校园卡安静了 $n 天。是回家了，还是出去玩了？")
+        add("$n 天" to "从 ${d.md()} 起，校园卡歇了 $n 天，大概是离开学校透了口气")
     }
-    grades?.takeIf { it.top95 >= 3 }?.let { add("${it.top95} 门 95+" to "一学期 ${it.top95} 门 95 分以上，一门可以说是运气，${it.top95} 门就不是了") }
+    grades?.takeIf { it.top95 >= 3 }?.let { add("${it.top95} 门 95+" to "一学期拿了 ${it.top95} 门 95 分以上，每一门都是实打实啃下来的") }
 }
 
 /** 流水时间换成「一天里的分钟数」，凌晨 0–3 点算前一天的 24–27 点。 */
@@ -311,25 +309,25 @@ object Equivalents {
 /** 写给下学期：挑两三条最相关的，不说教。 */
 fun TermReport.advice(): List<String> = buildList {
     attendance?.let { a ->
-        if (a.late >= 5) add("早八前一晚早点睡，闹钟往前拨十分钟，早上会从容很多")
-        if (a.absent >= 3) add("下学期先把重要的课稳稳上满，期末复习会轻松很多")
+        if (a.late >= 5) add("早八前一晚早点睡，闹钟往前拨十分钟，早上出门不慌张")
+        if (a.absent >= 3) add("下学期先把重头课跟稳，期末复习能省不少心")
     }
     grades?.let { g ->
-        if (g.failed > 0) add("要补考或重修的课，早点问清时间，提前准备一次拿下")
+        if (g.failed > 0) add("暂时没过的课留意一下补考或重修通知，早点翻篇更轻松")
         val d = g.previousGpa?.let { g.gpa - it }
-        if (d != null && d < -0.15) add("挑一两门最有把握的课重点投入，GPA 很快就能涨回来")
+        if (d != null && d < -0.15) add("挑一两门学分重的课多留点心，成绩很快就能稳回来")
     }
     todos?.let { t ->
-        if (t.created >= 8 && t.rate < 0.5) add("待办少记点、只记要紧的，勾掉的比例自然会上去")
-        if (t.overdue >= 5) add("过了截止的待办清一清，脑子会轻松很多")
+        if (t.created >= 8 && t.rate < 0.5) add("待办不必记太满，只列最要紧的两三件，做完一件勾一件")
+        if (t.overdue >= 5) add("过了期的旧待办随手清一清，看着清爽不少")
     }
     card?.meal?.let { m ->
-        if (m.lateNights >= 15) add("夜宵悠着点，留点肚子给明天的早饭")
-        if (m.meals >= 60 && m.breakfastDays * 4 < m.meals / 3) add("试试多吃几顿早饭，上午的课会清醒很多")
+        if (m.lateNights >= 15) add("夜宵少吃两顿，留点胃口给第二天的早饭")
+        if (m.meals >= 60 && m.breakfastDays * 4 < m.meals / 3) add("早起顺路去食堂买口热的，上午听课更有精神")
     }
-    if ((usage?.lateLaunches ?: 0) >= 20 || (agent?.lateNight ?: 0) >= 30) add("试试每周挑两天十二点前睡，白天效率会更高")
-    if ((games?.minutes ?: 0) >= 1200) add("游戏玩得开心，也给自己留几段整块的学习时间")
-    if (isEmpty()) add("保持这个节奏，下学期也会是好学期")
+    if ((usage?.lateLaunches ?: 0) >= 20 || (agent?.lateNight ?: 0) >= 30) add("每周挑两天十二点前关灯睡觉，第二天人会舒坦很多")
+    if ((games?.minutes ?: 0) >= 1200) add("玩游戏放松之余，要紧的事提前留出整块时间，心里更踏实")
+    if (isEmpty()) add("你已经找到适合自己的节奏了，下学期就按现在的步子慢慢走")
 }.take(3)
 
 /** 「写给下学期」：做得好的、可以试试的、带数字的小目标（label, value, icon）。 */
@@ -359,15 +357,15 @@ fun TermReport.nextTerm(): NextTerm {
     }.take(3)
 
     val extra = listOf(
-        "每周留半天给自己，不排课也不排事",
-        "在图书馆找一个固定的座位，进入状态会快很多",
-        "选一门纯粹因为好奇的课",
-        "认识一位新老师，课后多问一个问题",
-        "期中前列一张复习清单，期末会轻松一半",
-        "周末去校外走走，换换脑子",
-        "给自己定一个小技能：一门语言、一项运动或一种乐器",
+        "每周留半天给自己，不排课也不催自己干活",
+        "去一个还没吃过的食堂窗口试一次新品",
+        "天气好的傍晚，绕着操场或梧桐道散散步",
+        "挑个没课的下午去图书馆靠窗坐坐，看半天和考试无关的闲书",
+        "选一门纯粹因为好奇的选修课",
+        "期中前把堆着的琐事理一理，期末能少熬几个夜",
+        "周末坐地铁去城墙根或曲江走走，换换心情",
     )
-    val tries = (advice().filterNot { it.startsWith("保持这个节奏") || it.startsWith("照现在") || it.startsWith("没什么要改") } +
+    val tries = (advice().filterNot { it.startsWith("保持") || it.startsWith("照现在") || it.startsWith("没什么要改") } +
         List(extra.size) { i -> extra[i % extra.size] }).distinct().take(3)
 
     val goals = buildList {

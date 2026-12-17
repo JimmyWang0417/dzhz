@@ -180,10 +180,12 @@ class ServeAccountsWriteApiTest {
     fun campusApiFormThrowsWithoutCallingWriteEndpoints() = runTest {
         val calls = mutableListOf<Call>()
         val client = api(okWrite, calls = calls, mode = ApiMode.CAMPUS_API)
-        assertFailsWith<UnsupportedOperationException> { client.switchAccount("2023****0001") }
-        assertFailsWith<UnsupportedOperationException> { client.addAccount("u", LEAK_PROBE) }
-        assertFailsWith<UnsupportedOperationException> { client.deleteAccount("2023****0001") }
-        assertFailsWith<UnsupportedOperationException> { client.updatePassword("2023****0001", LEAK_PROBE) }
+        assertAllServeOnly {
+            row("accounts.switchAccount") { client.switchAccount("2023****0001") }
+            row("accounts.addAccount") { client.addAccount("u", LEAK_PROBE) }
+            row("accounts.deleteAccount") { client.deleteAccount("2023****0001") }
+            row("accounts.updatePassword") { client.updatePassword("2023****0001", LEAK_PROBE) }
+        }
         assertEquals(0, calls.size, "形态不对就不该打这一枪")
     }
 }

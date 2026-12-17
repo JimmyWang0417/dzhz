@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.web
 
+import com.xjtu.toolbox.util.toHex
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
@@ -40,7 +41,7 @@ internal class LoopbackPage(
     private val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0), 0)
 
     /** 256 位随机，十六进制。 */
-    val token: String = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+    val token: String = ByteArray(32).also(random::nextBytes).toHex()
     val port: Int get() = server.address.port
 
     /** 浏览器要打开的地址（入口页）。[query] 形如 `dark=1`。 */

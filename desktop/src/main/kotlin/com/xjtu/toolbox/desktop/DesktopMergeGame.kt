@@ -16,7 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
+import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.desktop.web.AppWindow
 import com.xjtu.toolbox.desktop.web.MergeGamePage
 import com.xjtu.toolbox.game.GameIds
@@ -50,7 +50,7 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
 
     fun openWindow() {
         window?.close()
-        window = AppWindow.open(page.url(dark), File(jiaocai1CacheRoot(), "app-window"), width = 460, height = 820)
+        window = AppWindow.open(page.url(dark), File(desktopCacheRoot(), "app-window"), width = 460, height = 820)
     }
     LaunchedEffect(page) { openWindow() }
     DisposableEffect(page) {

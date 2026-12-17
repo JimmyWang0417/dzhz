@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.CUSTOM_COURSE_CODE_PREFIX
@@ -200,6 +202,29 @@ class HomeHeroTest {
         assertEquals("后天", HomeHero.dateLabel(today.plusDays(2), today))
         assertEquals("周六", HomeHero.dateLabel(LocalDate(2026, 10, 17), today), "3..6 天说星期几")
         assertEquals("10月19日", HomeHero.dateLabel(today.plusDays(7), today))
+    }
+
+    @Test
+    fun `重要与必须更新公告置顶，其余垫底且都保持原顺序`() {
+        fun bulletin(id: String, level: BulletinLevel) = Bulletin(
+            id = id,
+            level = level,
+            title = id,
+            body = "",
+            mustAck = false,
+            block = false,
+        )
+        val (urgent, routine) = HomeHero.splitNotices(
+            listOf(
+                bulletin("info", BulletinLevel.INFO),
+                bulletin("critical", BulletinLevel.CRITICAL),
+                bulletin("warn", BulletinLevel.WARN),
+                bulletin("force", BulletinLevel.FORCE_UPDATE),
+                bulletin("update", BulletinLevel.UPDATE),
+            ),
+        )
+        assertEquals(listOf("critical", "force"), urgent.map { it.id })
+        assertEquals(listOf("info", "warn", "update"), routine.map { it.id })
     }
 
     private fun LocalDate.plusDays(days: Int): LocalDate =

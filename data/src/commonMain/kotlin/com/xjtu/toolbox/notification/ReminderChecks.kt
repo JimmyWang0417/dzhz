@@ -453,7 +453,15 @@ class ReminderChecks(
         val api = CampusCardApi(site)
         val info = api.getCardInfo()
         if (!host.isCurrent() || host.account != account || AccountContext.switchEpoch != epoch) return
-        val recentTx = runCatching { api.getTransactions(page = 1, pageSize = 50).second }.getOrDefault(emptyList())
+        // 流水没拉到就跳过这一轮：吞成空表的话日均算不出，口径从「够几天」翻到「≤30 元」，
+        // 会把「已提醒」清掉、下一轮又提醒一次（#1027）。取消照常往上抛
+        val recentTx = try {
+            api.getTransactions(page = 1, pageSize = 50).second
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return
+        }
         if (host.account != account || AccountContext.switchEpoch != epoch) return
         host.publishIfCurrent {
             if (host.account == account && AccountContext.switchEpoch == epoch) {

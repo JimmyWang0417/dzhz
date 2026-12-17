@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.lms
 
-import com.xjtu.toolbox.auth.withLmsLogin
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.LmsSession
 import com.xjtu.toolbox.lms.LmsFakeUpstream.Companion.CLOSED_UPLOAD_BODY
 import com.xjtu.toolbox.lms.LmsFakeUpstream.Companion.CLOSED_UPLOAD_ID
 import com.xjtu.toolbox.lms.LmsFakeUpstream.Companion.COURSE_CODE
@@ -22,6 +23,7 @@ import com.xjtu.toolbox.lms.LmsFakeUpstream.Companion.USER_ID
 import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -30,7 +32,7 @@ import kotlinx.coroutines.runBlocking
 class LmsApiJvmTest {
     @Test
     fun `直播回放：有独立下载地址用它，只有预览地址时预览地址也能下，m3u8 不下`() {
-        withLmsLogin { site, _ ->
+        withSiteLogin(LmsSession()) { site, _ ->
             val detail = runBlocking { LmsApi(site).getActivityDetail(LmsFakeUpstream.LIVE_REPLAY_ID) }
             val (previewOnly, downloadable, playlist) = detail.liveReplayVideos
             // 新站只给预览地址（302 到 mp4）：下载器带上学堂的 Origin / Referer 就能下（#907 的 403 是少了这两个头）
@@ -46,7 +48,7 @@ class LmsApiJvmTest {
 
     @Test
     fun `登录：直接 CAS 回跳落点在 lms 上，getUserInfo 从 user-index 的 globalData 解析学号`() {
-        withLmsLogin { site, fake ->
+        withSiteLogin(LmsSession()) { site, fake ->
             assertTrue(site.hasLogin, "真登录应当成功")
             // 真打过一次统一认证的凭据表单（不是靠别处缓存直通）
             assertTrue(fake.library.credentialPosts.get() > 0, "应当真提交过一次凭据")
@@ -63,7 +65,7 @@ class LmsApiJvmTest {
 
     @Test
     fun `课程与活动：列表字段口径，详情把列表的截止时间并进来（mergeBrief 钉死）`() {
-        withLmsLogin { site, _ ->
+        withSiteLogin(LmsSession()) { site, _ ->
             val api = LmsApi(site)
             val courses = runBlocking { api.getMyCourses() }
             assertEquals(1, courses.size)
@@ -109,7 +111,7 @@ class LmsApiJvmTest {
 
     @Test
     fun `课程栏目：活动列表和作业栏都拿不到时标成作业没查全，拿到了就是查全的`() {
-        withLmsLogin { site, fake ->
+        withSiteLogin(LmsSession()) { site, fake ->
             val api = LmsApi(site)
             val ok = runBlocking { api.getCourseOutline(COURSE_ID) }
             assertTrue(ok.homeworkComplete)
@@ -120,14 +122,14 @@ class LmsApiJvmTest {
             val broken = runBlocking { api.getCourseOutline(COURSE_ID) }
             assertEquals(false, broken.homeworkComplete, "空的活动列表不能当成「没有待交作业」")
             assertTrue(broken.activities.isEmpty())
-            // 对外的活动列表口径不变：坏响应仍是空表
-            assertTrue(runBlocking { api.getCourseActivities(COURSE_ID) }.isEmpty())
+            // 对外的活动列表：坏响应抛错，不能显示成「这门课没有活动」（#1008）
+            assertFailsWith<java.io.IOException> { runBlocking { api.getCourseActivities(COURSE_ID) } }
         }
     }
 
     @Test
     fun `课件与页面的正文载体不同：课件走 description、页面型走 content`() {
-        withLmsLogin { site, _ ->
+        withSiteLogin(LmsSession()) { site, _ ->
             val api = LmsApi(site)
             val material = runBlocking { api.getActivityDetail(MATERIAL_ID, null) }
             assertEquals(MATERIAL_TITLE, material.title)
@@ -142,7 +144,7 @@ class LmsApiJvmTest {
 
     @Test
     fun `下载：open 的附件能取到字节，已结束作业的 blob 403 判成 Forbidden（业务拒绝、不重登）`() {
-        withLmsLogin { site, _ ->
+        withSiteLogin(LmsSession()) { site, _ ->
             val api = LmsApi(site)
             val bytes = runBlocking { api.downloadBytes("https://lms-new.xjtu.edu.cn/api/uploads/$UPLOAD_ID/blob") }
             assertTrue(bytes.contentEquals(UPLOAD_BYTES), "附件字节应当原样回来")

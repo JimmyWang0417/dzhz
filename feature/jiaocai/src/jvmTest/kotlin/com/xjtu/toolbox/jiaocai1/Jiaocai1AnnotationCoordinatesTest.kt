@@ -1,8 +1,17 @@
 package com.xjtu.toolbox.jiaocai1
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -15,6 +24,47 @@ import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
 class Jiaocai1AnnotationCoordinatesTest {
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    @Test
+    fun twoPenStrokesSaveEvenWhenATouchStaysDown() = runBlocking {
+        var saved = emptyList<Jiaocai1Annotation>()
+        val store = object : Jiaocai1AnnotationStore {
+            override suspend fun load(page: String) = saved
+            override suspend fun update(page: String, change: (List<Jiaocai1Annotation>) -> List<Jiaocai1Annotation>) =
+                change(saved).also { saved = it }
+        }
+        val controls = TextbookPenControls(null, store, this).apply { tool = TextbookPenTool.Ink }
+        val scene = ImageComposeScene(100, 100) {
+            AnnotatedTextbookPage(remember { ImageBitmap(100, 100) }, "教材", "1", controls)
+        }
+        try {
+            scene.render()
+            val palm = ComposeScenePointer(PointerId(0), Offset(90f, 90f), true, PointerType.Touch)
+            var time = 0L
+            fun send(type: PointerEventType, vararg pens: ComposeScenePointer) =
+                scene.sendPointerEvent(type, listOf(palm) + pens, timeMillis = ++time)
+
+            send(PointerEventType.Press)
+            fun stroke(id: Long, y: Float) {
+                send(PointerEventType.Press, ComposeScenePointer(PointerId(id), Offset(10f, y), true, PointerType.Stylus))
+                send(PointerEventType.Move, ComposeScenePointer(PointerId(id), Offset(40f, y), true, PointerType.Stylus))
+                send(PointerEventType.Release, ComposeScenePointer(PointerId(id), Offset(60f, y), false, PointerType.Stylus))
+            }
+            stroke(1, 20f)
+            stroke(2, 30f)
+
+            assertEquals(
+                listOf(
+                    listOf(Offset(0.1f, 0.2f), Offset(0.4f, 0.2f), Offset(0.6f, 0.2f)),
+                    listOf(Offset(0.1f, 0.3f), Offset(0.4f, 0.3f), Offset(0.6f, 0.3f)),
+                ),
+                saved.map { it.points },
+            )
+        } finally {
+            scene.close()
+        }
+    }
+
     @Test
     fun annotationKeepsItsPagePositionWhenOrientationChanges() {
         val imageSize = IntSize(600, 800)
@@ -89,6 +139,29 @@ class Jiaocai1AnnotationCoordinatesTest {
         assertTrue(freehand.isNear(Offset(0.5f, 0.5f), page))
         assertFalse(freehand.isNear(Offset(0.25f, 0.75f), page))
         assertTrue(legacy.isNear(Offset(0.25f, 0.75f), page))
+    }
+
+    @Test
+    fun eraserFollowsTheSmoothedCurveThatIsActuallyDrawn() {
+        // 稀疏的三点笔迹画出来是过 (0.45, 0.6) 的平滑曲线，原拐点 (0.5, 0.9) 那里是空白
+        val points = listOf(Offset(0.1f, 0.1f), Offset(0.5f, 0.9f), Offset(0.9f, 0.1f))
+        val page = Size(1000f, 1000f)
+        val plain = Jiaocai1Annotation(Jiaocai1AnnotationKind.Ink, points)
+        val highlighter = Jiaocai1Annotation(Jiaocai1AnnotationKind.Highlighter, points)
+        val pressure = plain.copy(pressures = listOf(0.5f, 0.5f, 0.5f))
+
+        for (mark in listOf(plain, highlighter)) {
+            assertTrue(mark.isNear(Offset(0.45f, 0.6f), page), "${mark.kind} on the curve")
+            assertFalse(mark.isNear(Offset(0.5f, 0.9f), page), "${mark.kind} at the blank corner")
+            assertTrue(mark.isNear(Offset(0.9f, 0.1f), page), "${mark.kind} at the end point")
+        }
+        // 压感钢笔画的就是过各点的折线轮廓，拐点上有墨
+        assertTrue(pressure.isNear(Offset(0.5f, 0.9f), page))
+
+        // 无调色板的点按擦除走 1×1 归一化页面，展平精度也得跟上
+        val onCurve = Offset(0.45f, 0.6f)
+        assertEquals(plain.id, legacyEraseTarget(listOf(plain), onCurve, onCurve))
+        assertNull(legacyEraseTarget(listOf(plain), Offset(0.5f, 0.9f), Offset(0.5f, 0.9f)))
     }
 
     @Test

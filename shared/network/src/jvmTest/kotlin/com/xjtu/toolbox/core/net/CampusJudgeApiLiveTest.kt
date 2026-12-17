@@ -13,10 +13,7 @@ class CampusJudgeApiLiveTest {
 
     @Test
     fun realEvaluations() {
-        if (!enabled) {
-            println("[探针] 跳过评教真服务器测试；设 TOOLBOX_PROBE_LIVE=1 启用（base=$baseUrl）")
-            return
-        }
+        org.junit.Assume.assumeTrue("设 TOOLBOX_PROBE_LIVE=1 才连本机 campus-api（base=$baseUrl）", enabled)
         runBlocking {
             val client = createToolboxClient(cookieStorage = MemoryCookieJar())
             val api = CampusJudgeApi(client, baseUrl, term = "2025-2026-1")

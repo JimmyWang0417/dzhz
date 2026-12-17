@@ -355,7 +355,7 @@ class ServeReadonlyFourDomainsTest {
 
         assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
 
-        // 省略 filter ⇒ 可使用（`:core` 的 CouponViewModel 初始档），不是「全部」
+        // 省略 filter ⇒ 可使用（`:feature:campus` 的 CouponViewModel 初始档），不是「全部」
         val response = http.get(COUPON_LIST_PATH)
         assertEquals(200, response.statusCode())
         assertEquals(ApiEnvelope.CODE_OK, envelopeCode(response))
@@ -368,7 +368,7 @@ class ServeReadonlyFourDomainsTest {
         )
         assertEquals("usable", data.optString("filter"), "省略 filter ⇒ usable（ASCII 码，与请求参数同一套写法）")
         assertEquals(1, data.optInt("page"))
-        assertEquals(20, data.optInt("size"), "默认页大小照 :core 的 CouponViewModel（20）")
+        assertEquals(20, data.optInt("size"), "默认页大小照 :feature:campus 的 CouponViewModel（20）")
         assertEquals(2, data.optInt("total"))
 
         val rows = data.getValue("records").jsonArray

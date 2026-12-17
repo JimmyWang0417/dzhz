@@ -50,7 +50,7 @@ import java.time.format.DateTimeFormatter
  * 工具层现在切成三块（见 `core/.../agent/`）：
  * - **纯逻辑**（工具定义表、schema 构造器、算表达式、闹钟判据、结果格式化、缓存回退文案）
  *   在 `:core`，本类只剩调用；
- * - **Android 专属那几档**（系统闹钟、应用设置读写）收进 `:core` 的 [AgentHost] 槽位，
+ * - **Android 专属那几档**（系统闹钟、应用设置读写）收进 `:feature:agent` 的 [AgentHost] 槽位，
  *   本类不知道它们怎么实现；
  * - **取数**（下面那二十来个 `*Api`，都已经是 `:data` 的类）留在本类。
  *
@@ -69,7 +69,7 @@ class AgentToolRegistry(
     private val env: AgentToolEnv,
     /** 记住的用户偏好（[AgentMemory]）：宿主可以换一份落盘实现，见那个类的 KDoc。 */
     memory: AgentMemory = AgentMemory(),
-    /** 端上的能力槽位（见 `:core` 的 [AgentHost]）：闹钟、应用设置那几档由它接。 */
+    /** 端上的能力槽位（见 `:feature:agent` 的 [AgentHost]）：闹钟、应用设置那几档由它接。 */
     private val host: AgentHost,
     override val allowInteractiveLogin: Boolean = false,
     /** 教师检索（公开站点）；测试可换成夹具。 */
@@ -549,12 +549,11 @@ class AgentToolRegistry(
             env.customCourses.getByTerm(com.xjtu.toolbox.account.AccountContext.activeAccountId ?: "", termCode)
         }.getOrDefault(emptyList())
         val events = all.withoutSaved(saved, startDate.toKx())
-        fun hhmm(minute: Int) = "%02d:%02d".format(minute / 60, minute % 60)
         val lines = (0 until days).flatMap { offset ->
             val day = from.plusDays(offset.toLong())
             com.xjtu.toolbox.schedule.calendarSlicesOn(day.toKx(), events).map { slice ->
-                val time = if (slice.allDay) "全天" else hhmm(slice.startMinute) +
-                    if (slice.endMinute > slice.startMinute) "–" + hhmm(slice.endMinute) else ""
+                val time = if (slice.allDay) "全天" else com.xjtu.toolbox.util.minuteOfDayText(slice.startMinute) +
+                    if (slice.endMinute > slice.startMinute) "–" + com.xjtu.toolbox.util.minuteOfDayText(slice.endMinute) else ""
                 listOfNotNull(slice.event.title, "$day $time", slice.event.location.ifBlank { null }).joinToString("｜")
             }
         }
@@ -1031,8 +1030,18 @@ class AgentToolRegistry(
         // 切走前先记下原校区：中途被杀，下次（这里或图书馆页）照记录切回
         val away = current != null && campus != current
         if (away) home.remember(current)
-        val switched = away && withContext(Dispatchers.IO) { runCatching { api.switchCampus(campus) }.getOrDefault(false) }
-        if (away && !switched) home.remember(null)
+        // null = 结果不明（提交那一发出错，学校可能已经切了）：切回记录得留着，下次照记录切回
+        val switchOutcome: Boolean? = if (!away) false else withContext(Dispatchers.IO) {
+            try {
+                api.switchCampus(campus)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+        val switched = switchOutcome == true
+        if (away && switchOutcome == false) home.remember(null)
         if (current != null && campus != current && !switched) {
             return ToolReply.failed("get_library.campus", "切到${campus.displayName}查询失败")
         }

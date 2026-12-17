@@ -135,12 +135,37 @@ class SessionManager {
     }
 
     /**
-     * [SiteSession.mustUseWebVpn] = false 的站点被永久锁定在 [AccessMode.NORMAL]（直连原域名），
-     * 不会跟随全局网络检测切到 WEBVPN。这类站点若域名当前仍仅限校内网络可达，校外需要用户自行
-     * 连接校园官方 VPN 或回到校园网——App 内置的 WebVPN 代理对它们不生效。
+     * 实验开关「校外全部经 WebVPN」，默认关。
+     *
+     * 关：[SiteSession.mustUseWebVpn] = false 的站点（教务、校园卡、学堂、一网通办……）钉死直连，
+     * 校外时 App 同时维持两份统一认证会话（直连一份、网关背后一份）。
+     * 开：这些站点也跟随全局模式——校外时全部绑到 WEBVPN backend，整个 App 只剩网关那一份会话；
+     * 校内（[AccessMode.NORMAL]）时照旧全部直连。
+     *
+     * 由宿主按设置项注入（启动时、设置改动时），改动即重绑所有站点；两边的 cookie 与站点快照都不清，
+     * 关掉后切回直连 backend 直接复用原来的会话。
      */
+    @Volatile
+    var allSitesViaWebVpn: Boolean = false
+        private set
+
+    fun setAllSitesViaWebVpn(enabled: Boolean) {
+        if (allSitesViaWebVpn == enabled) return
+        allSitesViaWebVpn = enabled
+        recordDiagnostic("INFO", "network", "校外全部经 WebVPN：${if (enabled) "开" else "关"}")
+        // 与 register / onNetworkChanged 同锁：重绑遍历不能漏掉正在注册的站点
+        synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
+    }
+
+    /**
+     * 站点是否跟随全局校内外模式。不跟随的站点被锁定在 [AccessMode.NORMAL]（直连原域名），
+     * 不会切到 WEBVPN：这类站点若域名当前仍仅限校内网络可达，校外需要用户自行连接校园官方 VPN
+     * 或回到校园网——App 内置的 WebVPN 代理对它们不生效。打开 [allSitesViaWebVpn] 时全部跟随。
+     */
+    fun followsAccessMode(site: SiteSession): Boolean = site.mustUseWebVpn || allSitesViaWebVpn
+
     private fun backendFor(site: SiteSession): SessionBackend {
-        val mode = if (!site.mustUseWebVpn) AccessMode.NORMAL else _currentAccessMode.value
+        val mode = if (!followsAccessMode(site)) AccessMode.NORMAL else _currentAccessMode.value
         return backends.getValue(mode)
     }
 
@@ -413,7 +438,7 @@ class SessionManager {
         if (_passwordInvalidated.value) return@withContext
         for (key in siteKeys) {
             val site = sites[key] ?: continue
-            if (site.mustUseWebVpn) awaitAccessMode()
+            if (followsAccessMode(site)) awaitAccessMode()
             if (!hasSessionHint(site)) continue
             try {
                 site.ensureLogin(creds.first, creds.second, silent = true)
@@ -448,6 +473,10 @@ class SessionManager {
 
     private val mfaMutex = Mutex()
 
+    private val _awaitingMfaInput = MutableStateFlow(false)
+    /** 正在等用户输验证码（不含校验验证码那次请求）；登录的总时限在这段时间里暂停。 */
+    val awaitingMfaInput: StateFlow<Boolean> = _awaitingMfaInput
+
     /** 当前挂着的 [MfaDialogHost] 数，0 表示没有 UI 能接住 MFA 询问。 */
     private val mfaHosts = java.util.concurrent.atomic.AtomicInteger(0)
 
@@ -479,8 +508,12 @@ class SessionManager {
             _activeMfaRequest.value = req
             try {
                 repeat(MFA_MAX_ATTEMPTS) {
-                    val code = kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
-                        ?: return@withLock false
+                    _awaitingMfaInput.value = true
+                    val code = (try {
+                        kotlinx.coroutines.withTimeoutOrNull(MFA_WAIT_TIMEOUT_MS) { req.awaitCode() }
+                    } finally {
+                        _awaitingMfaInput.value = false
+                    }) ?: return@withLock false
                     try {
                         withContext(Dispatchers.IO) { ctx.verifyCode(code) }
                         return@withLock true
@@ -536,7 +569,7 @@ class SessionManager {
             backends.values.forEach { runCatching { it.client.connectionPool.evictAll() } }
             backends = buildBackends(accountSuffix)
         }
-        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；mustUseWebVpn=false 的 site 永远绑 NORMAL。
+        // 重新绑定每个 site 到新 backend（恢复该账号的站点快照）；不跟随全局模式的 site 永远绑 NORMAL（见 followsAccessMode）。
         // 与 register 同锁（sitesLock）：这里不能漏绑正在注册的站点，也不能与「bind + 入表」交错
         synchronized(sitesLock) { sites.values.forEach { it.bind(backendFor(it)) } }
         // 清空账号相关共享状态（凭据已在上方与代数推进一起清掉）

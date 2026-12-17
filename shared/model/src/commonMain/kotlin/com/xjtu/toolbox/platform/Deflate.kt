@@ -7,6 +7,3 @@ expect fun deflateBytes(raw: ByteArray): ByteArray?
 
 /** 解压一段 zlib 流。 */
 expect fun inflateBytes(bytes: ByteArray, maxBytes: Int): ByteArray?
-
-/** 这一端有没有上面那两件。`false` 的端上 [deflateBytes] / [inflateBytes] 永远给 null。 */
-expect val deflateAvailable: Boolean

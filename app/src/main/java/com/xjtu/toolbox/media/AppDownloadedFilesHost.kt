@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "AppDownloads"
 
-/** 「文件类下载」那一半在 Android 侧的填法 —— `:core` 的 [DownloadedFilesHost] 实现。 */
+/** 「文件类下载」那一半在 Android 侧的填法 —— `:feature:lms` 的 [DownloadedFilesHost] 实现。 */
 class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
 
     private val appContext = context.applicationContext
@@ -24,8 +24,23 @@ class AppDownloadedFilesHost(context: Context) : DownloadedFilesHost {
     /** 思源附件卡用它判「这份已经下过了」，判中了就打开而不是再下一份。 */
     override suspend fun findDownloaded(name: String, size: Long): DownloadedFile? =
         withContext(Dispatchers.IO) {
-            LmsDownloadStore.getAll(appContext).firstOrNull { it.matchesUpload(name, size) }
+            // 记录还在不代表文件还在：用户可能在系统文件管理器里删了。打不开就不算下过，
+            // 附件卡才会重新给「下载」；确认文件没了的顺手把记录也清掉（#1008）
+            LmsDownloadStore.getAll(appContext)
+                .filter { it.matchesUpload(name, size) }
+                .firstOrNull { record -> fileStillThere(record.uri) }
         }
+
+    private fun fileStillThere(ref: String): Boolean = try {
+        appContext.contentResolver.openFileDescriptor(android.net.Uri.parse(ref), "r")?.use { true } ?: false
+    } catch (e: java.io.FileNotFoundException) {
+        LmsDownloadStore.remove(appContext, ref, fileDeleted = true)
+        false
+    } catch (e: Exception) {
+        // 权限之类的原因打不开：文件可能还在，记录留着，只是这次不当成已下载
+        Log.w(TAG, "check downloaded file failed: $ref", e)
+        false
+    }
 
     override fun open(record: DownloadedFile) {
         openDownloadedFile(appContext, android.net.Uri.parse(record.uri), record.mimeType)

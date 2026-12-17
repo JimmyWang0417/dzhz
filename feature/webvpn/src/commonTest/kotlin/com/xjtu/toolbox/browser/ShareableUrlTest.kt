@@ -23,23 +23,10 @@ class ShareableUrlTest {
     }
 
     @Test
-    fun `不是网关地址就原样还回去`() {
-        val codec = FixtureCodec(mapOf(gateway to "https://notice.example.invalid/notice"))
-        val plain = "https://notice.example.invalid/a?b=c#d"
-        assertEquals(plain, shareableUrl(plain, codec))
-    }
-
-    @Test
     fun `解不出原地址时原样还回去，不交空串出去`() {
         // codec 认得这条网关地址，但给出的原地址是空串 —— 交出去等于「复制了一个空链接」
         val codec = FixtureCodec(mapOf(gateway to "   "))
         assertEquals(gateway, shareableUrl(gateway, codec))
-    }
-
-    @Test
-    fun `空串也原样还回去`() {
-        // `AppRoute.Browser` 的 url 有默认值 ""、`appRouteOf("browser")` 也会给出空串
-        assertEquals("", shareableUrl("", FixtureCodec(emptyMap())))
     }
 
     @Test

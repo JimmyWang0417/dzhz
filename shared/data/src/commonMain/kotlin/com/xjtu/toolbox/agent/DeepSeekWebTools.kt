@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.agent
 
+import com.xjtu.toolbox.util.collapseWhitespace
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -108,7 +109,7 @@ class DeepSeekWebTools(
                 append("[${i + 1}] ${r.str("title")}｜${r.str("url")}")
                 r.str("site_name").takeIf { it.isNotBlank() }?.let { append("｜$it") }
                 r.str("date").takeIf { it.isNotBlank() }?.let { append("｜${it.take(10)}") }
-                r.str("summary").ifBlank { r.str("snippet") }.replace(Regex("\\s+"), " ").trim()
+                r.str("summary").ifBlank { r.str("snippet") }.collapseWhitespace()
                     .takeIf { it.isNotBlank() }?.let { append("｜${it.take(SUMMARY_CHARS)}") }
                 append("\n")
             }

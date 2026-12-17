@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.bulletin.BulletinRules
-import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
+import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.network.HttpClients
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.arr
@@ -23,7 +24,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 桌面端更新：查 GitHub 发布列表；Windows 安装版可下载校验后直接装，其余打开发布页。 */
+/** 桌面端更新：查 GitHub 发布列表；Windows 安装版可下载校验后直接装，其余（Linux 的 `.deb`、macOS 的 `.dmg`、免安装版）打开发布页。 */
 internal object DesktopUpdate {
 
     const val REPO = "xjtu-dzhz/dzhz"
@@ -36,7 +37,16 @@ internal object DesktopUpdate {
     private const val DOWNLOAD_PREFIX = "https://github.com/$REPO/releases/download/"
     private val SHA256 = Regex("[0-9a-f]{64}")
 
-    private val onWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+    private val osName = System.getProperty("os.name").orEmpty()
+    private val onWindows = osName.startsWith("Windows", ignoreCase = true)
+    private val onMac = osName.startsWith("Mac", ignoreCase = true)
+
+    /** 本平台的安装包后缀：Windows `.exe`、macOS `.dmg`、其余 `.deb`。 */
+    internal fun packageExtension(windows: Boolean, mac: Boolean = false): String = when {
+        windows -> ".exe"
+        mac -> ".dmg"
+        else -> ".deb"
+    }
 
     sealed interface CheckResult {
         data class Available(val release: DesktopRelease) : CheckResult
@@ -88,10 +98,10 @@ internal object DesktopUpdate {
     }
 
     /** 挑最新一个带本平台安装包的正式版，与 [currentVersion] 比。 */
-    internal fun compare(body: String, currentVersion: String, windows: Boolean = onWindows): CheckResult {
+    internal fun compare(body: String, currentVersion: String, windows: Boolean = onWindows, mac: Boolean = onMac): CheckResult {
         val releases = runCatching { AppJson.parseToJsonElement(body) as? JsonArray }.getOrNull()
             ?: return CheckResult.Failed("发布页返回的内容无法识别")
-        val extension = if (windows) ".exe" else ".deb"
+        val extension = packageExtension(windows, mac)
 
         val newest = releases.mapNotNull { it.takeIf { it.isObject }?.jsonObject?.let { obj -> parse(obj, extension) } }
             .maxWithOrNull { a, b -> BulletinRules.compareVersions(a.version, b.version) }
@@ -122,7 +132,7 @@ internal object DesktopUpdate {
     /** 下载安装程序并校验；校验不过就删掉并抛 [IOException]。已下好的同一个包直接用。 */
     suspend fun download(release: DesktopRelease, onProgress: (Float) -> Unit): File {
         require(release.isVerifiable) { "发布页没有提供校验值" }
-        val dir = File(jiaocai1CacheRoot(), "update").apply { mkdirs() }
+        val dir = File(desktopCacheRoot(), "update").apply { mkdirs() }
         val target = File(dir, "xjtu-dzhz-${release.sha256.take(16)}.exe")
         if (target.isFile && sha256(target) == release.sha256) return target
         dir.listFiles()?.forEach { it.delete() }
@@ -190,7 +200,6 @@ internal object DesktopUpdate {
         return digest.digest().toHex()
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
     private fun text(element: JsonElement?): String =
         element?.takeIf { it.isPrimitive }?.stringValue.orEmpty()

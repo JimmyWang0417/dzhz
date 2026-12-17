@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.community
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -53,6 +61,7 @@ import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.markdown.IssueRefs
+import com.xjtu.toolbox.ui.markdown.issueNumbersIn
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -61,6 +70,7 @@ import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /**
@@ -78,9 +88,15 @@ fun CommunityPage(
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    /**
+     * 底部沉浸：正文铺到手势条底下，不整块让出导航栏。打开时页面自己在滚动内容末尾补上 [navigationBarBottom]，
+     * 最后一项不被手势条挡住。（转场时浮层本来就是全屏的，不开的话返回那一下沉浸、落定又不沉浸。）
+     */
+    edgeToEdgeBottom: Boolean = false,
     content: @Composable (top: Dp) -> Unit,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val tabRoot = root && LocalTabRoot.current
     // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
     // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
     // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
@@ -97,6 +113,13 @@ fun CommunityPage(
             // 发帖按钮在 floatingActionButton 里，漏传就是整块入口消失。
             bottomBar = bottomBar,
             floatingActionButton = floatingActionButton,
+            // 底栏上的根页由壳的底栏垫底，本来就不让；其余页面沉浸时只让顶部和左右
+            contentWindowInsets = when {
+                tabRoot -> WindowInsets(0, 0, 0, 0)
+                edgeToEdgeBottom -> WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                else -> WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            },
         ) { page ->
             val top = page.top
             Box(Modifier.fillMaxSize()) {
@@ -111,13 +134,19 @@ fun CommunityPage(
     }
 }
 
+/** 底部沉浸的页面要在滚动内容末尾补上的高度：手势条（导航栏）那么高；在底栏上的根页由壳的底栏另算，这里是 0。 */
+@Composable
+internal fun navigationBarBottom(): Dp =
+    if (LocalTabRoot.current) 0.dp
+    else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
 /** 这一页顶栏的折叠状态：页内下拉刷新要它，才能先展开大标题、展开完才算下拉。 */
 internal val LocalCommunityBarScroll =
     androidx.compose.runtime.staticCompositionLocalOf<com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior?> { null }
 
 /**
- * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：整张卡长成主帖卡，
- * 标题、作者头像和名字各自飞到主帖卡里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
+ * 帖子卡 ↔ 帖子详情的「一镜到底」用的键（见 ui/components/SharedTransitions.kt）：列表帖子卡长成主帖头部，
+ * 正文随页面淡入；标题、作者头像和名字各自飞到主帖头部里对应的位置。标题用 sharedText 按缩放飞（两端字号不同，途中不重新排版）；
  * 头像和名字用外框变形 + 交叉淡化（详情里的大头像未必已在内存缓存里，原样飞过去会在半路闪出首字母占位）。作用域由 CommunityScreen 的 SharedAnimatedContent 提供。
  */
 internal object PostShared {
@@ -125,6 +154,15 @@ internal object PostShared {
     fun title(id: String) = "community-post-title-$id"
     fun avatar(id: String) = "community-post-avatar-$id"
     fun author(id: String) = "community-post-author-$id"
+    fun tag(id: String) = "community-post-tag-$id"
+    /** 列表里的缩略图 ↔ 详情正文里同一张图（按图片地址配对）。 */
+    fun image(id: String, url: String) = "community-post-image-$id-$url"
+    /** 列表卡片的摘要 ↔ 详情页的整篇正文（展开 / 收起，见 sharedReveal）。 */
+    fun body(id: String) = "community-post-body-$id"
+    /** 赞的胶囊：列表卡片底部 ↔ 详情主帖的互动栏。 */
+    fun like(id: String) = "community-post-like-$id"
+    /** 某个表情回应的胶囊（「🎉 2」）：列表卡片底部 ↔ 详情主帖的互动栏。 */
+    fun reaction(id: String, content: String) = "community-post-reaction-$id-$content"
 }
 
 /**
@@ -159,7 +197,10 @@ fun CommunityBarAction(icon: ImageVector, description: String, enabled: Boolean 
 
 private const val MAX_REFS_PER_QUERY = 40
 
-/** 一页里各楼层的编号合并成一次查询，查过的不再查。 */
+/**
+ * 正文里 `#编号` 的类型：各处的编号合并成一次查询，查过的不再查。
+ * 整个社区共用一份（不随帖子页销毁），列表加载时就按各帖正文 [prefetch]，点开帖子时编号已经染好色。
+ */
 internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, private val scope: kotlinx.coroutines.CoroutineScope) : IssueRefs {
     override val kinds = androidx.compose.runtime.mutableStateMapOf<Int, GithubRefKind>()
     private val asked = mutableSetOf<Int>()
@@ -175,9 +216,20 @@ internal class IssueRefResolver(private val repo: GithubDiscussionsRepository, p
                 val batch = pending.take(MAX_REFS_PER_QUERY).toSet()
                 pending -= batch
                 asked += batch
-                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch).onSuccess { kinds += it }
+                // 查失败的编号不算查过：缓存跟着整个社区走，不放掉的话断网恢复后这些编号就一直不染色
+                repo.referenceKinds(CommunityRepo.OWNER, CommunityRepo.NAME, batch)
+                    .onSuccess { kinds += it }
+                    .onFailure { asked -= batch }
             }
         }
+    }
+
+    /** 列表里这些帖子正文提到的编号先查好；扫正文放后台线程，列表翻得多了也不卡主线程。 */
+    suspend fun prefetch(bodies: List<String>) {
+        val numbers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            bodies.flatMapTo(mutableSetOf(), ::issueNumbersIn)
+        }
+        request(numbers)
     }
 }
 
@@ -255,7 +307,11 @@ fun CommunityAvatar(url: String?, login: String?, size: Dp, modifier: Modifier =
 
 /** 小标签：分类、楼主、已解答。 */
 @Composable
-fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
+fun CommunityTag(
+    text: String,
+    color: Color = MiuixTheme.colorScheme.primary,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp),
+) {
     Text(
         text,
         style = MiuixTheme.textStyles.footnote2,
@@ -264,9 +320,9 @@ fun CommunityTag(text: String, color: Color = MiuixTheme.colorScheme.primary) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
 
@@ -341,10 +397,8 @@ internal fun communityTimeOf(iso: String, now: Instant, zone: TimeZone): String 
         minutes < 1 -> "刚刚"
         minutes < 60 -> "$minutes 分钟前"
         time.date.toEpochDays() == today.toEpochDays() -> "${minutes / 60} 小时前"
-        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${pad2(time.hour)}:${pad2(time.minute)}"
-        time.year == today.year -> "${pad2(time.month.ordinal + 1)}-${pad2(time.day)}"
-        else -> "${time.year}-${pad2(time.month.ordinal + 1)}-${pad2(time.day)}"
+        time.date.toEpochDays() == today.toEpochDays() - 1 -> "昨天 ${formatTwoDigits(time.hour)}:${formatTwoDigits(time.minute)}"
+        time.year == today.year -> "${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
+        else -> "${time.year}-${formatTwoDigits(time.month.ordinal + 1)}-${formatTwoDigits(time.day)}"
     }
 }.getOrDefault("")
-
-private fun pad2(value: Int): String = value.toString().padStart(2, '0')

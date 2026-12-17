@@ -64,7 +64,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 /** 加餐券：四个分类的分段页签 + 瀑布流券卡 + 领取，翻页触底自动加载。 */
 @Composable
 fun CouponScreen(
-    /** 本端的取数（Android / 桌面 = `:data` 的 `AppCouponSource`；serve 模式 = `:core` 的 `CampusCouponApi`）。 */
+    /** 本端的取数（Android / 桌面 = `:data` 的 `AppCouponSource`；serve 模式 = `:shared:network` 的 `CampusCouponApi`）。 */
     source: CouponSource,
     onBack: () -> Unit,
     /** 首页摘要回写（见 [CouponViewModel.onSummary]）：Android = `HomeStats.push(…, AppRoute.Coupon, …)` ；桌面/Web 没有那份首页摘要⇒ 默认空实现。 */
@@ -452,8 +452,8 @@ private fun CouponImage(source: CouponSource, url: String) {
     }
 }
 
-/** 分转元的显示口径。 */
-private fun formatYuan(fen: Long): String {
+/** 分转元的显示口径（`pay/PaymentCodeScreen.kt` 的消费券也用，所以是 internal）。 */
+internal fun formatYuan(fen: Long): String {
     val sign = if (fen < 0) "-" else ""
     val abs = if (fen < 0) -fen else fen
     return "$sign¥${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"

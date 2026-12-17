@@ -157,6 +157,7 @@ fun SettingsScreen(
     var defaultTab by remember { mutableStateOf(BottomBarTabs.defaultTab(store.defaultTab, bottomTabs)) }
     var showBottomBarDialog by remember { mutableStateOf(false) }
     var networkMode by remember { mutableStateOf(store.networkMode) }
+    var allSitesViaWebVpn by remember { mutableStateOf(store.allSitesViaWebVpn) }
     var showQuickActionsOn by remember { mutableStateOf(store.showQuickActions) }
     var channelBannerOn by remember { mutableStateOf(store.showChannelBanner) }
     var attendanceBadge by remember { mutableStateOf(store.scheduleAttendanceBadge) }
@@ -421,8 +422,6 @@ fun SettingsScreen(
     }
 
     val generalRows = showHaptics || showNetworkMode || launcherShortcuts != null
-    // 「默认打开周视图」三端都有日程页，这一组总要画
-    val scheduleRows = true
     // 通用一页：全局开关在前，只对某一个功能生效的按功能分小节
     val generalGroup: @Composable () -> Unit = {
         if (generalRows) {
@@ -443,47 +442,57 @@ fun SettingsScreen(
                             host.onNetworkModeChanged?.invoke()
                         }
                     )
+                    SwitchPreference(
+                        title = "校外全部经 WebVPN（实验）",
+                        summary = "教务、校园卡、学堂等原本直连的服务在校外也经 WebVPN，只登一次网关；" +
+                            "网关出问题时这些服务也会一起用不了",
+                        checked = allSitesViaWebVpn,
+                        startAction = { SettingsIcon(Icons.Default.Wifi, cIndigo) },
+                        onCheckedChange = {
+                            allSitesViaWebVpn = it
+                            store.allSitesViaWebVpn = it
+                            host.onNetworkModeChanged?.invoke()
+                        }
+                    )
                 }
                 launcherShortcuts?.invoke()
             }
         }
-        if (scheduleRows) {
-            SmallTitle("日程")
-            SettingsCard {
-                if (showScheduleSource) {
-                    AppDropdownPreference(
-                        title = "当前学期课表来源",
-                        items = scheduleOptions.map { it.label },
-                        selectedIndex = scheduleOptions.indexOfFirst { it.key == scheduleSource }.coerceAtLeast(0),
-                        startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
-                        onSelectedIndexChange = { idx ->
-                            val v = scheduleOptions[idx]
-                            scheduleSource = v.key
-                            store.scheduleSource = v.key
-                        }
-                    )
-                }
-                SwitchPreference(
-                    title = "默认打开周视图",
-                    summary = "进日程时直接看本周课表，不停在「今日」",
-                    checked = openWeekView,
+        SmallTitle("日程")
+        SettingsCard {
+            if (showScheduleSource) {
+                AppDropdownPreference(
+                    title = "当前学期课表来源",
+                    items = scheduleOptions.map { it.label },
+                    selectedIndex = scheduleOptions.indexOfFirst { it.key == scheduleSource }.coerceAtLeast(0),
                     startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
-                    onCheckedChange = {
-                        openWeekView = it
-                        store.scheduleOpenWeekView = it
+                    onSelectedIndexChange = { idx ->
+                        val v = scheduleOptions[idx]
+                        scheduleSource = v.key
+                        store.scheduleSource = v.key
                     }
                 )
-                if (showScheduleAttendance) {
-                    SwitchPreference(
-                        title = "课表显示考勤",
-                        checked = attendanceBadge,
-                        startAction = { SettingsIcon(Icons.AutoMirrored.Filled.FactCheck, cGreen) },
-                        onCheckedChange = {
-                            attendanceBadge = it
-                            store.scheduleAttendanceBadge = it
-                        }
-                    )
+            }
+            SwitchPreference(
+                title = "默认打开周视图",
+                summary = "进日程时直接看本周课表，不停在「今日」",
+                checked = openWeekView,
+                startAction = { SettingsIcon(Icons.Default.CalendarMonth, cBlue) },
+                onCheckedChange = {
+                    openWeekView = it
+                    store.scheduleOpenWeekView = it
                 }
+            )
+            if (showScheduleAttendance) {
+                SwitchPreference(
+                    title = "课表显示考勤",
+                    checked = attendanceBadge,
+                    startAction = { SettingsIcon(Icons.AutoMirrored.Filled.FactCheck, cGreen) },
+                    onCheckedChange = {
+                        attendanceBadge = it
+                        store.scheduleAttendanceBadge = it
+                    }
+                )
             }
         }
     }
@@ -559,9 +568,8 @@ fun SettingsScreen(
         if (showDarkMode || showDynamicColor || showNavStyle || showHomeHero || showQuickActions || showBottomTabs || showDefaultTab || showChannelBanner) {
             add(SettingsGroup("外观", Icons.Default.Palette, cPurple, appearanceGroup))
         }
-        if (generalRows || scheduleRows) {
-            add(SettingsGroup("通用", Icons.Default.Settings, cTeal, generalGroup))
-        }
+        // 「默认打开周视图」三端都有日程页，「通用」这一组总要画
+        add(SettingsGroup("通用", Icons.Default.Settings, cTeal, generalGroup))
         host.noticeSection?.let {
             add(SettingsGroup("通知与提醒", Icons.Default.Notifications, cOrange, it))
         }
@@ -580,7 +588,13 @@ fun SettingsScreen(
     // 「关于」里点进去的页（致谢、更新日志、用户协议）叠在「关于」上面：两层各滑各的，「关于」一直在底下,
     // 返回时滚动位置也还在。以前只有一层、直接换内容，那一层一直可见，AnimatedVisibility 不会触发（#356）
     // 返回目标按「关于」分类自己的位置定：开发者选项追加到末尾后，groups.lastIndex 可能指向它（#843 CodeRabbit）
-    val backToAbout = !com.xjtu.toolbox.ui.isWideLayout()
+    // 分不分两栏按本页实际宽度定：导航占掉一截后右栏不够 360dp，就改回点分类进子页（#1040）
+    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+        paneWidth = SettingsGroupPaneWidth,
+        minMainWidth = 360.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) { twoPane ->
+    val backToAbout = !twoPane
     val aboutGroupIndex = groups.indexOfFirst { it.title == "关于" }.coerceAtLeast(0)
     val aboutChild = page in ABOUT_CHILD_PAGES
     val groupPage = when {
@@ -610,6 +624,7 @@ fun SettingsScreen(
     Box(Modifier.fillMaxSize()) {
         SettingsHome(
             groups, onBack,
+            twoPane = twoPane,
             onOpenAccounts = onOpenAccounts,
             onOpenGroup = { page = it },
             onOpenFullPage = { page = groups[it].fullPageTarget },
@@ -700,12 +715,17 @@ fun SettingsScreen(
             host.developerPage?.invoke({ page = NO_PAGE })
         }
     }
+    }
 }
+
+/** 双栏时左边分类列表的宽度。 */
+private val SettingsGroupPaneWidth = 240.dp
 
 @Composable
 private fun SettingsHome(
     groups: List<SettingsGroup>,
     onBack: () -> Unit,
+    twoPane: Boolean,
     onOpenGroup: (Int) -> Unit,
     onOpenFullPage: (Int) -> Unit,
     onOpenAccounts: (() -> Unit)?,
@@ -728,14 +748,15 @@ private fun SettingsHome(
 
         // 宽屏：左栏组名列表 + 右栏选中组。选中项 rememberSaveable，跨旋转不丢。
         var selectedGroup by rememberSaveable { mutableIntStateOf(0) }
-        if (com.xjtu.toolbox.ui.isWideLayout()) {
+        if (twoPane) {
             com.xjtu.toolbox.ui.adaptive.TwoPane(
+                twoPane = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .background(pageBackgroundColor)
                     
                     ,
-                listWidth = 240.dp,
+                listWidth = SettingsGroupPaneWidth,
                 list = {
                     Column(
                         Modifier

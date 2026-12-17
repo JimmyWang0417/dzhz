@@ -17,6 +17,8 @@ class TermReportCopyTest {
         "选课的胜利", "懂得生活", "从胃开始", "一种本事", "生活就在哪",
         "泰山不让土壤", "这座山上的土", "由同学做给同学", "说一句话也算", "谢谢你", "挺乐意",
         "一整个学期的投入", "忙着生活", "收获了别的", "不止绩点", "你做到了",
+        "陪你温暖前行", "都替你记着呢", "多多关照", "一门一门", "一顿一顿", "一场一场",
+        "稳稳当当", "踏踏实实", "桩桩件件", "安安静静", "明明白白", "顺顺利利", "忙忙碌碌", "痛痛快快", "平平安安",
     )
 
     /** 同情口吻，或拿出勤、成绩、花钱戳痛处的说法。摸鱼、修仙、续命这类自嘲式的俏皮话不在此列。 */
@@ -82,11 +84,23 @@ class TermReportCopyTest {
 
     @Test
     fun `体测学年匹配准确`() {
-        assertTrue(matchesAcademicYear("2025-2026学年 · 良好", "2025-2026-1"))
-        assertTrue(matchesAcademicYear("2025-2026学年 · 良好", "2025-2026-2"))
-        assertTrue(matchesAcademicYear("2025 · 优秀", "2025-2026-1"))
-        assertTrue(!matchesAcademicYear("2024-2025学年 · 优秀", "2025-2026-1"))
-        assertTrue(!matchesAcademicYear("2024 · 优秀", "2025-2026-1"))
+        assertTrue(fitnessLabelMatchesTerm("2025-2026学年 · 良好", "2025-2026-1"))
+        assertTrue(fitnessLabelMatchesTerm("2025-2026学年 · 良好", "2025-2026-2"))
+        assertTrue(fitnessLabelMatchesTerm("2025 · 优秀", "2025-2026-1"))
+        assertTrue(fitnessLabelMatchesTerm("2025学年 · 及格", "2025-2026-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2024-2025学年 · 优秀", "2025-2026-1"))
+        assertTrue(!fitnessLabelMatchesTerm("2024 · 优秀", "2025-2026-1"))
+    }
+
+    @Test
+    fun `按学期标的体测只归那个学期`() {
+        assertTrue(fitnessLabelMatchesTerm("2026-2027第一学期 · 不及格", "2026-2027-1"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027第一学期 · 不及格", "2026-2027-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027第一学期 · 不及格", "2025-2026-2"))
+        assertTrue(fitnessLabelMatchesTerm("2026-2027第二学期", "2026-2027-2"))
+        assertTrue(fitnessLabelMatchesTerm("2026-2027-2", "2026-2027-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027-1", "2026-2027-2"))
+        assertTrue(!fitnessLabelMatchesTerm("2026-2027学年", "2026-2027-3"))
     }
 
     @Test
@@ -95,7 +109,8 @@ class TermReportCopyTest {
         val titles = report.titleCandidates().map { it.name + it.reason }.joinToString("\n")
         assertTrue("缺少图书馆称号", "图书馆" in titles || "专属座位" in titles || "坐了" in titles)
         assertTrue("缺少作业考试称号", "截止前 3 小时" in titles || "学辅资料" in titles || "考了" in titles)
-        assertTrue("缺少转专业称号", "转入" in titles)
+        // 转专业不再单独给称号（分流、转段、转专业一律只说事实），写在学期之最里
+        assertTrue("学期之最缺少新专业", report.highlights().any { "来到新专业" in it })
 
         val html = report.toHtml()
         val posterIdx = html.indexOf("id=\"poster-slide\"")
@@ -116,15 +131,9 @@ class TermReportCopyTest {
     }
 
     @Test
-    fun `年度页也能跳过开场`() {
-        val year = withBodyClasses(demoYearReport().toHtml(), listOf("nointro"))
-        assertTrue("<body class=\"paper nointro\">" in year)
-    }
-
-    @Test
     fun `残缺校园卡流水在 HTML 中显式提示`() {
         val partial = demoTermReport().let { it.copy(card = it.card?.copy(isPartial = true)) }
         val html = partial.toHtml()
-        assertTrue("残缺流水应提示起始日期", "本机仅缓存了" in html)
+        assertTrue("残缺流水应提示起始日期", "这台手机上的流水从" in html && "前面的没算进来" in html)
     }
 }

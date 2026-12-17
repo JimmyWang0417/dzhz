@@ -14,13 +14,13 @@ class QmsSession : CasSiteSession(SITE_KEY, "学生评教", mustUseWebVpn = fals
     /** 会话失效时接口会被 302 回 SSO，跟着跳完落到网页上，所以接口拿到 HTML 也算失效。 */
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean =
         super.isAuthFailureResponse(response, bodyPreview) ||
-            (response.request.url.encodedPath.startsWith("/api/") &&
+            (com.xjtu.toolbox.webvpn.WebVpnUtil.originalPath(response.request.url).startsWith("/api/") &&
                 response.header("Content-Type")?.contains("text/html", ignoreCase = true) == true)
 
     override suspend fun validateLogin(): Boolean = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(TASKS_API).header("Accept", "application/json").get().build()
         client.newCall(request).execute().use { resp ->
-            resp.code == 200 && resp.request.url.host == HOST &&
+            resp.code == 200 && com.xjtu.toolbox.webvpn.WebVpnUtil.originalHost(resp.request.url) == HOST &&
                 resp.body.string().trimStart().startsWith("{")
         }
     }

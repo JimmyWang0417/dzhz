@@ -142,7 +142,7 @@ THE SOFTWARE.
 ### 并入的文件
 
 从上游 `app/src/main/java/com/zfdang/chess/gamelogic/` 取了 6 个规则引擎源文件，
-放到 `app/src/main/java/com/xjtu/toolbox/game/xiangqi/rules/`：
+放到 `feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/xiangqi/rules/`：
 
 | 文件 | 作用 |
 | --- | --- |
@@ -224,10 +224,9 @@ SOFTWARE.
 `ThreatPattern.java` 确实自成一体，可以独立编译；但真正做搜索决策的
 `NegamaxPlayer.java` 依赖同仓库另一个类 `ThreatUtils`（威胁棋型识别，用于
 「先手应对棋盘上的冲四/活三」这类剪枝）以及 `haslam.blackstone.core.Move`，
-这两者都不在调研时列出的五个文件之内，也没有在 blackstone 仓库里找到独立、
-零耦合的版本。把 `NegamaxPlayer` 剥出来意味着要连带搬运/重写它依赖的威胁识别
-逻辑，剥离成本不低于照着它的思路重写一份——因此按任务里给出的退路，
-**本次没有并入 blackstone 的任何源码**，`app/src/main/java/com/xjtu/toolbox/game/gomoku/`
+blackstone 仓库里也没有这两者独立、零耦合的版本。把 `NegamaxPlayer` 剥出来意味着要
+连带搬运/重写它依赖的威胁识别逻辑，成本不低于照着思路重写一份，因此
+**没有并入 blackstone 的任何源码**，`feature/game/src/commonMain/kotlin/com/xjtu/toolbox/game/gomoku/`
 下的 `GomokuBoard.kt`、`GomokuAi.kt` 是重新实现的。
 
 `GomokuAi.kt` 里的静态评估函数（按「一条线上还差几步能连成五」给活四/冲四/
@@ -264,12 +263,13 @@ SOFTWARE.
 
 ## 玻璃底栏
 
-手机竖屏的玻璃底栏（`app/src/main/java/com/xjtu/toolbox/ui/glass/`）和其他几处玻璃效果，用到
+手机竖屏的玻璃底栏（`shared/designsystem/src/*/kotlin/com/xjtu/toolbox/ui/glass/`）和其他几处玻璃效果，用到
 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（`kmp` 分支）的两部分内容，
 许可证均为 **Apache License 2.0**（Copyright 2025 Kyant）：
 
-1. **`io.github.kyant0:backdrop:2.0.1`**（及其传递依赖 `io.github.kyant0:shapes-android`）：通过 Maven Central
-   引入的库，未修改，提供 `layerBackdrop` / `drawBackdrop` / `blur` / `lens` / `vibrancy` 等玻璃效果 API。
+1. **`io.github.kyant0:backdrop:2.0.1`**（及其传递依赖 `io.github.kyant0:shapes-android`）：源码 vendored 到
+   `thirdparty/backdrop/` 并**有修改**（去掉折射色散、加 `sampling` 开关、内容单遍绘制、模糊滤镜缓存等，
+   逐条见 `thirdparty/backdrop/README.md`），根构建脚本用它顶替 Maven 坐标。提供 `layerBackdrop` / `drawBackdrop` / `blur` / `lens` / `vibrancy` 等玻璃效果 API。
 2. **示例 App 里的 5 个源文件**，改写后搬进了本项目：
 
    | Kyant 原路径（`app/src/commonMain/kotlin/com/kyant/backdrop/catalog/...`） | 本项目路径 |
@@ -328,8 +328,7 @@ COUI-Kit 自有源码采用 MPL 2.0；ColorOS 及相关名称归 OPPO 所有，�
 
 ## C9 校徽素材
 
-`app/src/main/assets/games/merge/img/game_c9_*.webp` 与
-`app/src/main/res/drawable-nodpi/game_c9_{xjtu,sjtu}.webp` 共九所 C9 高校的校徽，
+`app/src/main/assets/games/merge/img/game_c9_*.webp` 共九所 C9 高校的校徽，
 由维基百科（zh.wikipedia.org）官方 thumb 服务渲染的 PNG 裁边、缩放到 256×256
 后转为 WebP 得到，单张约 30KB。
 
@@ -342,7 +341,7 @@ COUI-Kit 自有源码采用 MPL 2.0；ColorOS 及相关名称归 OPPO 所有，�
 
 ## 社区（GitHub Discussions）
 
-`app/src/main/java/com/xjtu/toolbox/community/` 下的代码大部分改编自
+`feature/community/`、`shared/data/`、`shared/model/` 的 `community` 包（以及 `ui/markdown` 下一处）的代码大部分改编自
 [JoyinJoester/Etoile](https://github.com/JoyinJoester/Etoile)（GPL-3.0），每个文件开头注明了对应的原文件。
 改动：数据层（GraphQL 查询、设备码登录、评论分页加载）基本沿用，补了头像、时间、点赞、分类筛选、
 楼中楼预览；界面全部用 MIUIX 按论坛样式重写（帖子卡片、楼层、楼主标记、楼中楼、底部回帖栏、编辑 / 预览），
@@ -412,6 +411,69 @@ SOFTWARE.
 ```
 
 项目主页：<https://katex.org/>，仓库：<https://github.com/KaTeX/KaTeX>。
+
+## 拼音搜索
+
+### xjtu-dzhz/kmp-pinyin 0.1.0 —— MIT License
+
+`thirdparty/pinyin` 是 vendor 进来的 [xjtu-dzhz/kmp-pinyin](https://github.com/xjtu-dzhz/kmp-pinyin)（本项目维护者另开的库，MIT），
+搜索框的拼音匹配（`String.matchesSearch`）来自它；还没发布到 Maven Central，根 `build.gradle.kts` 用 `dependencySubstitution`
+把 `io.github.xjtu-dzhz:kmp-pinyin` 顶替成该模块。
+
+```
+MIT License
+
+Copyright (c) 2026 xjtu-dzhz contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### mozillazg/pinyin-data 0.16.2 —— MIT License
+
+kmp-pinyin 的读音表（`PinyinTable.kt`）由它的 `tools/gen-pinyin-table.py` 从 pinyin-data 的 `pinyin.txt` 生成：只取基本区 U+4E00–U+9FFF，
+去掉声调、ü 记作 v、同音去重，重新编码；匹配算法为自写，思路参考 Towdium/PinIn（MIT，未并入代码）。
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2016 mozillazg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+仓库：<https://github.com/mozillazg/pinyin-data>。
 
 ## 附录：COUI-Kit（MPL 2.0）许可证全文
 

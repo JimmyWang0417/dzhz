@@ -283,7 +283,7 @@ internal data class VenueBookRequest(
     val selections: List<BookingSelectionDto>? = null,
     /** `GET /api/venue/captcha` 给的那个（原样带回）。 */
     val captchaId: String? = null,
-    /** 滑块轨迹的 JSON **原文**（`:core` 的 `SliderResult.toJson()`，与 Android/桌面同一协议）。 */
+    /** 滑块轨迹的 JSON **原文**（`:shared:model` 的 `SliderResult.toJson()`，与 Android/桌面同一协议）。 */
     val sliderTrack: String? = null,
 )
 

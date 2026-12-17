@@ -36,7 +36,6 @@ import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
 import com.xjtu.toolbox.account.AccountManager
@@ -48,7 +47,9 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
+import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
@@ -150,7 +151,6 @@ import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
-import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import kotlin.reflect.KClass
@@ -212,7 +212,7 @@ fun AppNavHost(
     mainContent: @Composable () -> Unit,
 ) {
     // 放大转场按页面类型缓存，每次重组换新对象会让页面元数据跟着变
-    val screenCornerPx = with(LocalDensity.current) { rememberNavSystemCornerRadius().toPx() }
+    val screenCornerPx = rememberScreenCornerPx()
     val expandTransitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
     val back: () -> Unit = deps.router::back
     Box(Modifier.fillMaxSize()) {
@@ -1044,16 +1044,41 @@ private class PageEnv(
             transition = expand(AppRoute.Browser::class),
             swipeDismiss = NavSwipeDirection.None,
         ) { browser ->
-            val url = browser.url
-            val host = remember(url) { runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() }
+            val host = remember(browser.url) { runCatching { Uri.parse(browser.url).host?.lowercase() }.getOrNull() }
             val destinationHost = remember(browser.then) { runCatching { Uri.parse(browser.then).host?.lowercase() }.getOrNull() }
+            val site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
+                ?: loginState.sessionManager?.getSiteOrNull("jwxt")
+            // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
+            // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
+            val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
+            fun throughGateway(raw: String): String {
+                if (!viaGateway || raw.isBlank() || com.xjtu.toolbox.webvpn.WebVpnUtil.isWebVpnUrl(raw)) return raw
+                val h = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull() ?: return raw
+                if (!h.endsWith(".xjtu.edu.cn") || h == "webvpn.xjtu.edu.cn") return raw
+                return runCatching { com.xjtu.toolbox.webvpn.WebVpnUtil.toVpnUrl(raw) }.getOrDefault(raw)
+            }
+            val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
+            val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
+            val manager = loginState.sessionManager
+            // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
+            // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
+            // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
+            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
+                val m = manager
+                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
+                    null
+                } else {
+                    val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
+                    prepare
+                }
+            }
             BrowserScreen(
                 initialUrl = url,
-                thenUrl = browser.then,
-                site = loginState.sessionManager?.getSiteOrNull(siteKeyForHost(destinationHost ?: host.orEmpty()))
-                    ?: loginState.sessionManager?.getSiteOrNull("jwxt"),
+                thenUrl = thenUrl,
+                site = site,
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
-                extraCookieDomains = listOfNotNull(host, destinationHost),
+                extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
+                prepareWebSso = prepareWebSso,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
@@ -1156,7 +1181,6 @@ private class PageEnv(
                         )
                     },
                     onBack = back,
-                    onOpenFeedback = { router.open(AppRoute.Feedback) },
                 )
             }
         }

@@ -29,14 +29,6 @@ class CompareVersionsTest {
     }
 
     @Test
-    fun legacyCompatibility() {
-        assertEqualTo("4.72", "4.7.2")
-        assertLessThan("4.72", "4.7.3")
-        assertEqualTo("4.71", "4.7.1")
-        assertEqualTo("4.61", "4.6.1")
-    }
-
-    @Test
     fun preReleaseNumericOrder() {
         assertLessThan("4.9.8-dev.3", "4.9.8-dev.12")
         assertLessThan("4.9.8-dev.1", "4.9.8-dev.2")

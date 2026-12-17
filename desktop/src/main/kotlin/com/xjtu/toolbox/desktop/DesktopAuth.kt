@@ -1,11 +1,14 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.auth.toCoreAccountType
+import com.xjtu.toolbox.auth.toXjtuLoginAccountType
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.CampusCardSession
 import com.xjtu.toolbox.auth.CouponSession
@@ -48,6 +51,8 @@ class DesktopAuth(
     private val credentials: JvmCredentialStore = JvmCredentialStore(),
     /** 设置里的连接模式（自动 / 强制直连 / 强制 WebVPN）；每次判校内外时现读。 */
     private val networkMode: () -> String = { desktopSettings.networkMode },
+    /** 实验开关「校外全部经 WebVPN」；同样每次判校内外时现读。 */
+    private val allSitesViaWebVpn: () -> Boolean = { desktopSettings.allSitesViaWebVpn },
 ) {
 
     /** 会话管家：双 backend（直连 / WebVPN）、站点注册中心、MFA 状态机宿主。 */
@@ -68,7 +73,6 @@ class DesktopAuth(
         register(YwtbSession())
         register(CouponSession())
         register(DzpzSession())
-
 
         // 考勤会话有自己的独立登录入口（`AttendanceLogin`），登录页只尽力预热。
         register(AttendanceSession())
@@ -110,10 +114,10 @@ class DesktopAuth(
         sessionManager.ensureSite(siteKey, userInitiated = true)
     }
 
-    /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:core` 的 `LibraryScreen` 用。 */
+    /** 图书馆端口到 `:data`（`LibraryApi`）的适配，给 `:feature:library` 的 `LibraryScreen` 用。 */
     val librarySource: LibrarySource by lazy { DesktopLibrarySource(librarySite) }
 
-    // ── 登录页的可观察状态（屏只读它，见 :core 的 LoginScreen）────────────────
+    // ── 登录页的可观察状态（屏只读它，见 :feature:account 的 LoginScreen）────────────────
 
     /** 登录页的账号输入。 */
     var username by mutableStateOf("")
@@ -130,7 +134,6 @@ class DesktopAuth(
     /** 是否已经「有身份」＝ 已登录（或冷启动从落盘凭据恢复）。屏据此在登录页与主界面之间切。 */
     var loggedIn by mutableStateOf(false)
         private set
-
 
     /** 用户改动了登录页的输入 ⇒ 上一次的失败文案不再适用。 */
     fun onLoginInputChanged() {
@@ -190,6 +193,11 @@ class DesktopAuth(
         sessionManager.fpVisitorId = credentials.fpVisitorId
         sessionManager.cachedRsaKey = credentials.rsaPublicKey
         return try {
+            // 已保存的实验开关在首次验证前就生效：开着时验证请求也要等校内外判定落定；关着照旧直连。
+            // （不能等 restore()/prewarmSites()，首次校外登录时它们还没跑）
+            val allViaVpn = allSitesViaWebVpn()
+            sessionManager.setAllSitesViaWebVpn(allViaVpn)
+            if (allViaVpn) detectAccessMode()
             // 用教务 + 一网通办验证账号，与「添加账号」和安卓同一判据：这两个站校外也能直连。
             // 图书馆这类只在校内可达的站不能当判据，否则校外永远登不上。userInitiated 豁免 60 秒冷却。
             VERIFY_SITE_KEYS.forEach { sessionManager.ensureSite(it, userInitiated = true) }
@@ -269,6 +277,8 @@ class DesktopAuth(
         // 旧结论若晚一步写回，会盖掉刚选的连接模式。
         val previous = networkJob
         previous?.cancel()
+        // 先定开关再置未定：开着时钉死直连的站点也要等这次判定落定
+        sessionManager.setAllSitesViaWebVpn(allSitesViaWebVpn())
         sessionManager.unsettleAccessMode()
         val forced = CampusProbe.forcedAccessMode(networkMode())
         networkJob = prewarmScope.launch {
@@ -344,7 +354,7 @@ class DesktopAuth(
         sessionManager.accountType = account.accountType.toXjtuLoginAccountType()
         // 带进来的指纹与公钥省下两次往返（且指纹换了会被学校当成新设备、多一发短信）。
         sessionManager.fpVisitorId = account.fpVisitorId
-        sessionManager.cachedRsaKey = account.rsaPublicKey
+        sessionManager.cachedRsaKey = account.freshRsaPublicKey(System.currentTimeMillis())
         detectAccessMode()
         if (publishLogin) publishAccountLogin()
     }
@@ -399,9 +409,6 @@ class DesktopAuth(
         /** 电子凭证（`dzpz`）。成绩单那条路由进门时用它（见 `ToolboxDesktopApp` 的 `DesktopSiteGate`）。 */
         const val DZPZ_SITE_KEY = DzpzSession.SITE_KEY
 
-
-
-
         /** 考勤（`new_attendance`）。考勤那条路由进门时用它（见 `ToolboxDesktopApp` 的 `DesktopSiteGate`）。 */
         const val ATTENDANCE_SITE_KEY = AttendanceSession.SITE_KEY
 
@@ -438,7 +445,6 @@ class DesktopAuth(
             DZPZ_SITE_KEY,
             COUPON_SITE_KEY,
 
-
             ATTENDANCE_SITE_KEY,
 
             LMS_SITE_KEY,
@@ -452,14 +458,3 @@ class DesktopAuth(
     }
 }
 
-/** `:core` 的账号身份 → `:data` 的 CAS 账号类型（[toCoreAccountType] 的反向，各端各一份）。 */
-internal fun AccountType.toXjtuLoginAccountType(): XJTULogin.AccountType = when (this) {
-    AccountType.UNDERGRADUATE -> XJTULogin.AccountType.UNDERGRADUATE
-    AccountType.POSTGRADUATE -> XJTULogin.AccountType.POSTGRADUATE
-}
-
-/** `:data` 的 CAS 账号类型 → `:core` 的账号身份（两个枚举同义，各端各有一份，见两侧的 KDoc）。 */
-internal fun XJTULogin.AccountType.toCoreAccountType(): AccountType = when (this) {
-    XJTULogin.AccountType.UNDERGRADUATE -> AccountType.UNDERGRADUATE
-    XJTULogin.AccountType.POSTGRADUATE -> AccountType.POSTGRADUATE
-}

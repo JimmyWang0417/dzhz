@@ -22,6 +22,7 @@ import com.xjtu.toolbox.home.HomeNextUp
 import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
@@ -35,7 +36,7 @@ import io.ktor.client.HttpClient
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
-/** Web 这一端的首页（`AppRoute.Main`，也就是底栏第一格）—— 屏是 `:core` 的 [HomeScreen]，本端只交宿主面。 */
+/** Web 这一端的首页（`AppRoute.Main`，也就是底栏第一格）—— 屏是 `:feature:home` 的 [HomeScreen]，本端只交宿主面。 */
 @Composable
 internal fun WebHomeScreen(
     client: HttpClient,
@@ -83,7 +84,8 @@ internal fun WebHomeScreen(
     } else null
 
     // 见文件头第 1 条：只在「该刷了」时发一发，而且失败**不算错**（那一格不画就是了）。
-    if (demo == null) LaunchedEffect(mode) {
+    // 换了人（serveIdentityGeneration 变了）也立刻重拉：缓存刚被清空，isDue 必然成立
+    if (demo == null) LaunchedEffect(mode, serveIdentityGeneration) {
         val account = AccountContext.activeAccountId
         val source = CampusInboxApi(client, API_BASE, mode)
         val now = Clock.System.now().toEpochMilliseconds()
@@ -160,30 +162,13 @@ internal class WebHomeHost(
 
     /** 问候里不写名字：本端没有账号与昵称这回事（`:app` 那一位来自登录态）。 */
 
-    override val dateLabel: String get() = dateLabel(today())
+    override val dateLabel: String get() = homeDateLabel(today())
 
     override val weekNumber: Int get() = state.weekNumber
 
-    /** 「下一项安排」：真算得出就给真的，算不出就给三种说法之一（与桌面那份逐条一致） */
+    /** 「下一项安排」：真算得出就给真的，算不出就给三种说法之一（三端同一份 [HomeHero.placeholder]） */
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: when {
-            !state.isLoaded -> HomeNextUp(
-                icon = HomeHero.LOADING_ICON,
-                title = "正在读取本机课表…",
-            )
-            state.scheduleDataMissing -> HomeNextUp(
-                icon = HomeHero.MISSING_ICON,
-                title = "课表还没同步",
-                detail = "点这里去同步",
-                route = AppRoute.Schedule,
-            )
-            else -> HomeNextUp(
-                icon = HomeHero.EMPTY_ICON,
-                title = HomeHero.NOTHING_TITLE,
-                detail = "点这里看整学期",
-                route = AppRoute.Schedule,
-            )
-        }
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = state.scheduleDataMissing)
 
     override val stats: Map<String, HomeStat> get() = state.stats
 
@@ -199,9 +184,3 @@ internal class WebHomeHost(
         onNavigate(WebTarget.Profile)
     }
 }
-
-private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-/** 「10月12日 · 周一」那一段（与 `:app` 的 `dateLabel` 同一套说法，只是这一端从 `kotlinx` 拿）。 */
-private fun dateLabel(today: LocalDate): String =
-    "${today.month.ordinal + 1}月${today.day}日 · ${WEEKDAY_LABELS[today.dayOfWeek.ordinal]}"

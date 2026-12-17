@@ -17,7 +17,7 @@ fun appYellowPageApi(context: Context, accountId: String? = AccountContext.activ
         cache = DataCacheYellowPageCache(context.applicationContext, accountId),
     )
 
-/** 把 :app 的 `DataCache`（按账号隔离的文件缓存）适配成 :core 的 [YellowPageCache]。 */
+/** 把 :app 的 `DataCache`（按账号隔离的文件缓存）适配成 :shared:network 的 [YellowPageCache]。 */
 private class DataCacheYellowPageCache(context: Context, accountId: String?) : YellowPageCache {
     private val cache = DataCache(context, accountId)
 

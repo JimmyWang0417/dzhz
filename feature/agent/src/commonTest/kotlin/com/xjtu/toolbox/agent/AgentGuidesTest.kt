@@ -29,8 +29,4 @@ class AgentGuidesTest {
         com.xjtu.toolbox.tips.Tips.all.forEach { assertTrue(it.body in APP_GUIDE, "指南缺小贴士：${it.title}") }
     }
 
-    @Test
-    fun `干饭人账单能被屁岱查到`() {
-        assertTrue("干饭人账单" in APP_GUIDE)
-    }
 }

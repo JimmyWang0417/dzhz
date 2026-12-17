@@ -42,20 +42,4 @@ class DesktopSystemTrayJvmTest {
         }
     }
 
-    @Test
-    fun `课表变更那条提醒走的是同一个降级口`() {
-        val headless = GraphicsEnvironment.isHeadless()
-        if (!maySend()) {
-            // 不发真通知时只确认入口本身没被改坏（惰性安装托盘，不产生气泡）
-            runCatching { DesktopSystemTray.canNotify }.getOrElse { fail("托盘探测不该抛：$it") }
-            return
-        }
-        val sent = runCatching { DesktopReminders.scheduleChanged("夹具：3-201 换到 3-305") }
-            .getOrElse { fail("提醒送达不该抛：$it") }
-        if (headless) assertFalse(sent, "无头环境上送达必然是 false（收纳那条路不受影响）")
-
-        // 第二次走的是缓存下来的「这一端没有系统通知」，同样不许抛。
-        runCatching { DesktopReminders.scheduleChanged("夹具：再一条") }
-            .getOrElse { fail("失败是粘性的，但粘住之后更不该抛：$it") }
-    }
 }

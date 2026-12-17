@@ -61,6 +61,24 @@ class AgentWebTest {
     }
 
     @Test
+    fun weChatUrl_matchesHostExactly() {
+        assertTrue(AgentWeb.isWeChatUrl("https://mp.weixin.qq.com/s/abc"))
+        assertTrue(AgentWeb.isWeChatUrl("https://MP.WEIXIN.QQ.COM/s?__biz=x"))
+        assertFalse(AgentWeb.isWeChatUrl("https://mp.weixin.qq.com.evil.net/s/abc"))
+        assertFalse(AgentWeb.isWeChatUrl("https://evilmp.weixin.qq.com/s/abc"))
+        assertFalse(AgentWeb.isWeChatUrl("https://evil.net/mp.weixin.qq.com/s/abc"))
+    }
+
+    @Test
+    fun sogouJumpUrl_matchesHostOrSubdomain() {
+        assertTrue(AgentWeb.isSogouJumpUrl("https://weixin.sogou.com/link?url=abc"))
+        assertTrue(AgentWeb.isSogouJumpUrl("https://sogou.com/link?url=abc"))
+        assertFalse(AgentWeb.isSogouJumpUrl("https://sogou.com.evil.net/link?url=abc"))
+        assertFalse(AgentWeb.isSogouJumpUrl("https://evilsogou.com/link?url=abc"))
+        assertFalse(AgentWeb.isSogouJumpUrl("https://weixin.sogou.com/weixin?type=2&query=x"))
+    }
+
+    @Test
     fun sogouClickParams_appendsKH() {
         val url = "https://weixin.sogou.com/link?url=" + "x".repeat(40)
         val out = AgentWeb.withSogouClickParams(url, k = 3, extraOffset = 15)
@@ -84,16 +102,6 @@ class AgentWebTest {
         val cut = AgentWeb.truncateMarkdown("abcd", 2)
         assertTrue(cut.startsWith("ab"))
         assertTrue(cut.contains("truncated"))
-    }
-
-    @Test
-    fun capToolResult_keepsHeadAndTail() {
-        val long = "HEAD" + "x".repeat(5000) + "TAIL"
-        val cut = AgentRunner.capToolResult(long)
-        assertTrue(cut.startsWith("HEAD"))
-        assertTrue(cut.endsWith("TAIL"))
-        assertTrue(cut.contains("中间已省略") || cut.contains("省略"))
-        assertTrue(cut.length < long.length)
     }
 
     @Test

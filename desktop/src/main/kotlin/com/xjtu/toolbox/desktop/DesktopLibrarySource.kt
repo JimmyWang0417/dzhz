@@ -33,7 +33,7 @@ private class SiteBackedLibrarySession(private val site: SiteSession) : LibraryS
     override fun authExpired(siteName: String) = SessionExpiredException(siteName)
 }
 
-/** `:core` 的 [LibrarySource] 在桌面端的实现 —— 真取数（`:data` 的 [LibraryApi] + 真会话）。 */
+/** `:shared:model` 的 [LibrarySource] 在桌面端的实现 —— 真取数（`:data` 的 [LibraryApi] + 真会话）。 */
 class DesktopLibrarySource(site: SiteSession) : LibrarySource {
 
     /** 会话缝：`:data` 的 `LibraryApi` 只看得到这一层（`SiteSession` 的包装）。 */

@@ -15,6 +15,8 @@ plugins {
     // 消费 :baselineprofile 生成的 profile，并自动建出采集/压测用的
     // nonMinifiedRelease、benchmarkRelease 两个变体
     alias(libs.plugins.baselineprofile)
+    // 构建期给 Compose UI 打补丁，修一镜到底列表的「measure is called on a deactivated node」（#1038）
+    id("toolbox.compose.lookahead-patch")
 }
 
 android {
@@ -32,8 +34,8 @@ android {
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31
         targetSdk = 36
-        versionCode = 108
-        versionName = "6.5.0"
+        versionCode = 109
+        versionName = "6.6.6"
         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
         val commitSeconds = runCatching {
@@ -61,8 +63,7 @@ android {
             // 小游戏全服榜的服务端地址（服务端在独立仓库 Guochaoo/dzhz-server 的 services/leaderboard）。
             //
             // 新版本直连 Cloudflare Worker（api.dzhz.top/games/*）；老版本里写死的
-            // dzhz.zyxf.top/games 已在源站返回 410 JSON 提示升级——实测客户端 HTTP 栈不跟随 307，
-            // 所以不能靠重定向把老版本迁过去。
+            // dzhz.zyxf.top/games 已整体下线（实测客户端 HTTP 栈不跟随 307，当初没法靠重定向把老版本迁过去）。
             //
             // 默认指向正式环境，这是公开地址、不是密钥，所以直接写在这里而不是塞进
             // 某个 properties 文件——CI 和普通克隆都该开箱即用。本地联调要指到自己的
@@ -117,8 +118,20 @@ android {
     // - release 变体（发版前的真机检查，CI 勾 release_preview）：只在传了属性时补后缀，
     //   main 上的正式发布不传，版本号原样。
     val previewSuffix = providers.gradleProperty("previewSuffix").orNull?.takeIf { it.isNotBlank() }
+    // 开发版独立应用「岱宗盒子 Dev」（#926）：CI 在 dev 分支构建开发版时传 -PdevApp，debug 包换成
+    // com.xjtu.toolbox.dev，与正式版 / beta 并存、数据和登录各自独立；应用名和「打开方式」/ 分享列表里的
+    // 名字带 Dev（src/devApp/res）。客户端靠 BuildConfig.IS_DEV_APP 固定开发版轨道。
+    // 本地想装一个 Dev 应用试试：./gradlew :app:assembleDebug -PdevApp
+    val devApp = providers.gradleProperty("devApp").isPresent
+    if (devApp) {
+        sourceSets.getByName("debug").res.srcDir("src/devApp/res")
+    }
     buildTypes {
         debug {
+            buildConfigField("boolean", "IS_DEV_APP", devApp.toString())
+            if (devApp) {
+                applicationIdSuffix = ".dev"
+            }
             // CI 在 dev 分支构建开发版时传 -PpreviewSuffix=dev.N：补上版本号后缀并标记为预览包；
             // 本地普通 debug 构建不传该属性，行为保持不变。
             if (previewSuffix != null) {
@@ -126,6 +139,9 @@ android {
                 versionNameSuffix = "-$previewSuffix"
             } else {
                 buildConfigField("boolean", "IS_PREVIEW", "false")
+                // 本地 -PdevApp 没有序号：标成 -dev.local，检查更新时按提交时间和远端开发版比
+                // （AppUpdater.newerThanLocalBuild）；不带后缀的话同核心的 -dev.N 永远排在它后面，检测不到
+                if (devApp) versionNameSuffix = "-dev.local"
             }
             // 用 release 的签名给 debug 包签名。
             // 目的：签名一致才能直接覆盖安装设备上已有的 release 版，不必先卸载——
@@ -139,12 +155,13 @@ android {
             // 带 -PdebugSuffix 构建时包名加 .debug 后缀，与设备上已装的正式版共存。
             // 场景：没有 release.jks 的机器（签名必然与正式版不同，覆盖安装会被拒，
             // 又不想卸载正式版丢数据）。动态快捷方式会使用当前包名。
-            if (project.hasProperty("debugSuffix")) {
+            if (project.hasProperty("debugSuffix") && !devApp) {
                 applicationIdSuffix = ".debug"
             }
         }
         release {
             buildConfigField("boolean", "IS_PREVIEW", "false")
+            buildConfigField("boolean", "IS_DEV_APP", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -176,6 +193,7 @@ android {
             // 依赖库只有 debug/release 两种变体，preview 找不到时回落到 release。
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "IS_PREVIEW", "true")
+            buildConfigField("boolean", "IS_DEV_APP", "false")
             // CI 上由 -PpreviewSuffix=beta.N 给出；本地直接 assemblePreview 则是 6.0.1-dev.local
             versionNameSuffix = "-${previewSuffix ?: "dev.local"}"
         }
@@ -197,7 +215,7 @@ android {
 
     packaging {
         // minSdk≥28 时 AGP 默认把 dex 不压缩、按页对齐存进 APK，好让 ART 直接 mmap。
-        // 本应用 dex 约 8.8MB，占 APK 八成，用户却是整包下载（OSS / R2 / GitHub Release），
+        // 本应用 dex 约 8.8MB，占 APK 八成，用户却是整包下载（R2 / GitHub Release），
         // 压缩后下载体积约 10.8→6.4MB。代价是安装时 ART 把 dex 解到 vdex、多占约 9MB
         // 存储；运行时跑的是 AOT/JIT 产物，启动速度不受影响（同机交替 A/B 各 18 次冷启动，
         // 压缩 ~335ms vs 不压缩 ~332ms，差异在噪声内）。
@@ -298,7 +316,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.work.runtime.ktx)
-    // 本应用靠 OSS / R2 / GitHub Release 侧载分发，走不到 Play 的安装期 AOT。
+    // 本应用靠 R2 / GitHub Release 侧载分发，走不到 Play 的安装期 AOT。
     // profileinstaller 在首启时把包里的 baseline-prof.txt 交给 ART 编译，
     // 少了它 profile 等于没打。
     implementation(libs.androidx.profileinstaller)

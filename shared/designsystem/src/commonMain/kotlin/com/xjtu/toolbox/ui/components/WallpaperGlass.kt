@@ -497,6 +497,20 @@ fun Modifier.softGlass(
 
 val WallpaperGlassBlur = 10.dp
 
+/*
+ * 卡片玻璃的两条规则，首页和其余页（PageWallpaperHost）共用：首页就是 0 层。
+ */
+
+/**
+ * 背景实际糊到 [blur]dp（用户设的模糊加上层级加的，见 depthBlur）时，卡片上还看不看得出模糊与折射。
+ * 看不出（≥ [com.xjtu.toolbox.settings.SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS]）就不采样，卡片退成薄色底。
+ */
+fun wallpaperGlassHasDetail(blur: Int): Boolean =
+    blur < com.xjtu.toolbox.settings.SettingsStore.HOME_WALLPAPER_BLUR_HIDES_GLASS
+
+/** 卡片玻璃快照糊多少：开了液态折射用薄的 [LiquidGlassBlur]（透得出背景折射才看得见），否则 [WallpaperGlassBlur]。 */
+fun cardFrostRadius(refraction: Boolean): Dp = if (refraction) LiquidGlassBlur else WallpaperGlassBlur
+
 fun wallpaperGlassFill(dark: Boolean): Color =
     Color.White.copy(alpha = if (dark) 0.07f else 0.34f)
 

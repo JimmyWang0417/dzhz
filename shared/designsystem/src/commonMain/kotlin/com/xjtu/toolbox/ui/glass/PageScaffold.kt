@@ -116,7 +116,7 @@ private fun ShellTopBar(spec: PageTopBarSpec, glass: LayerBackdrop?) {
  *
  * 玻璃这一层也在这里配平：顶栏采的是正文这层（[glassSource]），正文的顶部留白按「见过的最高顶栏」
  * 给（[glassTop]），折叠时在布局阶段补位移。这三件事本来是一对，分开写必然对不上，所以只在这里做一次。
- * 位移只由 [glassSource] 内部那一份补，页面不必再挂 `followTopBar`（挂了就是两倍，见正文里的注释）。
+ * 位移只由 [glassSource] 内部那一份补，页面不要再自己补（补了就是两倍，见正文里的注释）。
  *
  * 首页那行问候是唯一自绘例外：它不是顶栏，用不上这里。
  */
@@ -215,7 +215,7 @@ fun PageScaffold(
                     // 折叠行为一律要接，否则大标题收不起来。
                     // **玻璃时的位移补偿不要在这里再加一次**：glassSource 内部已经
                     // shiftUpBy(stable - current)，那个位移就是「按见过最高的顶栏排版、
-                    // 顶栏矮多少往上挪多少」，和 followTopBar 算的是同一个值，两处都挂会叠成两倍
+                    // 顶栏矮多少往上挪多少」，页面或这里再补一次就会叠成两倍
                     // （正文比顶栏高出一个折叠量，折叠后内容顶到顶栏底下）。
                     if (connection == null) Modifier else Modifier.nestedScroll(connection),
                 ),

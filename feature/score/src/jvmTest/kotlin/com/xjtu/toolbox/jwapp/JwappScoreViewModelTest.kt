@@ -75,7 +75,8 @@ class JwappScoreViewModelTest {
         assertEquals("MATH1001", item.courseCode, "课程号也照教务那份补上")
         // 缓存：先读过一次（TTL 是「有数据源」那一档），拉完再写回被替换过的那一份
         assertEquals(1, cache.readCalls)
-        assertEquals(JwappScoreCache.DEFAULT_TTL_MS, cache.lastReadMaxAgeMs)
+        // 首屏不按 TTL 丢缓存：过期断网时也先显示本机成绩（#1026）
+        assertEquals(Long.MAX_VALUE, cache.lastReadMaxAgeMs)
         val written = assertNotNull(cache.written)
         assertEquals(88.0, written.single().scoreList.single().scoreValue)
         assertNull(vm.errorMessage)

@@ -219,7 +219,7 @@ fun ToolboxWebApp(onAppearanceChanged: () -> Unit = {}) {
         object : DemoAccountSettings by options {
             private fun clearScheduleAfterDemo(wasSelected: Boolean) {
                 // 演示不读真实课表，无法确认浏览器里那份课表还属于当前 Serve 账号。
-                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeScheduleCache()
+                if (wasSelected && backend != ApiMode.CAMPUS_API) clearServeAccountCaches()
             }
 
             override fun leave(): Boolean {
@@ -620,9 +620,6 @@ private fun AppPage(
             // 登录页本身是共享屏，输入框由 supportsManualToken 长出来，:app 那边不会出现。
             deviceAuth = remember(session) { WebGithubDeviceAuth(session) },
             onBack = back,
-            onOpenFeedback = if (mode == ApiMode.SERVE) {
-                { onNavigate(WebTarget.App(AppRoute.Feedback)) }
-            } else null,
         )
         is AppRoute.CommunityPost -> CommunityScreen(
             session = session,
@@ -998,7 +995,10 @@ private fun WebMiscPage(
                         source = remember(client, mode) { CampusPayApi(client, API_BASE, mode) },
                         // 勾选的落盘存储：与 Android 同一个存储名、同一批键（wasm 上是 localStorage）。
                         // 上游那一份勾选走 `POST /api/pay/vouchers/select`；本机这一份就是它。
-                        selections = remember { PaymentSelectionStore(keyValueStore("payment_code")) },
+                        // 按账号分开存（#1027）：全局一份会在切号后把上一个人的勾选同步到新账号
+                        selections = remember(com.xjtu.toolbox.account.AccountContext.safeSuffix()) {
+                            PaymentSelectionStore(keyValueStore("payment_code" + com.xjtu.toolbox.account.AccountContext.safeSuffix()))
+                        },
                         // 这一屏在 `:app` 是个弹窗，"关掉"就是退出；本端的等价物是回日程（与其它屏的返回同一条）。
                         onDismiss = back,
                     )

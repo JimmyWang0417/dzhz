@@ -8,12 +8,18 @@ import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,12 +27,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,6 +60,7 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.sharedContainer
 import com.xjtu.toolbox.ui.components.sharedText
+import com.xjtu.toolbox.ui.components.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -72,6 +79,7 @@ fun DiscussionsScreen(
     onLoadMore: () -> Unit,
     onCreate: () -> Unit,
     onOpen: (GithubDiscussion) -> Unit,
+    onToggleLike: (String) -> Unit = {},
     onFilter: (String?) -> Unit,
     onSections: (Set<DiscussionSection>) -> Unit,
     onRetryCategories: () -> Unit,
@@ -81,12 +89,15 @@ fun DiscussionsScreen(
     /** 当前登录的 GitHub 用户名，「我发的」用。 */
     me: String,
     onAccount: () -> Unit,
-    onFeedback: (() -> Unit)? = null,
 ) {
     val listState = key(state.sections, state.filter) { rememberLazyListState() }
     var pinnedExpanded by rememberSaveable { mutableStateOf(false) }
     val (pinned, posts) = remember(state.items) { state.items.partition(GithubDiscussion::pinned) }
     val sections = remember(state.categories) { discussionSections(state.categories) }
+    // 分类还没拉回来时先用写死的分区枚举第一帧直接画出来，列表顶部不再跳动（#1018）
+    val visibleSections = remember(sections) {
+        if (sections.isEmpty()) DEFAULT_DISCUSSION_SECTIONS else sections.keys.toList()
+    }
     val chips = remember(sections, state.sections) {
         sections.filterKeys { state.sections.isEmpty() || it in state.sections }.values.flatten()
     }
@@ -104,10 +115,11 @@ fun DiscussionsScreen(
         if (nearEnd && state.nextCursor != null && !state.loadError) onLoadMore()
     }
 
-    // 状态、排序、「我发的」收进顶栏的筛选弹窗；列表顶上只留一行分类，不堆两行胶囊
+    // 状态、排序、细分类、「我发的」和 GitHub 账号收进顶栏「更多」菜单；右上角只留发帖与更多两个按钮
     var showOptions by remember { mutableStateOf(false) }
     val mine = state.author.equals(me, ignoreCase = true)
-    val customized = state.stateFilter != DiscussionStateFilter.OPEN || state.sort != DiscussionSort.UPDATED || mine
+    val customized = state.stateFilter != DiscussionStateFilter.OPEN ||
+        state.sort != DiscussionSort.UPDATED || mine || state.filter != null
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -115,19 +127,18 @@ fun DiscussionsScreen(
             title = "社区",
             onBack = onBack,
             root = true,
+            edgeToEdgeBottom = true,
             actions = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!wide) {
-                        DiscussionSectionMenu(sections.keys, state.sections, state.categoriesError, onSections, onRetryCategories)
-                    }
+                    CommunityBarAction(Icons.Outlined.Edit, "发帖", onClick = onCreate)
                     Box {
                         com.xjtu.toolbox.ui.glass.CouiIconMenu(
                             expanded = showOptions,
                             onExpandedChange = { showOptions = it },
-                            icon = { Icon(Icons.Outlined.FilterList, contentDescription = "筛选与排序", tint = MiuixTheme.colorScheme.onSurface) },
+                            icon = { Icon(Icons.Outlined.MoreHoriz, contentDescription = "更多", tint = MiuixTheme.colorScheme.onSurface) },
                         ) {
                             submenu(title = "状态", summary = state.stateFilter.label) {
                                 DiscussionStateFilter.entries.forEach { filter ->
@@ -143,25 +154,40 @@ fun DiscussionsScreen(
                                     }
                                 }
                             }
+                            if (chips.size > 1) {
+                                val currentCategory = chips.firstOrNull { it.id == state.filter }?.name ?: "全部"
+                                submenu(title = "分类", summary = currentCategory) {
+                                    option("全部", selected = state.filter == null) { onFilter(null) }
+                                    chips.forEach { category ->
+                                        option(category.name, selected = category.id == state.filter) {
+                                            onFilter(category.id)
+                                        }
+                                    }
+                                }
+                            } else if (state.categoriesError) {
+                                option("分类加载失败，点此重试", onClick = onRetryCategories)
+                            }
                             option("只看我发的", selected = mine) {
                                 onAuthor(if (mine) null else me)
+                            }
+                            divider()
+                            option("GitHub 账号", icon = Icons.Outlined.AccountCircle) {
+                                onAccount()
                             }
                         }
                         // 改过默认筛选时亮一个小点，免得忘了自己筛过
                         if (customized) Box(
                             Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(7.dp)
-                                .background(MiuixTheme.colorScheme.primary, androidx.compose.foundation.shape.CircleShape),
+                                .background(MiuixTheme.colorScheme.primary, CircleShape),
                         )
                     }
-                    CommunityBarAction(Icons.Outlined.Edit, "发帖", onClick = onCreate)
-                    CommunityBarAction(Icons.Outlined.AccountCircle, "GitHub 账号", onClick = onAccount)
                 }
             },
         ) { top ->
             Row(Modifier.fillMaxSize()) {
                 if (wide) {
                     DiscussionSectionSidebar(
-                        sections.keys, state.sections, state.categoriesError, onSections, onRetryCategories,
+                        visibleSections.toSet(), state.sections, state.categoriesError, onSections, onRetryCategories,
                         modifier = Modifier.width(196.dp).fillMaxHeight().padding(top = top),
                     )
                     VerticalDivider(modifier = Modifier.fillMaxHeight().padding(top = top))
@@ -174,31 +200,44 @@ fun DiscussionsScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState)
+                    val feedWidth = if (wide) Modifier.widthIn(max = 760.dp) else Modifier
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
-                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        // 底部沉浸：列表铺到手势条底下，末尾补上手势条那么高
+                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp + navigationBarBottom())),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (chips.size > 1) item(key = "filters") {
-                            val names = chips.associate { it.id to it.name }
+                        // 窄屏顶部用分区胶囊代替原分区菜单，枚举写死不靠网络，第一帧即稳定显示
+                        if (!wide) item(key = "sections") {
+                            val byName = remember(visibleSections) { visibleSections.associateBy { it.name } }
+                            val selectedSection = state.sections.singleOrNull()?.name.orEmpty()
                             AppChipTabRow(
-                                options = listOf("") + names.keys,
-                                selected = state.filter.orEmpty(),
-                                onSelect = { onFilter(it.ifEmpty { null }) },
-                                label = { names[it] ?: "全部" },
+                                options = listOf("") + visibleSections.map { it.name },
+                                selected = selectedSection,
+                                onSelect = { picked ->
+                                    val section = byName[picked]
+                                    onSections(if (section == null) emptySet() else setOf(section))
+                                },
+                                label = { byName[it]?.title ?: "全部" },
                                 bleed = 12.dp,
                             )
                         }
-                        if (onFeedback != null) item(key = "feedback") { FeedbackEntry(onFeedback) }
                         if (pinned.isNotEmpty()) {
                             item(key = "pinned-posts") {
-                                PinnedDiscussionSection(pinned, pinnedExpanded, { pinnedExpanded = !pinnedExpanded }, onOpen)
+                                PinnedDiscussionSection(
+                                    posts = pinned,
+                                    expanded = pinnedExpanded,
+                                    onToggle = { pinnedExpanded = !pinnedExpanded },
+                                    onOpen = onOpen,
+                                    modifier = feedWidth,
+                                )
                             }
                             if (posts.isNotEmpty()) item(key = "post-order") {
                                 Text(
                                     state.sort.label,
-                                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                                    modifier = feedWidth.fillMaxWidth().padding(start = 4.dp, top = 4.dp),
                                     style = MiuixTheme.textStyles.footnote1,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -207,7 +246,7 @@ fun DiscussionsScreen(
                                 item(key = "no-unpinned-posts") {
                                     Text(
                                         "暂无其他帖子",
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                                        modifier = feedWidth.fillMaxWidth().padding(horizontal = 4.dp, vertical = 12.dp),
                                         style = MiuixTheme.textStyles.footnote1,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     )
@@ -216,25 +255,30 @@ fun DiscussionsScreen(
                         }
                         when {
                             state.items.isEmpty() && state.loading -> item(key = "loading") {
-                                LoadingState("正在加载帖子…", Modifier.fillMaxWidth().padding(vertical = 48.dp))
+                                LoadingState("正在加载帖子…", feedWidth.fillMaxWidth().padding(vertical = 48.dp))
                             }
                             state.items.isEmpty() && state.loadError -> item(key = "error") {
-                                ErrorState("帖子加载失败，检查网络后重试", onRetry = onRefresh, modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp))
+                                ErrorState("帖子加载失败，检查网络后重试", onRetry = onRefresh, modifier = feedWidth.fillMaxWidth().padding(vertical = 32.dp))
                             }
                             state.items.isEmpty() -> item(key = "empty") {
                                 val filtering = state.sections.isNotEmpty() || state.filter != null || state.author != null || state.stateFilter != DiscussionStateFilter.OPEN
                                 EmptyState(
                                     if (filtering) "没有符合条件的帖子" else "还没有帖子",
-                                    if (filtering) "换个筛选条件试试" else "点右下角的 + 发第一帖",
-                                    Icons.Outlined.Forum, Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                                    if (filtering) "换个筛选条件试试" else "点右上角发帖按钮发第一帖",
+                                    Icons.Outlined.Forum, feedWidth.fillMaxWidth().padding(vertical = 48.dp),
                                 )
                             }
                         }
                         items(posts, key = { it.id }) { discussion ->
-                            DiscussionCard(discussion, onClick = { onOpen(discussion) }, modifier = Modifier.animateItem())
+                            DiscussionCard(
+                                discussion = discussion,
+                                onClick = { onOpen(discussion) },
+                                onToggleLike = { onToggleLike(discussion.id) },
+                                modifier = feedWidth.animateItem(),
+                            )
                         }
                         if (state.items.isNotEmpty() && (posts.isNotEmpty() || state.loading || state.loadError)) item(key = "footer") {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                            Box(feedWidth.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                                 when {
                                     state.loading -> CircularProgressIndicator(size = 22.dp)
                                     state.loadError -> com.xjtu.toolbox.ui.components.TextLink(text = "加载失败，点这里重试", onClick = onLoadMore)
@@ -253,44 +297,45 @@ fun DiscussionsScreen(
     }
 }
 
+private const val PINNED_PREVIEW_COUNT = 2
+
 @Composable
 private fun PinnedDiscussionSection(
     posts: List<GithubDiscussion>,
     expanded: Boolean,
     onToggle: () -> Unit,
     onOpen: (GithubDiscussion) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AppCardColor)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-                .clickable(role = Role.Button, onClickLabel = if (expanded) "收起置顶帖子" else "展开置顶帖子", onClick = onToggle)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("置顶帖子", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold)
-            Text("${posts.size} 条", style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary)
-            Spacer(Modifier.weight(1f))
-            Icon(
-                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                contentDescription = null,
-                tint = colors.onSurfaceVariantSummary,
-            )
-        }
-        if (expanded) posts.forEach { discussion ->
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+    val visible = if (expanded) posts else posts.take(PINNED_PREVIEW_COUNT)
+    val hasMore = posts.size > PINNED_PREVIEW_COUNT
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(COMMUNITY_ORANGE.copy(alpha = 0.06f))
+            .border(1.dp, COMMUNITY_ORANGE.copy(alpha = 0.22f), shape),
+    ) {
+        visible.forEachIndexed { index, discussion ->
+            if (index > 0) {
+                HorizontalDivider(
+                    Modifier.padding(horizontal = 14.dp),
+                    color = COMMUNITY_ORANGE.copy(alpha = 0.14f),
+                )
+            }
             Row(
                 Modifier.fillMaxWidth()
                     // 置顶帖这一行也长成主帖卡（一镜到底），标题飞到主帖标题上
                     .sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp))
                     .clickable(role = Role.Button) { onOpen(discussion) }
-                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                CommunityTag("置顶", COMMUNITY_ORANGE)
                 // 标题按缩放飞（途中不重新排版）。外面套一层占位的 Box：标题自己只有字那么宽，
                 // 两端都按字宽缩放才对得上（直接 weight 会把右边空白也算进去）
                 Box(Modifier.weight(1f)) {
@@ -298,20 +343,63 @@ private fun PinnedDiscussionSection(
                         discussion.title,
                         modifier = Modifier.sharedText(PostShared.title(discussion.id)),
                         style = MiuixTheme.textStyles.body2,
-                        maxLines = 2,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                DiscussionNumber(discussion.number)
+            }
+        }
+        if (hasMore) {
+            HorizontalDivider(
+                Modifier.padding(horizontal = 14.dp),
+                color = COMMUNITY_ORANGE.copy(alpha = 0.14f),
+            )
+            Row(
+                Modifier.fillMaxWidth()
+                    .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                    .clickable(role = Role.Button, onClickLabel = if (expanded) "收起置顶帖子" else "展开置顶帖子", onClick = onToggle)
+                    .heightIn(min = 38.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    if (expanded) "收起置顶" else "查看全部 ${posts.size} 条置顶",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun DiscussionCard(
+    discussion: GithubDiscussion,
+    onClick: () -> Unit,
+    onToggleLike: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = MiuixTheme.colorScheme
-    val summary = remember(discussion.body) { markdownSummary(discussion.body) }
+    val summary = remember(discussion.body) { markdownSummary(discussion.body, imageAlt = false) }
+    val images = remember(discussion.body) { extractDiscussionImages(discussion.body) }
+    val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.primary
+    val timeLabel = communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt })
+    val metaText = if (timeLabel.isNotEmpty()) "$timeLabel · #${discussion.number}" else "#${discussion.number}"
+    val topReactions = remember(discussion.reactions) {
+        discussion.reactions
+            .filter { it.content != LIKE && it.count > 0 && it.content in REACTION_EMOJI }
+            .sortedByDescending { it.count }
+            .take(3)
+    }
     Card(
         // 点开时整张卡长成帖子详情的主帖卡（一镜到底）；标题、头像、作者名各自飞到主帖卡里同样的位置
         modifier = modifier.fillMaxWidth().sharedContainer(PostShared.card(discussion.id), RoundedCornerShape(16.dp)),
@@ -322,80 +410,277 @@ private fun DiscussionCard(discussion: GithubDiscussion, onClick: () -> Unit, mo
         showIndication = true,
         onClick = onClick,
     ) {
+        // 双行作者头：左侧 32dp 头像 + 作者/次行时间与编号，右侧语义色分类胶囊
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 作者一组独占剩余宽度，分类标签才贴右；和 Spacer 各占 weight 会平分空白
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                CommunityAvatar(discussion.authorAvatar, discussion.author, 22.dp, Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    discussion.author ?: "已注销用户",
-                    style = MiuixTheme.textStyles.footnote1,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
-                )
-                if (discussion.authorIsAdmin) {
-                    Spacer(Modifier.width(4.dp))
-                    AdminTag()
+            CommunityAvatar(
+                discussion.authorAvatar,
+                discussion.author,
+                32.dp,
+                Modifier.sharedContainer(PostShared.avatar(discussion.id), CircleShape),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        discussion.author ?: "已注销用户",
+                        style = MiuixTheme.textStyles.body2,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).sharedContainer(PostShared.author(discussion.id), RectangleShape),
+                    )
+                    if (discussion.authorIsAdmin) {
+                        Spacer(Modifier.width(6.dp))
+                        AdminTag()
+                    }
                 }
                 Text(
-                    " · " + communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt }),
-                    style = MiuixTheme.textStyles.footnote1,
+                    metaText,
+                    style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(8.dp))
-            CommunityTag(discussion.category.name)
+            Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+            }
         }
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
+        // 外层占位 Box 保持标题按字宽参与 sharedText 缩放，不把右侧空白算进缩放框
+        Box(Modifier.fillMaxWidth()) {
             Text(
                 discussion.title,
                 style = MiuixTheme.textStyles.title4,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                // 编号贴在标题右侧；标题占满两行时给编号留位
-                modifier = Modifier.weight(1f, fill = false).sharedText(PostShared.title(discussion.id)),
+                modifier = Modifier.sharedText(PostShared.title(discussion.id)),
             )
-            DiscussionNumber(discussion.number)
         }
         if (summary.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 summary,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
+                // 字号、行高、颜色和详情正文（GithubMarkdown 的默认样式）一样：展开时前两行原地不动，只是往下露出更多
+                style = MiuixTheme.textStyles.body1.copy(lineHeight = 24.sp),
+                color = colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                // 点开时这两行展开成整篇正文，返回时收回来
+                modifier = Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id)),
             )
         }
+        if (images.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            DiscussionImageStrip(discussion.id, images)
+        }
+        discussion.poll?.let { poll ->
+            Spacer(Modifier.height(8.dp))
+            DiscussionPollPreview(poll)
+        }
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            CountLabel(Icons.Outlined.ChatBubbleOutline, if (discussion.comments > 0) "${discussion.comments}" else "回复")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val liked = discussion.reactions.mine(LIKE)
             val likes = discussion.reactions.count(LIKE)
-            CountLabel(
-                if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                if (likes > 0) "$likes" else "赞",
-                active = liked,
-            )
+            // 赞的胶囊和详情主帖互动栏里的那个是同一个东西，点开时飞过去
+            Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+                FeedPill(
+                    icon = if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                    text = if (likes > 0) "$likes" else "赞",
+                    active = liked,
+                    onClick = if (discussion.canReact) onToggleLike else null,
+                )
+            }
+            // 已有的表情和详情主帖互动栏里那几个是同一组胶囊，点开时各自飞过去
+            topReactions.forEach { reaction ->
+                ReactionPill(
+                    reaction,
+                    enabled = false,
+                    onToggle = null,
+                    modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, reaction.content), CircleShape),
+                )
+            }
             Spacer(Modifier.weight(1f))
             DiscussionStateTags(discussion)
+            // 评论数放最右边：和详情主帖互动栏「左边是赞和表情、右边是其他」一个排法
+            FeedPill(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                text = "${discussion.comments}",
+            )
         }
     }
 }
 
 @Composable
-private fun CountLabel(icon: ImageVector, text: String, active: Boolean = false) {
-    val tint = if (active) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MiuixTheme.textStyles.footnote1, color = tint)
+private fun FeedPill(
+    icon: ImageVector,
+    text: String,
+    active: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MiuixTheme.colorScheme
+    val tint = if (active) colors.primary else colors.onSurfaceVariantSummary
+    val bg = if (active) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainerHigh
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+        Text(
+            text,
+            style = MiuixTheme.textStyles.footnote2,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            color = tint,
+        )
     }
+}
+
+/** 列表卡片内的图片缩略图条：1 张宽图、2 张双列、3 张及以上三列并在末格叠 +N。 */
+@Composable
+private fun DiscussionImageStrip(id: String, images: List<String>) {
+    val shown = images.take(3)
+    val overflow = (images.size - shown.size).coerceAtLeast(0)
+    if (shown.size == 1) {
+        DiscussionThumb(
+            url = shown[0],
+            modifier = Modifier.fillMaxWidth().height(176.dp).sharedContainer(PostShared.image(id, shown[0]), RoundedCornerShape(10.dp)),
+        )
+    } else {
+        val ratio = if (shown.size == 2) 4f / 3f else 1f
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            shown.forEachIndexed { index, url ->
+                Box(Modifier.weight(1f).aspectRatio(ratio)) {
+                    DiscussionThumb(
+                        url = url,
+                        modifier = Modifier.fillMaxSize().sharedContainer(PostShared.image(id, url), RoundedCornerShape(10.dp)),
+                    )
+                    if (index == shown.lastIndex && overflow > 0) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.42f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "+$overflow",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .clip(shape)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalPlatformContext.current)
+                .data(url)
+                // 详情正文里同一张图拿它当占位（见 markdownThumbCacheKey），一打开就有图
+                .memoryCacheKey(com.xjtu.toolbox.ui.markdown.markdownThumbCacheKey(url))
+                .crossfade(true)
+                .build(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** 列表卡片内的投票预览：展示前 2 个选项的比例条与参与人数。 */
+@Composable
+private fun DiscussionPollPreview(poll: GithubPoll) {
+    val colors = MiuixTheme.colorScheme
+    val previewOptions = poll.options.take(2)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        previewOptions.forEach { option ->
+            val ratio = if (poll.total > 0) option.votes.toFloat() / poll.total else 0f
+            val percent = if (poll.total > 0) (option.votes * 100 / poll.total) else 0
+            val shape = RoundedCornerShape(8.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(colors.surfaceContainerHigh),
+            ) {
+                if (ratio > 0f) {
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(ratio.coerceIn(0f, 1f))
+                                .background(colors.primary.copy(alpha = if (option.mine) 0.22f else 0.12f)),
+                        )
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        option.text,
+                        style = MiuixTheme.textStyles.footnote1,
+                        fontWeight = if (option.mine) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "$percent%",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = if (option.mine) colors.primary else colors.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+        Text(
+            "投票 · 共 ${poll.options.size} 个选项 · ${poll.total} 人参与",
+            style = MiuixTheme.textStyles.footnote2,
+            color = colors.onSurfaceVariantSummary,
+        )
+    }
+}
+
+private val MD_IMAGE_REGEX = Regex("""!\[[^\]]*]\(\s*<?(https?://[^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
+private val HTML_IMG_REGEX = Regex("""<img\b[^>]*\bsrc\s*=\s*["'](https?://[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
+
+/** 从帖子 Markdown 正文提取图片 URL（跳过代码块，按出现顺序去重）。 */
+internal fun extractDiscussionImages(markdown: String): List<String> {
+    if (markdown.isBlank()) return emptyList()
+    val result = LinkedHashSet<String>()
+    var fenced = false
+    for (line in markdown.lines()) {
+        val trimmed = line.trimStart()
+        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+            fenced = !fenced
+            continue
+        }
+        if (fenced) continue
+        MD_IMAGE_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
+        HTML_IMG_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
+    }
+    return result.toList()
 }
 
 /** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.archive
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.archive.ArchiveCodec
@@ -29,7 +30,7 @@ import com.xjtu.toolbox.platform.secureKeyValueStore
 import java.io.File
 
 /**
- * 桌面端的导入写侧：`:core` 的 [ArchiveImportTarget] 在 jvm 上的落点。
+ * 桌面端的导入写侧：`:feature:settings` 的 [ArchiveImportTarget] 在 jvm 上的落点。
  * `files/` 里 `agent_sessions<suffix>/` 写成文件，三族行数组并进键值店（[DesktopArchiveRows]），
  * 成绩缓存那一族（[ArchiveScoreReport]）并回它自己的店（`score_report<suffix>` 的 `score_report_<学号>`），
  * 课表缓存族（`files/schedule/<key>.json`，B-9）并回 `schedule_cache<suffix>` 店（键 `<key>` + 侧挂 `#written_at`），
@@ -123,7 +124,7 @@ class DesktopArchiveImportTarget(
             ?: throw IllegalArgumentException("非法的会话目录后缀：$suffix")
         val target = resolveWithin(dir, relPath.removePrefix(AGENT_SESSIONS_PREFIX))
             ?: throw IllegalArgumentException("非法的会话文件路径：$relPath")
-        DesktopArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
+        ArchiveIo.writeFile(target, content.toByteArray(Charsets.UTF_8))
     }
 
     /**
@@ -329,7 +330,7 @@ object DesktopArchiveImport {
                 writeMarker(markerFileFor(planned.archive), planned.identity, result)
                 Log.i(
                     TAG,
-                    "导入 ${planned.archive.name}：:core 的 StoreArchive 写入 ${result.keysWritten} 个键 /" +
+                    "导入 ${planned.archive.name}：:feature:settings 的 StoreArchive 写入 ${result.keysWritten} 个键 /" +
                         " 保持 ${result.keysKept} 个 / 写回 ${result.filesWritten} 个文件" +
                         (if (result.keysDeleted > 0) " / 删掉 ${result.keysDeleted} 个键" else "") +
                         (if (result.filesDeleted > 0) " / 删掉 ${result.filesDeleted} 条文件" else "") +

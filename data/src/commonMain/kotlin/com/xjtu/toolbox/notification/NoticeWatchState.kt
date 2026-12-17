@@ -39,8 +39,15 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
 
     fun seenLinks(): List<String> = lines(KEY_SEEN)
 
-    fun setSeenLinks(links: List<String>) =
-        store.putString(KEY_SEEN, links.filter { it.isNotBlank() }.distinct().takeLast(MAX_SEEN).joinToString("\n"))
+    /**
+     * 只留最近的 [MAX_SEEN] 条，但至少留下 [keepAtLeast] 条：本轮各来源第一页加起来可能超过上限，
+     * 截掉的话那些链接下一轮又成了「没见过」，会被重推。
+     */
+    fun setSeenLinks(links: List<String>, keepAtLeast: Int = 0) =
+        store.putString(
+            KEY_SEEN,
+            links.filter { it.isNotBlank() }.distinct().takeLast(maxOf(MAX_SEEN, keepAtLeast)).joinToString("\n"),
+        )
 
     fun baselinedSources(): Set<String> = store.getStringSet(KEY_BASELINED).orEmpty()
 
@@ -86,6 +93,11 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
         val ok = mutableSetOf<NotificationSource>()
         for (source in selected) {
             val page = runCatching { api.getNotificationPage(source, 1) }.onFailure { onFailure(source, it) }.getOrNull() ?: continue
+            // 爬虫抓不到页面时返回空页而不抛；当成功会把这个来源的日期水位推到今天，失败期间发的通知就再也推不出来
+            if (page.failed) {
+                onFailure(source, IllegalStateException("${source.displayName} 抓取失败"))
+                continue
+            }
             collected += page.items
             ok += source
         }
@@ -102,7 +114,8 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
      * 否则这批公告既不会进收件箱、下次也不会再算作新的。
      */
     fun commit(poll: Poll) {
-        setSeenLinks(poll.delta.seen)
+        // delta.seen 里本轮看到的都在末尾，留够这些就不会把当前页上的链接截掉
+        setSeenLinks(poll.delta.seen, keepAtLeast = poll.items.map { it.link }.distinct().size)
         setBaselinedSources(poll.delta.baselined)
         setLatestDates(poll.delta.latestDates)
     }
@@ -122,7 +135,7 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
         const val DEFAULT_ENABLED = true
         val DEFAULT_SOURCES: Set<NotificationSource> = setOf(NotificationSource.JWC)
 
-        /** 已见链接上限，超出从最旧的丢掉。 */
+        /** 已见链接上限，超出从最久没再看到的丢掉。 */
         private const val MAX_SEEN = 300
         private const val KEY_ENABLED = "enabled"
         private const val KEY_SOURCES = "sources"

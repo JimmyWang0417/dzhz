@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop.archive
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountStore
@@ -37,8 +38,14 @@ object DesktopArchiveHost {
     /** 数据根下的档案落地目录（目录即档案本体）。 */
     const val ARCHIVE_DIR = "archive"
 
-    /** 目录形态旁边的运输形态：`<数据根>/archive.zip`。 */
+    /** 目录形态旁边的运输形态：`archive.zip`。 */
     const val ARCHIVE_ZIP_NAME = "archive.zip"
+
+    /**
+     * 本机导出放在 `<数据根>/export/` 下，**不在**待导入扫描的位置（数据根下的 `archive/` 与 `*.zip`）：
+     * 放在扫描位置的话，自己导出的那份会挡住手机拷来的存档，还会在下次启动被自己导回来（#1014）。
+     */
+    const val EXPORT_DIR = "export"
 
     private const val TAG = "DesktopArchive"
 
@@ -51,12 +58,15 @@ object DesktopArchiveHost {
      */
     private val FILES_PREFIXES = listOf("agent_sessions", "schedule")
 
-    /** `createdBy`：`desktop-linux` / `desktop-windows`。 */
+    /** `createdBy`：`desktop-linux` / `desktop-windows` / `desktop-macos`。 */
     val createdBy: String
-        get() = if ((System.getProperty("os.name") ?: "").lowercase().contains("win")) {
-            "desktop-windows"
-        } else {
-            "desktop-linux"
+        get() {
+            val os = (System.getProperty("os.name") ?: "").lowercase()
+            return when {
+                os.contains("win") -> "desktop-windows"
+                os.startsWith("mac") -> "desktop-macos"
+                else -> "desktop-linux"
+            }
         }
 
     /** `appVersion`：与 `DesktopSettingsHost.versionText` 同一个字面（桌面包的版本 + `(desktop)`）。 */
@@ -65,11 +75,11 @@ object DesktopArchiveHost {
     /** 数据根（`archiveDataRoot()`；jvm 上恒非 null）。 */
     fun dataRoot(): File = File(archiveDataRoot() ?: error("这一端没有数据根"))
 
-    /** 档案落地目录：`<数据根>/archive/`。 */
-    fun archiveRoot(): File = File(dataRoot(), ARCHIVE_DIR)
+    /** 本机导出的目录形态：`<数据根>/export/archive/`。 */
+    fun archiveRoot(): File = File(File(dataRoot(), EXPORT_DIR), ARCHIVE_DIR)
 
-    /** 运输形态：`<数据根>/archive.zip`。 */
-    fun archiveZip(): File = File(dataRoot(), ARCHIVE_ZIP_NAME)
+    /** 本机导出的运输形态：`<数据根>/export/archive.zip`。 */
+    fun archiveZip(): File = File(File(dataRoot(), EXPORT_DIR), ARCHIVE_ZIP_NAME)
 
     // ── 装配（只读端内） ────────────────────────────────────────────────────
 
@@ -188,13 +198,13 @@ object DesktopArchiveHost {
         File(keyValueStoreRoot(), "$rawName.properties").takeIf { it.isFile }?.lastModified()
     }.getOrNull()
 
-    /** 导出到数据根：目录形态（`<数据根>/archive/`，可整拷）+ zip 形态（`<数据根>/archive.zip`，给另一台机器 / 给 Android）。 */
+    /** 导出：目录形态（`<数据根>/export/archive/`，可整拷）+ zip 形态（`<数据根>/export/archive.zip`，给另一台机器 / 给 Android）。 */
     fun exportToDataRoot(now: () -> Long = { Clock.System.now().toEpochMilliseconds() }): ExportOutcome {
         val archive = exportArchive(now)
         val directory = archiveRoot()
-        DesktopArchiveIo.writeDirectory(archive, directory)
+        ArchiveIo.writeDirectory(archive, directory)
         val zip = archiveZip()
-        DesktopArchiveIo.writeFile(zip, DesktopArchiveIo.zip(archive))
+        ArchiveIo.writeFile(zip, ArchiveIo.zip(archive))
         return ExportOutcome(directory, zip, archive.size)
     }
 
@@ -207,9 +217,9 @@ object DesktopArchiveHost {
         val fromDirectory = if (dir.isDirectory && File(dir, "manifest.json").isFile) listOf(dir) else emptyList()
         val fromZip = root.listFiles()
             ?.filter { it.isFile && it.name.endsWith(DesktopArchiveIo.ZIP_SUFFIX) }
-            ?.sortedBy { it.name }
             ?: emptyList()
-        return fromDirectory + fromZip
+        // 新拷进来的在前：调用方只取第一份，不能让一份旧目录永远挡在前面（#1014）
+        return (fromDirectory + fromZip).sortedWith(compareByDescending<File> { it.lastModified() }.thenBy { it.name })
     }
 
     /**
@@ -221,7 +231,7 @@ object DesktopArchiveHost {
      */
     fun planPendingArchive(mode: ArchiveImportMode = ArchiveImportMode.MERGE): PendingArchivePlan? {
         val path = pendingArchives().firstOrNull() ?: return null
-        val entries = runCatching { DesktopArchiveIo.read(path) }.getOrElse {
+        val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
             val reason = "读不出来：${it.message ?: it::class.simpleName}"
             return PendingArchivePlan(path, ArchiveCheck.Failed(reason), DesktopArchivePlanOutcome.Failed(reason))
@@ -243,7 +253,7 @@ object DesktopArchiveHost {
     /** 导入的触发点（`Main.kt` 启动时调一次，设置页那一行也走它）：有档案才跑，没有就静默返回 `null`。 */
     fun maybeImportPendingArchive(): PendingArchive? {
         val path = pendingArchives().firstOrNull() ?: return null
-        val entries = runCatching { DesktopArchiveIo.read(path) }.getOrElse {
+        val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             Log.w(TAG, "待导入档案 ${path.name} 读不出来：${it.message ?: it::class.simpleName}（端内零变化）")
             val reason = "读不出来：${it.message ?: it::class.simpleName}"
             return PendingArchive(path, ArchiveCheck.Failed(reason), DesktopImportOutcome.Failed(reason))
@@ -261,7 +271,7 @@ object DesktopArchiveHost {
 
     /** 自校验一份档案（纯读） */
     fun checkArchive(path: File): ArchiveCheck {
-        val entries = runCatching { DesktopArchiveIo.read(path) }.getOrElse {
+        val entries = runCatching { ArchiveIo.read(path) }.getOrElse {
             return ArchiveCheck.Failed("读不出来：${it.message ?: it::class.simpleName}")
         }
         return checkArchive(entries)

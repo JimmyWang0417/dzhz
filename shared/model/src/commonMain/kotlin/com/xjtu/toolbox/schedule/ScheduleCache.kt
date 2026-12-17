@@ -14,7 +14,7 @@ object ScheduleCache {
     /** 日程页和首页后台补课表共用，避免原始课表和过滤结果交错写入。 */
     val courseWriteMutex = Mutex()
 
-    /** 学期内数据的 TTL（90 天）。`:app` 的 `DataCache.TERM_TTL_MS` 与它同值。 */
+    /** 学期内数据的 TTL（90 天），足以覆盖最长学期；过期后自然重新拉新学期数据。 */
     const val TERM_TTL_MS = 90L * 24 * 60 * 60 * 1000L
     private const val FOREVER = Long.MAX_VALUE
 

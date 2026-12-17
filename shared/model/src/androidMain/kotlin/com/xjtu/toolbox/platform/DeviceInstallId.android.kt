@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.platform
 
+import com.xjtu.toolbox.util.toHex
 import android.provider.Settings
 import java.security.MessageDigest
 
@@ -11,7 +12,7 @@ actual fun deviceInstallId(salt: String): String? {
     if (androidId.isEmpty() || androidId.equals(BUG_ANDROID_ID, ignoreCase = true)) return null
     val digest = MessageDigest.getInstance("SHA-256")
     return digest.digest("$salt|$androidId".toByteArray())
-        .joinToString("") { "%02x".format(it) }
+        .toHex()
         .take(8)
 }
 

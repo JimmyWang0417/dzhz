@@ -69,6 +69,11 @@ data class TermReport(
     val library: LibraryStats? = null,
     val study: StudyStats? = null,
     val major: MajorChange? = null,
+    /** 生日那天留下的记录（只在那天有课、刷过卡或约过座时才有）。 */
+    val birthday: BirthdayDay? = null,
+    /** 星座（学籍生日推出，只有 Android 有）与口味画像（省份从学号推），给星盘页用。 */
+    val zodiac: String? = null,
+    val taste: com.xjtu.toolbox.card.TasteProfile? = null,
     /** 跨模块交叉洞察（如早八与早餐、迟到与前夜熬夜、考试周与图书馆/夜宵）。 */
     val insights: List<CrossInsight> = emptyList(),
     /** 上一个正常学期（跳过小学期）的几项数，用来按周对比；没数据就是 null，页面上不提对比。 */
@@ -123,7 +128,7 @@ private suspend fun hasCachedReportBlock(env: TermReportEnv, term: KnownTerm, ro
             AppRoute.Attendance -> attendanceStats(account, code) != null
             AppRoute.JwappScore -> gradeStats(env, account, code) != null
             AppRoute.CampusCard -> cardStats(env, account, code, term.startDate, term.endDate) != null
-            AppRoute.Fitness -> fitnessStats(env, account, code) != null
+            AppRoute.Fitness -> termFitness(env, account, code) != null
             else -> false
         }
     } catch (e: CancellationException) {
@@ -487,7 +492,7 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         grades = grades,
         todos = todos,
         card = card,
-        fitness = runCatching { fitnessStats(env, account, term.code) }.getOrNull(),
+        fitness = runCatching { termFitness(env, account, term.code) }.getOrNull(),
         games = runCatching { gameStats(start, end) }.getOrNull(),
         agent = runCatching { agentStats(start, end) }.getOrNull(),
         usage = runCatching { usageStats(start, end) }.getOrNull(),
@@ -498,6 +503,9 @@ suspend fun loadTermReport(env: TermReportEnv, term: KnownTerm, refreshProjectSt
         library = library,
         study = study,
         major = runCatching { majorChange(env, account, term) }.getOrNull(),
+        birthday = runCatching { termBirthday(env, account, term) }.getOrNull(),
+        zodiac = runCatching { zodiacOfBirth(env.birthday(account)) }.getOrNull(),
+        taste = runCatching { termTaste(env, account, term) }.getOrNull(),
         insights = runCatching { crossInsights(env, account, term, courses, card, study) }.getOrDefault(emptyList()),
         previous = runCatching { previousTermStats(env, account, term) }.getOrNull(),
         farewell = runCatching { farewellOf(env, account, term) }.getOrNull(),
@@ -519,13 +527,24 @@ private suspend fun farewellOf(env: TermReportEnv, account: String?, term: Known
     return Farewell(years.grade, pg, ceremony, lastClassOf(env, account, term), meal, swipe)
 }
 
-/** 体测摘要：优先读按学期补齐的缓存，否则仅当首页推送的体测年份匹配本学期学年时才采用。 */
-private fun fitnessStats(env: TermReportEnv, account: String?, code: String): String? {
-    if (code.endsWith("-3")) return null
-    termFitnessSummary(env, account, code)?.let { return it }
-    val stat = env.fitness(account) ?: return null
-    if (!matchesAcademicYear(stat.detail, code)) return null
-    return listOfNotNull(stat.value.ifBlank { null }, stat.detail?.ifBlank { null }).joinToString(" · ").ifBlank { null }
+/** 生日落在这学期里、那天又有记录时的那一句（见 [birthdayDay]）。 */
+private suspend fun termBirthday(env: TermReportEnv, account: String?, term: KnownTerm): BirthdayDay? {
+    val birth = env.birthday(account) ?: return null
+    val day = birthdayIn(birth, term.startDate, term.endDate) ?: return null
+    val txs = termCardTransactions(env, account, term.code)
+        ?: runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty()
+    val area = com.xjtu.toolbox.library.LibraryLog.readCards(account)
+        .firstOrNull { dateOf(it.date) == day }
+        ?.let { c -> listOf(c.place, c.area).filter { it.isNotBlank() }.distinct().joinToString(" ") }
+    return birthdayDay(day, classesOn(env, account, term, day), txs, area, age = day.year - birth.year)
+}
+
+/** 这学期的口味画像（[com.xjtu.toolbox.card.HometownTaste]，和校园卡页同一份判据）。 */
+private suspend fun termTaste(env: TermReportEnv, account: String?, term: KnownTerm): com.xjtu.toolbox.card.TasteProfile {
+    val txs = (termCardTransactions(env, account, term.code)
+        ?: runCatching { env.cardSnapshot(account) }.getOrNull()?.transactions.orEmpty())
+        .filter { tx -> dateOf(tx.time)?.let { it in term.startDate..term.endDate } == true }
+    return com.xjtu.toolbox.card.HometownTaste.profile(provinceOfAccount(account), txs)
 }
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */

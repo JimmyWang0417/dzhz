@@ -16,7 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * `:core` 的 [JiaocaiTermTextbooks] 在桌面上的填法：读课表族缓存里的本学期教材（与手机同一份映射）；
+ * `:shared:model` 的 [JiaocaiTermTextbooks] 在桌面上的填法：读课表族缓存里的本学期教材（与手机同一份映射）；
  * 缓存里还没有（没进过日程页）就用教务补一次，补不上按空表处理。
  */
 internal class DesktopJiaocaiTermTextbooks(private val auth: DesktopAuth) : JiaocaiTermTextbooks {

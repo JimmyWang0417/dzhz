@@ -7,7 +7,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** `:core` 的 [EmptyRoomSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
+/** `:shared:model` 的 [EmptyRoomSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
 class AppEmptyRoomSource(
     private val sessionManager: SessionManager?,
     /** 本端的宿主存储；`null` = 不缓存（桌面端）。见 [EmptyRoomStore]。 */

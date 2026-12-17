@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -102,7 +101,7 @@ typealias Jiaocai1AskAgent = suspend (pageLabel: String, loadPage: suspend () ->
  *    解码走 `:core` 的图片缝，所以屏上画的是公共类型的位图（`Image(bitmap = …)` 不再需要
  *    `asImageBitmap()`）；
  * 3. `Jiaocai1Prefs` 与使用声明改成不用 `Context` 的版本（键值缝，同名文件同名键）；
- * 4. `LocalAppLoginState.handleAuthExpired` → `:core` 的 [LocalAuthExpiry]（与其余屏同一条缝）。
+ * 4. `LocalAppLoginState.handleAuthExpired` → `:shared:navigation` 的 [LocalAuthExpiry]（与其余屏同一条缝）。
  */
 @Composable
 fun Jiaocai1ReaderScreen(
@@ -202,13 +201,21 @@ private fun ReaderContent(
         initialFirstVisibleItemIndex = vm.pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)),
     )
 
+    // 左右翻页和上下滚动各记各的位置。切方向时先把新容器挪到当前页，再开始往回报页码：
+    // 否则新容器第一次上报的是它自己停在的旧页，把阅读进度改回去，随后的同步也以为已经一致（#1009）
     LaunchedEffect(pagerState, vertical) {
         if (vertical) return@LaunchedEffect
+        if (vm.pageIndex in pages.indices && pagerState.currentPage != vm.pageIndex) {
+            pagerState.scrollToPage(vm.pageIndex)
+        }
         snapshotFlow { pagerState.currentPage }.collect { vm.setPage(it) }
     }
-    val verticalIndex by remember { derivedStateOf { listState.firstVisibleItemIndex } }
-    LaunchedEffect(verticalIndex, vertical) {
-        if (vertical) vm.setPage(verticalIndex)
+    LaunchedEffect(listState, vertical) {
+        if (!vertical) return@LaunchedEffect
+        if (vm.pageIndex in pages.indices && listState.firstVisibleItemIndex != vm.pageIndex) {
+            listState.scrollToItem(vm.pageIndex)
+        }
+        snapshotFlow { listState.firstVisibleItemIndex }.collect { vm.setPage(it) }
     }
     LaunchedEffect(vm.pageIndex, vertical) {
         sliderValue = vm.pageIndex.toFloat()
@@ -538,7 +545,7 @@ private fun PageSlot(
         passVerticalAtEdge = passVerticalAtEdge,
         onTap = onTap,
         onScaleChange = onScaleChange,
-    ) { zoom ->
+    ) {
         PageImage(
             handle = handle,
             page = page,
@@ -549,7 +556,6 @@ private fun PageSlot(
             onReopen = vm::reopenFresh,
             annotationStore = annotationStore,
             pen = pen,
-            zoom = zoom,
         )
     }
 }
@@ -566,7 +572,6 @@ private fun PageImage(
     onReopen: () -> Unit,
     annotationStore: Jiaocai1AnnotationStore?,
     pen: TextbookPenControls,
-    zoom: () -> Float,
 ) {
     var bitmap by remember(page.fileName) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(page.fileName) { mutableStateOf(false) }
@@ -593,7 +598,7 @@ private fun PageImage(
     ) {
         val bmp = bitmap
         when {
-            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen, zoom)
+            bmp != null && annotationStore != null -> AnnotatedTextbookPage(bmp, page.label, page.fileName, pen)
             bmp != null -> Image(
                 bitmap = bmp,
                 contentDescription = page.label,

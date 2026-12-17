@@ -26,13 +26,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonObject
 
 /** 图书馆座位的 campus-api 版取数：给 Web 端用（Android 端走 `:app` 的 `AppLibrarySource`）。 */
 class CampusLibraryApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : LibrarySource {
 
@@ -47,7 +48,7 @@ class CampusLibraryApi(
     private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** 能不能在屏上做预约 / 换座 / 退座（见 [LibrarySource.canBook]）。 */
-    override val canBook: Boolean get() = serveCanBook && SERVE_WRITE_ENDPOINTS_READY
+    override val canBook: Boolean get() = serveCanBook
 
     /** 有没有座位布局与平面图（见 [LibrarySource.hasSeatPlan]）。 */
     override val hasSeatPlan: Boolean get() = serveHasSeatPlan && SERVE_PLAN_ENDPOINTS_READY
@@ -153,28 +154,56 @@ class CampusLibraryApi(
 
     override fun floorOfArea(areaCode: String): String? = areaFloors[areaCode]
 
-    /** 与 `:app` 的 `LibraryApi.isForeignArea` 同一个判据；没学过任何区域就不下结论。 */
+    /**
+     * 与 `:shared:data` 的 `LibraryApi.isForeignArea` 同一个判据：**整个校区预热完**才下结论。
+     * 只翻过一层楼时 [areaNames] 也不为空，那时拿它判「外校区」会把本校区别的楼层误判出去、拦下换座。
+     */
     override fun isForeignArea(areaName: String?): Boolean {
-        if (areaName.isNullOrBlank() || areaNames.isEmpty()) return false
-        // ⚠️ 比的是**名字**那一侧：:app 的 knownAreaNames() 取的是 values，不是区域码
+        if (areaName.isNullOrBlank() || !campusWarmed) return false
+        // ⚠️ 比的是**名字**那一侧，不是区域码
         return areaName !in areaNames.values
     }
+
+    /** [warmCampusAreas] 拉到了**完整的**全校区区域表之后才为 true（serve 有楼层失败时回 `complete: false`）。 */
+    private var campusWarmed = false
 
     override suspend fun warmCampusAreas(campus: LibraryCampus) {
         // 见类 KDoc：一次请求就是全校区那一份（区域名 + 楼层 + 空座统计）
         val data = getData("/api/library/areas")
+        // 整表替换，不往旧表里追加：上一个校区的区域留着，判外校区时会被当成本校区的
+        forgetAreas()
         data.arr("areas").orEmpty().forEach { element ->
             (element as? JsonObject)?.let { rememberArea(it, null) }
         }
+        // campus-api 形状没有这个字段，缺省当完整；serve 形状有楼层没拉到时是 false
+        campusWarmed = (data["complete"] as? JsonPrimitive)?.booleanOrNull ?: true
+    }
+
+    private fun forgetAreas() {
+        areaNames = emptyMap()
+        areaFloors = emptyMap()
+        areaStats = emptyMap()
+        campusWarmed = false
     }
 
 
 
     // ─── 写（只读端一律抛，见类 KDoc）──────────────────────────
 
+    /**
+     * serve 回 409 是确定没切（返回 false）；其它失败（502 提交出错等）学校可能已经切了，抛出交给调用方按结果不明处理。
+     * 切了或可能切了，学到的区域都作废，等下一次预热。
+     */
     override suspend fun switchCampus(campus: LibraryCampus): Boolean {
         if (mode != ApiMode.SERVE) return readOnly()
-        return postAction("switch_campus", "campus" to campus.id).success
+        val outcome = client.serveAction(baseUrl, LIBRARY_ACTION_PATH, actionBody("switch_campus", "campus" to campus.id))
+        if (outcome.ok) {
+            forgetAreas()
+            return true
+        }
+        if (outcome.code == 409) return false
+        forgetAreas()
+        throw IllegalStateException(outcome.message.ifBlank { "切换校区没有确认结果" })
     }
 
     override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean): BookResult {
@@ -244,7 +273,12 @@ class CampusLibraryApi(
 
     /** 打一发 `/api/library/action`，请求体手拼。 */
     private suspend fun postAction(action: String, vararg extra: Pair<String, String>): BookResult {
-        val body = buildString {
+        val outcome = client.serveAction(baseUrl, LIBRARY_ACTION_PATH, actionBody(action, *extra))
+        return BookResult(outcome.ok, outcome.message)
+    }
+
+    private fun actionBody(action: String, vararg extra: Pair<String, String>): String =
+        buildString {
             append("{\"action\":")
             append(AppJson.encodeToString(JsonPrimitive(action)))
             for ((key, value) in extra) {
@@ -253,9 +287,6 @@ class CampusLibraryApi(
             }
             append('}')
         }
-        val outcome = client.serveAction(baseUrl, LIBRARY_ACTION_PATH, body)
-        return BookResult(outcome.ok, outcome.message)
-    }
 
     /** `seatLine`（形如「北楼四层西南侧 056」）→ 区域名：座位号在行尾，抠掉剩下的就是区域名。 */
     private fun areaFromSeatLine(seatLine: String, seatId: String?): String? {
@@ -283,9 +314,6 @@ class CampusLibraryApi(
     }
 
     private companion object {
-        /** serve 契约里有没有图书馆的写端点（`/api/library/action`）。 */
-        const val SERVE_WRITE_ENDPOINTS_READY = true
-
         /** serve 契约里 library 写端点的路径。 */
         const val LIBRARY_ACTION_PATH = "/api/library/action"
 

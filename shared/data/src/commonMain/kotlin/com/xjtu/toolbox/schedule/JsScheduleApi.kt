@@ -6,9 +6,9 @@ import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.isArray
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.isObject
-import com.xjtu.toolbox.util.isPrimitive
+import com.xjtu.toolbox.util.safeIntOrNull
 import com.xjtu.toolbox.util.safeParseJsonObject
-import com.xjtu.toolbox.util.stringValue
+import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -16,7 +16,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -114,16 +113,16 @@ internal fun parseJsWeek(body: String, week: Int): List<JsCell> {
         for (slotEl in classInfo) {
             val slot = slotEl.takeIf { it.isObject }?.jsonObject ?: continue
             val data = slot.get("classData")?.takeIf { it.isObject }?.jsonObject ?: continue
-            val section = slot.str("classJc")?.toIntOrNull()
+            val section = slot["classJc"].safeIntOrNull()
                 ?: throw java.io.IOException("智慧教室课表第${week}周：节次缺失")
             if (section !in 1..MAX_SECTION) throw java.io.IOException("智慧教室课表第${week}周：节次 $section 不合理")
-            val name = data.str("kcm")?.takeIf { it.isNotBlank() } ?: continue
+            val name = data["kcm"].safeStringOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: continue
             cells += JsCell(
                 day = index + 1,
                 section = section,
                 name = name,
-                teacher = data.str("xm").orEmpty(),
-                location = data.str("jasmc").orEmpty(),
+                teacher = data["xm"].safeStringOrNull()?.trim().orEmpty(),
+                location = data["jasmc"].safeStringOrNull()?.trim().orEmpty(),
             )
         }
     }
@@ -172,6 +171,3 @@ internal fun mergeJsWeeks(weekly: List<Pair<Int, List<JsCell>>>): List<CourseIte
         )
     }
 }
-
-private fun JsonObject.str(key: String): String? =
-    get(key)?.takeIf { !it.isNull && it.isPrimitive }?.stringValue?.trim()

@@ -3,7 +3,7 @@ package com.xjtu.toolbox.shell
 /** 冷启动同一刻只弹一层（miuix 的 WindowBottomSheet 叠两层会互相顶掉），[layer] 挑优先级最高的那一个。 */
 enum class ShellLaunchLayer {
 
-    /** 公告弹框（`:app` 的 `BulletinLaunchDialog`）。 */
+    /** 公告弹框（`:feature:home` 的 `BulletinLaunchDialog`）。 */
     BULLETIN,
 
     /** 自动检查到的新版本（`:app` 的 `AutoUpdateDialog`）。 */

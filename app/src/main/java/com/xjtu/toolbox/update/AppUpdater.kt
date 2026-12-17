@@ -29,7 +29,12 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** 更新版本轨道：正式版 / 测试版 / 开发版。 */
+/**
+ * 更新版本轨道：正式版 / 测试版 / 开发版。
+ *
+ * 开发版是独立应用「岱宗盒子 Dev」（包名 [AppUpdater.DEV_APP_PACKAGE]，#926）：主应用只在
+ * [STABLE] / [BETA] 之间选，Dev 应用固定 [DEV]，两边不互相切换——换轨道等于装另一个应用。
+ */
 enum class UpdateTrack(
     val key: String,
     val label: String,
@@ -37,16 +42,14 @@ enum class UpdateTrack(
 ) {
     STABLE("stable", "正式版 (Stable)", "经过完整测试的稳定版本，推荐日常使用"),
     BETA("beta", "测试版 (Beta)", "每 2 天定时同步的测试版本，尝鲜新功能，相对稳定"),
-    DEV("dev", "开发版 (Dev)", "每次提交自动构建的调试包，仅托管在 GitHub（体积较大、可能卡顿或不稳定）"),
+    DEV("dev", "开发版 (Dev)", "独立应用「岱宗盒子 Dev」，每次提交自动构建的调试包，仅托管在 GitHub（体积较大、可能卡顿或不稳定）"),
     ;
 
     val includesBeta: Boolean get() = this == BETA || this == DEV
-    val includesDev: Boolean get() = this == DEV
 
     /**
      * 是否读 Cloudflare 上的 `preview.json`。
-     * 那份清单装的是 beta：dev 只挂 GitHub Releases、不传 R2，所以 DEV 轨道不能把它并进候选，
-     * 否则同核心的 beta 会按语义号（dev < beta）把更靠前的 dev 顶掉。
+     * 那份清单装的是 beta（主应用的包）；Dev 应用只认 GitHub 上的 Dev 包，见 [AppUpdater.fetchLatest]。
      */
     val readsPreviewManifest: Boolean get() = this == BETA
 
@@ -64,6 +67,20 @@ enum class UpdateTrack(
                 "-beta." in lower || isPreviewBuild -> BETA
                 else -> STABLE
             }
+        }
+
+        /** 本安装包能选的轨道：Dev 应用只有 [DEV]，主应用只有 [STABLE] / [BETA]。 */
+        fun selectable(isDevApp: Boolean): List<UpdateTrack> =
+            if (isDevApp) listOf(DEV) else listOf(STABLE, BETA)
+
+        /**
+         * 把存下（或按版本号推断）的轨道落到本安装包能用的那条。
+         * 主应用里的 [DEV] 来自同包名的旧开发版：开发版搬去独立应用后，这些人自动回到 [BETA]。
+         */
+        fun effective(track: UpdateTrack, isDevApp: Boolean): UpdateTrack = when {
+            isDevApp -> DEV
+            track == DEV -> BETA
+            else -> track
         }
     }
 }
@@ -105,6 +122,50 @@ object AppUpdater {
     const val R2_BASE_URL = "https://dl.dzhz.top"
     const val AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
 
+    /** 独立的开发版应用「岱宗盒子 Dev」（#926），与主应用并存，数据和登录各自独立。 */
+    const val DEV_APP_PACKAGE = "com.xjtu.toolbox.dev"
+
+    /**
+     * Dev 应用在 GitHub 上的 pre-release 名前缀（`Dev-6.6.6-dev.12`，tag 仍是 `v6.6.6-dev.12`）。
+     * 带前缀是为了让装着旧版的人看不见它：旧客户端把 name 当版本号，`Dev-…` 的核心号解析成 0，
+     * 永远不算更新，同包名的旧开发版因此只会收到过渡版，不会被一个装上去是另一个应用的包反复提示；
+     * 名字里又带着 `-dev.`，旧测试版照旧把它当 dev 跳过。
+     */
+    const val DEV_APP_RELEASE_PREFIX = "Dev-"
+
+    /** 发版 workflow 写进 GitHub Release 正文的内部版本号标记（#1021）：`<!-- versionCode: 109 -->`。 */
+    private val VERSION_CODE_MARKER = Regex("""<!--\s*versionCode\s*:\s*(\d+)\s*-->""", RegexOption.IGNORE_CASE)
+
+    /** 从 Release 正文取 versionCode；没有标记（历史 Release）返回 0，比较时回退到版本名。 */
+    internal fun parseVersionCode(body: String): Int =
+        VERSION_CODE_MARKER.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /**
+     * 挑候选时两个版本谁新（#1021），按 (有无 versionCode, versionCode, 语义版本号, 发布时刻) 逐级比，是全序：
+     * - 带 versionCode 的一律排在没带的前面。没带的只有本功能上线前的历史 Release，不会比带码的新；
+     *   要是按版本名和带码的比，版本名回调过的修复包会被一个旧的历史 Release 压掉，而且结果随候选顺序变。
+     * - 都带码时只看 versionCode（安装器也只认它），显示版本号因此可以回调；同码再按语义版本号、发布时刻。
+     * - 都没带时照旧按语义版本号、发布时刻。
+     *
+     * 判断「比本机新」用的是 [isNewerUpdate]，不走这里。
+     */
+    internal fun compareRelease(
+        codeA: Int, nameA: String, publishedA: Long,
+        codeB: Int, nameB: String, publishedB: Long,
+    ): Int {
+        val hasA = codeA > 0
+        val hasB = codeB > 0
+        if (hasA != hasB) return if (hasA) 1 else -1
+        if (hasA && codeA != codeB) return codeA.compareTo(codeB)
+        val cmp = BulletinRules.compareVersions(nameA, nameB)
+        return if (cmp != 0) cmp else publishedA.compareTo(publishedB)
+    }
+
+    private fun compareInfo(a: AppUpdateInfo, b: AppUpdateInfo): Int = compareRelease(
+        a.versionCode, a.version, a.publishedAtMillis,
+        b.versionCode, b.version, b.publishedAtMillis,
+    )
+
     val channelKeys = listOf(
         CHANNEL_CLOUDFLARE,
         CHANNEL_GITHUB,
@@ -142,8 +203,7 @@ object AppUpdater {
     fun channelLabel(channel: String?): String = channelLabels[channelKeys.indexOf(normalizeChannel(channel))]
 
     /** 清单自带 releaseUrl；拿不到时用 GitHub 发布页兜底。 */
-    @Suppress("UNUSED_PARAMETER")
-    fun releasesPageUrl(channel: String): String = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
+    fun releasesPageUrl(): String = "https://github.com/xjtu-dzhz/dzhz/releases/latest"
 
     /**
      * 拉当前渠道的最新 Release，不跟本机版本比。
@@ -153,35 +213,19 @@ object AppUpdater {
         channel: String,
         track: UpdateTrack = UpdateTrack.STABLE,
     ): AppUpdateInfo = withContext(Dispatchers.IO) {
-        if (normalizeChannel(channel) == CHANNEL_GITHUB) {
-            fetchGithubLatest(track)
-        } else {
-            val r2 = fetchCloudflareLatest(track.readsPreviewManifest)
-            if (track.includesDev) {
-                // dev 仅托管在 GitHub Releases（不传 Cloudflare R2），因此需额外查 GitHub 并与 R2 结果取新者。
-                // R2 这边只贡献 stable.json：dev 轨道不读 preview.json，那份是 beta 的清单。
-                val gh = fetchFallbackLatest(UpdateTrack.DEV)
-                pickNewerUpdateInfo(r2, gh) ?: error("检查更新失败")
-            } else {
-                r2 ?: fetchFallbackLatest(track) ?: error("检查更新失败")
-            }
+        when {
+            // Dev 应用只托管在 GitHub Releases；R2 上只有主应用的包，装上去是另一个应用，所以不看下载线路。
+            // 主应用「安装开发版」也走这里拿最新的 Dev 包。
+            track == UpdateTrack.DEV -> fetchGithubLatest(UpdateTrack.DEV)
+            normalizeChannel(channel) == CHANNEL_GITHUB -> fetchGithubLatest(track)
+            else -> fetchCloudflareLatest(track.readsPreviewManifest)
+                ?: fetchFallbackLatest(track)
+                ?: error("检查更新失败")
         }
     }
 
-    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
-    suspend fun fetchLatest(
-        channel: String,
-        includePreview: Boolean,
-    ): AppUpdateInfo = fetchLatest(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
-
     private suspend fun fetchFallbackLatest(track: UpdateTrack): AppUpdateInfo? =
         runCatching { fetchGithubLatest(track) }.getOrNull()
-
-    internal fun pickNewerUpdateInfo(a: AppUpdateInfo?, b: AppUpdateInfo?): AppUpdateInfo? =
-        listOfNotNull(a, b).maxWithOrNull { x, y ->
-            val cmp = BulletinRules.compareVersions(x.version, y.version)
-            if (cmp != 0) cmp else x.publishedAtMillis.compareTo(y.publishedAtMillis)
-        }
 
     /** 清单不可用或字段非法时返回 null，交给 GitHub 兜底。 */
     private fun fetchCloudflareLatest(includePreview: Boolean): AppUpdateInfo? {
@@ -192,10 +236,12 @@ object AppUpdater {
 
     internal fun pickNewestManifest(a: UpdateManifest?, b: UpdateManifest?): UpdateManifest? =
         listOfNotNull(a, b).maxWithOrNull { x, y ->
-            // 按语义版本号优先（同基号下正式版 6.3.0 > 预览版 6.3.0-beta.4），
+            // versionCode 不同就按它（#1021）；同码时按语义版本号（同基号下正式版 6.3.0 > 预览版 6.3.0-beta.4），
             // 避免预览版晚于正式版发布时盖掉正式版；同版本再按发布时刻比较。
-            val cmp = BulletinRules.compareVersions(x.versionName, y.versionName)
-            if (cmp != 0) cmp else x.publishedAtMillis().compareTo(y.publishedAtMillis())
+            compareRelease(
+                x.versionCode, x.versionName, x.publishedAtMillis(),
+                y.versionCode, y.versionName, y.publishedAtMillis(),
+            )
         }
 
     private fun UpdateManifest.publishedAtMillis(): Long =
@@ -251,6 +297,8 @@ object AppUpdater {
             val array = AppJson.parseToJsonElement(fetchText(url)).jsonArray
             pickRelease(array, BuildConfig.VERSION_NAME, track)
                 ?.let { return it }
+            // 正式版是主应用的包，不能拿来给 Dev 应用兜底
+            if (track == UpdateTrack.DEV) error("暂未查到开发版")
         }
         return fetchGithubRelease()
     }
@@ -278,29 +326,26 @@ object AppUpdater {
         }
     }
 
-    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
-    suspend fun check(
-        channel: String,
-        includePreview: Boolean,
-    ): AppUpdateInfo? = check(channel, if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE)
-
     /**
      * 远端是否比本机新。
      *
-     * [UpdateTrack.DEV] 下，同一核心版本的 dev 一律比 beta 新：beta 是从 dev 某次提交切出来的
-     * 快照，同核心内 dev 只会更靠前。这条只影响「本机装的是 beta、切到 dev 轨道」的场景，
-     * 跨核心仍按核心号比。语义号比较器把 dev 排在 beta 前面（dev < beta），公告也在用它，
-     * 所以在这里单独处理，不去改 [BulletinRules.compareVersions]。
+     * 两边都有 versionCode 且不同时只看它（#1021）：安装器覆盖安装只认 versionCode，
+     * versionName 给高了也能往回改，不会让客户端从此检测不到新包；versionCode 比本机低的包
+     * 本来就装不上，也不该提示。同码（同一核心版本内连续的预发布）或远端没给（历史 Release）
+     * 时回退到下面的版本名比较。
      */
     internal fun isNewerUpdate(
         current: String,
         candidate: AppUpdateInfo,
         track: UpdateTrack = UpdateTrack.STABLE,
         localCommitMillis: Long = BuildConfig.SOURCE_COMMIT_MILLIS,
+        currentVersionCode: Int = BuildConfig.VERSION_CODE,
     ): Boolean {
+        if (currentVersionCode > 0 && candidate.versionCode > 0 && currentVersionCode != candidate.versionCode) {
+            return candidate.versionCode > currentVersionCode
+        }
         if (track == UpdateTrack.DEV) {
             newerThanLocalBuild(current, candidate, localCommitMillis)?.let { return it }
-            compareDevAheadOfBeta(current, candidate.version)?.let { return it < 0 }
         }
         return BulletinRules.compareVersions(current, candidate.version) < 0
     }
@@ -319,38 +364,27 @@ object AppUpdater {
         return candidate.publishedAtMillis > localCommitMillis
     }
 
-    /**
-     * 同核心、两边都带预发布后缀时按「dev 比 beta 新」给序；跨核心或有一边是正式版时返回 null，
-     * 交给语义号比较（正式版同核心仍高于任何预发布版）。
-     */
-    private fun compareDevAheadOfBeta(current: String, candidate: String): Int? {
-        val a = current.trim()
-        val b = candidate.trim()
-        val dashA = a.indexOf('-')
-        val dashB = b.indexOf('-')
-        if (dashA < 0 || dashB < 0) return null
-        if (a.substring(0, dashA) != b.substring(0, dashB)) return null
-        val stageA = a.substring(dashA + 1).substringBefore('.').lowercase()
-        val stageB = b.substring(dashB + 1).substringBefore('.').lowercase()
-        return when {
-            stageA == "dev" && stageB == "beta" -> 1   // 本机是 dev、候选是 beta：候选更旧
-            stageA == "beta" && stageB == "dev" -> -1  // 本机是 beta、候选是 dev：候选更新
-            else -> null
-        }
-    }
-
     internal fun isDevPrerelease(version: String, tagName: String = ""): Boolean {
         val v = version.trim().lowercase()
         val t = tagName.trim().lowercase()
         return "-dev." in v || v.endsWith("-dev") || t.startsWith("dev-")
     }
 
+    /** Dev 应用的 Release 名（`Dev-6.6.6-dev.12`）去掉前缀后的版本号；不是 Dev 应用的包返回 null。 */
+    internal fun devAppVersion(name: String): String? =
+        name.trim()
+            .takeIf { it.startsWith(DEV_APP_RELEASE_PREFIX) }
+            ?.removePrefix(DEV_APP_RELEASE_PREFIX)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
     /**
      * 预发布版在当前轨道里该不该进候选；该进就返回版本号（CI 约定 name 是完整版本号，
-     * 如 6.3.1-beta.1 / 6.3.1-dev.1），不该进返回 null。
+     * 如 6.3.1-beta.1；Dev 应用的是 Dev-6.3.1-dev.1），不该进返回 null。
      *
-     * DEV 轨道只收 dev：beta 是 dev 某次提交切出来的快照，同核心内比最新的 dev 旧，
-     * 放进候选会被语义号（dev < beta）顶掉，表现为「dev 新版本检测不到」和 beta/dev 之间横跳。
+     * - BETA 只收 beta：主应用的旧开发版（`6.3.1-dev.N`，含过渡版）和 Dev 应用的包（`Dev-…`）都跳过；
+     * - DEV（Dev 应用）只收带 [DEV_APP_RELEASE_PREFIX] 的包：同包名旧开发版和 beta 都是主应用的包，
+     *   装上去是另一个应用。
      */
     private fun prereleaseVersionFor(
         track: UpdateTrack,
@@ -362,22 +396,10 @@ object AppUpdater {
         // 预览版必须有 apk asset
         if (!hasApk) return null
         if (name.isBlank()) return null
-        val isDev = isDevPrerelease(name, tagName)
-        if (isDev && !track.includesDev) return null
-        if (!isDev && track == UpdateTrack.DEV) return null
+        if (track == UpdateTrack.DEV) return devAppVersion(name)
+        if (isDevPrerelease(name, tagName)) return null
         return name
     }
-
-    /** 兼容旧签名：includePreview=true 对应 [UpdateTrack.BETA]。 */
-    fun pickRelease(
-        releases: JsonArray,
-        currentVersion: String,
-        includePreview: Boolean = false,
-    ): AppUpdateInfo? = pickRelease(
-        releases = releases,
-        currentVersion = currentVersion,
-        track = if (includePreview) UpdateTrack.BETA else UpdateTrack.STABLE,
-    )
 
     fun pickRelease(
         releases: JsonArray,
@@ -421,7 +443,8 @@ object AppUpdater {
                     hasApk = apkAsset != null && !downloadUrl.isNullOrBlank(),
                 ) ?: continue
             } else {
-                // 正式版
+                // 正式版是主应用的包，Dev 应用不收
+                if (track == UpdateTrack.DEV) continue
                 val ver = tagName.removePrefix("v").trim()
                 if (ver.isBlank()) continue
                 version = ver
@@ -442,15 +465,13 @@ object AppUpdater {
                 publishedAtMillis = obj.get("published_at")?.stringValue?.let {
                     runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
                 } ?: 0,
+                versionCode = parseVersionCode(body),
             )
         }
 
-        // 按语义版本号选最新：同基号下正式版（6.3.0）始终高于预览版（6.3.0-beta.4），
-        // 避免预览版晚于正式版发布时盖掉正式版；版本号相同时再按发布时间决胜。
-        return candidates.maxWithOrNull { a, b ->
-            val cmp = BulletinRules.compareVersions(a.version, b.version)
-            if (cmp != 0) cmp else a.publishedAtMillis.compareTo(b.publishedAtMillis)
-        }
+        // versionCode 不同就按它（#1021）；同码或缺失时按语义版本号：同基号下正式版（6.3.0）始终高于
+        // 预览版（6.3.0-beta.4），避免预览版晚于正式版发布时盖掉正式版；版本号相同时再按发布时间决胜。
+        return candidates.maxWithOrNull(::compareInfo)
     }
 
     private fun fetchGithubRelease(): AppUpdateInfo =
@@ -564,6 +585,32 @@ object AppUpdater {
         }
     }
 
+    /** 本机上 [DEV_APP_PACKAGE] 的情况：没装 / 我们发布的 Dev 应用 / 同包名但签名不同的包。 */
+    enum class DevAppState { NOT_INSTALLED, OFFICIAL, FOREIGN }
+
+    /**
+     * 只凭包名不能认定是「岱宗盒子 Dev」：同包名、别的签名的包（比如没有正式签名的本地自建包）也会占着它。
+     * 官方 Dev 与主应用同一签名，签名对得上才算（主应用声明了 QUERY_ALL_PACKAGES，查得到）。
+     */
+    fun devAppState(context: Context): DevAppState {
+        val pm = context.packageManager
+        if (runCatching { pm.getPackageInfo(DEV_APP_PACKAGE, 0) }.isFailure) return DevAppState.NOT_INSTALLED
+        return if (pm.checkSignatures(context.packageName, DEV_APP_PACKAGE) == android.content.pm.PackageManager.SIGNATURE_MATCH) {
+            DevAppState.OFFICIAL
+        } else {
+            DevAppState.FOREIGN
+        }
+    }
+
+    /** 打开「岱宗盒子 Dev」；没装、签名不符或打不开时返回 false。 */
+    fun openDevApp(context: Context): Boolean {
+        if (devAppState(context) != DevAppState.OFFICIAL) return false
+        val intent = context.packageManager.getLaunchIntentForPackage(DEV_APP_PACKAGE) ?: return false
+        return runCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+    }
+
     fun canInstallPackages(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
 
@@ -601,9 +648,11 @@ object AppUpdater {
             ?.firstOrNull { asset ->
                 asset.get("name")?.stringValue?.endsWith(".apk", ignoreCase = true) == true
             }
+        val body = get("body")?.stringValue.orEmpty()
         return AppUpdateInfo(
             version = version,
-            notes = get("body")?.stringValue.orEmpty(),
+            notes = body,
+            versionCode = parseVersionCode(body),
             downloadUrl = apkAsset?.get("browser_download_url")?.stringValue
                 ?: "https://github.com/xjtu-dzhz/dzhz/releases/download/v$version/app-release.apk",
             releaseUrl = get("html_url")?.stringValue.orEmpty(),

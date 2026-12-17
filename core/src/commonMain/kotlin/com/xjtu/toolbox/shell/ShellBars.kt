@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.GlassBottomTabs
 import com.xjtu.toolbox.ui.glass.GlassTab
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
-import com.xjtu.toolbox.ui.glass.couiGlassBarMaterialEnabled
 import com.xjtu.toolbox.ui.glass.couiGlassBarSupported
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
@@ -125,7 +124,7 @@ fun GlassBottomBar(
     // COUI 路径：底栏本体是 COUI NavigationBar 的移植，自带 20dp 外边距与 tappableElement
     // 导航条适配，外层不能再加本机的 20dp 侧距和 bottomPadding；只补 miuix floatingToolbar
     // 槽位私有的 4dp（FloatingToolbarSpacing），让胶囊下沿与 COUI 自己的 Scaffold 栏位同高。
-    val couiBar = couiGlassBarMaterialEnabled && LocalCouiGlassBarBackdrop.current != null && couiGlassBarSupported
+    val couiBar = LocalCouiGlassBarBackdrop.current != null && couiGlassBarSupported
     Column(
         Modifier
             .fillMaxWidth()
@@ -272,6 +271,7 @@ fun ShellNavigationRail(
     railState: NavigationRailState,
     tabArt: ShellTabArt = ShellTabArt.None,
     accessory: (@Composable (ShellBarAccessoryForm) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     // 缓存住：TextStyles 里是 14 个 MutableState，`copy` 一次就是 14 个新 state、一个新实例。
     // 不只是每次重组白分配——嵌套的 MiuixTheme 拿到的参数每次都「变了」，它内部会把 14 个字段
@@ -297,6 +297,7 @@ fun ShellNavigationRail(
             NavigationRail(
                 color = MiuixTheme.colorScheme.surface,
                 state = railState,
+                modifier = modifier,
                 expandContentDescription = "展开导航栏",
                 collapseContentDescription = "收起导航栏",
             ) {

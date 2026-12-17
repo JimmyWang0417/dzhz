@@ -58,7 +58,7 @@ internal fun Route.attendanceRoutes(session: ServeSession) {
             }
         }
 
-        // ── 按课程的考勤统计（整学期；与 `:core` 的 AttendanceViewModel 同一条算路）────
+        // ── 按课程的考勤统计（整学期；与 `:feature:attendance` 的 AttendanceViewModel 同一条算路）────
         //
         // 不端 `getKqtjCurrentWeek`：那个接口只有**本周**，APP 端 #134 就是因为它漏掉前几周的缺勤才改成
         // 「拉整学期流水 + `computeCourseStatsFromRecords`」。这里照同一口径，不另算一份。

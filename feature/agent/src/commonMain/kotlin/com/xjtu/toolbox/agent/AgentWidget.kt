@@ -34,7 +34,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.ui.draw.drawBehind
 import com.xjtu.toolbox.util.formatFixed
-import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.util.weekdayZh
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.ui.components.AppCardColor
@@ -70,8 +71,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.nav.AppRoute
 
-private val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
 // ── 渲染入口 ─────────────────────────────────────────────────────────────
 
 /**
@@ -81,7 +80,7 @@ private val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周�
 @Composable
 fun AgentWidgetView(
     widget: AgentWidget,
-    /** 端上资源（平面图缓存、存进下载）：见 `:core` 的 [AgentHost]。 */
+    /** 端上资源（平面图缓存、存进下载）：见 `:feature:agent` 的 [AgentHost]。 */
     host: AgentHost,
     modifier: Modifier = Modifier,
     onAsk: (String) -> Unit = {},
@@ -303,9 +302,8 @@ private fun WidgetMore(text: String) {
  * 作息按今天所在月份定。
  */
 private fun courseClock(c: CourseItem): Pair<String, String> {
-    fun fmt(m: Int) = formatTwoDigits(m / 60) + ":" + formatTwoDigits(m % 60)
     val (start, end) = c.clockMinutes(XjtuTime.isSummerTime())
-    return fmt(start) to fmt(end)
+    return minuteOfDayText(start) to minuteOfDayText(end)
 }
 
 @Composable
@@ -323,7 +321,7 @@ private fun ScheduleWidgetView(w: ScheduleWidget, modifier: Modifier) {
     ) {
         if (w.courses.isEmpty()) return@WidgetCard
         byDay.entries.forEach { (day, list) ->
-            if (byDay.size > 1) WidgetGroupLabel(DAY_NAMES.getOrElse(day) { "" })
+            if (byDay.size > 1) WidgetGroupLabel(weekdayZh(day))
             list.forEach { c ->
                 val (start, end) = courseClock(c)
                 val color = courseColors.colorOf(c.courseName)
@@ -956,7 +954,7 @@ private fun PlanProposalRow(p: PlanProposal, state: PlanAddState, onAdd: ((Boole
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(p.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val day = runCatching { LocalDate.parse(p.date) }.getOrNull()?.let { "${it.monthNumber}月${it.dayOfMonth}日 ${DAY_NAMES[it.dayOfWeek.ordinal + 1]}" } ?: p.date
+            val day = runCatching { LocalDate.parse(p.date) }.getOrNull()?.let { "${it.monthNumber}月${it.dayOfMonth}日 ${weekdayZh(it.dayOfWeek.ordinal + 1)}" } ?: p.date
             Text(listOf(day, p.place, p.note).filter { it.isNotBlank() }.joinToString(" · "),
                 style = MiuixTheme.textStyles.footnote1, color = summary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             when (state) {

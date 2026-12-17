@@ -92,4 +92,66 @@ class BrowserNavigationTest {
         val ordinary = "https://example.com/page?token=not-a-sports-launch"
         assertEquals(ordinary, browserActionUrl(ordinary))
     }
+
+    /** 「网站导航」入口（#1020）：只有 xjtu-links 自己的页面算，子域放行、近似域名一概不认。 */
+    @Test fun xjtuLinksNavigationIsRecognized() {
+        listOf(
+            "https://xjtu-links.com/",
+            "https://xjtu-links.com/#/campus",
+            "http://xjtu-links.com/",
+            "https://www.xjtu-links.com/",
+            "xjtu-links.com",
+        ).forEach { assertTrue(it, isXjtuLinksNavigation(it)) }
+        listOf(
+            "",
+            "https://xjtu-links.com.example.org/",
+            "https://not-xjtu-links.com/",
+            "https://example.org/?next=https://xjtu-links.com/",
+            "https://xjtu.edu.cn/",
+        ).forEach { assertFalse(it, isXjtuLinksNavigation(it)) }
+    }
+
+    /** 补新统一认证只对校内地址做：外链、近似域名、校内 IP 都不碰。 */
+    @Test fun campusWebTargetsAreXjtuHostsOnly() {
+        listOf(
+            "https://xjtu.edu.cn/",
+            "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html",
+            "https://webvpn.xjtu.edu.cn/https/77726476706e69737468656265737421e7e056d234336155700b8ee29e/site/",
+            "https://login.xjtu.edu.cn/cas/login?service=https%3A%2F%2Fywtb.xjtu.edu.cn%2F",
+            "http://housing2021.xjtu.edu.cn/appsys/index.html",
+        ).forEach { assertTrue(it, isCampusWebTarget(it)) }
+        listOf(
+            "",
+            "https://xjtu.edu.cn.example.org/",
+            "https://notxjtu.edu.cn/",
+            "https://www.yuketang.cn/",
+            "https://github.com/xjtu-dzhz/dzhz",
+            "https://47.99.48.177/",
+            "weixin://dl/business",
+        ).forEach { assertFalse(it, isCampusWebTarget(it)) }
+    }
+
+    /** 只有「从网站导航点向校内站点」这一跳要先等统一认证补新；外链、站内后续跳转都不等。 */
+    @Test fun campusClicksFromLinksPageWaitForWarmUp() {
+        assertTrue(needsCampusWarmUp("https://xjtu-links.com/", "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html"))
+        assertTrue(needsCampusWarmUp("https://xjtu-links.com/", "https://webvpn.xjtu.edu.cn/https/77726476706e69737468656265737421/site/"))
+        assertFalse(needsCampusWarmUp("https://xjtu-links.com/", "https://github.com/xjtu-dzhz/dzhz"))
+        assertFalse(needsCampusWarmUp("https://ywtb.xjtu.edu.cn/", "https://ywtb.xjtu.edu.cn/x"))
+        assertFalse(needsCampusWarmUp(null, "https://ywtb.xjtu.edu.cn/x"))
+        assertFalse(needsCampusWarmUp("https://example.org/", "https://ywtb.xjtu.edu.cn/x"))
+    }
+
+    /** 校外走网关（#1015）时，导航页点开的校内直连地址要换成网关地址；外链、已经是网关地址都不动。 */
+    @Test fun campusLoadTargetFollowsCurrentBackend() {
+        val direct = "https://ywtb.xjtu.edu.cn/dataService/H5/pc/index.html"
+        val proxied = campusLoadTarget(direct, viaGateway = true)
+        assertTrue(proxied, proxied.startsWith("https://webvpn.xjtu.edu.cn/https/"))
+        assertEquals(proxied, campusLoadTarget(proxied, viaGateway = true))
+        assertEquals(direct, campusLoadTarget(direct, viaGateway = false))
+        // 网关自己的页面不能再套一层代理
+        val gatewayLogin = "https://webvpn.xjtu.edu.cn/login?cas_login=true"
+        assertEquals(gatewayLogin, campusLoadTarget(gatewayLogin, viaGateway = true))
+        val external = "https://github.com/xjtu-dzhz/dzhz"
+        assertEquals(external, campusLoadTarget(external, viaGateway = true))
+    }
 }

@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-/** 下载管理那一屏在 Android 侧的装配 —— `:core` 的 [DownloadManagerScreen] 由这里填上宿主能力。 */
+/** 下载管理那一屏在 Android 侧的装配 —— `:feature:lms` 的 [DownloadManagerScreen] 由这里填上宿主能力。 */
 @Composable
 fun AppDownloadManagerScreen(onBack: () -> Unit, focusFileUri: String? = null) {
     val context = LocalContext.current

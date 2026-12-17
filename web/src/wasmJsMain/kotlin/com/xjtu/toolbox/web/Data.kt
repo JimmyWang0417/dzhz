@@ -36,6 +36,23 @@ internal fun sanitizeExternalUrl(url: String): String? {
     return if (lower.startsWith("https://") || lower.startsWith("http://")) trimmed else null
 }
 
+@JsFun("() => window.location.origin")
+private external fun browserOrigin(): String
+
+/**
+ * 同源绝对路径（`/api/...`）补成完整地址。serve 的基址是空串，它给的代跳地址都是这种写法；
+ * 外链校验只放行 http(s)，不补的话「去支付」这类按钮点了没反应（#1013）。协议相对的 `//host` 不动。
+ */
+internal fun absoluteSameOrigin(url: String, origin: String): String {
+    val trimmed = url.trim()
+    return if (trimmed.startsWith("/") && !trimmed.startsWith("//")) origin.trimEnd('/') + trimmed else trimmed
+}
+
+/** 在新标签页打开 serve 自己的页面（同源相对路径也认）。 */
+fun openSameOriginInNewTab(url: String) {
+    openInNewTab(absoluteSameOrigin(url, browserOrigin()))
+}
+
 @JsFun("(url) => { window.open(url, '_blank', 'noopener'); }")
 private external fun openInNewTabRaw(url: String)
 

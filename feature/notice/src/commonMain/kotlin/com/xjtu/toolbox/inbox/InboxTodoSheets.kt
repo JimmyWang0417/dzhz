@@ -53,6 +53,7 @@ import com.xjtu.toolbox.ui.components.AppOptionGroup
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.weekdayZh
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
@@ -258,7 +259,7 @@ internal fun AddTodoSheet(termStart: LocalDate?, onDismiss: () -> Unit) {
 
 /** 「11月20日 周五」：菜单里放得下的短日期。 */
 private fun shortDate(date: LocalDate): String =
-    "${date.monthNumber}月${date.dayOfMonth}日 周${"一二三四五六日"[date.dayOfWeek.isoDayNumber - 1]}"
+    "${date.monthNumber}月${date.dayOfMonth}日 ${weekdayZh(date.dayOfWeek.isoDayNumber)}"
 
 /** 颜色一行：右边几个快捷色片 + 调色盘，点色片直接用。 */
 @Composable
@@ -331,7 +332,7 @@ private val IMPORTANCE_CHOICES = listOf(
 internal fun dateText(date: LocalDate, termStart: LocalDate?): String {
     val week = termStart?.let { TermWeeks.weekOf(it, date) }?.takeIf { it in 1..TermWeeks.MAX_REASONABLE }
     val prefix = week?.let { "第${it}周" }.orEmpty()
-    return "${date.monthNumber}月${date.dayOfMonth}日 · ${prefix}周${"一二三四五六日"[date.dayOfWeek.isoDayNumber - 1]}"
+    return "${date.monthNumber}月${date.dayOfMonth}日 · $prefix${weekdayZh(date.dayOfWeek.isoDayNumber)}"
 }
 
 /**

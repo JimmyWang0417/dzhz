@@ -252,7 +252,10 @@ private fun ChangelogIssues(issues: List<String>) {
 @Composable
 fun AutoUpdateDialog(
     updateInfo: AppUpdateInfo,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** 不给就按「发现新版本 / 预览版」；主应用里安装 Dev 应用时换成自己的标题。 */
+    title: String? = null,
+    dismissText: String = "稍后提醒",
 ) {
     val version = updateInfo.version
     val body = updateInfo.notes
@@ -276,7 +279,7 @@ fun AutoUpdateDialog(
         onDismissRequest = { show.value = false },
         onDismissed = onDismiss,
         anchor = null,
-        title = if (isPreview) "发现预览版 $version" else "发现新版本 v$version",
+        title = title ?: if (isPreview) "发现预览版 $version" else "发现新版本 v$version",
     ) {
         Column(Modifier.fillMaxWidth()) {
             val published = updateInfo.publishedAtMillis.takeIf { it > 0 }?.let {
@@ -373,7 +376,7 @@ fun AutoUpdateDialog(
 
             Spacer(Modifier.height(8.dp))
             TextButton(
-                text = "稍后提醒",
+                text = dismissText,
                 onClick = { show.value = false },
                 modifier = Modifier.fillMaxWidth(),
                 colors = com.xjtu.toolbox.ui.components.appTonalTextButtonColors(),

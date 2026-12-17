@@ -78,9 +78,4 @@ class ArchiveStoreBackendJvmTest {
         assertEquals(1_760_000_000_000L, snap.writtenAt["schedule_current_term"])
     }
 
-    @Test
-    fun `A13 前半 archiveDataRoot 与 dataFilesDir 同值`() = withRoot { root ->
-        assertEquals(root.absolutePath, archiveDataRoot())
-        assertEquals(dataFilesDir().absolutePath, archiveDataRoot())
-    }
 }

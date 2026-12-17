@@ -82,6 +82,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /**
@@ -770,7 +771,7 @@ private fun AddAccountDialog(
                 visualTransformation = if (pwdVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    IconButton(onClick = { pwdVisible = !pwdVisible }) {
+                    IconButton(onClick = { pwdVisible = !pwdVisible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (pwdVisible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (pwdVisible) "隐藏密码" else "显示密码"
@@ -852,7 +853,7 @@ private fun EditPasswordDialog(
                 visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
-                    IconButton(onClick = { visible = !visible }) {
+                    IconButton(onClick = { visible = !visible }, modifier = Modifier.padding(end = 8.dp)) {
                         Icon(
                             if (visible) Icons.Default.Check else Icons.Default.Edit,
                             contentDescription = if (visible) "隐藏密码" else "显示密码",
@@ -972,6 +973,5 @@ private fun lastUsedText(ts: Long): String {
 /** 时间戳→ `MM-dd`。 */
 private fun monthDayText(ts: Long): String {
     val date = campusDateTimeOf(ts).date
-    fun pad(v: Int) = v.toString().padStart(2, '0')
-    return "${pad(date.monthNumber)}-${pad(date.dayOfMonth)}"
+    return "${formatTwoDigits(date.monthNumber)}-${formatTwoDigits(date.dayOfMonth)}"
 }

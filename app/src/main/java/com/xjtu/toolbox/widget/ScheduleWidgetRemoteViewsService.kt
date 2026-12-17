@@ -8,6 +8,7 @@ import android.text.style.StrikethroughSpan
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.xjtu.toolbox.R
+import com.xjtu.toolbox.util.minuteOfDayText
 
 class ScheduleWidgetRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -52,7 +53,8 @@ private class ScheduleWidgetCourseFactory(
             }
         }.getOrDefault(emptyList())
         scale = WidgetScale.smallest(context, AppWidgetManager.getInstance(context), widgetId)
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) { rows = Rows(generation, courses) }
+        // 不拿 DemoOptions 的锁：这里可能正被持锁的 updateAppWidget 同步等着（#1033）。rows 带着代数，读的时候再核对
+        if (generation == com.xjtu.toolbox.dev.DemoOptions.generation) rows = Rows(generation, courses)
     }
 
     override fun onDestroy() {
@@ -64,52 +66,7 @@ private class ScheduleWidgetCourseFactory(
     override fun getViewAt(position: Int): RemoteViews? {
         val generation = com.xjtu.toolbox.dev.DemoOptions.generation
         val course = courses().getOrNull(position) ?: return null
-        val itemLayout = when (widgetSize) {
-            WidgetSize.SMALL -> R.layout.widget_schedule_course_item
-            WidgetSize.LARGE -> R.layout.widget_schedule_course_accent_item
-        }
-        val views = RemoteViews(context.packageName, itemLayout)
-        WidgetScale.apply(context, views, itemLayout, scale)
-        val timeRange = course.timeText.ifBlank {
-            "%02d:%02d-%02d:%02d".format(
-                course.startMinute / 60, course.startMinute % 60, course.endMinute / 60, course.endMinute % 60,
-            )
-        }
-        val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
-        val place = course.location.ifBlank {
-            if (course.isExam) "考场待定" else if (course.isCalendar) "日历" else "地点待定"
-        }
-        // 2x2 着整块浅底，4x2 着左侧色条
-        val colorTarget = when (widgetSize) {
-            WidgetSize.SMALL -> R.id.widget_course_tone
-            WidgetSize.LARGE -> R.id.widget_course_accent
-        }
-        // 上完的课：灰色、课名删除线。条目视图会被复用，没上完的也要把颜色设回去。
-        fun title(text: String): CharSequence =
-            if (!course.done) text
-            else SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, length, 0) }
-        // 每行自己的纯色背景（见 setColorBlock）：2x2 是课程色的浅底，4x2 是课程色条；上完的课都是灰的
-        val tone = if (course.done) context.getColor(R.color.widget_course_done) else course.color
-        when (widgetSize) {
-            WidgetSize.SMALL -> views.setColorBlock(colorTarget, tone.withAlpha(COURSE_TONE_ALPHA), cornerDp = 16f)
-            WidgetSize.LARGE -> views.setColorBlock(colorTarget, tone, cornerDp = 2f)
-        }
-        views.setColorStateList(
-            R.id.widget_course_desc, "setTextColor",
-            if (course.done) R.color.widget_on_surface_secondary else R.color.widget_on_surface,
-        )
-        when (widgetSize) {
-            // 2x2：一行放得下「课名 · 地点」，时间单独一行。
-            WidgetSize.SMALL -> {
-                views.setTextViewText(R.id.widget_course_desc, title("$displayName · $place"))
-                views.setTextViewText(R.id.widget_course_time, timeRange)
-            }
-            // 4x2：每栏只有半个部件宽，课名独占一行，时间和地点合并到第二行。
-            WidgetSize.LARGE -> {
-                views.setTextViewText(R.id.widget_course_desc, title(displayName))
-                views.setTextViewText(R.id.widget_course_time, "$timeRange $place")
-            }
-        }
+        val views = buildScheduleWidgetRow(context, course, widgetSize, scale)
         views.setOnClickFillInIntent(R.id.widget_course_item_root, Intent())
         return views.takeIf { generation == com.xjtu.toolbox.dev.DemoOptions.generation }
     }
@@ -125,4 +82,58 @@ private class ScheduleWidgetCourseFactory(
      * 声明了稳定，桌面就可能按「还是那一条」复用旧视图、不重画颜色（#966）。一屏几行，重画没有负担。
      */
     override fun hasStableIds(): Boolean = false
+}
+
+
+internal fun buildScheduleWidgetRow(
+    context: Context,
+    course: WidgetCourse,
+    widgetSize: WidgetSize,
+    scale: Float,
+): RemoteViews {
+    val itemLayout = when (widgetSize) {
+        WidgetSize.SMALL -> R.layout.widget_schedule_course_item
+        WidgetSize.LARGE -> R.layout.widget_schedule_course_accent_item
+    }
+    val views = RemoteViews(context.packageName, itemLayout)
+    WidgetScale.apply(context, views, itemLayout, scale)
+    val timeRange = course.timeText.ifBlank {
+        "${minuteOfDayText(course.startMinute)}-${minuteOfDayText(course.endMinute)}"
+    }
+    val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
+    val place = course.location.ifBlank {
+        if (course.isExam) "考场待定" else if (course.isCalendar) "日历" else "地点待定"
+    }
+    // 2x2 着整块浅底，4x2 着左侧色条
+    val colorTarget = when (widgetSize) {
+        WidgetSize.SMALL -> R.id.widget_course_tone
+        WidgetSize.LARGE -> R.id.widget_course_accent
+    }
+    // 上完的课：灰色、课名删除线。条目视图会被复用，没上完的也要把颜色设回去。
+    fun title(text: String): CharSequence =
+        if (!course.done) text
+        else SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, length, 0) }
+    // 每行自己的纯色背景（见 setColorBlock）：2x2 是课程色的浅底，4x2 是课程色条；上完的课都是灰的
+    val tone = if (course.done) context.getColor(R.color.widget_course_done) else course.color
+    when (widgetSize) {
+        WidgetSize.SMALL -> views.setColorBlock(colorTarget, tone.withAlpha(COURSE_TONE_ALPHA), cornerDp = 16f)
+        WidgetSize.LARGE -> views.setColorBlock(colorTarget, tone, cornerDp = 2f)
+    }
+    views.setColorStateList(
+        R.id.widget_course_desc, "setTextColor",
+        if (course.done) R.color.widget_on_surface_secondary else R.color.widget_on_surface,
+    )
+    when (widgetSize) {
+        // 2x2：一行放得下「课名 · 地点」，时间单独一行。
+        WidgetSize.SMALL -> {
+            views.setTextViewText(R.id.widget_course_desc, title("$displayName · $place"))
+            views.setTextViewText(R.id.widget_course_time, timeRange)
+        }
+        // 4x2：每栏只有半个部件宽，课名独占一行，时间和地点合并到第二行。
+        WidgetSize.LARGE -> {
+            views.setTextViewText(R.id.widget_course_desc, title(displayName))
+            views.setTextViewText(R.id.widget_course_time, "$timeRange $place")
+        }
+    }
+    return views
 }

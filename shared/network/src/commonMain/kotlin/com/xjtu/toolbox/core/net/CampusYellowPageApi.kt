@@ -15,12 +15,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlin.time.Instant
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.formatTwoDigits
 
 /** 黄页的 campus-api 版取数：给 Web 端用（Android 端仍直连学校，见 `YellowPageApi`）。 */
 class CampusYellowPageApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : YellowPageSource {
 
@@ -35,7 +36,7 @@ class CampusYellowPageApi(
         val categories = decodeList<YellowPageCategory>(data["categories"])
         val departments = decodeList<YellowPageDepartment>(data["departments"])
         return YellowPageData(
-            // 与 :app 的 YellowPageApi.parseListBody 同序（status==1，按 (sort,id) 升序）
+            // 与 :shared:network 的 YellowPageApi.parseListBody 同序（status==1，按 (sort,id) 升序）
             categories = categories.filter { it.status == 1 }.sortedWith(compareBy({ it.sort }, { it.id })),
             departments = departments.filter { it.status == 1 }.sortedWith(compareBy({ it.sort }, { it.id })),
             updateTime = formatFetchedAt(data["fetchedAt"].safeString()),
@@ -59,8 +60,6 @@ class CampusYellowPageApi(
     /** `2026-10-07T15:32:54.121Z` → `2026年10月07日`（与学校那侧的 `page_update_time` 同一种展示）。 */
     private fun formatFetchedAt(raw: String): String = runCatching {
         val local = Instant.parse(raw).toLocalDateTime(CampusTimeZone)
-        "${local.year}年${pad2(local.month.ordinal + 1)}月${pad2(local.day)}日"
+        "${local.year}年${formatTwoDigits(local.month.ordinal + 1)}月${formatTwoDigits(local.day)}日"
     }.getOrDefault("")
-
-    private fun pad2(value: Int): String = value.toString().padStart(2, '0')
 }

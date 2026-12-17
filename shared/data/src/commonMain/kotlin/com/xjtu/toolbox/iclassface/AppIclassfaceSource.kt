@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
-/** `:core` 的 [IclassfaceSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
+/** `:shared:model` 的 [IclassfaceSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
 class AppIclassfaceSource(private val site: SiteSession) : IclassfaceSource {
 
     private val api = IclassfaceApi(site)

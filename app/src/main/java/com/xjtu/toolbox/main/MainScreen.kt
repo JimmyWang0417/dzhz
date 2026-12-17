@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import androidx.lifecycle.repeatOnLifecycle
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -127,6 +128,8 @@ import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
+import com.xjtu.toolbox.ui.glass.LocalGlassHostTransform
+import com.xjtu.toolbox.ui.glass.ProvideGlassHostTransform
 import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarSearchState
@@ -913,9 +916,7 @@ private fun RevealOverlay(
     // 起点在打开那一下定死，收起时回到同一处
     val button = remember(shown) { source?.takeIf { shown } }
     val from = remember(button) { button?.boundsInWindow() }
-    val screenCornerPx = with(LocalDensity.current) {
-        top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius().toPx()
-    }
+    val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
     // 圆钮挪进覆盖层期间藏着、每帧把真实画面录进图层。覆盖层被直接移出组合时 CoverWhile 自动把圆钮还回去
     var lifting by remember { mutableStateOf(false) }
     if (button != null) button.anchor.CoverWhile {
@@ -1010,20 +1011,17 @@ private fun HomeTopActions(
                     val width = if (searching) 0 else (actionFullWidth * (1f - searchProgress)).roundToInt().coerceAtLeast(0)
                     val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
                     layout(width, placeable.height) { placeable.place(0, 0) }
-                }
-                .graphicsLayer {
-                    val f = 1f - searchProgress
-                    alpha = f
-                    scaleX = f
-                    scaleY = f
                 },
         ) {
-            TopAppBarSearchButton(
-                state = searchState,
-                style = searchStyle,
-                onClick = onSearchExpand,
-                contentDescription = "搜索",
-            )
+            // 渐小、渐淡交给圆钮自己画（见 GlassHostTransform）：外面套图层透明度会把投影裁成矩形
+            ProvideGlassHostTransform(scale = { 1f - searchState.progress.coerceIn(0f, 1f) }, alpha = { 1f - searchState.progress.coerceIn(0f, 1f) }) {
+                TopAppBarSearchButton(
+                    state = searchState,
+                    style = searchStyle,
+                    onClick = onSearchExpand,
+                    contentDescription = "搜索",
+                )
+            }
         }
         // 右侧铃铛也给取消胶囊让位：布局宽度当帧交还（同搜索圆钮），
         // 缩放/透明度仍跟融球同一条进度。内容固定按 48dp 量、右边缘钉在动作区末端，
@@ -1033,36 +1031,49 @@ private fun HomeTopActions(
                 .layout { measurable, constraints ->
                     val width = if (searching) 0 else (actionFullWidth * (1f - searchProgress)).roundToInt().coerceAtLeast(0)
                     val placeable = measurable.measure(Constraints.fixed(actionFullWidth, constraints.maxHeight))
-                    layout(width, placeable.height) { placeable.place(width - placeable.width, 0) }
+                    // 渐小交给渲染器画，点击区不再跟着图层缩小：缩没了就不摆，免得看不见的铃铛压在取消胶囊上抢点击
+                    layout(width, placeable.height) { if (searchProgress < 1f) placeable.place(width - placeable.width, 0) }
                 },
         ) {
-            Box(
-                Modifier.graphicsLayer {
-                    // 视觉宽度始终不超过布局宽度，避免和分裂中的取消胶囊重叠
-                    val f = 1f - searchProgress
-                    alpha = f
-                    scaleX = f
-                    scaleY = f
-                },
-            ) {
-                HomeRoundAction(
-                    onClick = { onInbox(inboxSource) },
-                    source = inboxSource,
-                ) {
-                    InboxBell(
-                        {},
-                        clickable = false,
-                        iconSize = 24.dp,
-                        containerSize = HomeTopActionSize,
-                        showBadge = false,
-                    )
+            // 视觉宽度始终不超过布局宽度，避免和分裂中的取消胶囊重叠。
+            // 玻璃圆钮的渐小、渐淡交给它自己画（见 GlassHostTransform）。角标离铃铛中心有段距离，
+            // 要绕铃铛中心缩，所以单独套一层、把外层（编辑态切换）交下来的宿主变换一并乘进去，里面不再重复乘
+            val shrink = { 1f - searchState.progress.coerceIn(0f, 1f) }
+            val outerHost = LocalGlassHostTransform.current
+            Box {
+                ProvideGlassHostTransform(scale = shrink, alpha = shrink) {
+                    HomeRoundAction(
+                        onClick = { onInbox(inboxSource) },
+                        source = inboxSource,
+                    ) {
+                        InboxBell(
+                            {},
+                            clickable = false,
+                            iconSize = 24.dp,
+                            containerSize = HomeTopActionSize,
+                            showBadge = false,
+                        )
+                    }
                 }
-                if (showInboxBadge) com.xjtu.toolbox.inbox.InboxUnreadBadge(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-2).dp, y = 8.dp)
-                        .anchorCompanion(inboxSource.anchor),
-                )
+                if (showInboxBadge) Box(
+                    // 和圆钮同一块大小、同一个缩放中心
+                    Modifier.matchParentSize().graphicsLayer {
+                        val f = shrink()
+                        val k = f * (outerHost?.scale?.invoke() ?: 1f)
+                        alpha = f * (outerHost?.alpha?.invoke() ?: 1f)
+                        scaleX = k
+                        scaleY = k
+                    },
+                ) {
+                    CompositionLocalProvider(LocalGlassHostTransform provides null) {
+                        com.xjtu.toolbox.inbox.InboxUnreadBadge(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-2).dp, y = 8.dp)
+                                .anchorCompanion(inboxSource.anchor),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1268,14 +1279,20 @@ private fun MainSessionRefresh(loginState: AppLoginState) {
 @Composable
 private fun ProactiveReminderLoop(loginState: AppLoginState) {
     val context = LocalContext.current
-    LaunchedEffect(loginState.accountId, loginState.isLoggedIn) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(loginState.accountId, loginState.isLoggedIn, lifecycle) {
+        // 首屏那句是按上一个账号的档案挑的（可能是生日、年级）：换了账号就作废，让新账号的首屏自己挑
+        ProactiveBubbleHost.heroLine = null
+        // 只在前台时评估：退到后台还在跑的话，「这个时段第一次打开」那句会冒在没人看的时候，
+        // 回到前台再弹出一句早已过时的话。每次回到前台从头等 FIRST_DELAY_MS 再评估。
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
         delay(ProactiveRules.FIRST_DELAY_MS)
         val cardPrefs = CampusCardCache.cardPrefs(context)
         while (true) {
             val balance = cardPrefs.getFloat("card_balance_cache", -1f).takeIf { it >= 0f }?.toDouble()
             val focus = HomeSignals.scheduleReminder
             val minutes = focus?.let { Duration.between(LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId), it.startAt).toMinutes() }
-            val pendingScores = HomeStats.pendingNewScores(context)
+            val pendingScores = HomeStats.pendingNewScores()
             val unseenNotice = HomeStats.unseenNoticeTitle(context)
             val unseenNoticeLink = HomeStats.unseenNoticeLink(context)
             val libraryTodo = HomeSignals.libraryUrgentAction
@@ -1304,7 +1321,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
                 ProactiveRules.markShown(context, msg)
                 // 说过就消费掉，否则冷却一过会重推同一条
                 when (msg.id) {
-                    "grade" -> HomeStats.setPendingNewScores(context, 0)
+                    "grade" -> HomeStats.setPendingNewScores(0)
                     "notice" -> HomeStats.clearUnseenNotice(context)
                     "schedule_change" -> ScheduleDiff.setPending(scheduleDiffStore(), null)
                     "attendance" -> HomeSignals.attendanceAlert = null
@@ -1315,6 +1332,7 @@ private fun ProactiveReminderLoop(loginState: AppLoginState) {
                 ProactiveBubbleHost.message = msg
             }
             delay(ProactiveRules.EVAL_INTERVAL_MS)
+        }
         }
     }
 }

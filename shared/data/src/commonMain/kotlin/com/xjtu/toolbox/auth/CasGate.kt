@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import java.io.IOException
@@ -59,7 +60,7 @@ object CasGate {
         credential != null && rejected[credential.first] == fingerprint(credential.second)
 
     private fun fingerprint(password: String): String =
-        java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray()).joinToString("") { "%02x".format(it) }
+        java.security.MessageDigest.getInstance("SHA-256").digest(password.toByteArray()).toHex()
 
     private var lastPostAt = 0L
     private var consecutiveFailures = 0

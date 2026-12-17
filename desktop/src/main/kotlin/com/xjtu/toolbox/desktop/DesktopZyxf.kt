@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.platform.dataRootOverride
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
@@ -17,7 +18,7 @@ import java.nio.file.StandardCopyOption
 
 /** 学辅资料落进 `~/Downloads`（下载管理那一页直接扫这个目录）；同名不覆盖，往后加 ` (1)`。 */
 internal class DesktopZyxfSaver(
-    private val dir: () -> File = { File(System.getProperty("user.home") ?: ".", "Downloads") },
+    private val dir: () -> File = ::userDownloadsDir,
 ) : ZyxfSaver {
 
     override fun save(fileName: String, mimeType: String, write: (OutputStream) -> Long): String? = runCatching {
@@ -94,4 +95,14 @@ internal fun DesktopZyxfPage(auth: DesktopAuth, bottomPadding: Dp) {
         vm = vm,
         contentPadding = PaddingValues(bottom = bottomPadding),
     )
+}
+
+/**
+ * 桌面存下载文件的目录：`$HOME/Downloads`（与系统约定的默认值一致，不额外查 xdg 配置）。
+ * 设了数据根覆盖（测试、便携模式）时落在 `<数据根>/Downloads`，与课堂回放的下载目录同一条规则。
+ */
+internal fun userDownloadsDir(): File {
+    val override = dataRootOverride
+    if (override != null) return File(override, "Downloads")
+    return File(System.getProperty("user.home") ?: ".", "Downloads")
 }

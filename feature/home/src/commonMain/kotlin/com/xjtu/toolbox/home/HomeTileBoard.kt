@@ -147,6 +147,7 @@ import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -197,30 +198,39 @@ private val DecelerateQuint = Easing { val r = 1f - it; 1f - r * r * r * r * r }
 internal val HomeReorderMotion = folmeSpring(damping = 0.86f, response = 0.55f, visibilityThreshold = 0.002f)
 
 /**
- * 别的卡片给被拖的那张让位（单位：格，x / y 一根弹簧一起走）：比落点占位更软更慢，到位前轻轻过冲一下。
- * 配合 [AVOID_STAGGER_MS] 的错峰和移动中的轻微收缩，读起来是「被挤开」，不是整排同时平移。
+ * 别的卡片给被拖的那张让位（单位：格，x / y 一根弹簧一起走）。
+ * 比落点占位（[HomeReorderMotion]，0.55）还快一档、几乎不过冲：让位要先于落点到位，手指停下时周围已经让开。
+ * 原来 0.8 秒带过冲，再叠错峰，最远的卡要将近 1 秒才落稳，拖动时周围一直在晃。
  */
-private val HomeAvoidMotion = folmeSpring(damping = 0.8f, response = 0.8f, visibilityThreshold = Offset(0.002f, 0.002f))
+private val HomeAvoidMotion = folmeSpring(damping = 0.9f, response = 0.42f, visibilityThreshold = Offset(0.002f, 0.002f))
 
 /**
  * 被拖的卡片挨近时，旁边的卡片先被「推」开一点：推多远按距离的平方衰减（贴得越近推得越狠，
  * 稍远就几乎不动），最多推开 [AVOID_PUSH_CELLS] 格。这是真正换位之前的预兆，也是换位之后的余波。
- * 推移走一根阻尼很小的弹簧：手指掠过时卡片会晃一下再回正，有惯性。
+ * 推移的弹簧略欠阻尼：手指掠过时卡片轻晃一下就回正，不来回摆好几下。
  */
 private const val AVOID_PUSH_CELLS = 0.19f
 private const val AVOID_PUSH_REACH = 1.2f
-private val HomeNudgeMotion = folmeSpring(damping = 0.6f, response = 0.7f, visibilityThreshold = Offset(0.001f, 0.001f))
+private val HomeNudgeMotion = folmeSpring(damping = 0.72f, response = 0.5f, visibilityThreshold = Offset(0.001f, 0.001f))
 
 /** 被推到最远时卡片自己再缩这么多：让开的同时往后退一点。 */
 private const val AVOID_PUSH_SHRINK = 0.03f
 
-/** 卡片移动时身子往后仰的角度：每格每秒的横向速度折多少度，封顶 [AVOID_LEAN_MAX]。 */
-private const val AVOID_LEAN_PER_SPEED = 0.9f
+/**
+ * 卡片移动时身子往后仰的角度：每格每秒的速度折多少度，封顶 [AVOID_LEAN_MAX]；[AVOID_SQUEEZE_PER_SPEED] 同理折成收缩。
+ * 让位弹簧快了一倍，峰值速度也翻倍：这两个系数跟着减半，后仰、收缩的幅度和原来一样，不会每次都顶到封顶。
+ */
+private const val AVOID_LEAN_PER_SPEED = 0.45f
 private const val AVOID_LEAN_MAX = 3f
+private const val AVOID_SQUEEZE_PER_SPEED = 0.006f
 
-/** 让位的错峰：离空位每远一格晚这么多毫秒起步（封顶 [AVOID_STAGGER_MAX_MS]），从空位旁边一圈圈荡开。 */
-private const val AVOID_STAGGER_MS = 45f
-private const val AVOID_STAGGER_MAX_MS = 240L
+/**
+ * 让位的错峰：离空位每远一格晚这么多毫秒起步（封顶 [AVOID_STAGGER_MAX_MS]），从空位旁边一圈圈荡开。
+ * 只看得出先后、不显得在等：原来每格 45ms、最多 240ms，远处的卡明显慢一拍。
+ * 只在卡片从静止起步时错峰；已经在让位途中的卡直接改道（见 [rememberTileSlide]）。
+ */
+private const val AVOID_STAGGER_MS = 18f
+private const val AVOID_STAGGER_MAX_MS = 90L
 
 /** 进出编辑态的整体过渡（0..1）；起步有初速度（见 [EDIT_KICK]），捏合松手时接手指的速度。 */
 internal val HomeEditMotion = folmeSpring(damping = 0.88f, response = 0.45f, visibilityThreshold = 0.001f)
@@ -1208,7 +1218,7 @@ private fun HomeTileItem(
                 pos.value
                 val push = nudge.value
                 val speed = pos.velocity + nudge.velocity
-                val squeeze = (speed.getDistance() * 0.012f).coerceAtMost(0.04f)
+                val squeeze = (speed.getDistance() * AVOID_SQUEEZE_PER_SPEED).coerceAtMost(0.04f)
                 // 往哪边走，身子就往后仰一点，停下时摆回正
                 rotationZ = (-speed.x * AVOID_LEAN_PER_SPEED).coerceIn(-AVOID_LEAN_MAX, AVOID_LEAN_MAX)
                 translationX = push.x * colUnit
@@ -1391,15 +1401,31 @@ private fun rememberTileSlide(tile: HomeTile, avoidFrom: Offset?, ghostCell: () 
             if (distance < 0.01f) Offset.Zero else away / distance * (AVOID_PUSH_CELLS * force)
         }.collectLatest { nudge.animateTo(it, HomeNudgeMotion) }
     }
-    LaunchedEffect(tile.x, tile.y) {
-        val target = Offset(tile.x, tile.y)
-        if (pos.targetValue == target) return@LaunchedEffect
-        val from = avoid.value
-        if (from != null) {
-            val away = (target + Offset(tile.w / 2f, tile.h / 2f) - from).getDistance()
-            delay((away * AVOID_STAGGER_MS).toLong().coerceAtMost(AVOID_STAGGER_MAX_MS))
+    // 目标格一变就改道。不用 LaunchedEffect(tile.x, tile.y)：它每变一次就整个重启，正在走的那段被取消、
+    // 速度清零，再重新等一次错峰，手指快速掠过几格时周围的卡一顿一顿地跟
+    LaunchedEffect(pos) {
+        // 还在错峰等待、没起步的那一次：目标又变了就作废。已经起步的不取消，由下一次 animateTo 接手
+        var waiting: Job? = null
+        snapshotFlow { self.value.let { Offset(it.x, it.y) } }.collect { target ->
+            waiting?.cancel()
+            waiting = null
+            if (pos.targetValue == target) return@collect
+            val from = avoid.value
+            // 已经在让位途中：直接改道，带着此刻的速度接着走。只有从静止起步才按离空位的远近错峰
+            if (from == null || pos.isRunning) {
+                val velocity = pos.velocity
+                launch { pos.animateTo(target, HomeAvoidMotion, initialVelocity = velocity) }
+            } else {
+                val me = self.value
+                val away = (target + Offset(me.w / 2f, me.h / 2f) - from).getDistance()
+                val stagger = (away * AVOID_STAGGER_MS).toLong().coerceAtMost(AVOID_STAGGER_MAX_MS)
+                waiting = launch {
+                    delay(stagger)
+                    waiting = null
+                    pos.animateTo(target, HomeAvoidMotion)
+                }
+            }
         }
-        pos.animateTo(target, HomeAvoidMotion)
     }
     return TileSlide(pos, nudge)
 }

@@ -146,7 +146,7 @@ class LibraryDataLayerJvmTest {
             val e = assertFailsWith<SessionExpiredException> { api.getFloorAreas("xingqing2floor") }
             assertEquals("图书馆", e.siteName)
             assertEquals("图书馆登录态已失效", e.message)
-            // 与 :app 的 AuthExpiredException 同一个来路：共享的 ViewModel/屏按这个标记接口认领「静默重登」
+            // 与 :shared:data 的 AuthExpiredException 同一个来路：共享的 ViewModel/屏按这个标记接口认领「静默重登」
             assertIs<SessionExpiredFailure>(e)
             // 而且它仍是 IOException —— 站点层按 IOException 记「登录失败、进冷却」，父类型不能换
             assertIs<java.io.IOException>(e)

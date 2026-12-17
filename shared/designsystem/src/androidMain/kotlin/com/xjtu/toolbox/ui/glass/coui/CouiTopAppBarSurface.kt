@@ -5,12 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -37,7 +32,6 @@ internal val LocalCouiToolbarOverlay = staticCompositionLocalOf<SharedTransition
 private const val BandMaxAlpha = 0.46f
 private const val BandEdgeRatio = 0.42f
 private const val TintStops = 14
-private val TintLead = 40.dp
 
 /** Ken Perlin 五次 smootherstep：两端一阶、二阶导数皆为 0，视觉过渡最柔和。 */
 private fun smootherStep(t: Float): Float {
@@ -74,19 +68,17 @@ fun CouiTopAppBarSurface(
         fadeHeightPx = fadeHeight.value * density,
         referenceBlurRadiusPx = referenceBlurRadius.value * density,
     )
-    // 顶栏不顶着屏幕上沿（抽屉、弹层里）：底色从上沿淡入，否则和上面的把手条之间是一条硬线
+    // 顶栏总是贴着自己容器的顶边：整页时是屏幕顶，半屏面板里是面板顶，把手浮在上面
+    // （容器顶上那一截由 LocalContainerTopInset 让出，#982）。所以底色从上沿就是最浓，不按位置猜
     val bandColor = MiuixTheme.colorScheme.background
-    var inset by remember { mutableStateOf(false) }
-    val tint = Modifier.onGloballyPositioned { inset = it.positionInWindow().y > 1f }.drawWithCache {
+    val tint = Modifier.drawWithCache {
         val fade = (fadeHeight.toPx()).coerceAtMost(size.height)
         val edge = ((size.height - fade) / size.height).coerceIn(0f, 1f)
-        val lead = if (inset) (TintLead.toPx() / size.height).coerceAtMost(edge) else 0f
         val stops = ArrayList<Pair<Float, Color>>(TintStops * 2 + 1)
         for (i in 0 until TintStops) {
             val t = i / TintStops.toFloat()
             val s = smootherStep(t)
-            val enter = if (lead > 0f) smootherStep(t * edge / lead) else 1f
-            val alpha = BandMaxAlpha * (1f - (1f - BandEdgeRatio) * s) * enter
+            val alpha = BandMaxAlpha * (1f - (1f - BandEdgeRatio) * s)
             stops += t * edge to bandColor.copy(alpha = alpha)
         }
         for (i in 0..TintStops) {

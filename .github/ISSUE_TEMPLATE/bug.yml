@@ -1,7 +1,7 @@
 name: 缺陷反馈
 description: 闪退、报错、显示不对、数据对不上
 title: "[Bug] "
-labels: [bug]
+labels: ["🐛 Type:Bug", "🕒 State:Awaiting Triage"]
 body:
   - type: markdown
     attributes:

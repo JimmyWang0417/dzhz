@@ -12,7 +12,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import kotlin.time.Clock
 
 /**
- * Web 这一端的导入写侧：`:core` 的 [ArchiveImportTarget] 在 wasm 上的落点。
+ * Web 这一端的导入写侧：`:feature:settings` 的 [ArchiveImportTarget] 在 wasm 上的落点。
  * `files/` 里只有自建日程与成绩缓存那一族（[ArchiveScoreReport]）能落地；其余条目由 [withoutUnlandedFiles]
  * 在导入前滤掉，`filesWritten` 才是真数。
  */

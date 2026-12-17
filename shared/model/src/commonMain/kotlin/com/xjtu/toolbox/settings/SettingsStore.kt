@@ -101,6 +101,14 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         get() = store.getString(KEY_NETWORK_MODE) ?: NETWORK_AUTO
         set(value) = store.putString(KEY_NETWORK_MODE, value)
 
+    /**
+     * 实验：校外时原本钉死直连的站点（教务、校园卡、学堂、一网通办……）也经 WebVPN，
+     * 整个 App 只用网关那一份统一认证会话。默认关闭。见 `SessionManager.allSitesViaWebVpn`。
+     */
+    var allSitesViaWebVpn: Boolean
+        get() = store.getBoolean(KEY_ALL_SITES_VIA_WEBVPN, false)
+        set(value) = store.putBoolean(KEY_ALL_SITES_VIA_WEBVPN, value)
+
     var showQuickActions: Boolean
         get() = store.getBoolean(KEY_SHOW_QUICK_ACTIONS, true)
         set(value) = store.putBoolean(KEY_SHOW_QUICK_ACTIONS, value)
@@ -183,18 +191,6 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         }
         set(value) = store.putString("home_layout", value.takeIf { it in HOME_LAYOUTS } ?: HOME_LAYOUT_CARDS)
 
-    /**
-     * **历史键**：原「小组件」那套布局的分组与尺寸（每组一行 `#id\t标题\t颜色`，下面跟本组的
-     * `路由id:尺寸`）；null = 没编辑过。
-     *
-     * 小组件那套实现已经并进卡片组（见 `HOME_LAYOUT_CARDS`），卡片组用的是 `HomeLayoutStore` 里
-     * 那份整页快照，所以这个键现在**只读不写**，留着是为了不删用户硬盘上的旧数据、将来要迁移
-     * 旧布局时还有得读。
-     */
-    var homeWidgets: List<String>?
-        get() = store.getString("home_widgets")?.split('\n')?.filter { it.isNotBlank() }
-        set(value) = store.putString("home_widgets", value?.joinToString("\n"))
-
 
     var homeBackground: String
         get() = store.getString("home_background") ?: when {
@@ -271,13 +267,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         const val HOME_LAYOUT_CLASSIC = "classic"
         const val HOME_LAYOUT_CARDS = "cards"
 
-        /**
-         * 历史值：dev 上那套「小组件」布局。它已经并进 [HOME_LAYOUT_CARDS]，不再是可选项，
-         * 只在读老存档时被认出来并映射过去。
-         */
-        const val HOME_LAYOUT_WIDGETS = "widgets"
-
-        /** 合法的首页布局取值（写盘校验用）；`widgets` 只进不出。 */
+        /** 合法的首页布局取值（写盘校验用）；老存档里的 `widgets` 等其他值读出来都当 [HOME_LAYOUT_CARDS]。 */
         val HOME_LAYOUTS = setOf(HOME_LAYOUT_CLASSIC, HOME_LAYOUT_CARDS)
         const val WIDGET_MATERIAL_PAPER = "paper"
 
@@ -285,8 +275,9 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         const val HERO_IMAGE_BLUR_MAX = 10
 
         /**
-         * 背景图糊到这个半径（dp）及以上，卡片上的**模糊与折射就都看不出差别**了
-         * （2026-11 维护者给的阈值）。
+         * 背景图实际糊到这个半径（dp）及以上，卡片上的**模糊与折射就都看不出差别**了
+         * （2026-11 维护者给的阈值）。「实际」含层级加的那部分：压栈打开的页至少已糊 7dp，
+         * 卡片在那里一律不采样。判定见 `wallpaperGlassHasDetail`。
          *
          * 模糊是真高斯，半径翻倍等于细节对折再对折：到 5dp 时壁纸已经是一片色块，卡片再采它一遍
          * 糊出来的和「薄色底」几乎分不出，折射折的也是同一片色块——但这两层是全页最贵的
@@ -308,6 +299,7 @@ class SettingsStore(private val store: KeyValueStore = keyValueStore(APP_SETTING
         private const val KEY_DEFAULT_TAB = "default_tab"
         private const val KEY_BOTTOM_BAR = "bottom_bar_tabs"
         private const val KEY_NETWORK_MODE = "network_mode"
+        private const val KEY_ALL_SITES_VIA_WEBVPN = "network_all_sites_via_webvpn"
         private const val KEY_SHOW_QUICK_ACTIONS = "show_quick_actions"
         private const val KEY_SHOW_CHANNEL_BANNER = "show_channel_banner"
         private const val KEY_SCHEDULE_ATTENDANCE_BADGE = "schedule_attendance_badge"

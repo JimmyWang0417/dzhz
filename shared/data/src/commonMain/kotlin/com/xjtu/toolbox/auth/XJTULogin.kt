@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.util.toHex
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 import com.xjtu.toolbox.util.requireObj
@@ -684,7 +685,8 @@ open class XJTULogin(
         if (loginResponse.code == 401) {
             // 客户端跟随重定向：只有落在统一认证自己身上的 401 才是密码错；
             // 落在业务站上的 401 是那个站没认这次登录，和密码无关
-            if (loginResponse.request.url.host.equals(CAS_HOST, ignoreCase = true)) {
+            // 经网关时主机是 webvpn，按解出的原地址认（casPath 两种都认）
+            if (casPath(loginResponse.request.url) != null) {
                 failCount++
                 CasGate.recordFailure()
                 submittedCredential()?.let { (u, p) -> CasGate.markRejected(u, p) }
@@ -834,10 +836,8 @@ open class XJTULogin(
      * @return Pair(responseBody, finalUrl)，或 null 表示无法重新认证
      */
     protected fun casAuthenticate(serviceUrl: String): Pair<String, String>? {
-        if (username == null || encryptedPassword == null) {
-            Log.w("XJTULogin", "casAuthenticate: no stored credentials")
-            return null
-        }
+        // 凭据只在 TGC 过期、要重新提交密码时才用得上：免密（init 阶段 SSO）走到子类 postLogin 时
+        // 凭据还没存下（见 [login]），这时 TGC 有效，照样能跳到 service，不能一上来就判无凭据
         val casUrl = "https://login.xjtu.edu.cn/cas/login?service=${
             java.net.URLEncoder.encode(serviceUrl, "UTF-8")
         }"
@@ -854,6 +854,10 @@ open class XJTULogin(
             return Pair(casBody, casFinalUrl)
         }
 
+        if (username == null || encryptedPassword == null) {
+            Log.w("XJTULogin", "casAuthenticate: TGC expired and no stored credentials")
+            return null
+        }
         // CAS 显示了登录页（TGC 过期），用存储凭据重新认证。
         // 经 CasGate：密码熔断中 / 退避期内直接拒绝，避免后台保活反复撞认证接口。
         Log.d("XJTULogin", "casAuthenticate: TGC expired, re-posting credentials")
@@ -889,7 +893,8 @@ open class XJTULogin(
             return null
         }
         // 仍停留在 CAS 登录页 → 凭据被拒，计入失败退避；否则视为成功
-        if (extractExecutionValue(loginBody).isNotEmpty() && loginFinalUrl.contains("login.xjtu.edu.cn")) {
+        // 用 casPath 认：经 WebVPN 网关时地址是 webvpn.xjtu.edu.cn/…，明文主机名认不出，会把被拒记成成功
+        if (extractExecutionValue(loginBody).isNotEmpty() && casPath(loginResp.request.url) != null) {
             CasGate.recordFailure()
         } else {
             CasGate.recordSuccess()
@@ -1033,7 +1038,7 @@ open class XJTULogin(
             .joinToString("|")
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(seed.toByteArray())
-        return hash.joinToString("") { "%02x".format(it) }.take(32)
+        return hash.toHex().take(32)
     }
 
     // ---- HTML 解析辅助函数 ----

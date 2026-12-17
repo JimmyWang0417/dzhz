@@ -65,7 +65,6 @@ object KqWeekRanges {
     /** "1-8,10-16" -> {1,2,...,8,10,...,16}。格式不对的片段直接跳过，不整体失败。 */
     fun parse(text: String): Set<Int> {
         if (text.isBlank()) return emptySet()
-        // `sortedSetOf` 是 JVM 专属，Wasm 上编不过 ⇒ mutableSetOf + sorted()。
         val result = mutableSetOf<Int>()
         for (part in text.split(',')) {
             val seg = part.trim()

@@ -50,7 +50,7 @@ object GradeWatchScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (!ReminderStore.isEnabled(app, ReminderKind.GRADE) || !HeadlessSessions.hasAccount()) {
+        if (!ReminderStore.isEnabled(ReminderKind.GRADE) || !HeadlessSessions.hasAccount()) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }

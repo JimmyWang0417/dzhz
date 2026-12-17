@@ -60,7 +60,11 @@ object FeedbackApi {
             .build()
     }
 
-    /** 提交一条反馈。 */
+    /**
+     * 提交一条反馈。
+     *
+     * [fingerprint] 只有崩溃上报才带：App 从异常对象算出的指纹，后台按它把同一种崩溃归组。
+     */
     suspend fun submit(
         ticket: String,
         category: String,
@@ -68,6 +72,7 @@ object FeedbackApi {
         contact: String,
         anonId: String,
         version: String? = null,
+        fingerprint: String? = null,
     ): Unit = withContext(Dispatchers.IO) {
         val cfg = requireConfig()
         val diag = runCatching { cfg.diagnostics() }.getOrDefault("")
@@ -81,6 +86,7 @@ object FeedbackApi {
             put("version", version ?: cfg.versionLabel)
             put("device", cfg.deviceLabel)
             put("system", system)
+            if (!fingerprint.isNullOrBlank()) put("fingerprint", fingerprint)
         }.toString()
         val req = Request.Builder()
             .url("${baseUrl(cfg)}/submit")

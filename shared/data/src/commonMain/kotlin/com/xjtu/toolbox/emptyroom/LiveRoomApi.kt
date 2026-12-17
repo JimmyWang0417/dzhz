@@ -5,11 +5,11 @@ import com.xjtu.toolbox.util.stringValue
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.isObject
 import com.xjtu.toolbox.util.isArray
-import com.xjtu.toolbox.util.isPrimitive
+import com.xjtu.toolbox.util.safeIntOrNull
+import com.xjtu.toolbox.util.safeStringOrNull
 import com.xjtu.toolbox.util.arr
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.JsLogin
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -111,16 +111,17 @@ internal fun parseLiveSnapshot(campus: String, body: String, fetchedAt: Long): L
         val building = liveBuildingName(campus, rawBuilding)
         for (el in arr) {
             val o = el.takeIf { it.isObject }?.jsonObject ?: continue
-            val name = o.str("classroomName") ?: continue
+            val name = o["classroomName"].safeStringOrNull()?.trim() ?: continue
+            // 数字字段有时是数字有时是字符串（seatNum 就是字符串），统一按字符串取再转。
             rooms.add(
                 LiveRoom(
                     name = name,
                     building = building,
-                    status = o.str("status")?.toIntOrNull() ?: LiveRoomStatus.UNKNOWN,
-                    people = o.str("studentNum")?.toIntOrNull() ?: 0,
-                    seats = o.str("seatNum")?.toIntOrNull() ?: 0,
-                    course = o.str("course")?.takeIf { it.isNotBlank() },
-                    teacher = o.str("teacherName")?.takeIf { it.isNotBlank() },
+                    status = o["status"].safeIntOrNull() ?: LiveRoomStatus.UNKNOWN,
+                    people = o["studentNum"].safeIntOrNull() ?: 0,
+                    seats = o["seatNum"].safeIntOrNull() ?: 0,
+                    course = o["course"].safeStringOrNull()?.trim()?.takeIf { it.isNotBlank() },
+                    teacher = o["teacherName"].safeStringOrNull()?.trim()?.takeIf { it.isNotBlank() },
                 )
             )
         }
@@ -130,7 +131,3 @@ internal fun parseLiveSnapshot(campus: String, body: String, fetchedAt: Long): L
         .filter { b -> rooms.any { it.building == b } }
     return LiveSnapshot(campus, buildings, rooms, fetchedAt)
 }
-
-/** 数字字段有时是数字有时是字符串（seatNum 就是字符串），统一按字符串取。 */
-private fun JsonObject.str(key: String): String? =
-    get(key)?.takeIf { !it.isNull && it.isPrimitive }?.stringValue?.trim()

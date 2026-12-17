@@ -94,7 +94,7 @@ class SelfTodoReminderWorker(context: Context, params: WorkerParameters) : Corou
         val message = SelfTodoReminderRules.message(todo, account)
         val posted = ReminderNotifier.notifyTodo(app, todo.id, message.title, message.text)
         // 没发出去（通知权限没给）就不记游标：用户开了权限之后还该收到这一条
-        if (posted) ReminderStore.markSeen(app, ReminderKind.SELF_TODO, listOf(todo.id))
+        if (posted) ReminderStore.markSeen(ReminderKind.SELF_TODO, listOf(todo.id))
         return Result.success()
     }
 }

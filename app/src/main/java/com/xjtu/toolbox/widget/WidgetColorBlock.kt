@@ -13,6 +13,7 @@ import android.widget.RemoteViews
  * 纯色背景是每个视图自己的，没有可共用的东西；`setBackgroundColor` 和轮廓圆角各家桌面都支持。
  *
  * 布局里这块**不要**写 `android:background` / `android:src`：从资源加载的纯色背景各视图同样共用一份状态。
+ * 另外布局里这个 ImageView 必须写 `android:clipToOutline="true"`：这里只给轮廓半径，不开裁剪背景仍是直角（#966）。
  */
 internal fun RemoteViews.setColorBlock(viewId: Int, color: Int, cornerDp: Float) {
     setInt(viewId, "setBackgroundColor", color)

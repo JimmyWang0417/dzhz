@@ -57,7 +57,7 @@ class CampusLibraryServeWriteTest {
 
         // canBook 翻 true：campus() 拉到服务端的开关后，两件事的「与」为 true
         assertEquals(LibraryCampus.XINGQING, api.campus())
-        assertTrue(api.canBook, "写端点已落地（SERVE_WRITE_ENDPOINTS_READY=true）⇒ canBook 随服务端亮")
+        assertTrue(api.canBook, "canBook 随服务端给的 canBook 亮")
         assertFalse(api.hasSeatPlan, "契约里没有布局/底图端点 ⇒ hasSeatPlan 仍是 false")
 
         // my：actionUrls 投影（label → 上游地址），地址是「不透明句柄」

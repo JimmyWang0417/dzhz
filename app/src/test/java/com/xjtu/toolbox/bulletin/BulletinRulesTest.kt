@@ -203,32 +203,12 @@ class BulletinRulesTest {
     }
 
     @Test
-    fun compareVersions_compactEqualsDotted() {
-        assertEquals(0, BulletinRules.compareVersions("4.72", "4.7.2"))
-        assertEquals(0, BulletinRules.compareVersions("4.71", "4.7.1"))
-        assertEquals(0, BulletinRules.compareVersions("4.61", "4.6.1"))
-        assertTrue(BulletinRules.compareVersions("4.72", "4.7.3") < 0)
-        assertTrue(BulletinRules.compareVersions("4.71", "4.7.3") < 0)
-        assertTrue(BulletinRules.compareVersions("4.7.3", "4.7") > 0)
-        assertEquals(0, BulletinRules.compareVersions("4.7.3", "4.73"))
-        assertTrue(BulletinRules.compareVersions("4.72", "4.73") < 0)
-    }
-
-    @Test
-    fun targetVersion_4_73_hidesDottedAndCompactCurrent() {
-        val b = sample(targetVersion = "4.73")
-        assertTrue(BulletinRules.isActive(b, now, "4.72"))
-        assertTrue(BulletinRules.isActive(b, now, "4.7.2"))
-        assertFalse(BulletinRules.isActive(b, now, "4.7.3"))
-        assertFalse(BulletinRules.isActive(b, now, "4.73"))
-    }
-
-    @Test
     fun targetVersionCode_hidesByInternalCode() {
         val b = sample(targetVersion = "4.7.3", targetVersionCode = 51)
-        assertTrue(BulletinRules.isActive(b, now, "4.72", currentVersionCode = 50))
+        // 版本名都按三段写（两段式「4.72」的映射已删）：名字比不出先后时靠内部版本号
+        assertTrue(BulletinRules.isActive(b, now, "4.7.2", currentVersionCode = 50))
         assertFalse(BulletinRules.isActive(b, now, "4.7.3", currentVersionCode = 51))
-        assertFalse(BulletinRules.isActive(b, now, "4.72", currentVersionCode = 51))
+        assertFalse(BulletinRules.isActive(b, now, "4.7.2", currentVersionCode = 51))
     }
 
     /** #772：预览 / 开发版与目标正式版同 versionCode，带 targetVersionCode 的强制更新不再追着它们降级。 */

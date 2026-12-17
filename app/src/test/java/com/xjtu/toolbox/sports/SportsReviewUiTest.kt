@@ -46,10 +46,6 @@ class SportsReviewUiTest {
         compose.onAllNodes(isToggleable())[0].performScrollTo().performClick()
         compose.onNodeWithText("解除本机限制").assertIsNotEnabled()
         compose.onAllNodes(isToggleable())[1].performScrollTo().performClick()
-        val screenshot = compose.onNodeWithText("解除本机办理限制？").onParent().captureToImage().asAndroidBitmap()
-        val image = java.io.File("build/reports/issue-804/local-write-release.png")
-        requireNotNull(image.parentFile).mkdirs()
-        image.outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         compose.onNodeWithText("解除本机限制").assertIsEnabled().performScrollTo().performClick()
         compose.runOnIdle {
             org.junit.Assert.assertFalse(vm.writeUncertain)

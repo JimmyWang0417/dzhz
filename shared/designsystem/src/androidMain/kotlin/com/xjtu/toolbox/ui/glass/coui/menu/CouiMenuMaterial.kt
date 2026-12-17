@@ -114,6 +114,8 @@ internal fun couiMenuMaterial(
     var coordinates: LayoutCoordinates? by remember { mutableStateOf(null, neverEqualPolicy()) }
     val drawing = Modifier
         .graphicsLayer {
+            // 显式订阅转场进度，确保动态 Shape（如二级菜单展开裁切）每帧重算轮廓
+            transitionProgress?.invoke()
             this.shape = shape
             clip = true
             compositingStrategy = CompositingStrategy.Offscreen

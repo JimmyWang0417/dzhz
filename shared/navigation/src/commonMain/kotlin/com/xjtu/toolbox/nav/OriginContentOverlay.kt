@@ -38,6 +38,7 @@ fun OriginContentOverlay(screenCornerPx: Float, windowColor: androidx.compose.ui
             androidx.compose.runtime.withFrameNanos { }
             // 弹簧只在这里推：帧开头、绘制之前。导航库收尾之后（卡面还在落位回弹）也是这里接着推
             transition.advance()
+            if (transition.lost) break
             // 导航库不报转场结束，收尾动画每帧都会上报：连着几帧没人报，就是没人会来收尾的残留。
             // 手势按着不动时没人上报是正常的，但久到离谱也照样收掉，不让卡面一直盖在页面上
             val idle = ++transition.framesSinceReport > STALE_FRAMES

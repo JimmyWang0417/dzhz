@@ -276,7 +276,7 @@ private fun WebAgentMemorySection(session: WebAgentSession) {
     }
 }
 
-// 记忆条数上限用 `:core` 的 `AgentMemory.MAX_ITEMS`（serve 侧落盘的那一份说了算）—— 本文件不另写一个数
+// 记忆条数上限用 `:feature:agent` 的 `AgentMemory.MAX_ITEMS`（serve 侧落盘的那一份说了算）—— 本文件不另写一个数
 
 /** 「这一份部署的小岱能做什么」——页面说明与白名单同源。 */
 internal fun agentToolNote(allowlist: List<String>): String = buildString {

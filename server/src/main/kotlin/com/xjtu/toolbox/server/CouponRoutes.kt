@@ -186,7 +186,7 @@ internal const val COUPON_PARAM_PAGE = "page"
 internal const val COUPON_PARAM_SIZE = "size"
 internal const val COUPON_PARAM_SHOW_CARD_ID = "showCardId"
 
-/** `:core` 的 `CouponViewModel` 拉列表用的页大小（20）—— serve 侧的默认值照它。 */
+/** `:feature:campus` 的 `CouponViewModel` 拉列表用的页大小（20）—— serve 侧的默认值照它。 */
 private const val COUPON_PAGE_SIZE = 20
 
 /** `?filter=` 不认识时的中文短句（把合法取值列出来 —— 与 `/api/library/action` 的 400 同一个写法）。 */

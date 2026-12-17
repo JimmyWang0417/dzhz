@@ -30,10 +30,6 @@ object ArchiveFileRows {
             compareByDescending<JsonObject> { it.long("addedAt") }
                 .thenBy { it.str("ssno") })
 
-    /** `files/agent_sessions/index.json` 按 `updatedAt` 降序。 */
-    fun sortAgentSessionsIndex(rows: JsonArray): JsonArray =
-        reorder(rows, compareByDescending<JsonObject> { it.long("updatedAt") })
-
     // ── 内部 ──────────────────────────────────────────────────────────────
 
     private fun reorder(rows: JsonArray, comparator: Comparator<JsonObject>): JsonArray {

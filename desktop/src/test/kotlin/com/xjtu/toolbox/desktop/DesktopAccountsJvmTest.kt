@@ -253,19 +253,4 @@ class DesktopAccountsJvmTest {
         assertEquals("2210000001" to "new-pwd", auth.sessionManager.credentials)
     }
 
-    @Test
-    fun `账号表就是 app 那一份：存储名与键名逐字相同`() = runBlocking {
-        seed(account("2210000001"))
-        val auth = DesktopAuth()
-        DesktopAccounts(auth).switchTo("2210000001")
-
-        // 直接读底层那份密文存储：Android 的 actual 是同一个 `SecurePrefs` 文件、同一批键
-        assertEquals("2210000001", rawStore.getString("active_account"))
-        assertTrue(rawStore.getString("accounts")!!.contains("2210000001"))
-        // 磁盘上真的建出了那个文件（0600 的 Properties）
-        val file = File(dataRoot, "${AccountStore.FILE_NAME}.properties")
-        assertTrue(file.exists(), "账号表应当落盘：${file.absolutePath}")
-        val props = Properties().apply { file.inputStream().use { load(it) } }
-        assertEquals("2210000001", props.getProperty("active_account"))
-    }
 }

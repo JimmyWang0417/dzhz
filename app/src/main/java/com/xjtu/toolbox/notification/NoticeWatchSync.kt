@@ -35,7 +35,7 @@ internal object NoticeWatchSync {
         force: Boolean = false,
     ): Result = lock.withLock {
         val app = context.applicationContext
-        val selected = NoticeWatchStore.sources(app)
+        val selected = NoticeWatchStore.sources()
         if (selected.isEmpty()) {
             NoticeWidgetUpdater.publish(app, emptyList())
             NoticeWatchStore.setLastTitles(app, emptyList())
@@ -82,7 +82,7 @@ internal object NoticeWatchSync {
         val newest = items.firstOrNull()?.title
         val toPush = poll.toPush
         var posted = false
-        if (notify && toPush.isNotEmpty() && NoticeWatchStore.isEnabled(app)) {
+        if (notify && toPush.isNotEmpty() && NoticeWatchStore.isEnabled()) {
             posted = NoticeNotifier.canPost(app)
             if (posted) {
                 val tags = NoticeAiTagger.tag(app, toPush.take(NoticeNotifier.MAX_SHOWN))

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
 
 /** 一张学期课表：学期号 + 第 1 周周一 + 全部课程位置。 */
 data class CourseTable(
@@ -27,4 +29,4 @@ fun LocalDate.weekOf(iso: String): Int {
 
 /** 第 [week] 周、星期 [dayOfWeek]（1=周一）对应的日期。 */
 fun LocalDate.dateOf(week: Int, dayOfWeek: Int): LocalDate =
-    civilFromEpochDay(toEpochDays().toLong() + (week - 1) * 7L + (dayOfWeek - 1))
+    plus((week - 1) * 7L + (dayOfWeek - 1), DateTimeUnit.DAY)

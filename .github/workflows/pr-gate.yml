@@ -3,7 +3,7 @@ name: PR Gate
 # 唯一的 PR 门禁：app / jvm / wasm 三个 job 并行跑，再由名为 gate 的汇总 job 收口。
 #
 #   app  —— :app 编译 + 单测（Robolectric 离屏布局）+ Debug APK
-#   jvm  —— 各模块 jvmTest + :server:test + :desktop:test
+#   jvm  —— 各模块 jvmTest + :server:test + :desktop:test + :testkit:test
 #   wasm —— :web 的 wasmJs 浏览器测试
 #
 # 三个 job 各自独占一个 4 核 runner（以前全塞在一个 job 里排队，测试只吃一个核）。
@@ -29,9 +29,12 @@ on:
       - '.github/scripts/**'
       - '!.github/scripts/pr_gate_changes.py'
       - '.github/workflows/announce.yml'
-      - '.github/workflows/sync-announce.yml'
       - '.github/workflows/discussion-commands.yml'
       - '.github/workflows/vote-tally.yml'
+      - '.github/workflows/beta-sync.yml'
+      - '.github/workflows/main-guard.yml'
+      - '.github/workflows/issue-lifecycle.yml'
+      - '.github/workflows/codeql.yml'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -181,13 +184,13 @@ jobs:
 
       # :server:test 是这里的长尾（单 fork ~215s），给它 3 个 fork。
       # jvm_tasks 由 changes job 按改动模块收窄（仅改单个 feature/* 时只跑对应 :feature:<name>:jvmTest；
-      # 公共层改动、未知路径、ci/full 标签或非 PR 事件时退回全量 jvmTest :server:test :desktop:test）。
+      # 公共层改动、未知路径、ci/full 标签或非 PR 事件时退回全量 jvmTest :server:test :desktop:test :testkit:test）。
       - name: JVM 测试
         env:
           JVM_TASKS: ${{ needs.changes.outputs.jvm_tasks }}
         run: |
           set -euo pipefail
-          TASKS="${JVM_TASKS:-jvmTest :server:test :desktop:test}"
+          TASKS="${JVM_TASKS:-jvmTest :server:test :desktop:test :testkit:test}"
           echo "gradle $TASKS"
           ./gradlew --continue -PtestForks=3 $TASKS
 

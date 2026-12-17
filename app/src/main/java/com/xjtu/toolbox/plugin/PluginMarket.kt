@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.plugin
 
+import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import com.xjtu.toolbox.network.HttpClients
 import kotlinx.coroutines.Dispatchers
@@ -193,7 +194,7 @@ internal object PluginMarket {
                         }
                     }
                 }
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                val actual = digest.digest().toHex()
                 if (actual != entry.sha256) throw IOException("插件包校验不符，可能被篡改或目录过期")
                 return@withContext temp
             } catch (t: Throwable) {

@@ -185,16 +185,15 @@ object HomeStats {
 
     /** 推进成绩游标，返回这次新出分的几门；见 [GradeCursorStore.advance]。 */
     fun advanceGradeCursor(
-        @Suppress("UNUSED_PARAMETER") context: Context,
         terms: List<com.xjtu.toolbox.jwapp.TermScore>,
         accountId: String? = AccountContext.activeAccountId,
     ): List<com.xjtu.toolbox.jwapp.ScoreItem> = GradeCursorStore.advance(terms, accountId)
 
     /** 当前的成绩新增数（供屁岱读取，不改变游标）。 */
-    fun pendingNewScores(@Suppress("UNUSED_PARAMETER") context: Context, accountId: String? = AccountContext.activeAccountId): Int =
+    fun pendingNewScores(accountId: String? = AccountContext.activeAccountId): Int =
         GradeCursorStore.pending(accountId)
 
-    fun setPendingNewScores(@Suppress("UNUSED_PARAMETER") context: Context, n: Int, accountId: String? = AccountContext.activeAccountId) =
+    fun setPendingNewScores(n: Int, accountId: String? = AccountContext.activeAccountId) =
         GradeCursorStore.setPending(n, accountId)
 
 
@@ -328,12 +327,11 @@ object HomeStats {
         val week = agenda?.weekOf(today)
         val calendarKey = AppRoute.SchoolCalendar.id
         val calendar = out[calendarKey]
-        val weekdays = listOf("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
         out[calendarKey] = calendar?.let {
             if (week != null && week > 0) it.copy(value = "第 $week 周") else it
         } ?: HomeStat(
             week?.takeIf { it > 0 }?.let { "第 $it 周" } ?: "${today.monthNumber}月${today.dayOfMonth}日",
-            "${today.monthNumber}月${today.dayOfMonth}日 · ${weekdays[today.dayOfWeek.isoDayNumber - 1]}",
+            "${today.monthNumber}月${today.dayOfMonth}日 · ${com.xjtu.toolbox.util.weekdayXingqiZh(today.dayOfWeek.isoDayNumber)}",
         )
         runCatching {
             val holidays = com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(context))
@@ -356,7 +354,7 @@ object HomeStats {
                 .mapNotNull { c ->
                     val (start, end) = c.clockMinutes(summer)
                     if (end <= nowMin) null
-                    else "${(start / 60).toString().padStart(2, '0')}:${(start % 60).toString().padStart(2, '0')}  ${c.courseName}"
+                    else "${com.xjtu.toolbox.util.minuteOfDayText(start)}  ${c.courseName}"
                 }
                 .sorted()
             val key = AppRoute.Schedule.id

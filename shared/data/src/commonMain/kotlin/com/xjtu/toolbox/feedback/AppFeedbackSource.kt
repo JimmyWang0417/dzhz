@@ -8,7 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
-/** `:core` 的 [FeedbackSource] 在 `:data` 里的实现 —— 包住 [FeedbackApi]（Cloudflare Workers + D1）。 */
+/** `:shared:model` 的 [FeedbackSource] 在 `:data` 里的实现 —— 包住 [FeedbackApi]（Cloudflare Workers + D1）。 */
 object AppFeedbackSource : FeedbackSource {
 
     override val isConfigured: Boolean

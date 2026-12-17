@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** `:core` 的 [Jiaocai1ShelfStore] 在 Android 侧的填法。 */
+/** `:feature:jiaocai` 的 [Jiaocai1ShelfStore] 在 Android 侧的填法。 */
 class AppJiaocai1ShelfStore(context: Context) : Jiaocai1ShelfStore {
 
     private val appContext = context.applicationContext

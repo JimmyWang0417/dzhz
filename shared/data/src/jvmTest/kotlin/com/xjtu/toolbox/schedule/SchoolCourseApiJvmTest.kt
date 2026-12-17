@@ -1,7 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.auth.withJwxtLogin
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import java.net.URLDecoder
 import kotlin.test.Test
@@ -12,15 +13,9 @@ import kotlinx.coroutines.runBlocking
 /** 全校课表取数的字段级口径：`SchoolCourseApi` 对着 `:testkit` 的 `JwxtFakeUpstream` 逐字段读。 */
 class SchoolCourseApiJvmTest {
 
-    /** 夹具与生产必须指同一个站点：URL 漂了的话，下面这些断言测的就不是真协议。 */
-    @Test
-    fun `夹具与生产都指向同一个教务入口页`() {
-        assertEquals(XJTULogin.JWXT_URL, JwxtFakeUpstream.HOME_URL)
-    }
-
     @Test
     fun `学期、当前学期与开课单位：行序照上游、没名字退回代码、单位按名字排序`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = SchoolCourseApi(site)
 
             // 学期列表：**行序就是夹具给的序**（上游按 `*order=-DM` 排好），解析不做二次排序；
@@ -57,7 +52,7 @@ class SchoolCourseApiJvmTest {
 
     @Test
     fun `全校课表查询：逐字段解析、缺字段的默认值、以及发出去的条件`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = SchoolCourseApi(site)
             val result = runBlocking {
                 api.queryCourses(
@@ -144,7 +139,7 @@ class SchoolCourseApiJvmTest {
 
     @Test
     fun `端口适配器：空串与 0 表示不限，不写进条件；分页参数照传`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val source: SchoolCourseSource = AppSchoolCourseSource(site)
             val result = runBlocking {
                 source.query(SchoolCourseQuery(termCode = JwxtFakeUpstream.TERM_NEW), page = 2, pageSize = 5)
@@ -166,16 +161,6 @@ class SchoolCourseApiJvmTest {
             // 星期 / 节次也是空串（0 ⇒ null ⇒ 空）
             assertTrue("&SKXQ=&KSJC=&JSJC=" in form, "星期与节次不该带值：$form")
             assertTrue("pageSize=5" in form && "pageNumber=2" in form, form)
-        }
-    }
-
-    /** 校区与公选类别表在 `:app` 与 `:core` 各有一份（屏幕用后者）—— 两份不许漂。 */
-    @Test
-    fun `硬编码的校区与公选类别表与 core 那份一致`() {
-        withJwxtLogin { site, _ ->
-            val api = SchoolCourseApi(site)
-            assertEquals(SCHOOL_COURSE_CAMPUSES, api.getCampusList())
-            assertEquals(SCHOOL_COURSE_ELECTIVE_CATEGORIES, api.getElectiveCategories())
         }
     }
 

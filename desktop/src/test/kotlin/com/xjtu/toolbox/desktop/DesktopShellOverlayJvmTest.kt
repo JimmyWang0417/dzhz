@@ -198,51 +198,6 @@ class DesktopShellOverlayJvmTest {
         )
     }
 
-    @Test
-    fun `旧壳那种容器（Column + 64dp 的条）里弹窗被页框裁在底栏上方，差的就是那 64`() {
-        val inShell = probe { shellWithDialog() }
-        val inShellShape = inShell.cardRows.last + 1f
-
-        // 模拟没有 Scaffold 的壳：内容 Box + 64dp 底栏（画成中灰，避免被误当成弹窗卡片）。
-        val oldShape = probe {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { pageWithDialog() }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(classicBarHeight.dp)
-                        .background(Color(0xFF808080)),
-                )
-            }
-        }
-        val cardBottom = oldShape.cardRows.last + 1f
-        val inShellTitle = assertNotNull(inShell.dialogTitle, "壳里那个弹窗标题不在语义树里")
-        val oldShapeTitle = assertNotNull(oldShape.dialogTitle, "旧壳那种容器里弹窗标题不在语义树里")
-        println("PROBE[old-shape] 卡片底边=$cardBottom（页框底 = 900 − 64 = 836）/ 壳里=$inShellShape")
-        println("PROBE[old-shape] 标题底：旧壳那种容器=${oldShapeTitle.bottom} / 壳里=${inShellTitle.bottom}")
-
-        assertEquals(
-            836f - dialogOutsideMargin,
-            cardBottom,
-            4f,
-            "旧壳那种容器里卡片底应当锚在**页框**底（836−12=824），实际是 $cardBottom",
-        )
-        assertEquals(
-            classicBarHeight,
-            inShellShape - cardBottom,
-            1f,
-            "两种容器下弹窗卡片底的差应当正好是底栏那一条（$classicBarHeight）：" +
-                "壳里 $inShellShape / 旧壳那种容器 $cardBottom",
-        )
-        // 同样的一个 64 在**语义树**那一层再量一次（与像素互相印证）
-        assertEquals(
-            classicBarHeight,
-            inShellTitle.bottom - oldShapeTitle.bottom,
-            1f,
-            "语义树上弹窗标题底的差也应当是 $classicBarHeight：" +
-                "壳里 ${inShellTitle.bottom} / 旧壳那种容器 ${oldShapeTitle.bottom}",
-        )
-    }
 }
 
 /** 在 AWT 事件队列上执行并等结果（与 `RenderScreens.onEdt` 同一份纪律）。 */

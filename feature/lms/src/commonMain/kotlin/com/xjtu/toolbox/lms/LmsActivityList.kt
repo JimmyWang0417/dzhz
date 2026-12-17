@@ -479,9 +479,8 @@ private fun BatchDownloadDialog(
             if (hasHomework) {
                 BatchOptionRow("我的提交", "自己交过的作业文件", submissions) { submissions = it }
                 BatchOptionRow("批阅附件", "老师批改后的标注版", marked) { marked = it }
-            if (hasLesson && supportsVideoQueue) {
-                BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
+            if (hasLesson && supportsVideoQueue) {
                 BatchOptionRow("课堂回放", "视频较大，加入下载管理排队下载", replays) { replays = it }
             }
             Spacer(Modifier.height(16.dp))
@@ -550,8 +549,9 @@ private fun BatchProgressCard(state: LmsBatchDownload.State, pathLabel: String) 
                             val notes = buildList {
                                 if (state.forbidden > 0) add("${state.forbidden} 个活动已结束、学堂关闭了下载")
                                 if (state.failed - state.forbidden > 0) add("${state.failed - state.forbidden} 个失败")
+                                if (state.detailFailed > 0) add("${state.detailFailed} 个活动没加载出来，没能下载")
                                 if (state.videosQueued > 0) add("${state.videosQueued} 段回放已加入下载管理")
-                                if (state.ok == 0 && state.failed == 0 && state.videosQueued == 0) add("选中的活动里没有可下载的文件")
+                                if (state.ok == 0 && state.failed == 0 && state.videosQueued == 0 && state.detailFailed == 0) add("选中的活动里没有可下载的文件")
                             }
                             if (notes.isNotEmpty()) Text(notes.joinToString("；"), style = MiuixTheme.textStyles.footnote1,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)

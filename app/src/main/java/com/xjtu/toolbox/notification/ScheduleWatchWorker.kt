@@ -48,7 +48,7 @@ object ScheduleWatchScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        if (!ReminderStore.isEnabled(app, ReminderKind.SCHEDULE) || !HeadlessSessions.hasAccount()) {
+        if (!ReminderStore.isEnabled(ReminderKind.SCHEDULE) || !HeadlessSessions.hasAccount()) {
             wm.cancelUniqueWork(UNIQUE)
             return
         }

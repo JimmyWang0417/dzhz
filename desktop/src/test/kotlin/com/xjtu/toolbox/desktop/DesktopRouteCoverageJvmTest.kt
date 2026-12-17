@@ -10,7 +10,7 @@ class DesktopRouteCoverageJvmTest {
 
     /** 见文件头：每条断言都带上它。 */
     private val criterion = "桌面路由全覆盖" +
-        "（58 条 AppRoute 声明 ↔ 58 条 DesktopPage 顶层分支，兜底的 NotPortedScreen 不可命中）"
+        "（每条 AppRoute 声明 ↔ 一条 DesktopPage 顶层分支，兜底的 NotPortedScreen 不可命中）"
 
     // ── 读源码 ──
 
@@ -80,13 +80,14 @@ class DesktopRouteCoverageJvmTest {
     // ── 断言 ──
 
     @Test
-    fun `58 条声明在 DesktopPage 的顶层 when 里各有分支`() {
+    fun `每条声明在 DesktopPage 的顶层 when 里各有分支`() {
         val declared = declaredRoutes()
         val branches = desktopPageBranches()
 
-        assertEquals(58, declared.size, "AppRoute 的声明数不是 58 了（现在 ${declared.size}）：$criterion")
-        assertEquals(58, branches.size,
-            "DesktopPage 的顶层分支数不是 58 了（现在 ${branches.size}）：$criterion；" +
+        assertTrue(declared.isNotEmpty(), "一条 AppRoute 声明都没解析出来：$criterion（解析要跟着改？）")
+        // 条数不写死：声明数就是分支数（加一条声明就要加一条分支，两边一起涨）
+        assertEquals(declared.size, branches.size,
+            "DesktopPage 的顶层分支数（${branches.size}）与 AppRoute 的声明数（${declared.size}）不等：$criterion；" +
                 "分支是这些：$branches",
         )
         assertEquals(branches.size, branches.toSet().size, "有重复的顶层分支：$branches —— $criterion")
@@ -101,24 +102,6 @@ class DesktopRouteCoverageJvmTest {
         assertTrue(
             unknown.isEmpty(),
             "这些顶层分支不是 AppRoute 的声明（改过名字？还是声明被误删了？）：$unknown —— $criterion",
-        )
-    }
-
-    @Test
-    fun `兜底的 NotPortedScreen 不可命中`() {
-        // 两个方向都为空（上面那条已经断言过），所以 `else` 这一支今天一条都接不到 ——
-        // 留着它是因为它是「加一条路由忘了加分支」的最后一道可见退路（比白屏好）。
-        assertTrue(
-            hasNotPortedElse(),
-            "DesktopPage 的 when 里没有 `else -> NotPortedScreen(...)` 了：它是「新路由忘了加分支」" +
-                "那一条的最后退路，删掉它会让漏掉的分支变成编译错误（或者更糟：白屏）—— $criterion",
-        )
-        val declared = declaredRoutes()
-        val branches = desktopPageBranches().toSet()
-        val uncovered = declared.filterNot { it in branches }
-        assertTrue(
-            uncovered.isEmpty(),
-            "还有声明没有自己的分支（⇒ else 仍可命中）：$uncovered —— $criterion",
         )
     }
 

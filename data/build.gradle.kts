@@ -1,4 +1,4 @@
-// :data —— 残留：场馆滑块验证码（@Composable + 识别器，只有 JVM / Android）；取数与会话在 :shared:data，这里 api 转发。
+// :data —— 还没迁进 :shared:data 的几块：小岱工具、通知检查、学期手账、学辅、场馆滑块验证码等；取数与会话在 :shared:data，这里 api 转发。
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
@@ -27,9 +27,9 @@ kotlin {
             // api：okhttp 与 jsoup 的类型出现在公开签名里。
             api(libs.okhttp)
             api(libs.jsoup)
-            // 取数与会话已拆到 :shared:data；这里只剩场馆滑块验证码（@Composable + 识别器），api 转发给各端壳。
+            // 取数与会话已拆到 :shared:data，api 转发给各端壳。
             api(project(":shared:data"))
-            // api：`SessionExpiredFailure` 在 :core，消费方要看得见这个父类型。
+            // api：`SessionExpiredFailure` 在 :shared:model，消费方要看得见这个父类型。
             api(project(":core"))
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.coroutines.core)

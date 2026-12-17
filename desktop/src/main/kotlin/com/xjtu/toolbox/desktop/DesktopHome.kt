@@ -26,6 +26,7 @@ import com.xjtu.toolbox.home.HomeScheduleStats
 import com.xjtu.toolbox.home.HomeScreen
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.HomeTone
+import com.xjtu.toolbox.home.homeDateLabel
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.homeStats
@@ -41,7 +42,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
-/** 桌面端的首页（`AppRoute.Main`）—— 与 Android 的首页是同一份屏（`:core` 的 [HomeScreen]）。 */
+/** 桌面端的首页（`AppRoute.Main`）—— 与 Android 的首页是同一份屏（`:feature:home` 的 [HomeScreen]）。 */
 @Composable
 internal fun DesktopHomeScreen(
     auth: DesktopAuth,
@@ -173,31 +174,14 @@ internal class DesktopHomeHost(
 
     override val greetingName: String = demo?.student?.name.orEmpty()
 
-    override val dateLabel: String get() = dateLabel(today())
+    override val dateLabel: String get() = homeDateLabel(today())
 
     override val weekNumber: Int get() = state.weekNumber
 
     override val bulletins: List<Bulletin> get() = if (demo == null) bulletinHost.heroBulletins else emptyList()
 
     override val nextUp: HomeNextUp?
-        get() = state.nextUp ?: when {
-            !state.isLoaded -> HomeNextUp(
-                icon = HomeHero.LOADING_ICON,
-                title = "正在读取本机课表…",
-            )
-            state.scheduleDataMissing -> HomeNextUp(
-                icon = HomeHero.MISSING_ICON,
-                title = "课表还没同步",
-                detail = "点这里去同步",
-                route = AppRoute.Schedule,
-            )
-            else -> HomeNextUp(
-                icon = HomeHero.EMPTY_ICON,
-                title = HomeHero.NOTHING_TITLE,
-                detail = "点这里看整学期",
-                route = AppRoute.Schedule,
-            )
-        }
+        get() = state.nextUp ?: HomeHero.placeholder(loaded = state.isLoaded, scheduleMissing = state.scheduleDataMissing)
 
     override val glances: List<HomeGlanceItem>
         get() = buildList {
@@ -261,12 +245,6 @@ private data class DesktopHomeData(
     val weekNumber: Int,
     val stats: Map<String, HomeStat>,
 )
-
-private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-/** 「10月12日 · 周一」那一段（与 `:app` 的 `dateLabel` 同一套说法，只是这一端从 `kotlinx` 拿）。 */
-private fun dateLabel(today: LocalDate): String =
-    "${today.month.ordinal + 1}月${today.day}日 · ${WEEKDAY_LABELS[today.dayOfWeek.ordinal]}"
 
 /** 「课表落地了」这条跨层信号在桌面上的落点 —— `:app` 那份是 `HomeSignals`（首页 Hero 靠它重读课表缓存）。 */
 internal object DesktopHomeSignals {

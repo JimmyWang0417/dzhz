@@ -91,7 +91,7 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1PageImages
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ViewModel
 import com.xjtu.toolbox.desktop.jiaocai1.DesktopJiaocai1ShelfStore
-import com.xjtu.toolbox.desktop.jiaocai1.jiaocai1CacheRoot
+import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.social.MatchScreen
 import com.xjtu.toolbox.coupon.AppCouponSource
 import com.xjtu.toolbox.coupon.CouponScreen
@@ -167,7 +167,7 @@ internal fun ToolboxDesktopApp(
     ),
     /** 公告取数那一枪（[DesktopBulletins.fetch]）。 */
     bulletinFetch: suspend (String) -> BulletinApi.FetchResult? = { BulletinApi.fetch(it) },
-    /** 小岱的宿主面（`:core` 的 [AgentHost]）。 */
+    /** 小岱的宿主面（`:feature:agent` 的 [AgentHost]）。 */
     agentHost: AgentHost? = null,
     /**
      * 单实例锁没抢到时的原因（见 `:shared:model` 的 `InstanceLock`）：非 `null` 就在顶上映一条横幅，
@@ -706,7 +706,10 @@ private fun DesktopCampusPage(
         AppRoute.PaymentCode -> DesktopSiteGate(auth, DesktopAuth.CAMPUS_CARD_SITE_KEY, "校园卡") { site ->
             PaymentCodeScreen(
                 source = remember(site) { PaymentCodeApi(site) },
-                selections = remember { PaymentSelectionStore(secureKeyValueStore("payment_code")) },
+                // 券是各人自己的，按账号分开存（与 Android 同一做法）：全局一份会在切号后把上一个人的勾选同步到新账号（#1027）
+                selections = remember(com.xjtu.toolbox.account.AccountContext.safeSuffix()) {
+                    PaymentSelectionStore(secureKeyValueStore("payment_code" + com.xjtu.toolbox.account.AccountContext.safeSuffix()))
+                },
                 onDismiss = back,
             )
         }
@@ -820,7 +823,6 @@ private fun DesktopCommunityPage(
                 GithubOAuthDeviceAuthRepository(GithubNetwork.client, CommunityRepo.CLIENT_ID)
             },
             onBack = back,
-            onOpenFeedback = { onNavigate(DesktopTarget.App(AppRoute.Feedback)) },
         )
         // 反馈：上游是自家反馈后端（api.dzhz.top/feedback），不套 `DesktopSiteGate`；地址置空时表单隐藏、只剩外链。
         AppRoute.Feedback -> FeedbackScreen(
@@ -840,7 +842,7 @@ private fun DesktopCommunityPage(
         )
 
         AppRoute.Jiaocai1 -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
-            val source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) }
+            val source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) }
             val shelf = remember { DesktopJiaocai1ShelfStore() }
             val vm: Jiaocai1ViewModel = viewModel(key = "jiaocai1-library") {
                 Jiaocai1ViewModel(source, shelf)
@@ -858,10 +860,10 @@ private fun DesktopCommunityPage(
         AppRoute.Jiaocai -> DesktopJiaocaiPage(auth, demo, back, onNavigate)
 
         // 阅读器：同一个站点、同一个取数（页面字节与磁盘缓存都在 `AppJiaocai1Source` 里），
-        // 解码与内存 LRU 在 `:core` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
+        // 解码与内存 LRU 在 `:feature:jiaocai` 的 `Jiaocai1PageImages`。书架那份存储与上面共用一个文件。
         is AppRoute.Jiaocai1Reader -> DesktopSiteGate(auth, DesktopAuth.JIAOCAI_SITE_KEY, "教材中心") { site ->
             Jiaocai1ReaderScreen(
-                source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
+                source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) },
                 shelfStore = remember { DesktopJiaocai1ShelfStore() },
                 ssno = route.ssno,
                 fallbackTitle = route.title,
@@ -1204,7 +1206,7 @@ private fun DesktopJiaocaiPage(
         TextbookScreen(
             source = remember(site) { AppJiaocaiSource(site) },
             termTextbooks = remember(auth) { DesktopJiaocaiTermTextbooks(auth) },
-            jiaocai1Source = remember(site) { AppJiaocai1Source(site, jiaocai1CacheRoot()) },
+            jiaocai1Source = remember(site) { AppJiaocai1Source(site, desktopCacheRoot()) },
             jiaocai1Shelf = remember { DesktopJiaocai1ShelfStore() },
             jiaocai1Cache = remember(auth.activeAccountId) { StoreJiaocai1Cache(desktopAccountCache(auth.activeAccountId)) },
             onBack = back,
@@ -1216,7 +1218,7 @@ private fun DesktopJiaocaiPage(
         )
     }
 
-/** 小岱在桌面的宿主壳 —— `:core` 的 [AgentScreen] 自己不带顶栏。 */
+/** 小岱在桌面的宿主壳 —— `:feature:agent` 的 [AgentScreen] 自己不带顶栏。 */
 @Composable
 private fun DesktopAgentScreen(host: AgentHost, onNavigate: (DesktopTarget) -> Unit) {
     // 屏把这三格送上来（见 AgentScreen 的 KDoc）：标题跟着助手名走。

@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
@@ -697,12 +698,11 @@ private fun WheelNumberPicker(
 
 @Composable
 private fun WeekdaySelectorRow(dayOfWeek: Int, onDaySelect: (Int) -> Unit) {
-    val dayLabels = listOf("一", "二", "三", "四", "五", "六", "日")
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        dayLabels.forEachIndexed { index, label ->
+        WEEKDAY_CHARS_ZH.forEachIndexed { index, label ->
             val day = index + 1
             val isSelected = day == dayOfWeek
             Surface(

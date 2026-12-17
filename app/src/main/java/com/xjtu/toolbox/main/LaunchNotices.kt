@@ -34,6 +34,7 @@ import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
 import com.xjtu.toolbox.update.UpdateNoticeDialog
+import com.xjtu.toolbox.update.UpdateTrack
 import com.xjtu.toolbox.shell.ShellLaunchLayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -79,6 +80,10 @@ class LaunchNotices(
     suspend fun check() {
         if (credentialStore.lastRunVersion != BuildConfig.VERSION_NAME) {
             credentialStore.lastRunVersion = BuildConfig.VERSION_NAME
+        }
+        // #926：开发版搬去独立应用后，同包名的旧开发版收到过渡版，在这里切回测试版并提示一次
+        if (credentialStore.migrateLegacyDevTrack()) {
+            com.xjtu.toolbox.platform.showBriefMessage("开发版已改为独立应用「岱宗盒子 Dev」，本应用已切回测试版；可在 设置 → 更新 里安装开发版")
         }
         applyHero(bulletinStore.peekCached(), null)
 
@@ -134,7 +139,7 @@ class LaunchNotices(
     }
 
     internal fun dismissBulletinDialog(bulletin: Bulletin) {
-        // 只有「必须升级」那一条要记账（推迟到下次冷启动），判据在 `:core` 的 `BulletinFeed`
+        // 只有「必须升级」那一条要记账（推迟到下次冷启动），判据在 `:feature:home` 的 `BulletinFeed`
         if (bulletin.level == BulletinLevel.FORCE_UPDATE) {
             BulletinFeed.dismissDialog(bulletinStore, bulletin)
             refreshHero()
@@ -230,20 +235,24 @@ class LaunchNotices(
         )
     }
 
-    /** 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。 */
+    /**
+     * 强制更新是公告指定要升到正式版，不能把开了预览开关的人引到预览版上。
+     * Dev 应用例外：正式版是主应用的包，装上是另一个应用、修不了它自己，只能取开发版（#926）。
+     */
     private fun openPendingUpdate(fallbackUrl: String?) {
         pendingUpdate?.let {
             autoUpdate = it
             return
         }
+        val track = if (BuildConfig.IS_DEV_APP) UpdateTrack.DEV else UpdateTrack.STABLE
         scope.launch {
-            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel) }
+            runCatching { AppUpdater.fetchLatest(credentialStore.updateChannel, track) }
                 .onSuccess { update ->
                     pendingUpdate = update
                     autoUpdate = update
                 }
                 .onFailure {
-                    val page = fallbackUrl ?: AppUpdater.releasesPageUrl(credentialStore.updateChannel)
+                    val page = fallbackUrl ?: AppUpdater.releasesPageUrl()
                     if (!openUrl(page)) {
                         com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "检查更新"))
                     }

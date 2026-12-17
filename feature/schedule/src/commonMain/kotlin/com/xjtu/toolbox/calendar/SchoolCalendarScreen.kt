@@ -60,8 +60,9 @@ import com.xjtu.toolbox.ui.glass.glassBarColor
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
-import com.xjtu.toolbox.ui.isWideLayout
 import com.xjtu.toolbox.util.todayOnCampus
+import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.weekdayXingqiZh
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import kotlin.math.roundToInt
@@ -90,6 +91,8 @@ fun SchoolCalendarScreen(
     var terms by remember { mutableStateOf<List<SchoolTerm>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    /** 错误页「重试」：换个键让下面的加载重跑一遍（#1026）。 */
+    var retryKey by remember { mutableIntStateOf(0) }
     var selectedTermIndex by remember { mutableIntStateOf(0) }
 
     val today = remember { todayOnCampus() }
@@ -109,7 +112,8 @@ fun SchoolCalendarScreen(
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
 
-    LaunchedEffect(source) {
+    LaunchedEffect(source, retryKey) {
+        errorMessage = null
         // 本机存的上一份先画出来，不等联网（#948）；联网回来再换成最新的，选中的学期按新数据重算
         val cached = runCatching { source.cachedTerms() }.getOrNull()
         if (cached != null && terms.isEmpty()) {
@@ -166,23 +170,12 @@ fun SchoolCalendarScreen(
                     rowHeight = 80.dp,
                 )
                 errorMessage != null -> {
-                    Column(
-                        Modifier.fillMaxSize().padding(top = page.top).padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.CloudOff, null,
-                            Modifier.size(56.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            errorMessage!!,
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    com.xjtu.toolbox.ui.components.ErrorState(
+                        message = errorMessage!!,
+                        onRetry = { retryKey++ },
+                        icon = Icons.Default.CloudOff,
+                        modifier = Modifier.fillMaxSize().padding(top = page.top),
+                    )
                 }
                 terms.isEmpty() -> {
                     Box(Modifier.fillMaxSize().padding(top = page.top), contentAlignment = Alignment.Center) {
@@ -227,7 +220,6 @@ private fun TermContent(
     val eventKeys = remember(currentTerm.id, currentTerm.events) {
         currentTerm.events.stableLazyListKeys { "calendar_event:${currentTerm.id}:${it.id}" }
     }
-    val wide = isWideLayout()
     // 状态区：英雄卡片（当前状态 + 进度）+ 统计信息行；学期切换在顶栏右上角
     val statusItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         // 整页依次登场：学期卡 → 统计 → 日程标题 → 时间轴前几项
@@ -292,6 +284,12 @@ private fun TermContent(
     }
 
     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
+    // 分不分两栏按本页实际宽度定：导航占掉一截后，日程栏不够 360dp 就放回状态区下面（#1040）
+    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+        paneWidth = CalendarStatusPaneWidth,
+        minMainWidth = 360.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) { wide ->
     if (!wide) {
         LazyColumn(
             state = listState,
@@ -304,7 +302,7 @@ private fun TermContent(
     } else {
         Row(Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier.width(440.dp).fillMaxHeight(),
+                modifier = Modifier.width(CalendarStatusPaneWidth).fillMaxHeight(),
                 contentPadding = tabContentPadding(PaddingValues(top = glassTop, bottom = 24.dp))
             ) {
                 statusItems()
@@ -318,7 +316,11 @@ private fun TermContent(
             }
         }
     }
+    }
 }
+
+/** 双栏时左边状态区的宽度。 */
+private val CalendarStatusPaneWidth = 440.dp
 
 @Composable
 private fun HeroCard(
@@ -599,7 +601,7 @@ private fun EventTimelineItem(
                     color = if (isCurrent) accentColor else ink,
                 )
                 Text(
-                    weekdayCn(event.startDate),
+                    weekdayXingqiZh(event.startDate.dayOfWeek.ordinal + 1),
                     style = MiuixTheme.textStyles.footnote2,
                     color = muted,
                     modifier = Modifier.padding(top = 2.dp),
@@ -612,27 +614,18 @@ private fun EventTimelineItem(
 }
 
 // ─────────────────────────────────────────────────────────────────────
-//  日期与数字的跨端格式化
-//
-//  原实现用 `DateTimeFormatter.ofPattern(...)` 与 `String.format`，两者都是 JVM 专属
-//  （`String.format` 在 JVM 上还是默认导入，任何基于 import 的判据都看不见它）。
-//  这里手写，口径与原实现逐个对齐：
-//   "yyyy年M月d日 EEEE" → [fullDateCn] ／ "MM/dd" → [monthDaySlash] ／ "M月d日" → [monthDayCn]
-//   "%.0f%%" → [percent0] ／ "%.0f" → [int0]
+//  日期与数字的文案
+//   [fullDateCn]「2026年9月1日 星期二」／ [monthDaySlash]「09/01」／ [monthDayCn]「9月1日」
+//   [percent0]「42%」／ [int0]「42」
 // ─────────────────────────────────────────────────────────────────────
 
-/** 星期名。原实现走 `EEEE` 的**本地化**名字，App 是纯中文界面，所以这里固定中文。 */
-private fun weekdayCn(date: LocalDate): String = "星期" + "一二三四五六日"[date.dayOfWeek.ordinal]
-
 private fun fullDateCn(date: LocalDate): String =
-    "${date.year}年${date.month.ordinal + 1}月${date.day}日 ${weekdayCn(date)}"
+    "${date.year}年${date.month.ordinal + 1}月${date.day}日 ${weekdayXingqiZh(date.dayOfWeek.ordinal + 1)}"
 
 private fun monthDayCn(date: LocalDate): String = "${date.month.ordinal + 1}月${date.day}日"
 
 private fun monthDaySlash(date: LocalDate): String =
-    "${pad2(date.month.ordinal + 1)}/${pad2(date.day)}"
-
-private fun pad2(value: Int): String = value.toString().padStart(2, '0')
+    "${formatTwoDigits(date.month.ordinal + 1)}/${formatTwoDigits(date.day)}"
 
 private fun int0(value: Float): String = value.roundToInt().toString()
 

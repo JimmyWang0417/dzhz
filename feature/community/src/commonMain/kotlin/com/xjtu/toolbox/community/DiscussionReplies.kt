@@ -84,31 +84,25 @@ fun DiscussionReplies(
         Modifier
             .fillMaxWidth()
             .animateContentSize()
-            .padding(top = 4.dp, bottom = 6.dp)
+            .padding(top = 6.dp, bottom = 2.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainer)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         shown.forEach { reply ->
             key(reply.id) {
-                var expanded by remember { mutableStateOf(false) }
-                AuthorLine(reply, op, avatar = 22.dp)
-                Column(Modifier.padding(start = 32.dp)) {
-                    val reason = reply.minimizedReason
-                    if (reason != null && !expanded) {
-                        MinimizedNotice(reason) { expanded = true }
-                    } else {
-                        GithubMarkdown(reply.body)
-                        ReactionChips(reply.reactions, reply.canReact) { onReact(reply, it) }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ReactionActions(reply.reactions, reply.canReact, likeEmpty = false) { onReact(reply, it) }
-                        if (canReply) CommunityAction(Icons.AutoMirrored.Outlined.Reply, "回复", onClick = { onReply(reply) })
-                        Spacer(Modifier.weight(1f))
-                        MoreMenu(menu(reply))
-                    }
-                }
+                CommentItem(
+                    comment = reply,
+                    op = op,
+                    avatar = 22.dp,
+                    meta = communityTime(reply.createdAt),
+                    canReply = canReply,
+                    onReply = { onReply(reply) },
+                    onReact = { onReact(reply, it) },
+                    actions = menu(reply),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 2.dp),
+                )
             }
         }
         when {

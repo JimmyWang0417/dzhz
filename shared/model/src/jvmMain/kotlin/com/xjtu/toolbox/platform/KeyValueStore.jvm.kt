@@ -19,7 +19,7 @@ var keyValueStoreRootOverride: File? = null
 fun keyValueStoreRoot(): File =
     keyValueStoreRootOverride
         ?: System.getProperty("xjtu.toolbox.keyValueRoot")?.let { File(it) }
-        ?: File(System.getProperty("user.home") ?: "/tmp", ".local/share/xjtu-dzhz")
+        ?: JvmAppDirs.dataRoot()
 
 private val stores = ConcurrentHashMap<File, JvmFileKeyValueStore>()
 

@@ -34,6 +34,27 @@ object AppChangelog {
      * 新增版本只在最前面追加即可。
      */
     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
+        "6.6.6" to VersionChangelog(
+            items = listOf(
+                "🪶" to "终则有始，天行也。",
+                "📒" to "年度手账、学期手账文案重写：说法更准、不评判，数据太少的页不硬凑；新增「星盘」与签文卡「星签」",
+                "✨" to "动画与界面修复：顶栏模糊回拉丢失、玻璃按钮投影切边、菜单弹出跳位、点开帖子闪一下、一镜到底越界与错位",
+                "📊" to "成绩页改版：按学期分组，课程原地展开看明细；断网时仍显示本机成绩",
+                "💬" to "社区改版：列表可直接点赞、预览图片；帖子详情支持一镜到底，评论平铺",
+                "🗳️" to "反馈中心重新排版",
+                "🤖" to "小岱闲话贴着你的日子说：考试、开学、早八、节气、生日",
+                "🔍" to "各处搜索框支持拼音和首字母",
+                "🏠" to "重要公告置顶进首页头卡",
+                "🌐" to "新增实验开关「校外全部经 WebVPN」",
+                "🧪" to "开发版改为独立应用「岱宗盒子 Dev」，可与正式版同时安装",
+                "🖥️" to "桌面端新增 macOS 安装包",
+                "📦" to "安装包小 2MB；教材手写不再断笔",
+                "🛠️" to "修复登录失效后反复重登、场馆下单可能重复提交、旧通知重复推送、刷新时页面滑不动、Android 16 上课表小组件导致启动无响应等问题",
+            ),
+            issues = listOf(
+                "部分列表页在一镜到底动画中偶尔闪退，可在设置里关闭「一镜到底」",
+            ),
+        ),
         "6.5.0" to VersionChangelog(
             items = listOf(
                 "🪶" to "复，其见天地之心乎！",
@@ -389,7 +410,7 @@ object AppChangelog {
                 "🪟" to "重整各种弹窗和刷新等 UI"
             )
         ),
-        "4.71" to VersionChangelog(
+        "4.7.1" to VersionChangelog(
             items = listOf(
                 "🔔" to "教务通知可在设置里选来源，系统通知和小组件共用",
                 "🧹" to "去掉空教室和问屁岱小组件",
@@ -413,7 +434,7 @@ object AppChangelog {
                 "🧹" to "仲英学辅页去掉多余的下载入口"
             )
         ),
-        "4.61" to VersionChangelog(
+        "4.6.1" to VersionChangelog(
             items = listOf(
                 "🎨" to "设置可开跟随系统取色，主题色跟着壁纸走"
             )

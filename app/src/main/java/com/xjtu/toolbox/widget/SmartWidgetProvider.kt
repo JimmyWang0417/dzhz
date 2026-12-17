@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget
 
+import com.xjtu.toolbox.card.todayCardFloat
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -88,9 +89,10 @@ object SmartWidgetUpdater {
         val now = LocalDateTime.now(CampusZoneId)
         val facts = factsOf(context, now)
         val card = SmartArbiter.card(facts)
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+        // 小组件一律锁外发布（#1033）
+        com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context, redrawOnly) }) {
             for (id in ids) render(context, manager, id, card)
-            if (redrawOnly) return@publishIfCurrent
+            if (redrawOnly) return@publishWidgetIfCurrent
             scheduleNext(context, facts, now)
             // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
             if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {
@@ -125,7 +127,7 @@ object SmartWidgetUpdater {
         val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
         val balanceRaw = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
         val balanceAt = cardPrefs?.getLong("card_cache_time", 0L) ?: 0L
-        val spend = cardPrefs?.getFloat("card_today_spend_cache", -1f) ?: -1f
+        val spend = cardPrefs?.todayCardFloat("card_today_spend_cache") ?: -1f
 
         val cache = runCatching { DataCache(context) }.getOrNull()
         val term = cache?.let { runCatching { ScheduleCache.readCurrentTerm(it) }.getOrNull() }

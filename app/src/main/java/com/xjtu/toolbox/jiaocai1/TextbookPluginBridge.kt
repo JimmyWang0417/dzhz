@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.jiaocai1
 
+import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -85,7 +86,7 @@ internal object TextbookPluginBridge {
                 val noteKey = MessageDigest.getInstance("SHA-256")
                     .digest(JSONObject().put("account", selection.account ?: JSONObject.NULL)
                         .put("book", selection.book).put("page", selection.index).toString().toByteArray())
-                    .joinToString("") { "%02x".format(it) }
+                    .toHex()
                 selection.response().put("selection", selection.token).put("noteKey", noteKey)
                     .put("supportsText", Build.VERSION.SDK_INT >= 35).toString()
             }

@@ -11,7 +11,7 @@ import com.xjtu.toolbox.util.redactUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 校历屏的原图槽（平台能力）—— 粘到 `:core` 的 [SchoolCalendarScreen] 上的那一半。 */
+/** 校历屏的原图槽（平台能力）—— 粘到 `:feature:schedule` 的 [SchoolCalendarScreen] 上的那一半。 */
 @Composable
 fun AppSchoolCalendarImage(selectedYear: String?) {
     val context = LocalContext.current

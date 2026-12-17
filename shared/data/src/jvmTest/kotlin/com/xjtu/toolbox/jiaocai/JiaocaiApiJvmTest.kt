@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.jiaocai
 
-import com.xjtu.toolbox.auth.withJiaocaiLogin
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JiaocaiSession
 import com.xjtu.toolbox.jiaocai1.Jiaocai1FakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,7 +14,7 @@ import kotlinx.coroutines.runBlocking
 class JiaocaiApiJvmTest {
 
     @Test
-    fun `检索：书名剥掉标签、作者与课程字段拆出来、有「本地全文」就亮徽标`() = withJiaocaiLogin { site, fake ->
+    fun `检索：书名剥掉标签、作者与课程字段拆出来、有「本地全文」就亮徽标`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         val books = runBlocking { JiaocaiApi(site).search("高等数学") }
 
         val book = assertNotNull(books.singleOrNull(), "假上游只给一行书目")
@@ -27,7 +28,7 @@ class JiaocaiApiJvmTest {
     }
 
     @Test
-    fun `检索：content 那段富文本按 br 与全角分号拆成 summary 与 fields`() = withJiaocaiLogin { site, _ ->
+    fun `检索：content 那段富文本按 br 与全角分号拆成 summary 与 fields`() = withSiteLogin(JiaocaiSession()) { site, _ ->
         val book = assertNotNull(runBlocking { JiaocaiApi(site).search("高等数学") }.singleOrNull())
 
         assertEquals(
@@ -43,7 +44,7 @@ class JiaocaiApiJvmTest {
     }
 
     @Test
-    fun `检索：列表接口不给 ssno，进详情才补得出来`() = withJiaocaiLogin { site, fake ->
+    fun `检索：列表接口不给 ssno，进详情才补得出来`() = withSiteLogin(JiaocaiSession()) { site, fake ->
         val api = JiaocaiApi(site)
         val book = assertNotNull(runBlocking { api.search("高等数学") }.singleOrNull())
         assertNull(book.ssno, "列表那段 content 里没有链接（与真站一致）")
@@ -57,14 +58,14 @@ class JiaocaiApiJvmTest {
     }
 
     @Test
-    fun `检索：上游答空表就是空表，不抛也不编`() = withJiaocaiLogin { site, _ ->
+    fun `检索：上游答空表就是空表，不抛也不编`() = withSiteLogin(JiaocaiSession()) { site, _ ->
         val books = runBlocking { JiaocaiApi(site).search(Jiaocai1FakeUpstream.MISS_SEARCH_KEYWORD) }
 
         assertTrue(books.isEmpty())
     }
 
     @Test
-    fun `检索：id 里取不出数字那段 ⇒ fetchSsno 早退给 null`() = withJiaocaiLogin { site, _ ->
+    fun `检索：id 里取不出数字那段 ⇒ fetchSsno 早退给 null`() = withSiteLogin(JiaocaiSession()) { site, _ ->
         val book = JiaocaiBook(
             id = "general_",  // `substringAfterLast('_')` 是空串 ⇒ 不必要时打上游
             appId = Jiaocai1FakeUpstream.SEARCH_BOOK_APP_ID,

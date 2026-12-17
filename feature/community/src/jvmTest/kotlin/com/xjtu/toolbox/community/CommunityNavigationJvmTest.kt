@@ -3,22 +3,25 @@ package com.xjtu.toolbox.community
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerButton
-import androidx.compose.ui.input.pointer.PointerButtons
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.PageWallpaper
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.jetbrains.skia.Bitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -44,17 +47,104 @@ class CommunityNavigationJvmTest {
     }
 
     @Test
-    fun wideSidebarSwitchesSectionsAndOnlyShowsTheirTabs() = verifyNavigation(width = 900)
+    fun narrowSectionChipsRenderBeforeCategoriesLoad() {
+        SwingUtilities.invokeAndWait {
+            val scene = ImageComposeScene(390, 780, Density(1f)) {
+                XJTUToolBoxTheme(darkModeOverride = "light") {
+                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        DiscussionsScreen(
+                            state = DiscussionsUiState(categories = emptyList(), loading = true),
+                            onBack = {}, onRefresh = {}, onLoadMore = {}, onCreate = {}, onOpen = {},
+                            onFilter = {}, onRetryCategories = {}, onSections = {},
+                            onState = {}, onSort = {}, onAuthor = {}, me = "fixture", onAccount = {},
+                        )
+                    }
+                }
+            }
+            try {
+                scene.render(0L)
+                val labels = scene.semanticsOwners.flatMap { allNodes(it.rootSemanticsNode) }.flatMap { it.labels() }
+                assertTrue("全部" in labels && "闲聊" in labels && "建议与反馈" in labels && "插件分享" in labels)
+            } finally {
+                scene.close()
+            }
+        }
+    }
 
     @Test
-    fun narrowMenuAppliesOnDismiss() = verifyNavigation(width = 390)
+    fun communityScaffoldRevealsSharedWallpaperAndUsesThemeSurfaceWhenDisabled() {
+        SwingUtilities.invokeAndWait {
+            val wallpaper = mutableStateOf<PageWallpaper?>(PageWallpaper(image = "fixture", blur = 0))
+            val wallpaperColor = Color(0xFF376DA8)
+            val session = object : GithubSession {
+                override val login = MutableStateFlow<String?>(null)
+                override val repository: GithubDiscussionsRepository get() = error("No session")
+                override suspend fun signIn(accessToken: GithubDeviceAccessToken): Result<String> =
+                    error("Unexpected sign-in")
+                override fun signOut() = Unit
+            }
+            val auth = object : GithubDeviceAuthRepository {
+                override val isConfigured = false
+                override suspend fun start(): Result<GithubDeviceAuthorization> = error("Unexpected device flow")
+                override suspend fun poll(deviceCode: String): Result<GithubDevicePollResult> =
+                    error("Unexpected device flow")
+            }
+            var surfaceArgb = 0
+            val scene = ImageComposeScene(390, 780, Density(1f)) {
+                XJTUToolBoxTheme(darkModeOverride = "light") {
+                    surfaceArgb = MiuixTheme.colorScheme.surface.toArgb()
+                    // 模拟宿主在 Scaffold 后面画的壁纸，不依赖平台图片加载。
+                    Box(Modifier.fillMaxSize().background(wallpaperColor)) {
+                        CompositionLocalProvider(LocalPageWallpaper provides wallpaper.value) {
+                            CommunityScreen(session, auth, onBack = {})
+                        }
+                    }
+                }
+            }
+            try {
+                fun pageBottomColor(time: Long): Int = Bitmap.makeFromImage(scene.render(time)).use {
+                    it.getColor(20, 740)
+                }
+
+                assertEquals(wallpaperColor.toArgb(), pageBottomColor(0L))
+                wallpaper.value = null
+                assertEquals(surfaceArgb, pageBottomColor(16_000_000L))
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @Test
+    fun extractDiscussionImagesSkipsCodeBlocksAndDeduplicates() {
+        val body = """
+            看图 ![樱花](https://example.com/a.jpg) 和 <img src="https://example.com/b.png" width="300" />
+            ```markdown
+            ![代码里的图](https://example.com/code.jpg)
+            ```
+            再来一张重复的 ![重复](https://example.com/a.jpg) 与 ![第三张](<https://example.com/c.webp> "说明")
+        """.trimIndent()
+        assertEquals(
+            listOf("https://example.com/a.jpg", "https://example.com/b.png", "https://example.com/c.webp"),
+            extractDiscussionImages(body),
+        )
+    }
+
+    @Test
+    fun wideSidebarSwitchesSections() = verifyNavigation(width = 900)
+
+    @Test
+    fun narrowSectionChipsSwitchDirectlyAndToolbarHasOnlyTwoActions() = verifyNavigation(width = 390)
 
     private fun verifyNavigation(width: Int) {
         SwingUtilities.invokeAndWait {
             val filter = mutableStateOf<String?>(null)
             val sections = mutableStateOf(emptySet<DiscussionSection>())
             var opened: GithubDiscussion? = null
+            var accountClicked = false
             val pinned = post(notice, "置顶使用说明").copy(pinned = true)
+            val pinned2 = post(notice, "社区发帖规范").copy(pinned = true)
+            val pinned3 = post(notice, "历史版本归档").copy(pinned = true)
             val categories = listOf(
                 chat, category(DiscussionSection.ANNOUNCEMENTS.categoryIds[0], "用户反馈"),
                 category(DiscussionSection.ANNOUNCEMENTS.categoryIds[1], "通知公告"),
@@ -64,6 +154,8 @@ class CommunityNavigationJvmTest {
             )
             val posts = listOf(
                 pinned,
+                pinned2,
+                pinned3,
                 post(help, "怎么查看新版社区"),
                 post(notice, "插件发布与反馈说明"),
                 post(notice, "近期插件更新汇总"),
@@ -85,7 +177,8 @@ class CommunityNavigationJvmTest {
                             onBack = {}, onRefresh = {}, onLoadMore = {}, onCreate = {}, onOpen = { opened = it },
                             onFilter = { filter.value = it }, onRetryCategories = {},
                             onSections = { sections.value = it; filter.value = null },
-                            onState = {}, onSort = {}, onAuthor = {}, me = "fixture", onAccount = {},
+                            onState = {}, onSort = {}, onAuthor = {}, me = "fixture",
+                            onAccount = { accountClicked = true },
                         )
                     }
                 }
@@ -114,69 +207,66 @@ class CommunityNavigationJvmTest {
                 }
 
                 val wide = width >= 600
-                fun pick(vararg titles: String) {
-                    val before = sections.value
-                    if (!wide) {
-                        click("打开社区分区")
-                        render()
-                    }
-                    titles.forEach {
-                        click(it)
-                        render(if (wide) null else "community-menu.png")
-                    }
-                    if (!wide) {
-                        assertEquals(before, sections.value, "收起前不应用")
-                        val outside = Offset(width - 10f, 700f)
-                        scene.sendPointerEvent(PointerEventType.Press, outside, buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
-                        render()
-                        scene.sendPointerEvent(PointerEventType.Release, outside, button = PointerButton.Primary)
-                        render()
-                    }
-                }
                 render()
-                assertTrue(contains("置顶帖子") && contains("最近更新") && contains("怎么查看新版社区"))
-                assertEquals(false, contains(pinned.title))
-                click("置顶帖子")
-                render()
-                assertTrue(contains(pinned.title))
+                // 顶栏只保留「发帖」与「更多」，不再有独立的「打开社区分区」和「GitHub 账号」按钮
+                assertTrue(contains("发帖") && contains("更多"))
+                assertEquals(false, contains("打开社区分区"))
+                assertEquals(false, contains("GitHub 账号"))
+
+                // 公告式置顶栏：默认露出前 2 条置顶，超出 2 条可展开/收起
+                assertTrue(contains(pinned.title) && contains(pinned2.title) && contains("最近更新") && contains("怎么查看新版社区"))
+                assertEquals(false, contains(pinned3.title))
                 click(pinned.title)
                 assertEquals(pinned, opened)
-                click("置顶帖子")
+                click("查看全部 3 条置顶")
                 render()
-                assertEquals(false, contains(pinned.title))
-                assertEquals(wide, contains("全部讨论"))
-                assertTrue(contains("全部") && contains("校园闲聊") && contains("插件公告"))
-
-                pick("插件分享")
-                assertEquals(setOf(DiscussionSection.PLUGINS), sections.value)
-                assertTrue(contains("全部") && contains("插件公告") && contains("插件开发与发布") && contains("插件请求"))
-                assertEquals(false, contains("求助与反馈"))
-                assertTrue(contains("社区"))
-                click("插件请求")
+                assertTrue(contains(pinned3.title))
+                click("收起置顶")
                 render()
-                assertEquals(request.id, filter.value)
-                assertEquals(false, contains("置顶帖子"))
-                click("全部")
-                render()
-                assertEquals(null, filter.value)
-                assertEquals(setOf(DiscussionSection.PLUGINS), sections.value)
+                assertEquals(false, contains(pinned3.title))
 
-                pick("建议与反馈")
-                render(if (wide) "community-wide.png" else "community-mobile.png")
-                assertEquals(setOf(DiscussionSection.PLUGINS, DiscussionSection.FEEDBACK), sections.value)
-                assertTrue(contains("插件请求") && contains("求助与反馈") && contains("怎么查看新版社区"))
-
-                pick("插件分享", "建议与反馈", "闲聊")
-                assertEquals(setOf(DiscussionSection.CHAT), sections.value)
-                assertEquals(false, contains("校园闲聊"))
-
-                if (!wide) {
-                    click("打开社区分区")
+                if (wide) {
+                    assertTrue(contains("全部讨论"))
+                    click("插件分享")
                     render()
+                    assertEquals(setOf(DiscussionSection.PLUGINS), sections.value)
+                    assertTrue(contains("插件发布与反馈说明"))
+                    assertEquals(false, contains("怎么查看新版社区"))
+
+                    click("建议与反馈")
+                    render("community-wide.png")
+                    assertEquals(setOf(DiscussionSection.PLUGINS, DiscussionSection.FEEDBACK), sections.value)
+                    assertTrue(contains("插件发布与反馈说明") && contains("怎么查看新版社区"))
+
+                    click("全部讨论")
+                    render()
+                    assertEquals(emptySet(), sections.value)
+                } else {
+                    assertEquals(false, contains("全部讨论"))
+                    assertTrue(contains("全部") && contains("闲聊") && contains("建议与反馈") && contains("插件分享"))
+                    click("插件分享")
+                    render("community-mobile.png")
+                    assertEquals(setOf(DiscussionSection.PLUGINS), sections.value)
+                    assertTrue(contains("插件发布与反馈说明"))
+                    assertEquals(false, contains("怎么查看新版社区"))
+
+                    click("建议与反馈")
+                    render()
+                    assertEquals(setOf(DiscussionSection.FEEDBACK), sections.value)
+                    assertTrue(contains("怎么查看新版社区"))
+
+                    click("全部")
+                    render()
+                    assertEquals(emptySet(), sections.value)
                 }
-                click("全部讨论")
+
+                // 「更多」菜单里包含「GitHub 账号」入口
+                click("更多")
                 render()
-                assertEquals(emptySet(), sections.value)
+                assertTrue(contains("GitHub 账号"))
+                click("GitHub 账号")
+                render()
+                assertTrue(accountClicked)
             } finally {
                 scene.close()
             }

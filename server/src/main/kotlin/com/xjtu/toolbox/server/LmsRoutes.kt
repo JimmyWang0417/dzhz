@@ -218,7 +218,7 @@ internal data class LmsCourseMatchData(val matched: Boolean, val course: LmsCour
 @Serializable
 internal data class LmsCoursesData(val courses: List<LmsCourseDto>)
 
-/** 一门课（`:core` 的 [LmsCourseSummary] 的线上形状）。 */
+/** 一门课（`:shared:model` 的 [LmsCourseSummary] 的线上形状）。 */
 @Serializable
 internal data class LmsCourseDto(
     val id: Int,

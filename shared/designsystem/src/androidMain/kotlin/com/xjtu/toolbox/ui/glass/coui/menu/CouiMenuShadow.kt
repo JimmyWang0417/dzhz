@@ -35,8 +35,8 @@ internal fun rememberCouiMenuShadow(
     parentTouchMotion: CouiTouchMotion? = null,
     nodeAlpha: () -> Float = { motion.frame.alpha },
     outlineAlpha: () -> Float = { 1f },
-    clipTop: Float = 0f,
-    clipHeight: Float = Float.POSITIVE_INFINITY,
+    clipTop: () -> Float = { 0f },
+    clipHeight: () -> Float = { Float.POSITIVE_INFINITY },
 ): CouiMenuShadow {
     val dark = LocalCouiMenuStyle.current.isDark
     val child = parentTouchMotion != null
@@ -70,11 +70,12 @@ internal fun rememberCouiMenuShadow(
         val alpha = nodeAlpha().coerceIn(0f, 1f) * outlineAlpha().coerceIn(0f, 1f) * morphFade * morphFade
         val from = outer
         val target = surface
-        val height = min(size.height, clipHeight).coerceAtLeast(0f)
+        val top = clipTop()
+        val height = min(size.height, clipHeight()).coerceAtLeast(0f)
         if (from != null && from.isAttached && target != null && target.isAttached &&
             scaleX > 0f && scaleY > 0f && translation.isFinite && size.width > 0f && height > 0f
         ) {
-            val point = Offset(0f, clipTop)
+            val point = Offset(0f, top)
             val origin = from.localPositionOf(target, point)
             val sx = (from.localPositionOf(target, point + Offset(size.width, 0f)).x - origin.x) / size.width
             val sy = (from.localPositionOf(target, point + Offset(0f, height)).y - origin.y) / height
@@ -84,7 +85,7 @@ internal fun rememberCouiMenuShadow(
                 native.save()
                 native.translate(origin.x, origin.y)
                 renderer.draw(native, 0, size.width, height, sx, sy, window.x, window.y,
-                    alpha, color, elevation, lightY - clipTop, lightZ, lightRadius,
+                    alpha, color, elevation, lightY - top, lightZ, lightRadius,
                     CouiShadowOutline.RoundRect, radius, clipping = false)
                 native.restore()
             }

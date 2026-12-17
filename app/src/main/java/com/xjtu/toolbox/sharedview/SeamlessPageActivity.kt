@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.xjtu.toolbox.agent.feedPidaiTouch
@@ -61,7 +60,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
-import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavTransition
 import kotlin.reflect.KClass
 
@@ -172,7 +170,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
     val barIds by AppearanceSettings.get(context).bottomTabs.collectAsStateWithLifecycle()
     remember(tabs, barIds) { tabs.bar = BarTab.barOf(barIds) }
     val router = remember(navigator, tabs) {
-        AppRouter(navigator, tabs, loginState, credentialStore, appContext, scope)
+        AppRouter(navigator, tabs, loginState, credentialStore, appContext)
     }
     SideEffect {
         router.offMain = { request ->
@@ -201,7 +199,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
 
     val navStyle by AppearanceSettings.get(context).navBarStyle.collectAsStateWithLifecycle()
     val reducedEffects by AppearanceSettings.get(context).reducedEffects.collectAsStateWithLifecycle()
-    val screenCornerPx = with(LocalDensity.current) { rememberNavSystemCornerRadius().toPx() }
+    val screenCornerPx = com.xjtu.toolbox.nav.rememberScreenCornerPx()
     val transitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
 
     androidx.compose.runtime.CompositionLocalProvider(

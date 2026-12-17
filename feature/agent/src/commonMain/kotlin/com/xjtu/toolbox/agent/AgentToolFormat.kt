@@ -2,18 +2,17 @@ package com.xjtu.toolbox.agent
 
 import com.xjtu.toolbox.lms.LmsActivityType
 import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.util.formatTwoDigits
+import com.xjtu.toolbox.util.minuteOfDayText
+import com.xjtu.toolbox.util.weekdayZh
 /** 工具结果里那几段纯格式化。 */
 
 /** 一条课一行。 */
 fun agentCourseLine(c: CourseItem, isSummer: Boolean, withTeacher: Boolean = false): String {
-    fun hhmm(min: Int) = "${formatTwoDigits(min / 60)}:${formatTwoDigits(min % 60)}"
     val (start, end) = c.clockMinutes(isSummer)
-    val days = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
     val sections = if (c.isUserCreated) "" else "（${c.startSection}–${c.endSection}节）"
     return listOfNotNull(
         c.courseName,
-        "${days.getOrElse(c.dayOfWeek) { "" }} ${hhmm(start)}–${hhmm(end)}$sections".trim(),
+        "${weekdayZh(c.dayOfWeek)} ${minuteOfDayText(start)}–${minuteOfDayText(end)}$sections".trim(),
         c.location.ifBlank { null },
         c.teacher.takeIf { withTeacher && it.isNotBlank() },
     ).joinToString("｜")

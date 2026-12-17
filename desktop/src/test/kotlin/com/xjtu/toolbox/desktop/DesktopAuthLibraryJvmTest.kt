@@ -232,112 +232,14 @@ class DesktopAuthLibraryJvmTest {
     }
 
 
-    /** 走的是真登录链：桌面登录页那一步的 CAS 表单 POST（凭据 RSA 加密）之后，体测站点靠同一份凭据/TGC 自己走完 CAS → `LOGIN_URL?ticket=` → launch 回调→ `UserInfo`，会话参数落进站点快照；然后断言 `FitnessApi` 在那份快照上读出的东西。 */
+    /** 体测站点的真登录链与 `FitnessApi` 取数的断言在 `:shared:data` 的 `FitnessApiJvmTest`；这里只验桌面登录页那一步把它预热起来了。 */
     @Test
-    fun `真登录之后：体测站点自己走完 CAS 回跳，快照里落着 launch，读得出学年与成绩`() = withFakeCampus {
+    fun `真登录之后：登录页那一步把体测站点也预热起来，CAS 回跳只发一次 launch 回调`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
 
-        // 夹具与生产必须指同一个站点：URL 漂了的话，下面这些断言测的就不是真协议
-        assertEquals(FitnessProtocol.TARGET_HOST, FitnessFakeUpstream.HOST)
-        assertEquals(FitnessProtocol.LOGIN_URL, FitnessFakeUpstream.LOGIN_URL)
-        assertEquals(FitnessProtocol.H5_HOME_URL, FitnessFakeUpstream.H5_HOME_URL)
-        assertEquals(FitnessProtocol.API_V3, FitnessFakeUpstream.API_V3)
-        assertEquals(FitnessProtocol.USER_INFO_URL, FitnessFakeUpstream.USER_INFO_URL)
-        assertEquals(FitnessProtocol.LEGACY_API_ROOT, FitnessFakeUpstream.LEGACY_API_ROOT)
-
-        // ── 会话是从 CAS 回跳的那个 URL 里解出来的（不是往快照里塞的）──
-        val site = auth.fitnessSite
-        assertTrue(site.hasLogin, "登录页那一步应当把体测站点也登起来")
+        assertTrue(auth.fitnessSite.hasLogin, "登录页那一步应当把体测站点也登起来")
         assertEquals(1, fake.fitness.launchCallbacks.get(), "CAS 回跳只该发出一次 launch 回调")
-        assertTrue(fake.fitness.casRedirects.get() >= 1, "没带 ticket 时应当被交给统一认证")
-        assertTrue(fake.fitness.userInfoCalls.get() >= 1, "postLogin 里那一枪 UserInfo 应当打到夹具")
-        assertTrue(fake.library.tickets.get() >= 1, "统一认证应当真签过 ticket")
-
-        // ⚠️ `user_type` 被 `extractLaunch` 换算成 `role` 后不保留，所以按 `role` 断言。
-        for (field in FitnessProtocol.SESSION_FIELDS) {
-            assertTrue(site.localToken[field]?.isNotBlank() == true, "快照里缺 $field：${site.localToken}")
-        }
-        for (field in FitnessProtocol.REQUIRED_LAUNCH_FIELDS - "user_type") {
-            assertTrue(site.localToken[field]?.isNotBlank() == true, "快照里缺 $field：${site.localToken}")
-        }
-        assertEquals(FitnessFakeUpstream.UID, site.localToken["uid"])
-        assertEquals(FitnessFakeUpstream.TOKEN, site.localToken["token"])
-        assertEquals(FitnessFakeUpstream.STUDENT_NUM, site.localToken["student_num"])
-        assertEquals(FitnessFakeUpstream.CARD_ID, site.localToken["card_id"])
-        assertEquals(FitnessFakeUpstream.NONCE, site.localToken["nonce"])
-        // role 由 user_type 换算（ROLE_BY_USER_TYPE），referer 取的是回调的碎片路径
-        assertEquals(
-            FitnessProtocol.ROLE_BY_USER_TYPE.getValue(FitnessFakeUpstream.USER_TYPE).toString(),
-            site.localToken["role"],
-        )
-        assertEquals(FitnessProtocol.H5_HOME_URL, site.localToken["referer_url"])
-
-        // ── 取数：`AppRoute.Fitness` 那一屏用的就是这个 `FitnessApi` ──
-        val api = FitnessApi(site)
-        val years = runBlocking { api.years() }
-        assertEquals(
-            listOf(
-                FitnessYear(FitnessFakeUpstream.YEAR_OLD, FitnessFakeUpstream.YEAR_OLD_NAME, checked = false),
-                FitnessYear(FitnessFakeUpstream.YEAR_NEW, FitnessFakeUpstream.YEAR_NEW_NAME, checked = true),
-            ),
-            years,
-        )
-
-        val score = runBlocking { api.score(FitnessFakeUpstream.YEAR_NEW) }
-        assertTrue(fake.fitness.v3Calls.get() >= 2, "v3 端点应当真被打过（学年 + 成绩）")
-        assertEquals(FitnessFakeUpstream.STUDENT_NUM, score.studentNumber)
-        assertEquals(FitnessFakeUpstream.STUDENT_NAME, score.studentName)
-        assertEquals("78.80", score.totalScore, "总分要过 `formatFitnessScore`（两位小数）")
-        assertEquals("良好", score.totalGrade)
-        assertEquals(FitnessFakeUpstream.SEX, score.sex)
-        assertEquals(FitnessFakeUpstream.GRADE, score.grade)
-        assertEquals(FitnessFakeUpstream.REPORT_STATUS, score.reportStatus)
-
-        assertEquals(
-            listOf("身高 / 体重", "肺活量", "立定跳远", "坐位体前屈", "引体向上", "50 米", "1000 米"),
-            score.items.map { it.name },
-        )
-        assertEquals(
-            listOf("85.00", "4123.00", "2.31", "12.50", "9.00", "未测", "4.12"),
-            score.items.map { it.value },
-        )
-        assertEquals(
-            listOf("良好", "优秀", "良好", "优秀", "及格", "缺项", "良好"),
-            score.items.map { it.grade },
-        )
-        assertEquals(
-            listOf("good", "excellent", "good", "excellent", "pass", "", "good"),
-            score.items.map { it.tone },
-        )
-
-        // ── legacy 那一路（`FitnessApi` 的兜底）：两路必须给出同一份业务数据 ──
-        fake.fitness.v3Down.set(true)
-        val viaLegacy = runBlocking { api.score(FitnessFakeUpstream.YEAR_NEW) }
-        assertEquals(score, viaLegacy, "v3 挂了应当由 legacy 给出同一份成绩")
-        assertTrue(fake.fitness.legacyCalls.get() >= 1, "应当真打到 legacy 端点")
-        fake.fitness.v3Down.set(false)
-
-        // ── 体测这条链自己就能登进来：把 cookie（含 TGC）全清掉再强制重登一次 ──
-        val suffix = AccountContext.suffixFor(LibraryFakeUpstream.USERNAME)
-        PersistentCookieJar("cookies_normal$suffix").clear()
-        val postsBefore = fake.library.credentialPosts.get()
-        runBlocking {
-            site.ensureLogin(
-                LibraryFakeUpstream.USERNAME,
-                LibraryFakeUpstream.PASSWORD,
-                force = true,
-                userInitiated = true,
-            )
-        }
-        assertEquals(
-            postsBefore + 1,
-            fake.library.credentialPosts.get(),
-            "TGC 被清掉后，体测这次登录应当自己提交一次凭据（CAS 表单 POST）",
-        )
-        assertEquals(2, fake.fitness.launchCallbacks.get(), "并且又走了一遍 CAS 回的 launch 回调")
-        assertEquals(FitnessFakeUpstream.TOKEN, site.localToken["token"], "快照里的 token 应当是夹具发的那份")
-        assertEquals(years, runBlocking { FitnessApi(site).years() }, "重登之后取数照样读得出")
     }
 
     // ══════ 全校课表与成绩：同一个教务站点的两条路由 ══════
@@ -427,9 +329,9 @@ class DesktopAuthLibraryJvmTest {
     }
 
 
-    /** 真登录链之后走「评教」那一屏用的那个源（`QmsJudgeSource`，本科走 QMS，与安卓同一个平台） */
+    /** QMS 取数、卡片口径与一键评教的断言在 `:shared:data` 的 `QmsJudgeSourceJvmTest`；这里只验桌面的预热与账号类型。 */
     @Test
-    fun `真登录之后：本科评教走 QMS，未评两份、已评一份与卡片口径都对`() = withFakeCampus {
+    fun `真登录之后：评教走 QMS，登录时已预热，账号类型是本科`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth))
         val postsAfterLogin = fake.library.credentialPosts.get()
@@ -438,45 +340,12 @@ class DesktopAuthLibraryJvmTest {
         assertEquals(postsAfterLogin, fake.library.credentialPosts.get(), "登录时已预热 QMS，不该再提交一次凭据")
 
         assertEquals(AccountType.UNDERGRADUATE, AccountContext.activeAccountType)
-        val source = QmsJudgeSource(auth.sessionManager.getSite(DesktopAuth.QMS_SITE_KEY))
-
-        val (unfinished, finished) = runBlocking { source.load() }
-        assertEquals(listOf(QmsFakeUpstream.RESPONSE_DRAFT_B, QmsFakeUpstream.RESPONSE_DRAFT_A), unfinished.map { it.responseId })
-        assertEquals(listOf(QmsFakeUpstream.RESPONSE_DONE), finished.map { it.responseId })
-
-        assertEquals(
-            listOf(
-                JudgeCard(
-                    key = QmsFakeUpstream.RESPONSE_DRAFT_B,
-                    course = QmsFakeUpstream.COURSE_B,
-                    teacher = "未知教师",
-                    tag = "期末评教",
-                ),
-                JudgeCard(
-                    key = QmsFakeUpstream.RESPONSE_DRAFT_A,
-                    course = QmsFakeUpstream.COURSE_A,
-                    teacher = "${QmsFakeUpstream.LECTURER_A1}、${QmsFakeUpstream.LECTURER_A2}",
-                    tag = "期末评教",
-                ),
-            ),
-            unfinished.map { source.card(it) },
-        )
-
-        // 一键评教：PUT 一发，之后那份从未评里消失
-        runBlocking { source.judge(unfinished.last()) }
-        assertEquals(1, fake.qms.submitCalls.get())
-        assertEquals(QmsFakeUpstream.RESPONSE_DRAFT_A, fake.qms.submissions.single().first)
-        val (after, _) = runBlocking { source.load() }
-        assertEquals(listOf(QmsFakeUpstream.RESPONSE_DRAFT_B), after.map { it.responseId })
-
-        assertNotNull(source.undo, "QMS 能撤回（屏上那个按钮据此出现）")
-        assertTrue(source.confirmText.contains(QmsJudgeApi.DEFAULT_COMMENT))
     }
 
 
-    /** 真登录链之后走「校园卡」那一屏用的那个源（`:data` 的 `AppCampusCardSource`，桌面端`AppRoute.CampusCard` 就是它，缓存传 `null` ——桌面没有按账号分文件的宿主存储）。 */
+    /** 卡面与流水的字段级断言在 `:shared:data` 的 `CampusCardApiJvmTest`；这里只验桌面登录页那一步的预热与进门幂等。 */
     @Test
-    fun `真登录之后：校园卡自己走完 CAS，卡面与流水都读得出夹具样本`() = withFakeCampus {
+    fun `真登录之后：校园卡自己走完 CAS，登录页预热过它，进门不再重登`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
 
@@ -498,56 +367,12 @@ class DesktopAuthLibraryJvmTest {
         assertTrue(site.hasLogin, "登录页那一步应当把校园卡站点也登起来")
         assertEquals(landings, fake.campusCard.ticketLandings.get(), "会话还在新鲜窗口内，不该再走一遍 CAS")
         assertEquals(posts, fake.library.credentialPosts.get(), "也不该再提交一次凭据")
-
-        // ── 取数：`AppRoute.CampusCard` 那一屏用的就是这个源（缓存传 null）──
-        val source = AppCampusCardSource(site)
-        val card = runBlocking { source.card() }
-        assertEquals(CampusCardFakeUpstream.CARD_ACCOUNT, card.account)
-        assertEquals(CampusCardFakeUpstream.USER_NAME, card.name)
-        assertEquals(CampusCardFakeUpstream.STUDENT_NO, card.studentNo)
-        assertEquals(CampusCardFakeUpstream.BALANCE_CENTS / 100.0, card.balance)
-        assertEquals(CampusCardFakeUpstream.PENDING_CENTS / 100.0, card.pendingAmount)
-        assertEquals(CampusCardFakeUpstream.EXPIRE_DATE, card.expireDate)
-        assertEquals(CampusCardFakeUpstream.CARD_TYPE, card.cardType)
-        assertEquals(false, card.lostFlag)
-        assertEquals(false, card.frozenFlag)
-
-        // 屏首屏走的就是 `allTransactions`（最多 12 页、允许残缺），夹具只有一页 ⇒ 只打一枪
-        val transactions = runBlocking {
-            source.allTransactions(startDate = LocalDate(2026, 10, 1), endDate = LocalDate(2026, 10, 10))
-        }
-        assertEquals(CampusCardFakeUpstream.TOTAL, transactions.size)
-        assertEquals(
-            listOf(
-                CampusCardFakeUpstream.MERCHANT_CANTEEN,
-                CampusCardFakeUpstream.MERCHANT_CANTEEN,
-                "充值",
-                CampusCardFakeUpstream.MERCHANT_DUMPLING,
-                CampusCardFakeUpstream.MERCHANT_UNKNOWN,
-                CampusCardFakeUpstream.MERCHANT_CARD_CENTER,
-                CampusCardFakeUpstream.MERCHANT_REFUND,
-            ),
-            transactions.map { it.displayMerchant },
-        )
-        assertEquals(
-            listOf(
-                -CampusCardFakeUpstream.TX_LUNCH_AMOUNT_CENTS / 100.0,
-                -CampusCardFakeUpstream.TX_BREAKFAST_AMOUNT_CENTS / 100.0,
-                CampusCardFakeUpstream.TX_RECHARGE_AMOUNT_CENTS / 100.0,
-                -CampusCardFakeUpstream.TX_QRCODE_AMOUNT_CENTS / 100.0,
-                -CampusCardFakeUpstream.TX_UNKNOWN_OUT_AMOUNT_CENTS / 100.0,
-                CampusCardFakeUpstream.TX_UNKNOWN_IN_AMOUNT_CENTS / 100.0,
-                CampusCardFakeUpstream.TX_REFUND_AMOUNT_CENTS / 100.0,
-            ),
-            transactions.map { it.amount },
-        )
-        assertEquals(1, fake.campusCard.turnoverCalls.get(), "总数到齐 ⇒ 屏的首屏只打一页流水的枪")
     }
 
 
-    /** 真登录链之后走「空闲教室」那一屏用的那个源（`:data` 的 `AppEmptyRoomSource`，桌面端`AppRoute.EmptyRoom` 就是它：落盘传 `null`）。 */
+    /** 三档取数的字段级断言在 `:shared:data` 的 `EmptyRoomApiJvmTest`；这里只验桌面的装配：登录页不碰智慧教室，进屏后实时状态那一档自己把会话登起来。 */
     @Test
-    fun `真登录之后：空闲教室自己把智慧教室会话登起来，三档里两档读得出夹具样本`() = withFakeCampus {
+    fun `真登录之后：空闲教室自己把智慧教室会话登起来（登录页不预热它）`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
 
@@ -559,84 +384,19 @@ class DesktopAuthLibraryJvmTest {
         assertTrue(!js.hasLogin, "登录页那一步没有预热它（只有这一屏的一档要它）")
         assertEquals(0, fake.emptyRoom.tokenCalls.get(), "没进那一屏就不该走这一趟 CAS + 换令牌")
 
-        // ── 进屏：`AppRoute.EmptyRoom` 用的就是这个源 ──
+        // ── 进屏：`AppRoute.EmptyRoom` 用的就是这个源；第一枪实时状态自己 `ensureSite("js")` ⇒ 走完整 CAS + 用票换令牌 ──
         val source = AppEmptyRoomSource(auth.sessionManager)
-        assertEquals(
-            listOf(RoomSource.LIVE, RoomSource.CDN, RoomSource.DIRECT),
-            source.availableSources,
-            "桌面能提供三档（实时状态 / CDN 课表 / 直查教务）",
-        )
-
-        // 第一枪实时状态：源自己 `ensureSite("js")` ⇒ 走完整 CAS + 用票换令牌
-        val snapshot = runBlocking { source.liveSnapshot(EmptyRoomFakeUpstream.LIVE_CAMPUS, force = true) }
+        runBlocking { source.liveSnapshot(EmptyRoomFakeUpstream.LIVE_CAMPUS, force = true) }
         assertTrue(js.hasLogin, "实时状态那一档自己把智慧教室会话登起来了")
         assertEquals(1, fake.emptyRoom.ticketLandings.get(), "CAS 回跳只该落在 js 入口一次")
         assertEquals(1, fake.emptyRoom.tokenCalls.get(), "票据只该换一次令牌")
         assertTrue(fake.library.tickets.get() >= 1, "统一认证应当真签过 ticket")
-
-        // ── 教室列表与状态：全部来自夹具原文 ──
-        assertEquals(listOf(EmptyRoomFakeUpstream.BUILDING_A, EmptyRoomFakeUpstream.BUILDING_E), snapshot.buildings)
-        assertEquals(
-            listOf(
-                EmptyRoomFakeUpstream.ROOM_A101,
-                EmptyRoomFakeUpstream.ROOM_A102,
-                EmptyRoomFakeUpstream.ROOM_E303,
-                EmptyRoomFakeUpstream.ROOM_E305,
-            ),
-            snapshot.rooms.map { it.name },
-        )
-        assertEquals(2, snapshot.freeCount, "两间空闲")
-        assertEquals(1, snapshot.inUseCount, "一间「其它使用」（没排课但有人）")
-        assertEquals(1, snapshot.inClassCount, "一间上课中")
-        val inClass = snapshot.rooms.first { it.name == EmptyRoomFakeUpstream.ROOM_A101 }
-        assertEquals(EmptyRoomFakeUpstream.LIVE_COURSE, inClass.course)
-        assertEquals(EmptyRoomFakeUpstream.LIVE_TEACHER, inClass.teacher)
-        assertEquals(EmptyRoomFakeUpstream.LIVE_IN_CLASS_PEOPLE, inClass.people)
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A101, inClass.seats)
-
-        // ── CDN 那一档：屏进实时状态时会顺带取一份当天课表（按教室名对上课节条）──
-        val schedule = runBlocking {
-            source.rooms(
-                campus = EmptyRoomFakeUpstream.LIVE_CAMPUS,
-                buildings = snapshot.buildings.toSet(),
-                date = EmptyRoomFakeUpstream.DATE,
-                direct = false,
-                force = true,
-                onProgress = { _, _ -> },
-            )
-        }
-        val byName = schedule.associateBy { it.name }
-        assertEquals(EmptyRoomFakeUpstream.SEATS_A101, byName.getValue(EmptyRoomFakeUpstream.ROOM_A101).size)
-        assertEquals(
-            listOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0),
-            byName.getValue(EmptyRoomFakeUpstream.ROOM_A101).status,
-            "上午排满、下午空着（11 节状态）",
-        )
-        assertEquals(List(11) { 0 }, byName.getValue(EmptyRoomFakeUpstream.ROOM_A102).status)
-        assertTrue(fake.emptyRoom.cdnCalls.get() >= 1, "CDN 那一档应当打过夹具")
-
-        // 座位数（课表页的课程详情要显示「XX座」）
-        assertEquals(
-            EmptyRoomFakeUpstream.SEATS_A101,
-            runBlocking { source.seatCount(EmptyRoomFakeUpstream.ROOM_A101) },
-        )
-
-        // 桌面没有按账号分命名空间的宿主存储（传 null）⇒ 两处磁盘兜底都只能是 null
-        assertNull(source.readStaleLive(EmptyRoomFakeUpstream.LIVE_CAMPUS))
-        assertNull(
-            source.readStaleRooms(
-                EmptyRoomFakeUpstream.LIVE_CAMPUS,
-                setOf(EmptyRoomFakeUpstream.BUILDING_A),
-                EmptyRoomFakeUpstream.DATE,
-                direct = false,
-            ),
-        )
     }
 
 
-    /** 真登录链之后走「体育场馆」那一屏用的那个源（`:data` 的 `AppVenueSource`，桌面端`AppRoute.Venue` 就是它）。 */
+    /** 场馆列表、时段、订单、收藏的字段级断言在 `:data` 的 `VenueApiJvmTest`；这里只验桌面装配：登录页预热、进门幂等，以及桌面拖动编码合成的轨迹能被服务端认。 */
     @Test
-    fun `真登录之后：体育场馆走完 OAuth 与 CAS，读场馆列表时段，并拿到滑块剧本下的成功订单`() = withFakeCampus {
+    fun `真登录之后：体育场馆走完 OAuth 与 CAS，桌面滑块编码拖到缺口能下单成功`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
 
@@ -659,67 +419,10 @@ class DesktopAuthLibraryJvmTest {
         assertEquals(landings, fake.venue.ticketLandings.get(), "会话还在新鲜窗口内，不该再走一遍 CAS")
         assertEquals(posts, fake.library.credentialPosts.get(), "也不该再提交一次凭据")
 
-        // ── 取数：`AppRoute.Venue` 那一屏用的就是这个源 ──
+        // ── 下单：`AppRoute.Venue` 那一屏用的就是这个源；桌面能下单（滑块宿主就绪）、取消照旧能做 ──
         val source = AppVenueSource(site, canBook = true)
-        assertTrue(source.canBook, "Stage B 之后桌面能下单（滑块宿主就绪）")
-        assertTrue(source.canCancel, "取消不需要滑块 ⇒ 这一件照旧能做")
-
-        val venues = runBlocking { source.venues() }
-        assertEquals(
-            listOf(
-                VenueFakeUpstream.VENUE_A_NAME,
-                VenueFakeUpstream.VENUE_B_NAME,
-                "示例场馆丙",
-                "",
-                VenueFakeUpstream.VENUE_F_NAME,
-                "示例场馆庚",
-                "示例场馆辛",
-                VenueFakeUpstream.VENUE_ASCII_NAME,
-                VenueFakeUpstream.VENUE_GBK_NAME,
-            ),
-            venues.map { it.name },
-        )
-        assertEquals(2, fake.venue.listCalls.get(), "第一页满 8 条 ⇒ 必须再要一页")
-        assertEquals(VenueFakeUpstream.VENUE_A_ADDRESS, venues.first().address)
-        assertEquals(VenueFakeUpstream.VENUE_A_ICON, venues.first().iconType)
-        assertEquals(VenueFakeUpstream.VENUE_A_ADVANCE_DAY, venues.first().advanceDay)
-        assertEquals(VenueFakeUpstream.VENUE_A_ADVANCE_NUM, venues.first().advanceNum)
-
-        // 时段：可订 + 已占两路合并后按 (时段, 场地名) 排序
         val date = "2026-10-12"
         val slots = runBlocking { source.slots(VenueFakeUpstream.VENUE_A_ID, date) }
-        assertEquals(1, fake.venue.okCalls.get())
-        assertEquals(1, fake.venue.lockCalls.get())
-        assertEquals(
-            listOf(5101L, 5102L, 5105L, 5103L, 5104L, 5202L, 5201L),
-            slots.map { it.areaDetailId },
-        )
-        assertEquals(
-            listOf(7, 1, 5, 6, 1, 0, 0),
-            slots.map { it.surplus },
-            "status==1 才是可订（全满的兜到 1）；已占那两格剩余为 0",
-        )
-        assertEquals(date, slots.first().date, "date 用的是请求里那一天")
-        assertEquals(
-            listOf("场地1", "场地2", "场地3", "场地1", "预订", "场地1", "场地3"),
-            slots.map { it.areaName },
-        )
-
-        // 我的订单那一栏：两条（空 orderid 的行与数组里不是对象的元素都被丢掉）
-        val orders = runBlocking { source.orders(page = 1, pageSize = 20) }
-        assertEquals(
-            listOf(VenueFakeUpstream.ORDER_PAID_ID, VenueFakeUpstream.ORDER_PENDING_ID),
-            orders.orders.map { it.orderId },
-        )
-        assertEquals(2, orders.total)
-        assertEquals(false, orders.hasMore)
-
-        // 收藏：桌面与 App 看到的是同一份（`:core` 共享的 `VenueFavorites`，JVM 侧是内存 store）
-        val before = runBlocking { source.favorites() }
-        assertTrue(VenueFakeUpstream.VENUE_A_ID !in before, "这条用例开始时不该已收藏：$before")
-        assertTrue(runBlocking { source.toggleFavorite(VenueFakeUpstream.VENUE_A_ID) })
-        assertTrue(VenueFakeUpstream.VENUE_A_ID in runBlocking { source.favorites() })
-        assertTrue(!runBlocking { source.toggleFavorite(VenueFakeUpstream.VENUE_A_ID) }, "再翻一次回到原位")
 
         fake.venue.captchaScript = true
         val captcha = runBlocking { source.captcha(VenueFakeUpstream.VENUE_A_ID) }
@@ -862,114 +565,9 @@ class DesktopAuthLibraryJvmTest {
     }
 
 
-    /** 通知公告那一屏不需要登录（29 个源全是公开的公告页，屏一进门就自己爬），所以这一段验的是「外壳接的那条路真取得到数」。 */
+    /** 通知公告的字段级断言（教务处、化工学院含挑战、OA、合并、检索）在 `:shared:data` 的 `NotificationApiJvmTest`；`AppNoticeSource` 只是转调，这里只留桌面路由表那一行。 */
     @Test
-    fun `真登录之后：通知公告直连学校站点，教务处、化工学院（含挑战）与 OA 都读出夹具样本`() = withFakeCampus {
-        val (auth, _) = newAuth()
-        assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
-
-        // ── 屏用的就是这个源（`AppRoute.Notification` 那一段）；它一个站点会话都不需要 ──
-        val source = AppNoticeSource()
-
-        // ── 教务处：屏的默认来源（夹具覆盖面里的第一个）──
-        val jwc = runBlocking { source.page(NotificationSource.JWC, 1) }
-        assertEquals(
-            listOf(
-                NotificationFakeUpstream.JWC_TITLE_1,
-                NotificationFakeUpstream.JWC_TITLE_2,
-                NotificationFakeUpstream.JWC_TITLE_3,
-            ),
-            jwc.items.map { it.title },
-        )
-        assertEquals(
-            listOf(
-                NotificationFakeUpstream.JWC_DATE_1,
-                NotificationFakeUpstream.JWC_DATE_2,
-                NotificationFakeUpstream.JWC_DATE_3,
-            ),
-            jwc.items.map { it.date.toString() },
-        )
-        assertEquals(
-            listOf(
-                NotificationFakeUpstream.JWC_TAG,
-                NotificationFakeUpstream.JWC_TAG,
-                NotificationFakeUpstream.JWC_TAG,
-            ),
-            jwc.items.map { it.tags.single() },
-        )
-        assertTrue(jwc.hasMore, "「下页」那条在 ⇒ 屏还能往下翻")
-
-        // ── 化工学院：动态挑战那一路（那一枪真打过：夹具手里有提交计数）──
-        val clet = runBlocking { source.page(NotificationSource.CLET, 1) }
-        assertEquals(1, fake.notification.challengeAccepts.get(), "挑战应当恰好解过一次")
-        assertEquals(listOf(
-            NotificationFakeUpstream.CLET_TITLE_1,
-            NotificationFakeUpstream.CLET_TITLE_2,
-            NotificationFakeUpstream.CLET_TITLE_3,
-        ), clet.items.map { it.title })
-        // 拆分日期模板（`<span><b>MM/DD</b>YYYY</span>`）拼回来的
-        assertEquals(
-            listOf(
-                NotificationFakeUpstream.CLET_DATE_1,
-                NotificationFakeUpstream.CLET_DATE_2,
-                NotificationFakeUpstream.CLET_DATE_3,
-            ),
-            clet.items.map { it.date.toString() },
-        )
-        assertEquals(1, fake.notification.cletListCalls.get(), "通过挑战之后才取到列表")
-
-        // ── OA：另一族爬虫（表格行 + `页次`）──
-        val oa = runBlocking { source.page(NotificationSource.OA, 1) }
-        assertEquals(
-            listOf(
-                NotificationFakeUpstream.OA_TITLE_1,
-                NotificationFakeUpstream.OA_TITLE_2,
-                NotificationFakeUpstream.OA_TITLE_3,
-            ),
-            oa.items.map { it.title },
-        )
-        assertEquals(
-            listOf(
-                NotificationFakeUpstream.OA_DEPT_1,
-                NotificationFakeUpstream.OA_DEPT_2,
-                NotificationFakeUpstream.OA_DEPT_3,
-            ),
-            oa.items.map { it.tags.single() },
-            "部门取的是 `td.timedate1` 里「部门（日期）」那一半",
-        )
-
-        // ── 合并（屏的「合并模式」那条路）：9 条按日期倒序，没人被静默跳过 ──
-        val merged = runBlocking {
-            source.merged(
-                listOf(NotificationSource.JWC, NotificationSource.CLET, NotificationSource.OA),
-                1,
-            )
-        }
-        assertEquals(9, merged.items.size)
-        assertEquals(
-            NotificationFakeUpstream.CLET_DATE_3,
-            merged.items.first().date.toString(),
-            "按日期倒序：10-09 那条在最前",
-        )
-        assertEquals(NotificationFakeUpstream.JWC_DATE_1, merged.items[2].date.toString())
-        assertTrue(merged.skipped.isEmpty(), "三个源都在 ⇒ 屏上不该出现「暂不可达」那一行")
-        assertTrue(merged.hasMore)
-
-        // ── 站内检索：走站自己的博达检索（关键词 Base64 放在 newskeycode2 里）──
-        val searched = runBlocking {
-            source.search(listOf(NotificationSource.JWC), NotificationFakeUpstream.SEARCH_KEYWORD)
-        }
-        assertEquals(
-            listOf(NotificationFakeUpstream.SEARCH_TITLE_1, NotificationFakeUpstream.SEARCH_TITLE_2),
-            searched.items.map { it.title },
-        )
-        assertEquals(
-            NotificationFakeUpstream.SEARCH_KEYWORD,
-            fake.notification.lastSearchKeyword.get(),
-            "夹具把 Base64 解回来逐字比对",
-        )
-
-        // ── 路由那一行：这条已经从「还没搬」挪进「真能用」──
+    fun `通知公告在「真能用」那一栏里`() {
         assertTrue(
             DESKTOP_SUPPORTED_ROUTES.any { it.first == AppRoute.Notification },
             "通知公告该在「真能用」那一栏里",
@@ -1123,87 +721,18 @@ class DesktopAuthLibraryJvmTest {
         assertEquals(LibraryFakeUpstream.LIBRARY_BASE, LibraryPages.BASE_URL)
     }
 
-    // ══════ 黄页：另一条免登录的路（Ktor 接口 ⇒ 用 MockEngine，不需要服务器）══════
-
-    @Test
-    fun `黄页：免登录就能取到机构通讯录（停用的被滤掉，按 sort 与 id 排序）`() {
-        // 没有 `withFakeCampus`：这条根本不需要会话，也不走 `HttpClients.base`
-        //（`:core` 的 `YellowPageApi` 收一个 `HttpClient`，端口在调用方一侧）。
-        val data = runBlocking { YellowPageApi(mockYellowPageClient()).getData() }
-
-        assertEquals(listOf("教务处", "学生工作部（处）"), data.categories.map { it.name })
-        // (sort, id) 升序：(1,11) → (1,20) → (2,12)
-        assertEquals(
-            listOf("教学运行中心", "学生事务大厅", "综合办公室"),
-            data.departments.map { it.name },
-        )
-        // 电话里的 `/` 拆成两条（`phoneItems`），屏上因此有两个可拨号码
-        assertEquals(listOf("029-82668891", "029-82668892"), data.departments[1].phoneItems)
-        assertEquals("2026年08月01日", data.updateTime)
-    }
-
-    // ══════ 教师检索：另一条免登录的路（OkHttpClient 可注入 ⇒ 一条拦截器，不需要服务器）══════
-
-    @Test
-    fun `教师检索：免登录就能检索到教师，缺的主页地址由英文接口补齐`() {
-        // 同样不需要 `withFakeCampus`：`FacultyApi` 的 `OkHttpClient` 可注入，端口在调用方一侧。
-        val api = FacultyApi(mockFacultyClient())
-        val page = runBlocking { api.search() }
-
-        assertEquals(4, page.total)
-        assertEquals(listOf(20101L, 20102L, 20103L, 20104L), page.members.map { it.teacherId })
-        // 名字两边的空格被 trim（夹具里刻意带着空格）
-        assertEquals("示例甲", page.members[0].name)
-        // 第 2 行在中文接口里没有 url ⇒ 英文接口按 teacherId 补上（电气学院过半的人都这样）
-        assertTrue(
-            page.members[1].homepageUrl.contains("example-b"),
-            "英文接口应把主页地址补上：${page.members[1].homepageUrl}",
-        )
-        // 第 4 行是站外地址（ORCID）⇒ 原样返回、不算「空」，不该被英文接口覆盖
-        assertEquals("https://orcid.org/0000-0000-0000-0000", page.members[3].homepageUrl)
-
-        // 四张筛选 id 表从 search.jsp 的 HTML 里解析（免登录）
-        val filters = runBlocking { api.loadFilters() }
-        assertTrue(filters.colleges.isNotEmpty(), "学院表应解析出来：$filters")
-    }
-
     // ══════ 电子成绩单（dzpz）：自己走 OAuth2 + CAS 的那条路 ══════
 
+    /** 成绩单七步与 PDF 下载的断言在 `:shared:data` 的 `TranscriptApiJvmTest`；这里只验桌面的进门与路由表。 */
     @Test
-    fun `真登录之后：电子凭证自己走完 OAuth2 与 CAS，成绩单七步读出夹具样本`() = withFakeCampus {
+    fun `真登录之后：电子凭证走桌面进门那一发登得上，且在「真能用」那一栏`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
 
         // 登录页那一步只是「尽力预热」，所以这里显式确保一次（这正是 `DesktopSiteGate` 干的事：
         // 它调的就是 `auth.ensureSession(siteKey)` → `SessionManager.ensureSite(...)`）
-        val site = runBlocking { auth.ensureSession(DesktopAuth.DZPZ_SITE_KEY) }
-            .let { auth.sessionManager.getSite(DesktopAuth.DZPZ_SITE_KEY) }
-        assertTrue(site.hasLogin, "dzpz 应当在假上游上登得上")
-        assertEquals(
-            DzpzFakeUpstream.OA_ID,
-            site.localToken["user_id"],
-            "OA id 来自 loginidweaver cookie（DzpzSession.onLoginSuccess 那两行）",
-        )
-
-        val source = AppTranscriptSource(site)
-        val (pdf, info) = runBlocking {
-            val ctx = source.loadCreateForm(DzpzDocuments.TRANSCRIPT.workflowId)
-            val type = ctx.typeOptions.single().value
-            val linkage = source.getLinkageData(ctx, type)
-            val first = source.submitCreate(ctx, linkage, type)
-            source.generatePreviewPdf(ctx.workflowId, type, first.requestId)
-            val second = source.reloadAndForward(ctx, first, type)
-            val info = source.getDownloadInfo(second)
-            source.downloadPdf(info.downloadUrl) to info
-        }
-
-        assertEquals(DzpzFakeUpstream.PDF_FILENAME, info.filename)
-        assertEquals(DzpzFakeUpstream.PDF_FILESIZE, info.filesize)
-        assertEquals(DzpzFakeUpstream.PDF_BYTES.toList(), pdf.toList())
-        assertEquals(DzpzFakeUpstream.PDF_REFERER, fake.dzpz.downloadReferer)
-        // 两次提交都真打过（夹具把原文留着，学号是从联动那一枪的响应里拿的）
-        assertEquals(2, fake.dzpz.submitBodies.size)
-        assertTrue(DzpzFakeUpstream.STUDENT_ID in fake.dzpz.submitBodies.first())
+        runBlocking { auth.ensureSession(DesktopAuth.DZPZ_SITE_KEY) }
+        assertTrue(auth.sessionManager.getSite(DesktopAuth.DZPZ_SITE_KEY).hasLogin, "dzpz 应当在假上游上登得上")
 
         // 路由那一行：这条也进了「真能用」
         assertTrue(
@@ -1255,27 +784,15 @@ class DesktopAuthLibraryJvmTest {
 
     // ══════ 考勤（bk-kq.xjtu.edu.cn）：自己走直连业务站那条链 ══════
 
+    /** 学期、流水、打卡流水的字段级断言在 `:shared:data` 的 `AttendanceApiJvmTest`；这里只验桌面的进门与路由表。 */
     @Test
-    fun `真登录之后：考勤自己走完直连业务站链，学期与请假读出夹具样本`() = withFakeCampus {
+    fun `真登录之后：考勤走桌面进门那一发登得上，且在「真能用」那一栏`() = withFakeCampus {
         val (auth, _) = newAuth()
         assertTrue(login(auth), "用假下游的账号密码应当登得上：${auth.loginState}")
 
         // 登录页那一步只是「尽力预热」，这里显式确保一次（这正是 `DesktopSiteGate` 干的事）
         runBlocking { auth.ensureSession(DesktopAuth.ATTENDANCE_SITE_KEY) }
-        val site = auth.sessionManager.getSite(DesktopAuth.ATTENDANCE_SITE_KEY)
-        assertTrue(site.hasLogin, "考勤应当在假上游上登得上")
-        assertEquals(AttendanceFakeUpstream.TOKEN, site.localToken["business_token"], "业务令牌来自换票那一枪")
-        assertEquals(
-            "https://bk-kq.xjtu.edu.cn/sa",
-            site.localToken[AttendanceSession.BASE_URL_KEY],
-            "根地址来自 resolvedBaseUrl（本科那套部署）",
-        )
-
-        val source = AppAttendanceSource(site)
-        val (terms, records) = runBlocking { source.getTermList() to source.getWaterRecords() }
-        assertEquals(AttendanceFakeUpstream.TERM_CURRENT_CODE, terms.first().code)
-        assertTrue(records.isNotEmpty())
-        assertEquals(AttendanceFakeUpstream.TOKEN, fake.attendance.lastBusinessToken, "业务请求要带会话装饰器的令牌头")
+        assertTrue(auth.sessionManager.getSite(DesktopAuth.ATTENDANCE_SITE_KEY).hasLogin, "考勤应当在假上游上登得上")
 
         // 路由那一行：这条也进了「真能用」
         assertTrue(
@@ -1283,25 +800,4 @@ class DesktopAuthLibraryJvmTest {
             "考勤该在「真能用」那一栏里",
         )
     }
-
-    @Test
-    fun `真登录之后：考勤流水与打卡流水按夹具字段读出`() = withFakeCampus {
-        val (auth, _) = newAuth()
-        assertTrue(login(auth))
-        runBlocking { auth.ensureSession(DesktopAuth.ATTENDANCE_SITE_KEY) }
-        val site = auth.sessionManager.getSite(DesktopAuth.ATTENDANCE_SITE_KEY)
-        val source = AppAttendanceSource(site)
-
-        val records = runBlocking { source.getWaterRecords(AttendanceFakeUpstream.TERM_CURRENT_BH, "2026-09-01", "2026-09-30") }
-        assertEquals(2, records.size)
-        assertEquals(AttendanceFakeUpstream.COURSE_NAME, records.first().courseName)
-        assertEquals(WaterType.LATE, records.first().status, "按日期降序，最近那条（09-18 迟到）在前")
-        assertEquals(AttendanceFakeUpstream.ROOM, records.first().location)
-
-        val streams = runBlocking { source.getStreams("2026-09-01", "2026-09-30") }
-        assertEquals(1, streams.size)
-        assertTrue(streams.single().effective)
-        assertEquals("WEB", fake.attendance.lastSystemHeader, "业务请求要带 X-System（网页端同款）")
-    }
-
 }

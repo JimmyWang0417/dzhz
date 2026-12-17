@@ -42,7 +42,7 @@ object LmsDeadlineScheduler {
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        val on = ReminderStore.isEnabled(app, ReminderKind.LMS) || ReminderStore.isEnabled(app, ReminderKind.LMS_MESSAGE)
+        val on = ReminderStore.isEnabled(ReminderKind.LMS) || ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)
         if (!on || !HeadlessSessions.hasAccount()) {
             wm.cancelUniqueWork(UNIQUE)
             return

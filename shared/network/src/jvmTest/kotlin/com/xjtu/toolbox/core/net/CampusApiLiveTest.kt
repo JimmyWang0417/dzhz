@@ -12,10 +12,7 @@ class CampusApiLiveTest {
 
     @Test
     fun realEndpoints() {
-        if (!enabled) {
-            println("[探针] 跳过真服务器测试；设 TOOLBOX_PROBE_LIVE=1 启用（base=$baseUrl）")
-            return
-        }
+        org.junit.Assume.assumeTrue("设 TOOLBOX_PROBE_LIVE=1 才连本机 campus-api（base=$baseUrl）", enabled)
         runBlocking {
             val jar = MemoryCookieJar()
             val client = createToolboxClient(cookieStorage = jar)

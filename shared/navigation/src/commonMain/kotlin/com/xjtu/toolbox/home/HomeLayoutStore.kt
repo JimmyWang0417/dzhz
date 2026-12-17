@@ -172,12 +172,7 @@ class HomeLayoutStore(
         quickRoutes: List<AppRoute> = emptyList(),
         extra: List<AppService> = emptyList(),
     ): HomeLayout {
-        // 网格曾经可以关掉（自由摆放）：关过的存档在这里取整落盘一次，之后永远按网格
-        if (!store.getBoolean(KEY_LEGACY_GRID, true)) {
-            saved?.let { store.putString(KEY_LAYOUT, HomeLayoutCodec.encode(it.snapToGrid().withoutEmptyGroups())) }
-            store.remove(KEY_LEGACY_GRID)
-        }
-        val stored = saved ?: migrateFromWidgetLayout(accountType)
+        val stored = saved
         return (
             stored?.let { withPluginGroup(withEveryService(it, accountType), extra) }
                 ?: HomeLayoutDefaults.of(accountType, quickRoutes, extra)
@@ -231,24 +226,6 @@ class HomeLayoutStore(
         }
         store.putString(KEY_LAYOUT, HomeLayoutCodec.encode(placed))
         return placed
-    }
-
-    /**
-     * 把 dev 上那套「小组件」的排版迁成卡片组——**兼容必备**：升级不能把用户摆好的分组、
-     * 标题、颜色、尺寸与顺序弄丢（那套实现已经并进卡片组，没有第二个渲染器能读它）。
-     *
-     * 只在「还没有卡片组存档、但有旧布局」时做一次：迁完把结果写进 `home_cards_layout`，
-     * 下次 `saved` 就有值了。**旧键 `home_widgets` 不删**——留着不占多少地方，万一要回滚或
-     * 再迁一次还有得读。这里不动 revision：本方法是读的一端，在组合里 bump 会触发多余重组。
-     */
-    private fun migrateFromWidgetLayout(accountType: AccountType): HomeLayout? {
-        val lines = store.getString(KEY_LEGACY_WIDGETS)?.split('\n')?.filter { it.isNotBlank() }
-        if (lines.isNullOrEmpty()) return null
-        val available = AppServices.homeFor(accountType).map { it.route.id }.toSet()
-        val migrated = HomeWidgetMigration.decode(lines, available) ?: return null
-        val normalized = migrated.withoutEmptyGroups()
-        store.putString(KEY_LAYOUT, HomeLayoutCodec.encode(normalized))
-        return normalized
     }
 
     fun save(layout: HomeLayout) {
@@ -382,13 +359,6 @@ class HomeLayoutStore(
         // 与格位快照，必须换个键，否则两边会互相覆盖（合并 dev 时踩到过）。
         private const val KEY_LAYOUT = "home_cards_layout"
 
-/**
- * dev 上那套「小组件」布局的键（`SettingsStore.homeWidgets` 同一个）。只**读**：
- * 升级时把用户摆好的排版迁成卡片组（见 `load` 里的 `migrateFromWidgetLayout`）。
- */
-private const val KEY_LEGACY_WIDGETS = "home_widgets"
-        /** 旧的网格开关：只在读取时用来把自由摆放的存档取整一次。 */
-        private const val KEY_LEGACY_GRID = "home_grid"
 private const val KEY_CARD_CORNER = "home_card_corner"
         private const val KEY_LIQUID_REFRACTION = "home_liquid_refraction"
         private const val KEY_BACKGROUND_MODE = "home_background_mode"

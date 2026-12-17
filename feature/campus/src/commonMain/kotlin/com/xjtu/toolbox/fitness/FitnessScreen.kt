@@ -181,7 +181,7 @@ fun FitnessScreen(
     }
 
     LaunchedEffect(source) { loadYears() }
-    com.xjtu.toolbox.ui.components.ReportToPidai("体测查询", hint = "要我帮你看看体测各项和薄弱项吗？") {
+    com.xjtu.toolbox.ui.components.ReportToPidai("体测查询", hint = "要我帮你看看哪项最好提分吗？") {
         val s = score ?: return@ReportToPidai null
         com.xjtu.toolbox.ui.components.pidaiSnapshot {
             filter("学年", selectedYear?.name)
@@ -394,7 +394,7 @@ private fun FitnessItemRow(item: FitnessItem) {
     }
 }
 
-// ── `String.format("%.1f"/"%.0f")` 的跨端等价实现（JVM 专属，且是默认导入） ──
+// ── 数字文案（Float 版，舍入口径与 formatFixed 不同，单独留着） ──
 
 private fun int0(value: Float): String = value.roundToInt().toString()
 

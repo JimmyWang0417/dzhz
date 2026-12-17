@@ -25,10 +25,10 @@ object AgentResponsesFormat {
     fun input(messages: List<JsonElement>): JsonArray = buildJsonArray {
         messages.forEach { el ->
             val m = el as? JsonObject ?: return@forEach
-            when (val role = m.str("role")) {
+            when (val role = m.stringField("role")) {
                 "tool" -> add(buildJsonObject {
                     put("type", "function_call_output")
-                    put("call_id", m.str("tool_call_id"))
+                    put("call_id", m.stringField("tool_call_id"))
                     put("output", textOf(m["content"]))
                 })
                 "assistant" -> {
@@ -42,9 +42,9 @@ object AgentResponsesFormat {
                         val fn = call["function"] as? JsonObject
                         add(buildJsonObject {
                             put("type", "function_call")
-                            put("call_id", call.str("id"))
-                            put("name", fn?.str("name").orEmpty())
-                            put("arguments", fn?.str("arguments").orEmpty().ifBlank { "{}" })
+                            put("call_id", call.stringField("id"))
+                            put("name", fn?.stringField("name").orEmpty())
+                            put("arguments", fn?.stringField("arguments").orEmpty().ifBlank { "{}" })
                         })
                     }
                 }
@@ -121,14 +121,11 @@ object AgentResponsesFormat {
         }
     }
 
-    private fun JsonObject.str(key: String): String =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-
     /** content 可能是字符串，也可能是多段数组；只要文字。 */
     private fun textOf(content: JsonElement?): String = when (content) {
         is JsonPrimitive -> if (content.isString) content.content else ""
         is JsonArray -> content.mapNotNull { part ->
-            (part as? JsonObject)?.takeIf { it.str("type") == "text" || it.str("type") == "input_text" }?.str("text")
+            (part as? JsonObject)?.takeIf { it.stringField("type") == "text" || it.stringField("type") == "input_text" }?.stringField("text")
         }.joinToString("\n")
         else -> ""
     }
@@ -138,13 +135,13 @@ object AgentResponsesFormat {
         is JsonArray -> buildJsonArray {
             content.forEach { part ->
                 val p = part as? JsonObject ?: return@forEach
-                when (p.str("type")) {
+                when (p.stringField("type")) {
                     "text" -> add(buildJsonObject {
                         put("type", "input_text")
-                        put("text", p.str("text"))
+                        put("text", p.stringField("text"))
                     })
                     "image_url" -> {
-                        val url = (p["image_url"] as? JsonObject)?.str("url") ?: p.str("image_url")
+                        val url = (p["image_url"] as? JsonObject)?.stringField("url") ?: p.stringField("image_url")
                         add(buildJsonObject {
                             put("type", "input_image")
                             put("image_url", url)

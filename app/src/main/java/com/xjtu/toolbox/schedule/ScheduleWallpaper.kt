@@ -18,6 +18,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
 import kotlin.math.min
 
 /** 壁纸底色。 */
@@ -37,7 +38,6 @@ internal data class WallpaperOptions(
 
 /** 一周课表画成整屏壁纸：渐变底上一张圆角卡片，左边节次与钟点，课程色与课表页一致。 */
 internal object ScheduleWallpaper {
-    private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
     private const val DAYTIME_SECTIONS = 8
 
     fun render(
@@ -137,7 +137,7 @@ internal object ScheduleWallpaper {
         text.textSize = 11 * u * s
         text.textAlign = Paint.Align.CENTER
         for (d in 0 until days) {
-            canvas.drawText(DAY_NAMES[d], gridLeft + colW * (d + 0.5f), gridTop - dayH * 0.35f, text)
+            canvas.drawText(WEEKDAY_NAMES_ZH[d], gridLeft + colW * (d + 0.5f), gridTop - dayH * 0.35f, text)
         }
 
         // 节次与开始钟点；中午、傍晚两处断开画一道稍重的线

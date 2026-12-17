@@ -19,8 +19,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 整页壁纸：没选图时是主题色铺开的大渐变（很浅，正文和底栏照常清楚）；选了图就铺图片，
  * 上面盖主题底色，盖到正文看得清为止（见 WallpaperCover）。
  *
- * 它原来住在 `HomeWidgetGrid.kt`（dev 的小组件那套）里。小组件实现并进卡片组后那个文件删了，
- * 但**经典分类卡**这一屏还在用它，所以单独搬出来留在这里。
+ * 只有经典分类卡这一屏用它。
  */
 @Composable
 internal fun HomeWallpaper(

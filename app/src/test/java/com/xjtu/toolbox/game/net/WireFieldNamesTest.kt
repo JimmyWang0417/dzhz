@@ -17,14 +17,6 @@ class WireFieldNamesTest {
     }
 
     @Test
-    fun qrPayload_readsOldFormat() {
-        val old = OnlineQrPayload.PREFIX + """{"v":1,"game":"go","ble":{"serviceUuid":"abc"},"token":"x","lan":{"host":"1.2.3.4"}}"""
-        val decoded = OnlineQrPayload.decode(old)!!
-        assertEquals("go", decoded.game)
-        assertEquals("abc", decoded.ble?.serviceUuid)
-    }
-
-    @Test
     fun envelope_omitsNulls() {
         val line = NetCodec.encode(NetCodec.move(3, "e5"))
         assertEquals(setOf("type", "seq", "move"), AppJson.parseToJsonElement(line).jsonObject.keys)

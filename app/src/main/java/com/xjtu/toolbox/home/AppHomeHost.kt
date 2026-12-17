@@ -255,9 +255,14 @@ internal fun rememberAppHome(
 
     // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
     val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) {
+        // 写「怎么连」而不只是「在哪」：手动指定了连接模式的直接写模式；自动检测在校外又开着「全部经 WebVPN」的，
+        // 写成全经网关（这时 App 里所有站点都走网关，和只有部分站点走网关的普通校外不一样）
         val (netLabel, netTone) = when {
             !loginState.hasNetwork -> "无网络连接" to HomeTone.ALERT
+            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
+            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
             loginState.isOnCampus == true -> "校园网" to HomeTone.NORMAL
+            loginState.isOnCampus == false && loginState.allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
             loginState.isOnCampus == false -> "非校园网" to HomeTone.ACCENT
             else -> "检测中" to HomeTone.MUTED
         }
@@ -360,23 +365,11 @@ internal fun rememberAppHome(
                         icon = HomeHero.LOGIN_ICON,
                         title = "登录后查看课表和余额",
                     )
-                    !isScheduleReminderLoaded -> HomeNextUp(
-                        icon = HomeHero.LOADING_ICON,
-                        title = "正在读取今日安排…",
-                    )
-                    // 学期代码 / 开学日期缺失或缓存读挂了，和「真没课」不是一回事：
-                    // 这里说「去同步」，真空着才说「接下来两周没有安排」。点击都是进课表页。
-                    scheduleDataMissing -> HomeNextUp(
-                        icon = HomeHero.MISSING_ICON,
-                        title = "课表还没同步",
-                        detail = "点这里去同步",
-                        route = AppRoute.Schedule,
-                    )
-                    else -> HomeNextUp(
-                        icon = HomeHero.EMPTY_ICON,
-                        title = HomeHero.NOTHING_TITLE,
-                        detail = "问问小岱怎么安排",
-                        route = AppRoute.Schedule,
+                    else -> HomeHero.placeholder(
+                        loaded = isScheduleReminderLoaded,
+                        scheduleMissing = scheduleDataMissing,
+                        loadingTitle = "正在读取今日安排…",
+                        emptyDetail = "问问小岱怎么安排",
                     )
                 }
                 return if (demo == null) withHomeHints(context, next, mealHint, freeGap) else next

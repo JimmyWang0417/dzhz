@@ -155,12 +155,6 @@ internal fun PidaiOrb(
         modifier
             .then(if (anchor != null) Modifier.elementAnchor(anchor) else Modifier)
             .onGloballyPositioned { onBoundsChange(it.boundsInRoot()) }
-            .graphicsLayer {
-                val k = currentShown()
-                alpha = k
-                scaleX = 0.6f + 0.4f * k
-                scaleY = 0.6f + 0.4f * k
-            }
             // 只看不吃：手势归里面的小岱，这里只为了让玻璃跟着按下去
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -180,12 +174,24 @@ internal fun PidaiOrb(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        // 带投影的两种主体（玻璃、圆盘）放在下面那层整体缩放 / 变淡外面，各自按 shown 画（#992）：
+        // 投影画在主体边界外，套进半透明的整层就会被那张离屏图裁成矩形。玻璃的 scale / alpha 已经乘了 shown
+        if (ownGlass != null && backdrop != null) CouiGlassOrb(backdrop, ownGlass, Modifier.size(GLASS_BAR_HEIGHT))
+        if (disc) OrbDisc(body, fade = { currentShown() * currentFade() }, scale = { 0.6f + 0.4f * currentShown() })
+        // 其余（表情、光晕、声波纹、星标）都在球的圆里面，整层变淡裁不到
+        Box(
+            Modifier.graphicsLayer {
+                val k = currentShown()
+                alpha = k
+                scaleX = 0.6f + 0.4f * k
+                scaleY = 0.6f + 0.4f * k
+            },
+            contentAlignment = Alignment.Center,
+        ) {
         // 没有圆盘的两种栏：声波纹画在小岱后面
         if (phase != VoicePhase.IDLE && glass == null && !disc) {
             VoiceRipples(phase, level = { voice?.level ?: 0f }, color = MiuixTheme.colorScheme.primary, modifier = Modifier.size(46.dp))
         }
-        if (ownGlass != null && backdrop != null) CouiGlassOrb(backdrop, ownGlass, Modifier.size(GLASS_BAR_HEIGHT))
-        if (disc) OrbDisc(body, fade = { currentFade() })
         if (glass != null || disc) OrbGlow(body, fade = { currentFade() })
         PidaiNavButton(
             onClick = onTap,
@@ -232,6 +238,7 @@ internal fun PidaiOrb(
                     VoiceCapsule(phase = phase, armed = armed, level = { voice?.level ?: 0f })
                 }
             }
+        }
         }
     }
 }
@@ -361,20 +368,25 @@ private fun OrbGlow(body: OrbBody, fade: () -> Float = { 1f }) {
  * 投影是中性的。不透明，所以不随页面变色。
  */
 @Composable
-private fun OrbDisc(body: OrbBody, fade: () -> Float = { 1f }) {
+private fun OrbDisc(body: OrbBody, fade: () -> Float = { 1f }, scale: () -> Float = { 1f }) {
     val base = MiuixTheme.colorScheme.surfaceContainerHigh
     val dark = base.luminance() < 0.5f
     Box(
         Modifier
             .size(GLASS_BAR_HEIGHT)
+            // 透明度、缩放和投影放在同一层：阴影由父层画在这层外面、按这层的透明度一起淡。
+            // 分成「外层设透明度 + 里层出投影」两层的话，半透明时外层整层离屏，投影被裁在圆盘的方框上（#992）
             .graphicsLayer {
                 alpha = fade()
-                val k = body.scale()
+                val k = body.scale() * scale()
                 scaleX = k
                 scaleY = k
+                shadowElevation = 10.dp.toPx()
+                shape = CircleShape
+                clip = true
+                ambientShadowColor = Color.Black.copy(alpha = 0.5f)
+                spotShadowColor = Color.Black.copy(alpha = 0.6f)
             }
-            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.5f), spotColor = Color.Black.copy(alpha = 0.6f))
-            .clip(CircleShape)
             .drawBehind {
                 drawRect(base)
                 drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.1f else 0.6f), 0.55f to Color.Transparent))

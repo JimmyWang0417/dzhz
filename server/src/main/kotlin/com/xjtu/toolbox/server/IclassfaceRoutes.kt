@@ -52,7 +52,7 @@ internal data class IclassfaceRecordsData(
     val records: List<IclassfaceRecordDto>,
 )
 
-/** 一条签到记录（`:core` 的 [CheckinRecord] 的线上形状，去掉姓名与学号 —— 见文件头 KDoc）。 */
+/** 一条签到记录（`:shared:model` 的 [CheckinRecord] 的线上形状，去掉姓名与学号 —— 见文件头 KDoc）。 */
 @Serializable
 internal data class IclassfaceRecordDto(
     /** 上游原文的 `2026-06-04 14:14:37`（服务端时区的墙上时间；本契约唯一一处不转 ISO-8601 的时间）。 */

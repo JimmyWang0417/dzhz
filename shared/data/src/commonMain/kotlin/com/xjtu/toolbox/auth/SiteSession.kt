@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import com.xjtu.toolbox.error.UserFacingFailure
@@ -53,6 +54,8 @@ abstract class SiteSession(
      *   VPN（操作系统层面，非本 App 的 WebVPN）或回到校园网。护网结束后部分域名
      *   （如 jwxt、lms）已放开公网直连，`false` 的站点在这类场景下才恰好校外可用，
      *   但这取决于学校当前的网络策略，并非本字段保证的行为。
+     *   用户打开实验开关「校外全部经 WebVPN」时（[SessionManager.allSitesViaWebVpn]），
+     *   `false` 的站点也跟随全局模式，校外经网关。
      */
     val mustUseWebVpn: Boolean = true,
 ) : SiteRequest {
@@ -247,11 +250,15 @@ abstract class SiteSession(
             throw e
         }
         // 校内外还没判定完时，跟随全局模式的站点先等：按旧模式去连校内地址，校外会白等到连接超时
-        if (mustUseWebVpn) mgr?.awaitAccessMode()
+        if (mgr?.followsAccessMode(this) ?: mustUseWebVpn) mgr?.awaitAccessMode()
         checkSessionGuard()
         if (currentAccessMode == AccessMode.WEBVPN) {
             mgr?.ensureWebVpnLogin(foreground = !silent)
         }
+        // 探活 / 登录途中可能换绑（切网、切账号、切换「校外全部经 WebVPN」）：bind() 会清空内存会话态，
+        // 旧 backend 的结论一律丢弃，并在释放登录锁后针对当前绑定重试，不让本次调用误报成功（CodeRabbit）。
+        while (true) {
+        var rebindRetry = false
         loginLock.withLock {
             checkSessionGuard()
             // 传入凭据所属账号的代数校验：排队等锁期间切了账号，旧凭据绝不能登进新账号的会话
@@ -276,21 +283,47 @@ abstract class SiteSession(
                     val valid = withContext(Dispatchers.IO) { checkSessionGuard(); validateLogin() }
                     checkSessionGuard()
                     if (valid != false) {
-                        // 探活途中换了绑：结论属于另一边，这边下次再确认
-                        if (rebound()) return
+                        // 探活途中换了绑：结论属于另一边，丢弃并对当前绑定重试
+                        if (rebound()) {
+                            rebindRetry = true
+                            return@withLock
+                        }
                         lastValidatedAt = elapsedRealtimeMs()
                         // 真探过才给快照续期（同时保存探活时刷新的令牌）；
                         // 没探活的只在登录时存，年龄上限对它们就是会话年龄
                         if (valid == true) saveSnapshot(bound)
                         return
                     }
+                    // 探活失败：在同一把锁里确认代数没变再作废。探活途中换过绑（如切换「校外全部经 WebVPN」
+                    // 重绑）的话，结论属于旧 backend，丢弃这次失效结果，别删掉当前 backend 的快照。
+                    val reboundOnFailure = synchronized(stateLock) {
+                        if (rebound()) {
+                            true
+                        } else {
+                            invalidateLogin()
+                            false
+                        }
+                    }
+                    if (reboundOnFailure) {
+                        rebindRetry = true
+                        return@withLock
+                    }
                 } catch (e: IOException) {
                     Log.w(TAG, "[$siteKey] validate IOException, keep valid: ${e.message}")
                     manager?.recordDiagnostic("WARN", siteKey, "会话探活网络异常，暂时复用现有状态：${e.message ?: e.javaClass.simpleName}")
+                    if (rebound()) {
+                        rebindRetry = true
+                        return@withLock
+                    }
                     return
                 }
+            } else {
+                invalidateLogin()
             }
-            invalidateLogin()
+            // 排队等锁期间，前一个拿锁的可能刚登失败进了冷却（或判定密码失效）：拿到锁、真要登之前再查一次。
+            // 否则多个后台请求同时失效时，会一个接一个重登、一个接一个等满超时
+            mgr?.checkPasswordValid()
+            if (!userInitiated) mgr?.checkLoginCooldown(siteKey, siteName)
             // 登录途中切了账号，这轮登录属于旧账号：token 不能留给新账号，失败也不能记到新账号头上
             val epoch = AccountContext.switchEpoch
             fun switched() = AccountContext.switchEpoch != epoch
@@ -344,7 +377,8 @@ abstract class SiteSession(
                 }
                 if (denied == "rebound") {
                     Log.d(TAG, "[$siteKey] login finished after rebind, dropped")
-                    return
+                    rebindRetry = true
+                    return@withLock
                 }
                 lastValidatedAt = elapsedRealtimeMs()
                 saveSnapshot(bound)
@@ -379,6 +413,16 @@ abstract class SiteSession(
             } finally {
                 silentLogin = false
             }
+        }
+        if (!rebindRetry) return
+        // 已释放登录锁：按当前绑定（可能已换到另一侧 backend）重新确认访问模式与网关会话后重试
+        checkSessionGuard()
+        if (AccountContext.switchEpoch != expectedEpoch) throw AccountSwitchedException(siteName)
+        if (mgr?.followsAccessMode(this) ?: mustUseWebVpn) mgr?.awaitAccessMode()
+        checkSessionGuard()
+        if (currentAccessMode == AccessMode.WEBVPN) {
+            mgr?.ensureWebVpnLogin(foreground = !silent)
+        }
         }
     }
 
@@ -549,7 +593,9 @@ abstract class SiteSession(
                 withContext(Dispatchers.IO) { response.close() }
                 throw AccountSwitchedException(siteName)
             }
-            return response
+            // 上面只在 IO 上预读了前 8KB；调用方多在主线程协程里接着读 body，超过 8KB 的那段就成了主线程
+            // 网络读，被 StrictMode 拦下（全校课程查询一页就超）。文本响应在这里整份读进内存再交出去
+            return if (bufferable(response)) withContext(Dispatchers.IO) { buffered(response) } else response
         }
 
         // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
@@ -660,8 +706,33 @@ abstract class SiteSession(
     }
 
     /** Content-Type 是否属于「可能是登录页/JSON 错误」的文本类型。缺省无 CT 时按文本处理（保守）。 */
+    /**
+     * 交回前整份读进内存的响应：明确标了文本类型、不是流（`text/event-stream`）、也没声明超大。
+     * 没写 Content-Type 的不算——可能是附件下载，照旧交给调用方自己流式读。
+     */
+    private fun bufferable(response: Response): Boolean {
+        val ct = response.header("Content-Type")?.lowercase() ?: return false
+        if ("event-stream" in ct) return false
+        if (response.body.contentLength() > MAX_BUFFERED_BODY) return false
+        return isTextualResponse(response)
+    }
+
+    /** 把 body 读完、连接放回池里，换成内存里的同一份内容。读失败照常抛给调用方（同它自己读 body 时一样）。 */
+    private fun buffered(response: Response): Response {
+        val body = response.body
+        val bytes = try {
+            body.bytes()
+        } catch (e: IOException) {
+            response.close()
+            throw e
+        }
+        return response.newBuilder().body(bytes.toResponseBody(body.contentType())).build()
+    }
+
     private fun isTextualResponse(response: Response): Boolean {
         val ct = response.header("Content-Type")?.lowercase() ?: return true
+        // docx/pptx/xlsx（vnd.openxmlformats-officedocument.*）、odt 等类型名里也带 xml、text，但它们是二进制附件
+        if ("officedocument" in ct || "opendocument" in ct) return false
         return "json" in ct || "html" in ct || "text" in ct || "xml" in ct || "javascript" in ct
     }
 
@@ -676,6 +747,8 @@ abstract class SiteSession(
 
     companion object {
         private const val TAG = "SiteSession"
+        /** 整份缓冲的上限：比这大的文本（声明了长度的）照旧流式交出。 */
+        private const val MAX_BUFFERED_BODY = 8L * 1024 * 1024
 
         /**
          * 会话新鲜度窗口。窗口内跳过探活往返；失效由 [executeWithReAuth] 兜底自愈。

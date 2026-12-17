@@ -87,6 +87,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import com.xjtu.toolbox.ui.glass.PageScaffold
+import com.xjtu.toolbox.ui.glass.rememberReportedScrollState
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.ui.glass.toPaddingValues
@@ -272,7 +273,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberReportedScrollState())
                     .padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -291,7 +292,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
             onRestart = if (online) null else ::restart,
         )
 
-        // 终局提示。按 docs/miuix.md 的 Overlay Rules，必须留在 Scaffold 内容作用域里。
+        // 终局提示。按 docs/ui-guidelines.md「页面与 MIUIX 组件」，浮层必须留在 Scaffold 内容作用域里。
         OverlayDialog(
             show = resultDialogOpen && status is XiangqiStatus.Over,
             title = "对局结束",
@@ -402,7 +403,6 @@ private fun XiangqiBoard(
                         val cell = minOf(size.width / 9f, size.height / 10f)
                         val originX = (size.width - cell * 8f) / 2f
                         val originY = (size.height - cell * 9f) / 2f
-                        // `Math.round` 是 JVM 专属（默认导入、grep import 抓不到）⇒ 换 kotlin.math
                         val x = ((offset.x - originX) / cell).roundToInt()
                         val y = ((offset.y - originY) / cell).roundToInt()
                         if (x in 0..8 && y in 0..9) onTap(Position(x, y))
@@ -664,7 +664,7 @@ private fun XiangqiOnlineSection(
 
     Column(
         modifier
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberReportedScrollState())
             .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

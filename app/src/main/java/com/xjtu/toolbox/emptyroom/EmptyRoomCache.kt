@@ -19,7 +19,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.util.safeParseJsonObject
 
 /**
- * 空教室缓存 —— `:core` 的 [EmptyRoomStore] 在 Android 上的实现。
+ * 空教室缓存 —— `:shared:model` 的 [EmptyRoomStore] 在 Android 上的实现。
  *
  * **账号隔离**：cache 名后缀随 [AccountContext.activeAccountId] 动态计算，
  * 切换账号后访问落到新账号命名空间，旧账号数据不会被读到（也不会被新账号覆盖）。

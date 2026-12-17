@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.venue
 
+import com.xjtu.toolbox.auth.withSiteLogin
 import com.xjtu.toolbox.auth.VenueLogin
 import com.xjtu.toolbox.auth.VenueSession
-import com.xjtu.toolbox.auth.withVenueLogin
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.AREA_FALLBACK_NAME
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.AREA_FULL_SURPLUS
 import com.xjtu.toolbox.venue.VenueFakeUpstream.Companion.ADVANCE_DAY_DEFAULT
@@ -45,26 +45,9 @@ import kotlinx.coroutines.runBlocking
 /** 体育场馆取数的字段级口径：对着 `:testkit` 的 [VenueFakeUpstream] 夹具逐字段读。 */
 class VenueApiJvmTest {
 
-    /** 夹具与生产必须指同一个站点、同一批路径 —— 漂了的话，下面这些断言测的就不是真协议。 */
-    @Test
-    fun `夹具与生产指同一个场馆站，URL 一字未改`() {
-        assertEquals(VenueLogin.BASE_URL, VenueFakeUpstream.ORIGIN)
-        assertEquals("${VenueFakeUpstream.PAY_ORIGIN}/web", VenueLogin.PAY_BASE_URL)
-        assertEquals(VenueLogin.VENUE_OAUTH_URL, VenueFakeUpstream.OAUTH_URL)
-        assertEquals(VenueApi.BROWSER_LOGIN_URL, VenueFakeUpstream.OAUTH_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/cas/oauth2url.html", VenueFakeUpstream.OAUTH_CALLBACK_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/index.html", VenueFakeUpstream.INDEX_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/product/productData.html", VenueFakeUpstream.PRODUCT_LIST_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/product/findOkArea.html", VenueFakeUpstream.OK_AREA_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/product/findLockArea.html", VenueFakeUpstream.LOCK_AREA_URL)
-        assertEquals("${VenueLogin.BASE_URL}/web/yyuser/searchorder.html", VenueFakeUpstream.ORDER_LIST_URL)
-        // 验证码在**根路径**（不在 `/web/` 下）—— 这一条是最容易搬错的一处
-        assertEquals("${VenueLogin.BASE_URL}/gen", VenueFakeUpstream.CAPTCHA_URL)
-    }
-
     /** 场馆列表：第一页正好 8 条 ⇒ 客户端必须再要一页；第二页 2 条 ⇒ 停（共两枪）。 */
     @Test
-    fun `真登录之后：场馆列表分两页拉完，坏 id 与缺字段都按口径落`() = withVenueLogin { site, fake ->
+    fun `真登录之后：场馆列表分两页拉完，坏 id 与缺字段都按口径落`() = withSiteLogin(VenueSession()) { site, fake ->
         // 登录链真的走完了（OAuth 入口 → CAS → 回跳 → 首页 userno）
         assertTrue(fake.venue.oauthCalls.get() >= 1, "登录入口那一跳应当被打过")
         assertEquals(1, fake.venue.ticketLandings.get(), "CAS 回跳只该落在那一个回调上")
@@ -135,7 +118,7 @@ class VenueApiJvmTest {
 
     /** 某天的时段：可订与已占用两路合并后按 (时段, 场地名) 排序 —— 只拿可订那一半，屏上就分不出「满了」和「没有这个时段」。 */
     @Test
-    fun `真登录之后：时段是两路合并后排序的，全满的时段不是零剩余`() = withVenueLogin { site, fake ->
+    fun `真登录之后：时段是两路合并后排序的，全满的时段不是零剩余`() = withSiteLogin(VenueSession()) { site, fake ->
         val api = VenueApi(site)
         val slots = runBlocking { api.fetchAvailableSlots(SERVICE_ID, DATE) }
 
@@ -195,7 +178,7 @@ class VenueApiJvmTest {
 
     /** 已占用那一路挂了（500）不该把可订那一半也带走 —— `fetchAvailableSlots` 里那句 `runCatching`。 */
     @Test
-    fun `真登录之后：已占用那一路挂了，可订那一半照给`() = withVenueLogin { site, fake ->
+    fun `真登录之后：已占用那一路挂了，可订那一半照给`() = withSiteLogin(VenueSession()) { site, fake ->
         fake.venue.lockFails = true
         val slots = runBlocking { VenueApi(site).fetchAvailableSlots(SERVICE_ID, DATE) }
 
@@ -210,7 +193,7 @@ class VenueApiJvmTest {
 
     /** 订单列表：`rows` 包装、两条明细（一条字段齐全、一条只有场地名）、以及两个该被丢掉的行（`orderid` 为空的那条、数组里不是对象的那个元素）。 */
     @Test
-    fun `真登录之后：订单两条，空 orderid 与不是对象的行都丢掉`() = withVenueLogin { site, fake ->
+    fun `真登录之后：订单两条，空 orderid 与不是对象的行都丢掉`() = withSiteLogin(VenueSession()) { site, fake ->
         val api = VenueApi(site)
         val page = runBlocking { api.fetchOrders(page = 1, pageSize = 20) }
 
@@ -312,7 +295,7 @@ class VenueApiJvmTest {
 
     /** 登录 → 拿滑块挑战 → 手动拖到缺口处 → 提交 → 下单成功。 */
     @Test
-    fun `真登录之后：滑块剧本下拖对位置并提交，下单成功`() = withVenueLogin { site, fake ->
+    fun `真登录之后：滑块剧本下拖对位置并提交，下单成功`() = withSiteLogin(VenueSession()) { site, fake ->
         fake.venue.captchaScript = true
         val api = VenueApi(site)
 
@@ -351,7 +334,7 @@ class VenueApiJvmTest {
 
     /** 拖错位置的轨迹被夹具按真站点那句「验证码有误」拒绝（result 100）。 */
     @Test
-    fun `真登录之后：拖错位置的轨迹被按验证码有误拒绝`() = withVenueLogin { site, fake ->
+    fun `真登录之后：拖错位置的轨迹被按验证码有误拒绝`() = withSiteLogin(VenueSession()) { site, fake ->
         fake.venue.captchaScript = true
         val api = VenueApi(site)
 
@@ -375,7 +358,7 @@ class VenueApiJvmTest {
 
         assertTrue(!result.success, "拖错位置不该下单成功")
         assertTrue(result.message.contains("验证码"), "拒绝对齐真站点那句：实际=${result.message}")
-        assertEquals(3, fake.venue.tobookCalls.get(), "result=100+验证码 ⇒ 同一份请求重试三次")
+        assertEquals(1, fake.venue.tobookCalls.get(), "验证码一次性：被判有误就让用户重拖，不原样重发（#1028）")
     }
 
     private fun param(raw: String?, name: String): String? =

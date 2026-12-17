@@ -7,7 +7,7 @@ import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.lms.LmsDownloadRecord
 import com.xjtu.toolbox.lms.LmsDownloadStore
 
-/** 成绩单 PDF 的落盘实现（本端宿主能力）—— `:core` 的 [TranscriptSaveSink] 在 Android 侧的填法。 */
+/** 成绩单 PDF 的落盘实现（本端宿主能力）—— `:feature:score` 的 [TranscriptSaveSink] 在 Android 侧的填法。 */
 class AppTranscriptSaver(context: Context) : TranscriptSaveSink {
 
     private val appContext = context.applicationContext

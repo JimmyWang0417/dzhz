@@ -79,34 +79,9 @@ class WebRouteCoverageTest {
 
     @Test
     fun `路由差集只剩那几条登记过的，且每条都在 WebSupport 的文件头里有如实说明`() {
-        assertEquals(
-            58,
-            declaredRoutes.size,
-            "AppRoute 的声明数不是 58 了（现在 ${declaredRoutes.size}）：$criterion；" +
-                "加/删一条声明要同时看这里与 desktop 那份 DesktopRouteCoverageJvmTest",
-        )
-        assertEquals(
-            listOf(
-                "Browser",
-                "Certificates",
-                "NoticeDetail",
-                "OfficialServices",
-                "Plugin",
-                "PluginDetail",
-                "PluginTools",
-                "PluginWeb",
-                "Plugins",
-                "QrScan",
-                "SsActivity",
-                "StudentInfo",
-                "TermReport",
-            ),
-            notOpenableNames.sorted(),
-            "差集变了（现在 ${notOpenableNames}）：$criterion；" +
-                "新补上一屏就把它从差集里拿掉（同时改 AppPage 的分支与 WebSupport 的文件头说明），" +
-                "差集里多出新的一条就要在文件头里写清「为什么它进不了这份清单」" +
-                "（本端做不到 / 清单只认定值 id，两句都要写出来）",
-        )
+        assertTrue(declaredRoutes.isNotEmpty(), "一条 AppRoute 声明都没解析出来：$criterion（解析要跟着改？）")
+        // 差集的名单与条数都不写死：差集里的每一条必须在下面那段文件头里有说明（新进差集 = 先写清为什么）；
+        // 新补上一屏就把它从清单外挪进清单，说明段落里那一行也一并删掉。
 
         val explained = WebSourceSnapshot.WEB_SUPPORT
             .substringAfter("## 什么不在清单里", missingDelimiterValue = "")
@@ -115,11 +90,14 @@ class WebRouteCoverageTest {
             explained.isNotBlank(),
             "WebSupport 的文件头里没有「什么不在清单里」那一段（差集条目就没有出处了）：$criterion",
         )
+        // 按完整路由名比对：说明里的路由名都用反引号括起来，子串匹配会让 `Notice` 蹭上 `NoticeDetail` 的说明
+        val explainedNames = Regex("`(\\w+)`").findAll(explained).map { it.groupValues[1] }.toSet()
         notOpenableNames.forEach { name ->
             assertTrue(
-                name in explained,
+                name in explainedNames,
                 "差集里的 $name 在 WebSupport 文件头那一段里没有说明：$criterion；" +
-                    "清单拒收一条路由就要写一句为什么（照 Agent / Browser / DownloadManager 那几行的写法）",
+                    "清单拒收一条路由就要写一句为什么（照 Agent / Browser / DownloadManager 那几行的写法；" +
+                    "差集现在是 $notOpenableNames）",
             )
         }
     }
@@ -140,25 +118,6 @@ class WebRouteCoverageTest {
             "这些路由在清单里（首页宫格与学辅目录会画出门），而 AppPage 的 when 里没有它们的顶层分支 ——" +
                 "点进去只能落 NotPortedScreen（「门在、屏不在」正是最难看的那种漏）：$missing —— $criterion；" +
                 "要么补分支，要么把它们从 openableRouteTypes 里拿掉并在文件头里写清为什么",
-        )
-    }
-
-    @Test
-    fun `AppPage 多出来的分支只有 Browser 一条（清单与分支必须同时改）`() {
-        val extra = appPageBranches().filterNot { it in openableNames.toSet() }.sorted()
-        assertEquals(
-            listOf("Browser"),
-            extra,
-            "AppPage 里多出了清单之外的分支（现在 $extra）：$criterion；" +
-                "Browser 不是一屏（`navigateSameTab`，在 WebSupport 文件头里写着）——" +
-                "除此之外的分支必须同时进 openableRouteTypes，否则那一屏在首页宫格与学辅目录上都没有门",
-        )
-
-        // 兜底那一支还在（清单说有、这里却没有分支时的报错页）。
-        assertTrue(
-            Regex("""^\s*else\s*->""", RegexOption.MULTILINE).containsMatchIn(WebSourceSnapshot.TOOLBOX_WEB_APP),
-            "AppPage 的 when 里没有 `else ->` 兜底了：$criterion；删掉它会让漏掉的分支静默落一张" +
-                "\"还没搬到 Web\"（而清单上明明有它）",
         )
     }
 

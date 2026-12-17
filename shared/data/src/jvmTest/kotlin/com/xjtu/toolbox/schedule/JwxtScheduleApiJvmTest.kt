@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.auth.withJwxtLogin
+import com.xjtu.toolbox.auth.withSiteLogin
+import com.xjtu.toolbox.auth.JwxtSession
 import com.xjtu.toolbox.jwxt.JwxtFakeUpstream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,7 +18,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `rows 给的是排课原样：三行、缺键空串、数字按文本投影`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val rows = runBlocking { apiUnder(site).rows(JwxtFakeUpstream.TERM_NEW) }
 
             assertEquals(3, rows.size, "夹具给三行，排课原样就该回三行")
@@ -51,7 +52,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `schedule 把调课合进课表：原行挖掉那一周、新位置另起一条`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val merged = runBlocking { apiUnder(site).schedule(JwxtFakeUpstream.TERM_NEW) }
 
             // 3 行原始排课 + 1 条调出来的新位置 = 4 条
@@ -91,7 +92,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `changes 给的是给人看的那一份：一条 MOVED，工号已切掉`() {
-        withJwxtLogin { site, _ ->
+        withSiteLogin(JwxtSession()) { site, _ ->
             val events = runBlocking { apiUnder(site).changes(JwxtFakeUpstream.TERM_NEW) }
 
             assertEquals(1, events.size)
@@ -112,7 +113,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `termStart 取日期那一段与总周数，并记进 termWeeksOf`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = apiUnder(site)
             val start = runBlocking { api.termStart(JwxtFakeUpstream.TERM_NEW) }
 
@@ -138,7 +139,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `termStart 碰到不是学期号的入参直接抛`() {
-        withJwxtLogin { site, _ ->
+        withSiteLogin(JwxtSession()) { site, _ ->
             val api = apiUnder(site)
             assertFailsWith<IllegalStateException> { runBlocking { api.termStart("2026") } }
             assertTrue(isTermCode(JwxtFakeUpstream.TERM_NEW))
@@ -150,7 +151,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `currentTerm 打的是 wdkb 那条端点、termList 走全校课表应用`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val api = apiUnder(site)
             assertEquals(JwxtFakeUpstream.TERM_NEW, runBlocking { api.currentTerm() })
             assertTrue(
@@ -171,7 +172,7 @@ class JwxtScheduleApiJvmTest {
 
     @Test
     fun `examSchedule 把日期与时段从两格里剥干净`() {
-        withJwxtLogin { site, fake ->
+        withSiteLogin(JwxtSession()) { site, fake ->
             val exams = runBlocking { apiUnder(site).examSchedule(JwxtFakeUpstream.TERM_NEW) }
 
             assertEquals(1, exams.size)
@@ -195,19 +196,4 @@ class JwxtScheduleApiJvmTest {
 
     // ── 夹具自检：URL 漂了的话上面这些断言测的就不是真协议 ─────────
 
-    @Test
-    fun `夹具端点与生产实现打的是同一个 wdkb URL`() {
-        assertEquals(
-            "https://jwxt.xjtu.edu.cn/jwapp/sys/wdkb/modules/xskcb/xskcb.do",
-            JwxtFakeUpstream.SCHEDULE_URL,
-        )
-        assertEquals(
-            "https://jwxt.xjtu.edu.cn/jwapp/sys/wdkb/modules/xskcb/xsdkkc.do",
-            JwxtFakeUpstream.CHANGES_URL,
-        )
-        assertEquals(
-            "https://jwxt.xjtu.edu.cn/jwapp/sys/wdkb/modules/jshkcb/cxjcs.do",
-            JwxtFakeUpstream.TERM_START_URL,
-        )
-    }
 }

@@ -102,20 +102,6 @@ private fun Modifier.shiftUpBy(amount: () -> Dp): Modifier =
         }
     }
 
-/** 自己管采样层的页面（主界面各 tab、校园卡）：稳定的顶部留白，配合 [followTopBar] 补位移。 */
-@Composable
-fun rememberStableTopPadding(padding: PaddingValues): androidx.compose.runtime.State<Dp> {
-    val stable = remember { mutableStateOf(Snapshot.withoutReadObservation { padding.calculateTopPadding() }) }
-    LaunchedEffect(padding) {
-        snapshotFlow { padding.calculateTopPadding() }.collect { if (it > stable.value) stable.value = it }
-    }
-    return stable
-}
-
-/** 内容按 [stableTop] 留白排版，实际顶栏（[padding]）矮多少就往上挪多少。只在布局阶段读。 */
-fun Modifier.followTopBar(stableTop: () -> Dp, padding: PaddingValues): Modifier =
-    shiftUpBy { stableTop() - padding.calculateTopPadding() }
-
 /** 顶栏高度：[stable] 是见过的最大值，[current] 只在布局阶段读。 */
 private class TopBarFollow(initial: Dp) {
     var stable by mutableStateOf(initial)

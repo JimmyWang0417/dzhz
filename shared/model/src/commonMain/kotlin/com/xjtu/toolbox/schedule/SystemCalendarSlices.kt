@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.util.CampusTimeZone
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
@@ -210,7 +208,3 @@ fun List<SystemCalendarEvent>.toCustomCourses(
         .map { same ->
             same.first().copy(weekBits = (0 until weeks).joinToString("") { i -> if (same.any { it.weekBits[i] == '1' }) "1" else "0" })
         }
-
-/** [day] 当天和之后 [days] 天的范围，给要自己读系统日历的地方（小组件、小岱、首页）用。 */
-fun systemCalendarDay(day: LocalDate, zone: TimeZone = CampusTimeZone): Pair<Instant, Instant> =
-    day.atStartOfDayIn(zone) to day.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)

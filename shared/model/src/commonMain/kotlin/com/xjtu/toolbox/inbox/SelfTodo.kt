@@ -8,6 +8,7 @@ import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CAMPUS_TIME_ZONE_ID
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -150,15 +151,13 @@ object SelfTodoRules {
     private fun zoneOf(id: String): TimeZone =
         if (id == CAMPUS_TIME_ZONE_ID) CampusTimeZone else runCatching { TimeZone.of(id) }.getOrElse { CampusTimeZone }
 
-    private fun two(n: Int) = n.toString().padStart(2, '0')
-
     /** 滴答的时间写法 `yyyy-MM-dd'T'HH:mm:ssZ`，如 `2026-10-16T23:59:00+0800`。 */
     internal fun format(at: Instant, zone: TimeZone): String {
         val local = at.toLocalDateTime(zone)
         val offsetSec = zone.offsetAt(at).totalSeconds
         val sign = if (offsetSec < 0) '-' else '+'
         val abs = kotlin.math.abs(offsetSec)
-        return "${local.date}T${two(local.hour)}:${two(local.minute)}:${two(local.second)}$sign${two(abs / 3600)}${two(abs % 3600 / 60)}"
+        return "${local.date}T${formatTwoDigits(local.hour)}:${formatTwoDigits(local.minute)}:${formatTwoDigits(local.second)}$sign${formatTwoDigits(abs / 3600)}${formatTwoDigits(abs % 3600 / 60)}"
     }
 
     private fun format(local: LocalDateTime, zone: TimeZone): String = format(local.toInstant(zone), zone)
@@ -320,13 +319,13 @@ object SelfTodoRules {
     fun dueText(todo: SelfTodo): String? {
         val ms = dueMillis(todo).takeIf { it > 0 } ?: return null
         val local = Instant.fromEpochMilliseconds(ms).toLocalDateTime(zoneOf(todo.timeZone))
-        return if (todo.isAllDay) local.date.toString() else "${local.date} ${two(local.hour)}:${two(local.minute)}"
+        return if (todo.isAllDay) local.date.toString() else "${local.date} ${formatTwoDigits(local.hour)}:${formatTwoDigits(local.minute)}"
     }
 
     /** 提醒时刻的显示（学校时区，到分钟）。 */
     fun instantText(ms: Long): String {
         val local = Instant.fromEpochMilliseconds(ms).toLocalDateTime(CampusTimeZone)
-        return "${local.date} ${two(local.hour)}:${two(local.minute)}"
+        return "${local.date} ${formatTwoDigits(local.hour)}:${formatTwoDigits(local.minute)}"
     }
 }
 

@@ -180,7 +180,11 @@ private class AppSettingsHost(
         UpdateSection(context, scope, credentialStore)
     }
 
-    override val onNetworkModeChanged: () -> Unit = { scope.launch { notifyNetworkModeChanged() } }
+    override val onNetworkModeChanged: () -> Unit = {
+        // 开关值同步落到会话管家：通知协程等互斥锁时设置页可能已退出被取消，不能让它决定新值生不生效
+        com.xjtu.toolbox.auth.SessionManager.active?.setAllSitesViaWebVpn(credentialStore.allSitesViaWebVpn)
+        scope.launch { notifyNetworkModeChanged() }
+    }
 
     /** 打开外链。 */
     override val onOpenUrl: (String) -> Unit = { openUri(it) }
@@ -191,37 +195,37 @@ private class AppSettingsHost(
 
 @Composable
 private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
-    var noticeWatchEnabled by remember { mutableStateOf(NoticeWatchStore.isEnabled(context)) }
-    var noticeWatchSummary by remember { mutableStateOf(NoticeWatchStore.sourceSummary(context)) }
+    var noticeWatchEnabled by remember { mutableStateOf(NoticeWatchStore.isEnabled()) }
+    var noticeWatchSummary by remember { mutableStateOf(NoticeWatchStore.sourceSummary()) }
     var showNoticeSources by remember { mutableStateOf(false) }
 
     fun applyNoticeWatch(enabled: Boolean = noticeWatchEnabled) {
-        NoticeWatchStore.setEnabled(context, enabled)
+        NoticeWatchStore.setEnabled(enabled)
         noticeWatchEnabled = enabled
         NoticeWatchScheduler.apply(context)
         if (!enabled) return
         scope.launch(Dispatchers.IO) {
             NoticeWatchSync.sync(context, notify = true, force = true)
             withContext(Dispatchers.Main) {
-                noticeWatchSummary = NoticeWatchStore.sourceSummary(context)
+                noticeWatchSummary = NoticeWatchStore.sourceSummary()
             }
         }
     }
 
-    var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LIBRARY)) }
-    var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.SCHEDULE)) }
-    var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS)) }
-    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.LMS_MESSAGE)) }
-    var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.GRADE)) }
-    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.CAMPUS_CARD)) }
-    var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_REPLY)) }
-    var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(context, ReminderKind.COMMUNITY_MENTION)) }
+    var reminderLibrary by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LIBRARY)) }
+    var reminderSchedule by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.SCHEDULE)) }
+    var reminderLms by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS)) }
+    var reminderLmsMessage by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.LMS_MESSAGE)) }
+    var reminderGrade by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.GRADE)) }
+    var reminderCampusCard by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.CAMPUS_CARD)) }
+    var reminderReply by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_REPLY)) }
+    var reminderMention by remember { mutableStateOf(ReminderStore.isEnabled(ReminderKind.COMMUNITY_MENTION)) }
 
     /** 打开某类提醒后待补的通知权限申请；授权回调里再落盘排程。 */
     var pendingReminder by remember { mutableStateOf<ReminderKind?>(null) }
 
     fun commitReminder(kind: ReminderKind, enabled: Boolean) {
-        ReminderStore.setEnabled(context, kind, enabled)
+        ReminderStore.setEnabled(kind, enabled)
         when (kind) {
             ReminderKind.LIBRARY -> {
                 reminderLibrary = enabled
@@ -399,7 +403,7 @@ private fun NoticeAndReminderSection(context: Context, scope: CoroutineScope) {
         show = showNoticeSources,
         onDismiss = {
             showNoticeSources = false
-            noticeWatchSummary = NoticeWatchStore.sourceSummary(context)
+            noticeWatchSummary = NoticeWatchStore.sourceSummary()
             applyNoticeWatch()
         },
     )
@@ -620,39 +624,83 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
     var updateTrack by remember { mutableStateOf(credentialStore.updateTrack) }
     var pendingTrackConfirm by remember { mutableStateOf<com.xjtu.toolbox.update.UpdateTrack?>(null) }
     var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    // 开发版是独立应用（#926）：Dev 应用固定开发版、只走 GitHub；主应用在正式版 / 测试版之间选，另给「安装开发版」入口
+    val isDevApp = BuildConfig.IS_DEV_APP
+    var confirmInstallDevApp by remember { mutableStateOf(false) }
+    var devAppUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var fetchingDevApp by remember { mutableStateOf(false) }
 
-    val tracks = com.xjtu.toolbox.update.UpdateTrack.entries
+    val tracks = com.xjtu.toolbox.update.UpdateTrack.selectable(isDevApp)
     SmallTitle("更新")
     SettingsCard {
-        com.xjtu.toolbox.ui.components.AppDropdownPreference(
-            title = "下载线路",
-            items = AppUpdater.channelLabels,
-            selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
-            startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Green) },
-            onSelectedIndexChange = { idx ->
-                val v = AppUpdater.channelKeys[idx]
-                updateChannel = v
-                credentialStore.updateChannel = v
-            }
-        )
-        com.xjtu.toolbox.ui.components.AppDropdownPreference(
-            title = "更新版本类型",
-            summary = updateTrack.description,
-            items = tracks.map { it.label },
-            selectedIndex = tracks.indexOf(updateTrack).coerceAtLeast(0),
-            startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
-            onSelectedIndexChange = { idx ->
-                val target = tracks[idx]
-                if (target == updateTrack) return@AppDropdownPreference
-                // 往更激进的轨道切（stable → beta/dev，或 beta → dev）先确认一次，切回更稳定轨道直接生效
-                if (target.ordinal > updateTrack.ordinal) {
-                    pendingTrackConfirm = target
-                } else {
-                    updateTrack = target
-                    credentialStore.updateTrack = target
+        if (!isDevApp) {
+            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                title = "下载线路",
+                items = AppUpdater.channelLabels,
+                selectedIndex = AppUpdater.channelKeys.indexOf(updateChannel).coerceAtLeast(0),
+                startAction = { SettingsIcon(Icons.Default.Star, SettingsColors.Green) },
+                onSelectedIndexChange = { idx ->
+                    val v = AppUpdater.channelKeys[idx]
+                    updateChannel = v
+                    credentialStore.updateChannel = v
                 }
+            )
+            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                title = "更新版本类型",
+                summary = updateTrack.description,
+                items = tracks.map { it.label },
+                selectedIndex = tracks.indexOf(updateTrack).coerceAtLeast(0),
+                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                onSelectedIndexChange = { idx ->
+                    val target = tracks[idx]
+                    if (target == updateTrack) return@AppDropdownPreference
+                    // 往更激进的轨道切（stable → beta）先确认一次，切回更稳定轨道直接生效
+                    if (target.ordinal > updateTrack.ordinal) {
+                        pendingTrackConfirm = target
+                    } else {
+                        updateTrack = target
+                        credentialStore.updateTrack = target
+                    }
+                }
+            )
+            // 每次回到前台都重新看一眼：从安装器装完 Dev 应用回来，入口就变成「打开」
+            var devAppState by remember { mutableStateOf(AppUpdater.devAppState(context)) }
+            androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                devAppState = AppUpdater.devAppState(context)
+                onPauseOrDispose { }
             }
-        )
+            val official = devAppState == AppUpdater.DevAppState.OFFICIAL
+            ArrowPreference(
+                title = if (official) "打开开发版" else "安装开发版（独立应用）",
+                summary = when {
+                    fetchingDevApp -> "正在查找最新开发版…"
+                    official -> "已安装「岱宗盒子 Dev」，与本应用数据和登录各自独立"
+                    devAppState == AppUpdater.DevAppState.FOREIGN -> "本机有一个同包名但签名不同的包（可能是本地自建），不是官方开发版"
+                    else -> "「岱宗盒子 Dev」与本应用并存，数据和登录各自独立"
+                },
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = {
+                    if (fetchingDevApp) return@ArrowPreference
+                    when (AppUpdater.devAppState(context).also { devAppState = it }) {
+                        AppUpdater.DevAppState.OFFICIAL -> if (!AppUpdater.openDevApp(context)) confirmInstallDevApp = true
+                        // 签名不同的包挡着，装官方包会被系统拒绝；也不替它打开，免得把它当成官方开发版去登录
+                        AppUpdater.DevAppState.FOREIGN -> com.xjtu.toolbox.platform.showBriefMessage(
+                            "已装的 ${AppUpdater.DEV_APP_PACKAGE} 签名与本应用不同，不是官方开发版；先卸载它再安装",
+                        )
+                        AppUpdater.DevAppState.NOT_INSTALLED -> confirmInstallDevApp = true
+                    }
+                }
+            )
+        } else {
+            ArrowPreference(
+                title = "更新版本类型",
+                summary = "开发版（独立应用）：只接收开发版更新，不能切到测试版或正式版；需要时请另装「岱宗盒子」",
+                startAction = { SettingsIcon(Icons.Default.CloudSync, SettingsColors.Blue) },
+                onClick = {
+                    com.xjtu.toolbox.platform.showBriefMessage("Dev 应用固定接收开发版（GitHub），测试版和正式版请安装「岱宗盒子」")
+                }
+            )
+        }
         var checkingUpdate by remember { mutableStateOf(false) }
         ArrowPreference(
             title = "立即检查更新",
@@ -686,17 +734,60 @@ private fun UpdateSection(context: Context, scope: CoroutineScope, credentialSto
         )
     }
 
-    pendingTrackConfirm?.let { target ->
-        val title = if (target == com.xjtu.toolbox.update.UpdateTrack.DEV) "切换到开发版 (Dev)" else "切换到测试版 (Beta)"
-        val summary = if (target == com.xjtu.toolbox.update.UpdateTrack.DEV) {
-            "开发版每次代码提交自动构建，采用调试编译（体积较大、界面可能略卡顿且较不稳定），且仅托管在 GitHub Releases。随时可切回测试版或正式版。"
-        } else {
-            "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。"
-        }
+    if (confirmInstallDevApp) {
         OverlayDialog(
             show = true,
-            title = title,
-            summary = summary,
+            title = "安装开发版（独立应用）",
+            summary = "开发版是另一个应用「岱宗盒子 Dev」，装好后与本应用同时存在，数据和登录各自独立，需要单独登录。" +
+                "它每次代码提交自动构建，采用调试编译（体积较大、界面可能略卡顿且较不稳定），仅托管在 GitHub Releases，" +
+                "之后只接收开发版更新。不想用了直接卸载它即可，不影响本应用。",
+            onDismissRequest = { confirmInstallDevApp = false }
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                TextButton(
+                    text = "取消",
+                    onClick = { confirmInstallDevApp = false },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(20.dp))
+                TextButton(
+                    text = "继续",
+                    onClick = {
+                        confirmInstallDevApp = false
+                        fetchingDevApp = true
+                        scope.launch {
+                            val result = runCatching {
+                                AppUpdater.fetchLatest(updateChannel, com.xjtu.toolbox.update.UpdateTrack.DEV)
+                            }
+                            fetchingDevApp = false
+                            result.fold(
+                                onSuccess = { devAppUpdate = it },
+                                onFailure = {
+                                    com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.error.FriendlyError.of(it, "获取开发版"))
+                                }
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary()
+                )
+            }
+        }
+    }
+    devAppUpdate?.let { update ->
+        AutoUpdateDialog(
+            update,
+            onDismiss = { devAppUpdate = null },
+            title = "安装「岱宗盒子 Dev」${update.version}",
+            dismissText = "取消",
+        )
+    }
+
+    pendingTrackConfirm?.let { target ->
+        OverlayDialog(
+            show = true,
+            title = "切换到测试版 (Beta)",
+            summary = "测试版每 2 天定时同步，包含最新功能但可能偶发小问题。随时可以切回正式版，下个正式版会自动覆盖。",
             onDismissRequest = { pendingTrackConfirm = null }
         ) {
             Row(Modifier.fillMaxWidth()) {
@@ -735,15 +826,14 @@ private fun NoticeSourceSheet(
     show: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    var selected by remember(show) { mutableStateOf(NoticeWatchStore.sources(context)) }
-    var keywords by remember(show) { mutableStateOf(NoticeWatchStore.keywordsRaw(context)) }
-    var aiTags by remember(show) { mutableStateOf(NoticeWatchStore.aiTagsEnabled(context)) }
+    var selected by remember(show) { mutableStateOf(NoticeWatchStore.sources()) }
+    var keywords by remember(show) { mutableStateOf(NoticeWatchStore.keywordsRaw()) }
+    var aiTags by remember(show) { mutableStateOf(NoticeWatchStore.aiTagsEnabled()) }
     val agentConfigured = remember(show) { com.xjtu.toolbox.agent.AgentConfigStore().load().isConfigured }
     fun close() {
-        NoticeWatchStore.setSources(context, selected)
-        NoticeWatchStore.setKeywords(context, keywords)
-        NoticeWatchStore.setAiTagsEnabled(context, aiTags)
+        NoticeWatchStore.setSources(selected)
+        NoticeWatchStore.setKeywords(keywords)
+        NoticeWatchStore.setAiTagsEnabled(aiTags)
         onDismiss()
     }
     BackHandler(enabled = show) { close() }

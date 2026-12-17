@@ -11,7 +11,7 @@ import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
-import java.util.Locale
+import com.xjtu.toolbox.util.minuteOfDayText
 
 internal object DynamicScheduleNotifier {
     const val ID = 3206
@@ -44,7 +44,7 @@ internal object DynamicScheduleNotifier {
         if (plan.nextRefreshAt <= nowMs) return null
         val kind = if (item.isAgenda) "日程" else "课程"
         val state = if (plan.ongoing) "正在进行" else "接下来"
-        val time = "${clock(item.startMinute)}–${clock(item.endMinute)}"
+        val time = "${minuteOfDayText(item.startMinute)}–${minuteOfDayText(item.endMinute)}"
         val detail = walkHint ?: listOf(time, item.course.location.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
         val left = "今日剩余 ${plan.coursesLeft} 项课程 · ${plan.agendasLeft} 项日程"
         val launch = MainActivity.internalLaunchIntent(context, AppRoute.Schedule.id)
@@ -72,6 +72,4 @@ internal object DynamicScheduleNotifier {
             .setTimeoutAfter(plan.nextRefreshAt - nowMs)
             .build()
     }
-
-    private fun clock(minute: Int): String = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
 }

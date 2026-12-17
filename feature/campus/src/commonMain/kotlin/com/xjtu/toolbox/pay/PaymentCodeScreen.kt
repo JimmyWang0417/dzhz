@@ -12,6 +12,7 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Checkbox
 
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
+import com.xjtu.toolbox.coupon.formatYuan
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.ui.components.CodeMatrixView
@@ -144,8 +145,18 @@ fun PaymentCodeScreen(
                 val code = withTimeoutOrNull(FETCH_TIMEOUT_MS) { source.getBarCode() }
                     ?: throw RuntimeException("获取超时")
                 if (latestSelectionConfigured) {
-                    source.updateVoucherStatus(latestSelectedVoucherIds)
-                    voucherStatusMessage = null
+                    // 加餐券同步失败不能把已经拿到的付款码换成报错页（#1027）：只在券那一栏提示，码照常显示。
+                    // 只同步当前还在券列表里的：用掉、过期的券号留着会每轮都失败
+                    val known = vouchers.map { it.showCardId }.toSet()
+                    val ids = if (known.isEmpty()) latestSelectedVoucherIds else latestSelectedVoucherIds.filter { it in known }
+                    try {
+                        source.updateVoucherStatus(ids)
+                        voucherStatusMessage = null
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        voucherStatusMessage = "加餐券同步失败，付款时可能不会自动抵扣"
+                    }
                 }
                 barCodeNumber = code
                 qrMatrix = qrCodeModules(code)
@@ -465,11 +476,4 @@ private fun VoucherSelectorCard(
             }
         }
     }
-}
-
-/** 分转元（`"¥%.2f".format(fen / 100.0)` 那一句是 JVM 专属写法，`:core` 还要编到 wasm）。 */
-private fun formatYuan(fen: Long): String {
-    val sign = if (fen < 0) "-" else ""
-    val abs = if (fen < 0) -fen else fen
-    return "$sign¥${abs / 100}.${(abs % 100).toString().padStart(2, '0')}"
 }

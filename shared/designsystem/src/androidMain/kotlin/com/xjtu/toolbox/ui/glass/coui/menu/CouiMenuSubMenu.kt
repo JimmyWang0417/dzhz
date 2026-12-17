@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -23,6 +22,7 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -46,11 +45,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -84,14 +83,16 @@ internal class CouiMenuPanel<T>(val scroll: ScrollState) {
     var headerHeight = 0
     var contentCoordinates: LayoutCoordinates? = null
     var surfaceCoordinates: LayoutCoordinates? = null
-    var clipTop = 0f
-    var clipHeight = Float.POSITIVE_INFINITY
+    var clipTopProvider: () -> Float = { 0f }
+    var clipHeightProvider: () -> Float = { Float.POSITIVE_INFINITY }
 
     fun contains(root: LayoutCoordinates, position: Offset): Boolean {
         val surface = surfaceCoordinates?.takeIf { it.isAttached } ?: return false
         val local = surface.localPositionOf(root, position)
-        return local.x >= 0f && local.x < surface.size.width && local.y >= clipTop &&
-            local.y < min(surface.size.height.toFloat(), clipTop + clipHeight)
+        val top = clipTopProvider()
+        val height = clipHeightProvider()
+        return local.x >= 0f && local.x < surface.size.width && local.y >= top &&
+            local.y < min(surface.size.height.toFloat(), top + height)
     }
 
     fun indexAt(root: LayoutCoordinates, position: Offset): Int? {
@@ -124,7 +125,7 @@ private class SubMenuState<T> {
     var resetProgressOnEnter = false
     val progress = Animatable(0f)
     var rootCoordinates: LayoutCoordinates? = null
-    var childSize by mutableStateOf(IntSize.Zero)
+    var childSize = IntSize.Zero
     var layout by mutableStateOf<SubMenuLayout?>(null)
     var transferredPressProgress = 0f
     var collapseStartY: Float? = null
@@ -132,9 +133,11 @@ private class SubMenuState<T> {
     fun show(index: Int) {
         if (parentIndex != index) {
             childSize = IntSize.Zero
+            layout = null
             resetProgressOnEnter = true
-            collapseStartY = null
         }
+        // 同项反向展开需保留现有 layout（Modifier.layout 不会重跑），只清收起采样起点
+        collapseStartY = null
         entered = false
         mainNeedsDown = false
         childTouchStartedDirectly = false
@@ -176,7 +179,6 @@ internal fun <T> CouiMenuWithSubMenu(
     val mainTouch = rememberCouiTouchMotion(expanded)
     val childTouch = rememberCouiTouchMotion(expanded)
     val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
     val backdrop = LocalCouiMenuBackdrop.current
     val shape = LocalCouiMenuStyle.current.shape
     val color = if (backdrop != null) Color.Transparent else LocalCouiMenuStyle.current.colors.container
@@ -185,7 +187,9 @@ internal fun <T> CouiMenuWithSubMenu(
     val compact = windowSize.width / density.density < 600f
     val parent = state.parentIndex?.let { items.getOrNull(it) }
     val childItems = if (parent == null) emptyList() else if (compact) listOf(parent.copy(dividerBefore = false)) + parent.children else parent.children
-    val visible = parent != null && (state.open || state.progress.value > 0f)
+    // 仅在 0 <-> >0 边界变化时才触发重组，避免动画每帧重组整个菜单树
+    val hasProgress by remember { derivedStateOf { state.progress.value > 0f } }
+    val visible = parent != null && (state.open || hasProgress)
 
     LaunchedEffect(expanded, items) {
         // 列表变化不能将旧的按压目标提交给新的业务列表。
@@ -221,7 +225,8 @@ internal fun <T> CouiMenuWithSubMenu(
                 state.resetProgressOnEnter = false
             }
             childScroll.scrollTo(0)
-            snapshotFlow { state.childSize }.first { it.height > 0 }
+            // 等首帧 Modifier.layout 同帧算完并放置好子菜单几何，再承接按压并开播弹簧动画
+            snapshotFlow { state.layout }.first { it != null }
             // COUI 等子列表 bounds 就绪, 承接父行当前按压进度并向零收尾。
             if (state.transferredPressProgress > 0f) child.selection.handoffPress(state.transferredPressProgress)
             state.transferredPressProgress = 0f
@@ -238,6 +243,7 @@ internal fun <T> CouiMenuWithSubMenu(
             // 原厂 removeSubMenuView 后才替换下一条事件, 不在退出期间给父项补按下。
             if (state.parentIndex != null) state.mainNeedsDown = true
             state.parentIndex = null
+            state.layout = null
         }
     }
 
@@ -275,22 +281,27 @@ internal fun <T> CouiMenuWithSubMenu(
             },
             transitionProgress = { state.progress.value })
     } else CouiMenuMaterial()
-    val layout = provider?.let { position ->
-        val mainSize = position.menuSize
-        val index = state.parentIndex
-        if (mainSize == null || index == null || windowSize.height == 0 || state.childSize.height == 0) null else {
-            val rowTop = (main.itemTops.getOrNull(index) ?: 0) + main.headerHeight - mainScroll.value + with(density) { CouiMenuContentVerticalPadding.roundToPx() }
-            subMenuLayout(position.menuPosition, mainSize, state.childSize, windowSize, rowTop,
-                position.anchorCenterX, compact, direction, density)
+    val currentCompact by rememberUpdatedState(compact)
+    val childClipTop: () -> Float = remember {
+        {
+            val layout = state.layout
+            if (currentCompact && layout != null) layout.padding * (1f - state.progress.value) else 0f
         }
     }
-    state.layout = layout
-    child.clipTop = if (compact && layout != null) layout.padding * (1f - state.progress.value) else 0f
-    child.clipHeight = if (compact && layout != null) {
-        layout.clipHeight + (state.childSize.height - layout.clipHeight) * state.progress.value
-    } else Float.POSITIVE_INFINITY
-    // COUI 前景光效保持整面板尺寸; overrideOutline 单独更新背景边界与投影透明度。
-    val childShape = if (compact && layout != null) SubMenuClipShape(shape, layout, state.progress.value) else shape
+    val childClipHeight: () -> Float = remember {
+        {
+            val layout = state.layout
+            if (currentCompact && layout != null) {
+                layout.clipHeight + (state.childSize.height - layout.clipHeight) * state.progress.value
+            } else Float.POSITIVE_INFINITY
+        }
+    }
+    child.clipTopProvider = childClipTop
+    child.clipHeightProvider = childClipHeight
+    // COUI 前景光效保持整面板尺寸; 动态 Shape 与阴影在绘制期读取 layout 与 progress，避免组合期滞后与每帧重组。
+    val childShape = remember(shape) {
+        SubMenuClipShape(shape, { currentCompact }, { state.layout }, { state.progress.value })
+    }
     val childAlpha = {
         val progress = state.progress.value
         val alpha = motion.frame.alpha * if (compact) 1f else progress
@@ -299,7 +310,7 @@ internal fun <T> CouiMenuWithSubMenu(
     val childShadow = if (visible) rememberCouiMenuShadow(childShape, motion, childTouch,
         transitionProgress = { state.progress.value }, parentTouchMotion = mainTouch,
         nodeAlpha = childAlpha, outlineAlpha = { if (compact) state.progress.value else 1f },
-        clipTop = child.clipTop, clipHeight = child.clipHeight)
+        clipTop = childClipTop, clipHeight = childClipHeight)
     else CouiMenuShadow(Modifier, Modifier)
     // 两个输入节点在整个会话中保留, 展开子面板不能替换正在处理按住手势的根节点。
     val childMaterial = if (backdrop != null && (expanded || motion.visible)) {
@@ -319,7 +330,6 @@ internal fun <T> CouiMenuWithSubMenu(
             mergeSource = mainMaterial.source.takeIf { compact })
     } else CouiMenuMaterial()
     val currentActivate by rememberUpdatedState(::activate)
-    val currentCompact by rememberUpdatedState(compact)
     val context = LocalContext.current
     val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
     val haptic = LocalHapticFeedback.current
@@ -622,7 +632,32 @@ internal fun <T> CouiMenuWithSubMenu(
             if (visible) {
                 key(state.parentIndex) {
                     Box(
-                        Modifier.absoluteOffset { layout?.childPosition ?: it.menuPosition }
+                        Modifier
+                            // 同帧测量并计算子菜单目标位置：首帧即精确落在点击行，不再先摆到菜单顶上再二次重组跳位
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val measuredSize = IntSize(placeable.width, placeable.height)
+                                state.childSize = measuredSize
+                                val mainSize = it.menuSize
+                                val index = state.parentIndex
+                                val computed = if (mainSize == null || index == null || windowSize.height == 0 || measuredSize.height == 0) {
+                                    null
+                                } else {
+                                    val rowTop = (main.itemTops.getOrNull(index) ?: 0) +
+                                        main.headerHeight -
+                                        mainScroll.value +
+                                        CouiMenuContentVerticalPadding.roundToPx()
+                                    subMenuLayout(
+                                        it.menuPosition, mainSize, measuredSize, windowSize, rowTop,
+                                        it.anchorCenterX, compact, layoutDirection, this,
+                                    )
+                                }
+                                state.layout = computed
+                                val pos = computed?.childPosition ?: it.menuPosition
+                                layout(placeable.width, placeable.height) {
+                                    placeable.place(pos.x, pos.y)
+                                }
+                            }
                             .then(childShadow.drawing),
                     ) {
                         Column(
@@ -665,11 +700,17 @@ internal fun <T> CouiMenuWithSubMenu(
                                 }
                                 .onGloballyPositioned {
                                     child.surfaceCoordinates = it
-                                    state.childSize = it.size
                                 }
                                 .then(childShadow.surface)
                                 .then(if (properties.excludeFromSystemGesture) Modifier.systemGestureExclusion() else Modifier)
-                                .background(color, childShape).clip(childShape).then(childMaterial.drawing)
+                                .graphicsLayer {
+                                    // 订阅 layout 与 progress，确保无玻璃材质的实色回退模式也每帧同步裁切
+                                    state.layout
+                                    state.progress.value
+                                    this.shape = childShape
+                                    clip = true
+                                }
+                                .background(color).then(childMaterial.drawing)
                                 .then(provider?.menuSize?.let { mainSize ->
                                     Modifier.width(with(density) { mainSize.width.toDp() })
                                 } ?: Modifier.widthIn(min = CouiMenuMinWidth, max = CouiMenuMaxWidth))
@@ -771,8 +812,18 @@ private fun subMenuLayout(
     )
 }
 
-private data class SubMenuClipShape(private val base: Shape, private val layout: SubMenuLayout, private val progress: Float) : Shape {
+private class SubMenuClipShape(
+    private val base: Shape,
+    private val isCompact: () -> Boolean,
+    private val layoutProvider: () -> SubMenuLayout?,
+    private val progressProvider: () -> Float,
+) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val layout = layoutProvider()
+        if (!isCompact() || layout == null) {
+            return base.createOutline(size, layoutDirection, density)
+        }
+        val progress = progressProvider()
         val top = layout.padding * (1f - progress)
         val height = layout.clipHeight + (size.height - layout.clipHeight) * progress
         val outline = base.createOutline(Size(size.width, height.coerceAtLeast(0f)), layoutDirection, density)

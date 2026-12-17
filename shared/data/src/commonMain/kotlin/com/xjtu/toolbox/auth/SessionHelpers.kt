@@ -54,7 +54,8 @@ suspend fun SessionManager.ensureLmsWebSso() {
 }
 
 /**
- * 打开「官方服务」页时把统一认证的登录态补新，见 [YwtbSession.ensureWebSso]。
+ * 打开「官方服务」页、或从「网站导航」点进校内站点前，把统一认证的登录态补新，
+ * 见 [YwtbSession.ensureWebSso]。
  * 前台登录（用户在场，可能弹短信验证）；凭据连同账号代数一起取，途中切号不会登错账号。
  */
 suspend fun SessionManager.ensureYwtbWebSso() {

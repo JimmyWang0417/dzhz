@@ -5,7 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** `:core` 的 [Jiaocai1Source] 在 `:data` 里的实现（Android 与桌面共用） */
+/** `:shared:model` 的 [Jiaocai1Source] 在 `:data` 里的实现（Android 与桌面共用） */
 class AppJiaocai1Source(
     site: SiteSession,
     cacheRoot: File,

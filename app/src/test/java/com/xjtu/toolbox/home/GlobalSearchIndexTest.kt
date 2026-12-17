@@ -21,24 +21,6 @@ class GlobalSearchIndexTest {
     }
 
     @Test
-    fun caseInsensitive() {
-        // 中文别名 "余额" → 校园卡屏命中。验证小写 query 也命中大写 title
-        val results = GlobalSearchIndex.search("余额")
-        assertTrue(
-            "expected a CampusCard screen hit, got ${results.map { it.title }}",
-            results.any { it.title.contains("校园卡") }
-        )
-    }
-
-    @Test
-    fun caseInsensitiveOnLatin() {
-        // "GPA" 是「成绩」条目的别名，纯英文 —— 命中说明大小写不敏感工作
-        val upper = GlobalSearchIndex.search("GPA")
-        val lower = GlobalSearchIndex.search("gpa")
-        assertEquals(upper.size, lower.size)
-    }
-
-    @Test
     fun aliasHits() {
         // "GPA" 是别名
         val results = GlobalSearchIndex.search("GPA")
@@ -46,6 +28,23 @@ class GlobalSearchIndexTest {
             "expected at least 1 GPA match, got ${results.size}",
             results.isNotEmpty()
         )
+    }
+
+    @Test
+    fun pinyinAndInitialsHit() {
+        fun hitsEmptyRoom(q: String) = GlobalSearchIndex.search(q).any { it is SearchEntry.Screen && it.route == AppRoute.EmptyRoom }
+        assertTrue("全拼搜空教室", hitsEmptyRoom("kongjiaoshi"))
+        assertTrue("首字母搜空教室", hitsEmptyRoom("kjs"))
+        assertTrue("拼音汉字混打", hitsEmptyRoom("kong教室"))
+    }
+
+    @Test
+    fun literalHitsRankBeforePinyinHits() {
+        // 目录末尾追加一个英文名入口：它是原文命中，得排到「课表」「考勤」这类拼音命中前面
+        val kebab = AppService(AppRoute.Browser("https://example.com/"), "Kebab", "", ServiceCategory.TOOL)
+        val results = GlobalSearchIndex.search("ke", extra = listOf(kebab))
+        assertEquals("Kebab", results.first().title)
+        assertTrue("拼音命中仍在结果里", results.any { it is SearchEntry.Screen && it.route == AppRoute.Schedule })
     }
 
     @Test

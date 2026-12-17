@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.emptyroom
 
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -68,7 +69,7 @@ import kotlin.math.roundToInt
 import com.xjtu.toolbox.ui.components.AppChipTabRow
 import com.xjtu.toolbox.ui.components.AppSearchBar
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.util.campusClockText
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 /** 实时状态的快捷筛选。第一个是默认。 */
@@ -140,12 +141,6 @@ private fun consecutiveFree(status: List<Int>, startPeriod: Int): Int {
         if (status[i] == 0) count++ else break
     }
     return count
-}
-
-/** `SimpleDateFormat("HH:mm")` 是 JVM 专属 ⇒ 手写补零（:core 的既有做法）。 */
-private fun hhmm(millis: Long): String {
-    val at = campusDateTimeOf(millis)
-    return "${at.hour.toString().padStart(2, '0')}:${at.minute.toString().padStart(2, '0')}"
 }
 
 /** 分析教室的智能标签 */
@@ -486,7 +481,7 @@ fun EmptyRoomScreen(
                     // 全选/取消全选
                     val allSelected = sheetBuildings.isNotEmpty() && sheetSelected.size == sheetBuildings.size
                     val visibleBuildings = sheetBuildings
-                        .filter { buildingQuery.isBlank() || it.contains(buildingQuery, ignoreCase = true) }
+                        .filter { buildingQuery.isBlank() || it.matchesSearch(buildingQuery) }
                     if (sheetBuildings.isNotEmpty()) com.xjtu.toolbox.ui.components.AppOptionGroup(Modifier.padding(top = 4.dp)) {
                         com.xjtu.toolbox.ui.components.AppCheckRow("全部教学楼", allSelected) {
                             vm.setSheetSelected(if (allSelected) setOf(sheetBuildings.firstOrNull() ?: "") else sheetBuildings.toSet())
@@ -547,7 +542,6 @@ fun EmptyRoomScreen(
             // 宽屏两栏：左边固定一张筛选卡（楼栋、日期、节次、智能筛选），右边教室卡片分两三列，按行对齐（AdaptiveRowGrid）：展开一间看节次时别的卡不会换列。
             // 以前整页限宽 720 居中，筛选卡占掉小半屏、教室一行一张，平板横屏两边各空一大块。
             // 窄屏照旧：筛选卡是列表的第一项，跟着教室一起滚。
-            val wideRooms = com.xjtu.toolbox.ui.isWideLayout()
             // 选节次：要空的节次与时间、每节空闲柱状图（有数时）、区间滑条。按节查与此刻综合共用
             val periodPicker: @Composable (counts: List<Int>?, showNow: Boolean) -> Unit = { counts, showNow ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -650,7 +644,7 @@ fun EmptyRoomScreen(
                                     val snap = vm.liveSnapshot?.takeIf { it.campus == selectedCampus }
                                     Text(
                                         if (snap == null) "实时"
-                                        else "实时 · " + hhmm(snap.fetchedAt),
+                                        else "实时 · " + campusClockText(snap.fetchedAt),
                                         modifier = Modifier
                                             .padding(start = 6.dp)
                                             .clip(RoundedCornerShape(50))
@@ -763,6 +757,12 @@ fun EmptyRoomScreen(
                         }
                     }
             }
+            // 左边筛选卡常驻与否按本页实际宽度定：导航占掉一截后教室栏不够 320dp，就把筛选卡放回列表最前面（#1040）
+            com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+                paneWidth = 400.dp,
+                minMainWidth = 320.dp,
+                modifier = Modifier.fillMaxSize(),
+            ) { wideRooms ->
             Row(Modifier.fillMaxSize()) {
             if (wideRooms) {
                 Column(
@@ -1058,6 +1058,7 @@ fun EmptyRoomScreen(
                         }
                     }
                 }
+            }
             }
             } // Row（宽屏：左筛选、右教室）
         }

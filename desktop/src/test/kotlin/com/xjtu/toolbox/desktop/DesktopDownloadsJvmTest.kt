@@ -121,13 +121,14 @@ class DesktopDownloadsJvmTest {
     @Test
     fun `断点续传：本地已有前半段时带 Range 接着下，最终字节仍是整份`() = withFakeCampus {
         val manager = newManager()
-        // 先把「上次下到一半」的文件摆好（路径就是状态机会算出来的那一个）
+        // 先把「上次下到一半」的临时文件摆好（`.part`，引擎续传认的就是它）。
+        // 正式路径上已有的同名文件不再当半截续：那可能是删记录时保留下来的另一个视频（#1028）
         val dir = File(manager.videoDirPath, DownloadFakeUpstream.COURSE_NAME)
         assertTrue(dir.mkdirs() || dir.isDirectory, "课程目录要能建出来：$dir")
         val target = File(dir, "${DownloadFakeUpstream.ACTIVITY_TITLE}_教师直播.mp4")
         val head = 12_345
         assertTrue(head < DownloadFakeUpstream.SIZE_BYTES)
-        target.writeBytes(DownloadFakeUpstream.BYTES.copyOfRange(0, head))
+        File(target.path + ".part").writeBytes(DownloadFakeUpstream.BYTES.copyOfRange(0, head))
 
         val id = enqueueOne(manager)
         val task = awaitFinished(manager, id)

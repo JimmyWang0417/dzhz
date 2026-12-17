@@ -14,8 +14,4 @@
 
     <!-- 启动器 shortcut 底色：白字形必须自己带不透明背景，系统不会垫色圈。 -->
     <color name="shortcut_agent_bg">#FF00695C</color>
-    <color name="shortcut_schedule_bg">#FF315FD4</color>
-    <color name="shortcut_campus_card_bg">#FF2E7D32</color>
-    <color name="shortcut_empty_room_bg">#FF283593</color>
-    <color name="shortcut_payment_bg">#FF00796B</color>
 </resources>

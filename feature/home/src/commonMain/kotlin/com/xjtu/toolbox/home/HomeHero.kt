@@ -8,20 +8,25 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.xjtu.toolbox.bulletin.Bulletin
+import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.XjtuTime
-import com.xjtu.toolbox.schedule.civilFromEpochDay
 import com.xjtu.toolbox.schedule.isSystemCalendar
 import com.xjtu.toolbox.util.CampusTimeZone
+import com.xjtu.toolbox.util.WEEKDAY_NAMES_ZH
+import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.util.nowOnCampus
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlin.time.Instant
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 
 /** 首页 Hero 里那两项本地推算：「第 N 周」与「下一项安排」。 */
@@ -49,11 +54,42 @@ object HomeHero {
     /** 「接下来两周没有安排」。 */
     val EMPTY_ICON: ImageVector get() = Icons.Default.EventAvailable
 
+    /**
+     * 算不出真正的「下一项」时 Hero 上那句话（三端共用一份）：还在读盘、课表没同步、两周内真没课，三种说法。
+     * 「没同步」与「真没课」不是一回事：前者叫人去同步，后者才说「接下来两周没有安排」。点击都进课表页。
+     */
+    fun placeholder(
+        loaded: Boolean,
+        scheduleMissing: Boolean,
+        loadingTitle: String = "正在读取本机课表…",
+        emptyDetail: String = "点这里看整学期",
+    ): HomeNextUp = when {
+        !loaded -> HomeNextUp(icon = LOADING_ICON, title = loadingTitle)
+        scheduleMissing -> HomeNextUp(
+            icon = MISSING_ICON,
+            title = "课表还没同步",
+            detail = "点这里去同步",
+            route = AppRoute.Schedule,
+        )
+        else -> HomeNextUp(icon = EMPTY_ICON, title = NOTHING_TITLE, detail = emptyDetail, route = AppRoute.Schedule)
+    }
+
     /** 待办顶上「下一项」时的图标。 */
     private val DUE_ICON: ImageVector get() = Icons.Default.TaskAlt
 
     /** 考试倒计时那一格用的图标（与 `HomeIcons.of(AppRoute.SchoolCalendar)` 同一个）。 */
     val EXAM_ICON: ImageVector get() = Icons.AutoMirrored.Filled.EventNote
+
+    /**
+     * 公告分成两组：标记「重要」（CRITICAL）或「必须更新」（FORCE_UPDATE）的排在头卡最上面，
+     * 其余的和贴士垫底。两组都保持传入顺序（调用方已按等级排过，#969）。
+     */
+    fun splitNotices(notices: List<Bulletin>): Pair<List<Bulletin>, List<Bulletin>> {
+        val urgent = notices.filter {
+            it.level == BulletinLevel.CRITICAL || it.level == BulletinLevel.FORCE_UPDATE
+        }
+        return urgent to notices.filter { it.level != BulletinLevel.CRITICAL && it.level != BulletinLevel.FORCE_UPDATE }
+    }
 
     /** 教学周。 */
     fun weekNumber(startOfTerm: LocalDate?, today: LocalDate = todayOnCampus()): Int {
@@ -74,7 +110,7 @@ object HomeHero {
         val start = startOfTerm ?: return null
         val today = now.date
         for (offset in 0 until days) {
-            val targetDate = today.plusDays(offset)
+            val targetDate = today.plus(offset, DateTimeUnit.DAY)
             // 放假停的是教务的课，自建日程和系统日历照常提醒
             val isHoliday = holidayDates.contains(targetDate)
             val targetWeek = TermWeeks.weekOf(start, targetDate)
@@ -156,7 +192,7 @@ object HomeHero {
     fun clock(minuteOfDay: Int): String = when {
         minuteOfDay >= 24 * 60 -> "24:00"
         minuteOfDay < 0 -> "00:00"
-        else -> "${two(minuteOfDay / 60)}:${two(minuteOfDay % 60)}"
+        else -> "${formatTwoDigits(minuteOfDay / 60)}:${formatTwoDigits(minuteOfDay % 60)}"
     }
 
     /** 「2小时后」/「3天后」那一行倒计时。 */
@@ -179,17 +215,9 @@ object HomeHero {
             0 -> "今天"
             1 -> "明天"
             2 -> "后天"
-            in 3..6 -> WEEKDAY_LABELS[targetDate.dayOfWeek.ordinal]
+            in 3..6 -> WEEKDAY_NAMES_ZH[targetDate.dayOfWeek.ordinal]
             else -> "${targetDate.month.ordinal + 1}月${targetDate.day}日"
         }
-
-    private val WEEKDAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-    private fun two(value: Int): String = value.toString().padStart(2, '0')
-
-    /** kotlinx-datetime 没有 `plusDays`（见 `ScheduleScreen` 同一句注释），按距 1970 的天数走。 */
-    private fun LocalDate.plusDays(days: Int): LocalDate =
-        civilFromEpochDay(toEpochDays() + days)
 
     /** 「距 1970 的分钟数」（commonMain 的 `LocalDateTime` 没有不带时区的 `toEpochSeconds`）。 */
     private fun LocalDateTime.minutesFromEpoch(): Long =

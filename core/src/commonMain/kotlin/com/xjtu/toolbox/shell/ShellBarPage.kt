@@ -59,6 +59,10 @@ internal fun ShellBarPage(
     // 采样父源挂宿主壁纸层：壁纸和遮罩先被叠加进采样，正文录在自己的子树里，顶栏本身不在采样源内。
     val wallpaperBackdrop = rememberWallpaperBackdrop(wallpaper)
     val couiPageBackdrop = if (glass && bar != null) rememberCouiPageBackdrop(wallpaperBackdrop) else null
+    // 没有壁纸时页面底色画在采样层外面（见下面的 PageWallpaperHost 与 ShellTabHost），
+    // 「我的」这类正文不透底的页录到的是透明像素：采样前补上底色（#980）
+    val sampleBase = if (wallpaper == null) MiuixTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent
+    androidx.compose.runtime.SideEffect { couiPageBackdrop?.setBase(sampleBase) }
     com.xjtu.toolbox.ui.glass.SampleForGlassBar(couiPageBackdrop, com.xjtu.toolbox.ui.components.LocalPageVisible.current.value)
     val statusTopPx = with(density) { statusTop.roundToPx() }
     // 没有顶栏时留白就是状态栏高度，组合时就是准的；有顶栏时先按壳里记住的估

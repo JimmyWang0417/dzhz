@@ -2,6 +2,7 @@ package com.xjtu.toolbox.card
 
 
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import io.github.xjtudzhz.pinyin.matchesSearch
 import com.xjtu.toolbox.ui.glass.tabContentPadding
 import com.xjtu.toolbox.ui.glass.tabContentBottomPadding
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -91,8 +92,7 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
 // ==================== 时间范围枚举 ====================
 
-// `DateTimeFormatter.ofPattern("yyyy/M/d")` / `("M/d")` 是 JVM 专属 ⇒ 手写（:core 的既有做法，
-// 见 SchoolCalendarScreen / InboxScreen）。口径逐个对齐：年不补零，月、日**不补零**（是 `M/d` 不是 `MM/dd`）。
+// 年不补零，月、日也**不补零**（`2026/9/1`，不是 `2026/09/01`）。
 private fun slashDate(date: LocalDate): String = "${date.year}/${date.month.number}/${date.day}"
 
 private fun slashMonthDay(date: LocalDate): String = "${date.month.number}/${date.day}"
@@ -313,9 +313,8 @@ fun CampusCardScreen(
                         topPadding = topContentPadding,
                         // 采样层和页面底色挂在刷新层外面：挂在内容上的话，内容排在刷新头后面、
                         // 底色会把刷新头盖住，只从顶栏下沿露出一截。
-                        // **不要在这里再挂 followTopBar**：正文按 stableTop 排版，
-                        // 「顶栏矮多少往上挪多少」已经由骨架的 glassSource 在布局阶段补过了，
-                        // 这里再补一次就是两倍位移，折叠后内容会顶到顶栏底下。
+                        // 不要在这里再补顶栏位移：骨架的 glassSource 在布局阶段已经补过，
+                        // 再补一次就是两倍，折叠后内容会顶到顶栏底下。
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         // 横滑切栏（概览/流水/分析），用契约组件 AppTabPager；标签行仍由下面的
@@ -808,14 +807,12 @@ private fun TransactionTab(
     val filtered = remember(transactions, searchQuery) {
         if (searchQuery.isBlank()) transactions
         else transactions.filter { tx ->
-            tx.displayMerchant.contains(searchQuery, ignoreCase = true) ||
-                tx.type.contains(searchQuery, ignoreCase = true) ||
+            tx.displayMerchant.matchesSearch(searchQuery) ||
+                tx.type.matchesSearch(searchQuery) ||
                 tx.description.contains(searchQuery, ignoreCase = true)
         }
     }
-    // `Map.toSortedMap(compareByDescending { it })` 是 JVM 专属（`kotlin.collections` 里的 JVM 扩展，
-    // 默认导入 ⇒ import 判据看不见）⇒ 换成「按日期倒序排好的 entries 列表」，下面 forEachIndexed
-    // 的 `(date, txList)` 解构照样成立（`Map.Entry` 有 component1/component2）。
+    // 按日期倒序排好的 entries 列表；下面 forEachIndexed 直接解构 `(date, txList)`。
     val grouped = remember(filtered) {
         filtered.groupBy { it.time.substringBefore(" ") }
             .entries

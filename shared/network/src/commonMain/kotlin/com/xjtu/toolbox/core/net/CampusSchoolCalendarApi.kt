@@ -19,11 +19,11 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** 校历的 campus-api 版取数：给 Web 端用（Android 端直连学校，见 `:app` 的 `SchoolCalendarApi`）。 */
+/** 校历的 campus-api 版取数：给 Web 端用（Android 端直连学校，见 `:shared:data` 的 `SchoolCalendarApi`）。 */
 class CampusSchoolCalendarApi(
     private val client: HttpClient,
     private val baseUrl: String = "",
-    /** 见 [ApiMode]：默认 campus-api（旧行为一字不改），serve 模式读 serve 契约的形状。 */
+    /** 见 [ApiMode]：默认 campus-api 形状，serve 模式读 serve 契约的形状。 */
     private val mode: ApiMode = ApiMode.CAMPUS_API,
 ) : SchoolCalendarSource {
 

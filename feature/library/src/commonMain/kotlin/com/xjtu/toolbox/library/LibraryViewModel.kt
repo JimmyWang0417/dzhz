@@ -54,7 +54,7 @@ internal sealed interface LibraryEvent {
  *  - 取数从 `LibraryApi(site)` 换成端口 [LibrarySource]（读那几路 + 写那三路 + 收藏，见那个接口的 KDoc）——
  *    屏不再认识 `SiteSession`，也不再自己挑 `Dispatchers.IO`（实现方包）；
  *  - `android.util.Log` 那几行本地排障日志删掉（`:core` 没有 `Log`，它不参与任何可观测行为）；
- *  - 会话失效由 `:core` 的标记接口 [SessionExpiredFailure] 认领（`:app` 的 `AuthExpiredException`
+ *  - 会话失效由 `:core` 的标记接口 [SessionExpiredFailure] 认领（`:shared:data` 的 `AuthExpiredException`
  *    实现了它）——`catch` 抓不了接口，所以先抓 `Exception` 再判，与场馆/评教/成绩同一条缝；
  *  - 离开页面时「把校区切回去」那一枪由 [LibrarySource.restoreCampus] 自己发（它要一个不随页面取消的作用域）。
  *
@@ -156,7 +156,14 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
     /** 查询失败时保留上一次的结果。 */
     private suspend fun loadMyBooking() {
         runCatching { source.myBooking().getOrThrow() }
-            .onSuccess { myBooking = it; myBookingKnown = true; myBookingFailed = false; rememberBookedSeat(it) }
+            .onSuccess {
+                myBooking = it
+                myBookingKnown = true
+                myBookingFailed = false
+                rememberBookedSeat(it)
+                // 预约没了（取消、过期、在别处取消）：「人在座位前」跟着作废，不然下一单远程约座会被当成人已在座
+                if (it == null || it.statusText in INACTIVE_BOOKING_STATUSES) bookedAtDesk = false
+            }
             .onFailure { myBookingFailed = true }
     }
 
@@ -464,7 +471,7 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
             try {
                 val result = source.seats(areaCode)
                 if (generation != seatGeneration || selectedAreaCode != areaCode) return@launch
-                applySeats(result, clearOnError = !quiet)
+                applySeats(result, quiet = quiet)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -479,11 +486,12 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         }
     }
 
-    private fun applySeats(result: SeatResult, clearOnError: Boolean) {
+    /** [quiet]：约座后的静默刷新。它失败只留着原列表，不把整页换成错误页（约座已经成了）。 */
+    private fun applySeats(result: SeatResult, quiet: Boolean) {
         when (result) {
             is SeatResult.Success -> { seats = result.seats; areaStatsMap = result.areaStatsMap; errorMessage = null; statusVersion++; listLanded++ }
-            is SeatResult.AuthError -> { if (clearOnError) seats = emptyList(); errorMessage = result.message }
-            is SeatResult.Error -> { if (clearOnError) seats = emptyList(); errorMessage = result.message }
+            is SeatResult.AuthError -> if (!quiet) { seats = emptyList(); errorMessage = result.message }
+            is SeatResult.Error -> if (!quiet) { seats = emptyList(); errorMessage = result.message }
         }
     }
 
@@ -509,6 +517,8 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
         planAreaCode = areaCode
         planLoading = true
         planError = null
+        // 平面图模式下页面优先画 errorMessage：切校区、拉楼层留下的那条不清掉，平面图加载成了也出不了错误页
+        if (!quiet) errorMessage = null
         // 有标注的区域按标注重绘，不必等学校底图；底图照样拉（切原图、缩略图用）
         val redrawn = planMapOf(areaCode) != null
         return viewModelScope.launch {
@@ -727,7 +737,12 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
                 loadFloor(target.floorCodes.first())
             } else {
                 if (ok == false && wasHome) savePendingHome(null)
-                errorMessage = "切换到" + target.displayName + "失败，请稍后重试"
+                // 当前校区的数据还能用：只出提示条，不把整页换成错误页
+                bookingResult = BookResult(
+                    false,
+                    if (ok == null) "没能确认是否已切换到" + target.displayName + "，请稍后再看"
+                    else "切换到" + target.displayName + "失败，请稍后重试",
+                )
             }
             campusSwitching = false
         }
@@ -871,6 +886,8 @@ internal class LibraryViewModel(private val source: LibrarySource, private val d
             try {
                 val result = source.action(url)
                 bookingResult = BookResult(result.success, "$label: ${result.message}")
+                // 取消了预约：扫码约座的「人在座位前」作废（刷新后 loadMyBooking 也会按状态再复位一次）
+                if (result.success && label.contains("取消")) bookedAtDesk = false
                 refreshAfterSeatAction()
             } catch (e: CancellationException) {
                 throw e

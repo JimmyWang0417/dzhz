@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.server
 
+import com.xjtu.toolbox.auth.ensureSite
+
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.calendar.CalendarEvent
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
@@ -286,7 +288,10 @@ private fun dtoOf(data: YellowPageData) = YellowPagePayload(
 
 /** 体测（轻登录：要有体测站点会话）。 */
 internal fun Route.fitnessRoutes(session: ServeSession) {
-    val source: (ServeSession) -> FitnessSource = { s -> FitnessApi(s.sessionManager.getSite(ServeSession.FITNESS_SITE_KEY)) }
+    // 体测先查内存里的令牌：serve 重启后内存是空的，不先补登录就直接报「会话未初始化」（#1013）
+    val source: suspend (ServeSession) -> FitnessSource = { s ->
+        FitnessApi(s.sessionManager.ensureSite(ServeSession.FITNESS_SITE_KEY, userInitiated = true, silent = true))
+    }
 
     get(FITNESS_YEARS_SEGMENT) {
         val years = try {
@@ -360,7 +365,7 @@ private fun FitnessScore.toDto() = FitnessScoreDto(
 internal fun Route.notificationRoutes(source: NoticeSource = AppNoticeSource()) {
     route(NOTIFICATION_SEGMENT) {
 
-        /** 29 个源的清单 —— 形状照 `:core` 的 [NotificationSource] 枚举（code = 枚举名）。 */
+        /** 29 个源的清单 —— 形状照 `:shared:model` 的 [NotificationSource] 枚举（code = 枚举名）。 */
         get(NOTIFICATION_SOURCES_SEGMENT) {
             val entries = NotificationSource.entries
             call.respond(
@@ -609,7 +614,7 @@ internal fun Route.emptyRoomRoutes(session: ServeSession) {
         call.respondRoomRows(source, session, campus, buildings, date, direct = false, force)
     }
 
-    /** 座位数（`:core` 的 `EmptyRoomSource.seatCount`）：按教室名取一个数字。 */
+    /** 座位数（`:shared:model` 的 `EmptyRoomSource.seatCount`）：按教室名取一个数字。 */
     get(EMPTY_ROOM_SEAT_COUNT_SEGMENT) {
         val room = call.request.queryParameters["room"]?.trim().orEmpty()
         if (room.isEmpty()) return@get call.respondBadRequest("参数 room 必填：教室名，如 主楼A-101")

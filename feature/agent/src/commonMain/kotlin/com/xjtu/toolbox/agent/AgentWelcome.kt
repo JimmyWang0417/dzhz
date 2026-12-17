@@ -133,7 +133,7 @@ internal val COMPOSER_HINTS = listOf(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AgentWelcome(
-    /** 端装配与端上资源（见 `:core` 的 [AgentHost]）：首屏那张快照由它给。 */
+    /** 端装配与端上资源（见 `:feature:agent` 的 [AgentHost]）：首屏那张快照由它给。 */
     host: AgentHost,
     greetingName: String,
     configured: Boolean,
@@ -627,6 +627,7 @@ fun agentWelcomePlainHero(title: String, facts: WelcomeFacts, now: LocalDateTime
 private fun plainHeroLine(facts: WelcomeFacts, now: LocalDateTime): String =
     ChatterPool.pick(now, emptyList(), facts.nextToday?.courseName, null, facts = facts.chatter)
         ?.takeIf { !it.id.startsWith("app_") }
+        ?.also(ChatterPool::reportShown)
         ?.text
         ?: "课表、考试、空教室、饭卡，直接问我就行"
 

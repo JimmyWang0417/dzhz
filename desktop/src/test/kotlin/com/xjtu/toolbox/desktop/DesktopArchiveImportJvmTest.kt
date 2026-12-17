@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.desktop
 
+import com.xjtu.toolbox.archive.ArchiveIo
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.archive.ArchiveCodec
 import com.xjtu.toolbox.archive.ArchiveStoreBackend
@@ -51,7 +52,7 @@ class DesktopArchiveImportJvmTest {
 
     /** 把档案字节映射落成一个**档案目录**（目录形态），返回那个目录。 */
     private fun dropArchiveDir(root: File, entries: Map<String, String>): File =
-        File(root, DesktopArchiveHost.ARCHIVE_DIR).also { DesktopArchiveIo.writeDirectory(entries, it) }
+        File(root, DesktopArchiveHost.ARCHIVE_DIR).also { ArchiveIo.writeDirectory(entries, it) }
 
     /** 端内现状快照。 */
     private fun storesNow(): Map<String, StoreSnapshot?> {
@@ -233,7 +234,7 @@ class DesktopArchiveImportJvmTest {
             dir.mkdirs()
             writeEntries(dir, entries)
 
-            val outcome = DesktopArchiveImport.run(dir, DesktopArchiveIo.read(dir))
+            val outcome = DesktopArchiveImport.run(dir, ArchiveIo.read(dir))
 
             assertTrue(outcome is DesktopImportOutcome.Failed, "$name：$outcome")
             assertEquals(before, storesNow(), "$name：端内键集合与值零变化")
@@ -251,7 +252,7 @@ class DesktopArchiveImportJvmTest {
         val entries = archiveOf(listOf(StoreSnapshot("app_settings", mapOf("default_tab" to StoreValue.S("HOME")))))
         val dir = dropArchiveDir(root, entries)
 
-        val first = DesktopArchiveImport.run(dir, DesktopArchiveIo.read(dir))
+        val first = DesktopArchiveImport.run(dir, ArchiveIo.read(dir))
         assertTrue(first is DesktopImportOutcome.Imported, "$first")
 
         val marker = File(dir, DesktopArchiveImport.MARKER_NAME)
@@ -259,11 +260,11 @@ class DesktopArchiveImportJvmTest {
         val identity = DesktopArchiveImport.identityOf(ArchiveCodec.decodeManifest(entries.getValue("manifest.json")))
         assertEquals(identity, DesktopArchiveImport.readMarkerIdentity(marker))
         // 标记不当成档案条目（读档案时跳过点开头）
-        assertFalse(DesktopArchiveIo.read(dir).containsKey(DesktopArchiveImport.MARKER_NAME))
+        assertFalse(ArchiveIo.read(dir).containsKey(DesktopArchiveImport.MARKER_NAME))
 
         // 端内先改掉，再导一次同一份档案 ⇒ 跳过（不重写）
         SettingsStore(secureKeyValueStore(SettingsStore.APP_SETTINGS_FILE)).defaultTab = "PROFILE"
-        val second = DesktopArchiveImport.run(dir, DesktopArchiveIo.read(dir))
+        val second = DesktopArchiveImport.run(dir, ArchiveIo.read(dir))
 
         assertTrue(second is DesktopImportOutcome.AlreadyImported, "$second")
         assertEquals("PROFILE", SettingsStore(secureKeyValueStore(SettingsStore.APP_SETTINGS_FILE)).defaultTab)
@@ -357,9 +358,9 @@ class DesktopArchiveImportJvmTest {
         wipeSecureStore("app_settings")
         val entries = archiveOf(listOf(StoreSnapshot("app_settings", mapOf("default_tab" to StoreValue.S("HOME")))))
         val zip = File(root, DesktopArchiveHost.ARCHIVE_ZIP_NAME)
-        DesktopArchiveIo.writeFile(zip, DesktopArchiveIo.zip(entries))
+        ArchiveIo.writeFile(zip, ArchiveIo.zip(entries))
 
-        val outcome = DesktopArchiveImport.run(zip, DesktopArchiveIo.read(zip))
+        val outcome = DesktopArchiveImport.run(zip, ArchiveIo.read(zip))
 
         assertTrue(outcome is DesktopImportOutcome.Imported, "$outcome")
         assertTrue(File(root, "${DesktopArchiveHost.ARCHIVE_ZIP_NAME}.imported").isFile)

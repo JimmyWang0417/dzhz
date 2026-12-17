@@ -72,6 +72,10 @@ data class ProactiveMessage(
     val prompt: String = "",
     val fullReveal: Boolean = false,
     val chatterLineId: String? = null,
+    /** 生日祝福那一句：祝的是哪一次生日，展示后记「已祝福」。 */
+    val birthdayOf: kotlinx.datetime.LocalDate? = null,
+    /** 只说一次的闲话（[ChatterLine.once]）：展示后记下，不再说。 */
+    val chatterOnce: String? = null,
     /**
      * 非空则点击打开此路由，不进屁岱。
      * 气泡在说一件 App 里已经有页面的事（通知原文、加餐券、签到）时走这一支。
@@ -111,10 +115,17 @@ object ProactiveRules {
     private const val LOW_GLOBAL_COOLDOWN_MS = 60 * 60 * 1000L
 
     /**
-     * 闲话冷却。原来是 6 分钟，太密了：气泡只活 8 秒，6 分钟一句在使用期间就是不停地冒。
-     * 拉到 25 分钟，一次使用最多撞上一两句。
+     * 同一时段里两句闲话的间隔。节奏主要靠「每个时段第一次打开必说一句」（见 [chatterSlot]）：
+     * 打开校园 App 多半只停一两分钟，按「距上次说话 25 分钟」算，大部分打开一句都碰不上。
+     * 同一时段里再开，隔 10 分钟才说下一句，不至于不停地冒。
      */
-    private const val CHATTER_COOLDOWN_MS = 25 * 60 * 1000L
+    private const val CHATTER_COOLDOWN_MS = 10 * 60 * 1000L
+
+    /** 闲话被划掉后的冷却翻倍，最多翻到这么长：划掉几次就一整天不说话，太冷了。 */
+    private const val CHATTER_MAX_COOLDOWN_MS = 60 * 60 * 1000L
+
+    /** 新时段的第一句闲话不受全局冷却约束，但离上一个气泡至少隔这么久，别连着冒。 */
+    private const val SLOT_GAP_MS = 3 * 60 * 1000L
 
     const val CHATTER_ID = "chatter"
 
@@ -170,9 +181,40 @@ object ProactiveRules {
     fun globalCooldownMs(level: ProactiveLevel): Long =
         if (level == ProactiveLevel.LOW) LOW_GLOBAL_COOLDOWN_MS else GLOBAL_COOLDOWN_MS
 
-    fun lastShownAt(ctx: Context, id: String): Long = prefs(ctx).getLong("shown_$id", 0L)
-    fun lastAnyAt(ctx: Context): Long = prefs(ctx).getLong("shown_any", 0L)
-    private fun lastChatterAt(ctx: Context): Long = prefs(ctx).getLong("shown_chatter_at", 0L)
+    fun lastShownAt(ctx: Context, id: String): Long = stamp(ctx, "shown_$id")
+    fun lastAnyAt(ctx: Context): Long = stamp(ctx, "shown_any")
+    /** 上一个正事提醒（不含闲话）的时刻：正事之间的全局冷却只看它，闲话不把正事往后推。 */
+    private fun lastAlertAt(ctx: Context): Long = stamp(ctx, "shown_alert_at")
+    private fun lastChatterAt(ctx: Context): Long = stamp(ctx, "shown_chatter_at")
+
+    /**
+     * 读一个「上次冒泡」的时间戳。比现在还晚的（手机时钟拨到未来时记下的）当作没冒过：
+     * 不然「现在 − 上次」一直是负数，永远小于冷却，气泡会一直不冒，直到真的走到那个时间。
+     */
+    private fun stamp(ctx: Context, key: String): Long {
+        val t = prefs(ctx).getLong(key, 0L)
+        return if (t > System.currentTimeMillis() + 60_000L) 0L else t
+    }
+
+    /**
+     * 闲话的时段：深夜 0–5、早上 6–10、中午 11–13、下午 14–17、晚上 18–23。
+     * 每个时段第一次打开 App 必说一句，和闲话池里按时段写的句子对得上。
+     */
+    internal fun chatterSlot(hour: Int): Int = when (hour) {
+        in 0..5 -> 0
+        in 6..10 -> 1
+        in 11..13 -> 2
+        in 14..17 -> 3
+        else -> 4
+    }
+
+    private fun slotKey(nowMs: Long): String {
+        val t = java.time.Instant.ofEpochMilli(nowMs).atZone(com.xjtu.toolbox.util.CampusZoneId)
+        return "${t.toLocalDate()}#${chatterSlot(t.hour)}"
+    }
+
+    private fun isNewSlot(ctx: Context, nowMs: Long): Boolean =
+        prefs(ctx).getString("chatter_slot", null) != slotKey(nowMs)
 
     /**
      * 记下"自动冒过一次"。
@@ -185,13 +227,16 @@ object ProactiveRules {
     fun markShown(ctx: Context, id: String) {
         val now = System.currentTimeMillis()
         val e = prefs(ctx).edit().putLong("shown_$id", now).putLong("shown_any", now)
-        if (id == CHATTER_ID) e.putLong("shown_chatter_at", now)
+        if (id == CHATTER_ID) e.putLong("shown_chatter_at", now).putString("chatter_slot", slotKey(now))
+        else e.putLong("shown_alert_at", now)
         e.apply()
     }
 
     fun markShown(ctx: Context, message: ProactiveMessage) {
         markShown(ctx, message.id)
         message.chatterLineId?.let { rememberChatterLine(ctx, it) }
+        message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
+        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
     }
 
     /**
@@ -207,6 +252,8 @@ object ProactiveRules {
             .putLong("shown_chatter_at", now)
             .apply()
         message.chatterLineId?.let { rememberChatterLine(ctx, it) }
+        message.birthdayOf?.let { ChatterFactsLoader.recordBirthdayWished(ctx, it) }
+        message.chatterOnce?.let { ChatterFactsLoader.recordOnce(ctx, it) }
     }
 
     private fun chatterRecent(ctx: Context): List<String> =
@@ -228,6 +275,7 @@ object ProactiveRules {
     private fun cooldownFor(ctx: Context, id: String): Long {
         val dismissed = prefs(ctx).getInt("dismiss_$id", 0)
         val factor = (1 shl dismissed.coerceAtMost(3)).toLong()
+        if (id == CHATTER_ID) return (CHATTER_COOLDOWN_MS * factor).coerceAtMost(CHATTER_MAX_COOLDOWN_MS)
         val base = when (id) {
             CHATTER_ID -> CHATTER_COOLDOWN_MS
             // 考试倒计时的窗口有三天，用一小时的通用冷却会在这三天里反复念叨同一件事。
@@ -270,6 +318,11 @@ object ProactiveRules {
         )
         if (alert != null) return alert
         if (!chatterAllowed(level)) return null
+        // 新时段的第一次打开必说一句：不等全局冷却，只要别紧跟着上一个气泡
+        if (isNewSlot(ctx, now)) {
+            if (now - lastAnyAt(ctx) < SLOT_GAP_MS) return null
+            return pickChatter(ctx, now, nextCourseName, minutesToClass, ignoreCooldown = true)
+        }
         if (now - lastAnyAt(ctx) < cooldown) return null
         return pickChatter(ctx, now, nextCourseName, minutesToClass)
     }
@@ -291,7 +344,9 @@ object ProactiveRules {
         accountType: AccountType?,
         globalCooldownMs: Long,
     ): ProactiveMessage? {
-        if (now - lastAnyAt(ctx) < globalCooldownMs) return null
+        // 正事之间按全局冷却；刚冒过一句闲话只让开几分钟，别连着冒，也不把等着的待办往后推一整轮
+        if (now - lastAlertAt(ctx) < globalCooldownMs) return null
+        if (now - lastAnyAt(ctx) < SLOT_GAP_MS) return null
         var inboxPick: com.xjtu.toolbox.inbox.InboxGroup? = null
         val candidates = buildList {
             // 课表变更排最前：调课停课换教室不知道就会白跑一趟，
@@ -455,6 +510,8 @@ object ProactiveRules {
             prompt = "",
             fullReveal = true,
             chatterLineId = line.id,
+            birthdayOf = line.birthdayOf,
+            chatterOnce = line.once,
         )
     }
 
@@ -463,8 +520,9 @@ object ProactiveRules {
         nowMs: Long,
         nextCourseName: String?,
         minutesToClass: Long?,
+        ignoreCooldown: Boolean = false,
     ): ProactiveMessage? {
-        if (nowMs - lastChatterAt(ctx) < cooldownFor(ctx, CHATTER_ID)) return null
+        if (!ignoreCooldown && nowMs - lastChatterAt(ctx) < cooldownFor(ctx, CHATTER_ID)) return null
         val line = ChatterPool.pick(
             java.time.LocalDateTime.now(com.xjtu.toolbox.util.CampusZoneId).toKx(),
             chatterRecent(ctx),
@@ -478,6 +536,8 @@ object ProactiveRules {
             prompt = "",
             fullReveal = true,
             chatterLineId = line.id,
+            birthdayOf = line.birthdayOf,
+            chatterOnce = line.once,
         )
     }
 

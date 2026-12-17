@@ -17,7 +17,7 @@ import kotlin.test.assertNull
 
 /** `FriendlyError` 的策略测试：类型分类、状态码、中文短句、兜底。 */
 
-/** 替代 :app 的 `AuthExpiredException`：只保留「会话过期」这一条契约。 */
+/** 替代 :shared:data 的 `AuthExpiredException`：只保留「会话过期」这一条契约。 */
 private class FakeSessionExpired : IOException("登录态已失效"), SessionExpiredFailure
 
 /** 替代 :app 那几个「消息就是给用户看的中文短句」的认证异常。继承 IOException 是为了盯住分支顺序。 */

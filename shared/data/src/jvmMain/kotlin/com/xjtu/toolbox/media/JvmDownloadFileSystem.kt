@@ -6,7 +6,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 下载落盘能力在 JVM（桌面）侧的填法 —— `:core` 的 [DownloadFileSystem] 实现。 */
+/** 下载落盘能力在 JVM（桌面）侧的填法 —— `:shared:model` 的 [DownloadFileSystem] 实现。 */
 class JvmDownloadFileSystem(
     private val root: File = defaultDownloadRoot(),
 ) : DownloadFileSystem {

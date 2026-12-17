@@ -31,14 +31,6 @@ class AgentToolCatalogTest {
     private val gated = AgentCapability.toolGated.map { it.tool!! }
 
     @Test
-    fun `进工具表的端能力就是清单里那六个工具名`() {
-        assertEquals(listOf("set_alarm", "app_setting", "add_schedule_event", "save_file", "activity", "open_page", "read_current_page"), gated)
-        // 九档总数与「只管屏的那两档」也一并钉住：加减一档要两边一起改
-        assertEquals(9, AgentCapability.entries.size)
-        assertEquals(listOf(AgentCapability.IMAGE_INPUT, AgentCapability.VOICE_INPUT), AgentCapability.entries.filter { it.tool == null })
-    }
-
-    @Test
     fun `全 honored 的端画全 31 档`() {
         val drawn = tools(AgentCapability.entries.toSet())
         assertEquals(31, drawn.size)

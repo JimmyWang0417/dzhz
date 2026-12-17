@@ -57,7 +57,7 @@ import kotlinx.serialization.Serializable
  *
  * ## 如实边界
  *
- * - **`jpgPath` 不投影**：那是服务端按会话下发的令牌路径（`:core` 的 `Jiaocai1BookHandle` 自己也
+ * - **`jpgPath` 不投影**：那是服务端按会话下发的令牌路径（`:shared:model` 的 `Jiaocai1BookHandle` 自己也
  *   写着「不要持久化」）。客户端要的是**页表**（每页的页型与编号），取字节走 [JIAOCAI1_PAGE]。
  * - **封面只认全文库自己的地址**（[isJiaocai1Url]）：`?url=` 是客户端从检索结果里带回来的，
  *   不校验就等于把 serve 变成一台谁都能用的取图代理。**跨主机的重定向也不跟**（只跟同主机那一跳）——
@@ -142,7 +142,7 @@ internal object ServeJiaocai1Runtime {
         if (cached != null && accountId == id && epoch == at) return cached
         cached?.close()
         val fresh = ServeJiaocai1(
-            source = AppJiaocai1Source(session.jiaocaiSite(), jiaocai1CacheRoot()),
+            source = AppJiaocai1Source(session.jiaocaiSite(), serveCacheRoot()),
             shelf = ServeJiaocai1ShelfStore(),
         )
         current = fresh
@@ -160,8 +160,8 @@ internal object ServeJiaocai1Runtime {
     }
 }
 
-/** 教材页图的缓存根目录（与桌面 `jiaocai1CacheRoot()` 同一条：数据根下面的 `cache`）。 */
-internal fun jiaocai1CacheRoot(): File = File(dataRootDir(), "cache")
+/** 教材页图的缓存根目录（与桌面 `desktopCacheRoot()` 同一条：数据根下面的 `cache`）。 */
+internal fun serveCacheRoot(): File = File(dataRootDir(), "cache")
 
 internal fun Route.jiaocai1Routes(session: ServeSession) {
     route(JIAOCAI1_SEGMENT) {
@@ -412,7 +412,7 @@ internal const val JIAOCAI1_HOST = "jiaocai1.lib.xjtu.edu.cn"
 
 // ── 数据模型（客户端形状）──────────────────────────────────────────
 
-/** `GET /api/jiaocai1/classify` 的 `data`（节点就是 `:core` 的 `Jiaocai1Category`，零转换）。 */
+/** `GET /api/jiaocai1/classify` 的 `data`（节点就是 `:shared:model` 的 `Jiaocai1Category`，零转换）。 */
 @Serializable
 internal data class Jiaocai1ClassifyData(val count: Int, val nodes: List<Jiaocai1Category>) {
     constructor(nodes: List<Jiaocai1Category>) : this(nodes.size, nodes)
@@ -436,7 +436,7 @@ internal data class Jiaocai1SearchData(
     val books: List<Jiaocai1BookDto>,
 )
 
-/** 一本检索命中的书（`:core` 的 `Jiaocai1Book` 那八格）。 */
+/** 一本检索命中的书（`:shared:model` 的 `Jiaocai1Book` 那八格）。 */
 @Serializable
 internal data class Jiaocai1BookDto(
     val ssno: String,
@@ -458,7 +458,7 @@ internal data class Jiaocai1BookData(val ssno: String, val book: Jiaocai1BookHan
  * 阅读句柄的**投影**：只给页表，不给 `jpgPath`。
  *
  * [pageRanges] 是 8 种页型各自的 `[起, 止]`（`起 > 止` = 这本书没有这类页），
- * 顺序与 `:core` 的 `Jiaocai1Paging.TYPE_NAMES` 逐位对应；[pageCount] 是把它们摊平之后的总页数
+ * 顺序与 `:shared:model` 的 `Jiaocai1Paging.TYPE_NAMES` 逐位对应；[pageCount] 是把它们摊平之后的总页数
  * （客户端据此夹住 [JIAOCAI1_PARAM_INDEX]）。
  */
 @Serializable

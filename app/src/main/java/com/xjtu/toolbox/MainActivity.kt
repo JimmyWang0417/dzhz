@@ -19,6 +19,8 @@ import com.xjtu.toolbox.main.BottomTab
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.DeepLinkRouter
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.widget.StackWidgetCard
+import com.xjtu.toolbox.widget.StackWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -119,6 +121,13 @@ class MainActivity : AppWindowActivity() {
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
+        if (intent?.action == StackWidgetUpdater.OPEN_CARD) {
+            // 集合行由启动器填充，只认这三种卡片，不读取其它内部启动参数。
+            val stackCard = intent.takeIf(::isInternalLaunchIntent)?.getStringExtra(StackWidgetUpdater.EXTRA_CARD)
+            launchRoute.value = StackWidgetCard.fromKey(stackCard)?.route
+            launchTab.value = null
+            return
+        }
         val internalRoute = intent?.takeIf(::isInternalLaunchIntent)?.getStringExtra(EXTRA_LAUNCH_ROUTE)
         if (internalRoute == com.xjtu.toolbox.dev.DemoOptions.LAUNCH_ID) {
             com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = true
