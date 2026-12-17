@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.provider.CalendarContract
@@ -13,8 +12,10 @@ import androidx.core.content.ContextCompat
 import com.xjtu.toolbox.home.HomeSignals
 import com.xjtu.toolbox.widget.ScheduleWidgetUpdater
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
+import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarRow
 import com.xjtu.toolbox.schedule.SystemCalendarRules
+import com.xjtu.toolbox.schedule.SystemCalendarSource
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -30,53 +31,25 @@ import kotlin.time.Instant
  */
 object SystemCalendar {
     private const val TAG = "SystemCalendar"
-    private const val PREFS = "system_calendar"
-    private const val KEY_ENABLED = "enabled"
-    private const val KEY_WIDGET = "show_in_widget"
-    private const val KEY_AGENT = "share_with_agent"
-    private const val KEY_HIDDEN = "hidden_calendars"
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, false)
-
-    fun setEnabled(context: Context, enabled: Boolean) = change(context) { putBoolean(KEY_ENABLED, enabled) }
-
-    /** 桌面课表小组件也显示；默认关，桌面谁都看得见。 */
-    fun showInWidget(context: Context): Boolean = prefs(context).getBoolean(KEY_WIDGET, false)
-
-    fun setShowInWidget(context: Context, on: Boolean) = change(context) { putBoolean(KEY_WIDGET, on) }
-
-    /** 小岱查课表时带上系统日程；默认关，内容会发给用户配置的模型服务。 */
-    fun shareWithAgent(context: Context): Boolean = prefs(context).getBoolean(KEY_AGENT, false)
-
-    fun setShareWithAgent(context: Context, on: Boolean) = change(context) { putBoolean(KEY_AGENT, on) }
-
-    /** 用户选了不显示的日历（日历库里的编号）。 */
-    fun hiddenCalendars(context: Context): Set<Long> =
-        prefs(context).getStringSet(KEY_HIDDEN, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
-
-    fun setHiddenCalendars(context: Context, ids: Set<Long>) =
-        change(context) { putStringSet(KEY_HIDDEN, ids.map { it.toString() }.toSet()) }
-
-    /** 改完设置顺带刷新同样显示系统日历的首页与小组件。 */
-    private fun change(context: Context, block: SharedPreferences.Editor.() -> Unit) {
-        prefs(context).edit().apply(block).apply()
+    fun preferences(context: Context) = SystemCalendarPreferences(onChanged = {
         HomeSignals.scheduleVersion++
-        // 不看开关：刚关掉时也要把桌面上已画出来的换掉
         ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
-    }
+    })
+
+    fun isEnabled(context: Context): Boolean = preferences(context).enabled
+
+    fun showInWidget(context: Context): Boolean = preferences(context).showInWidget
+
+    fun shareWithAgent(context: Context): Boolean = preferences(context).shareWithAgent
 
     fun refreshSurfaces(context: Context) {
         HomeSignals.scheduleVersion++
         if (showInWidget(context)) ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false)
     }
 
-    /** 系统里的一个日历（「工作」「生日」…）。 */
-    class Source(val id: Long, val name: String, val account: String)
-
     /** 在日历应用里没被隐藏的全部日历；没授权或读失败返回空表。 */
-    fun calendars(context: Context): List<Source> {
+    fun calendars(context: Context): List<SystemCalendarSource> {
         if (!hasPermission(context)) return emptyList()
         return try {
             context.contentResolver.query(
@@ -91,7 +64,13 @@ object SystemCalendar {
                 "${CalendarContract.Calendars.ACCOUNT_NAME} ASC, ${CalendarContract.Calendars._ID} ASC",
             )?.use { c ->
                 buildList {
-                    while (c.moveToNext()) add(Source(c.getLong(0), c.getString(1).orEmpty().ifBlank { "未命名日历" }, c.getString(2).orEmpty()))
+                    while (c.moveToNext()) {
+                        add(SystemCalendarSource(
+                            id = c.getLong(0).toString(),
+                            name = c.getString(1).orEmpty().ifBlank { "未命名日历" },
+                            account = c.getString(2).orEmpty(),
+                        ))
+                    }
                 }
             }.orEmpty()
         } catch (e: Exception) {
@@ -143,7 +122,7 @@ object SystemCalendar {
         val selection = "${CalendarContract.Instances.VISIBLE} = 1 AND " +
             "(${CalendarContract.Instances.STATUS} IS NULL OR ${CalendarContract.Instances.STATUS} != ?)"
         val args = arrayOf(CalendarContract.Events.STATUS_CANCELED.toString())
-        val hidden = hiddenCalendars(context)
+        val hidden = preferences(context).hiddenCalendars.mapNotNull { it.toLongOrNull() }.toSet()
         return try {
             val rows = context.contentResolver.query(uri, PROJECTION, selection, args, "${CalendarContract.Instances.BEGIN} ASC")
                 ?.use { c ->

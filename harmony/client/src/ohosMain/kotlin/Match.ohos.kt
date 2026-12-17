@@ -10,7 +10,6 @@ import com.xjtu.toolbox.social.matchImageScanOutcome
 import com.xjtu.toolbox.social.toMatchIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.io.encoding.Base64
 
 internal class HarmonyMatchHost(
     private val schedule: PhoneScheduleHost,
@@ -28,17 +27,14 @@ internal class HarmonyMatchHost(
 }
 
 internal suspend fun scanMatchImage(): MatchScanOutcome {
-    val selected = try {
-        Host.call("pickImage", "")
-    } catch (failure: HostError) {
-        return if (failure.message.orEmpty().startsWith("已取消")) MatchScanOutcome()
-        else matchImageScanOutcome(null)
-    }
-    if (selected.isEmpty()) return MatchScanOutcome()
+    val bytes = try {
+        pickSystemPhotos(1).singleOrNull()
+    } catch (_: HostError) {
+        return matchImageScanOutcome(null)
+    } ?: return MatchScanOutcome()
     return withContext(Dispatchers.Default) {
-        val bytes = runCatching { Base64.decode(selected) }.getOrNull()
-        val size = bytes?.let(::decodeImageSize)
-        val bitmap = if (bytes != null && size != null) decodeImage(bytes, size, 1600) else null
+        val size = decodeImageSize(bytes)
+        val bitmap = size?.let { decodeImage(bytes, it, 1600) }
         val result = bitmap?.let {
             val pixels = IntArray(it.width * it.height)
             it.readPixels(pixels)

@@ -1,0 +1,25 @@
+package com.xjtu.toolbox.harmony
+
+import kotlin.io.encoding.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+/** Opens the system picker with the count from the calling feature. */
+internal suspend fun pickSystemPhotos(maxCount: Int): List<ByteArray> {
+    val result = Host.call("pickImages", maxCount.toString())
+    if (result.isEmpty()) return emptyList()
+    return withContext(Dispatchers.Default) {
+        try {
+            val encoded = Json.decodeFromString<List<String>>(result)
+            require(encoded.size <= maxCount)
+            encoded.map { photo ->
+                ensureActive()
+                Base64.decode(photo)
+            }
+        } catch (failure: IllegalArgumentException) {
+            throw HostError("图片格式错误")
+        }
+    }
+}

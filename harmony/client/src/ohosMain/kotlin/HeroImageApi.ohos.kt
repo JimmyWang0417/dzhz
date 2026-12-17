@@ -6,13 +6,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
-import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.HostError
+import com.xjtu.toolbox.harmony.pickSystemPhotos
 import com.xjtu.toolbox.platform.showBriefMessage
-import kotlin.io.encoding.Base64
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
@@ -24,17 +21,13 @@ actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit {
     return remember(scope) {
         {
             scope.launch {
-                val encoded = try {
-                    Host.call("pickImage", "")
+                val bytes = try {
+                    pickSystemPhotos(1).singleOrNull()
                 } catch (e: HostError) {
-                    if (!e.message.orEmpty().startsWith("已取消")) showBriefMessage("无法读取所选图片")
+                    showBriefMessage(e.message ?: "无法读取所选图片")
                     return@launch
                 }
-                if (encoded.isEmpty()) return@launch
-                val bytes = withContext(Dispatchers.Default) {
-                    runCatching { Base64.decode(encoded) }.getOrNull()
-                }
-                if (bytes == null) showBriefMessage("图片格式错误") else latest.value(bytes)
+                if (bytes != null) latest.value(bytes)
             }
         }
     }

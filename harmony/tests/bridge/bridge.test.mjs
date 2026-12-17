@@ -647,6 +647,49 @@ if (!baseline) {
     assert.deepEqual(host.replies, [[43, 1, '']])
   })
 
+  test('photo picker waits for foreground before reading and checks queued account reset first', async () => {
+    for (const reset of ['none', 'while-hidden', 'before-drain']) {
+      const chosen = Promise.withResolvers()
+      let readable = false
+      let requested = false
+      const host = setup({
+        fileOperation: async (_context, op, count, _body, active, ready) => {
+          assert.equal(op, 'pickImages')
+          assert.equal(count, '3')
+          await chosen.promise
+          requested = true
+          if (await ready() && active()) {
+            readable = true
+            return '["AQ=="]'
+          }
+          return ''
+        },
+      })
+      host.show()
+      host.enqueue({ id: 46, op: 'pickImages', value: '3' })
+      await host.flush()
+      host.page.onPageHide()
+      if (reset !== 'before-drain') {
+        chosen.resolve()
+        await host.flush()
+        assert.equal(requested, true)
+      }
+      assert.equal(readable, false)
+      assert.deepEqual(host.replies, [])
+      if (reset !== 'none') host.enqueue({ id: 0, op: 'reset', value: '' })
+      host.page.onPageShow()
+      if (reset === 'before-drain') {
+        chosen.resolve()
+        await nextTurn()
+        assert.equal(requested, true)
+        assert.equal(readable, false)
+      }
+      await host.flush()
+      assert.equal(readable, reset === 'none')
+      assert.deepEqual(host.replies, [[46, 1, reset === 'none' ? '["AQ=="]' : '']])
+    }
+  })
+
   test('verification result from a prior foreground window cannot unlock a new one', async () => {
     const host = setup()
     host.show()

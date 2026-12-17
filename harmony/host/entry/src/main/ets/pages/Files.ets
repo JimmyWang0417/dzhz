@@ -110,15 +110,18 @@ async function sharePng(context: common.UIAbilityContext, token: string, body: s
   }
 }
 
-async function selectedBytes(uri: string, limit: number): Promise<Uint8Array> {
+async function selectedBytes(uri: string, limit: number, active: () => boolean = () => true): Promise<Uint8Array> {
+  if (!active()) return new Uint8Array(0)
   const file = await fs.open(uri, fs.OpenMode.READ_ONLY)
   try {
     const size = (await fs.stat(file.fd)).size
+    if (!active()) return new Uint8Array(0)
     if (size < 0 || size > limit) throw new Error('文件过大')
     const bytes = new Uint8Array(size)
     const buffer = new ArrayBuffer(Math.min(size, 256 * 1024))
     let pos = 0
     while (pos < size) {
+      if (!active()) return new Uint8Array(0)
       const count = await fs.read(file.fd, buffer, { length: Math.min(buffer.byteLength, size - pos) })
       if (count <= 0) throw new Error('文件读取不完整')
       bytes.set(new Uint8Array(buffer, 0, count), pos)
@@ -143,15 +146,30 @@ async function pickText(context: common.UIAbilityContext): Promise<string> {
   return text
 }
 
-async function pickImage(): Promise<string> {
+async function pickImages(count: string, active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
+  const maxSelectNumber = Number(count)
+  if (!/^[1-9][0-9]{0,2}$/.test(count) || maxSelectNumber > 500) throw new Error('图片选择数量无效')
+  if (!active()) return ''
   const result = await new photoAccessHelper.PhotoViewPicker().select({
     MIMEType: photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,
-    maxSelectNumber: 1
+    maxSelectNumber: maxSelectNumber
   })
-  if (result.photoUris.length === 0) throw new Error('已取消选择')
-  const bytes = await selectedBytes(result.photoUris[0], 16 * 1024 * 1024)
-  if (bytes.byteLength === 0) throw new Error('文件为空')
-  return new util.Base64Helper().encodeToString(bytes)
+  if (result.photoUris.length === 0) return ''
+  if (result.photoUris.length > maxSelectNumber) throw new Error('图片选择数量无效')
+  if (!await ready() || !active()) return ''
+  const images: string[] = []
+  const base64 = new util.Base64Helper()
+  // Keep the existing bridge memory budget across the whole reply.
+  let remaining = 16 * 1024 * 1024
+  for (const uri of result.photoUris) {
+    if (!active()) return ''
+    const bytes = await selectedBytes(uri, remaining, active)
+    if (!active()) return ''
+    if (bytes.byteLength === 0) throw new Error('文件为空')
+    remaining -= bytes.byteLength
+    images.push(await base64.encodeToString(bytes))
+  }
+  return active() ? JSON.stringify(images) : ''
 }
 
 function localExport(uri: string): boolean {
@@ -212,7 +230,8 @@ async function openDocument(context: common.UIAbilityContext, uri: string, mime:
 }
 
 export async function fileOperation(context: common.UIAbilityContext, op: string, value: string,
-  body?: string, active: () => boolean = () => true): Promise<string> {
+  body?: string, active: () => boolean = () => true,
+  ready: () => Promise<boolean> = async () => true): Promise<string> {
   switch (op) {
     case 'save':
       return saveText(context, value, body ?? '岱宗课表.ics')
@@ -220,8 +239,8 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return shareIcs(context, value, body ?? '')
     case 'pickText':
       return pickText(context)
-    case 'pickImage':
-      return pickImage()
+    case 'pickImages':
+      return pickImages(value, active, ready)
     case 'exportFile':
       return exportFile(context, value, body ?? '', active)
     case 'sharePng':

@@ -45,6 +45,7 @@ struct Index {
   private controllerReady: boolean = false
   private subscription?: HostSubscription
   private exports: Set<number> = new Set()
+  private photoReads: Map<number, (ready: boolean) => void> = new Map()
   @State private gameArea: GameArea | undefined = undefined
   private gameLoaded: boolean = false
   private gameRestart: number = 0
@@ -183,7 +184,10 @@ struct Index {
       }
       if (this.subscription !== subscription) return
       const text = native.read()
-      if (text.length === 0) return
+      if (text.length === 0) {
+        this.resumePhotoReads(true)
+        return
+      }
       // Start handlers in queue order while letting their asynchronous work overlap.
       this.handle(JSON.parse(text) as Command)
       if (Date.now() - started >= HOST_BATCH_MS) break
@@ -196,7 +200,25 @@ struct Index {
     if (this.subscription && hasPendingLaunch()) this.scheduleDrain(this.subscription)
   }
 
+  private waitForPhotoForeground(id: number): Promise<boolean> {
+    if (!this.exports.has(id)) return Promise.resolve(false)
+    return new Promise<boolean>(resolve => {
+      this.photoReads.set(id, resolve)
+      // Drain any queued cancellation or account reset before opening the selected URI.
+      if (this.subscription) this.scheduleDrain(this.subscription)
+    })
+  }
+
+  private resumePhotoReads(ready: boolean): void {
+    if (ready && !this.pageVisible) return
+    this.photoReads.forEach((resume, id) => {
+      resume(ready && this.exports.has(id))
+    })
+    this.photoReads.clear()
+  }
+
   private reset(): void {
+    this.resumePhotoReads(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
     this.closeWeb(false)
@@ -241,6 +263,8 @@ struct Index {
           this.fix.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
+          this.photoReads.get(id)?.(false)
+          this.photoReads.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
         case 'cameraPermission': {
@@ -307,7 +331,6 @@ struct Index {
         case 'shareIcs':
         case 'save':
         case 'pickText':
-        case 'pickImage':
         case 'openFile':
         case 'shareFile':
           response = await fileOperation(this.context(), command.op, command.value, command.body)
@@ -322,6 +345,16 @@ struct Index {
           try {
             response = await pdfOperation(this.context(), command.op, command.value, command.body ?? '',
               () => this.exports.has(command.id))
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
+        case 'pickImages':
+          this.exports.add(command.id)
+          try {
+            response = await fileOperation(this.context(), command.op, command.value, command.body,
+              () => this.exports.has(command.id) && this.pageVisible,
+              () => this.waitForPhotoForeground(command.id))
           } finally {
             if (!this.exports.delete(command.id)) return
           }
@@ -352,6 +385,10 @@ struct Index {
       }
       if (command.op === 'pickPdf' || command.op === 'renderPdfPage' || command.op === 'pdfPageCount') {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
+        return
+      }
+      if (command.op === 'pickImages') {
+        if (command.id !== 0) native.receive(command.id, 0, '无法读取所选图片')
         return
       }
       if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile' || command.op === 'sharePng') {
@@ -490,6 +527,7 @@ struct Index {
 
   aboutToDisappear(): void {
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
+    this.resumePhotoReads(false)
     this.exports.clear()
     this.pageVisible = false
     this.controllerReady = false
