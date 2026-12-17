@@ -10,7 +10,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
-/** 卡片的收起还没落地时栈又变了：这次转场当场收尾，不追着离场的那一页，也不重演。 */
+/** 卡片的收起还没落地就被别的去处顶掉：这次转场当场收尾，返回途中那一页不再画，也不重演。 */
 class ExpandInterruptTest {
     private val full = Size(1080f, 2400f)
     private val detail = AppRoute.PluginDetail("demo")
@@ -32,26 +32,23 @@ class ExpandInterruptTest {
         ExpandOrigins.report(origin, progress, full, popping = true, running = true, held = false)
 
     @Test
-    fun poppingTheCardsPageEndsTheCollapseInFlight() {
+    fun anotherPageTakingOverEndsTheCollapseInFlight() {
         val origin = openDetailFromCard()
-        // 详情页退出，收起演到一半
-        ExpandOrigins.onPop(detail)
         assertEquals(ExpandOrigins.Frame.Draw, reportPop(origin, 0.5f))
-        assertNotNull(ExpandOrigins.contentTransition.value)
 
-        // 再按一次返回：卡片所在的插件页也退了
-        ExpandOrigins.onPop(AppRoute.Plugins)
+        // 收起还没落地，另一页（它自己也是从卡片打开的）开始退场，顶掉了这次转场
+        val other = ExpandOrigins.Origin(Rect(0f, 0f, 300f, 300f), 24f, snapshot = {})
+        reportPop(other, 0.9f)
+        assertSame(other, ExpandOrigins.contentTransition.value?.origin)
 
-        assertNull(ExpandOrigins.contentTransition.value)
-        // 详情页剩下的几帧不再画，也不会从全屏再缩一遍
+        // 详情页剩下的几帧不再画，也不会顶回来从全屏再缩一遍
         assertEquals(ExpandOrigins.Frame.Hide, reportPop(origin, 0.4f))
-        assertNull(ExpandOrigins.contentTransition.value)
+        assertSame(other, ExpandOrigins.contentTransition.value?.origin)
     }
 
     @Test
     fun switchingTabEndsTheCollapseInFlight() {
         val origin = openDetailFromCard()
-        ExpandOrigins.onPop(detail)
         reportPop(origin, 0.3f)
 
         ExpandOrigins.clear()
@@ -66,9 +63,7 @@ class ExpandInterruptTest {
         ExpandOrigins.report(origin, 0.4f, full, popping = false, running = true, held = false)
         val opening = assertNotNull(ExpandOrigins.contentTransition.value)
 
-        // 打开到一半就返回：退的就是这一页，不收尾，弹簧接着倒着走
-        ExpandOrigins.onPop(detail)
-        assertSame(opening, ExpandOrigins.contentTransition.value)
+        // 打开到一半就返回：同一个起点倒着走，弹簧接着用
         assertEquals(ExpandOrigins.Frame.Draw, reportPop(origin, 0.4f))
         val popping = assertNotNull(ExpandOrigins.contentTransition.value)
         assertSame(opening.motion, popping.motion)

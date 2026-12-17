@@ -73,9 +73,16 @@ object ExpandOrigins {
     ) {
         /**
          * 起点此刻在哪：每次现读被点的那个元素。首页滚动、重排之后它不在点开时的位置了，
-         * 飞回去要落在它现在的位置上。元素已经不在了才退回点开那一刻记下的矩形。
+         * 飞回去要落在它现在的位置上。元素读不到时：返回途中见过它，就停在最后见到的位置（[landing]）；
+         * 没见过（比如被盖住的那页还没组合回来）才退回点开那一刻记下的矩形。
          */
-        val bounds: Rect get() = if (round) armedBounds else source?.liveBounds() ?: armedBounds
+        val bounds: Rect get() = if (round) armedBounds else source?.liveBounds() ?: landing ?: armedBounds
+
+        /**
+         * 返回途中最后一次见到原卡的位置（[ContentTransition.advance] 记）。原卡随后离开布局时卡面停在这里，
+         * 不折回点开那一刻的位置；转场也就此结束（同 Compose 共享元素：目标被移除即取消）。
+         */
+        internal var landing: Rect? = null
 
         // 圆钮不现读：点开之后它不会挪位置，而返回途中它所在的那一页正缩着，现读到的是缩小后的位置，
         // 面板会朝偏的地方收、转场一结束再跳回去
@@ -148,10 +155,7 @@ object ExpandOrigins {
 
         private var waits = 0
 
-        /** 这次返回里见过原卡在布局里。 */
-        private var landingSeen = false
-
-        /** 返回途中原卡脱离了布局：叠加层下一帧收尾，不等卡面停稳（见 [advance]）。 */
+        /** 返回途中原卡离开了布局：叠加层就此收尾，不等卡面停稳（见 [advance]）。 */
         internal var lost = false
             private set
 
@@ -163,10 +167,11 @@ object ExpandOrigins {
             val m = motion ?: return
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
             if (popping && origin.source != null) {
-                // 返回途中原卡脱离了布局（列表滚走回收了它）：落点没了，[Origin.bounds] 会退回点开那一刻的位置，
-                // 卡面朝那里折回去。这时就地收尾，不追（见 [ExpandOrigins.interrupt]）
-                if (origin.source.liveBounds() != null) landingSeen = true
-                else if (landingSeen) {
+                // 原卡所在的页在离场（又按了一次返回）或列表把它滚走回收了：卡面一直追着它，
+                // 它离开布局的那一刻转场取消，停在最后见到的位置，不折回点开时的位置
+                val live = origin.source.liveBounds()
+                if (live != null) origin.landing = live
+                else if (origin.landing != null) {
                     origin.gone = true
                     lost = true
                     return
@@ -344,6 +349,8 @@ object ExpandOrigins {
             // 同一个起点换了方向（打开到一半就返回）：弹簧接着用，位置和速度都不断。
             // 别的起点那次到这儿必然已经不在动了（同一时刻只有一页在进出），直接换掉
             val carried = current?.takeIf { it.origin === origin && !it.ending }
+            // 被顶掉的是另一页的返回（它的收起还没落地，这一页就开始进出了）：那一页之后不再画，同 [interrupt]
+            if (current != null && current.origin !== origin && current.popping) current.origin.gone = true
             val motion = when {
                 ButtonZoom.isCircle(origin) -> null
                 carried?.motion != null -> carried.motion
@@ -443,22 +450,9 @@ object ExpandOrigins {
     }
 
     /**
-     * [AppNavigator] 每次出栈前调用（返回键、返回手势落定、一路退回某页都走这里）。
-     * 退的正是转场里那一页（打开到一半就返回）：同一个起点倒着走，弹簧接着用（见 [report]），不动。
-     * 退的是别的页——上一页的收起还没落地就又按了返回：那张卡所在的页正要离场，见 [interrupt]。
-     */
-    fun onPop(route: AppRoute) {
-        val current = contentState.value ?: return
-        if (byType[route::class] === current.origin) return
-        interrupt()
-    }
-
-    /**
-     * 转场的落点在飞行途中不作数了（它所在的页被退走、切了 tab、又压了新页）：这一次当场收尾，不在绘制阶段，
-     * 不必等下一帧换手。返回途中的那一页从此不画（[Origin.gone]），被点的元素在它此刻的位置原样出现。
-     *
-     * 不收的话，卡面会追着一个正在滑走、随后脱离布局又退回点开位置的目标，最后落在已经露出来的那一页上抽一下；
-     * 那一页也还在每帧上报，会被 [report] 当成新转场从全屏再缩一遍。
+     * 有新的去处顶掉了还在跑的转场（压了新页、切 tab 一路退回首页）：这一次当场收尾，不在绘制阶段，
+     * 不必等下一帧换手。返回途中的那一页从此不画（[Origin.gone]）：它还在每帧上报，
+     * 不标的话会被 [report] 当成新转场从全屏再缩一遍。
      */
     internal fun interrupt() {
         val current = contentState.value ?: return

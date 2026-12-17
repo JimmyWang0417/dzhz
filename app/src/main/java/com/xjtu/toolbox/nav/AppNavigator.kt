@@ -37,7 +37,6 @@ class AppNavigator(val backStack: NavBackStack, private val hostView: View? = nu
     /** 返回上一页。只剩首页时不动，交给系统（退到桌面）。 */
     fun popBackStack(): Boolean = if (backStack.size > 1) {
         dropEmbeddedFocus()
-        (backStack.last() as? AppRoute)?.let(ExpandOrigins::onPop)
         backStack.removeAt(backStack.lastIndex)
         true
     } else {
@@ -48,7 +47,6 @@ class AppNavigator(val backStack: NavBackStack, private val hostView: View? = nu
     fun popUntil(predicate: (AppRoute) -> Boolean) {
         while (backStack.size > 1 && (backStack.last() as? AppRoute)?.let(predicate) != true) {
             dropEmbeddedFocus()
-            (backStack.last() as? AppRoute)?.let(ExpandOrigins::onPop)
             backStack.removeAt(backStack.lastIndex)
         }
     }
