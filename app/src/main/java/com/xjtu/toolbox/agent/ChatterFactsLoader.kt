@@ -50,6 +50,7 @@ internal object ChatterFactsLoader {
             nextHoliday = nextHoliday,
             exams = examRows.mapNotNull { it.second },
             undatedExams = examRows.any { it.second == null },
+            termFinalFrom = agenda?.let(::finalWeeksFrom),
             termFirstCourse = term?.firstCourse,
             lastSessionToday = term?.lastToday.orEmpty(),
             earlyEightsThisWeek = term?.earlyEights ?: 0,
@@ -103,6 +104,13 @@ internal object ChatterFactsLoader {
             days.size >= 2 && days.last() == today
         }
         return TermFacts(firstCourse, lastToday, earlyEights)
+    }
+
+    /** 学期最后三周（含排在教学周之后的考试周）的第一天；没有开学日期为 null。 */
+    internal fun finalWeeksFrom(agenda: TermAgenda): kotlinx.datetime.LocalDate? {
+        val start = agenda.start ?: return null
+        val monday = start.minus(start.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+        return monday.plus((agenda.totalWeeks - 3).coerceAtLeast(0) * 7, DateTimeUnit.DAY)
     }
 
     /**

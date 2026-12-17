@@ -55,6 +55,8 @@ data class ChatterFacts(
     val exams: List<Exam> = emptyList(),
     /** 还有日期认不出（多半是还没排）的考试：这时不说「全结束了」。 */
     val undatedExams: Boolean = false,
+    /** 本学期最后三周（期末考试周）从哪天起；没有开学日期为 null。 */
+    val termFinalFrom: LocalDate? = null,
     /** 今天是本学期第一个有课的日子时，今天第一节课的课名。 */
     val termFirstCourse: String? = null,
     /** 今天上的是本学期最后一次的课（本学期上过不止一次的）。 */
@@ -390,7 +392,7 @@ object ChatterPool {
         if (now.month.ordinal + 1 == 12 && now.dayOfMonth in 20..23) add(ChatterLine("day_dongzhi", "冬至前后，吃顿饺子", weight = w))
         addAll(birthdayLines(now, facts, today.isNotEmpty(), w))
         addAll(stageLines(now, facts, w))
-        addAll(examLines(now, facts.exams, facts.undatedExams, w))
+        addAll(examLines(now, facts, w))
         addAll(termLines(now, facts, w))
         addAll(solarTermLines(now.date, w))
         addAll(onceLines(now.date, facts))
@@ -570,7 +572,8 @@ object ChatterPool {
      * 考试：今天开考前报时间地点；考完一门、后面还有，当天和第二天说下一门哪天；最后一门考完两天内说全结束了。
      * 课名、地点放不下就换短说法，不截断。
      */
-    private fun examLines(now: LocalDateTime, exams: List<ChatterFacts.Exam>, undated: Boolean, w: Double): List<ChatterLine> {
+    private fun examLines(now: LocalDateTime, facts: ChatterFacts, w: Double): List<ChatterLine> {
+        val exams = facts.exams
         if (exams.isEmpty()) return emptyList()
         val today = now.date
         fun ended(e: ChatterFacts.Exam) = e.date < today || (e.date == today && e.end != null && now.time > e.end)
@@ -596,7 +599,13 @@ object ChatterPool {
                 val day = dayWord(next.date, today)
                 add(ChatterLine("exam_next_${last.date}", fit("${last.name}考完了，下一门$day", "考完一门，下一门$day"), weight = w))
             }
-            if (next == null && !undated && since in 0L..2L) add(ChatterLine("exam_all_done", "这学期的考试，全结束了", weight = w))
+            if (next == null && !facts.undatedExams && since in 0L..2L) {
+                // 考试表只有排好的场次，分不清「就这几门」和「后面的还没排」。最后一门落在期末那几周才说「这学期」，
+                // 学期中间考完（半学期课、期中）只说排好的那些考完了——后面再排出来也不算说错
+                val final = facts.termFinalFrom?.let { last.date >= it } == true
+                val text = if (final) "这学期的考试，全结束了" else "排好的考试，都考完了"
+                add(ChatterLine("exam_all_done_${last.date}", text, weight = w))
+            }
         }
     }
 

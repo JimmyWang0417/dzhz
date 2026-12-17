@@ -49,13 +49,24 @@ class ChatterFactLinesTest {
 
     @Test
     fun `最后一门考完两天内说全结束了`() {
-        val facts = ChatterFacts(exams = listOf(gaoshu, dawu))
+        val facts = ChatterFacts(exams = listOf(gaoshu, dawu), termFinalFrom = LocalDate(2026, 12, 28))
         assertFalse(texts(at(1, 12, 15), facts).contains("这学期的考试，全结束了"))
         assertTrue(texts(at(1, 12, 17), facts).contains("这学期的考试，全结束了"))
         assertTrue(texts(at(1, 14, 10), facts).contains("这学期的考试，全结束了"))
         assertFalse(texts(at(1, 15, 10), facts).contains("这学期的考试，全结束了"))
         // 还有没排日期的场次就不算全结束
         assertFalse(texts(at(1, 13, 10), facts.copy(undatedExams = true)).contains("这学期的考试，全结束了"))
+    }
+
+    @Test
+    fun `学期中间考完只说排好的考完了`() {
+        // 只有一门半学期课，期中就考完：不说「这学期」，后面再排出考试也不算说错
+        val mid = ChatterFacts.Exam("创新实践", LocalDate(2026, 10, 30), LocalTime(9, 0), LocalTime(11, 0), "")
+        val lines = texts(at(10, 31, 10, y = 2026), ChatterFacts(exams = listOf(mid), termFinalFrom = LocalDate(2026, 12, 28)))
+        assertTrue(lines.contains("排好的考试，都考完了"))
+        assertFalse(lines.contains("这学期的考试，全结束了"))
+        // 不知道学期什么时候结束，也用稳妥的说法
+        assertTrue(texts(at(1, 13, 10), ChatterFacts(exams = listOf(gaoshu, dawu))).contains("排好的考试，都考完了"))
     }
 
     @Test
@@ -143,5 +154,8 @@ class ChatterFactLinesTest {
         // 没有开学日期时每天都会拿到同星期的全部课，三样都不说
         val noStart = TermAgenda(agenda.termCode, agenda.courses, start = null, totalWeeks = 18)
         assertEquals(ChatterFactsLoader.TermFacts(null, emptyList(), 0), ChatterFactsLoader.termFacts(noStart, LocalDate(2027, 1, 25)))
+        // 18 周的学期，最后三周从第 16 周周一起
+        assertEquals(LocalDate(2026, 12, 7), ChatterFactsLoader.finalWeeksFrom(agenda))
+        assertNull(ChatterFactsLoader.finalWeeksFrom(noStart))
     }
 }
