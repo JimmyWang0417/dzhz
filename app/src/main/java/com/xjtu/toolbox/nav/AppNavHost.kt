@@ -47,7 +47,9 @@ import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.auth.ensureLmsWebSso
 import com.xjtu.toolbox.auth.ensureSite
+import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
+import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
@@ -1057,12 +1059,26 @@ private class PageEnv(
             }
             val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
             val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
+            val manager = loginState.sessionManager
+            // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
+            // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
+            // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
+            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo) {
+                val m = manager
+                if (demo != null || m == null || !isXjtuLinksNavigation(browser.url)) {
+                    null
+                } else {
+                    val prepare: suspend () -> Unit = { m.ensureYwtbWebSso() }
+                    prepare
+                }
+            }
             BrowserScreen(
                 initialUrl = url,
                 thenUrl = thenUrl,
                 site = site,
                 cookieClient = if (url.contains("webvpn.xjtu.edu.cn", ignoreCase = true)) loginState.webVpnClientOrNull else null,
                 extraCookieDomains = listOfNotNull(host, destinationHost, "webvpn.xjtu.edu.cn".takeIf { viaGateway }),
+                prepareWebSso = prepareWebSso,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
