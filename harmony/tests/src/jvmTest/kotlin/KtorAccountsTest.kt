@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
+import com.xjtu.toolbox.platform.keyValueStore
 import io.ktor.client.engine.mock.*
 import io.ktor.http.*
 import java.security.KeyPairGenerator
@@ -103,6 +105,18 @@ class KtorAccountsTest {
         assertNull(accounts.profileFor(epoch, firstId))
     }
 
+    @Test fun attendanceSourceCannotFetchAfterItsAccountLeaves() = runBlocking {
+        accounts.restore()
+        accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
+        val owner = accounts.state.value
+        val source = accounts.attendance(owner.epoch, requireNotNull(owner.active).accountId)
+        accounts.logout()
+        val before = calls
+        assertFailsWith<AccountSwitchedException> { source.getTermList() }
+        assertFailsWith<CancellationException> { source.getWaterRecords(null, "", "") }
+        assertEquals(before, calls)
+    }
+
     @Test fun mobileGateReusesVerifiedSiteAndRejectsDifferentOrStaleOwner() = runBlocking {
         accounts.restore()
         accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
@@ -196,6 +210,34 @@ class KtorAccountsTest {
         assertEquals(AccountType.POSTGRADUATE, store.activeAccount()?.accountType)
         assertEquals(AccountType.POSTGRADUATE, accounts.state.value.active?.accountType)
         assertEquals(AccountType.POSTGRADUATE, AccountContext.activeAccountType)
+    }
+
+    @Test fun cacheRemovalErasesOnlyChosenCampusAccountAndPreservesOtherNamespaces() = runBlocking {
+        val names = listOf("attendance_records_ug", "attendance_records_pg", "payment_code")
+        val first = names.map { keyValueStore(it + AccountContext.suffixFor(firstId)) }
+        val second = names.map { keyValueStore(it + AccountContext.suffixFor(secondId)) }
+        val other = keyValueStore("community-fixture")
+        val all = first + second + other
+        try {
+            loginFirst()
+            all.forEach { it.putString("fixture", "sample") }
+            accounts.logout()
+            assertTrue(all.all { it.contains("fixture") })
+            accounts.removeAccount(firstId, deleteCache = false)
+            assertTrue(all.all { it.contains("fixture") })
+            loginFirst()
+            vault.rejectTableWrite = true
+            assertFailsWith<SecureStoreUnavailable> { accounts.removeAccount(firstId, deleteCache = true) }
+            vault.rejectTableWrite = false
+            assertTrue(all.all { it.contains("fixture") })
+            accounts.restore()
+            accounts.removeAccount(firstId, deleteCache = true)
+            assertTrue(first.none { it.contains("fixture") })
+            assertTrue(second.all { it.contains("fixture") })
+            assertTrue(other.contains("fixture"))
+        } finally {
+            all.forEach { it.remove("fixture") }
+        }
     }
 
     @Test fun failedRemovalAndLogoutKeepTheAuthenticatedSessionUsableAfterRestore() = runBlocking {

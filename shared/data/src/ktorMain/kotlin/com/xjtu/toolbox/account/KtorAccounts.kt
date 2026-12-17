@@ -152,7 +152,10 @@ internal class KtorAccounts(
 
         override suspend fun existingAccountData(accountId: String) = emptySet<String>()
         override suspend fun wipeAccountFiles(accountId: String, cookiesOnly: Boolean, keep: Set<String>) {
-            if (!cookiesOnly && accountId !in keep) deleteData(accountId)
+            if (!cookiesOnly) {
+                AccountPreferences.clearSavedData(accountId, keep)
+                deleteData(accountId)
+            }
         }
     }
     private val transactions = AccountTransactions(store, host)

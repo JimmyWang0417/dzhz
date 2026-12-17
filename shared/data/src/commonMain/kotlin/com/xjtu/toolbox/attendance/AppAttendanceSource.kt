@@ -1,11 +1,11 @@
 package com.xjtu.toolbox.attendance
 
-import com.xjtu.toolbox.auth.SiteSession
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** `:shared:model` 的 [AttendanceSource] 在 `:data` 里的实现（Android 与桌面侧共用） */
-class AppAttendanceSource(private val site: SiteSession) : AttendanceSource {
+class AppAttendanceSource(private val site: AttendanceSite) : AttendanceSource {
 
     private val api = AttendanceApi(site)
 

@@ -30,55 +30,17 @@ import com.xjtu.toolbox.widget.SmartWidgetUpdater
  * 在下次加方法时漏掉一个，然后那个方法在 App 上突然失效。
  */
 internal class AppAttendanceRecordingSource(
-    private val delegate: AttendanceSource,
-    private val context: Context,
-) : AttendanceSource by delegate {
-
-    override suspend fun getWaterRecords(
-        termBh: String?,
-        startDate: String,
-        endDate: String,
-    ): List<AttendanceWaterRecord> {
-        val records = delegate.getWaterRecords(termBh, startDate, endDate)
-        // 落盘 + 重画都是「顺手」的事：写失败不该让考勤页跟着报错（页面该有的数据已经拿到了）
-        runCatching { persist(termBh, startDate, records) }
-        runCatching { SmartWidgetUpdater.requestUpdate(context) }
-        return records
-    }
-
-    /**
-     * 把这一次拉到的流水并进本学期的分片。
-     *
-     * 学期键用教务学期码：智能卡片就是按它去读的（配合 [AttendanceRecordStore.termCodeOf]）。
-     */
-    private suspend fun persist(termBh: String?, startDate: String, records: List<AttendanceWaterRecord>) {
-        if (records.isEmpty()) return
+    delegate: AttendanceSource,
+    context: Context,
+) : AttendanceSource by RecordingAttendanceSource(
+    delegate,
+    identity = {
         AccountContext.restoreIfNeeded()
-        val terms = delegate.getTermList()
-        val bh = termBh ?: delegate.getTermBh()
-        val termCode = AttendanceRecordStore.termCodeOf(terms, bh) ?: return
-
-        // 研究生和本科生是两份分片（见 AttendanceRecordStore.store）。这个判断必须和
-        // SmartWidgetUpdater.todayAttendance 同源，否则写进去的和读出来的不是同一份。
-        val account = AccountContext.activeAccountId ?: AccountStore().activeAccountId()
+        val id = AccountContext.activeAccountId ?: AccountStore().activeAccountId()
         val postgraduate = runCatching {
             AccountStore().activeAccount()?.accountType == AccountType.POSTGRADUATE
         }.getOrDefault(AccountContext.activeAccountType == AccountType.POSTGRADUATE)
-
-        val cached = AttendanceRecordStore.load(postgraduate, termCode, account)
-        // 从学期起始日往后拉的才是整学期；只看最近几天的那种（日程页的增量刷新）不能推进
-        // fullScanAt，否则永远轮不到全量重扫。
-        val fullScan = startDate.isBlank() || startDate == terms.firstOrNull { it.bh == bh }?.startDate
-        AttendanceRecordStore.save(
-            postgraduate,
-            AttendanceRecordStore.mergedShard(
-                termCode = termCode,
-                fresh = records,
-                cached = cached,
-                fullScan = fullScan,
-                now = System.currentTimeMillis(),
-            ),
-            account,
-        )
-    }
-}
+        AttendanceOwner(id, postgraduate)
+    },
+    onChanged = { SmartWidgetUpdater.requestUpdate(context) },
+)

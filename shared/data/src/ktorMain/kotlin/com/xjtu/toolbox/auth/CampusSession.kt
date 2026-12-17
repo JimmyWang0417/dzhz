@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.attendance.AttendanceLogin
+import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.hello.HelloLogin
 import com.xjtu.toolbox.hello.HelloProfile
@@ -138,6 +140,7 @@ internal class CampusSession(
                     LoginType.LMS -> LmsLogin(client, visitor, key)
                     LoginType.DZPZ -> DzpzLogin(client, visitor, key)
                     LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
+                    LoginType.ATTENDANCE -> AttendanceLogin(client, visitor, key, identityType.value.toXjtuLoginAccountType())
                     LoginType.ICLASSFACE -> com.xjtu.toolbox.iclassface.IclassfaceLogin(client, visitor, key)
                     LoginType.COUPON -> CouponLogin(client, visitor, key)
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
@@ -179,6 +182,19 @@ internal class CampusSession(
         if (code !in setOf(301, 302, 303, 307, 308)) return false
         val dest = casHeader(HttpHeaders.Location)?.let(::casUrlOrNull) ?: return false
         return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
+    }
+
+    internal suspend fun attendanceRead(endpoint: AttendanceRead, json: String?): Pair<Int, String> {
+        require(endpoint.paged == (json != null))
+        val response = readAuthenticated(LoginType.ATTENDANCE, true, AttendanceLogin::isExpired) { auth ->
+            val site = auth as AttendanceLogin
+            val token = site.authToken ?: throw AuthExpiredException(LoginType.ATTENDANCE.label)
+            val base = site.resolvedBaseUrl ?: AttendanceLogin.BASE_URL
+            CasRequest(base + endpoint.path, mapOf(
+                AttendanceLogin.TOKEN_HEADER to token, AttendanceLogin.SYSTEM_HEADER to AttendanceLogin.SYSTEM_VALUE,
+            ), json = json)
+        }
+        return response.code to response.casText()
     }
 
     internal suspend fun checkinRecords(request: CasRequest, interactive: Boolean): CasResponse {

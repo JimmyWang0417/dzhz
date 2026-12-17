@@ -166,3 +166,12 @@ internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse
         client.newBuilder().followRedirects(false).followSslRedirects(false).build()
     return transport.casCall(request)
 }
+
+internal fun CasResponse.casRoute(): List<CasUrl> =
+    generateSequence(this) { it.priorResponse }.map { it.request.url }.toList().reversed()
+internal fun CasUrl.casResolve(location: String) = resolve(location)
+internal fun CasUrl.casHttpsHost(host: String) = newBuilder().scheme("https").host(host).port(443).build()
+internal fun CasUrl.casSetParameter(key: String, value: String) = newBuilder().setQueryParameter(key, value).build()
+internal fun CasClient.casSingleHop(request: CasRequest): CasResponse =
+    newBuilder().followRedirects(false).followSslRedirects(false).build()
+        .newCall(request.toOkHttpRequest(oneShot = request.json != null)).execute()

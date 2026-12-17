@@ -16,25 +16,22 @@ import com.xjtu.toolbox.platform.Log
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.util.safeParseJsonObject
-import okhttp3.Request
-import java.net.URLEncoder
+import kotlinx.io.IOException
 
 /** 考勤请求的共同底子（发送、重试、常见字段读取）。 */
 internal object KqHttp {
     private const val TAG = "KqHttp"
 
-    suspend fun execute(site: SiteSession, request: Request, path: String, retryable: Boolean = true): JsonObject {
+    suspend fun execute(site: AttendanceSite, endpoint: AttendanceRead, jsonBody: String? = null): JsonObject {
         var lastError: Exception? = null
-        val attempts = if (retryable) 3 else 1
+        require(endpoint.paged == (jsonBody != null))
+        val attempts = 3
         repeat(attempts) { attempt ->
             if (attempt > 0) delay(if (attempt == 1) 600L else 1500L)
             try {
-                val (code, body) = site.executeWithReAuth(request).use { resp ->
-                    resp.code to (resp.body?.string() ?: "")
-                }
+                val (code, body) = site.readAttendance(endpoint, jsonBody)
                 if (code in 500..599 || body.isBlank()) {
                     lastError = RuntimeException("考勤系统响应异常 (HTTP $code)")
                     return@repeat
@@ -54,36 +51,14 @@ internal object KqHttp {
                 throw RuntimeException("考勤接口请求失败 (HTTP $code)")
             } catch (e: AuthExpiredException) {
                 throw e
-            } catch (e: java.io.IOException) {
+            } catch (e: IOException) {
                 // 取消短信验证、登录冷却、密码失效、切了账号这类不是网络抖动：重试只会再弹一次验证或白等
                 if (e is UserFacingFailure) throw e
-                Log.w(TAG, "REQUEST $path attempt ${attempt + 1} failed: ${e.message}")
+                Log.w(TAG, "REQUEST ${endpoint.path} attempt ${attempt + 1} failed")
                 lastError = e
             }
         }
         throw lastError ?: RuntimeException("考勤系统请求失败")
-    }
-
-    /** 当前会话所属考勤站的根地址。本科和研究生是两套域名，不能写死。 */
-    fun baseOf(site: SiteSession): String =
-        (site as? com.xjtu.toolbox.auth.AttendanceSession)?.baseUrl()
-            ?: AttendanceLogin.BASE_URL
-
-    fun buildUrl(site: SiteSession, path: String, query: Map<String, String> = emptyMap()): String {
-        val base = baseOf(site) + path
-        val plain = if (query.isEmpty()) base else {
-            val q = query.entries.joinToString("&") { (k, v) ->
-                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
-            }
-            "$base?$q"
-        }
-        // 基址存的是原始域名；校外要经网关才够得着，在这里统一改写。
-        // 漏掉这一步的话登录走了网关、业务请求还在直连，照样连不上。
-        return if (site.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN) {
-            com.xjtu.toolbox.webvpn.WebVpnUtil.getVpnUrl(plain)
-        } else {
-            plain
-        }
     }
 
     fun first(obj: JsonObject, vararg keys: String): JsonElement? =

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.attendance.AttendanceLogin
+import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.pay.PaymentCodeApiCore
 import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.iclassface.*
@@ -735,6 +737,90 @@ class CampusSessionTest {
             assertFails { source.authenticate() }
             val failure = assertFails { source.getBarCode() }
             assertFalse(failure.stackTraceToString().contains("secret"))
+        }
+    }
+
+    @Test fun attendanceUsesResolvedSiteAndRenewsOnlyReadQueries() = runBlocking {
+        var exchanges = 0
+        var reads = 0
+        withSession(handler = { request ->
+            assertEquals(AttendanceLogin.UNDERGRAD_HOST, request.url.host)
+            when (request.url.encodedPath) {
+                "/sa/auth/cas/login/student-pc" -> {
+                    assertNull(request.headers[AttendanceLogin.TOKEN_HEADER])
+                    if (request.url.parameters["ticket"] == null) redirect("${request.url}?loginRequestId=id&ticket=test")
+                    else respond("synthetic landing")
+                }
+                "/sa/auth/cas/exchange" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertTrue(request.bodyText().contains(""""loginRequestId":"id""""))
+                    assertEquals("WEB", request.headers[AttendanceLogin.SYSTEM_HEADER])
+                    respond("""{"code":0,"data":{"tokenValue":"synthetic-${++exchanges}"}}""")
+                }
+                "/sa/student/pc/attendance-records/page" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("WEB", request.headers[AttendanceLogin.SYSTEM_HEADER])
+                    assertEquals("synthetic-$exchanges", request.headers[AttendanceLogin.TOKEN_HEADER])
+                    assertEquals("""{"pageNum":1}""", request.bodyText())
+                    if (++reads == 1) respond("""{"code":4001}""")
+                    else respond("""{"code":0,"data":[]}""")
+                }
+                "/sa/student/profile" -> redirect("https://unrelated.xjtu.edu.cn/invalid")
+                else -> error("Unexpected attendance request")
+            }
+        }) { session ->
+            session.applyIdentityType(AccountType.UNDERGRADUATE)
+            assertFailsWith<IllegalArgumentException> { session.attendanceRead(AttendanceRead.PROFILE, "{}") }
+            assertFailsWith<IllegalArgumentException> { session.attendanceRead(AttendanceRead.STREAMS, null) }
+            assertEquals(0, exchanges)
+            assertEquals(200, session.attendanceRead(AttendanceRead.RECORDS, """{"pageNum":1}""").first)
+            assertEquals(2, exchanges)
+            assertEquals(2, reads)
+            assertFailsWith<CampusHttpError> { session.attendanceRead(AttendanceRead.PROFILE, null) }
+            assertEquals(2, exchanges)
+        }
+        Unit
+    }
+
+    @Test fun attendanceDirectFailureGoesThroughPortalToGraduateSite() = runBlocking {
+        val hosts = mutableListOf<String>()
+        withSession(handler = { request ->
+            val host = request.url.host
+            when (request.url.encodedPath) {
+                "/cas/login" -> {
+                    assertEquals("login.xjtu.edu.cn", host)
+                    val target = "https://${AttendanceLogin.GRADUATE_HOST}/sa/auth/cas/login/student-pc"
+                    assertEquals(target, request.url.parameters["service"])
+                    redirect("$target?loginRequestId=id&ticket=test")
+                }
+                "/sa/auth/cas/login/student-pc", "/sa/auth/cas/login/pc" -> {
+                    if (request.url.parameters["ticket"] == null) redirect("${request.url}?loginRequestId=id&ticket=test")
+                    else respond("synthetic landing")
+                }
+                "/sa/auth/cas/exchange" -> {
+                    hosts.add(host)
+                    when (host) {
+                        AttendanceLogin.UNDERGRAD_HOST -> respond("""{"code":104,"message":"fixture"}""")
+                        AttendanceLogin.HOST -> respond("""{"code":0,"data":{"systemSelectionRequired":true}}""")
+                        AttendanceLogin.GRADUATE_HOST -> respond("""{"code":0,"data":{"tokenValue":"synthetic"}}""")
+                        else -> error("Unexpected exchange target")
+                    }
+                }
+                "/sa/auth/portal/context" -> {
+                    assertEquals(AttendanceLogin.HOST, host)
+                    respond("""{"code":0,"data":{"graduate":{"scope":"YJS","available":true}}}""")
+                }
+                "/sa/student/profile" -> {
+                    assertEquals(AttendanceLogin.GRADUATE_HOST, host)
+                    assertEquals("synthetic", request.headers[AttendanceLogin.TOKEN_HEADER])
+                    respond("""{"code":0,"data":{}}""")
+                }
+                else -> error("Unexpected portal request")
+            }
+        }) { session ->
+            session.applyIdentityType(AccountType.UNDERGRADUATE)
+            assertEquals(200, session.attendanceRead(AttendanceRead.PROFILE, null).first)
+            assertEquals(listOf(AttendanceLogin.UNDERGRAD_HOST, AttendanceLogin.HOST, AttendanceLogin.GRADUATE_HOST), hosts)
         }
     }
 

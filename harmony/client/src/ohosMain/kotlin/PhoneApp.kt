@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
 import com.xjtu.toolbox.agent.*
+import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
@@ -74,7 +75,7 @@ private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
+    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -652,6 +653,13 @@ internal fun PhoneApp() {
                                             }
                                         }
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open)
+                                        current == AppRoute.Attendance -> com.xjtu.toolbox.attendance.AttendanceScreen(
+                                            source = remember(epoch, active?.accountId) {
+                                                accounts.attendance(epoch, active?.accountId.orEmpty())
+                                            },
+                                            onBack = ::back,
+                                            onOpenIclassface = { open(AppRoute.Iclassface) },
+                                        )
                                         current == AppRoute.Iclassface -> com.xjtu.toolbox.iclassface.IclassfaceScreen(
                                             source = remember(epoch) { accounts.checkins(epoch, interactive = true) },
                                             onBack = ::back,

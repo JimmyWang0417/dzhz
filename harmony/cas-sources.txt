@@ -58,3 +58,9 @@
 **/community/SecureGithubSession.kt
 **/community/GithubOAuthDeviceAuthRepository.kt
 **/pay/PaymentCodeApiCore.kt
+**/auth/AttendanceLogin.kt
+**/attendance/AttendanceApi.kt
+**/attendance/KqHttp.kt
+**/attendance/AppAttendanceSource.kt
+**/attendance/AttendanceRecordStore.kt
+**/attendance/RecordingAttendanceSource.kt

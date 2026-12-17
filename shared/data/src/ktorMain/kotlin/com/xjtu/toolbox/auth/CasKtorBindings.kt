@@ -82,6 +82,7 @@ class CasResponse internal constructor(
     val code: Int,
     internal val content: ByteArray,
     val headers: Headers,
+    internal val route: List<CasUrl> = listOf(casUrl),
 ) {
     internal val text by lazy { content.decodeToString() }
     internal fun casHeader(name: String): String? = headers[name]
@@ -153,6 +154,7 @@ class CasClient internal constructor(
         http.close()
     }
 
+    internal fun casSingleHop(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request, followRedirects = false) }
     internal fun casCall(request: CasRequest): CasResponse = runBlocking(callContext) { exchange(request) }
     fun casCall(request: CasAuthRequest): CasResponse = casCall(request.request)
 
@@ -176,9 +178,11 @@ class CasClient internal constructor(
         var current = casUrlOrNull(request.url) ?: throw IOException("认证请求地址无效")
         var forwardBody = request.form != null || request.json != null
         var forwardHeaders = true
+        val route = mutableListOf<CasUrl>()
         repeat(20) {
+            route += current
             if (!current.isCasOrigin()) throw IOException("认证跳转地址无效")
-            if (landing(current)) return CasResponse(current, 200, byteArrayOf(), Headers.Empty)
+            if (landing(current)) return CasResponse(current, 200, byteArrayOf(), Headers.Empty, route)
             val response = http.prepareRequest(current) {
                 headers.append(HttpHeaders.UserAgent, APP_UA)
                 if (forwardHeaders) request.headers.forEach { (k, v) -> headers.append(k, v) }
@@ -208,7 +212,7 @@ class CasClient internal constructor(
                 if (pdf) raw.contentLength()?.let { expected ->
                     if (content.size != expected) throw IOException("成绩单 PDF 下载不完整")
                 }
-                CasResponse(current, raw.status.value, content.readByteArray(), raw.headers)
+                CasResponse(current, raw.status.value, content.readByteArray(), raw.headers, route)
             }
             if (!followRedirects || response.code !in REDIRECTS) return response
             val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
@@ -272,3 +276,18 @@ typealias SsProfileSite = CasClient
 
 internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =
     exchange(request, followRedirects = request.form == null)
+
+internal fun CasResponse.casRoute(): List<CasUrl> = route
+internal fun CasUrl.casResolve(location: String): CasUrl? = runCatching {
+    URLBuilder(this).apply {
+        if (!location.startsWith("#")) parameters.clear()
+        fragment = ""
+    }.takeFrom(location).build()
+}.getOrNull()
+internal fun CasUrl.casHttpsHost(host: String): CasUrl = URLBuilder(this).apply {
+    protocol = URLProtocol.HTTPS
+    this.host = host
+    port = 443
+}.build()
+internal fun CasUrl.casSetParameter(key: String, value: String): CasUrl =
+    URLBuilder(this).apply { parameters[key] = value }.build()

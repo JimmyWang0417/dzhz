@@ -1,38 +1,40 @@
 package com.xjtu.toolbox.attendance
 
-import com.xjtu.toolbox.util.CampusZoneId
+import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.buildJsonObject
 import com.xjtu.toolbox.util.obj
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.schedule.XjtuTime
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
+import kotlinx.datetime.*
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
+
+internal enum class AttendanceRead(val path: String, val paged: Boolean) {
+    PROFILE("/student/profile", false),
+    TERMS("/student/service/timetable/semesters", false),
+    CURRENT_WEEK("/student/pc/home/attendance-statistics", false),
+    RECORDS("/student/pc/attendance-records/page", true),
+    STREAMS("/student/pc/attendance-streams/page", true),
+}
+
+private fun LocalDate.monday() = minus(dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
 
 /**
  * 考勤（kq.xjtu.edu.cn）接口。site 应当是 `ensureSite(LoginType.ATTENDANCE)` 拿到的会话。
  */
-class AttendanceApi(private val site: SiteSession) {
+class AttendanceApi(private val site: AttendanceSite) {
 
-    private val jsonType = "application/json".toMediaType()
     @Volatile private var cachedTerms: List<TermInfo> = emptyList()
 
-    private suspend fun getJson(path: String, query: Map<String, String> = emptyMap()): JsonObject {
-        val req = Request.Builder().url(KqHttp.buildUrl(site, path, query)).get().build()
-        return KqHttp.execute(site, req, path, retryable = true)
+    private suspend fun getJson(endpoint: AttendanceRead): JsonObject {
+        return KqHttp.execute(site, endpoint)
     }
 
     suspend fun getStudentInfo(): Map<String, Any> {
-        val root = getJson("/student/profile")
+        val root = getJson(AttendanceRead.PROFILE)
         var obj = KqHttp.dataObject(root)
         obj = KqHttp.obj(obj.get("user")) ?: KqHttp.obj(obj.get("student")) ?: obj
         return mapOf(
@@ -45,7 +47,7 @@ class AttendanceApi(private val site: SiteSession) {
     }
 
     suspend fun getTermList(): List<TermInfo> {
-        val root = getJson("/student/service/timetable/semesters")
+        val root = getJson(AttendanceRead.TERMS)
         val rows = KqHttp.rows(root.get("data")).ifEmpty { KqHttp.rows(root) }
         val terms = rows.mapNotNull { row ->
             val bh = KqHttp.str(row, "semesterId", "termId", "id", "semesterCode", "termNo")
@@ -81,7 +83,7 @@ class AttendanceApi(private val site: SiteSession) {
         val terms = cachedTerms.ifEmpty { getTermList() }
         if (terms.isEmpty()) return ""
         val first = terms.first()
-        val today = LocalDate.now(CampusZoneId).toString()
+        val today = nowOnCampus().date.toString()
         if (first.startDate.isBlank() || first.endDate.isBlank() ||
             (first.startDate <= today && today <= first.endDate)
         ) {
@@ -92,11 +94,16 @@ class AttendanceApi(private val site: SiteSession) {
     }
 
     suspend fun getWaterRecords(termBh: String? = null, startDate: String = "", endDate: String = ""): List<AttendanceWaterRecord> {
-        val terms = cachedTerms.ifEmpty { runCatching { getTermList() }.getOrDefault(emptyList()) }
+        val terms = cachedTerms.ifEmpty {
+            try { getTermList() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (expired: AuthExpiredException) { throw expired }
+            catch (_: Exception) { emptyList() }
+        }
         val bh = termBh ?: getTermBh()
         val term = terms.firstOrNull { it.bh == bh }
         val start = KqDates.normalizeDate(startDate).ifBlank { term?.startDate.orEmpty() }
-        val end = KqDates.normalizeDate(endDate).ifBlank { LocalDate.now(CampusZoneId).toString() }
+        val end = KqDates.normalizeDate(endDate).ifBlank { nowOnCampus().date.toString() }
         val rows = fetchAttendanceRecords(bh, start, end)
         return rows.mapNotNull { row ->
             val courseName = KqHttp.str(row, "courseName", "course")
@@ -128,19 +135,19 @@ class AttendanceApi(private val site: SiteSession) {
 
     suspend fun getKqtjCurrentWeek(): List<CourseAttendanceStat> {
         return try {
-            val root = getJson("/student/pc/home/attendance-statistics")
+            val root = getJson(AttendanceRead.CURRENT_WEEK)
             parseCourseStats(root.get("data")).ifEmpty { parseCourseStats(root) }
                 .ifEmpty {
-                    val monday = LocalDate.now(CampusZoneId).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                    getKqtjByTime(monday.toString(), monday.plusDays(6).toString())
+                    val monday = nowOnCampus().date.monday()
+                    getKqtjByTime(monday.toString(), monday.plus(6, DateTimeUnit.DAY).toString())
                 }
         } catch (e: AuthExpiredException) {
             throw e
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             throw e
         } catch (_: Exception) {
-            val monday = LocalDate.now(CampusZoneId).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            getKqtjByTime(monday.toString(), monday.plusDays(6).toString())
+            val monday = nowOnCampus().date.monday()
+            getKqtjByTime(monday.toString(), monday.plus(6, DateTimeUnit.DAY).toString())
         }
     }
 
@@ -186,7 +193,7 @@ class AttendanceApi(private val site: SiteSession) {
             put("attendanceStatus", "")
             if (term.isNotBlank()) put("semesterId", term)
         }
-        val rows = fetchAllPages("/student/pc/attendance-records/page", data)
+        val rows = fetchAllPages(AttendanceRead.RECORDS, data)
         // 服务端状态全集（上游 PR #72 取自前端状态标签）：PENDING / NORMAL / LATE / ABSENT / LEAVE / NOT_REQUIRED。
         // PENDING（待考勤，课还没上完或还没出结果）和 NOT_REQUIRED（不考勤）都不是考勤结果，丢掉；
         // 留着的话 PENDING 会落进 WaterType.UNKNOWN，课表角标按「最坏」标红，今天还没上的课全是红的。
@@ -208,7 +215,7 @@ class AttendanceApi(private val site: SiteSession) {
             put("startDate", startDate)
             put("endDate", endDate)
         }
-        val rows = fetchAllPages("/student/pc/attendance-streams/page", data)
+        val rows = fetchAllPages(AttendanceRead.STREAMS, data)
         return rows.map { row ->
             AttendanceStream(
                 id = KqHttp.str(row, "id", "streamId"),
@@ -224,17 +231,15 @@ class AttendanceApi(private val site: SiteSession) {
      * （2000 条），避免账号数据异常时无限翻页。以前是单页 pageSize=500 硬取，
      * 数据量一旦超过 500 条（比如整年流水）后面的就直接丢了。
      */
-    private suspend fun fetchAllPages(path: String, data: JsonObject): List<JsonObject> {
+    private suspend fun fetchAllPages(endpoint: AttendanceRead, data: JsonObject): List<JsonObject> {
         val pageSize = 50
         val maxPages = 40
         val result = mutableListOf<JsonObject>()
         var page = 1
         while (page <= maxPages) {
-            val req = Request.Builder()
-                .url(KqHttp.buildUrl(site, path))
-                .post(KqHttp.pagePayload(data, pageNum = page, pageSize = pageSize).toString().toRequestBody(jsonType))
-                .build()
-            val root = KqHttp.execute(site, req, path, retryable = true)
+            val root = KqHttp.execute(
+                site, endpoint, jsonBody = KqHttp.pagePayload(data, pageNum = page, pageSize = pageSize).toString(),
+            )
             val rows = KqHttp.rows(root.get("data")).ifEmpty { KqHttp.rows(root) }
             result += rows
             val total = KqHttp.total(root)
@@ -305,9 +310,9 @@ internal object KqDates {
     fun weekOf(termStart: String, dateText: String): Int {
         val start = runCatching { LocalDate.parse(normalizeDate(termStart)) }.getOrNull() ?: return 0
         val date = runCatching { LocalDate.parse(normalizeDate(dateText)) }.getOrNull() ?: return 0
-        if (date.isBefore(start)) return 0
-        val firstMonday = start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        return (ChronoUnit.DAYS.between(firstMonday, date) / 7).toInt() + 1
+        if (date < start) return 0
+        val firstMonday = start.monday()
+        return firstMonday.daysUntil(date) / 7 + 1
     }
 
     enum class SectionEdge { START, END }
@@ -323,8 +328,8 @@ internal object KqDates {
             val hm = text.substringAfter(' ').ifBlank { text }.take(5)
             LocalTime.parse(hm)
         }.getOrNull() ?: return 0
-        val month = runCatching { LocalDate.parse(normalizeDate(dateText)).monthValue }
-            .getOrElse { LocalDate.now(CampusZoneId).monthValue }
+        val month = runCatching { LocalDate.parse(normalizeDate(dateText)).month.number }
+            .getOrElse { nowOnCampus().date.month.number }
         val summer = XjtuTime.isSummerTime(month)
         val minute = time.hour * 60 + time.minute
         return (1..11).minByOrNull { section ->

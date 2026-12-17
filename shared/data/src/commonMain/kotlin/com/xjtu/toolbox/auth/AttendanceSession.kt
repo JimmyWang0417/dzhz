@@ -2,6 +2,7 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.KqHttp
+import com.xjtu.toolbox.attendance.buildUrl
 import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.intValue
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -48,10 +49,7 @@ class AttendanceSession : CasSiteSession("new_attendance", "考勤", mustUseWebV
     override fun isAuthFailureResponse(response: Response, bodyPreview: String?): Boolean {
         if (super.isAuthFailureResponse(response, bodyPreview)) return true
         val preview = bodyPreview ?: return false
-        if (Regex("\"code\"\\s*:\\s*4001").containsMatchIn(preview)) return true
-        return preview.contains("业务令牌") && (
-            preview.contains("过期") || preview.contains("无效") || preview.contains("未登录")
-        )
+        return AttendanceLogin.isExpired(preview)
     }
 
     override suspend fun validateLogin(): Boolean = withContext(Dispatchers.IO) {

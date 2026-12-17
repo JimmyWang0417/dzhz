@@ -139,14 +139,14 @@ object AttendanceRecordStore {
         if (force) return Plan.FULL
         if (shard == null) return Plan.FULL
         if (sealedTerm) return if (shard.sealed) Plan.NONE else Plan.FULL
-        val now = System.currentTimeMillis()
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         if (now - shard.fullScanAt > FULL_RESCAN_MS) return Plan.FULL
         if (now - shard.fetchedAt > FRESH_TTL_MS) return Plan.INCREMENTAL
         return Plan.NONE
     }
 
     fun logPlan(termCode: String, plan: Plan, shard: Shard?) {
-        val age = shard?.let { (System.currentTimeMillis() - it.fetchedAt) / 60000 }
+        val age = shard?.let { (kotlin.time.Clock.System.now().toEpochMilliseconds() - it.fetchedAt) / 60000 }
         Log.d(TAG, "$termCode: $plan（缓存 ${shard?.records?.size ?: 0} 条，${age ?: "-"} 分钟前）")
     }
 }
