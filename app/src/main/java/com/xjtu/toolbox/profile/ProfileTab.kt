@@ -30,7 +30,7 @@ import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
-import com.xjtu.toolbox.account.ProfileTabAccount
+import com.xjtu.toolbox.account.mobileProfileAccount
 import com.xjtu.toolbox.account.ProfileTabContent
 import com.xjtu.toolbox.nav.AppRoute
 
@@ -310,19 +310,11 @@ internal fun ProfileTab(
     }
 
     ProfileTabContent(
-        account = if (isLoggedIn) ProfileTabAccount(
-            name = displayName,
-            // 学号和专业各占一行；专业太长时自己吃省略号
-            subtitle = listOfNotNull(activeUsername, helloProfile?.professionName?.takeIf { it.isNotBlank() })
-                .joinToString("\n"),
-            // 书院 + 班级（academyName 是书院，学院是 departmentName）；年级从学号就能看出来，不放
-            tags = listOfNotNull(
-                helloProfile?.academyName?.takeIf { it.isNotBlank() },
-                helloProfile?.className?.takeIf { it.isNotBlank() },
-            ),
+        account = if (isLoggedIn) mobileProfileAccount(
+            activeUsername, displayName, helloProfile, accountCount,
+        ).copy(
             avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
             avatarVersion = avatarVersion,
-            accountCount = accountCount,
             downloadSummary = downloadSummary,
         ) else null,
         onNavigate = onNavigate,

@@ -11,6 +11,8 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
@@ -77,6 +79,7 @@ internal class CouponViewModel(
         val current = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 val data = source.queryCoupons(filter = filter, page = page, pageSize = 20)
+                coroutineContext.ensureActive()
                 total = data.total
                 this@CouponViewModel.page = page
                 records = if (append) records + data.records else data.records
@@ -84,6 +87,7 @@ internal class CouponViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                coroutineContext.ensureActive()
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
                 } else if (append) {
@@ -115,18 +119,30 @@ internal class CouponViewModel(
 
     fun receive(coupon: CouponRecord) {
         val id = coupon.showCardId
-        if (!source.canActivate || id.isBlank() || id in receivingIds) return
+        if (!viewModelScope.isActive || !source.canActivate || filter != CouponFilter.AVAILABLE ||
+            id.isBlank() || id in receivingIds || coupon !in records
+        ) return
         receivingIds = receivingIds + id
         statusMessage = null
         viewModelScope.launch {
             try {
-                val detail = runCatching { source.getCouponDetail(id) }.getOrNull()
+                val detail = try {
+                    source.getCouponDetail(id)
+                } catch (e: Exception) {
+                    if (e is CancellationException || e is SessionExpiredFailure) throw e
+                    null
+                }
+                coroutineContext.ensureActive()
                 source.activateCoupon(id)
+                coroutineContext.ensureActive()
                 statusMessage = detail?.title?.takeIf { it.isNotBlank() } ?: "已领取 ${coupon.voucherName}"
                 load(silent = true)
+                // Keep this card disabled until the refresh has replaced the pre-claim list.
+                job?.join()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                coroutineContext.ensureActive()
                 if (e is SessionExpiredFailure) {
                     authExpiredChannel.send(Unit)
                 } else {

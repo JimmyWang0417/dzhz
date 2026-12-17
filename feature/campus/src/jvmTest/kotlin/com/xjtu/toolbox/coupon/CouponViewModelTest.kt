@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.coupon
 
+import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -8,7 +9,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -96,17 +101,84 @@ class CouponViewModelTest {
     fun `领取：先查详情再激活，激活成功说详情标题，随后静默刷新`() {
         val source = FakeCouponSource()
         val vm = CouponViewModel(source)
-        val coupon = vm.records.first()
+        vm.receive(vm.records.first())
+        assertEquals(listOf("queryCoupons(USABLE, 1)"), source.calls)
+        vm.selectFilter(CouponFilter.AVAILABLE)
+        val coupon = vm.records.single()
 
         vm.receive(coupon)
 
-        // 打开那次（init）已经打了一枪；领取 = 详情 + 激活 + 静默刷新
         assertEquals(
-            listOf("queryCoupons(USABLE, 1)", "getCouponDetail(CARD-假-0001)", "activate(CARD-假-0001)", "queryCoupons(USABLE, 1)"),
+            listOf(
+                "queryCoupons(USABLE, 1)", "queryCoupons(AVAILABLE, 1)",
+                "getCouponDetail(CARD-假-0002)", "activate(CARD-假-0002)", "queryCoupons(AVAILABLE, 1)",
+            ),
             source.calls,
         )
         assertEquals("劳动节放假加餐（假）", vm.statusMessage, "详情标题优先，兜底才是『已领取 X』")
         assertTrue(coupon.showCardId !in vm.receivingIds, "领完要退场")
+    }
+
+    @Test
+    fun `同一张券在提交和刷新期间只领取一次`() {
+        val activation = CompletableDeferred<Unit>()
+        val refresh = CompletableDeferred<Unit>()
+        val source = FakeCouponSource().apply { onActivate = { activation.await() } }
+        val vm = CouponViewModel(source)
+        vm.selectFilter(CouponFilter.AVAILABLE)
+        val coupon = vm.records.single()
+        source.beforeQuery = { refresh.await() }
+
+        vm.receive(coupon)
+        vm.receive(coupon)
+        assertEquals(setOf(coupon.showCardId), vm.receivingIds)
+
+        activation.complete(Unit)
+        vm.receive(coupon)
+        assertEquals(setOf(coupon.showCardId), vm.receivingIds)
+        assertEquals(1, source.calls.count { it.startsWith("activate(") })
+
+        refresh.complete(Unit)
+        assertTrue(vm.receivingIds.isEmpty())
+    }
+
+    @Test
+    fun `详情鉴权过期不会提交，提交鉴权过期不会重发或刷新`() {
+        for (expireInDetail in listOf(true, false)) {
+            val source = FakeCouponSource().apply {
+                if (expireInDetail) onDetail = { throw FakeSessionExpired() }
+                else onActivate = { throw FakeSessionExpired() }
+            }
+            val vm = CouponViewModel(source)
+            vm.selectFilter(CouponFilter.AVAILABLE)
+            vm.receive(vm.records.single())
+
+            assertTrue(runBlocking { withTimeout0(vm) })
+            assertEquals(if (expireInDetail) 0 else 1, source.calls.count { it.startsWith("activate(") })
+            assertEquals(2, source.calls.count { it.startsWith("queryCoupons(") })
+            assertNull(vm.statusMessage)
+            assertTrue(vm.receivingIds.isEmpty())
+        }
+    }
+
+    @Test
+    fun `详情取消后不提交，已取消的提交响应不写提示或摘要`() {
+        for (cancelInDetail in listOf(true, false)) {
+            val source = FakeCouponSource().apply {
+                if (cancelInDetail) onDetail = { throw CancellationException() }
+                else onActivate = { currentCoroutineContext().cancel() }
+            }
+            var summaries = 0
+            val vm = CouponViewModel(source) { _, _, _ -> summaries++ }
+            vm.selectFilter(CouponFilter.AVAILABLE)
+            vm.receive(vm.records.single())
+
+            assertEquals(if (cancelInDetail) 0 else 1, source.calls.count { it.startsWith("activate(") })
+            assertEquals(2, summaries)
+            assertNull(vm.statusMessage)
+            assertTrue(vm.receivingIds.isEmpty())
+            vm.viewModelScope.cancel()
+        }
     }
 
     @Test
@@ -152,6 +224,9 @@ private class FakeCouponSource(override val canActivate: Boolean = true) : Coupo
 
     val calls: MutableList<String> = mutableListOf()
     var failNext: Throwable? = null
+    var beforeQuery: suspend () -> Unit = {}
+    var onDetail: suspend () -> Unit = {}
+    var onActivate: suspend () -> Unit = {}
 
     override suspend fun queryCoupons(
         filter: CouponFilter,
@@ -160,6 +235,7 @@ private class FakeCouponSource(override val canActivate: Boolean = true) : Coupo
     ): CouponPage {
         calls += "queryCoupons(${filter.name}, $page)"
         failNext?.let { throw it }
+        beforeQuery()
         val records = when (filter) {
             CouponFilter.USABLE ->
                 listOf(record("CARD-假-0001", "劳动节加餐券（假）"), record("CARD-假-0003", "毕业季加餐券（假）"))
@@ -172,6 +248,7 @@ private class FakeCouponSource(override val canActivate: Boolean = true) : Coupo
 
     override suspend fun getCouponDetail(showCardId: String): CouponDetail {
         calls += "getCouponDetail($showCardId)"
+        onDetail()
         return CouponDetail(
             showCardId = showCardId,
             voucherName = "劳动节加餐券（假）",
@@ -190,6 +267,7 @@ private class FakeCouponSource(override val canActivate: Boolean = true) : Coupo
 
     override suspend fun activateCoupon(showCardId: String) {
         calls += "activate($showCardId)"
+        onActivate()
     }
 
     override suspend fun loadImage(url: String): ByteArray? = null

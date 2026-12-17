@@ -63,6 +63,22 @@ data class ProfileTabAccount(
     val downloadSummary: String? = null,
 )
 
+/** 两端按相同顺序组装身份卡，专业与标签都只取自本次登录的档案。 */
+fun mobileProfileAccount(
+    username: String,
+    fallbackName: String,
+    profile: com.xjtu.toolbox.hello.HelloProfile?,
+    accountCount: Int,
+) = ProfileTabAccount(
+    name = profile?.name?.takeIf { it.isNotBlank() } ?: fallbackName,
+    subtitle = listOfNotNull(username, profile?.professionName?.takeIf { it.isNotBlank() }).joinToString("\n"),
+    tags = listOfNotNull(
+        profile?.academyName?.takeIf { it.isNotBlank() },
+        profile?.className?.takeIf { it.isNotBlank() },
+    ),
+    accountCount = accountCount,
+)
+
 private const val PROFILE_LOGOUT_SUMMARY = "账号和缓存会保留，之后可在「账号管理」一键切回。"
 
 /**

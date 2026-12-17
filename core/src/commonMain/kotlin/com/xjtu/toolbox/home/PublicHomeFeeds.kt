@@ -65,9 +65,9 @@ interface MobileHomeFeed {
 internal class HomeFeed(
     override val route: AppRoute,
     override val ttlMs: Long,
+    override val loginType: LoginType? = null,
     val read: suspend () -> HomeStat?,
 ) : MobileHomeFeed {
-    override val loginType: LoginType? = null
     override val ttlNow = { ttlMs }
 }
 
@@ -76,6 +76,7 @@ internal class PublicHomeRound(
     private val current: () -> Boolean,
     private val online: () -> Boolean?,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val validated: (LoginType) -> Boolean = { false },
 ) {
     private val lock = Mutex()
     private val stamps = mutableMapOf<String, Long>()
@@ -91,7 +92,7 @@ internal class PublicHomeRound(
             val connected by lazy { online() != false }
             for (feed in MobileHomeFeed.ordered(feeds)) {
                 val key = feed.route.id
-                val interval = feed.interval(force, from) { false }
+                val interval = feed.interval(force, from, validated)
                 if (!HomeRefreshPolicy.due(now, stamps[key], interval)) continue
                 currentCoroutineContext().ensureActive()
                 if (!current() || !connected) return
@@ -111,7 +112,8 @@ internal class PublicHomeRound(
                     stats = stats - key
                     stamps[key] = HomeRefreshPolicy.retryStamp(clock(), feed.ttlMs, failed = false)
                 } else {
-                    stats = stats + (key to stat)
+                    // 登录源由功能页与首页共用同一条摘要，不能让旧的刷新结果覆盖页面回写。
+                    if (feed.loginType == null) stats = stats + (key to stat)
                     stamps[key] = clock()
                 }
             }
@@ -129,12 +131,16 @@ fun rememberPublicHomeStats(
     isCurrent: () -> Boolean,
     isOnline: () -> Boolean?,
     currentRoute: () -> AppRoute,
+    coupons: CouponHomeFeed? = null,
+    validated: (LoginType) -> Boolean = { false },
 ): Map<String, HomeStat> {
     if (!enabled) return emptyMap()
     val current by rememberUpdatedState(isCurrent)
     val online by rememberUpdatedState(isOnline)
-    val round = remember(feeds) {
-        PublicHomeRound(feeds.entries(PublicHomeCards()), { current() }, { online() })
+    val ready by rememberUpdatedState(validated)
+    val round = remember(feeds, coupons) {
+        val entries = feeds.entries(PublicHomeCards()) + listOfNotNull(coupons?.entry())
+        PublicHomeRound(entries, { current() }, { online() }, validated = { ready(it) })
     }
     key(round) {
         val scope = rememberCoroutineScope()

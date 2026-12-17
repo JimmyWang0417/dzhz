@@ -505,6 +505,23 @@ class CampusSessionTest {
         }
     }
 
+    @Test fun publicProfileStoresDoNotCollideOnPunctuationOrSurviveRemoval() {
+        val one = StudentInfoCache.publicStore("fixture-a")
+        val other = StudentInfoCache.publicStore("fixture_a")
+        try {
+            one.putString("fixture", "first")
+            other.putString("fixture", "second")
+            assertEquals("first", StudentInfoCache.publicStore("fixture-a").getString("fixture"))
+            one.clear()
+            assertNull(StudentInfoCache.publicStore("fixture-a").getString("fixture"))
+            assertEquals("second", other.getString("fixture"))
+            assertFailsWith<IllegalArgumentException> { StudentInfoCache.publicStore("") }
+        } finally {
+            one.clear()
+            other.clear()
+        }
+    }
+
     @Test fun profileOnlyCachesPublicBaseFieldsAndRejectsUnknownCaptions() {
         var stored: String? = null
         val cache = object : ScheduleCacheStore {
@@ -549,12 +566,19 @@ class CampusSessionTest {
                 else -> error("unexpected request")
             }
         }) { session ->
+            assertNull(session.cachedHello.value)
             repeat(2) {
                 val profile = session.helloProfile()
+                assertSame(profile, session.cachedHello.value)
+                assertTrue(profile.isFreshAt(profile.fetchedAt + 12 * 60 * 60 * 1000L - 1))
+                assertFalse(profile.isFreshAt(profile.fetchedAt + 12 * 60 * 60 * 1000L))
+                assertFalse(profile.isFreshAt(profile.fetchedAt - 1))
                 assertEquals("示例专业", profile.professionName)
                 assertFalse(profile.toString().contains("not_retained"))
             }
             assertEquals(1, actual)
+            session.close()
+            assertNull(session.cachedHello.value)
         }
         withSession(handler = { request ->
             when {

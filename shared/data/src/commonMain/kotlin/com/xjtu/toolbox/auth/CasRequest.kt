@@ -9,9 +9,18 @@ internal class CasRequest(
     val headers: Map<String, String> = emptyMap(),
     val form: List<Pair<String, String>>? = null,
     val json: String? = null,
+    val transcriptPdf: Boolean = false,
 ) {
-    init { require(form == null || json == null) }
+    init {
+        require(form == null || json == null)
+        require(!transcriptPdf || (form == null && json == null))
+    }
 }
+
+// The shared screen retains the complete PDF in memory until the user exports it.
+internal const val TRANSCRIPT_PDF_LIMIT = 32L * 1024 * 1024
+
+internal fun ByteArray.hasPdfHeader() = size >= 5 && decodeToString(endIndex = 5) == "%PDF-"
 
 internal class CasKeyException : IllegalArgumentException("统一认证公钥无效")
 

@@ -12,7 +12,10 @@ const staged = '/private/export-' + token + '.part'
 const uri = 'file://docs/storage/example.pdf'
 const name = '讲义.pdf'
 
-function setup({ picked = [uri], expired = false, incomplete = false, diskFull = false, preview = false } = {}) {
+function setup({
+  picked = [uri], expired = false, incomplete = false, diskFull = false, preview = false,
+  size = 65000, beforeSourceStat = () => {}, duringCopy = () => {},
+} = {}) {
   const opened = new Set(), records = [], actions = []
   const calls = [], previews = [], truncated = []
   const context = { filesDir: '/private', startAbility: async want => actions.push(want) }
@@ -28,12 +31,16 @@ function setup({ picked = [uri], expired = false, incomplete = false, diskFull =
         return { fd: path }
       },
       async close({ fd }) { assert.ok(opened.delete(fd)) },
-      async stat(fd) { return { size: fd === staged ? 65000 : saved } },
+      async stat(fd) {
+        if (fd === staged) beforeSourceStat()
+        return { size: fd === staged ? size : saved }
+      },
       async copyFile(from, to) {
         assert.equal(from, staged)
         assert.equal(to, uri)
         if (diskFull) throw Error('full')
-        saved = incomplete ? 5200 : 65000
+        duringCopy()
+        saved = incomplete ? 5200 : size
       },
       async truncate(fd, n) { assert.equal(n, 0); truncated.push(fd) },
       async fsync(fd) { assert.equal(fd, uri) },
@@ -98,6 +105,32 @@ test('cancel, denied grant, missing stage, partial copy or disk full never repor
     assert.equal(host.records.length + host.actions.length, 0)
     assert.deepEqual(host.truncated, options.incomplete || options.diskFull ? [uri] : [])
   }
+})
+
+test('a large PDF completes with the same picker and file-copy capability', async () => {
+  const host = setup({ size: 8 * 1024 * 1024 + 1 })
+  assert.equal(await host.dispatch('exportFile', token, name), uri)
+  assert.equal(host.opened.size, 0)
+  assert.deepEqual(host.calls, [staged, uri])
+})
+
+test('cancelled exports avoid the destination or clear an in-flight copy', async () => {
+  let active = false
+  const beforePick = setup()
+  assert.equal(await beforePick.dispatch('exportFile', token, name, () => active), '')
+  assert.deepEqual(beforePick.calls, [])
+
+  active = true
+  const beforeDestination = setup({ beforeSourceStat: () => { active = false } })
+  assert.equal(await beforeDestination.dispatch('exportFile', token, name, () => active), '')
+  assert.deepEqual(beforeDestination.calls, [staged])
+  assert.equal(beforeDestination.opened.size, 0)
+
+  active = true
+  const duringCopy = setup({ duringCopy: () => { active = false } })
+  assert.equal(await duringCopy.dispatch('exportFile', token, name, () => active), '')
+  assert.deepEqual(duringCopy.truncated, [uri])
+  assert.equal(duringCopy.opened.size, 0)
 })
 
 test('preview uses recorded MIME and falls back to read-only viewData on unsupported formats', async () => {

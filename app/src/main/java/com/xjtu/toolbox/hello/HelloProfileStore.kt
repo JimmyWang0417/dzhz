@@ -22,7 +22,7 @@ import java.io.File
  * 策略：**缓存优先，网络兜后**。
  * - 登录时抓一次，落盘（[DataCache]，按账号隔离）；
  * - "我的"页直接读缓存，0 等待；
- * - 缓存超过 [REFRESH_AFTER_MS] 或不存在时静默重拉，失败吞掉。重拉在"我的"页和首页后台刷新
+ * - 缓存超过 [HelloProfile.REFRESH_AFTER_MS] 或不存在时静默重拉，失败吞掉。重拉在"我的"页和首页后台刷新
  *   两处都会触发：换包会清空 DataCache，只靠"我的"页的话，匹配交友等读缓存的地方要等用户点过它。
  *
  * 档案是学籍数据，一学期都不会变，没有任何理由让用户每次进页面都等一次网络往返。
@@ -33,14 +33,11 @@ object HelloProfileStore {
     // 旧键可能含有切号期间归属不明的档案。新键只由通过激活校验的请求写入。
     private const val CACHE_KEY = "hello_profile_v2"
 
-    /** 超过 12 小时才值得后台再拉一次。 */
-    private const val REFRESH_AFTER_MS = HelloProfileQuery.REFRESH_AFTER_MS
-
     /** 防止"我的"页反复进出触发并发抓取。 */
     private val fetchLock = Mutex()
 
     // 显示用不设过期：学籍信息一学期都不变，过期了页面只剩学号反而更糟。
-    // 要不要重新拉由 fetchedAt 与 [REFRESH_AFTER_MS] 决定。
+    // 要不要重新拉由 fetchedAt 与 [HelloProfile.REFRESH_AFTER_MS] 决定。
     private fun DataCache.readProfile(): HelloProfile? = read<HelloProfile>(CACHE_KEY, Long.MAX_VALUE)
 
     private fun DataCache.writeProfile(profile: HelloProfile) = write(CACHE_KEY, profile)
@@ -87,7 +84,7 @@ object HelloProfileStore {
             val cache = DataCache(context, account)
             val local = accounts.withActivation(activation) { cached(context, account) }
             if (!accounts.isCurrentActivation(activation)) return@withLock null
-            if (!force && local != null && System.currentTimeMillis() - local.fetchedAt < REFRESH_AFTER_MS) {
+            if (!force && local?.isFreshAt(System.currentTimeMillis()) == true) {
                 return@withLock local
             }
             try {

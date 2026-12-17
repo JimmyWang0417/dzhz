@@ -163,6 +163,25 @@ internal fun PhoneApp() {
                     // Home refresh is silent. Manual refresh remains available in the inbox.
                 }
             }
+            val profileData = homeAccount?.takeUnless { identity.unavailable }?.let {
+                accounts.profileFor(epoch, it.accountId)
+            }
+            val hello = key(profileData) { profileData?.collectAsState()?.value }
+            LaunchedEffect(profileData, target == profile) {
+                val owner = homeAccount ?: return@LaunchedEffect
+                if (profileData == null || defaultNetworkOnline() == false) return@LaunchedEffect
+                try {
+                    withContext(Dispatchers.IO) {
+                        if (accounts.canRefreshSilently(epoch, owner.accountId)) {
+                            accounts.withAccount(epoch) { it.helloProfile() }
+                        }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // 静默预热失败时沿用当前账号的档案，档案页仍可主动加载。
+                }
+            }
             val http = remember(epoch) { campusTransport(epoch, interactive = false) }
             val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
             val coupon = remember(epoch) { accounts.coupons(epoch, interactive = true) }
@@ -179,7 +198,18 @@ internal fun PhoneApp() {
             val publicFeeds = remember(schedule) { publicHomeFeeds(schedule.screenCache) }
             val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
             val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
+            val couponRefresh = remember(schedule, homeReady) {
+                homeAccount?.takeIf { homeReady }?.let { owner ->
+                    CouponHomeFeed(
+                        owner.accountId, schedule.screenCache, accounts.coupons(epoch, interactive = false),
+                        current = { accounts.canRefreshSilently(epoch, owner.accountId) },
+                        publishIfCurrent = { publish -> accounts.withIdentityLock(publish) },
+                    )
+                }
+            }
             val publicStats = rememberPublicHomeStats(
+                coupons = couponRefresh,
+                validated = { accounts.isSiteReady(epoch, it) },
                 feeds = publicFeeds,
                 requests = homeRefresh,
                 enabled = homeReady,
@@ -395,9 +425,8 @@ internal fun PhoneApp() {
                                     when {
                                         target == profile -> ProfileTabContent(
                                             active?.let {
-                                                ProfileTabAccount(
-                                                    name = it.nickname ?: it.accountId, subtitle = it.accountId,
-                                                    accountCount = identity.accounts.size,
+                                                mobileProfileAccount(
+                                                    it.accountId, it.nickname ?: it.accountId, hello, identity.accounts.size,
                                                 )
                                             },
                                             onNavigate = ::open, onLogin = ::login,
@@ -420,14 +449,16 @@ internal fun PhoneApp() {
                                         )
                                         current == AppRoute.StudentInfo -> StudentInfoContent(
                                             accountId = active?.accountId.orEmpty(),
-                                            cachedProfile = { null },
+                                            cachedProfile = { profileData?.value },
                                             refreshProfile = { accounts.withAccount(epoch) { it.helloProfile() } },
-                                            cache = schedule.screenCache.takeIf { homeAccount != null },
+                                            cache = remember(profileData) {
+                                                homeAccount?.takeIf { profileData != null }?.let {
+                                                    KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(it.accountId))
+                                                }
+                                            },
                                             fetch = { accounts.withAccount(epoch) { it.studentInfo() } },
                                             isCurrent = {
-                                                homeAccount != null && accounts.committedEpoch.value == epoch &&
-                                                    AccountContext.activeAccountId == homeAccount.accountId &&
-                                                    AccountContext.switchEpoch == epoch && !accounts.state.value.unavailable
+                                                homeAccount != null && accounts.ownsSession(epoch, homeAccount.accountId)
                                             },
                                             verify = ::verifyDevice,
                                             onBack = ::back,
@@ -530,7 +561,7 @@ internal fun PhoneApp() {
                                         current == AppRoute.Transcript -> {
                                             val saveScope = rememberCoroutineScope()
                                             val saver = remember(epoch, active?.accountId, saveScope) {
-                                                HarmonyTranscriptSaver(epoch, active?.accountId, saveScope)
+                                                HarmonyTranscriptSaver(epoch, active?.accountId, saveScope, studyHost.files)
                                             }
                                             TranscriptScreen(
                                                 source = remember(epoch) { accounts.transcript(epoch) },

@@ -5,6 +5,13 @@ import com.xjtu.toolbox.schedule.readStaleAs
 import com.xjtu.toolbox.schedule.writeAs
 
 object StudentInfoCache {
+    /** 分区直接编码账号，避免两个不同的账号经文件名字符替换后共用一份缓存。 */
+    fun publicStore(accountId: String): com.xjtu.toolbox.platform.KeyValueStore {
+        require(accountId.isNotBlank())
+        val id = com.xjtu.toolbox.platform.base64UrlEncode(accountId.encodeToByteArray())
+        return com.xjtu.toolbox.platform.keyValueStore("student_info_public_$id", retainCorruptCopy = false)
+    }
+
     private const val PUBLIC_CACHE = "student_info_public"
 
     @kotlinx.serialization.Serializable

@@ -64,13 +64,16 @@ internal fun CasRequest.toOkHttpRequest(oneShot: Boolean = false): Request {
     for ((name, value) in headers) builder.header(name, value)
     form?.let { fields ->
         val body = FormBody.Builder().apply { for ((name, value) in fields) add(name, value) }.build()
-        builder.post(if (oneShot) OneShotForm(body) else body)
+        builder.post(if (oneShot) OneShotBody(body) else body)
     }
-    json?.let { builder.post(it.toRequestBody((headers["Content-Type"] ?: "application/json").toMediaType())) }
+    json?.let {
+        val body = it.toRequestBody((headers["Content-Type"] ?: "application/json").toMediaType())
+        builder.post(if (oneShot) OneShotBody(body) else body)
+    }
     return builder.build()
 }
 
-private class OneShotForm(private val body: FormBody) : RequestBody() {
+private class OneShotBody(private val body: RequestBody) : RequestBody() {
     override fun contentType() = body.contentType()
     override fun contentLength() = body.contentLength()
     override fun writeTo(sink: BufferedSink) = body.writeTo(sink)

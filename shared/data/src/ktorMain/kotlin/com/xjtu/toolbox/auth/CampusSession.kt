@@ -17,6 +17,7 @@ import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.webvpn.WebVpnUrl
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.xjtu.toolbox.platform.secureRandomInt
 import com.xjtu.toolbox.util.toHex
 import io.ktor.http.*
@@ -62,6 +63,7 @@ internal class CampusSession(
 
     fun close() {
         lifetime.cancel()
+        hello.value = null
         client.close()
     }
 
@@ -159,13 +161,7 @@ internal class CampusSession(
             currentCoroutineContext().ensureActive()
             val text = response.casText()
             // Never follow authenticated redirects. Only a known CAS landing justifies renewal.
-            val loginRedirect = response.code in setOf(301, 302, 303, 307, 308) &&
-                response.casHeader("Location")?.let { location ->
-                    val dest = runCatching { Url(location) }.getOrNull()
-                    dest != null && dest.protocol.name == "https" && dest.port == 443 &&
-                        dest.user == null && dest.password == null && XJTULogin.isCasLoginUrl(dest)
-                } == true
-            if (loginRedirect || response.code == 401 || response.code == 403 ||
+            if (response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||
                 (response.code in 200..299 && (expired(text) || (text.trimStart().startsWith('<') &&
                     CasLoginPages.isAuthFailureResponse(text))))) {
                 lock.withLock { if (sites[type] === site) sites.remove(type) }
@@ -175,6 +171,12 @@ internal class CampusSession(
             }
         }
         throw AuthExpiredException(type.label)
+    }
+
+    private fun CasResponse.isCasLoginRedirect(): Boolean {
+        if (code !in setOf(301, 302, 303, 307, 308)) return false
+        val dest = casHeader(HttpHeaders.Location)?.let(::casUrlOrNull) ?: return false
+        return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
     }
 
     suspend fun officialServices(): String =
@@ -211,6 +213,29 @@ internal class CampusSession(
             val token = (site as CouponLogin).authToken ?: throw AuthExpiredException("加餐券")
             CasRequest(request.url, request.headers + ("Authorization" to token), json = request.json)
         }.casText()
+    }
+
+    suspend fun activateCoupon(request: CasRequest): String = inSession {
+        require(request.url == CouponProtocol.ACTIVATE_URL)
+        require(request.json != null && request.headers == CouponProtocol.headers)
+        // The foreground gate and detail read establish the site session before submission.
+        val site = lock.withLock { sites[LoginType.COUPON] as? CouponLogin }
+            ?: throw AuthExpiredException(LoginType.COUPON.label)
+        val token = site.authToken ?: throw AuthExpiredException(LoginType.COUPON.label)
+        currentCoroutineContext().ensureActive()
+        val response = client.exchange(
+            CasRequest(request.url, request.headers + (HttpHeaders.Authorization to token), json = request.json),
+            followRedirects = false,
+        )
+        currentCoroutineContext().ensureActive()
+        val text = response.casText()
+        if (response.isCasLoginRedirect() || response.code in listOf(401, 403) ||
+            (response.code in 200..299 && CouponProtocol.isActivationAuthFailure(text))) {
+            lock.withLock { if (sites[LoginType.COUPON] === site) sites.remove(LoginType.COUPON) }
+            throw AuthExpiredException(LoginType.COUPON.label)
+        }
+        if (response.code !in 200..299) throw CampusHttpError(response.code)
+        text
     }
 
     suspend fun readCouponImage(url: String): ByteArray? = inSession {
@@ -256,12 +281,13 @@ internal class CampusSession(
         requestSite(type, request, interactive).casText()
     }
 
-    private var hello: HelloProfile? = null
+    private val hello = MutableStateFlow<HelloProfile?>(null)
+    val cachedHello = hello.asStateFlow()
 
     suspend fun helloProfile(): HelloProfile = inSession {
         withContext(Dispatchers.IO) {
             lock.withLock {
-                hello?.takeIf { Clock.System.now().toEpochMilliseconds() - it.fetchedAt < HelloProfileQuery.REFRESH_AFTER_MS }
+                hello.value?.takeIf { it.isFreshAt(Clock.System.now().toEpochMilliseconds()) }
                     ?.let { return@withLock it }
                 val auth = HelloLogin(client, visitor, key)
                 authenticate(auth, "hello", "个人信息系统", interactive = false)
@@ -272,7 +298,7 @@ internal class CampusSession(
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 if (profile.sno.isNotBlank() && profile.sno != account.accountId) throw AuthExpiredException()
-                hello = profile
+                hello.value = profile
                 profile
             }
         }

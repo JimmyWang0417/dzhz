@@ -14,6 +14,7 @@ import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.CasResponse
 import com.xjtu.toolbox.auth.DzpzLogin
 import com.xjtu.toolbox.auth.casBytes
+import com.xjtu.toolbox.auth.hasPdfHeader
 import com.xjtu.toolbox.auth.casText
 import com.xjtu.toolbox.auth.casUse
 import com.xjtu.toolbox.util.safeParseJsonObject
@@ -594,11 +595,13 @@ internal class TranscriptApiCore(
     override suspend fun downloadPdf(url: String): ByteArray {
         Log.d(TAG, "downloadPdf: url=${url.redactUrl()}")
         require(url.startsWith("$BASE/")) { "下载链接无效" }
-        val request = CasRequest(url, headers = mapOf("Referer" to "$BASE/spa/workflow/static4form/index.html"))
+        val request = CasRequest(
+            url, headers = mapOf("Referer" to "$BASE/spa/workflow/static4form/index.html"), transcriptPdf = true,
+        )
         return exchange(request).casUse { response ->
             if (response.code != 200) error("下载失败：HTTP ${response.code}")
             val bytes = response.casBytes()
-            check(bytes.size >= 5 && bytes.decodeToString(endIndex = 5) == "%PDF-") {
+            check(bytes.hasPdfHeader()) {
                 "下载失败：服务器未返回 PDF"
             }
             bytes

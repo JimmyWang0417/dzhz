@@ -23,6 +23,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
@@ -193,9 +194,21 @@ class CasClient internal constructor(
                     }
                 }
             }.execute { raw ->
-                val bytes = raw.bodyAsChannel().readRemaining(8L * 1024 * 1024 + 1).readByteArray()
-                if (bytes.size > 8 * 1024 * 1024) throw IOException("认证响应过大")
-                CasResponse(current, raw.status.value, bytes, raw.headers)
+                val channel = raw.bodyAsChannel()
+                // Login pages, errors and redirects stay within the normal CAS budget.
+                val prefix = if (request.transcriptPdf && raw.status == HttpStatusCode.OK &&
+                    current.host.equals(DzpzLogin.HOST, ignoreCase = true)
+                ) channel.readRemaining(5).readByteArray() else byteArrayOf()
+                val pdf = prefix.hasPdfHeader()
+                val limit = if (pdf) TRANSCRIPT_PDF_LIMIT else CAS_RESPONSE_LIMIT
+                val content = Buffer()
+                content.write(prefix)
+                channel.readRemaining(limit + 1 - prefix.size).transferTo(content)
+                if (content.size > limit) throw IOException(if (pdf) "成绩单 PDF 过大" else "认证响应过大")
+                if (pdf) raw.contentLength()?.let { expected ->
+                    if (content.size != expected) throw IOException("成绩单 PDF 下载不完整")
+                }
+                CasResponse(current, raw.status.value, content.readByteArray(), raw.headers)
             }
             if (!followRedirects || response.code !in REDIRECTS) return response
             val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
@@ -227,6 +240,7 @@ class CasClient internal constructor(
     }
 
     companion object {
+        private const val CAS_RESPONSE_LIMIT = 8L * 1024 * 1024
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
         internal fun create(
             cookies: CookiesStorage = AcceptAllCookiesStorage(),

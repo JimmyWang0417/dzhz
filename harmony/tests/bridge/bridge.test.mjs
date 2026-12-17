@@ -69,7 +69,7 @@ function fakeClock() {
   }
 }
 
-function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
+function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } = {}) {
   const clock = fakeClock()
   const queue = []
   const subscriptions = new Map()
@@ -105,6 +105,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
   }
   const context = createContext({
     DeviceVerification: class { cancel() {} },
+    fileOperation,
     native,
     setInterval: clock.setInterval,
     clearInterval: clock.clear,
@@ -529,6 +530,52 @@ function sharedData(content) {
 }
 
 if (!baseline) {
+  test('export cancellation only invalidates the matching in-flight picker and suppresses its reply', async () => {
+    const pending = new Map()
+    const host = setup({
+      fileOperation: (_context, op, value, _name, active) => {
+        assert.equal(op, 'exportFile')
+        const operation = Promise.withResolvers()
+        pending.set(value, { ...operation, active })
+        return operation.promise
+      },
+    })
+    host.show()
+    host.enqueue(
+      { id: 41, op: 'exportFile', value: 'before', body: '成绩单.pdf' },
+      { id: 42, op: 'exportFile', value: 'after', body: '成绩单.pdf' },
+    )
+    await host.flush()
+    host.enqueue(cancel(41))
+    await host.flush()
+    assert.equal(pending.get('before').active(), false)
+    assert.equal(pending.get('after').active(), true)
+    pending.get('before').reject(Error('late failure'))
+    pending.get('after').resolve('file://docs/fixture.pdf')
+    await host.flush()
+    assert.deepEqual(host.replies, [[42, 1, 'file://docs/fixture.pdf']])
+  })
+
+  test('account reset cancels an outstanding file picker before its old result returns', async () => {
+    const pending = Promise.withResolvers()
+    const gates = []
+    const host = setup({
+      fileOperation: (_context, _op, _value, _name, active) => {
+        gates.push(active)
+        return pending.promise
+      },
+    })
+    host.show()
+    host.enqueue({ id: 43, op: 'exportFile', value: 'old', body: '成绩单.pdf' })
+    await host.flush()
+    host.enqueue({ id: 0, op: 'reset', value: '' })
+    await host.flush()
+    assert.equal(gates[0](), false)
+    pending.resolve('file://docs/old.pdf')
+    await host.flush()
+    assert.deepEqual(host.replies, [[43, 1, '']])
+  })
+
   test('verification result from a prior foreground window cannot unlock a new one', async () => {
     const host = setup()
     host.show()

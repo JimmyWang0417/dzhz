@@ -207,9 +207,15 @@ object HomeStatsRefresher {
         // 两件事有时限、错过就作废：**待领取**（不领就没有）和**即将到期**（不用就浪费）。
         // 这也是为什么它值得主动拉——不像成绩那样"早晚会知道"，这个过期就真没了。
         // 一天多次但不至于太频，6 小时足够在到期前那几天提醒到人。
-        Source(AppRoute.Coupon, 6 * 60 * 60 * 1000L, LoginType.COUPON) { ctx, site ->
+        Source(AppRoute.Coupon, CouponHome.TTL_MS, LoginType.COUPON) { _, site ->
             site ?: return@Source null
-            withContext(Dispatchers.IO) { couponStatus(ctx, site) }
+            val account = roundAccount ?: return@Source null
+            val result = CouponHome.load(com.xjtu.toolbox.coupon.AppCouponSource(site), ::roundIsCurrent)
+                ?: return@Source null
+            if (!roundIsCurrent()) return@Source null
+            result.publishTodos(account)
+            if (roundIsCurrent()) HomeSignals.couponAlert = result.alert
+            result.stat
         },
 
 
@@ -530,7 +536,7 @@ object HomeStatsRefresher {
                         Log.d(TAG, "abort round: account switched during ${s.route.id}")
                         return
                     }
-                    HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty())
+                    HomeStats.push(context, s.route, stat?.value, stat?.detail, roundAccount, stat?.lines.orEmpty(), stat?.count)
                     if (stat == null) HomeStats.markEmpty(context, s.route, s.ttlMs, roundAccount)
                     else HomeStats.markFetched(context, s.route, roundAccount)
                     HomeSignals.bumpStatsVersion()
@@ -599,76 +605,6 @@ object HomeStatsRefresher {
      * 本周出勤率。直接用考勤系统自己的「本周考勤统计」接口，不自己按日期聚合——
      * 学校对"本周"的定义（教学周、跨周考试等）以它为准。
      */
-    /**
-     * 加餐券：待领取张数 + 最近到期日。
-     *
-     * 待领取排在到期前面：没领的券点一下就有，是纯白捡；快到期的券要专门跑一趟去花，
-     * 优先级本来就低一档。
-     *
-     * 到期只在 [COUPON_EXPIRY_WARN_DAYS] 天内才写提醒信号——一个月后到期的券天天念叨，
-     * 到真该用的时候人已经免疫了。
-     */
-    private suspend fun couponStatus(ctx: android.content.Context, site: SiteSession): HomeStat? {
-        val api = com.xjtu.toolbox.coupon.CouponApi(site)
-        val available = runCatching {
-            api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.AVAILABLE, pageSize = 20)
-        }.getOrNull()
-        val usable = runCatching {
-            api.queryCoupons(com.xjtu.toolbox.coupon.CouponFilter.USABLE, pageSize = 20)
-        }.getOrNull()
-        if (available == null && usable == null) return null
-
-        val pending = available?.records?.size ?: 0
-        val today = java.time.LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
-        // endDate 是 "2026-01-31" 这类文本，解析不出就不参与到期判断——
-        // 猜错日期去催用户用券，比不催更糟。
-        val soonest = usable?.records.orEmpty()
-            .mapNotNull { r -> runCatching { java.time.LocalDate.parse(r.endDate.take(10)) }.getOrNull() }
-            .filter { !it.isBefore(today) }
-            .minOrNull()
-        val daysLeft = soonest?.let {
-            java.time.temporal.ChronoUnit.DAYS.between(today, it).toInt()
-        }
-        Log.d(TAG, "coupon: 待领取 $pending 张，可用 ${usable?.records?.size ?: 0} 张，最近到期 $soonest")
-
-        InboxStore.setTodos(
-            InboxCategories.COUPON,
-            listOfNotNull(
-                OwnInbox.todo(InboxCategories.COUPON, "coupon:pending", "加餐券", "有 $pending 张加餐券没领", AppRoute.Coupon.id)
-                    .takeIf { pending > 0 },
-                soonest?.takeIf { daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS }?.let { day ->
-                    OwnInbox.todo(
-                        InboxCategories.COUPON, "coupon:expiring", "加餐券",
-                        if (daysLeft == 0) "有加餐券今天到期" else "有加餐券 $daysLeft 天后到期", AppRoute.Coupon.id,
-                        expiresAt = day.plusDays(1).atStartOfDay(com.xjtu.toolbox.util.CampusZoneId).toInstant().toEpochMilli(),
-                    )
-                },
-            ),
-            roundAccount,
-        )
-        // 拉取期间切了账号：这份结果属于上一个账号，不能写成新账号的提醒
-        if (roundIsCurrent()) HomeSignals.couponAlert = when {
-            pending > 0 -> "有 $pending 张加餐券没领"
-            daysLeft != null && daysLeft <= COUPON_EXPIRY_WARN_DAYS ->
-                if (daysLeft == 0) "有加餐券今天就到期了" else "有加餐券还有 $daysLeft 天到期"
-            else -> null
-        }
-
-        val usableCount = usable?.records?.size ?: 0
-        if (pending == 0 && usableCount == 0) return HomeStat("暂无", "没有可领或可用的券", count = 0)
-        return HomeStat(
-            if (pending > 0) "$pending 张待领" else "$usableCount 张可用",
-            listOfNotNull(
-                if (pending > 0 && usableCount > 0) "另有 $usableCount 张可用" else null,
-                daysLeft?.let { if (it == 0) "今天到期" else "最近 $it 天后到期" },
-            ).joinToString(" · ").ifBlank { null },
-            count = pending + usableCount,
-        )
-    }
-
-    /** 到期提醒的提前量。太早提醒等于没提醒，到真该用的时候人已经免疫了。 */
-    private const val COUPON_EXPIRY_WARN_DAYS = 3
-
     private suspend fun attendanceWeeklyRate(ctx: android.content.Context, site: SiteSession): HomeStat? {
         val stats = com.xjtu.toolbox.attendance.AttendanceApi(site).getKqtjCurrentWeek()
         Log.d(TAG, "attendance: 本周统计 ${stats.size} 门课")

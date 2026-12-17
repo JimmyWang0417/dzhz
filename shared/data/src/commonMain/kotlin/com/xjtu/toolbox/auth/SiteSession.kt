@@ -597,23 +597,25 @@ abstract class SiteSession(
             return response
         }
 
-        // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
-        // 只打一句 "auth failure" 的话，遇到误判（业务接口返回 403 但会话其实是好的）
-        // 根本无从分辨——教务学期列表接口就是这么被卡住的。
-        val failedUrl = WebVpnUtil.getOriginalUrl(response.request.url.toString())
-            ?: response.request.url.toString()
-        // 路径是判据（哪个接口），敏感的只在参数里，去掉参数即可
-        val failure = "[$siteKey] auth failure (retried=$retried): code=${response.code} path=${failedUrl.substringBefore('?')} " +
-            "title=${bodyPreview?.let { Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }.redactBody(80)} " +
-            "preview=${bodyPreview.redactBody(160)}"
-        Log.w(TAG, failure)
-        AuthTrace.write("WARN", AuthTrace.redact(failure, 400))
-        // 403 这类错误页的正文是判据（「无权访问」还是 WAF 拦截），去掉标签后记一段；响应头只记名字
-        val pageText = bodyPreview?.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")?.replace(Regex("<[^>]+>"), " ")
-        AuthTrace.write(
-            "WARN",
-            "[$siteKey] 失效页正文：${AuthTrace.redact(pageText, 400)} | 响应头：${response.headers.names().joinToString(",")}",
-        )
+        if (replayOnAuthFailure) {
+            // 判成"认证失效"时必须留下判据：到底是 401/403，还是响应体被识别成了 CAS 登录页。
+            // 只打一句 "auth failure" 的话，遇到误判（业务接口返回 403 但会话其实是好的）
+            // 根本无从分辨——教务学期列表接口就是这么被卡住的。
+            val failedUrl = WebVpnUtil.getOriginalUrl(response.request.url.toString())
+                ?: response.request.url.toString()
+            // 路径是判据（哪个接口），敏感的只在参数里，去掉参数即可
+            val failure = "[$siteKey] auth failure (retried=$retried): code=${response.code} path=${failedUrl.substringBefore('?')} " +
+                "title=${bodyPreview?.let { Regex("<title>(.*?)</title>", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }.redactBody(80)} " +
+                "preview=${bodyPreview.redactBody(160)}"
+            Log.w(TAG, failure)
+            AuthTrace.write("WARN", AuthTrace.redact(failure, 400))
+            // 403 这类错误页的正文是判据（「无权访问」还是 WAF 拦截），去掉标签后记一段；响应头只记名字
+            val pageText = bodyPreview?.replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), " ")?.replace(Regex("<[^>]+>"), " ")
+            AuthTrace.write(
+                "WARN",
+                "[$siteKey] 失效页正文：${AuthTrace.redact(pageText, 400)} | 响应头：${response.headers.names().joinToString(",")}",
+            )
+        }
         withContext(Dispatchers.IO) { response.close() }
         // 被网关打回登录前页：网关会话死了，重登前得先让网关续上，不能再信它的新鲜窗口。
         // 不跟随重定向的调用（插件 siteRequest）里，网关登录页在 Location 上而不是

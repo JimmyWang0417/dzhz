@@ -43,7 +43,7 @@ internal class HarmonyStudyHost(
     override fun isCurrent() = scope.isActive && AccountContext.switchEpoch == epoch &&
         AccountContext.activeAccountId == account
 
-    override fun downloadedFiles() = files.records().map {
+    override fun downloadedFiles() = files.records().filter { it.category == DownloadedFile.CATEGORY_ZYXF }.map {
         ZyxfLocalFile(it.zyxfFileId, it.name, it.size, it.uri)
     }
 

@@ -137,6 +137,20 @@ class CouponApiJvmTest {
     }
 
     @Test
+    fun `领取时鉴权过期只提交一次且不重登`() {
+        withSiteLogin(CouponSession()) { site, fake ->
+            val api = CouponApi(site)
+            val exchanges = fake.coupon.ssoBodies.size
+            fake.coupon.activateExpired = true
+
+            assertFailsWith<AuthExpiredException> { runBlocking { api.activateCoupon(AVAILABLE_CARD_ID) } }
+
+            assertEquals(1, fake.coupon.activateBodies.size)
+            assertEquals(exchanges, fake.coupon.ssoBodies.size)
+        }
+    }
+
+    @Test
     fun `响应像登录页（HTML）就当会话失效；code 401 也当会话失效`() {
         withSiteLogin(CouponSession()) { site, fake ->
             val api = CouponApi(site)

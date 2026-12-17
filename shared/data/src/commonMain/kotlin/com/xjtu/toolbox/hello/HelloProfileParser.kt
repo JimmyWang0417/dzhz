@@ -54,7 +54,6 @@ private fun String.stripLeadingCode(): String =
     Regex("""^\d{4,}\s*""").replace(this, "").ifBlank { this }
 
 object HelloProfileQuery {
-    const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
     const val HTTPS_BASE = "https://${HelloLogin.BASE_HOST}"
     fun url(base: String) = "$base/yingxin/user/afterLogin?synAccessSource=pc"
 

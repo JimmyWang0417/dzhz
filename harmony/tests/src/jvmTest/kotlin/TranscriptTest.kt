@@ -2,6 +2,7 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.dzpz.DzpzDocuments
+import com.xjtu.toolbox.dzpz.LinkageResult
 import com.xjtu.toolbox.dzpz.SubmitResult
 import com.xjtu.toolbox.dzpz.TranscriptApiCore
 import com.xjtu.toolbox.dzpz.TranscriptSource
@@ -20,13 +21,18 @@ import io.ktor.http.parseQueryString
 import java.security.KeyPairGenerator
 import java.util.Base64
 import kotlin.test.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 
 class TranscriptTest {
     @Test
     fun sharedWorkflowPreservesTheFormsAndDownloadsUnmodifiedPdfBytes() = runBlocking {
         val exchanges = mutableListOf<String>()
-        val pdf = "%PDF-1.7\n".encodeToByteArray() + byteArrayOf(0, -1, -128) + "\n%%EOF\n".encodeToByteArray()
+        val pdf = pdfOfSize(8 * 1024 * 1024 + 1)
         withTranscript(handler = { request ->
             val path = request.url.encodedPath
             exchanges += path
@@ -169,8 +175,9 @@ class TranscriptTest {
         withTranscript(handler = { request ->
             when (request.url.encodedPath) {
                 "/login/Login.jsp" -> cookieLogin()
-                GENERATE -> {
-                    assertEquals(HttpMethod.Post, request.method)
+                LOAD -> respond(createForm)
+                OPERATION -> {
+                    assertEquals("save", request.form()["src"])
                     posts++
                     respond("", HttpStatusCode.TemporaryRedirect,
                         headersOf(HttpHeaders.Location, "https://login.xjtu.edu.cn/cas/login"))
@@ -178,7 +185,9 @@ class TranscriptTest {
                 else -> error("A workflow POST must not follow a login redirect")
             }
         }) { session, source ->
-            assertFailsWith<AuthExpiredException> { source.generatePreviewPdf(29, 2, 12) }
+            val form = source.loadCreateForm(29)
+            val linkage = LinkageResult("fixture", "2025", "template", "category", "29")
+            assertFailsWith<AuthExpiredException> { source.submitCreate(form, linkage, 2) }
             assertFalse(session.isSiteReady(LoginType.DZPZ))
         }
         assertEquals(1, posts)
@@ -222,6 +231,67 @@ class TranscriptTest {
         }
     }
 
+    @Test
+    fun downloadBudgetRequiresASuccessfulPdfAndEnforcesTheActualByteCount() = runBlocking {
+        val limit = TRANSCRIPT_PDF_LIMIT.toInt()
+        val casLimit = 8 * 1024 * 1024
+        withTranscript(handler = { request ->
+            when (request.url.encodedPath) {
+                "/login/Login.jsp" -> cookieLogin()
+                "/to-pdf" -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/limit"))
+                "/limit" -> respond(pdfOfSize(limit))
+                "/over" -> respond(pdfOfSize(limit + 1), headers = headersOf(HttpHeaders.ContentLength, limit.toString()))
+                "/truncated" -> respond(pdfOfSize(64), headers = headersOf(HttpHeaders.ContentLength, "65"))
+                "/html-large" -> respond(ByteArray(casLimit + 1), headers = headersOf(HttpHeaders.ContentType, "application/pdf"))
+                "/error-large" -> respond(pdfOfSize(casLimit + 1), HttpStatusCode.ServiceUnavailable)
+                LOAD -> if (request.form()["workflowid"] == "29") {
+                    val json = ByteArray(casLimit) { ' '.code.toByte() }
+                    createForm.encodeToByteArray().copyInto(json)
+                    respond(json)
+                } else {
+                    respond(pdfOfSize(casLimit + 1))
+                }
+                else -> error("Unexpected fixture path")
+            }
+        }) { _, source ->
+            val exact = source.downloadPdf("$ORIGIN/to-pdf")
+            assertEquals(limit, exact.size)
+            assertTrue(exact.hasPdfHeader())
+            assertEquals(10, exact.last().toInt())
+            assertEquals("成绩单 PDF 过大", assertFailsWith<IOException> { source.downloadPdf("$ORIGIN/over") }.message)
+            assertEquals("成绩单 PDF 下载不完整", assertFailsWith<IOException> { source.downloadPdf("$ORIGIN/truncated") }.message)
+            for (path in listOf("/html-large", "/error-large")) {
+                assertEquals("认证响应过大", assertFailsWith<IOException> { source.downloadPdf("$ORIGIN$path") }.message)
+            }
+            assertEquals(2, source.loadCreateForm(29).typeOptions.single().value)
+            assertEquals("认证响应过大", assertFailsWith<IOException> { source.loadCreateForm(30) }.message)
+        }
+    }
+
+    @Test
+    fun closingTheAccountSessionCancelsThePendingPdfDownload() = runBlocking {
+        val requested = CompletableDeferred<Unit>()
+        withTranscript(handler = { request ->
+            when (request.url.encodedPath) {
+                "/login/Login.jsp" -> cookieLogin()
+                "/pending" -> {
+                    requested.complete(Unit)
+                    awaitCancellation()
+                }
+                else -> error("A cancelled download must not be retried")
+            }
+        }) { session, source ->
+            val download = launch {
+                source.downloadPdf("$ORIGIN/pending")
+                fail("The closed session returned a download")
+            }
+            withTimeout(5_000) { requested.await() }
+            session.close()
+            withTimeout(5_000) { download.join() }
+            assertTrue(download.isCancelled)
+        }
+    }
+
     private suspend fun withTranscript(
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
         block: suspend (CampusSession, TranscriptSource) -> Unit,
@@ -249,6 +319,13 @@ class TranscriptTest {
     ).also { assertEquals(HttpMethod.Post, method) }
 
     private companion object {
+        fun pdfOfSize(size: Int): ByteArray = ByteArray(size).also { bytes ->
+            "%PDF-1.7\n".encodeToByteArray().copyInto(bytes)
+            val footer = "\n%%EOF\n".encodeToByteArray()
+            footer.copyInto(bytes, bytes.size - footer.size)
+            bytes[bytes.size / 2] = -1
+        }
+
         val publicKey by lazy {
             val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
             Base64.getEncoder().encodeToString(key.public.encoded)

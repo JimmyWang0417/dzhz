@@ -2,6 +2,7 @@ package com.xjtu.toolbox.coupon
 
 import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.CasRequest
+import com.xjtu.toolbox.auth.CouponLogin
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
@@ -22,6 +23,18 @@ internal object CouponProtocol {
         "Referer" to "$BASE_URL/page/cas/receiveCas.html?version=SAFT_VERSION",
         "X-Requested-With" to "XMLHttpRequest",
     )
+
+    fun isActivationAuthFailure(text: String): Boolean {
+        if (isLoginHtml(text) || CouponLogin.isAuthFailureBody(text)) return true
+        val body = runCatching { text.safeParseJsonObject() }.getOrNull() ?: return false
+        val code = body.safeGet("code")?.safeString()?.toIntOrNull() ?: return false
+        return code != 200 && isAuthFailure(code, body.safeGet("msg").safeString())
+    }
+
+    fun isLoginHtml(text: String): Boolean = text.contains("<html", ignoreCase = true)
+
+    fun isAuthFailure(code: Int, message: String): Boolean =
+        code == 401 || code == 403 || message.contains("令牌")
 }
 
 /** The original coupon protocol. Each host supplies its authenticated transport. */
@@ -53,6 +66,7 @@ internal class CouponApiCore(
         CouponJsonParser.parseDetail(parse(read(cardRequest(CouponProtocol.DETAIL_URL, showCardId))), showCardId)
 
     override suspend fun activateCoupon(showCardId: String) {
+        require(showCardId.isNotBlank())
         val send = checkNotNull(write) { "当前仅可查询加餐券" }
         parse(send(cardRequest(CouponProtocol.ACTIVATE_URL, showCardId)))
     }
@@ -69,7 +83,7 @@ internal class CouponApiCore(
 
     private fun parse(text: String): JsonObject {
         if (text.isBlank()) error("服务器返回空数据")
-        if (text.contains("<html", ignoreCase = true)) throw AuthExpiredException("加餐券")
+        if (CouponProtocol.isLoginHtml(text)) throw AuthExpiredException("加餐券")
         val root = try {
             text.safeParseJsonObject()
         } catch (_: Exception) {
@@ -78,7 +92,7 @@ internal class CouponApiCore(
         val code = root.safeGet("code")?.safeString()?.toIntOrNull()
         if (code != null && code != 200) {
             val message = root.safeGet("msg").safeString("加餐券接口返回错误: $code")
-            if (code == 401 || code == 403 || message.contains("令牌")) throw AuthExpiredException("加餐券")
+            if (CouponProtocol.isAuthFailure(code, message)) throw AuthExpiredException("加餐券")
             error(message)
         }
         return root

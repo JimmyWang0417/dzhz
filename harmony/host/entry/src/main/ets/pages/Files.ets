@@ -108,11 +108,12 @@ function localExport(uri: string): boolean {
 }
 
 // The caller creates a fresh, fully verified staging file. No URL or directory is accepted.
-async function exportFile(context: common.UIAbilityContext, token: string, name: string): Promise<string> {
+async function exportFile(context: common.UIAbilityContext, token: string, name: string,
+  active: () => boolean): Promise<string> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ||
     documentName(name) !== name) throw new Error('文件名无效')
   const uri = await saveAs(context, name)
-  if (!uri) return ''
+  if (!uri || !active()) return ''
   if (!localExport(uri)) throw new Error('文件位置不可用')
   // If the account changed or the operation was cancelled during the picker, the
   // Kotlin finally block has removed the stage. Open it before touching the destination.
@@ -120,14 +121,18 @@ async function exportFile(context: common.UIAbilityContext, token: string, name:
   try {
     const expected = (await fs.stat(source.fd)).size
     if (expected <= 0) throw new Error('文件为空')
+    if (!active()) return ''
     const dest = await fs.open(uri, fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC)
     try {
+      if (!active()) throw new Error('已取消保存')
       await fs.copyFile(source.fd, dest.fd)
       await fs.fsync(dest.fd)
       if ((await fs.stat(dest.fd)).size !== expected) throw new Error('文件写入不完整')
+      if (!active()) throw new Error('已取消保存')
     } catch (_) {
       // Never delete a selected document. A failed copy must not look complete.
       try { await fs.truncate(dest.fd, 0) } catch (_) {}
+      if (!active()) return ''
       throw new Error('文件写入失败')
     } finally {
       await fs.close(dest)
@@ -135,7 +140,7 @@ async function exportFile(context: common.UIAbilityContext, token: string, name:
   } finally {
     await fs.close(source)
   }
-  return uri
+  return active() ? uri : ''
 }
 
 async function openDocument(context: common.UIAbilityContext, uri: string, mime: string): Promise<string> {
@@ -156,7 +161,7 @@ async function openDocument(context: common.UIAbilityContext, uri: string, mime:
 }
 
 export async function fileOperation(context: common.UIAbilityContext, op: string, value: string,
-  body?: string): Promise<string> {
+  body?: string, active: () => boolean = () => true): Promise<string> {
   switch (op) {
     case 'save':
       return saveText(context, value, body ?? '岱宗课表.ics')
@@ -167,7 +172,7 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
     case 'pickImage':
       return pickImage()
     case 'exportFile':
-      return exportFile(context, value, body ?? '')
+      return exportFile(context, value, body ?? '', active)
     case 'openFile':
     case 'shareFile': {
       if (!localExport(value)) throw new Error('文件位置不可用')

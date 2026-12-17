@@ -10,6 +10,7 @@ internal val mobileAccounts by lazy {
         clearBrowser = { Host.post("reset", "") },
         clearMemory = ::clearSessionStores,
         deleteData = { account ->
+            com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).clear()
             clearPhoneInbox(account)
             com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
         },

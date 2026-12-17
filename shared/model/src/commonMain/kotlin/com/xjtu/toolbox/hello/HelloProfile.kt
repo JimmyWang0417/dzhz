@@ -39,6 +39,13 @@ data class HelloProfile(
     val fetchedAt: Long = 0L,
 ) {
 
+    /** 同一账号内，过期时仍可先展示旧档案，再尝试刷新。 */
+    fun isFreshAt(now: Long): Boolean = fetchedAt > 0 && now - fetchedAt in 0 until REFRESH_AFTER_MS
+
+    companion object {
+        const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
+    }
+
     /** 有没有值得展示的内容——全空时不渲染卡片，避免出现一张空壳。 */
     fun hasContent(): Boolean =
         name.isNotBlank() || departmentName.isNotBlank() || className.isNotBlank()

@@ -1,7 +1,13 @@
 package com.xjtu.toolbox.coupon
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.account.KtorAccounts
+import com.xjtu.toolbox.account.SyntheticAccountVault
+import com.xjtu.toolbox.account.coupons
 import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CampusSession
 import com.xjtu.toolbox.auth.CasClient
 import com.xjtu.toolbox.auth.CasRequest
@@ -9,7 +15,9 @@ import com.xjtu.toolbox.auth.CouponLogin
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.MfaCoordinator
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -19,7 +27,12 @@ import io.ktor.http.encodedPath
 import io.ktor.http.headersOf
 import java.security.KeyPairGenerator
 import java.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.*
@@ -143,7 +156,160 @@ class CouponReadTest {
         assertEquals(0, CouponSummary.fromPageCounts(0, 0).preserveBadge(17).count)
     }
 
+    @Test
+    fun foregroundAdapterUsesTheOriginalActivationAndTheCurrentAccountOnly() = runBlocking {
+        withClaimFixture { fixture ->
+            val epoch = fixture.accounts.state.value.epoch
+            val source = fixture.accounts.coupons(epoch, interactive = true)
+            val background = fixture.accounts.coupons(epoch, interactive = false)
+            assertTrue(source.canActivate)
+            assertFalse(background.canActivate)
+            assertFailsWith<IllegalStateException> { background.activateCoupon(CARD_ID) }
+            assertFailsWith<AuthExpiredException> { source.activateCoupon(CARD_ID) }
+            assertTrue(fixture.activations.isEmpty())
+            assertEquals(0, fixture.logins)
+
+            assertEquals(CARD_ID, source.queryCoupons(CouponFilter.AVAILABLE).records.single().showCardId)
+            assertEquals("合成测试券", source.getCouponDetail(CARD_ID).title)
+            assertTrue(fixture.activations.isEmpty())
+            source.activateCoupon(CARD_ID)
+            assertEquals(listOf("eyJ.fixture-1"), fixture.activations)
+
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            fixture.activationReply = {
+                started.complete(Unit)
+                release.await()
+                respond("""{"code":200}""")
+            }
+            val inFlight = async { runCatching { source.activateCoupon(CARD_ID) } }
+            try {
+                withTimeout(5_000) { started.await() }
+                fixture.accounts.switchTo(SECOND_ACCOUNT)
+            } finally {
+                release.complete(Unit)
+            }
+            assertIs<CancellationException>(withTimeout(5_000) { inFlight.await() }.exceptionOrNull())
+            assertFailsWith<CancellationException> { source.activateCoupon(CARD_ID) }
+            assertEquals(listOf("eyJ.fixture-1", "eyJ.fixture-1"), fixture.activations)
+            assertEquals(1, fixture.logins)
+        }
+    }
+
+    @Test
+    fun activationFailuresNeverFollowRedirectsOrRenewAndReplayThePost() = runBlocking {
+        withClaimFixture { fixture ->
+            val epoch = fixture.accounts.state.value.epoch
+            val source = fixture.accounts.coupons(epoch, interactive = true)
+
+            suspend fun <T : Exception> checkFailure(expected: kotlin.reflect.KClass<T>, expired: Boolean) {
+                source.getCouponDetail(CARD_ID)
+                val attempts = fixture.activations.size
+                val logins = fixture.logins
+                val failure = runCatching { source.activateCoupon(CARD_ID) }.exceptionOrNull()
+                assertTrue(expected.isInstance(failure), "Expected ${expected.simpleName}, got ${failure?.let { it::class.simpleName }}")
+                assertEquals(attempts + 1, fixture.activations.size)
+                assertEquals(logins, fixture.logins)
+                assertEquals(!expired, fixture.accounts.isSiteReady(epoch, LoginType.COUPON))
+            }
+
+            for (status in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)) {
+                fixture.activationReply = { respond("", status) }
+                checkFailure(AuthExpiredException::class, expired = true)
+            }
+            for (body in listOf("""{"code":"403"}""", """{"code":900,"msg":"令牌已过期"}""", "<html>fixture</html>")) {
+                fixture.activationReply = { respond(body) }
+                checkFailure(AuthExpiredException::class, expired = true)
+            }
+            fixture.activationReply = {
+                respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "https://login.xjtu.edu.cn/cas/login"))
+            }
+            checkFailure(AuthExpiredException::class, expired = true)
+            for ((status, location) in listOf(
+                HttpStatusCode.TemporaryRedirect to "/different-path",
+                HttpStatusCode.PermanentRedirect to "https://outside.invalid/fixture",
+            )) {
+                fixture.activationReply = { respond("", status, headersOf(HttpHeaders.Location, location)) }
+                checkFailure(CampusHttpError::class, expired = false)
+            }
+            fixture.activationReply = { throw IOException("synthetic disconnection") }
+            checkFailure(IOException::class, expired = false)
+            fixture.activationReply = { respond("""{"code":500,"msg":"合成领取失败"}""") }
+            checkFailure(IllegalStateException::class, expired = false)
+        }
+    }
+
+    private suspend fun withClaimFixture(test: suspend (ClaimFixture) -> Unit) {
+        val originalId = AccountContext.activeAccountId
+        val originalType = AccountContext.activeAccountType
+        val originalEpoch = AccountContext.switchEpoch
+        val fixture = ClaimFixture()
+        try {
+            fixture.accounts.restore()
+            test(fixture)
+        } finally {
+            try {
+                fixture.accounts.logout()
+            } finally {
+                AccountContext.activeAccountId = originalId
+                AccountContext.activeAccountType = originalType
+                AccountContext.switchEpoch = originalEpoch
+            }
+        }
+    }
+
+    private class ClaimFixture {
+        var logins = 0
+        val activations = mutableListOf<String>()
+        var activationReply: suspend MockRequestHandleScope.() -> HttpResponseData = { respond("""{"code":200}""") }
+        private var clients = 0
+        private val vault = SyntheticAccountVault()
+        private val store = AccountStore { vault }.apply {
+            upsert(Account("synthetic-claim-first", "synthetic-password"), setActive = true)
+            upsert(Account(SECOND_ACCOUNT, "synthetic-password"))
+        }
+
+        val accounts = KtorAccounts(store, {}, {}, {}) {
+            val token = "eyJ.fixture-${++clients}"
+            CasClient.create(engine = MockEngine { request ->
+                when (request.url.toString()) {
+                    CouponLogin.buildCouponOAuthUrl() ->
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, ORG_CALLBACK))
+                    ORG_CALLBACK -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, RECEIVE_CALLBACK))
+                    RECEIVE_CALLBACK -> respond("synthetic callback")
+                    CouponProtocol.LIST_URL -> respond(LIST_BODY)
+                    CouponProtocol.DETAIL_URL -> respond("""{"code":200,"data":{"destitle":"合成测试券"}}""")
+                    CouponProtocol.ACTIVATE_URL -> {
+                        assertEquals(HttpMethod.Post, request.method)
+                        assertEquals(token, request.headers[HttpHeaders.Authorization])
+                        assertEquals(CouponProtocol.headers.getValue(HttpHeaders.Origin), request.headers[HttpHeaders.Origin])
+                        assertEquals(CouponProtocol.headers.getValue("Referer"), request.headers["Referer"])
+                        assertEquals(CouponProtocol.headers.getValue("X-Requested-With"), request.headers["X-Requested-With"])
+                        val body = assertIs<OutgoingContent.ByteArrayContent>(request.body)
+                        assertEquals(ContentType.parse(CouponProtocol.headers.getValue(HttpHeaders.ContentType)), body.contentType)
+                        assertEquals(
+                            Json.parseToJsonElement("""{"cardId":"coupon-fixture","json":true}"""),
+                            Json.parseToJsonElement(body.bytes().decodeToString()),
+                        )
+                        activations += token
+                        activationReply()
+                    }
+                    else -> when (request.url.encodedPath) {
+                        "/cas/jwt/publicKey" -> respond(publicKey)
+                        "/sso/login" -> {
+                            logins++
+                            respond("{}", headers = headersOf(HttpHeaders.Authorization, "Bearer $token"))
+                        }
+                        else -> error("Unexpected request in synthetic coupon fixture")
+                    }
+                }
+            })
+        }
+    }
+
     private companion object {
+        const val CARD_ID = "coupon-fixture"
+        const val SECOND_ACCOUNT = "synthetic-claim-second"
         const val ORG_CALLBACK = "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?code=synthetic-code"
         const val RECEIVE_CALLBACK =
             "https://egc.xjtu.edu.cn/page/cas/receiveCas.html?version=SAFT_VERSION&code=synthetic-code&userType=fixture-type&employeeNo=fixture-employee"

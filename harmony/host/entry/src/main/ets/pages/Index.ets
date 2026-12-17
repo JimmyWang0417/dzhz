@@ -38,6 +38,7 @@ struct Index {
   private verification: DeviceVerification = new DeviceVerification()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
+  private exports: Set<number> = new Set()
   @State private webRequests: Command[] = []
   @State private webError: string = ''
   @State private loading: boolean = false
@@ -135,6 +136,8 @@ struct Index {
   }
 
   private reset(): void {
+    for (const id of this.exports) native.receive(id, 1, '')
+    this.exports.clear()
     this.closeWeb(false)
     webview.WebCookieManager.clearAllCookiesSync(true)
     webview.WebStorage.deleteAllData(true)
@@ -169,6 +172,7 @@ struct Index {
         case 'cancel':
           const id = Number(command.value)
           this.verification.cancel(id)
+          this.exports.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
         case 'verifyDevice': {
@@ -202,10 +206,18 @@ struct Index {
         case 'save':
         case 'pickText':
         case 'pickImage':
-        case 'exportFile':
         case 'openFile':
         case 'shareFile':
           response = await fileOperation(this.context(), command.op, command.value, command.body)
+          break
+        case 'exportFile':
+          this.exports.add(command.id)
+          try {
+            response = await fileOperation(this.context(), command.op, command.value, command.body,
+              () => this.exports.has(command.id))
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
           break
         case 'share':
           const data = new systemShare.SharedData({ utd: 'general.plain-text', content: command.value })
@@ -313,6 +325,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.exports.clear()
     this.pageVisible = false
     this.controllerReady = false
     this.stop()

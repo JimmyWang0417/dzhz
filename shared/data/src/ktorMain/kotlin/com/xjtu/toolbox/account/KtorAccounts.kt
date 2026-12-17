@@ -49,6 +49,21 @@ internal class KtorAccounts(
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
     )
 
+    fun ownsSession(epoch: Long, accountId: String): Boolean =
+        committedEpoch.value == epoch && AccountContext.switchEpoch == epoch &&
+            committed.value?.account?.accountId == accountId && AccountContext.activeAccountId == accountId &&
+            !state.value.unavailable
+
+    fun profileFor(epoch: Long, accountId: String) = committed.value?.takeIf {
+        it.account.accountId == accountId && ownsSession(epoch, accountId)
+    }?.cachedHello
+
+    fun canRefreshSilently(epoch: Long, accountId: String): Boolean {
+        val owner = committed.value ?: return false
+        return ownsSession(epoch, accountId) && owner.account.accountId == accountId &&
+            CasGate.blockedReason(accountId to owner.account.password) == null
+    }
+
     fun isSiteReady(epoch: Long, type: LoginType): Boolean =
         committedEpoch.value == epoch && committed.value?.isSiteReady(type) == true
 
@@ -241,7 +256,7 @@ internal class KtorAccounts(
             val current = store.get(owner.account.accountId) ?: return@change
             val updated = current.copy(
                 accountType = type ?: current.accountType,
-                nickname = info.userName.takeIf { it.isNotBlank() } ?: current.nickname,
+                nickname = current.nickname?.takeIf { it.isNotBlank() } ?: info.userName.takeIf { it.isNotBlank() },
             )
             if (current != updated) store.update(current.accountId) { updated } ?: return@change
             owner.applyIdentityType(updated.accountType)

@@ -90,6 +90,19 @@ class KtorAccountsTest {
         assertNull(store.activeAccount())
     }
 
+    @Test fun profileCacheIsBoundToAccountAndLocalNicknameSurvivesRefresh() = runBlocking {
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        assertNotNull(accounts.profileFor(epoch, firstId))
+        assertNull(accounts.profileFor(epoch, secondId))
+        assertNull(accounts.profileFor(epoch + 1, firstId))
+        store.update(firstId) { it.copy(nickname = "local nickname") }
+        accounts.refreshProfile(epoch)
+        assertEquals("local nickname", accounts.state.value.active?.nickname)
+        accounts.logout()
+        assertNull(accounts.profileFor(epoch, firstId))
+    }
+
     @Test fun mobileGateReusesVerifiedSiteAndRejectsDifferentOrStaleOwner() = runBlocking {
         accounts.restore()
         accounts.loginFromProfile("synthetic-a", "fixture-value", AccountType.UNDERGRADUATE)
@@ -318,6 +331,17 @@ class KtorAccountsTest {
         accounts.switchTo(secondId)
         val before = calls
         assertFailsWith<AccountSwitchedException> { previous.terms() }
+        assertEquals(before, calls)
+    }
+
+    @Test fun oldTranscriptSourceCannotDownloadOrSubmitWithTheNextAccount() = runBlocking {
+        loginFirst()
+        val previous = accounts.transcript(accounts.state.value.epoch)
+        store.upsert(Account(secondId, "synthetic"))
+        accounts.switchTo(secondId)
+        val before = calls
+        assertFailsWith<AccountSwitchedException> { previous.downloadPdf(DzpzLogin.BASE_URL + "/fixture.pdf") }
+        assertFailsWith<AccountSwitchedException> { previous.generatePreviewPdf(29, 2, 12) }
         assertEquals(before, calls)
     }
 
