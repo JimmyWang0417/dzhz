@@ -8,6 +8,13 @@ package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.LocalPhoneBack
@@ -137,6 +144,22 @@ fun dispatchPhoneBack(): Int = try {
     0
 }
 
+// CPF 1.12.0-0.1.0 updates containerSize on surface changes but leaves containerDpSize
+// at zero. MIUIX uses the latter to constrain sheets. Remove when CPF supplies live dp bounds.
+private class PhoneWindowInfo(
+    private val source: WindowInfo,
+    private val density: Density,
+) : WindowInfo by source {
+    override val containerDpSize: DpSize
+        get() {
+            val dp = source.containerDpSize
+            if (dp.isSpecified && dp.width.value > 0f && dp.height.value > 0f) return dp
+            val px = source.containerSize
+            if (px.width <= 0 || px.height <= 0) return DpSize.Zero
+            return with(density) { DpSize(px.width.toDp(), px.height.toDp()) }
+        }
+}
+
 @CName("MainArkUIViewController")
 fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
     if (currentBack != null) detachController()
@@ -151,6 +174,12 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
                 if (currentBack === dispatcher) detachController() else dispatcher.clear()
             }
         }
-        CompositionLocalProvider(LocalPhoneBack provides dispatcher) { PhoneApp() }
+        val window = LocalWindowInfo.current
+        val density = LocalDensity.current
+        val phoneWindow = remember(window, density) { PhoneWindowInfo(window, density) }
+        CompositionLocalProvider(
+            LocalPhoneBack provides dispatcher,
+            LocalWindowInfo provides phoneWindow,
+        ) { PhoneApp() }
     }
 }

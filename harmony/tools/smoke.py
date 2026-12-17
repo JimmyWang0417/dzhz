@@ -335,6 +335,29 @@ def extra_checks(ui):
     print('PASS guest schedule and return home')
 
 
+def check_faculty_sheet(ui):
+    """Exercise MIUIX content and dismissal. A dimmed background alone is insufficient."""
+    x, bottom = ui.find('学辅')
+    for attempt in range(9):
+        tile = ui.locate('教师主页')
+        if tile and bottom // 7 < tile[1] < bottom * 9 // 10:
+            ui.tap(tile)
+            break
+        if attempt == 8:
+            raise RuntimeError('Faculty tile not visible in the guest home grid')
+        ui.command('shell', 'uitest', 'uiInput', 'swipe', x, bottom * 7 // 10, x, bottom * 4 // 10, 1050)
+        time.sleep(1)
+    page = expect_guest(ui, 'faculty search', '搜索教师姓名', '职称', absent=('不限',))
+    ui.tap(page['职称'])
+    # The optional values depend on the public response. The unlimited row always exists.
+    expect_guest(ui, 'faculty rank sheet', '不限', '筛选')
+    ui.back()
+    expect_guest(ui, 'dismiss faculty rank sheet', '搜索教师姓名', '职称', absent=('不限', '筛选'))
+    ui.back()
+    expect_guest(ui, 'return from faculty', '首页', '我的')
+    print('PASS faculty rank sheet content and single Back dismissal')
+
+
 def check_home_scroll(ui):
     # The tabs stay fixed. A successful swipe command alone does not prove
     # that the shared list moved (an unmeasured top app bar can consume it).
@@ -402,9 +425,12 @@ def main(argv=None):
     parser.add_argument('--onboarding', '--login-page', action='store_true',
                         help='Check the open first-run Accounts screen and cancel the native dialog.')
     parser.add_argument('--schedule-only', action='store_true', help='Check the original guest schedule and Back.')
+    parser.add_argument('--faculty-sheet', action='store_true', help='Verify the HarmonyOS faculty picker after guest checks.')
     parser.add_argument('--extended', action='store_true', help='Run HarmonyOS deep links and foreground recovery.')
     parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'smoke')
     args = parser.parse_args(argv)
+    if args.faculty_sheet and (args.platform != 'harmony' or args.first_launch or args.onboarding or args.schedule_only or args.extended):
+        parser.error('Use --faculty-sheet as a separate HarmonyOS guest run.')
     if args.platform == 'android':
         if not re.fullmatch(r'emulator-[0-9]+', args.device or ''):
             parser.error('Use --device emulator-PORT for a dedicated local Android emulator.')
@@ -444,6 +470,8 @@ def main(argv=None):
     print(f'PASS {ui.platform} guest schedule, profile, settings and return home')
     if not ui.android:
         ui.snapshot('home')
+    if args.faculty_sheet:
+        check_faculty_sheet(ui)
     if args.extended:
         extra_checks(ui)
         check_home_scroll(ui)

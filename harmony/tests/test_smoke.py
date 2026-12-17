@@ -166,6 +166,28 @@ class GuestSmokeTest(unittest.TestCase):
                 self.assertNotIn('PASS', log.getvalue())
         return emulator
 
+    def test_faculty_sheet_requires_visible_content_and_one_back_to_dismiss(self):
+        ui = Mock()
+        ui.find.return_value = (400, 1520)
+        ui.locate.return_value = (400, 730)
+        page = {'搜索教师姓名': (1, 1), '职称': (2, 2)}
+        ui.controls.side_effect = [page, {'不限': (3, 3), '筛选': (4, 4)}, page, {'首页': (5, 5), '我的': (6, 6)}]
+        smoke.check_faculty_sheet(ui)
+        self.assertEqual(ui.back.call_count, 2)
+        self.assertEqual([c.args[0] for c in ui.tap.call_args_list], [(400, 730), (2, 2)])
+        ui.snapshot.assert_not_called()
+
+    def test_faculty_dim_layer_without_options_is_not_a_sheet(self):
+        ui = Mock()
+        ui.find.return_value = (400, 1520)
+        ui.locate.return_value = (400, 730)
+        ui.controls.return_value = {'搜索教师姓名': (1, 1), '职称': (2, 2)}
+        with patch.object(smoke.time, 'sleep'), patch.object(smoke.time, 'monotonic', side_effect=range(0, 1000, 10)):
+            with self.assertRaisesRegex(RuntimeError, 'faculty rank sheet.*不限'):
+                smoke.check_faculty_sheet(ui)
+        ui.back.assert_not_called()
+        ui.snapshot.assert_not_called()
+
     def test_cold_draft_reopens_from_schedule_and_never_sends(self):
         ui = Mock()
         ui.pid.side_effect = ['11', '12', '12']
