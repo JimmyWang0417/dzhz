@@ -148,6 +148,13 @@ object ExpandOrigins {
 
         private var waits = 0
 
+        /** 这次返回里见过原卡在布局里。 */
+        private var landingSeen = false
+
+        /** 返回途中原卡脱离了布局：叠加层下一帧收尾，不等卡面停稳（见 [advance]）。 */
+        internal var lost = false
+            private set
+
         /**
          * 弹簧走到此刻。由叠加层在每帧开头（绘制之前）调一次，导航库收尾之后也接着走（返回的落位和回弹常常比它晚停）。
          * 叠加层能画之前不走：开头组合新页面、叠加层那一两帧里卡片原地不动，画面恢复后从头演起。
@@ -155,6 +162,16 @@ object ExpandOrigins {
         internal fun advance() {
             val m = motion ?: return
             if (origin.snapshot != null && !overlayReady && waits++ < READY_WAIT_FRAMES) return
+            if (popping && origin.source != null) {
+                // 返回途中原卡脱离了布局（列表滚走回收了它）：落点没了，[Origin.bounds] 会退回点开那一刻的位置，
+                // 卡面朝那里折回去。这时就地收尾，不追（见 [ExpandOrigins.interrupt]）
+                if (origin.source.liveBounds() != null) landingSeen = true
+                else if (landingSeen) {
+                    origin.gone = true
+                    lost = true
+                    return
+                }
+            }
             val anchor = origin.bounds
             val whole = Rect(0f, 0f, full.width, full.height)
             when {
@@ -416,13 +433,37 @@ object ExpandOrigins {
      * 上一次转场还挂着就当场收掉（不在绘制阶段，不必等下一帧换手），不和新转场交错。
      */
     fun onPush(route: AppRoute, aboveRoot: Boolean) {
-        contentState.value = null
+        interrupt()
         val a = armed
         armed = null
         val fromOrigin = a != null && a.first == route.id
         if (fromOrigin) byType[route::class] = a.second
         else byType.remove(route::class)
         if (aboveRoot) coveredFromOriginState.value = fromOrigin
+    }
+
+    /**
+     * [AppNavigator] 每次出栈前调用（返回键、返回手势落定、一路退回某页都走这里）。
+     * 退的正是转场里那一页（打开到一半就返回）：同一个起点倒着走，弹簧接着用（见 [report]），不动。
+     * 退的是别的页——上一页的收起还没落地就又按了返回：那张卡所在的页正要离场，见 [interrupt]。
+     */
+    fun onPop(route: AppRoute) {
+        val current = contentState.value ?: return
+        if (byType[route::class] === current.origin) return
+        interrupt()
+    }
+
+    /**
+     * 转场的落点在飞行途中不作数了（它所在的页被退走、切了 tab、又压了新页）：这一次当场收尾，不在绘制阶段，
+     * 不必等下一帧换手。返回途中的那一页从此不画（[Origin.gone]），被点的元素在它此刻的位置原样出现。
+     *
+     * 不收的话，卡面会追着一个正在滑走、随后脱离布局又退回点开位置的目标，最后落在已经露出来的那一页上抽一下；
+     * 那一页也还在每帧上报，会被 [report] 当成新转场从全屏再缩一遍。
+     */
+    internal fun interrupt() {
+        val current = contentState.value ?: return
+        if (current.popping) current.origin.gone = true
+        contentState.value = null
     }
 
     /**
@@ -438,9 +479,9 @@ object ExpandOrigins {
      * [com.xjtu.toolbox.main.AppRouter] 在一路退回首页并切 tab 时调用。
      */
     fun clear() {
+        interrupt()
         armed = null
         byType.clear()
-        contentState.value = null
         coveredFromOriginState.value = false
     }
 

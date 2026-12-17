@@ -183,10 +183,9 @@ class AppRouter(
 
     private fun selectBarTab(id: String) {
         tabs.selectedId = id
-        if (navigator.backStack.size > 1) {
-            ExpandOrigins.clear() // 首页格子不在原处了，返回动画别再往那儿缩
-            navigator.popUntil { it == AppRoute.Main }
-        }
+        // 首页格子不在原处了，返回动画别再往那儿缩。只剩首页时也要收：刚退回来的卡面可能还在往格子上落
+        ExpandOrigins.clear()
+        if (navigator.backStack.size > 1) navigator.popUntil { it == AppRoute.Main }
     }
 
     fun back() {
