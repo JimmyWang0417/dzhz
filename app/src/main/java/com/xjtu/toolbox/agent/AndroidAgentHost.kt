@@ -436,11 +436,9 @@ internal fun rememberAndroidAgentImagePicker(demo: com.xjtu.toolbox.demo.DemoSch
 private const val DEV_APP_TRACK_REPLY =
     "这是开发版独立应用「岱宗盒子 Dev」，固定接收开发版更新，不能切换；测试版和正式版请安装「岱宗盒子」。"
 
-/** 压缩后最长边。对齐服务端的重采样尺寸，再大不会提高识别效果，只会更慢。 */
-private const val AGENT_IMAGE_MAX_EDGE = 1300
+/** 阅读器页图保留比相册照片更大的文字识别尺寸。 */
 private const val AGENT_TEXTBOOK_IMAGE_MAX_EDGE = 2000
 
-private const val AGENT_IMAGE_JPEG_QUALITY = 88
 
 private const val AGENT_IMAGE_DIR = "agent_images"
 
@@ -479,7 +477,7 @@ private fun writeAgentImage(
     source: ImageDecoder.Source,
     directory: File,
     isCurrent: () -> Boolean,
-    maxEdge: Int = AGENT_IMAGE_MAX_EDGE,
+    maxEdge: Int = AgentVision.MAX_IMAGE_EDGE,
 ): String? {
     if (!isCurrent()) return null
     val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -499,7 +497,7 @@ private fun writeAgentImage(
         val out = File(directory, "${UUID.randomUUID()}.jpg")
         var keep = false
         try {
-            keep = out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, AGENT_IMAGE_JPEG_QUALITY, it) } &&
+            keep = out.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, AgentVision.IMAGE_JPEG_QUALITY, it) } &&
                 isCurrent()
             return out.absolutePath.takeIf { keep }
         } finally {

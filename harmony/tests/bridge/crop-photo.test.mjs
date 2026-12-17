@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm'
 const source = readFileSync(new URL('../../host/entry/src/main/ets/pages/CropPhoto.ets', import.meta.url), 'utf8')
 const script = stripTypeScriptTypes(source.replace(/^import .*\n/gm, '').replace(/^export /gm, '') + '\ncropPhotoSource')
 
-function setup({ orientation, size = { width: 4000, height: 3000 }, failPack = false, afterDecode = () => {} } = {}) {
+function setup({ orientation, size = { width: 4000, height: 3000 }, failPack = false, jpegQuality, afterDecode = () => {} } = {}) {
   const calls = []
   const bytes = new Uint8Array([137, 80, 78, 71])
   const pixel = {
@@ -51,7 +51,8 @@ function setup({ orientation, size = { width: 4000, height: 3000 }, failPack = f
         return {
           async packToData(input, options) {
             assert.equal(input, pixel)
-            assert.equal(options.format, 'image/png')
+            assert.equal(options.format, jpegQuality === undefined ? 'image/png' : 'image/jpeg')
+            assert.equal(options.quality, jpegQuality ?? 100)
             assert.equal(options.needsPackProperties, false)
             calls.push('pack')
             if (failPack) throw Error('pack failed')
@@ -62,7 +63,7 @@ function setup({ orientation, size = { width: 4000, height: 3000 }, failPack = f
       },
     },
   })
-  return { run: (edge = 2048, active = () => true) => job('chosen', edge, active), calls }
+  return { run: (edge = 2048, active = () => true) => job('chosen', edge, active, jpegQuality), calls }
 }
 
 test('all eight EXIF directions are normalized through the system pixel map', async () => {
@@ -105,4 +106,10 @@ test('encode failure and cancellation release resources and never return cancell
   assert.equal((await cancelled.run(1024, () => active)).byteLength, 0)
   assert.deepEqual(cancelled.calls.slice(-3), ['release-pixel', 'release-source', 'close-file'])
   assert.ok(!cancelled.calls.includes('pack'))
+})
+
+test('chat photos use the caller JPEG quality and edge without EXIF properties', async () => {
+  const host = setup({ jpegQuality: 88, orientation: 'Right-top' })
+  await host.run(1300)
+  assert.deepEqual(host.calls.slice(0, 4), ['open-chosen', ['decode', 1300, 975], ['rotate', 90], 'pack'])
 })

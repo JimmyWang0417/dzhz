@@ -282,7 +282,9 @@ internal fun PhoneApp() {
                 isOnline = ::defaultNetworkOnline,
                 currentRoute = { navigator.current },
             )
-            val agent = remember(epoch, active?.accountId) { PhoneAgent(epoch, active?.accountId.orEmpty()) }
+            val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
+                PhoneAgent(epoch, active?.accountId.orEmpty())
+            }
             val agentOwner = remember(agent) { PageOwner() }
             DisposableEffect(epoch, active?.accountId) { onDispose { LibraryFocus.take() } }
             DisposableEffect(agentOwner) {
@@ -708,8 +710,25 @@ internal fun PhoneApp() {
                                         current == AppRoute.Agent -> StandaloneAgent(
                                             agentTitle, leading, agentActions, scrollBehavior, ::back,
                                         ) { inset ->
+                                            val pickerScope = rememberCoroutineScope()
+                                            var choosing by remember(agent) { mutableStateOf(false) }
+                                            val picker = AgentImagePicker { room, onPicked ->
+                                                if (!choosing && agent.isCurrentAccount()) {
+                                                    choosing = true
+                                                    pickerScope.launch {
+                                                        try {
+                                                            agent.pickImages(room, onPicked)
+                                                        } catch (_: HostError) {
+                                                            onPicked(emptyList())
+                                                        } finally {
+                                                            choosing = false
+                                                        }
+                                                    }
+                                                }
+                                            }
                                             AgentScreen(
                                                 host = agent, onNavigate = ::open, extraBottomPadding = bottom,
+                                                imagePicker = picker,
                                                 onTitleChange = { agentTitle = it }, scrollBehavior = scrollBehavior,
                                                 session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
                                                 contentTopPadding = inset, onActionsChange = { agentActions = it }, onNavIconChange = { leading = it },

@@ -119,6 +119,30 @@ class AgentSessionStoreJvmTest {
     }
 
     @Test
+    fun `可见对话存储保留附件但不落盘隐藏历史`() {
+        val removedImages = mutableListOf<String>()
+        val files = object : AgentSessionFiles {
+            override fun names() = root.list().orEmpty().toList()
+            override fun modifiedAt(name: String) = File(root, name).lastModified()
+            override fun read(name: String) = File(root, name).takeIf { it.isFile }?.readText()
+            override fun replace(name: String, contents: String) = File(root, name).writeText(contents)
+            override fun remove(name: String) { File(root, name).delete() }
+            override fun removeImage(path: String) { removedImages += path }
+        }
+        val sessions = AgentFileSessions(files, newId = { "my-chat" }, storedForm = { it.copy(llmHistory = "[]") })
+        val id = sessions.create().id
+        val message = StoredMessage(role = "user", content = "解释图片", images = listOf("picked.jpg"))
+        sessions.save(id, StoredConversation(messages = listOf(message), llmHistory = "[hidden context]"), "解释图片")
+
+        val reopened = AgentFileSessions(files, newId = { error("Expected a saved session") })
+        assertEquals(StoredConversation(messages = listOf(message)), reopened.load(id))
+        assertFalse(File(root, "convo_my-chat.json").readText().contains("hidden context"))
+        assertFalse(reopened.list().single().empty)
+        reopened.delete(id)
+        assertEquals(listOf("picked.jpg"), removedImages)
+    }
+
+    @Test
     fun `save 会给没登记过的会话补一条索引`() {
         val s = store()
         s.save("manual_id-1", StoredConversation(), "补登记")

@@ -30,7 +30,8 @@ async function orient(pixel: image.PixelMap, orientation: string): Promise<void>
 }
 
 /** Decode only the chosen read-only asset and normalize EXIF before the shared crop UI receives pixels. */
-export async function cropPhotoSource(uri: string, longestSide: number, active: () => boolean): Promise<Uint8Array> {
+export async function cropPhotoSource(uri: string, longestSide: number, active: () => boolean,
+  jpegQuality?: number): Promise<Uint8Array> {
   if (!active()) return new Uint8Array(0)
   const file = await fs.open(uri, fs.OpenMode.READ_ONLY)
   try {
@@ -58,7 +59,11 @@ export async function cropPhotoSource(uri: string, longestSide: number, active: 
         if (!active()) return new Uint8Array(0)
         const packer = image.createImagePacker()
         try {
-          const bytes = await packer.packToData(pixel, { format: 'image/png', quality: 100, needsPackProperties: false })
+          const bytes = await packer.packToData(pixel, {
+            format: jpegQuality === undefined ? 'image/png' : 'image/jpeg',
+            quality: jpegQuality ?? 100,
+            needsPackProperties: false
+          })
           return active() ? new Uint8Array(bytes) : new Uint8Array(0)
         } finally {
           await packer.release()

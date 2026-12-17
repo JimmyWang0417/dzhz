@@ -1,10 +1,11 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.platform.FileStore
-import com.xjtu.toolbox.platform.synchronizedBlock
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.*
@@ -13,11 +14,13 @@ import io.ktor.http.*
 import io.ktor.utils.io.readLineStrict
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
-import kotlin.time.Clock
+import kotlin.uuid.Uuid
 
 /** One host per account lifetime, owned by the same navigation entry as its view model. */
 internal class PhoneAgent(private val epoch: Long, override val accountId: String) : AgentHost {
-    private val conversations = PhoneConversations()
+    private val files = PhoneAgentFiles(accountId, ::isCurrentAccount)
+    private val conversations = AgentFileSessions(files, newId = { Uuid.random().toString() },
+        storedForm = { it.copy(llmHistory = "[]") })
     private val preferences = FileStore() // A null backing path is memory-only.
     private val shareStore = AgentShareStore(FileStore())
     private val memory = AgentMemory({ preferences }, null)
@@ -28,13 +31,27 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         voiceInputEnabled = false,
     )
     private lateinit var session: AgentViewModel
-    private val chat = PhoneChatTransport {
-        check(isCurrentAccount() && ::session.isInitialized) { "账号已切换，请重新进入小岱" }
+    private val chat = PhoneChatTransport(::isCurrentAccount, files::imageDataUri) {
+        check(::session.isInitialized)
         session.messages.toList()
     }
 
-    fun isCurrentAccount() = AccountContext.switchEpoch == epoch &&
-        AccountContext.activeAccountId.orEmpty() == accountId
+    fun isCurrentAccount(): Boolean {
+        val live = mobileAccounts.state.value
+        return live.ready && !live.unavailable && AccountContext.switchEpoch == epoch &&
+            AccountContext.activeAccountId.orEmpty() == accountId
+    }
+
+    suspend fun pickImages(room: Int, onPicked: (List<String>) -> Unit) {
+        if (room !in 1..AgentVision.MAX_IMAGES_PER_MESSAGE || !isCurrentAccount()) return
+        val selected = pickSystemPhotos(room, AgentVision.MAX_IMAGE_EDGE, AgentVision.IMAGE_JPEG_QUALITY)
+        if (selected.isNotEmpty() && isCurrentAccount()) files.savePhotos(selected, onPicked)
+    }
+
+    override val honored get() = if (isCurrentAccount()) setOf(AgentCapability.IMAGE_INPUT) else emptySet()
+    override fun imageFileExists(path: String) = files.imageExists(path)
+    override fun readImageBytes(path: String) = files.imageBytes(path)
+    override fun deleteImageFiles(paths: List<String>) = paths.forEach(files::removeImage)
 
     fun createSession(): AgentViewModel = AgentViewModel(this).also { session = it }
 
@@ -47,9 +64,9 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
 
     override fun sharedMaterials(): AgentShareStore = shareStore
     override val configHint = "请配置支持 HTTPS 的 Chat Completions 地址、模型和 API Key。密钥仅在本次运行中有效。"
-    override val gapNote = "对话与配置仅保存在内存。发送时仅向所选服务传递当前对话的文字，不附加校园账号、页面快照或校园数据。暂不支持工具、图片和语音。"
+    override val gapNote = "对话和照片保存在本机。发送时只向所选服务传递对话中可见的文字和你选择的图片。模型配置只在本次运行有效，工具和语音尚未接入。"
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
-    override fun sessions(): AgentSessionPersistence = conversations
+    override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
     override fun memory() = memory
     override fun loadConfig() = config
     override fun saveConfig(config: AgentConfig) {
@@ -61,42 +78,6 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     }
     override fun transport(): AgentTransport = chat
     override suspend fun fetchModels(config: AgentConfig) = chat.models(config)
-}
-
-// The shared session layer schedules saves on a background dispatcher and lists on main.
-private class PhoneConversations : AgentSessionPersistence {
-    private val index = mutableMapOf<String, AgentSession>()
-    private val messages = mutableMapOf<String, StoredConversation>()
-    private var serial = 0L
-    private fun now() = Clock.System.now().toEpochMilliseconds()
-
-    override fun list() = synchronizedBlock(this) { index.values.sortedByDescending { it.updatedAt } }
-    override fun create(title: String) = synchronizedBlock(this) {
-        val stamp = now()
-        AgentSession("phone-" + ++serial, sanitizeAgentTitle(title, AGENT_SESSION_DEFAULT_TITLE),
-            stamp, stamp, empty = true).also { index[it.id] = it }
-    }
-    override fun load(id: String) = synchronizedBlock(this) { messages[id] }
-    override fun isLocked(id: String) = synchronizedBlock(this) { index[id]?.locked == true }
-    override fun delete(id: String) {
-        synchronizedBlock(this) { messages.remove(id); index.remove(id) }
-    }
-    override fun rename(id: String, title: String, lock: Boolean, ai: Boolean) {
-        synchronizedBlock(this) {
-            val old = index[id] ?: return@synchronizedBlock
-            if (ai && old.locked) return@synchronizedBlock
-            index[id] = old.copy(title = sanitizeAgentTitle(title, old.title), locked = lock, aiTitled = ai)
-        }
-    }
-    override fun save(id: String, convo: StoredConversation, title: String) {
-        synchronizedBlock(this) {
-            val old = index[id] ?: return@synchronizedBlock
-            index[id] = old.copy(updatedAt = now(), empty = convo.messages.isEmpty(),
-                title = if (old.locked) old.title else sanitizeAgentTitle(title, old.title))
-            // The shared runner reconstructs the prompt. Do not retain hidden context.
-            messages[id] = convo.copy(llmHistory = "[]")
-        }
-    }
 }
 
 private val chatClient by lazy {
@@ -132,14 +113,24 @@ private fun HttpResponse.requireSuccess() {
     })
 }
 
-private class PhoneChatTransport(private val visible: () -> List<ChatMessage>) : AgentTransport {
+private class PhoneChatTransport(
+    private val current: () -> Boolean,
+    private val resolveImage: (String) -> String?,
+    private val visible: () -> List<ChatMessage>,
+) : AgentTransport {
+    private fun requireCurrent() {
+        if (!current()) throw CancellationException("账号已切换")
+    }
+
     suspend fun models(config: AgentConfig): List<String> {
+        requireCurrent()
         val endpoint = config.endpoint("models")
         return chatClient.prepareGet(endpoint) {
             bearerAuth(config.apiKey.trim())
         }.execute { response ->
             response.requireSuccess()
             val root = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+            requireCurrent()
             root.getValue("data").jsonArray.mapNotNull {
                 (it.jsonObject["id"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
             }.distinct().sorted()
@@ -153,22 +144,21 @@ private class PhoneChatTransport(private val visible: () -> List<ChatMessage>) :
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult {
         val endpoint = config.endpoint("chat/completions")
-        // The generic runner can append hidden page context, account tags and tool
-        // schemas to reqBody. Construct a text-only request from visible bubbles.
+        requireCurrent()
+        // Only visible chat bubbles qualify. The runner's request may contain hidden campus context.
         val history = withContext(Dispatchers.Main) {
-            visible().filter { it.role in setOf("user", "assistant") && !it.isToolCall && it.content.isNotBlank() }
+            AgentVision.visibleChatHistory(visible(), AgentVision.supportsVision(config))
         }
-        require(history.isNotEmpty() && history.last().role == "user") { "请重新输入问题" }
+        require((history.lastOrNull() as? JsonObject)?.get("role") == JsonPrimitive("user")) { "请重新输入问题" }
+        val wire = withContext(Dispatchers.Default) {
+            AgentVision.forWire(history) { path -> requireCurrent(); resolveImage(path) }
+        }
         val payload = buildJsonObject {
             put("model", config.effectiveModel)
             put("stream", true)
-            put("messages", buildJsonArray {
-                for (message in history) add(buildJsonObject {
-                    put("role", message.role)
-                    put("content", message.content)
-                })
-            })
+            put("messages", JsonArray(wire))
         }
+        requireCurrent()
         return chatClient.preparePost(endpoint) {
             bearerAuth(config.apiKey.trim())
             contentType(ContentType.Application.Json)
@@ -182,6 +172,7 @@ private class PhoneChatTransport(private val visible: () -> List<ChatMessage>) :
             var done = false
             val channel = response.bodyAsChannel()
             while (true) {
+                requireCurrent()
                 val line = channel.readLineStrict(1_048_576L) ?: break
                 if (!line.startsWith("data:")) continue
                 val data = line.substringAfter(':').trim()
@@ -198,7 +189,7 @@ private class PhoneChatTransport(private val visible: () -> List<ChatMessage>) :
                 if (fragment.isNotEmpty()) {
                     check(output.length + fragment.length <= 4_000_000) { "单次回复过长" }
                     output.append(fragment)
-                    withContext(Dispatchers.Main) { onDelta(fragment) }
+                    withContext(Dispatchers.Main) { requireCurrent(); onDelta(fragment) }
                 }
             }
             check(output.isNotEmpty()) { "没有收到正文，请检查服务是否支持 Chat Completions 流式输出" }

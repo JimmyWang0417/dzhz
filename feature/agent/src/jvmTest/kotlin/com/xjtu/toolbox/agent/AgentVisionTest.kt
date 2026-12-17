@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.agent
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -8,6 +13,42 @@ import kotlin.test.assertTrue
 class AgentVisionTest {
 
     private fun openAi(model: String = "") = AgentConfig(provider = AgentConfig.PROVIDER_OPENAI, model = model)
+
+    @Test
+    fun `visible transcript sends user-selected photos and omits background context`() {
+        val history = listOf(
+            ChatMessage("system", "hidden account data", images = listOf("system.jpg")),
+            ChatMessage("user", "请比较照片", images = listOf("one.jpg", "two.jpg")),
+            ChatMessage("tool_event", "hidden course data", isToolCall = true),
+            ChatMessage("assistant", "收到", images = listOf("assistant.jpg"), reasoningContent = "hidden draft"),
+            ChatMessage("user", "", images = listOf("three.jpg")),
+        )
+        val local = AgentVision.visibleChatHistory(history, withImages = true)
+        val resolved = mutableListOf<String>()
+        val rendered = AgentVision.forWire(local) { path ->
+            resolved += path
+            "data:image/jpeg;base64,synthetic"
+        }
+        assertEquals(listOf("one.jpg", "two.jpg", "three.jpg"), resolved)
+        assertEquals(listOf("user", "assistant", "user"), rendered.map { it.jsonObject["role"]?.jsonPrimitive?.content })
+        assertEquals(3, rendered[0].jsonObject.getValue("content").jsonArray.size)
+        val serialized = JsonArray(rendered).toString()
+        assertFalse("hidden" in serialized || "image_path" in serialized || ".jpg" in serialized)
+        val textOnly = AgentVision.visibleChatHistory(history, withImages = false)
+        assertEquals(2, textOnly.size)
+        assertFalse("image_path" in JsonArray(textOnly).toString())
+    }
+
+    @Test
+    fun `the visible-history projection applies the original older photo pruning rules`() {
+        val history = (1..7).map { ChatMessage("user", "照片 $it", images = listOf("$it.jpg")) }
+        val resolved = mutableListOf<String>()
+        AgentVision.forWire(AgentVision.visibleChatHistory(history, withImages = true)) {
+            resolved += it
+            null
+        }
+        assertEquals(listOf("6.jpg", "7.jpg"), resolved)
+    }
 
     @Test
     fun `OpenAI default model accepts images`() {

@@ -39,6 +39,8 @@ object AgentVision {
 
     /** 单条消息最多带几张。多了既费 token 也让模型抓不住重点。 */
     const val MAX_IMAGES_PER_MESSAGE = 4
+    const val MAX_IMAGE_EDGE = 1300
+    const val IMAGE_JPEG_QUALITY = 88
 
     /**
      * 带图轮数超过 `PRUNE_AT` 才裁到最近 `KEEP_IMAGE_TURNS` 轮：不裁每轮都重传全部图片，
@@ -97,6 +99,19 @@ object AgentVision {
             }
         }
     }
+
+    /** Build a request from visible chat bubbles when a host does not send the runner's hidden context. */
+    fun visibleChatHistory(messages: List<ChatMessage>, withImages: Boolean): MutableList<JsonElement> =
+        messages.mapNotNullTo(mutableListOf<JsonElement>()) { message ->
+            if (message.isToolCall || message.role !in setOf("user", "assistant")) return@mapNotNullTo null
+            val images = if (withImages && message.role == "user") message.images.take(MAX_IMAGES_PER_MESSAGE)
+                else emptyList()
+            if (message.content.isBlank() && images.isEmpty()) return@mapNotNullTo null
+            buildJsonObject {
+                put("role", message.role)
+                put("content", userContent(message.content, images))
+            }
+        }.also(::pruneOldImages)
 
     /**
      * 发给服务商的那一份：把历史里的图片路径换成 `image_url`（[resolve] 读文件转 data URI）。

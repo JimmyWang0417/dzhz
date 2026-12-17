@@ -94,18 +94,21 @@ test('refuses empty or oversized files and closes the read-only handle on failur
   assert.deepEqual(large.closes, ['one', 'large'])
 })
 
-test('crop preparation is opt-in per entry and keeps the original one-photo selection', async () => {
+test('image preparation keeps portrait and chat counts and encoding independent', async () => {
   const calls = []
-  const host = picker([['original', [1]]], () => {}, () => {}, async (uri, edge, active) => {
-    calls.push([uri, edge, active()])
+  const host = picker([['original', [1]]], () => {}, () => {}, async (uri, edge, active, quality) => {
+    calls.push([uri, edge, active(), quality])
     return Uint8Array.of(4, 2)
   })
-  assert.deepEqual(JSON.parse(await host.pick('1', () => true, '2048')), ['BAI='])
+  assert.deepEqual(JSON.parse(await host.pick('1', () => true, '{"maxEdge":2048}')), ['BAI='])
   assert.equal(host.options[0].maxSelectNumber, 1)
-  assert.deepEqual(calls, [['original', 2048, true]])
+  assert.deepEqual(calls, [['original', 2048, true, undefined]])
+  assert.deepEqual(JSON.parse(await host.pick('4', () => true, '{"maxEdge":1300,"jpegQuality":88}')), ['BAI='])
+  assert.equal(host.options[1].maxSelectNumber, 4)
+  assert.deepEqual(calls[1], ['original', 1300, true, 88])
   assert.deepEqual(host.reads, [])
 
   assert.deepEqual(JSON.parse(await host.pick('1')), ['AQ=='])
   assert.deepEqual(host.reads, ['original'])
-  await assert.rejects(host.pick('1', () => true, '5000'), /尺寸/)
+  await assert.rejects(host.pick('1', () => true, '{"maxEdge":5000}'), /尺寸/)
 })

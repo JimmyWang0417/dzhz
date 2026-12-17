@@ -147,11 +147,20 @@ async function pickText(context: common.UIAbilityContext): Promise<string> {
   return text
 }
 
+interface PhotoPreparation {
+  maxEdge: number
+  jpegQuality?: number
+}
+
 async function pickImages(count: string, preview: string, active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
   const maxSelectNumber = Number(count)
   if (!/^[1-9][0-9]{0,2}$/.test(count) || maxSelectNumber > 500) throw new Error('图片选择数量无效')
-  const previewEdge = Number(preview)
-  if (preview && (!/^[1-9][0-9]{0,3}$/.test(preview) || previewEdge > 4096)) throw new Error('图片尺寸无效')
+  const preparation = preview ? JSON.parse(preview) as PhotoPreparation : undefined
+  if (preparation && (!Number.isSafeInteger(preparation.maxEdge) || preparation.maxEdge <= 0 ||
+    preparation.maxEdge > 4096 || (preparation.jpegQuality !== undefined &&
+    (!Number.isSafeInteger(preparation.jpegQuality) || preparation.jpegQuality < 1 || preparation.jpegQuality > 100)))) {
+    throw new Error('图片尺寸或格式无效')
+  }
   if (!active()) return ''
   const result = await new photoAccessHelper.PhotoViewPicker().select({
     MIMEType: photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,
@@ -166,8 +175,8 @@ async function pickImages(count: string, preview: string, active: () => boolean,
   let remaining = 16 * 1024 * 1024
   for (const uri of result.photoUris) {
     if (!active()) return ''
-    const bytes = previewEdge > 0
-      ? await cropPhotoSource(uri, previewEdge, active)
+    const bytes = preparation
+      ? await cropPhotoSource(uri, preparation.maxEdge, active, preparation.jpegQuality)
       : await selectedBytes(uri, remaining, active)
     if (!active()) return ''
     if (bytes.byteLength === 0) throw new Error('文件为空')

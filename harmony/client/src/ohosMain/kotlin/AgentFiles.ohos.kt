@@ -1,0 +1,162 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.xjtu.toolbox.harmony
+
+import com.xjtu.toolbox.agent.AgentSessionFiles
+import com.xjtu.toolbox.platform.base64UrlEncode
+import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import platform.posix.*
+import kotlin.io.encoding.Base64
+
+private val convoName = Regex("convo_[A-Za-z0-9_-]{1,128}[.]json")
+private val imageName = Regex("agent-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}[.]jpg")
+private const val maxConversationBytes = 16 * 1024 * 1024
+private const val jpegLimit = 4 * 1024 * 1024
+
+private fun sessionName(name: String) = name == "index.json" || convoName.matches(name)
+
+private fun accountDirectory(kind: String, accountId: String): String {
+    val key = if (accountId.isEmpty()) "guest" else "account-${base64UrlEncode(accountId.encodeToByteArray())}"
+    return "${Host.directory}/agent_${kind}_$key"
+}
+
+private fun entries(path: String): List<String> {
+    val dir = opendir(path) ?: return emptyList()
+    return try {
+        buildList {
+            while (true) {
+                val entry = readdir(dir) ?: break
+                add(entry.pointed.d_name.toKString())
+            }
+        }
+    } finally {
+        closedir(dir)
+    }
+}
+
+private fun ensurePrivateDirectory(path: String) {
+    check(mkdir(path, 0x1c0u) == 0 || errno == EEXIST) { "无法创建小岱本地目录" }
+    memScoped {
+        val info = alloc<stat>()
+        check(lstat(path, info.ptr) == 0 && (info.st_mode.toUInt() and S_IFMT.toUInt()) == S_IFDIR.toUInt())
+    }
+}
+
+private fun readAgentFile(path: String, maxBytes: Int): ByteArray? {
+    val fd = open(path, O_RDONLY or O_NOFOLLOW)
+    if (fd < 0) return null
+    val file = fdopen(fd, "rb") ?: run { close(fd); return null }
+    try {
+        if (fseek(file, 0, SEEK_END) != 0) return null
+        val size = ftell(file)
+        if (size !in 1L..maxBytes.toLong()) return null
+        rewind(file)
+        val bytes = ByteArray(size.toInt())
+        val count = bytes.usePinned { fread(it.addressOf(0), 1uL, size.toULong(), file) }
+        return bytes.takeIf { count == size.toULong() }
+    } finally {
+        fclose(file)
+    }
+}
+
+internal fun deleteAgentAccountFiles(accountId: String) {
+    val conversations = accountDirectory("sessions", accountId)
+    val photos = accountDirectory("images", accountId)
+    entries(conversations).filter(::sessionName).forEach { unlink("$conversations/$it") }
+    entries(photos).filter(imageName::matches).forEach { unlink("$photos/$it") }
+    rmdir(conversations)
+    rmdir(photos)
+}
+
+internal class PhoneAgentFiles(accountId: String, private val current: () -> Boolean) : AgentSessionFiles {
+    private val sessions = accountDirectory("sessions", accountId)
+    private val images = accountDirectory("images", accountId)
+
+    override fun names(): List<String> = if (current()) entries(sessions) else emptyList()
+
+    override fun modifiedAt(name: String): Long? = memScoped {
+        val info = alloc<stat>()
+        if (current() && sessionName(name) && lstat("$sessions/$name", info.ptr) == 0) info.st_mtim.tv_sec * 1000L
+        else null
+    }
+
+    override fun read(name: String): String? =
+        if (current() && sessionName(name)) readAgentFile("$sessions/$name", maxConversationBytes)?.decodeToString()
+        else null
+
+    override fun replace(name: String, contents: String) = mobileAccounts.withIdentityLock {
+        if (!current()) throw CancellationException("账号已切换")
+        require(sessionName(name))
+        val bytes = contents.encodeToByteArray()
+        require(bytes.size <= maxConversationBytes)
+        ensurePrivateDirectory(sessions)
+        replacePrivateFile("$sessions/$name", bytes)
+    }
+
+    override fun remove(name: String) {
+        mobileAccounts.withIdentityLock {
+            if (current() && sessionName(name)) unlink("$sessions/$name")
+        }
+    }
+
+    private fun allowedImage(path: String): Boolean {
+        val relative = path.removePrefix("$images/")
+        return path != relative && imageName.matches(relative)
+    }
+
+    override fun removeImage(path: String) {
+        mobileAccounts.withIdentityLock {
+            if (allowedImage(path)) unlink(path)
+        }
+    }
+
+    fun imageBytes(path: String): ByteArray? =
+        if (current() && allowedImage(path)) readAgentFile(path, jpegLimit) else null
+
+    fun imageExists(path: String): Boolean = memScoped {
+        val info = alloc<stat>()
+        current() && allowedImage(path) && lstat(path, info.ptr) == 0 &&
+            (info.st_mode.toUInt() and S_IFMT.toUInt()) == S_IFREG.toUInt()
+    }
+
+    fun imageDataUri(path: String): String? = imageBytes(path)?.let { "data:image/jpeg;base64," + Base64.encode(it) }
+
+    suspend fun savePhotos(photos: List<ByteArray>, onPicked: (List<String>) -> Unit) {
+        val added = mutableListOf<String>()
+        var delivered = false
+        try {
+            for (jpeg in photos) {
+                if (!current()) return
+                if (jpeg.size !in 3..jpegLimit || jpeg[0] != 0xff.toByte() || jpeg[1] != 0xd8.toByte()) continue
+                val path = try {
+                    withStagedExport(jpeg) { token ->
+                        withContext(Dispatchers.Default) {
+                            mobileAccounts.withIdentityLock {
+                                if (!current()) throw CancellationException("账号已切换")
+                                ensurePrivateDirectory(images)
+                                val target = "$images/agent-$token.jpg"
+                                check(rename(stagedExportPath(token), target) == 0)
+                                // Track the file before the dispatcher is allowed to cancel the return.
+                                added += target
+                                target
+                            }
+                        }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    null
+                }
+                if (path == null && !current()) return
+            }
+            if (!current()) return
+            onPicked(added)
+            delivered = true
+        } finally {
+            if (!delivered) added.forEach(::removeImage)
+        }
+    }
+}
