@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.hello.HelloLogin
+import com.xjtu.toolbox.hello.HelloProfile
+import com.xjtu.toolbox.hello.HelloProfileQuery
+import com.xjtu.toolbox.hello.parseHelloProfile
+import com.xjtu.toolbox.profile.studentInfoDoc
 import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.account.AccountVerification
@@ -87,24 +92,24 @@ internal class CampusSession(
         Unit
     }
 
+    private suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
+        client.withCasCaller {
+            auth.authenticateSite(account.accountId, account.password, siteKey, siteLabel,
+                identityType.value.toXjtuLoginAccountType(), !interactive, mfa) {
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        key = auth.getRsaPublicKey() ?: key
+    }
+
     private suspend fun ensure(type: LoginType, interactive: Boolean, fresh: Boolean = false) =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 sites[type]?.let { return@withLock it }
-
-                suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String) {
-                    client.withCasCaller {
-                        auth.authenticateSite(account.accountId, account.password, siteKey, siteLabel,
-                            identityType.value.toXjtuLoginAccountType(), !interactive, mfa) {
-                            currentCoroutineContext().ensureActive()
-                            lifetime.ensureActive()
-                        }
-                    }
-                    currentCoroutineContext().ensureActive()
-                    key = auth.getRsaPublicKey() ?: key
-                }
 
                 if (type == LoginType.LIBRARY && webVpnExpired) {
                     // As in the APK, the gateway can resume yet land on a business page with a non-2xx status.
@@ -117,11 +122,12 @@ internal class CampusSession(
                                 }
                             }
                         }
-                        authenticate(gateway, "webvpn", "WebVPN")
+                        authenticate(gateway, "webvpn", "WebVPN", interactive)
                     }
                     webVpnExpired = false
                 }
                 val auth = when (type) {
+                    LoginType.SS -> SsLogin(client, visitor, key)
                     LoginType.JWXT -> JwxtLogin(client, visitor, key, allowExistingSession = !fresh)
                     LoginType.JWAPP -> JwappLogin(client, visitor, key)
                     LoginType.YWTB -> YwtbLogin(client, visitor, key)
@@ -130,7 +136,7 @@ internal class CampusSession(
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
                     else -> throw IllegalArgumentException("不支持的认证类型")
                 }
-                authenticate(auth, type.name, type.label)
+                authenticate(auth, type.name, type.label, interactive)
                 sites[type] = auth
                 auth
             }
@@ -219,6 +225,34 @@ internal class CampusSession(
             json = body?.takeIf { type == LoginType.LMS }?.ifEmpty { "{}" },
         )
         requestSite(type, request, interactive)
+    }
+
+    private var hello: HelloProfile? = null
+
+    suspend fun helloProfile(): HelloProfile = inSession {
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                hello?.takeIf { Clock.System.now().toEpochMilliseconds() - it.fetchedAt < HelloProfileQuery.REFRESH_AFTER_MS }
+                    ?.let { return@withLock it }
+                val auth = HelloLogin(client, visitor, key)
+                authenticate(auth, "hello", "个人信息系统", interactive = false)
+                val response = client.exchange(CasRequest(HelloProfileQuery.url(HelloProfileQuery.HTTPS_BASE),
+                    HelloProfileQuery.headers(HelloProfileQuery.HTTPS_BASE, auth.accessToken, auth.systemType)), followRedirects = false)
+                if (response.code !in 200..299) throw AuthExpiredException()
+                val profile = parseHelloProfile(response.casText(), "个人信息系统")
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                if (profile.sno.isNotBlank() && profile.sno != account.accountId) throw AuthExpiredException()
+                hello = profile
+                profile
+            }
+        }
+    }
+
+    suspend fun studentInfo() = inSession {
+        ensure(LoginType.SS, interactive = false)
+        val api = com.xjtu.toolbox.ss.SsProfileApi(client)
+        studentInfoDoc(api.load(com.xjtu.toolbox.ss.SsProfileApi.Part.entries))
     }
 
     /** Preserve the APK's original headers and unencoded fields, including empty POSTs. */

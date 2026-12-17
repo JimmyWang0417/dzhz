@@ -1,11 +1,7 @@
 package com.xjtu.toolbox.ss
 
-import com.xjtu.toolbox.auth.SafetyVerifyRequiredException
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.webvpn.WebVpnUtil
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.auth.*
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,10 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
-import okhttp3.FormBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
-import java.io.IOException
+import kotlinx.io.IOException
 
 /**
  * 学工系统「基本信息」（ss.xjtu.edu.cn 的 jbxxapp）只读取数。
@@ -25,7 +18,7 @@ import java.io.IOException
  * （getAppConfig → changeAppRole → setXgCommonAppRole），否则接口一律无权限。
  * 字段标题与可见性取自学校的表单元数据和字段配置，不在本地写映射。
  */
-class SsProfileApi(private val site: SiteSession) {
+class SsProfileApi(private val site: SsProfileSite) {
 
     enum class Part(val title: String, val module: String, val model: String, val path: String, val extend: Int = 0) {
         BASE("基本信息", "modules/wdxx.do", "bjxsjbxxbd", "getStuBaseInfo"),
@@ -39,14 +32,24 @@ class SsProfileApi(private val site: SiteSession) {
     suspend fun load(parts: List<Part>): Map<Part, List<List<Field>>> = withContext(Dispatchers.IO) {
         val student = enter()
         // 字段配置取不到 ≠ 没有配置：取不到时基本信息、家庭成员整栏不出，免得学校隐藏的字段露出来
-        val fieldSet = runCatching { call("modules/infoStudent/getStuFieldSet.do", student) as? JsonObject }.getOrNull()
+        val fieldSet = optionalSection { call("modules/infoStudent/getStuFieldSet.do", student) as? JsonObject }
         parts.mapNotNull { part ->
             if (fieldSet == null && part != Part.EDUCATION) null
-            else runCatching { part to records(part, student, fieldSet) }.getOrNull()
+            else optionalSection { part to records(part, student, fieldSet) }
         }.toMap()
     }
 
-    private fun records(part: Part, student: String, fieldSet: JsonObject?): List<List<Field>> {
+    private inline fun <T> optionalSection(fetch: () -> T): T? = try {
+        fetch()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SafetyVerifyRequiredException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun records(part: Part, student: String, fieldSet: JsonObject?): List<List<Field>> {
         val rules = (fieldSet?.get(if (part == Part.BASE) "JBXX" else "JTCY") as? JsonArray)
             ?.filterIsInstance<JsonObject>().orEmpty()
             .takeIf { part != Part.EDUCATION }.orEmpty()
@@ -75,7 +78,7 @@ class SsProfileApi(private val site: SiteSession) {
         }.filter { it.isNotEmpty() }
     }
 
-    private fun controls(part: Part): List<JsonObject> {
+    private suspend fun controls(part: Part): List<JsonObject> {
         val root = post(part.module, mapOf("*json" to "1")) as? JsonObject ?: throw IOException("学工系统表单定义格式变化")
         val model = (root["models"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { it.text("name") == part.model }
             ?: throw IOException("学工系统表单定义缺少 ${part.model}")
@@ -83,11 +86,11 @@ class SsProfileApi(private val site: SiteSession) {
     }
 
     /** 打开应用首页（统一认证已登录时自动跳回），取本人学号并切好学生角色。 */
-    private fun enter(): String {
-        val page = site.client.newCall(Request.Builder().url(INDEX).build()).execute().use {
-            val html = it.body.string()
+    private suspend fun enter(): String {
+        val page = site.profileCall(CasRequest(INDEX)).casUse {
+            val html = it.casText()
             if (XJTULogin.isSafetyVerifyPage(html)) throw SafetyVerifyRequiredException(it, html)
-            if (!it.isSuccessful || !WebVpnUtil.isAtTargetSite(it.request.url.toString(), HOST)) throw IOException("学工系统登录没有完成")
+            if (it.code !in 200..299 || !casAtSite(it.casUrl.toString(), HOST)) throw IOException("学工系统登录没有完成")
             html
         }
         val appId = Regex("""APPID\s*:\s*["'](\d+)["']""").find(page)?.groupValues?.get(1)
@@ -95,8 +98,7 @@ class SsProfileApi(private val site: SiteSession) {
         val student = Regex(""""(?:USERID|userId)"\s*:\s*"([A-Za-z0-9_-]+)"""").find(page)?.groupValues?.get(1)
             ?: Regex("""(?:window\.)?xsbh\s*=\s*["']([A-Za-z0-9_-]+)["']""").find(page)?.groupValues?.get(1)
             ?: throw IOException("学工系统没有返回本人身份")
-        val configUrl = "$SYS/swpubapp/indexmenu/getAppConfig.do".toHttpUrl().newBuilder()
-            .addQueryParameter("appId", appId).addQueryParameter("appName", APP).build().toString()
+        val configUrl = "$SYS/swpubapp/indexmenu/getAppConfig.do?appId=$appId&appName=$APP"
         val roles = ((raw(configUrl, emptyMap())["HEADER"] as? JsonObject)?.get("dropMenu") as? JsonArray)
             ?.filterIsInstance<JsonObject>().orEmpty()
         val role = (roles.filter { it.text("active") == "true" }.singleOrNull() ?: roles.singleOrNull())
@@ -111,14 +113,14 @@ class SsProfileApi(private val site: SiteSession) {
         return student
     }
 
-    private fun call(path: String, student: String, extend: Int = 0): JsonElement? {
+    private suspend fun call(path: String, student: String, extend: Int = 0): JsonElement? {
         val params = buildJsonObject { if (extend > 0) put("TYPE", extend); put("XSBH", student) }
         val root = post(path, mapOf("requestParamStr" to params.toString())) as? JsonObject
             ?: throw IOException("学工系统返回格式异常")
         return root["data"]
     }
 
-    private fun post(path: String, params: Map<String, String>): JsonElement {
+    private suspend fun post(path: String, params: Map<String, String>): JsonElement {
         val root = request("$SYS/$APP/$path", params)
         if (root is JsonObject) {
             val code = root.text("code")
@@ -130,19 +132,15 @@ class SsProfileApi(private val site: SiteSession) {
         return root
     }
 
-    private fun raw(url: String, params: Map<String, String>): JsonObject =
+    private suspend fun raw(url: String, params: Map<String, String>): JsonObject =
         request(url, params) as? JsonObject ?: throw IOException("学工系统角色配置格式变化")
 
-    private fun request(url: String, params: Map<String, String>): JsonElement {
-        val req = Request.Builder().url(url)
-            .header("Referer", INDEX).header("X-Requested-With", "XMLHttpRequest")
-            .post(FormBody.Builder().apply { params.forEach { (k, v) -> add(k, v) } }.build())
-            .build()
-        val text = site.client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-            .newCall(req).execute().use {
-                if (!it.isSuccessful) throw IOException("学工系统返回 HTTP ${it.code}")
-                it.body.string()
-            }
+    private suspend fun request(url: String, params: Map<String, String>): JsonElement {
+        val headers = mapOf("Referer" to INDEX, "X-Requested-With" to "XMLHttpRequest")
+        val text = site.profileCall(CasRequest(url, headers, params.toList())).casUse {
+            if (it.code !in 200..299) throw IOException("学工系统返回 HTTP ${it.code}")
+            it.casText()
+        }
         return runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: throw IOException("学工系统返回格式异常")
     }
 

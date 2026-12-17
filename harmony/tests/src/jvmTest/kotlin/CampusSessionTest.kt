@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.profile.*
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.ss.SsProfileApi
 import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.lms.LmsLogin
 import io.ktor.client.engine.mock.*
@@ -500,6 +503,89 @@ class CampusSessionTest {
             assertFailsWith<IOException> { session.readScores(url, "{}", false) }
             Unit
         }
+    }
+
+    @Test fun profileOnlyCachesPublicBaseFieldsAndRejectsUnknownCaptions() {
+        var stored: String? = null
+        val cache = object : ScheduleCacheStore {
+            override fun readJson(key: String, ttlMs: Long) = stored
+            override fun readJsonStale(key: String) = stored
+            override fun writeJson(key: String, json: String) { stored = json }
+            override fun dropJson(key: String) { stored = null }
+            override fun ageMsOfJson(key: String) = null
+        }
+        val base = listOf(
+            SsProfileApi.Field("school", "学院", "public_fixture"),
+            SsProfileApi.Field("mobile", "手机号", "personal_fixture"),
+            SsProfileApi.Field("unknown", "新字段", "unknown_fixture"),
+        )
+        val doc = assertNotNull(studentInfoDoc(mapOf(
+            SsProfileApi.Part.BASE to listOf(base),
+            SsProfileApi.Part.FAMILY to listOf(listOf(SsProfileApi.Field("name", "姓名", "family_fixture"))),
+        )))
+        assertEquals(listOf(StudentFieldLevel.PUBLIC, StudentFieldLevel.PERSONAL, StudentFieldLevel.SENSITIVE),
+            doc.parts.first().rows.single().map { it.level })
+        assertEquals(StudentFieldLevel.SENSITIVE, doc.parts.last().rows.single().single().level)
+        StudentInfoCache.savePublic(cache, doc)
+        assertTrue("public_fixture" in stored.orEmpty())
+        for (prefix in listOf("family", "personal", "unknown")) assertFalse("${prefix}_fixture" in stored.orEmpty())
+        assertEquals("学院", StudentInfoCache.cachedPublic(cache)?.parts?.single()?.rows?.single()?.single()?.caption)
+        stored = """[{"caption":"家庭住址","code":"address","value":"private_fixture"}]"""
+        assertNull(StudentInfoCache.cachedPublic(cache))
+    }
+
+    @Test fun helloReadsOncePerSessionAndNeverFollowsProfileRedirect() = runBlocking {
+        var actual = 0
+        withSession(handler = { request ->
+            when {
+                request.url.host == "org.xjtu.edu.cn" -> redirect("https://hello.xjtu.edu.cn/yingxin-pc/?token=fixture")
+                request.url.encodedPath == "/yingxin-pc/" -> respond("landing")
+                request.url.encodedPath == "/yingxin/user/afterLogin" -> {
+                    assertEquals(URLProtocol.HTTPS, request.url.protocol)
+                    assertTrue(request.headers["access-token"] == "fixture" && request.headers["access_token"] == "fixture")
+                    ++actual
+                    respond("""{"state":200,"data":{"studentBean":{"sno":"synthetic-account","professionName":"1234 示例专业","idNumber":"not_retained"}}}""")
+                }
+                else -> error("unexpected request")
+            }
+        }) { session ->
+            repeat(2) {
+                val profile = session.helloProfile()
+                assertEquals("示例专业", profile.professionName)
+                assertFalse(profile.toString().contains("not_retained"))
+            }
+            assertEquals(1, actual)
+        }
+        withSession(handler = { request ->
+            when {
+                request.url.host == "org.xjtu.edu.cn" -> redirect("https://hello.xjtu.edu.cn/yingxin-pc/?token=fixture")
+                request.url.encodedPath == "/yingxin-pc/" -> respond("landing")
+                request.url.encodedPath == "/yingxin/user/afterLogin" -> redirect("/unrelated")
+                else -> error("credential sent to another endpoint")
+            }
+        }) { session -> assertFailsWith<AuthExpiredException> { session.helloProfile() } }
+    }
+
+    @Test fun schoolProfileUsesRoleAndVisibilityAndOmitsRejectedSections() = runBlocking {
+        val client = CasClient.create(engine = MockEngine { req ->
+            assertEquals("ss.xjtu.edu.cn", req.url.host)
+            if (req.method == HttpMethod.Post) assertEquals("XMLHttpRequest", req.headers["X-Requested-With"])
+            when (req.url.encodedPath.substringAfterLast('/')) {
+                "index.do" -> respond("""APPID:"123"; "USERID":"synthetic-account" """)
+                "getAppConfig.do" -> respond("""{"HEADER":{"dropMenu":[{"id":"student","active":true}]}}""")
+                "student.do" -> respond("""{"success":true}""")
+                "setXgCommonAppRole.do" -> respond("""{"returnCode":"#E000000000000"}""")
+                "getStuFieldSet.do" -> respond("""{"data":{"JBXX":[{"ZDDM":"col","SFYC":"0"},{"ZDDM":"hidden","SFYC":"1"}]}}""")
+                "wdxx.do" -> respond("""{"models":[{"name":"bjxsjbxxbd","controls":[{"name":"col","caption":"学院"},{"name":"hidden","caption":"专业"}]}]}""")
+                "getStuBaseInfo.do" -> respond("""{"data":{"col":"synthetic","hidden":"secret"}}""")
+                "jbxx.do" -> respond("", HttpStatusCode.Forbidden)
+                else -> error("unknown school lookup")
+            }
+        })
+        try {
+            val loaded = SsProfileApi(client).load(SsProfileApi.Part.entries)
+            assertEquals("synthetic", loaded.values.single().single().single().value)
+        } finally { client.close() }
     }
 
     private suspend fun withSession(

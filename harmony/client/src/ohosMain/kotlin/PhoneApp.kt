@@ -33,6 +33,7 @@ import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.platform.LocalPhoneBack
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.profile.StudentInfoContent
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
@@ -58,7 +59,7 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
-    AppRoute.Certificates, AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
+    AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -410,6 +411,20 @@ internal fun PhoneApp() {
                                             onOpenSettings = if (!loggedIn) { { open(AppRoute.Settings) } } else null,
                                             notice = if (identity.unavailable) ACCOUNT_STORAGE_UNAVAILABLE else null,
                                             onRetryNotice = retryStorage,
+                                            onBack = ::back,
+                                        )
+                                        current == AppRoute.StudentInfo -> StudentInfoContent(
+                                            accountId = active?.accountId.orEmpty(),
+                                            cachedProfile = { null },
+                                            refreshProfile = { accounts.withAccount(epoch) { it.helloProfile() } },
+                                            cache = schedule.screenCache.takeIf { homeAccount != null },
+                                            fetch = { accounts.withAccount(epoch) { it.studentInfo() } },
+                                            isCurrent = {
+                                                homeAccount != null && accounts.committedEpoch.value == epoch &&
+                                                    AccountContext.activeAccountId == homeAccount.accountId &&
+                                                    AccountContext.switchEpoch == epoch && !accounts.state.value.unavailable
+                                            },
+                                            verify = ::verifyDevice,
                                             onBack = ::back,
                                         )
                                         current == AppRoute.Certificates -> com.xjtu.toolbox.profile.CertificatesScreen(

@@ -4,6 +4,7 @@ import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { calendarOperation } from './Calendar'
+import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
 import { hasPendingLaunch, observeLaunch, takeLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
@@ -34,6 +35,7 @@ struct Index {
   private controller?: ArkUIViewController
   private web: webview.WebviewController = new webview.WebviewController()
   private pageVisible: boolean = false
+  private verification: DeviceVerification = new DeviceVerification()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
   @State private webRequests: Command[] = []
@@ -92,6 +94,7 @@ struct Index {
   }
 
   private stop(): void {
+    this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
     this.subscription = undefined
@@ -165,8 +168,16 @@ struct Index {
           return
         case 'cancel':
           const id = Number(command.value)
+          this.verification.cancel(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
+        case 'verifyDevice': {
+          const owner = this.subscription
+          response = owner && this.pageVisible && this.controllerReady
+            ? await this.verification.verify(command.id, command.value) : 'denied'
+          if (owner !== this.subscription || !this.pageVisible) response = 'denied'
+          break
+        }
         case 'external':
           if (!/^https?:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?([/?#][^\s\\]*)?$/i.test(command.value)) {
             throw new Error('网址无效')

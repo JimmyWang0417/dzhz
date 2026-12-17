@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.profile.DeviceVerificationResult
 import com.xjtu.toolbox.platform.LocalPhoneBack
 import com.xjtu.toolbox.platform.PhoneBackDispatcher
 import kotlinx.cinterop.*
@@ -183,3 +184,10 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
         ) { PhoneApp() }
     }
 }
+
+internal suspend fun verifyDevice(title: String, description: String): DeviceVerificationResult =
+    when (Host.call("verifyDevice", "$title\n$description")) {
+        "verified" -> DeviceVerificationResult.VERIFIED
+        "missing" -> DeviceVerificationResult.MISSING
+        else -> DeviceVerificationResult.DENIED
+    }

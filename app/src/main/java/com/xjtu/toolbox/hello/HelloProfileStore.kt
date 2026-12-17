@@ -34,7 +34,7 @@ object HelloProfileStore {
     private const val CACHE_KEY = "hello_profile_v2"
 
     /** 超过 12 小时才值得后台再拉一次。 */
-    private const val REFRESH_AFTER_MS = 12L * 60 * 60 * 1000L
+    private const val REFRESH_AFTER_MS = HelloProfileQuery.REFRESH_AFTER_MS
 
     /** 防止"我的"页反复进出触发并发抓取。 */
     private val fetchLock = Mutex()

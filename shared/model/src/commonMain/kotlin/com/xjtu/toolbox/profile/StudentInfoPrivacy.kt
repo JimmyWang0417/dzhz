@@ -30,7 +30,7 @@ enum class StudentInfoPartScope {
  * 再放行「辅导员/班主任」这个公开例外（他们的名字与联系方式跟着头衔走），
  * 然后才是个人、公开；都没匹配上就落在默认的敏感。
  */
-internal object StudentInfoPrivacy {
+object StudentInfoPrivacy {
 
     /** 公开字段：学籍结构与人。 */
     private val publicKeywords = listOf(

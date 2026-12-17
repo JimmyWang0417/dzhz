@@ -1,10 +1,7 @@
 package com.xjtu.toolbox.hello
 
-import android.util.Log
-import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.util.redactUrl
-import okhttp3.OkHttpClient
-import okhttp3.Response
+import com.xjtu.toolbox.auth.*
+import kotlin.io.encoding.Base64
 
 /**
  * 迎新/个人信息系统（hello.xjtu.edu.cn）登录。
@@ -24,7 +21,7 @@ import okhttp3.Response
  * 后续接口靠请求头携带（见 [HelloApi]），所以这里必须把它从落地 URL 上取下来。
  */
 class HelloLogin(
-    session: OkHttpClient? = null,
+    session: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
 ) : XJTULogin(LOGIN_URL, session, visitorId, cachedRsaKey) {
@@ -43,25 +40,25 @@ class HelloLogin(
     val systemType: String
         get() = parseSystemType(accessToken)
 
-    override fun postLogin(response: Response) {
-        val landed = response.request.url
-        // 落地 URL 上带着 JWT，日志里只能写脱敏后的
-        Log.d(TAG, "postLogin: finalUrl=${landed.redactUrl()}")
+    override fun isLanding(url: CasUrl): Boolean =
+        url.isHttps && url.host == BASE_HOST && url.casEncodedPath == "/yingxin-pc/" &&
+            !url.casParameter("token").isNullOrBlank()
+
+    override fun postLogin(response: CasResponse) {
+        val landed = response.casUrl
         // 走 WebVPN 时域名段是 AES 密文，明文 host 不出现——统一用 isAtTargetSite 判断，
         // 别再用 contains("hello.xjtu.edu.cn")（iclassface 就栽在这个写法上）。
-        if (!com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(landed.toString(), BASE_HOST)) {
+        if (!casAtSite(landed.toString(), BASE_HOST)) {
             throw RuntimeException("个人信息系统登录回调异常")
         }
-        val token = landed.queryParameter("token")
+        val token = landed.casParameter("token")
         if (token.isNullOrBlank()) {
             throw RuntimeException("个人信息系统未返回访问令牌")
         }
         accessToken = token
-        Log.d(TAG, "postLogin: token present on landing url")
     }
 
     companion object {
-        private const val TAG = "HelloLogin"
 
         const val BASE_HOST = "hello.xjtu.edu.cn"
         const val BASE_URL = "http://$BASE_HOST"
@@ -83,7 +80,7 @@ class HelloLogin(
         private fun parseSystemType(jwt: String): String = runCatching {
             val payload = jwt.split(".").getOrNull(1) ?: return@runCatching DEFAULT_SYSTEM_TYPE
             val padded = payload + "=".repeat((4 - payload.length % 4) % 4)
-            val json = String(android.util.Base64.decode(padded, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP))
+            val json = Base64.UrlSafe.decode(padded).decodeToString()
             Regex(""""systemType"\s*:\s*"([^"]+)"""").find(json)?.groupValues?.get(1) ?: DEFAULT_SYSTEM_TYPE
         }.getOrDefault(DEFAULT_SYSTEM_TYPE)
     }

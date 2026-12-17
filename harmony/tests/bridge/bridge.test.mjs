@@ -104,6 +104,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false } = {}) {
     },
   }
   const context = createContext({
+    DeviceVerification: class { cancel() {} },
     native,
     setInterval: clock.setInterval,
     clearInterval: clock.clear,
@@ -525,4 +526,28 @@ function cancel(id) {
 
 function sharedData(content) {
   return { getRecords: () => [{ utd: 'general.plain-text', content }] }
+}
+
+if (!baseline) {
+  test('verification result from a prior foreground window cannot unlock a new one', async () => {
+    const host = setup()
+    host.show()
+    const result = Promise.withResolvers()
+    const cancellations = []
+    host.page.verification = {
+      verify: () => result.promise,
+      cancel: id => cancellations.push(id),
+    }
+    host.enqueue({ id: 41, op: 'verifyDevice', value: 'synthetic' })
+    await host.flush()
+    assert.deepEqual(host.replies, [])
+    result.resolve('verified')
+    host.page.onPageHide()
+    host.page.onPageShow()
+    await host.flush()
+    assert.deepEqual(host.replies, [[41, 1, 'denied']])
+    host.enqueue({ id: 0, op: 'cancel', value: '41' })
+    await host.flush()
+    assert.deepEqual(cancellations, [undefined, 41])
+  })
 }

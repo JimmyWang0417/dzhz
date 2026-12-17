@@ -239,3 +239,8 @@ internal fun casClient(
     @Suppress("UNUSED_PARAMETER") requireHttpsCredentials: Boolean,
     isLanding: (CasUrl) -> Boolean,
 ): CasClient = (existingClient ?: CasClient.create(cookieJar ?: AcceptAllCookiesStorage())).forSite(isLanding)
+
+typealias SsProfileSite = CasClient
+
+internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =
+    exchange(request, followRedirects = request.form == null)

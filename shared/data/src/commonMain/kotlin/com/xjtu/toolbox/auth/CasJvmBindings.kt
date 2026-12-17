@@ -135,3 +135,11 @@ internal fun casClient(
             .build()
     }
 }
+
+typealias SsProfileSite = SiteSession
+
+internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse {
+    val transport = if (request.form == null) client else
+        client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    return transport.casCall(request)
+}

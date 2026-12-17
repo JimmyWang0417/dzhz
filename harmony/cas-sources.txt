@@ -39,3 +39,8 @@
 **/calendar/SchoolCalendarSourceCore.kt
 **/emptyroom/RoomCdn.kt
 **/emptyroom/CdnRoomSource.kt
+**/auth/SsLogin.kt
+**/ss/SsProfileApi.kt
+**/profile/StudentInfoFields.kt
+**/hello/HelloProfileParser.kt
+**/hello/HelloLogin.kt
