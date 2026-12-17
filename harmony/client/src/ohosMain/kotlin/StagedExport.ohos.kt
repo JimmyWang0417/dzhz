@@ -17,10 +17,12 @@ import platform.posix.fwrite
 import platform.posix.unlink
 import kotlin.uuid.Uuid
 
+internal fun stagedExportPath(token: String) = "${Host.directory}/export-$token.part"
+
 internal suspend fun <T> withStagedExport(bytes: ByteArray, use: suspend (String) -> T): T {
     require(bytes.isNotEmpty())
     val token = Uuid.random().toString()
-    val path = "${Host.directory}/export-$token.part"
+    val path = stagedExportPath(token)
     var ownsStage = false
     try {
         withContext(Dispatchers.Default) {

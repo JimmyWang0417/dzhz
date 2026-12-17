@@ -7,10 +7,11 @@ import { runInNewContext } from 'node:vm'
 const files = readFileSync(new URL('../../host/entry/src/main/ets/pages/Files.ets', import.meta.url), 'utf8')
 const script = stripTypeScriptTypes(files.replace(/^import .*\n/gm, '').replace(/^export /gm, '') + '\nfileOperation')
 
-function picker(photos, onSelect = () => {}, onRead = () => {}) {
+function picker(photos, onSelect = () => {}, onRead = () => {}, normalize) {
   const options = [], reads = [], closes = []
   const selected = new Map(photos)
   const run = runInNewContext(script, {
+    cropPhotoSource: normalize,
     photoAccessHelper: {
       PhotoViewMIMETypes: { IMAGE_TYPE: 'image' },
       PhotoViewPicker: class {
@@ -42,7 +43,7 @@ function picker(photos, onSelect = () => {}, onRead = () => {}) {
   })
   return {
     options, reads, closes,
-    pick: (count, active = () => true) => run({}, 'pickImages', count, '', active),
+    pick: (count, active = () => true, preview = '') => run({}, 'pickImages', count, preview, active),
   }
 }
 
@@ -91,4 +92,20 @@ test('refuses empty or oversized files and closes the read-only handle on failur
   const large = picker([['one', [1]], ['large', { length: 16 * 1024 * 1024 }]])
   await assert.rejects(large.pick('2'), /过大/)
   assert.deepEqual(large.closes, ['one', 'large'])
+})
+
+test('crop preparation is opt-in per entry and keeps the original one-photo selection', async () => {
+  const calls = []
+  const host = picker([['original', [1]]], () => {}, () => {}, async (uri, edge, active) => {
+    calls.push([uri, edge, active()])
+    return Uint8Array.of(4, 2)
+  })
+  assert.deepEqual(JSON.parse(await host.pick('1', () => true, '2048')), ['BAI='])
+  assert.equal(host.options[0].maxSelectNumber, 1)
+  assert.deepEqual(calls, [['original', 2048, true]])
+  assert.deepEqual(host.reads, [])
+
+  assert.deepEqual(JSON.parse(await host.pick('1')), ['AQ=='])
+  assert.deepEqual(host.reads, ['original'])
+  await assert.rejects(host.pick('1', () => true, '5000'), /尺寸/)
 })

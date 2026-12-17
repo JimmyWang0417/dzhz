@@ -534,6 +534,14 @@ internal class CampusSession(
         }
     }
 
+    /** The URL comes from this session's authenticated profile response, not from a link or route argument. */
+    suspend fun helloPortrait(expectedUrl: String): ByteArray? = inSession {
+        if (expectedUrl.isBlank() || hello.value?.pictureUrl != expectedUrl) return@inSession null
+        if (!casAtSite(expectedUrl, HelloLogin.BASE_HOST)) return@inSession null
+        val response = client.exchange(CasRequest(expectedUrl), followRedirects = false)
+        response.casBytes().takeIf { response.code == 200 && it.isNotEmpty() && hello.value?.pictureUrl == expectedUrl }
+    }
+
     suspend fun studentInfo() = inSession {
         ensure(LoginType.SS, interactive = false)
         val api = com.xjtu.toolbox.ss.SsProfileApi(client)

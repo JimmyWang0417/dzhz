@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.xjtu.toolbox.account.PROFILE_AVATAR_EDGE
+import com.xjtu.toolbox.account.PROFILE_AVATAR_JPEG_QUALITY
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.AccountManager
@@ -13,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.Request
 import java.io.File
 
@@ -137,21 +141,25 @@ object HelloProfileStore {
 
     /** 指定账号的头像；没有缓存返回 null（调用方退回首字母）。 */
     fun cachedAvatarFor(context: Context, accountId: String?): Bitmap? =
-        decode(customAvatarFileFor(context, accountId)) ?: decode(avatarFileFor(context, accountId))
+        cachedCustomAvatarFor(context, accountId) ?: cachedDefaultAvatarFor(context, accountId)
 
-    /** 按 [AVATAR_MAX_PX] 降采样解码：头像最大也只显示几十 dp，不解原图。 */
+    fun cachedCustomAvatarFor(context: Context, accountId: String?): Bitmap? =
+        decode(customAvatarFileFor(context, accountId))
+
+    fun cachedDefaultAvatarFor(context: Context, accountId: String?): Bitmap? =
+        decode(avatarFileFor(context, accountId))
+
+    /** 按 [PROFILE_AVATAR_EDGE] 降采样解码：头像最大也只显示几十 dp，不解原图。 */
     private fun decode(f: File): Bitmap? {
         if (!f.exists() || f.length() == 0L) return null
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(f.absolutePath, bounds)
             var sample = 1
-            while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= AVATAR_MAX_PX) sample *= 2
+            while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PROFILE_AVATAR_EDGE) sample *= 2
             BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
         }.getOrNull()
     }
-
-    private const val AVATAR_MAX_PX = 512
 
     /**
      * 下载头像并落盘。已存在且档案未更新过就跳过——头像 URL 里带内容哈希，
@@ -206,39 +214,41 @@ object HelloProfileStore {
     private fun customAvatarFile(context: Context): File =
         File(context.filesDir, "avatar_custom${AccountContext.safeSuffix()}.jpg")
 
-    /** 当前账号是否已设自定义头像（决定要不要展示「恢复默认」）。 */
-    fun hasCustomAvatar(context: Context): Boolean =
-        customAvatarFile(context).let { it.exists() && it.length() > 0 }
+    /** 当前账号是否已设自定义头像。 */
+    fun hasCustomAvatar(context: Context, accountId: String): Boolean =
+        customAvatarFileFor(context, accountId).let { it.exists() && it.length() > 0 }
 
-    /**
-     * 保存已经裁好的头像位图。
-     *
-     * 裁剪由 [com.xjtu.toolbox.ui.components.AvatarCropDialog] 做完，这里只负责落盘，
-     * 不再解码也不再缩放：裁剪器已经把 EXIF 方向、降采样和尺寸都处理好了。
-     *
-     * 同样是先写临时文件再改名，避免写到一半被读到半张图。
-     */
-    suspend fun saveCustomAvatarBitmap(context: Context, bitmap: Bitmap): Boolean =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val target = customAvatarFile(context)
-                val tmp = File(target.absolutePath + ".tmp")
-                tmp.outputStream().use { out ->
-                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)) { "compress failed" }
-                }
-                if (target.exists()) target.delete()
-                check(tmp.renameTo(target)) { "rename failed" }
-                true
-            }.getOrElse {
-                Log.w(TAG, "save cropped avatar failed: ${it.message}")
-                runCatching { File(customAvatarFile(context).absolutePath + ".tmp").delete() }
-                false
+    /** 编码完成后由账号事务保护替换，切号期间旧结果不能覆盖文件。 */
+    suspend fun saveCustomAvatarBitmap(
+        context: Context,
+        accountId: String,
+        bitmap: Bitmap,
+        commit: suspend (() -> Boolean) -> Boolean,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val target = customAvatarFileFor(context, accountId)
+        var stage: File? = null
+        try {
+            val temp = File.createTempFile(target.name, ".tmp", target.parentFile)
+            stage = temp
+            temp.outputStream().use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, PROFILE_AVATAR_JPEG_QUALITY, out))
             }
+            currentCoroutineContext().ensureActive()
+            commit { temp.renameTo(target) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "保存头像失败（${e.javaClass.simpleName}）")
+            false
+        } finally {
+            stage?.delete()
         }
+    }
 
     /** 恢复默认：删掉自定义头像，自然回退到学工证件照。 */
-    fun clearCustomAvatar(context: Context) {
-        runCatching { customAvatarFile(context).delete() }
+    fun clearCustomAvatar(context: Context, accountId: String): Boolean {
+        val target = customAvatarFileFor(context, accountId)
+        return !target.exists() || target.delete()
     }
 
     /** 切换/注销账号时清掉，避免上一个账号的头像与档案泄露给下一个人。 */

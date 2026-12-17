@@ -4,6 +4,7 @@ import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { filePreview } from '@kit.PreviewKit'
 import { systemShare } from '@kit.ShareKit'
+import { cropPhotoSource } from './CropPhoto'
 
 const exportToken = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
@@ -146,9 +147,11 @@ async function pickText(context: common.UIAbilityContext): Promise<string> {
   return text
 }
 
-async function pickImages(count: string, active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
+async function pickImages(count: string, preview: string, active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
   const maxSelectNumber = Number(count)
   if (!/^[1-9][0-9]{0,2}$/.test(count) || maxSelectNumber > 500) throw new Error('图片选择数量无效')
+  const previewEdge = Number(preview)
+  if (preview && (!/^[1-9][0-9]{0,3}$/.test(preview) || previewEdge > 4096)) throw new Error('图片尺寸无效')
   if (!active()) return ''
   const result = await new photoAccessHelper.PhotoViewPicker().select({
     MIMEType: photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE,
@@ -163,9 +166,12 @@ async function pickImages(count: string, active: () => boolean, ready: () => Pro
   let remaining = 16 * 1024 * 1024
   for (const uri of result.photoUris) {
     if (!active()) return ''
-    const bytes = await selectedBytes(uri, remaining, active)
+    const bytes = previewEdge > 0
+      ? await cropPhotoSource(uri, previewEdge, active)
+      : await selectedBytes(uri, remaining, active)
     if (!active()) return ''
     if (bytes.byteLength === 0) throw new Error('文件为空')
+    if (bytes.byteLength > remaining) throw new Error('文件过大')
     remaining -= bytes.byteLength
     images.push(await base64.encodeToString(bytes))
   }
@@ -240,7 +246,7 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
     case 'pickText':
       return pickText(context)
     case 'pickImages':
-      return pickImages(value, active, ready)
+      return pickImages(value, body ?? '', active, ready)
     case 'exportFile':
       return exportFile(context, value, body ?? '', active)
     case 'sharePng':

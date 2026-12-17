@@ -2,6 +2,7 @@ package com.xjtu.toolbox.harmony
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -54,6 +55,8 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.platform.LocalPhoneBack
+import com.xjtu.toolbox.platform.decodeImageFull
+import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.profile.StudentInfoContent
 import com.xjtu.toolbox.schedule.*
@@ -517,22 +520,78 @@ internal fun PhoneApp() {
                                     LocalTabBottomPadding provides if (routeTab) mobileRouteTabPadding(bottom) else 0.dp,
                                 ) {
                                     when {
-                                        target == profile -> ProfileTabContent(
-                                            active?.let {
-                                                mobileProfileAccount(
-                                                    it.accountId, it.nickname ?: it.accountId, hello, identity.accounts.size,
-                                                )
-                                            },
-                                            onNavigate = ::open, onLogin = ::login,
-                                            onLogout = { windowScope.action { accounts.logout() } },
-                                            scrollBehavior = scrollBehavior, contentTopPadding = top,
-                                            extraBottomPadding = bottom, isLoggingIn = busy,
-                                            canLogin = identity.ready && !identity.unavailable,
-                                            loginError = loginError, onLoginErrorChange = { loginError = it },
-                                            onRetryStorage = retryStorage,
-                                        )
+                                        target == profile -> {
+                                            val avatarOwner = homeAccount?.accountId?.takeUnless { identity.unavailable }
+                                            val storage = remember(epoch, avatarOwner) {
+                                                avatarOwner?.let { ProfileAvatarStorage(epoch, it) }
+                                            }
+                                            val visible = LocalPageVisible.current.value
+                                            val pictureUrl = hello?.pictureUrl.orEmpty()
+                                            val avatar = key(storage) {
+                                                if (storage == null) null else {
+                                                    val portrait by produceState<ImageBitmap?>(null, visible, pictureUrl) {
+                                                        if (visible) value = storage.schoolPortrait(pictureUrl)
+                                                    }
+                                                    rememberProfileAvatar<ByteArray>(
+                                                        defaultPortrait = portrait,
+                                                        isCurrent = storage::isCurrent,
+                                                        rememberPicker = { picked ->
+                                                            val pickerScope = rememberCoroutineScope()
+                                                            val onPicked by rememberUpdatedState(picked)
+                                                            var choosing by remember { mutableStateOf(false) }
+                                                            val pick: () -> Unit = {
+                                                                if (!choosing && storage.isCurrent()) {
+                                                                    choosing = true
+                                                                    pickerScope.launch {
+                                                                        try {
+                                                                            val selected = pickSystemPhotos(1, PROFILE_AVATAR_DECODE_EDGE).singleOrNull()
+                                                                            if (selected != null && storage.isCurrent()) onPicked(selected)
+                                                                        } catch (_: HostError) {
+                                                                            showBriefMessage("这张图片读不出来，换一张试试")
+                                                                        } finally {
+                                                                            choosing = false
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            pick
+                                                        },
+                                                        decode = { bytes -> withContext(Dispatchers.Default) { decodeImageFull(bytes) } },
+                                                        readCustom = storage::readCustom,
+                                                        writeCustom = storage::writeCustom,
+                                                        removeCustom = storage::removeCustom,
+                                                    )
+                                                }
+                                            }
+                                            ProfileTabContent(
+                                                active?.let {
+                                                    mobileProfileAccount(
+                                                        it.accountId, it.nickname ?: it.accountId, hello, identity.accounts.size,
+                                                    ).copy(avatar = avatar?.image, avatarVersion = avatar?.version ?: 0)
+                                                },
+                                                onNavigate = ::open, onLogin = ::login, onAvatarClick = avatar?.edit,
+                                                onLogout = { windowScope.action { accounts.logout() } },
+                                                scrollBehavior = scrollBehavior, contentTopPadding = top,
+                                                extraBottomPadding = bottom, isLoggingIn = busy,
+                                                canLogin = identity.ready && !identity.unavailable,
+                                                loginError = loginError, onLoginErrorChange = { loginError = it },
+                                                onRetryStorage = retryStorage,
+                                            )
+                                        }
                                         current == AppRoute.Accounts -> AccountManagerScreen(
                                             accountManager = accounts, activeAccountId = active?.accountId,
+                                            accountPhoto = if (identity.unavailable) null else AccountPhotoSource { id ->
+                                                val allowed = {
+                                                    val live = accounts.state.value
+                                                    live.ready && !live.unavailable && live.accounts.any { it.accountId == id }
+                                                }
+                                                key(id, identity.epoch) {
+                                                    val thumbnail by produceState<ImageBitmap?>(null, identity) {
+                                                        value = cachedAccountAvatar(id, allowed)
+                                                    }
+                                                    thumbnail.takeIf { allowed() }
+                                                }
+                                            },
                                             canAddAccount = identity.ready && !identity.unavailable,
                                             canManageRealAccounts = identity.ready && !identity.unavailable,
                                             accountsRevision = identity,

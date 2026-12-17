@@ -4,13 +4,11 @@ import com.xjtu.toolbox.demo.DemoStudent
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
 import com.xjtu.toolbox.dev.DemoOptions
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -21,12 +19,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.xjtu.toolbox.account.AccountActivation
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.ProfileCustomAvatar
+import com.xjtu.toolbox.account.rememberProfileAvatar
+import com.xjtu.toolbox.ui.components.decodeAvatarForCrop
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
@@ -75,8 +73,10 @@ internal fun ProfileTab(
             campusName = demo.campus, grade = demo.grade, schoolingLen = demo.schoolingYears, cardId = demo.cardNumber,
         ) else loginState.accountId.takeIf { it.isNotBlank() }?.let { HelloProfileStore.cached(ctx, it) })
     }
-    // 头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
-    var helloAvatar by remember(loginState.accountId) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    // 学工头像在下面的 LaunchedEffect 里于 IO 线程解码，组合时不读盘
+    val accountId = loginState.accountId
+    val avatarEpoch = AccountContext.switchEpoch
+    var schoolPortrait by remember(accountId, avatarEpoch) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     /**
      * 学工档案拿到的姓名同时记成账号昵称。档案缓存在 cacheDir，会被系统清理、升级清缓存
@@ -88,32 +88,13 @@ internal fun ProfileTab(
         credentialStore.saveNickname(name)
         accountManager.updateNickname(accountId, name)
     }
-    // ── 自定义头像 ──
-    // 默认仍是学工证件照，用户点头像可换成自己的图；换完只刷新这一处 state，不动档案缓存。
-    var showAvatarSheet by remember { mutableStateOf(false) }
-    var hasCustomAvatar by remember {
-        mutableStateOf(demo == null && HelloProfileStore.hasCustomAvatar(ctx))
-    }
-    var avatarSaving by remember { mutableStateOf(false) }
-    /** 用户自己换 / 恢复头像的次数，头像只在它变化时弹一下。 */
-    var avatarVersion by remember { mutableIntStateOf(0) }
-    // 选中的图先交给裁剪器，确认后才落盘。直接存原图的话，非正方形的照片
-    // 会被显示侧的圆形裁切成随机的一块（多数人截图都是竖的，脸正好在圈外）。
-    var avatarCropUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    val avatarPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri == null || demo != null || DemoOptions.isActive()) return@rememberLauncherForActivityResult
-        avatarCropUri = uri
-    }
-
     suspend fun refreshHello(activation: AccountActivation, force: Boolean = false) {
         val profile = HelloProfileStore.ensure(ctx, accountManager, force = force, expected = activation)
             ?: return
-        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, activation.accountId) }
+        val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedDefaultAvatarFor(ctx, activation.accountId) }
         accountManager.withActivation(activation) {
             helloProfile = profile
-            helloAvatar = avatar
+            schoolPortrait = avatar
             rememberRealName(activation.accountId, profile.name)
         }
     }
@@ -136,16 +117,12 @@ internal fun ProfileTab(
         }
     }
 
-    val accountId = loginState.accountId
-    LaunchedEffect(accountId, isLoggingIn) {
+    LaunchedEffect(accountId, avatarEpoch, isLoggingIn) {
         // 等登录流程交出本次激活，再用新账号这一轮组合的档案和头像状态刷新。
         if (demo != null || isLoggingIn || accountId.isBlank()) return@LaunchedEffect
         accountManager.captureActivation()?.takeIf { it.accountId == accountId }?.let { initial ->
-            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedAvatarFor(ctx, accountId) }
-            accountManager.withActivation(initial) {
-                helloAvatar = avatar
-                hasCustomAvatar = HelloProfileStore.hasCustomAvatar(ctx)
-            }
+            val avatar = withContext(Dispatchers.IO) { HelloProfileStore.cachedDefaultAvatarFor(ctx, accountId) }
+            accountManager.withActivation(initial) { schoolPortrait = avatar }
         }
         val justLoggedIn = refreshAfterLogin?.takeIf { it.accountId == accountId }
         if (justLoggedIn == null || !accountManager.isCurrentActivation(justLoggedIn)) {
@@ -183,80 +160,43 @@ internal fun ProfileTab(
         }
     }
 
-    // ── 头像裁剪 ──
-    avatarCropUri?.let { cropUri ->
-        com.xjtu.toolbox.ui.components.AvatarCropDialog(
-            uri = cropUri,
-            onCancel = { avatarCropUri = null },
-            onConfirm = { bitmap ->
-                avatarCropUri = null
-                avatarSaving = true
-                scope.launch {
-                    val ok = com.xjtu.toolbox.hello.HelloProfileStore
-                        .saveCustomAvatarBitmap(ctx, bitmap)
-                    if (ok) {
-                        helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-                        hasCustomAvatar = true
-                        avatarVersion++
-                    }
-                    avatarSaving = false
-                    showAvatarSheet = false
+    val avatar = key(accountId, avatarEpoch, demo) {
+        val activation = AccountActivation(accountId, avatarEpoch)
+        rememberProfileAvatar<android.net.Uri>(
+            defaultPortrait = remember(schoolPortrait) { schoolPortrait?.asImageBitmap() },
+            isCurrent = {
+                demo == null && !DemoOptions.isActive() && accountId.isNotBlank() &&
+                    AccountContext.activeAccountId == accountId && AccountContext.switchEpoch == avatarEpoch
+            },
+            rememberPicker = { picked ->
+                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) picked(uri)
+                }
+                val pick: () -> Unit = { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                pick
+            },
+            decode = { uri -> withContext(Dispatchers.IO) { decodeAvatarForCrop(ctx, uri)?.asImageBitmap() } },
+            readCustom = {
+                withContext(Dispatchers.IO) {
+                    if (HelloProfileStore.hasCustomAvatar(ctx, accountId)) {
+                        ProfileCustomAvatar(HelloProfileStore.cachedCustomAvatarFor(ctx, accountId)?.asImageBitmap())
+                    } else null
                 }
             },
-        )
-    }
-
-    // ── 换头像弹窗 ──
-    if (showAvatarSheet) {
-        BackHandler { if (!avatarSaving) showAvatarSheet = false }
-        OverlayDialog(
-            show = true,
-            title = "更换头像",
-            summary = if (hasCustomAvatar) "只保存在本机，不会修改学校系统里的照片。可重新选择，或恢复为证件照。"
-                      else "默认使用学工系统证件照。换成自己的图片只在本机生效，不会修改学校系统里的照片。",
-            onDismissRequest = { if (!avatarSaving) showAvatarSheet = false }
-        ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
-                    text = if (avatarSaving) "处理中…" else "从相册选择",
-                    onClick = {
-                        if (!avatarSaving) {
-                            avatarPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary()
-                )
-                if (hasCustomAvatar) {
-                    TextButton(
-                        text = "恢复默认头像",
-                        colors = ButtonDefaults.textButtonColors(
-                            color = MiuixTheme.colorScheme.error.copy(alpha = 0.10f),
-                            textColor = MiuixTheme.colorScheme.error,
-                        ),
-                        onClick = {
-                            if (!avatarSaving) {
-                                com.xjtu.toolbox.hello.HelloProfileStore.clearCustomAvatar(ctx)
-                                hasCustomAvatar = false
-                                showAvatarSheet = false
-                                scope.launch {
-                                    helloAvatar = com.xjtu.toolbox.hello.HelloProfileStore.cachedAvatar(ctx)
-                                    avatarVersion++
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            writeCustom = { image ->
+                HelloProfileStore.saveCustomAvatarBitmap(ctx, accountId, image.asAndroidBitmap()) { commit ->
+                    accountManager.withActivation(activation, commit) == true
                 }
-                TextButton(
-                    text = "取消",
-                    onClick = { if (!avatarSaving) showAvatarSheet = false },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
+            },
+            removeCustom = {
+                withContext(Dispatchers.IO) {
+                    accountManager.withActivation(activation) {
+                        HelloProfileStore.clearCustomAvatar(ctx, accountId)
+                    } == true
+                }
+            },
+            blocked = { if (demo != null) showBriefMessage(DEMO_UNAVAILABLE) },
+        )
     }
 
     // 账号数、下载统计都在后台读一次：以前 accountCount() 直接写在组合里，每次重组都解析一遍加密账号库
@@ -313,18 +253,12 @@ internal fun ProfileTab(
         account = if (isLoggedIn) mobileProfileAccount(
             activeUsername, displayName, helloProfile, accountCount,
         ).copy(
-            avatar = remember(helloAvatar) { helloAvatar?.asImageBitmap() },
-            avatarVersion = avatarVersion,
+            avatar = avatar.image,
+            avatarVersion = avatar.version,
             downloadSummary = downloadSummary,
         ) else null,
         onNavigate = onNavigate,
-        onAvatarClick = {
-            if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
-            else if (hasCustomAvatar) showAvatarSheet = true
-            else avatarPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
-        },
+        onAvatarClick = avatar.edit,
         onLogout = {
             if (demo == null) scope.launch { accountManager.logoutCurrent() }
             else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")

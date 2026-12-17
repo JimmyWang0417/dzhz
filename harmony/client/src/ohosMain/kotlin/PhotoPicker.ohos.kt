@@ -7,8 +7,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** Opens the system picker with the count from the calling feature. */
-internal suspend fun pickSystemPhotos(maxCount: Int): List<ByteArray> {
-    val result = Host.call("pickImages", maxCount.toString())
+internal suspend fun pickSystemPhotos(maxCount: Int, previewMaxEdge: Int? = null): List<ByteArray> {
+    val result = Host.call("pickImages", maxCount.toString(), previewMaxEdge?.toString())
     if (result.isEmpty()) return emptyList()
     return withContext(Dispatchers.Default) {
         try {

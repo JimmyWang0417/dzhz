@@ -658,6 +658,53 @@ class CampusSessionTest {
         }) { session -> assertFailsWith<AuthExpiredException> { session.helloProfile() } }
     }
 
+    @Test fun schoolPortraitReadsOnlyTheAuthenticatedSameOriginUrlAndDoesNotFollowRedirects() = runBlocking {
+        val portrait = "https://hello.xjtu.edu.cn/portrait/fixture"
+        val bytes = byteArrayOf(1, 2, 3)
+        for (url in listOf(portrait, "http://hello.xjtu.edu.cn/portrait/fixture", "https://external.invalid/photo")) {
+            var actual = 0
+            withSession(handler = { request ->
+                when {
+                    request.url.host == "org.xjtu.edu.cn" -> redirect("https://hello.xjtu.edu.cn/yingxin-pc/?token=fixture")
+                    request.url.encodedPath == "/yingxin-pc/" -> respond("landing")
+                    request.url.encodedPath == "/yingxin/user/afterLogin" ->
+                        respond("""{"state":200,"data":{"studentPictureUrl":"$url","studentBean":{"sno":"synthetic-account"}}}""")
+                    request.url.toString() == portrait -> {
+                        assertEquals(HttpMethod.Get, request.method)
+                        assertNull(request.headers["access-token"])
+                        ++actual
+                        if (actual == 1) respond(bytes) else redirect("https://external.invalid/redirected")
+                    }
+                    else -> error("portrait request escaped the trusted origin")
+                }
+            }) { session ->
+                assertNull(session.helloPortrait(portrait))
+                assertEquals(url, session.helloProfile().pictureUrl)
+                assertNull(session.helloPortrait("https://hello.xjtu.edu.cn/unrelated"))
+                if (url == portrait) {
+                    assertContentEquals(bytes, session.helloPortrait(url))
+                    assertNull(session.helloPortrait(url))
+                    assertEquals(2, actual)
+                } else {
+                    assertNull(session.helloPortrait(url))
+                    assertEquals(0, actual)
+                }
+            }
+        }
+    }
+
+    @Test fun profileAvatarFilesSeparateAccountKeysAndSchoolPortraits() {
+        val account = "fixture/../A"
+        val other = "fixture____A"
+        val chosen = profileAvatarFileName(account, custom = true)
+        val school = profileAvatarFileName(account, custom = false)
+        assertNotEquals(chosen, school)
+        assertNotEquals(chosen, profileAvatarFileName(other, custom = true))
+        assertNotEquals(profilePortraitCacheName(account), profilePortraitCacheName(other))
+        assertTrue(listOf(chosen, school).all { it.matches(Regex("[a-zA-Z0-9_-]+[.]jpg")) })
+        assertFailsWith<IllegalArgumentException> { profileAvatarFileName("", custom = true) }
+    }
+
     @Test fun schoolProfileUsesRoleAndVisibilityAndOmitsRejectedSections() = runBlocking {
         val client = CasClient.create(engine = MockEngine { req ->
             assertEquals("ss.xjtu.edu.cn", req.url.host)
