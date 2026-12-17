@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /** 卡片的收起还没落地就被别的去处顶掉：这次转场当场收尾，返回途中那一页不再画，也不重演。 */
 class ExpandInterruptTest {
@@ -67,5 +68,18 @@ class ExpandInterruptTest {
         assertEquals(ExpandOrigins.Frame.Draw, reportPop(origin, 0.4f))
         val popping = assertNotNull(ExpandOrigins.contentTransition.value)
         assertSame(opening.motion, popping.motion)
+    }
+
+    @Test
+    fun pageTakingOverStartsFromWhereItWasReceding() {
+        // 详情页刚开始往卡片上收，底下那页（自己也是从卡片打开的）正被它压着往后退
+        val origin = openDetailFromCard()
+        reportPop(origin, 0.9f)
+
+        // 这时又返回：底下那页开始缩回它的卡片，起步就是退着的大小，不先跳回全屏再收
+        val below = ExpandOrigins.Origin(Rect(0f, 0f, 300f, 300f), 24f, snapshot = {})
+        reportPop(below, 0.99f)
+        val window = assertNotNull(ExpandOrigins.contentTransition.value).window
+        assertTrue(window.width < full.width - 1f, "起步宽度 ${window.width} 应小于全屏 ${full.width}")
     }
 }

@@ -354,7 +354,8 @@ object ExpandOrigins {
             val motion = when {
                 ButtonZoom.isCircle(origin) -> null
                 carried?.motion != null -> carried.motion
-                popping -> CardMotion(Rect(0f, 0f, full.width, full.height))
+                // 被顶掉的那次返回还没落地：这一页正被它压着往后退，从退着的大小起步收，不先跳回全屏
+                popping -> CardMotion(receded(full, if (current?.popping == true && !current.ending) ButtonZoom.recedeDepth(1f) else 0f))
                 else -> CardMotion(pressed(origin))
             }
             ContentTransition(origin, progress, full, popping, motion).also {
@@ -374,6 +375,15 @@ object ExpandOrigins {
         // 弹簧不在这里推：这里是绘制阶段，推一步就要改状态，而读这个状态的正是当前这一层——
         // 它会被立刻判成要重画、重画又推一步，同一帧里没完没了。弹簧只由叠加层在每帧开头推（见 OriginContentOverlay）
         return Frame.Draw
+    }
+
+    /** 整页按 [depth] 往后退时的矩形：绕中心缩到 [ButtonZoom.RECEDE_SCALE]，同被盖住那一页的画法。 */
+    internal fun receded(full: Size, depth: Float): Rect {
+        val s = lerp(1f, ButtonZoom.RECEDE_SCALE, depth.coerceIn(0f, 1f))
+        return Rect(
+            full.width * (1f - s) / 2f, full.height * (1f - s) / 2f,
+            full.width * (1f + s) / 2f, full.height * (1f + s) / 2f,
+        )
     }
 
     /** 点开那一刻卡片被按下去的样子：打开从它出发，不跳回原大。 */
@@ -512,6 +522,18 @@ object ButtonZoom {
         if (t.ending) return 0f
         val left = 1f - t.depth.coerceIn(0f, 1f)
         return 1f - left * left
+    }
+
+    /**
+     * 卡片还在往一页上收、那一页自己就开始退场了（返回途中又按了返回）时，它此刻该退多深：[缩放深度, 模糊深度]。
+     * 和被盖着时（[recedeDepth]、[blurDepth]）同一条：卡面怎么收，这一页就怎么回到原样。没有这种情况为 null。
+     */
+    fun landingRecede(): Pair<Float, Float>? {
+        val t = ExpandOrigins.contentTransition.value ?: return null
+        if (!t.popping || t.ending) return null
+        val depth = recedeDepth(1f)
+        val blur = blurDepth(1f)
+        return (depth to blur).takeIf { depth > 0f || blur > 0f }
     }
 
     /** 底下那页压暗的最大程度。 */
@@ -690,6 +712,9 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         }
         val width = scope.layoutSize.width.toFloat()
         val rtl = scope.layoutDirection == LayoutDirection.Rtl
+        // 手势是整个栈共用的一份：下面那页的返回手势按着时，已经出栈、还在退场的这一页也读得到它。
+        // 那不是这一页的手势，不能当成「手指按着这一页」——否则收着的卡面会改去跟导航进度，被拉回去放大一截
+        val ownGesture = scope.gesture != null && scope.role != top.yukonga.miuix.kmp.nav.transition.NavRole.Outgoing
         if (d > 0f) {
             if (origin == null) {
                 // 和 NavTransitions.MiuixDefault 一样：被盖住时往前缘视差四分之一屏宽，略微变淡；
@@ -709,21 +734,10 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                 alpha = 1f - 0.1f * cover
             } else {
                 // 上面那页放大时，底下这页慢慢往后退一点（压暗由主界面按深度自己画）
-                val depth = ButtonZoom.recedeDepth(d).coerceIn(0f, 1f)
-                val s = lerp(1f, ButtonZoom.RECEDE_SCALE, depth)
-                scaleX = s
-                scaleY = s
-                // 屏幕上的圆角恒等于物理屏幕圆角：一缩离屏幕边缘，四角就该是那个弧度，不从直角慢慢变圆。
-                // 形状写在缩放前的页面坐标里，所以除以 s（同 ButtonZoom.apply、卡片窗口那段）；
-                // s = 1 时正好接上物理屏幕的裁切（#976）
-                shape = PixelRoundRectShape(
-                    Rect(0f, 0f, width, scope.layoutSize.height.toFloat()),
-                    screenCornerPx / s,
+                recede(
+                    ButtonZoom.recedeDepth(d), ButtonZoom.blurDepth(d),
+                    Size(width, scope.layoutSize.height.toFloat()), screenCornerPx,
                 )
-                clip = true
-                // 退到后面的同时糊掉，和上面那页拉开层次。比压暗来得早：窗口一开始长就看得出糊，退回原位时正好清晰
-                val blur = RECEDE_BLUR.toPx() * ButtonZoom.blurDepth(d)
-                renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
             }
             // 完全被盖住：这一页不用画了
             if (d >= 1f) alpha = 0f
@@ -738,6 +752,12 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
                 else -> 1f - ButtonZoom.Easing.transform(1f - t)
             }
             translationX = kotlin.math.round((if (rtl) -1f else 1f) * offset * width)
+            // 上面那张卡还在往这一页上收，这一页就开始退场了（返回途中又按了返回）：被盖着时它的后退由
+            // 上面那页的转场画，换成自己的转场后接着按同一个深度画，不在换手那一帧跳回原大、清晰——
+            // 卡片的落点跟着这一页一下变大，收着的卡面会被拉着反向放大
+            ButtonZoom.landingRecede()?.let { (depth, blur) ->
+                recede(depth, blur, Size(width, scope.layoutSize.height.toFloat()), screenCornerPx)
+            }
             return@navGraphicsTransition
         }
         // 停稳在栈顶：在动的是别的页（上面刚压进来或刚退走一页），这一页原样画
@@ -756,7 +776,7 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         // 圆钮沿用自己的分段曲线：补回那层接近匀速的时钟（跟手时不叠），返回另走一条节奏（见 popProgress）
         val p = if (!ButtonZoom.isCircle(origin)) u else {
             val eased = when {
-                scope.gesture != null -> u
+                ownGesture -> u
                 popping -> 1f - ButtonZoom.Easing.transform(1f - u)
                 else -> ButtonZoom.Easing.transform(u)
             }
@@ -766,7 +786,7 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         if (full.width <= 0f || full.height <= 0f) return@navGraphicsTransition
 
         // 登记进度：叠加层和「藏原件」都读它
-        val frame = ExpandOrigins.report(origin, p, full, popping, running = scope.isRunning, held = scope.gesture != null)
+        val frame = ExpandOrigins.report(origin, p, full, popping, running = scope.isRunning, held = ownGesture)
         if (frame == ExpandOrigins.Frame.Hide) {
             alpha = 0f
             return@navGraphicsTransition
@@ -821,6 +841,23 @@ fun expandFromOrigin(type: KClass<out AppRoute>, screenCornerPx: Float): NavTran
         override val motion: top.yukonga.miuix.kmp.nav.transition.NavMotion
             get() = (if (ExpandOrigins.originOf(type) == null) PageSlideMotion else ExpandMotion).also { clock = it }
     }
+}
+
+/**
+ * 页面往后退：绕中心缩到 [ButtonZoom.RECEDE_SCALE]、按屏幕圆角裁、糊掉。[depth] 管缩放，[blurDepth] 管模糊（各 0..1）。
+ *
+ * 屏幕上的圆角恒等于物理屏幕圆角：一缩离屏幕边缘，四角就该是那个弧度，不从直角慢慢变圆。
+ * 形状写在缩放前的页面坐标里，所以除以缩放（同 ButtonZoom.apply、卡片窗口那段）；不缩时正好接上物理屏幕的裁切（#976）。
+ * 退到后面的同时糊掉，和上面那页拉开层次。比压暗来得早：窗口一开始长就看得出糊，退回原位时正好清晰。
+ */
+private fun GraphicsLayerScope.recede(depth: Float, blurDepth: Float, page: Size, screenCornerPx: Float) {
+    val s = lerp(1f, ButtonZoom.RECEDE_SCALE, depth.coerceIn(0f, 1f))
+    scaleX = s
+    scaleY = s
+    shape = PixelRoundRectShape(Rect(0f, 0f, page.width, page.height), screenCornerPx / s)
+    clip = true
+    val blur = RECEDE_BLUR.toPx() * blurDepth
+    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Clamp) else null
 }
 
 /**
