@@ -132,7 +132,8 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } 
       WebStorage: { deleteAllData: incognito => privacyResets.push(['storage', incognito]) },
     },
     systemShare: { getSharedData: want => want.data },
-    deviceOperation: () => {
+    deviceOperation: (_, op) => {
+      if (op.startsWith('deviceWindow')) return Promise.resolve('ok')
       const { promise, resolve } = Promise.withResolvers()
       deviceRequests.push(resolve)
       return promise

@@ -57,3 +57,4 @@
 **/community/GithubDiscussions.kt
 **/community/SecureGithubSession.kt
 **/community/GithubOAuthDeviceAuthRepository.kt
+**/pay/PaymentCodeApiCore.kt

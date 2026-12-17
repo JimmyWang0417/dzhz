@@ -49,9 +49,23 @@ async function haptic(feel: string): Promise<void> {
 class WindowFlag {
   private owners: Set<string> = new Set<string>()
   private restore: boolean = false
+  private suspended: boolean = false
+
+  async setSuspended(win: window.Window, hidden: boolean): Promise<void> {
+    this.suspended = hidden
+    if (!this.active || this.restore) return
+    const enabled = win.getWindowProperties().isKeepScreenOn
+    if (enabled === hidden) await win.setWindowKeepScreenOn(!hidden)
+  }
 
   get active(): boolean {
     return this.owners.size !== 0
+  }
+
+  async releaseAll(win: window.Window, privacy: boolean): Promise<void> {
+    for (const owner of this.owners) {
+      await this.update(win, owner, false, privacy)
+    }
   }
 
   async update(win: window.Window, owner: string, acquire: boolean, privacy: boolean): Promise<boolean> {
@@ -60,14 +74,57 @@ class WindowFlag {
         const props = win.getWindowProperties()
         const enabled = privacy ? props.isPrivacyMode : props.isKeepScreenOn
         if (!this.active) this.restore = enabled
-        if (!enabled) {
+        if (!enabled && !this.suspended) {
           if (privacy) await win.setWindowPrivacyMode(true)
           else await win.setWindowKeepScreenOn(true)
         }
         this.owners.add(owner)
       } else if (this.owners.delete(owner) && !this.active && !this.restore) {
         if (privacy) await win.setWindowPrivacyMode(false)
-        else await win.setWindowKeepScreenOn(false)
+        else if (win.getWindowProperties().isKeepScreenOn) await win.setWindowKeepScreenOn(false)
+      }
+      return true
+    } catch (_) {
+      return false
+    }
+  }
+}
+
+// SDK window brightness applies only to the focused foreground window. During
+// background transitions the OS restores system brightness. Defer writes until show.
+class WindowBrightness {
+  private owners: Set<string> = new Set<string>()
+  private original: number | undefined = undefined
+  private visible: boolean = true
+
+  get active(): boolean {
+    return !this.visible || this.owners.size > 0 || this.original !== undefined
+  }
+
+  async update(win: window.Window, op: string, owner: string): Promise<boolean> {
+    if (op === 'deviceWindowHide') {
+      this.visible = false
+      return true
+    }
+    if (op === 'deviceWindowShow') this.visible = true
+    else if (op === 'deviceWindowDestroy') {
+      this.owners.clear()
+      this.visible = true
+    } else if (op === 'deviceBrightnessOn') this.owners.add(owner)
+    else if (op === 'deviceBrightnessOff') this.owners.delete(owner)
+    if (!this.visible) return true
+    try {
+      const brightness = win.getWindowProperties().brightness
+      if (this.owners.size > 0) {
+        if (this.original === undefined && brightness !== 1) {
+          if (brightness !== -1 && !(brightness >= 0 && brightness <= 1)) return false
+          await win.setWindowBrightness(1)
+          this.original = brightness
+        }
+      } else if (this.original !== undefined) {
+        // Another owner may have explicitly adjusted the window in the meantime.
+        if (brightness === 1) await win.setWindowBrightness(this.original)
+        this.original = undefined
       }
       return true
     } catch (_) {
@@ -77,6 +134,7 @@ class WindowFlag {
 }
 
 class WindowState {
+  brightness: WindowBrightness = new WindowBrightness()
   privacy: WindowFlag = new WindowFlag()
   awake: WindowFlag = new WindowFlag()
 }
@@ -110,7 +168,19 @@ async function updateWindow(context: common.UIAbilityContext, op: string, value:
     } else if (op === 'deviceAwakeOn' || op === 'deviceAwakeOff') {
       ok = await state.awake.update(win, value, op === 'deviceAwakeOn', false)
     }
-    if (!state.privacy.active && !state.awake.active) flags.delete(id)
+    if (op === 'deviceBrightnessOn' || op === 'deviceBrightnessOff' ||
+      op === 'deviceWindowShow' || op === 'deviceWindowHide' || op === 'deviceWindowDestroy') {
+      ok = await state.brightness.update(win, op, value)
+    }
+    if (op === 'deviceWindowHide' || op === 'deviceWindowShow') {
+      await state.awake.setSuspended(win, op === 'deviceWindowHide')
+    }
+    if (op === 'deviceWindowDestroy') {
+      await state.awake.releaseAll(win, false)
+      await state.privacy.releaseAll(win, true)
+    }
+    if (op === 'deviceWindowDestroy' ||
+      (!state.privacy.active && !state.awake.active && !state.brightness.active)) flags.delete(id)
     return ok ? 'ok' : 'unavailable'
   } catch (_) {
     return 'unavailable'

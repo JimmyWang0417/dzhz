@@ -74,7 +74,7 @@ private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
+    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -269,6 +269,7 @@ internal fun PhoneApp() {
             val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
                 ZyxfBrowseViewModel(studyHost)
             }
+            var showPaymentCode by remember(epoch, active?.accountId, identity.unavailable) { mutableStateOf(false) }
             val homeSettings = remember(epoch, active?.accountId) { mutableStateOf(false) }
             val search = key(epoch) { rememberMobileHomeSearch() }
             fun back() {
@@ -304,7 +305,7 @@ internal fun PhoneApp() {
                             if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
                                 search.expanded = false
                             }
-                            navigator.land(mainTabs, destination) { Host.notify("此功能暂未适配鸿蒙") }
+                            navigator.land(mainTabs, destination) { showPaymentCode = true }
                         }
                         destination == AppServices.XJTU_LINKS -> scope.action {
                             Host.call("web", AppServices.XJTU_LINKS.url, "static-link")
@@ -383,6 +384,29 @@ internal fun PhoneApp() {
                     modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
                     predictiveBack = false,
                 ) {
+                    if (showPaymentCode && homeReady) {
+                        val type = requireNotNull(AppRoute.PaymentCode.loginType)
+                        val close = { showPaymentCode = false }
+                        MobilePaymentOverlay(
+                            onDismiss = close, sessionKey = epoch, accountId = homeAccount?.accountId,
+                            hasCredentials = { loggedIn },
+                            isSiteReady = { accounts.isSiteReady(epoch, type) },
+                            awaitingMfaInput = accounts.mfa.awaitingMfaInput,
+                            startLogin = {
+                                val job = accounts.siteLogin(epoch, homeAccount?.accountId.orEmpty(), type)
+                                job::await
+                            },
+                        ) {
+                            DisposableEffect(Unit) {
+                                val owner = acquireWindowBrightness()
+                                onDispose { owner() }
+                            }
+                            com.xjtu.toolbox.pay.MobilePaymentCode(
+                                remember(epoch) { accounts.paymentCode(epoch, interactive = true) },
+                                homeAccount?.accountId, close,
+                            )
+                        }
+                    }
                     MfaDialogHost(accounts.mfa)
                     LeaderboardHost()
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
@@ -522,6 +546,10 @@ internal fun PhoneApp() {
                                                 { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
                                                 { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
                                                 { homeSettings.value = true },
+                                                paymentCode = {
+                                                    homeAccount?.takeIf { homeReady && accounts.canRefreshSilently(epoch, it.accountId) }
+                                                        ?.let { accounts.paymentCode(epoch, interactive = false).getBarCode() }
+                                                },
                                             ),
                                             extraBottomPadding = bottom, contentTopPadding = top,
                                             contentTopShift = insets.contentTopShift,
@@ -759,6 +787,7 @@ private fun PhoneHome(
     courses: () -> Unit,
     profile: () -> Unit,
     settings: () -> Unit,
+    paymentCode: suspend () -> String?,
 ): HomeHost {
     val now = com.xjtu.toolbox.ui.rememberCampusNow()
     val visible = LocalPageVisible.current.value
@@ -807,6 +836,7 @@ private fun PhoneHome(
     return key(schedule, dial) {
         rememberMobileHome(
             refresh = refresh,
+            paymentCode = paymentCode,
             today = now.date,
             audience = audience,
             nickname = nickname,

@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.pay.PaymentCodeApiCore
+import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.iclassface.*
 import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.profile.*
@@ -670,6 +672,70 @@ class CampusSessionTest {
             val loaded = SsProfileApi(client).load(SsProfileApi.Part.entries)
             assertEquals("synthetic", loaded.values.single().single().single().value)
         } finally { client.close() }
+    }
+
+    @Test fun paymentUsesCurrentCardAuthAndNeverReplaysSelection() = runBlocking {
+        var tokens = 0
+        var codes = 0
+        var posts = 0
+        withSession(handler = { request ->
+            when (request.url.encodedPath) {
+                "/berserker-base/redirect" -> redirect(CARD_ORIGIN + "/plat/?ticket=synthetic")
+                "/plat/" -> respond("synthetic card landing")
+                "/berserker-auth/oauth/token" -> respond("""{"access_token":"synthetic-${++tokens}"}""")
+                "/berserker-base/user" -> respond("""{"code":200,"data":{"cardAccount":"fixture","name":"fixture","sno":"fixture"}}""")
+                else -> {
+                    assertEquals("bearer synthetic-$tokens", request.headers["synjones-auth"])
+                    assertEquals("h5", request.headers["synAccessSource"])
+                    assertEquals("$CARD_ORIGIN/plat/pay?lite=1&payacc=000&payid=0", request.headers["Referer"])
+                    when (request.url.toString()) {
+                        PaymentEndpoint.CODE.url -> {
+                            assertEquals(HttpMethod.Get, request.method)
+                            if (++codes == 1) respond("""{"code":401}""")
+                            else respond("""{"success":true,"data":{"barCodeVo":{"barcode":["01234567"]}}}""")
+                        }
+                        PaymentEndpoint.VOUCHERS.url -> respond(
+                            """{"success":true,"data":[{},{"showCardId":"sample","tranamt":700}]}""",
+                        )
+                        PaymentEndpoint.SELECTION.url -> {
+                            assertEquals(HttpMethod.Post, request.method)
+                            assertEquals("""["sample"]""", request.bodyText())
+                            if (++posts == 1) respond("""{"code":401}""")
+                            else redirect("$CARD_ORIGIN/not-a-payment-endpoint")
+                        }
+                        else -> error("Unexpected payment request")
+                    }
+                }
+            }
+        }) { session ->
+            val source = PaymentCodeApiCore({ session.isSiteReady(LoginType.CAMPUS_CARD) }) { endpoint, body ->
+                session.requestPayment(endpoint, body, true)
+            }
+            assertFailsWith<IllegalArgumentException> { session.requestPayment(PaymentEndpoint.SELECTION, "[]", false) }
+            assertFailsWith<IllegalArgumentException> { session.requestPayment(PaymentEndpoint.CODE, "[]", true) }
+            assertEquals(0, tokens)
+            assertEquals("01234567", session.requestPayment(PaymentEndpoint.CODE, null, false).let {
+                PaymentCodeApiCore({ true }) { _, _ -> it }.getBarCode()
+            })
+            assertEquals(2, tokens)
+            source.authenticate()
+            assertEquals(700L, source.getVouchers().single().amountFen)
+            assertFailsWith<AuthExpiredException> { source.updateVoucherStatus(listOf("sample", "", "sample")) }
+            assertEquals(1, posts)
+            assertEquals("01234567", source.getBarCode())
+            assertFailsWith<CampusHttpError> { source.updateVoucherStatus(listOf("sample")) }
+            assertEquals(2, posts)
+        }
+    }
+
+    @Test fun paymentErrorsDoNotEchoCodesOrRawServerResponses() = runBlocking {
+        for (body in listOf("secret", """{"success":false,"msg":"secret"}""",
+                """{"success":true,"data":{"barCodeVo":{"barcode":["secret"]}}}""")) {
+            val source = PaymentCodeApiCore({ false }) { _, _ -> body }
+            assertFails { source.authenticate() }
+            val failure = assertFails { source.getBarCode() }
+            assertFalse(failure.stackTraceToString().contains("secret"))
+        }
     }
 
     private suspend fun withSession(

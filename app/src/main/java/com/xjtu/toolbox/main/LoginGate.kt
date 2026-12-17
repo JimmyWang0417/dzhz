@@ -1,8 +1,6 @@
 package com.xjtu.toolbox.main
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.SiteLoginGateResult
@@ -67,16 +65,24 @@ internal fun AppRoute.showsBeforeLogin(hasCredentials: Boolean, online: Boolean)
 internal fun PaymentCodeOverlay(router: AppRouter, loginState: AppLoginState) {
     if (!router.showPaymentCode) return
     val close = { router.showPaymentCode = false }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        LoginGate(
-            type = requireNotNull(AppRoute.PaymentCode.loginType),
-            title = "付款码",
-            cached = false,
-            loginState = loginState,
-            onBack = close,
-            asCard = true,
-        ) {
-            AwaitSite(loginState, "campus_card", onTimeout = close) { PaymentCodeDialog(site = it) { close() } }
-        }
+    val manager = loginState.sessionManager
+    val type = requireNotNull(AppRoute.PaymentCode.loginType)
+    MobilePaymentOverlay(
+        onDismiss = close,
+        sessionKey = manager,
+        accountId = loginState.accountId,
+        hasCredentials = { loginState.hasCredentials },
+        isSiteReady = { manager?.getSiteOrNull(type.siteKey())?.hasLogin == true },
+        awaitingMfaInput = manager?.awaitingMfaInput,
+        startLogin = {
+            val job = loginState.siteLogin(type)
+            val awaitResult: suspend () -> SiteLoginGateResult = {
+                val outcome = job.await()
+                SiteLoginGateResult(outcome.error, outcome.retryAfterSeconds)
+            }
+            awaitResult
+        },
+    ) {
+        AwaitSite(loginState, type.siteKey(), onTimeout = close) { PaymentCodeDialog(site = it, onDismiss = close) }
     }
 }

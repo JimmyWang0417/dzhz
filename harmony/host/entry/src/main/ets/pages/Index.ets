@@ -415,6 +415,7 @@ struct Index {
   onPageHide(): void {
     if (!this.pageVisible) return
     this.pageVisible = false
+    deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
     this.stop()
     if (!this.pageVisible && this.controllerReady) this.controller?.onPageHide()
@@ -422,11 +423,13 @@ struct Index {
 
   onPageShow(): void {
     this.pageVisible = true
+    deviceOperation(this.context(), 'deviceWindowShow', '')
     this.start()
     this.syncGame()
   }
 
   aboutToDisappear(): void {
+    deviceOperation(this.context(), 'deviceWindowDestroy', '')
     this.exports.clear()
     this.pageVisible = false
     this.controllerReady = false

@@ -73,6 +73,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.ui.sensitive
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -895,6 +896,7 @@ private fun PaymentCodeOverlay(
     val matrix = remember(code, mealTime) { code?.takeIf { mealTime }?.let { qrCodeModules(it) } } ?: return
     Column(
         Modifier
+            .sensitive()
             .fillMaxSize()
             .graphicsLayer { alpha = 1f - fade().coerceIn(0f, 1f) }
             .clip(RoundedCornerShape(radius))

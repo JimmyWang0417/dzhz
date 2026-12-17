@@ -248,6 +248,12 @@ internal fun rememberAppHome(
     val mobile = key(context, loginState, demo) {
         rememberMobileHome(
             refresh = HomeSignals.refresh,
+            paymentCode = {
+                loginState.sessionManager?.let { manager ->
+                    val site = manager.ensureSite("campus_card", silent = true)
+                    com.xjtu.toolbox.pay.PaymentCodeApi(site).getBarCode()
+                }
+            },
             today = campusNow.date,
             audience = audience,
             nickname = loginState.cachedNickname,
@@ -302,12 +308,6 @@ internal fun rememberAppHome(
         override val nextUp: HomeNextUp?
             get() = if (demo == null) withHomeHints(context, mobile.nextUp, mealHint, freeGap) else mobile.nextUp
 
-        override suspend fun paymentCode(): String? {
-            if (demo != null) return null
-            val manager = loginState.sessionManager ?: return null
-            val site = manager.ensureSite("campus_card", silent = true)
-            return com.xjtu.toolbox.pay.PaymentCodeApi(site).getBarCode()
-        }
         override fun onBulletinTap(bulletin: Bulletin) = bulletinTapNow.value(bulletin)
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，
         // 否则压 AppRoute.NoticeDetail，走同一条 Compose 放大转场（BulletinNoticePanel 已登记起点）。

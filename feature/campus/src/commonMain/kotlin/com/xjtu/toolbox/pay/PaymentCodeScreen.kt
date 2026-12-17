@@ -17,6 +17,9 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.CodeMatrix
 import com.xjtu.toolbox.ui.components.CodeMatrixView
 import com.xjtu.toolbox.platform.KeepScreenOn
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.ui.sensitive
 import com.xjtu.toolbox.platform.classifyNetworkFailure
 import com.xjtu.toolbox.platform.code128Modules
 import com.xjtu.toolbox.platform.qrCodeModules
@@ -182,7 +185,7 @@ fun PaymentCodeScreen(
     // 限宽 480dp：弹窗关掉了平台默认宽度（手机上要贴满屏宽），平板横屏时卡片会横跨整屏，
     // 条形码按 FillBounds 被拉成一长条，扫码枪反而读不准。
     Card(
-        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp),
+        modifier = Modifier.sensitive().widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 12.dp),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)
     ) {
         Column(
@@ -475,5 +478,20 @@ private fun VoucherSelectorCard(
                 )
             }
         }
+    }
+}
+
+/** Only voucher preferences persist. Keep the captured account even while its page exits. */
+@Composable
+fun MobilePaymentCode(
+    source: PaymentCodeSource,
+    accountId: String?,
+    onDismiss: () -> Unit,
+) {
+    key(accountId, source) {
+        val selections = remember(accountId) {
+            PaymentSelectionStore(keyValueStore("payment_code" + AccountContext.suffixFor(accountId)))
+        }
+        PaymentCodeScreen(source, selections, onDismiss)
     }
 }

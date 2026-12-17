@@ -79,6 +79,7 @@ fun rememberMobileHome(
     demo: Boolean = false,
     demoName: String? = null,
     refresh: MobileHomeRefresh? = null,
+    paymentCode: suspend () -> String? = { null },
     formatBalance: (Float) -> String = { formatFixed(it, 2) },
 ): HomeHost {
     val todayNow = rememberUpdatedState(today)
@@ -101,6 +102,7 @@ fun rememberMobileHome(
     val profileNow = rememberUpdatedState(profile)
     val settingsNow = rememberUpdatedState(settings)
     val dialNow = rememberUpdatedState(dial)
+    val paymentNow = rememberUpdatedState(paymentCode)
     val dismissNow = rememberUpdatedState(onBulletinDismiss)
     val openBulletinUrlNow = rememberUpdatedState(openBulletinUrl)
 
@@ -114,6 +116,7 @@ fun rememberMobileHome(
             settings = { settingsNow.value() },
             dial = { dialNow.value(it) },
         ) {
+            override suspend fun paymentCode(): String? = if (demo) null else paymentNow.value()
             override val canPullRefresh get() = !demo && refresh != null
             override val pullRefreshing get() = refresh?.refreshing == true
             override fun onPullRefresh() { if (canPullRefresh) refresh?.request(force = true) }

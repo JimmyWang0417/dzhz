@@ -10,7 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.account.AccountContext
 
 /** Android 侧的付款码适配。 */
 @Composable
@@ -41,12 +41,9 @@ fun PaymentCodeDialog(
         }
     }
 
-    PaymentCodeScreen(
+    MobilePaymentCode(
         source = remember(site) { PaymentCodeApi(site) },
-        // 券是各人自己的，按账号分开存；不然切了账号会把上一个人勾的券同步到新账号上
-        selections = remember(com.xjtu.toolbox.account.AccountContext.safeSuffix()) {
-            PaymentSelectionStore(keyValueStore("payment_code" + com.xjtu.toolbox.account.AccountContext.safeSuffix()))
-        },
+        accountId = AccountContext.activeAccountId,
         onDismiss = onDismiss,
     )
 }

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.pay.PaymentEndpoint
 import com.xjtu.toolbox.hello.HelloLogin
 import com.xjtu.toolbox.hello.HelloProfile
 import com.xjtu.toolbox.hello.HelloProfileQuery
@@ -330,19 +331,35 @@ internal class CampusSession(
         requestSite(LoginType.JWXT, request, interactive).casText()
     }
 
+    internal suspend fun requestPayment(
+        endpoint: PaymentEndpoint, json: String?, interactive: Boolean,
+    ): String = inSession {
+        require((endpoint == PaymentEndpoint.SELECTION) == (json != null))
+        require(interactive || endpoint == PaymentEndpoint.CODE)
+        requestSite(
+            LoginType.CAMPUS_CARD, CasRequest(endpoint.url, endpoint.headers, json = json),
+            interactive, sameOriginOnly = true, payment = endpoint,
+        ).casText()
+    }
+
     private suspend fun requestSite(
         type: LoginType,
         original: CasRequest,
         interactive: Boolean,
         retried: Boolean = false,
         sameOriginOnly: Boolean = false,
+        payment: PaymentEndpoint? = null,
     ): CasResponse {
         val target = Url(original.url)
         val site = ensure(type, interactive)
         val isGet = original.form == null && original.json == null
         val request = if (site is CampusCardLogin) {
-            require(isGet)
-            site.makeAuthRequest(original.url).request
+            require(isGet || payment == PaymentEndpoint.SELECTION)
+            val auth = site.makeAuthRequest(original.url).request
+            if (payment == null) auth else {
+                require(payment.url == original.url && sameOriginOnly)
+                CasRequest(payment.url, auth.headers + payment.headers, json = original.json)
+            }
         } else original
         lifetime.ensureActive()
         val response = client.exchange(
@@ -380,7 +397,7 @@ internal class CampusSession(
             }
             // A non-null body is a POST, including the empty-body convention.
             if (isGet && !retried) {
-                return requestSite(type, original, interactive, retried = true, sameOriginOnly = sameOriginOnly)
+                return requestSite(type, original, interactive, retried = true, sameOriginOnly = sameOriginOnly, payment = payment)
             }
             throw AuthExpiredException(type.label)
         }

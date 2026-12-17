@@ -64,6 +64,14 @@ internal class KtorAccounts(
             CasGate.blockedReason(accountId to owner.account.password) == null
     }
 
+    internal fun paymentCode(epoch: Long, interactive: Boolean): com.xjtu.toolbox.pay.PaymentCodeSource =
+        com.xjtu.toolbox.pay.PaymentCodeApiCore(
+            authenticated = { isSiteReady(epoch, LoginType.CAMPUS_CARD) },
+            send = { endpoint, json ->
+                withAccount(epoch) { it.requestPayment(endpoint, json, interactive) }
+            },
+        )
+
     fun isSiteReady(epoch: Long, type: LoginType): Boolean =
         committedEpoch.value == epoch && committed.value?.isSiteReady(type) == true
 
