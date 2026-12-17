@@ -7,7 +7,6 @@ import com.xjtu.toolbox.bus.BusApi
 import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
-import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.*
 import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.platform.BitmapLruCache
@@ -18,7 +17,8 @@ import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.yellowpage.YellowPageApi
+import com.xjtu.toolbox.yellowpage.mobileYellowPageApi
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -40,7 +40,7 @@ internal val campusPublicClient by lazy {
 }
 
 @Composable
-internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit) {
+internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute) -> Unit, cache: ScheduleCacheStore) {
     val hints = remember { keyValueStore("campus_hints") }
     when (route) {
         AppRoute.Faculty -> {
@@ -65,9 +65,10 @@ internal fun MorePage(route: AppRoute, onBack: () -> Unit, onNavigate: (AppRoute
             )
         }
         AppRoute.CampusBus -> BusScreen(remember { BusApi(campusPublicClient) }, onBack)
-        AppRoute.YellowPage -> YellowPageScreen(remember { YellowPageApi(campusPublicClient) }, onBack) {
-            FriendlyError.of(it, "查询黄页")
-        }
+        AppRoute.YellowPage -> YellowPageScreen(
+            api = remember(cache) { mobileYellowPageApi(campusPublicClient, cache) },
+            onBack = onBack,
+        )
         AppRoute.Notification -> NotificationScreen(remember { PhoneNotices() }, onBack, onNavigate)
         AppRoute.Library -> {
             val source = remember { PhoneLibrary() }

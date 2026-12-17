@@ -69,7 +69,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 fun YellowPageScreen(
     api: YellowPageSource,
     onBack: () -> Unit,
-    errorText: (Throwable) -> String,
+    errorText: (Throwable) -> String = { com.xjtu.toolbox.error.FriendlyError.of(it, "加载") },
 ) {
     val dial = rememberPhoneDialer()
     val scope = rememberCoroutineScope()
@@ -91,6 +91,8 @@ fun YellowPageScreen(
             if (selectedCategory == 0) {
                 selectedCategory = data?.categories?.firstOrNull()?.id ?: 0
             }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             error = errorText(e)
         } finally {

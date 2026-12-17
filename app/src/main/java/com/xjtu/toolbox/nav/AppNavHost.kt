@@ -934,7 +934,6 @@ private class PageEnv(
             YellowPageScreen(
                 api = yellowPageApi,
                 onBack = back,
-                errorText = { FriendlyError.of(it, "加载") },
             )
         }
         page<AppRoute.DegreeProgress>(transition = expand(AppRoute.DegreeProgress::class)) {

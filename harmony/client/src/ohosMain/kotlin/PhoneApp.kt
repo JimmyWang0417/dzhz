@@ -561,7 +561,7 @@ internal fun PhoneApp() {
                                             focusFileUri = current.focusFileUri,
                                             dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
                                         )
-                                        current in moreRoutes -> MorePage(current, ::back, ::open)
+                                        current in moreRoutes -> MorePage(current, ::back, ::open, schedule.screenCache)
                                     }
                                 }
                             }
