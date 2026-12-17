@@ -5,7 +5,6 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.agent.agentToolLabel
 import com.xjtu.toolbox.attendance.AttendanceRecordStore
-import com.xjtu.toolbox.attendance.TermCodeMapper
 import com.xjtu.toolbox.attendance.WaterType
 import com.xjtu.toolbox.calendar.SchoolCalendarApi
 import com.xjtu.toolbox.card.MealReport
@@ -324,106 +323,27 @@ data class StudyStats(
     val isEmpty get() = submitted == 0 && zyxfDownloads == 0 && roomQueries == 0 && exams == 0
 }
 
-/** 校历里见过的学期，记在本机：换学年后校历可能不再列上学期，总结也不能跟着丢。 */
-@Serializable
-data class KnownTerm(val code: String, val name: String, val start: String, val end: String, val weeks: Int) {
-    val startDate get() = LocalDate.parse(start)
-    /** 全部教学周过完的那天：校历结束日与「开学 + 周数」取较晚的（常规 18–19 周，小学期 4 周）。 */
-    val endDate get() = LocalDate.parse(end)
-}
-
-/** [ended]：最近一个所有周都已过完的学期；[current]：今天所在的学期及第几周；[allEnded]：所有已结束学期（新在前）。 */
-data class TermStatus(
-    val ended: KnownTerm?,
-    val current: Pair<KnownTerm, Int>?,
-    val allEnded: List<KnownTerm> = listOfNotNull(ended),
-)
-
-private val termMemory get() = keyValueStore("term_report_terms")
-
-private fun rememberedTerms(): List<KnownTerm> = runCatching {
-    AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("terms") ?: "[]")
-}.getOrDefault(emptyList())
+private val reportCalendar get() = TermReportCalendar(keyValueStore("term_report_terms")) { SchoolCalendarApi().terms() }
 
 /** 优先恢复已经见过的学期，回顾本地存档时无需再请求校历。 */
 suspend fun cachedReportTerm(code: String): KnownTerm? = withContext(Dispatchers.IO) {
-    rememberedTerms().firstOrNull { it.code == code }
-        ?: BUILTIN_TERMS.firstOrNull { it.code == code }
-        ?: resolvedTerms().firstOrNull { it.code == code }
+    reportCalendar.cachedReportTerm(code)
 }
 
 /** 拉校历并和本机记过的合并；拉不到就只用记过的。 */
 suspend fun knownTerms(): List<KnownTerm> = withContext(Dispatchers.IO) {
-    val remembered = rememberedTerms()
-    val fetched = runCatching { SchoolCalendarApi().terms() }.getOrDefault(emptyList()).mapNotNull { t ->
-        val code = TermCodeMapper.termCodeOf(t.yearName, t.termName).ifBlank { return@mapNotNull null }
-        val weeksEnd = t.startDate.plus(t.totalWeeks * 7 - 1, DateTimeUnit.DAY)
-        KnownTerm(code, t.termName, t.startDate.toString(), maxOf(t.endDate, weeksEnd).toString(), t.totalWeeks)
-    }
-    val all = (remembered.filter { r -> fetched.none { it.code == r.code } } + fetched).sortedBy { it.start }.takeLast(16)
-    if (fetched.isNotEmpty()) termMemory.putString("terms", AppJson.encodeToString(all))
-    all
+    reportCalendar.knownTerms()
 }
 
-/**
- * 往年的学期：校历接口只给当前学年，过去的学年写死在这里（开学日、周数都是教务给的值），
- * 和 [YearEvents] 一样每年年底追加上一学年。所有人一样，不看个人缓存、不用联网。
- * 2025 秋季学期留着给年度手账算 1 月的课，往期列表从 [HISTORY_FLOOR] 开始。
- */
-internal val BUILTIN_TERMS: List<KnownTerm> = listOf(
-    builtinTerm("2025-2026-1", LocalDate(2025, 9, 8), 19),
-    builtinTerm("2025-2026-2", LocalDate(2026, 3, 2), 18),
-    builtinTerm("2025-2026-3", LocalDate(2026, 7, 6), 4),
-)
-
-private fun builtinTerm(code: String, start: LocalDate, weeks: Int) =
-    KnownTerm(code, termNameOf(code), start.toString(), start.plus(weeks * 7 - 1, DateTimeUnit.DAY).toString(), weeks)
-
-/** 往期列表最早列到哪个学期：盒子 2026 年 2 月诞生，春季学期是第一个有盒子记录的学期。 */
-internal const val HISTORY_FLOOR = "2025-2026-2"
-
-/**
- * 校历（当前学年，连同本机记过的）+ 内置的往年学期 + 问教务补到的（兜底：内置表还没追加的年份）。
- * 只在往期列表和年度手账里用；首页「最近结束的学期」、成绩出齐提醒仍只看校历。暑假（`-4`）不收。
- */
 suspend fun knownTermsWithHistory(base: List<KnownTerm>? = null): List<KnownTerm> = withContext(Dispatchers.IO) {
-    val calendar = base ?: knownTerms()
-    val extra = (BUILTIN_TERMS + resolvedTerms()).filter { e -> calendar.none { it.code == e.code } }.distinctBy { it.code }
-    (calendar + extra).filter { TEACHING_TERM.matches(it.code) }.sortedBy { it.start }
+    reportCalendar.knownTermsWithHistory(base)
 }
-
-private val TEACHING_TERM = Regex("""^\d{4}-\d{4}-[123]$""")
-
-private fun resolvedTerms(): List<KnownTerm> = runCatching {
-    AppJson.decodeFromString<List<KnownTerm>>(termMemory.getString("resolved") ?: "[]")
-}.getOrDefault(emptyList())
 
 /** 记下问教务补到的学期（开学日、周数），往期总结和年度总结以后都能用。 */
-internal fun rememberResolved(t: KnownTerm) {
-    if (!TEACHING_TERM.matches(t.code)) return
-    val all = (resolvedTerms().filter { it.code != t.code } + t).sortedBy { it.start }.takeLast(16)
-    runCatching { termMemory.putString("resolved", AppJson.encodeToString(all)) }
-}
+internal fun rememberResolved(t: KnownTerm) = reportCalendar.rememberResolved(t)
 
-/**
- * [history] 为真时，[TermStatus.allEnded]（往期列表）带上往年的学期：从 [HISTORY_FLOOR] 起，不列小学期
- * （只有几周、内容太薄；年度手账里照样算它的课）。[TermStatus.ended] 始终只看校历。
- */
-suspend fun termStatus(today: LocalDate = todayOnCampus(), history: Boolean = false): TermStatus {
-    val all = knownTerms()
-    val current = all.firstOrNull { today >= it.startDate && today <= it.endDate }
-    val ended = all.filter { it.endDate < today }.maxByOrNull { it.start }
-    val allEnded = if (history) {
-        knownTermsWithHistory(all).filter { it.endDate < today && it.code >= HISTORY_FLOOR && !it.code.endsWith("-3") }
-    } else {
-        all.filter { it.endDate < today }
-    }.sortedByDescending { it.start }
-    return TermStatus(
-        ended = ended,
-        current = current?.let { it to ((today.toEpochDays() - it.startDate.toEpochDays()) / 7 + 1).toInt() },
-        allEnded = allEnded,
-    )
-}
+suspend fun termStatus(today: LocalDate = todayOnCampus(), history: Boolean = false): TermStatus =
+    withContext(Dispatchers.IO) { reportCalendar.status(today, history) }
 
 /**
  * 上一个正常学期的几项数。学期长短不一（秋季 20 周、春季 18 周…），对比一律按周折算；
@@ -549,7 +469,7 @@ private suspend fun termTaste(env: TermReportEnv, account: String?, term: KnownT
 
 /** 归到本学期的专业变化：上一学期结束之后、本学期结束之前第一次见到新专业（暑假里转的算进秋季学期）。 */
 private fun majorChange(env: TermReportEnv, account: String?, term: KnownTerm): MajorChange? {
-    val remembered = rememberedTerms()
+    val remembered = reportCalendar.rememberedTerms()
     val after = remembered.filter { it.endDate < term.startDate }.maxOfOrNull { it.endDate }
         ?: term.startDate.plus(-100, DateTimeUnit.DAY)
     return env.majorHistory(account).zipWithNext().lastOrNull { (_, b) ->

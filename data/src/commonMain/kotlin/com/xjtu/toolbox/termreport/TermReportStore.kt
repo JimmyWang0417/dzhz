@@ -1,66 +1,47 @@
 package com.xjtu.toolbox.termreport
 
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.util.AppJson
-import kotlinx.serialization.Serializable
 import java.io.File
 
-/** 存档卡片展示用的轻量元信息（主称号 + 一行摘要）。 */
-@Serializable
-data class TermReportMeta(
-    val title: String,
-    val summary: String = "",
-    val updatedAt: Long = 0L,
-    /** 生成时这学期的成绩出齐没有：没出齐的存档，等成绩出齐后打开会自动重算成完整的一份。 */
-    val gradesComplete: Boolean = false,
-)
+private class FileReportDocuments(private val directory: File) : ReportDocuments {
+    override fun read(name: String): String? = File(directory, name).takeIf { it.isFile }?.readText()
 
-/**
- * 生成过的学期总结，存成 HTML（目录由 [TermReportEnv.reportsDir] 给，换包清缓存不会丢），按账号分目录。
- * 存的是成品页面而不是数据，以后改了模板或数据结构，旧总结照样能打开。
- */
-object TermReportStore {
-    private fun dir(env: TermReportEnv) = env.reportsDir(AccountContext.activeAccountId)
-
-    /** [meta] 存称号与摘要给往期列表展示。 */
-    fun save(env: TermReportEnv, code: String, html: String, meta: TermReportMeta? = null) {
-        val d = dir(env).apply { mkdirs() }
-        File(d, "$code.html").writeText(html)
-        // 旧版本还另存过一份给小岱的纯文本摘要，这里顺手清掉
-        File(d, "$code.txt").delete()
-        if (meta != null) {
-            runCatching { File(d, "$code.meta.json").writeText(AppJson.encodeToString(meta)) }
-        }
+    override fun write(name: String, content: String) {
+        directory.mkdirs()
+        File(directory, name).writeText(content)
     }
 
-    fun meta(env: TermReportEnv, code: String): TermReportMeta? =
-        File(dir(env), "$code.meta.json").takeIf { it.isFile }?.let { f ->
-            runCatching { AppJson.decodeFromString<TermReportMeta>(f.readText()) }.getOrNull()
-        }
+    override fun remove(name: String) {
+        File(directory, name).delete()
+    }
 
-    fun load(env: TermReportEnv, code: String): String? =
-        File(dir(env), "$code.html").takeIf { it.isFile }?.readText()
-
-    /** 存过的学期码，新的在前。 */
-    fun codes(env: TermReportEnv): List<String> =
-        dir(env).listFiles { f -> f.extension == "html" }?.map { it.nameWithoutExtension }?.sortedDescending().orEmpty()
+    override fun names(): Set<String> = directory.list()?.toSet().orEmpty()
 }
 
-/** 生成过的年度总结：和学期总结同一个目录下的 `year/` 子目录，按年份存。 */
+object TermReportStore {
+    private fun archive(env: TermReportEnv) =
+        ReportArchive(FileReportDocuments(env.reportsDir(AccountContext.activeAccountId)))
+
+    fun save(env: TermReportEnv, code: String, html: String, meta: TermReportMeta? = null) =
+        archive(env).saveTerm(code, html, meta)
+
+    fun meta(env: TermReportEnv, code: String): TermReportMeta? = archive(env).termMeta(code)
+
+    fun load(env: TermReportEnv, code: String): String? = archive(env).loadTerm(code)
+
+    fun codes(env: TermReportEnv): List<String> = archive(env).termCodes()
+}
+
 object YearReportStore {
-    private fun dir(env: TermReportEnv, account: String? = AccountContext.activeAccountId) = File(env.reportsDir(account), "year")
+    private fun archive(env: TermReportEnv, account: String? = AccountContext.activeAccountId) =
+        ReportArchive(FileReportDocuments(File(env.reportsDir(account), "year")))
 
-    /** [account]：开始生成时的账号。生成到一半切了账号，也写回原账号的目录，不覆盖新账号同一年的存档。 */
-    fun save(env: TermReportEnv, account: String?, year: Int, html: String) {
-        val d = dir(env, account).apply { mkdirs() }
-        File(d, "$year.html").writeText(html)
-    }
+    /** 始终使用开始生成时的账号分区。 */
+    fun save(env: TermReportEnv, account: String?, year: Int, html: String) = archive(env, account).saveYear(year, html)
 
-    fun load(env: TermReportEnv, year: Int): String? = File(dir(env), "$year.html").takeIf { it.isFile }?.readText()
+    fun load(env: TermReportEnv, year: Int): String? = archive(env).loadYear(year)
 
-    /** 存过的年份，新的在前。 */
-    fun years(env: TermReportEnv): List<Int> =
-        dir(env).listFiles { f -> f.extension == "html" }?.mapNotNull { it.nameWithoutExtension.toIntOrNull() }?.sortedDescending().orEmpty()
+    fun years(env: TermReportEnv): List<Int> = archive(env).years()
 }
 
 /** 「2025-2026-1」→「2025-2026 第一学期」。 */

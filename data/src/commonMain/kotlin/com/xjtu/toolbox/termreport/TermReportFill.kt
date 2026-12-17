@@ -438,13 +438,7 @@ class YearDataFill(private val env: TermReportEnv, private val year: Int, privat
     }
 }
 
-/** 学期码 → 中文名：「2025-2026-2」→「2025-2026学年第二学期」。 */
-fun termNameOf(code: String): String {
-    val parts = code.split('-')
-    if (parts.size != 3) return code
-    val n = when (parts[2]) { "1" -> "一"; "2" -> "二"; "3" -> "三"; else -> parts[2] }
-    return "${parts[0]}-${parts[1]}学年第${n}学期"
-}
+fun termNameOf(code: String): String = reportTermName(code)
 
 /**
  * 按学期码找学期：先看校历 / 本机记过的，没有就问教务要开学日和周数。调试版指定学期时用。
