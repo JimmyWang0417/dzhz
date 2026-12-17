@@ -64,3 +64,6 @@
 **/attendance/AppAttendanceSource.kt
 **/attendance/AttendanceRecordStore.kt
 **/attendance/RecordingAttendanceSource.kt
+**/auth/LandingCasLogin.kt
+**/judge/QmsJudgeApi.kt
+**/judge/QmsJudgeSource.kt

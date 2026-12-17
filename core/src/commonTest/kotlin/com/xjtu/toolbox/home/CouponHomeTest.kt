@@ -7,6 +7,8 @@ import com.xjtu.toolbox.iclassface.IclassfaceSource
 import com.xjtu.toolbox.coupon.*
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.judge.*
+import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.util.campusDateTimeOf
@@ -129,6 +131,47 @@ class CouponHomeTest {
             assertNull(feed.read())
             assertEquals(2, calls)
         } finally {
+            store.clear()
+        }
+    }
+
+    @Test fun judgeRefreshAndPageShareTodoCountsAndIgnoreLateAccountResults() = runTest {
+        val account = "judge-fixture"
+        val store = keyValueStore("test_judge_summary")
+        store.clear()
+        val cache = KeyValueScheduleCacheStore(store)
+        var current = true
+        var beforeReturn: () -> Unit = {}
+        val judge = object : JudgeSource<String> {
+            override val confirmText = ""
+            override fun card(q: String): JudgeCard = error("not a screen")
+            override suspend fun judge(q: String): Unit = error("no writes during refresh")
+            override suspend fun load(): Pair<List<String>, List<String>> {
+                beforeReturn()
+                return listOf("a", "b") to listOf("c")
+            }
+        }
+        val feeds = AccountHomeFeeds(account, cache, source { error("not a coupon request") },
+            { current }, { if (current) it() }, judge = judge)
+        try {
+            for (type in listOf(AccountType.POSTGRADUATE, AccountType.UNDERGRADUATE)) {
+                val feed = feeds.entries(type).single { it.route == AppRoute.Judge }
+                assertEquals(604_800_000L, feed.ttlMs)
+                assertEquals(HomeStat("2/3 门待评", "共 3 门"), feed.read())
+                assertEquals(1, InboxStore.load(account).todos[InboxCategories.JUDGE].orEmpty().size)
+            }
+            val feed = feeds.entries(AccountType.UNDERGRADUATE).single { it.route == AppRoute.Judge }
+            beforeReturn = { JudgeStatus.publish(cache, 0, 3, account) }
+            feed.read()
+            assertEquals("已评完", MobileHomeSummaries.read(cache, AppRoute.Judge.id)?.value)
+            assertTrue(InboxStore.load(account).todos[InboxCategories.JUDGE].isNullOrEmpty())
+            JudgeStatus.publish(cache, 0, 0, account)
+            beforeReturn = { current = false }
+            assertNull(feed.read())
+            assertNull(MobileHomeSummaries.read(cache, AppRoute.Judge.id))
+            assertTrue(InboxStore.load(account).todos[InboxCategories.JUDGE].isNullOrEmpty())
+        } finally {
+            InboxStore.clearAccount(account)
             store.clear()
         }
     }

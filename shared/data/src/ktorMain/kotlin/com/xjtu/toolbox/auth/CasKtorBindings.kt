@@ -174,7 +174,12 @@ class CasClient internal constructor(
         request: CasRequest,
         followRedirects: Boolean = true,
         sameOriginOnly: Boolean = false,
+        bodyMethod: HttpMethod = HttpMethod.Post,
     ): CasResponse {
+        if (bodyMethod != HttpMethod.Post) {
+            require(!followRedirects && request.json != null && request.form == null &&
+                (bodyMethod == HttpMethod.Put || bodyMethod == HttpMethod.Patch))
+        }
         var current = casUrlOrNull(request.url) ?: throw IOException("认证请求地址无效")
         var forwardBody = request.form != null || request.json != null
         var forwardHeaders = true
@@ -187,7 +192,7 @@ class CasClient internal constructor(
                 headers.append(HttpHeaders.UserAgent, APP_UA)
                 if (forwardHeaders) request.headers.forEach { (k, v) -> headers.append(k, v) }
                 if (forwardBody) {
-                    method = HttpMethod.Post
+                    method = bodyMethod
                     request.form?.let { fields ->
                         val form = FormDataContent(Parameters.build { fields.forEach { (k, v) -> append(k, v) } })
                         setBody(form, TypeInfo(FormDataContent::class))

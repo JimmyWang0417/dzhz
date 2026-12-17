@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.judge
 
-import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeBoolean
@@ -18,11 +17,30 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import kotlin.math.pow
 import kotlin.math.roundToLong
+
+internal object QmsProtocol {
+    const val HOST = "qms.xjtu.edu.cn"
+    const val BASE = "https://$HOST"
+    const val LOGIN_URL = "$BASE/quality-client/my/tasks"
+    const val TASKS_PATH = "/api/quality/my/tasks?planStatus=IN_PROGRESS"
+    const val TASKS_API = BASE + TASKS_PATH
+}
+
+internal class QmsRequest(val method: String, path: String, val json: String?) {
+    init {
+        require(path.startsWith("/api/quality/") && ".." !in path &&
+            path.none { it.isISOControl() || it in "%#\\" })
+        require(if (json == null) method == "GET" else method == "PUT" || method == "PATCH")
+    }
+    val url = QmsProtocol.BASE + path
+    val headers = mapOf(
+        "Accept" to "application/json, text/plain, */*",
+        "Referer" to QmsProtocol.LOGIN_URL,
+        "X-Requested-With" to "XMLHttpRequest",
+    )
+}
 
 /** 一门课一位（组）教师的一份问卷；[responseId] 是 QMS 的答卷 id，提交和撤回都靠它。 */
 data class QmsQuestionnaire(
@@ -45,17 +63,10 @@ class QmsException(message: String) : RuntimeException(message)
  * 学生评教 QMS（畅评 TronGauge）接口，协议参照 XJTUToolBox #90。
  * 流程：任务列表 → 每个任务按 DRAFT / ENABLED 拉分组课程 → 每份答卷取详情、按题型填满分 → PUT 提交。
  */
-class QmsJudgeApi(private val site: SiteSession) {
+class QmsJudgeApi(private val site: QmsSite) {
 
     private suspend fun request(method: String, path: String, body: JsonElement? = null): JsonElement? {
-        val req = Request.Builder()
-            .url("$BASE$path")
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Referer", "$BASE/quality-client/my/tasks")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .method(method, body?.toString()?.toRequestBody(JSON))
-            .build()
-        val (code, text) = site.executeWithReAuth(req).use { it.code to it.body.string() }
+        val (code, text) = site.requestQms(QmsRequest(method, path, body?.toString()))
         if (code >= 400) throw QmsException(errorMessage(code, text))
         return if (text.isBlank()) null else text.safeParseJson()
     }
@@ -81,11 +92,11 @@ class QmsJudgeApi(private val site: SiteSession) {
 
     /** 进行中的学生评教任务（QMS 里还有别的业务的任务，按 business_code 筛掉）。 */
     private suspend fun tasks(): List<JsonObject> =
-        request("GET", "/api/quality/my/tasks?planStatus=IN_PROGRESS").dataArray("任务列表")
+        request("GET", QmsProtocol.TASKS_PATH).dataArray("任务列表")
             .filter { it.plan()?.get("business_code").safeString() == BUSINESS }
 
     private suspend fun groupedCourses(taskId: String, status: String): List<JsonObject> =
-        request("GET", "/api/quality/tasks/$taskId/$BUSINESS/grouped-courses?status=$status&page=0&size=1000&tableMode=CARD")
+        request("GET", "/api/quality/tasks/${segment(taskId)}/$BUSINESS/grouped-courses?status=$status&page=0&size=1000&tableMode=CARD")
             .dataArray("课程列表")
 
     /** (未评, 已评)。 */
@@ -134,7 +145,7 @@ class QmsJudgeApi(private val site: SiteSession) {
 
     /** 全部按最好一档填好并提交（主观题填 [comment]）。 */
     suspend fun submitBest(q: QmsQuestionnaire, comment: String = DEFAULT_COMMENT) {
-        val detail = (request("GET", "/api/quality/responses/${q.responseId}") as? JsonObject)?.obj("data")
+        val detail = (request("GET", "/api/quality/responses/${segment(q.responseId)}") as? JsonObject)?.obj("data")
         val response = detail?.obj("response") ?: throw QmsException("无法读取 QMS 问卷详情")
         val payload = buildJsonObject {
             put("response", response)
@@ -147,12 +158,12 @@ class QmsJudgeApi(private val site: SiteSession) {
             put("more_survey_answers", surveyAnswers(detail, comment))
             put("status", "ENABLED")
         }
-        request("PUT", "/api/quality/more-survey/responses/${q.responseId}", payload)
+        request("PUT", "/api/quality/more-survey/responses/${segment(q.responseId)}", payload)
     }
 
     /** 撤回成草稿，之后可以重新提交。 */
     suspend fun recall(q: QmsQuestionnaire) {
-        request("PATCH", "/api/quality/$BUSINESS/surveys/${q.responseId}/status", buildJsonObject { put("status", "DRAFT") })
+        request("PATCH", "/api/quality/$BUSINESS/surveys/${segment(q.responseId)}/status", buildJsonObject { put("status", "DRAFT") })
     }
 
     private fun surveyAnswers(detail: JsonObject, comment: String): JsonArray {
@@ -259,9 +270,10 @@ class QmsJudgeApi(private val site: SiteSession) {
     }
 
     companion object {
-        private const val BASE = "https://qms.xjtu.edu.cn"
+        private val ID = Regex("[A-Za-z0-9_~-]+(?:\\.[A-Za-z0-9_~-]+)*")
+        private fun segment(id: String): String =
+            id.takeIf(ID::matches) ?: throw QmsException("QMS 标识格式异常")
         private const val BUSINESS = "student-evaluation"
-        private val JSON = "application/json".toMediaType()
         const val DEFAULT_COMMENT = "该课程整体教学情况良好，暂无进一步建议。"
 
         /** 不够字数时依次接上的补充句：每句意思不同，要求五十字、一百字也能补够而不是一句话重复。 */

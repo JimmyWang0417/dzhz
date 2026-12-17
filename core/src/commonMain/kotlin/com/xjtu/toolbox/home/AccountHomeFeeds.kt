@@ -4,6 +4,8 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.coupon.CouponSource
 import com.xjtu.toolbox.iclassface.IclassfaceSource
+import com.xjtu.toolbox.judge.JudgeSource
+import com.xjtu.toolbox.judge.JudgeStatus
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.todayOnCampus
@@ -31,8 +33,15 @@ class AccountHomeFeeds(
     private val canQuery: () -> Boolean,
     private val publishIfCurrent: (() -> Unit) -> Unit,
     private val checkins: IclassfaceSource? = null,
+    private val judge: JudgeSource<*>? = null,
 ) {
     internal fun entries(type: AccountType) = listOfNotNull(
+        judge?.let { source ->
+            feed(AppRoute.Judge, JudgeStatus.TTL_MS, LoginType.QMS) {
+                val counts = JudgeStatus.counts(source)
+                Result(counts.summary) { JudgeStatus.publishTodo(counts.todo, account) }
+            }
+        },
         checkins?.let { source ->
             feed(AppRoute.Iclassface, CheckinHome.TTL_MS, LoginType.ICLASSFACE) {
                 Result(CheckinHome.load(source))
@@ -45,7 +54,7 @@ class AccountHomeFeeds(
         },
     ).filter { it.appliesTo(type) }
 
-    private class Result(val stat: HomeStat, val publish: () -> Unit = {})
+    private class Result(val stat: HomeStat?, val publish: () -> Unit = {})
 
     private fun feed(route: AppRoute, ttl: Long, login: LoginType, query: suspend () -> Result?) =
         HomeFeed(route, ttl, login) {
@@ -59,7 +68,7 @@ class AccountHomeFeeds(
                     if (before == MobileHomeSummaries.read(cache, route.id)) {
                         result.publish()
                         val stat = result.stat
-                        MobileHomeSummaries.push(cache, route, stat.value, stat.detail, stat.lines, stat.count)
+                        MobileHomeSummaries.push(cache, route, stat?.value, stat?.detail, stat?.lines.orEmpty(), stat?.count)
                     }
                 }
                 result.stat

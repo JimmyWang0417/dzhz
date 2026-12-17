@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.judge.*
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.pay.PaymentCodeApiCore
@@ -821,6 +822,79 @@ class CampusSessionTest {
             session.applyIdentityType(AccountType.UNDERGRADUATE)
             assertEquals(200, session.attendanceRead(AttendanceRead.PROFILE, null).first)
             assertEquals(listOf(AttendanceLogin.UNDERGRAD_HOST, AttendanceLogin.HOST, AttendanceLogin.GRADUATE_HOST), hosts)
+        }
+    }
+
+    @Test fun qmsReadsRenewOnlyOnceAndNeverFollowAnUnknownRedirect() = runBlocking {
+        var logins = 0
+        var queries = 0
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(QmsProtocol.LOGIN_URL) -> { logins++; respond("landing") }
+                Url(QmsProtocol.TASKS_API) -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals(QmsProtocol.LOGIN_URL, request.headers["Referer"])
+                    when (++queries) {
+                        1, 3, 4 -> respond("<html>expired</html>")
+                        2 -> respond("""{"data":[]}""")
+                        5 -> redirect("https://example.invalid/unknown")
+                        else -> error("unexpected retry")
+                    }
+                }
+                else -> error("unexpected target")
+            }
+        }) { session ->
+            val source = QmsJudgeSource(QmsSite { session.qms(it, interactive = true) })
+            assertTrue(source.load().first.isEmpty())
+            assertEquals(2, logins)
+            assertFailsWith<AuthExpiredException> { source.load() }
+            assertEquals(4, queries)
+            assertFailsWith<CampusHttpError> { source.load() }
+            assertEquals(5, queries)
+        }
+    }
+
+    @Test fun qmsWritesAreNotReplayedAndKeepTheServerValidationError() = runBlocking {
+        var submits = 0
+        var recalls = 0
+        val item = QmsQuestionnaire("q-fixture", "", "", emptyList(), "DRAFT")
+        withSession(handler = { request ->
+            when (request.url.encodedPath) {
+                "/quality-client/my/tasks" -> respond("landing")
+                "/api/quality/responses/q-fixture" -> respond(
+                    """{"data":{"response":{},"labelSurvey":[{"survey":{"id":"fixture","questions":[]}}]}}"""
+                )
+                "/api/quality/more-survey/responses/q-fixture" -> {
+                    assertEquals(HttpMethod.Put, request.method)
+                    assertContains(request.bodyText(), "ENABLED")
+                    submits++
+                    redirect(CAS_LOGIN)
+                }
+                "/api/quality/student-evaluation/surveys/q-fixture/status" -> {
+                    assertEquals(HttpMethod.Patch, request.method)
+                    assertEquals("""{"status":"DRAFT"}""", request.bodyText())
+                    when (++recalls) {
+                        1 -> respond("", HttpStatusCode.Unauthorized)
+                        2 -> respond("""{"violations":[{"field":"id","message":"invalid"}]}""", HttpStatusCode.BadRequest)
+                        else -> error("unexpected replay")
+                    }
+                }
+                else -> error("unexpected target")
+            }
+        }) { session ->
+            val source = QmsJudgeSource(QmsSite { session.qms(it, interactive = true) })
+            assertFailsWith<AuthExpiredException> { source.judge(item) }
+            assertEquals(1, submits)
+            assertFailsWith<AuthExpiredException> { source.undo(item) }
+            assertEquals(1, recalls)
+            assertEquals("id: invalid", assertFailsWith<QmsException> { source.undo(item) }.message)
+            assertEquals(2, recalls)
+            assertFailsWith<IllegalArgumentException> {
+                session.qms(QmsRequest("PATCH", "/api/quality/fixture", "{}"), interactive = false)
+            }
+            for (bad in listOf("..", "bad/id", "id?query", "%2F", "bad#fragment")) {
+                assertFailsWith<QmsException> { source.undo(item.copy(responseId = bad)) }
+            }
         }
     }
 

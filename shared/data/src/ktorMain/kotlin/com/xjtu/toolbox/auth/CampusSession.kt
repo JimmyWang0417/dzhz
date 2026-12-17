@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.judge.QmsProtocol
+import com.xjtu.toolbox.judge.QmsRequest
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.pay.PaymentEndpoint
@@ -140,6 +142,7 @@ internal class CampusSession(
                     LoginType.LMS -> LmsLogin(client, visitor, key)
                     LoginType.DZPZ -> DzpzLogin(client, visitor, key)
                     LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
+                    LoginType.QMS -> LandingCasLogin(QmsProtocol.LOGIN_URL, QmsProtocol.HOST, client, visitor, key)
                     LoginType.ATTENDANCE -> AttendanceLogin(client, visitor, key, identityType.value.toXjtuLoginAccountType())
                     LoginType.ICLASSFACE -> com.xjtu.toolbox.iclassface.IclassfaceLogin(client, visitor, key)
                     LoginType.COUPON -> CouponLogin(client, visitor, key)
@@ -182,6 +185,32 @@ internal class CampusSession(
         if (code !in setOf(301, 302, 303, 307, 308)) return false
         val dest = casHeader(HttpHeaders.Location)?.let(::casUrlOrNull) ?: return false
         return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
+    }
+
+    /** 只重试读取。问卷提交和撤回即使遇到登录跳转也不自动重发。 */
+    internal suspend fun qms(query: QmsRequest, interactive: Boolean): Pair<Int, String> = inSession {
+        val type = LoginType.QMS
+        val read = query.method == "GET"
+        require(read || interactive)
+        val request = CasRequest(query.url, query.headers, json = query.json)
+        repeat(if (read) 2 else 1) {
+            val site = ensure(type, interactive)
+            val response = client.exchange(
+                request, followRedirects = false,
+                bodyMethod = if (read) HttpMethod.Post else HttpMethod.parse(query.method),
+            )
+            currentCoroutineContext().ensureActive()
+            val text = response.casText()
+            if (response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||
+                (response.code in 200..299 && (response.casHeader(HttpHeaders.ContentType)
+                    ?.contains("text/html", ignoreCase = true) == true || text.trimStart().startsWith('<')))) {
+                lock.withLock { if (sites[type] === site) sites.remove(type) }
+            } else {
+                if (response.code in 300..399) throw CampusHttpError(response.code)
+                return@inSession response.code to text
+            }
+        }
+        throw AuthExpiredException(type.label)
     }
 
     internal suspend fun attendanceRead(endpoint: AttendanceRead, json: String?): Pair<Int, String> {

@@ -1,8 +1,8 @@
 package com.xjtu.toolbox.judge
 
-import android.content.Context
 import com.xjtu.toolbox.home.HomeStat
-import com.xjtu.toolbox.home.HomeStats
+import com.xjtu.toolbox.home.MobileHomeSummaries
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
@@ -14,7 +14,18 @@ import com.xjtu.toolbox.nav.AppRoute
  * 首页刷新一周才查一次评教（开没开评教窗口一周内不会反复变），所以只靠它的话，用户评完后待办还要挂到下一轮。
  * 评教页每次拉到列表也走这里：评完、一键评教、撤回之后，待办和首页摘要当场跟着变。
  */
-internal object JudgeStatus {
+object JudgeStatus {
+    const val TTL_MS = 7L * 24 * 60 * 60 * 1000
+
+    data class Counts(val todo: Int, val done: Int) {
+        val summary get() = stat(todo, done)
+    }
+
+    suspend fun counts(source: JudgeSource<*>): Counts {
+        val (pending, completed) = source.load()
+        return Counts(pending.size, completed.size)
+    }
+
     /** 首页那格的摘要；一门都没有（不在评教期）时为 null。 */
     fun stat(todo: Int, done: Int): HomeStat? {
         val all = todo + done
@@ -35,9 +46,9 @@ internal object JudgeStatus {
     }
 
     /** 评教页拉到了最新列表：待办和首页摘要一起更新。 */
-    fun publish(context: Context, todo: Int, done: Int, account: String?) {
+    fun publish(cache: ScheduleCacheStore, todo: Int, done: Int, account: String?) {
         publishTodo(todo, account)
         val stat = stat(todo, done)
-        HomeStats.push(context, AppRoute.Judge, stat?.value, stat?.detail, accountId = account)
+        MobileHomeSummaries.push(cache, AppRoute.Judge, stat?.value, stat?.detail)
     }
 }

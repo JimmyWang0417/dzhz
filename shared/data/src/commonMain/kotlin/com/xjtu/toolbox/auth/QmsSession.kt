@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.judge.QmsProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -27,8 +28,8 @@ class QmsSession : CasSiteSession(SITE_KEY, "学生评教", mustUseWebVpn = fals
 
     companion object {
         const val SITE_KEY = "qms"
-        const val HOST = "qms.xjtu.edu.cn"
-        const val LOGIN_URL = "https://qms.xjtu.edu.cn/quality-client/my/tasks"
-        const val TASKS_API = "https://qms.xjtu.edu.cn/api/quality/my/tasks?planStatus=IN_PROGRESS"
+        const val HOST = QmsProtocol.HOST
+        const val LOGIN_URL = QmsProtocol.LOGIN_URL
+        const val TASKS_API = QmsProtocol.TASKS_API
     }
 }

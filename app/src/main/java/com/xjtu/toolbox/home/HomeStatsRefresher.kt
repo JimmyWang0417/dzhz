@@ -144,14 +144,12 @@ object HomeStatsRefresher {
             CommunityHome.load(com.xjtu.toolbox.community.SecureGithubSession.get())
         },
         // 评教：一周一次。开没开评教窗口在一周内不会反复变。
-        Source(AppRoute.Judge, 7 * DAY, LoginType.QMS) { _, site ->
+        Source(AppRoute.Judge, com.xjtu.toolbox.judge.JudgeStatus.TTL_MS, LoginType.QMS) { _, site ->
             site ?: return@Source null
             withContext(Dispatchers.IO) {
-                val (unfinished, finished) = com.xjtu.toolbox.judge.QmsJudgeApi(site).questionnaires()
-                Log.d(TAG, "judge: todo=${unfinished.size} done=${finished.size}")
-                // 与评教页同一处写（评完当场更新，见 JudgeStatus）
-                com.xjtu.toolbox.judge.JudgeStatus.publishTodo(unfinished.size, roundAccount)
-                com.xjtu.toolbox.judge.JudgeStatus.stat(unfinished.size, finished.size)
+                val counts = com.xjtu.toolbox.judge.JudgeStatus.counts(com.xjtu.toolbox.judge.QmsJudgeSource(site))
+                com.xjtu.toolbox.judge.JudgeStatus.publishTodo(counts.todo, roundAccount)
+                counts.summary
             }
         },
 

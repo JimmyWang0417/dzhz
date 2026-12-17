@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.xjtu.toolbox.feedback.*
+import com.xjtu.toolbox.judge.MobileJudgeScreen
+import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.game.MobileGame
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.OhosGameAudio
@@ -75,7 +77,7 @@ private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Attendance, AppRoute.Iclassface,
+    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -235,6 +237,7 @@ internal fun PhoneApp() {
                             }
                         },
                         checkins = accounts.checkins(epoch, interactive = false),
+                        judge = accounts.judge(epoch, interactive = false),
                     )
                 }
             }
@@ -653,6 +656,17 @@ internal fun PhoneApp() {
                                             }
                                         }
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open)
+                                        current == AppRoute.Judge -> MobileJudgeScreen(
+                                            source = remember(epoch, active?.accountId) { accounts.judge(epoch, interactive = true) },
+                                            account = active?.accountId,
+                                            cache = schedule.screenCache,
+                                            onBack = ::back,
+                                            publishIfCurrent = { publish ->
+                                                accounts.withIdentityLock {
+                                                    if (homeAccount != null && accounts.ownsSession(epoch, homeAccount.accountId)) publish()
+                                                }
+                                            },
+                                        )
                                         current == AppRoute.Attendance -> com.xjtu.toolbox.attendance.AttendanceScreen(
                                             source = remember(epoch, active?.accountId) {
                                                 accounts.attendance(epoch, active?.accountId.orEmpty())
