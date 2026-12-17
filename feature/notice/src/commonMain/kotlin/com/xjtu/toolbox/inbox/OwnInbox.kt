@@ -7,6 +7,7 @@ import com.xjtu.toolbox.bulletin.inboxId
 import com.xjtu.toolbox.community.CommunityActivity
 import com.xjtu.toolbox.community.CommunityActivityKind
 import com.xjtu.toolbox.library.MyBookingInfo
+import com.xjtu.toolbox.library.URGENT_BOOKING_ACTIONS
 import com.xjtu.toolbox.lms.LmsDue
 import com.xjtu.toolbox.lms.lmsInstant
 import com.xjtu.toolbox.nav.AppRoute
@@ -86,6 +87,12 @@ object OwnInbox {
             title = b.title, body = b.body, time = b.startsAt?.toEpochMilliseconds() ?: dated ?: Clock.System.now().toEpochMilliseconds(),
             route = b.url?.let { AppRoute.Browser(it).id },
         )
+    }
+
+    fun publishLibrary(booking: MyBookingInfo?, account: String?): String? {
+        val action = booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
+        InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { library(it, booking) }), account)
+        return action
     }
 
     /** 图书馆座位要马上做的事（入馆签到 / 中途返回），随每次查到的预约整块替换。 */

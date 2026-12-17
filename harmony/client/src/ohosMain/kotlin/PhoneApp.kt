@@ -42,6 +42,7 @@ import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
 import com.xjtu.toolbox.library.LibraryFocus
+import com.xjtu.toolbox.library.MobileLibraryPage
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
 import com.xjtu.toolbox.lms.LmsScreen
@@ -82,6 +83,7 @@ private val nativePages = setOf(
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
+    AppRoute.Library,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
@@ -793,6 +795,30 @@ internal fun PhoneApp() {
                                             focusFileUri = current.focusFileUri,
                                             dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
                                         )
+                                        current == AppRoute.Library -> {
+                                            val library = remember(epoch, active?.accountId) {
+                                                PhoneLibrary(accounts, epoch, active?.accountId, windowScope)
+                                            }
+                                            val hints = remember { keyValueStore("feature_hints") }
+                                            val previousHints = remember { keyValueStore("campus_hints") }
+                                            MobileLibraryPage(
+                                                source = library, onBack = ::back,
+                                                onBookingChanged = library::publishBooking,
+                                                reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
+                                                showFirstUseHint = !hints.getBoolean("library_hint_shown", false) &&
+                                                    !previousHints.getBoolean("library", false),
+                                                onFirstUseHintRead = { hints.putBoolean("library_hint_shown", true) },
+                                                scanner = { dismiss, onSeat ->
+                                                    MobileQrLoginScreen(
+                                                        transport = if (active == null) null else remember(epoch, active.accountId) {
+                                                            accounts.qrTransport(epoch, active.accountId)
+                                                        },
+                                                        nickname = active?.nickname, username = active?.accountId.orEmpty(),
+                                                        camera = phoneQrCamera, onBack = dismiss, onLibrarySeat = onSeat,
+                                                    )
+                                                },
+                                            )
+                                        }
                                         current in moreRoutes -> MorePage(current, ::back, ::open, publicFeeds, accountType, ::forwardToAgent)
                                     }
                                 }

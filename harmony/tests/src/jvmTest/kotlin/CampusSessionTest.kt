@@ -974,6 +974,60 @@ class CampusSessionTest {
         }
     }
 
+    @Test
+    fun libraryReadsRecoverOnceButBookingDoesNotReplay() = runBlocking {
+        val gateway = CampusSession.LIBRARY_GATEWAY
+        val origin = com.xjtu.toolbox.library.LibraryPages.BASE_URL
+        val read = com.xjtu.toolbox.library.LibraryRequest("$origin/my/")
+        val write = com.xjtu.toolbox.library.LibraryRequest(
+            "$origin/seat/?kid=A01&sp=north2east",
+            mapOf("Referer" to "$origin/seat/"),
+            mode = com.xjtu.toolbox.library.LibraryRequest.Mode.CHANGE,
+        )
+        var logins = 0
+        var reads = 0
+        var writes = 0
+        withSession(handler = { request ->
+            when (request.url.toString()) {
+                com.xjtu.toolbox.webvpn.WebVpnUrl.LOGIN_URL -> redirect("$gateway/seat/")
+                "$gateway/seat/" -> { logins++; respond("fixture 座位") }
+                "$gateway/my/" -> if (++reads == 1) redirect(CAS_LOGIN) else respond("synthetic booking")
+                "$gateway/seat/?kid=A01&sp=north2east" -> {
+                    writes++
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals("$gateway/seat/", request.headers["Referer"])
+                    redirect(CAS_LOGIN)
+                }
+                else -> error("Unexpected fixture request: ${request.url.encodedPath}")
+            }
+        }) { session ->
+            assertEquals("synthetic booking", session.libraryRequest(read).text)
+            assertEquals(2, reads)
+            assertTrue(logins >= 2)
+            val beforeWrite = logins
+            assertFailsWith<AuthExpiredException> { session.libraryRequest(write) }
+            assertEquals(1, writes)
+            assertEquals(beforeWrite, logins)
+            assertFailsWith<IllegalArgumentException> { session.libraryRequest(write.copy(mode = read.mode)) }
+        }
+    }
+
+    @Test
+    fun libraryGatewayRejectsForeignRefererAndNormalizesTheBookingLanding() {
+        val base = CampusSession.LIBRARY_GATEWAY
+        val proxy = LibraryGateway(base, "webvpn.xjtu.edu.cn")
+        val origin = com.xjtu.toolbox.library.LibraryPages.BASE_URL
+        val read = com.xjtu.toolbox.library.LibraryRequest("$origin/my/")
+        assertEquals("$base/my/", proxy.request(read).url)
+        assertFailsWith<IllegalArgumentException> { proxy.request(read.copy(headers = mapOf("Referer" to "https://example.invalid/"))) }
+        val response = CasResponse(Url("$base/seat/"), 302, byteArrayOf(), Headers.build { append("Location", "/my/") })
+        val destination = proxy.resolve(response, "/my/")
+        val parsed = proxy.response(response, destination, read.mode)
+        assertEquals("$origin/seat/", parsed.url)
+        assertEquals("$origin/my/", parsed.header("Location"))
+        assertNull(proxy.libraryUrl(Url("https://example.invalid/my/")))
+    }
+
     private suspend fun withSession(
         mfa: MfaCoordinator = MfaCoordinator(),
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,

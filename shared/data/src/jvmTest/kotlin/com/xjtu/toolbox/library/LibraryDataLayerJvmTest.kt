@@ -39,7 +39,12 @@ class LibraryDataLayerJvmTest {
                 val rewritten = request.url.newBuilder()
                     .scheme(local.scheme).host(local.host).port(local.port)
                     .build()
-                chain.proceed(request.newBuilder().url(rewritten).build())
+                val localResponse = chain.proceed(request.newBuilder().url(rewritten).build())
+                localResponse.newBuilder().request(request).apply {
+                    localResponse.header("Location")?.takeIf { it.startsWith("$base/") }?.let {
+                        header("Location", it.removePrefix(base))
+                    }
+                }.build()
             }
         }.build()
         try {
@@ -113,7 +118,7 @@ class LibraryDataLayerJvmTest {
     // ══════ 写路径 ══════
 
     @Test
-    fun `写：预约成功落在 my 页（重定向即成功）`() = withLibraryServer { api, _ ->
+    fun `写：预约通过我的预约页确认后才算成功`() = withLibraryServer { api, _ ->
         val result = api.bookSeat("A01", "north2east", autoSwap = false)
         assertTrue(result.success, "应成功：${result.message}")
         assertContains(result.message, "预约成功")

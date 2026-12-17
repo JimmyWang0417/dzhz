@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.library.LibraryBookingQuery
+import com.xjtu.toolbox.library.LibraryRequest
+import com.xjtu.toolbox.library.LibraryResponse
 import com.xjtu.toolbox.platform.elapsedRealtimeMs
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.judge.QmsProtocol
@@ -373,6 +376,56 @@ internal class CampusSession(
     suspend fun requestTranscript(request: CasRequest): CasResponse = inSession {
         require(casAtSite(request.url, DzpzLogin.HOST) && request.json == null)
         requestSite(LoginType.DZPZ, request, interactive = true, sameOriginOnly = true)
+    }
+
+    internal suspend fun libraryRequest(call: LibraryRequest): LibraryResponse = inSession {
+        val type = LoginType.LIBRARY
+        val proxy = LibraryGateway(LIBRARY_GATEWAY, WEBVPN_HOST)
+        val request = proxy.request(call)
+        val mayRetry = call.mode == LibraryRequest.Mode.READ || call.mode == LibraryRequest.Mode.IMAGE
+        val attempts = if (mayRetry) 2 else 1
+        for (attempt in 0 until attempts) {
+            val site = ensure(type, call.interactive)
+            var next = request
+            for (hop in 0..5) {
+                val response = client.exchange(next, followRedirects = false)
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                val location = response.casHeader(HttpHeaders.Location)
+                val redirect = if (response.code in 300..399 && location != null) {
+                    proxy.resolve(response, location)
+                } else null
+                val expired = response.code == 401 || WebVpnUrl.isLoginLanding(response.casUrl) ||
+                    (redirect != null && (WebVpnUrl.isLoginLanding(redirect) || XJTULogin.isCasLoginUrl(redirect))) ||
+                    (call.mode != LibraryRequest.Mode.IMAGE &&
+                        LibraryBookingQuery.isRedirectedToLogin(response.casText(), response.casUrl.toString()))
+                if (expired) {
+                    lock.withLock {
+                        if (sites[type] === site) {
+                            sites.remove(type)
+                            webVpnExpired = true
+                        }
+                    }
+                    if (attempt + 1 == attempts) throw AuthExpiredException(type.label)
+                    break
+                }
+                if (redirect != null && mayRetry && response.code in setOf(301, 302, 303, 307, 308)) {
+                    val canonical = proxy.libraryUrl(redirect) ?: throw IOException("图书馆跳转地址无效")
+                    // A GET redirect may only lead to another read of the same service.
+                    next = proxy.request(call.copy(url = canonical))
+                } else {
+                    return@inSession proxy.response(response, redirect, call.mode)
+                }
+                if (hop == 5) throw IOException("图书馆跳转过多")
+            }
+        }
+        throw AuthExpiredException(type.label)
+    }
+
+    internal suspend fun refreshLibraryLogin() = inSession {
+        lock.withLock { sites.remove(LoginType.LIBRARY); webVpnExpired = true }
+        ensure(LoginType.LIBRARY, interactive = true)
+        Unit
     }
 
     suspend fun request(url: String, body: String?, interactive: Boolean): String = inSession {

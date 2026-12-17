@@ -104,6 +104,43 @@ class LibraryPortableTest {
         assertEquals(LibrarySeatStatus.NotFound, LibrarySeatPage.checked(title + "<body>没有该座位</body>"))
     }
 
+    @Test fun mutationRedirectRequiresAConfirmedSeat() = runBlocking {
+        val requests = mutableListOf<LibraryRequest>()
+        val otherBooking = """
+            <div class="well"><div class="cta-contents"><hr>一区&nbsp;A02</div>
+            <div class="cta-button"><h3>已预约</h3></div></div>
+        """
+        val api = LibraryService(exchange = { call ->
+            requests.add(call)
+            if (call.mode == LibraryRequest.Mode.CHANGE) {
+                LibraryResponse(call.url, 302, "") { if (it == "Location") url else null }
+            } else LibraryResponse(call.url, 200, otherBooking)
+        })
+        val result = api.bookSeat("A01", "north2east", autoSwap = false)
+        assertFalse(result.success)
+        assertContains(result.message, "暂未确认")
+        assertEquals(listOf(LibraryRequest.Mode.CHANGE, LibraryRequest.Mode.READ), requests.map { it.mode })
+        assertFalse(api.executeAction("https://example.invalid/my/?cancel=1&ri=12").success)
+        assertFalse(api.executeAction("$url?cancel=1&ri=12&another=1").success)
+        assertEquals(2, requests.size)
+    }
+
+    @Test fun restoringTheCampusNeverStartsInteractiveLogin() = runBlocking {
+        val form = """
+            <form><input name="csrf_token" value="test"><input id="email" value=""><input id="tel" value="">
+            <select id="rplace"><option value="east" selected>兴庆</option></select></form>
+        """
+        val calls = mutableListOf<LibraryRequest>()
+        val service = LibraryService(exchange = { request ->
+            assertFalse(request.interactive)
+            calls.add(request)
+            if (request.mode == LibraryRequest.Mode.CHANGE) LibraryResponse(request.url, 303, "")
+            else LibraryResponse(request.url, 200, form)
+        })
+        assertTrue(service.switchCampus(LibraryCampus.XINGQING, interactive = false))
+        assertEquals(listOf(LibraryRequest.Mode.READ, LibraryRequest.Mode.CHANGE, LibraryRequest.Mode.READ), calls.map { it.mode })
+    }
+
     @Test fun layoutRejectsNonFiniteCoordinates() {
         val layout = LibraryPages.parseSeatLayout("""{"A":["NaN",0,1,1],"B":[0,1,"Infinity",1],"C":[0,1,1,1]}""")
         assertEquals(listOf("C"), layout.seats.map { it.seatId })

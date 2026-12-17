@@ -1,113 +1,73 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.account.KtorAccounts
 import com.xjtu.toolbox.library.*
-import com.xjtu.toolbox.util.AppJson
-import com.xjtu.toolbox.util.safeInt
-import com.xjtu.toolbox.util.safeStringOrNull
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.*
+import com.xjtu.toolbox.inbox.OwnInbox
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
-private const val LIBRARY = com.xjtu.toolbox.auth.CampusSession.LIBRARY_GATEWAY
-private val validFloors = LibraryCampus.entries.flatMap { it.floorCodes }.toSet()
-private val areaCodePattern = Regex("[a-zA-Z0-9]{1,64}")
-
-internal class PhoneLibrary : LibrarySource {
-    override val canBook = false
-    override val hasSeatPlan = true
-    private var current: LibraryCampus? = null
-    private var stats = emptyMap<String, AreaStats>()
-    private var labels = LibraryQrArea.entries.associate { it.code to it.areaLabel }
-    private var floors = LibraryQrArea.entries.associate { it.code to it.floorCode }
-    private val session = Mutex()
-    private val http = campusTransport(com.xjtu.toolbox.account.AccountContext.switchEpoch, interactive = true)
-
-    private suspend fun request(path: String): String {
-        val html = try { http.request(LIBRARY + path, null) }
-        catch (_: TimeoutCancellationException) { error("图书馆连接超时，请稍后重试") }
-        if ("id=\"loginForm\"" in html || "name=\"execution\"" in html) throw Expired()
-        return html
-    }
-
-    override suspend fun campus(): LibraryCampus? = session.withLock {
-        current = LibraryPages.selectedCampus(request("/modify"))
-        current
-    }
-
-    private suspend fun json(path: String): JsonObject {
-        val body = request(path)
-        if (!body.trimStart().startsWith('{')) throw Expired()
-        val data = AppJson.parseToJsonElement(body).jsonObject
-        val counts = (data["scount"] as? JsonObject)?.mapNotNull { (code, value) ->
-            val count = value as? JsonArray ?: return@mapNotNull null
-            if (count.size < 2) return@mapNotNull null
-            val total = count[0].safeInt(-1)
-            val available = count[1].safeInt(-1)
-            if (available !in 0..total) null else code to AreaStats(available, total)
-        }?.toMap()
-        if (!counts.isNullOrEmpty()) stats = counts
-        return data
-    }
-
-    private suspend fun floor(code: String): Map<String, String> {
-        require(code in validFloors)
-        val areas = json("/qspace?lang=zh&floor=$code")["sp"] as? JsonObject ?: error("未能读取图书馆区域")
-        val names = areas.mapNotNull { (id, value) ->
-            if (!areaCodePattern.matches(id)) return@mapNotNull null
-            value.safeStringOrNull()?.takeIf(String::isNotBlank)?.let { id to it }
-        }.toMap()
-        labels = labels + names
-        floors = floors + names.keys.associateWith { code }
-        return names
-    }
-
-    override suspend fun areas(floorCode: String) = session.withLock { floor(floorCode) }
-
-    // qspace selects the active floor in the server session. Prevent concurrent
-    // floor previews from switching the floor between qspace and qseat.
-    private suspend fun queryArea(areaCode: String, layout: Boolean): JsonObject = session.withLock {
-        require(areaCodePattern.matches(areaCode))
-        val selectedFloor = floors[areaCode] ?: error("未知阅览区")
-        check(areaCode in floor(selectedFloor)) { "该阅览区不属于当前校区" }
-        json(if (layout) "/qseatuist?sp=$areaCode" else "/qseat?sp=$areaCode")
-    }
-
-    override suspend fun seats(areaCode: String): SeatResult {
-        val rows = queryArea(areaCode, false)["seat"] as? JsonObject ?: error("未能识别座位列表")
-        val list = rows.map { (id, value) -> SeatInfo(id, value.safeInt(-1) == 0) }
-            .sortedWith(compareBy({ it.seatId.firstOrNull(Char::isLetter) ?: ' ' },
-                { it.seatId.filter(Char::isDigit).toIntOrNull() ?: 0 }))
-        return SeatResult.Success(list, stats)
-    }
-
-    override suspend fun seatLayout(areaCode: String) = LibraryPages.parseSeatLayout(queryArea(areaCode, true))
-
-    // The shared renderer has vector plans for all 33 catalogued areas. No JPEG
-    // transfer is required. In particular, never invent coordinates or live status.
-    override suspend fun planBase(areaCode: String): ByteArray? = null
-    override suspend fun planTiles(areaCode: String) = emptyMap<Int, ByteArray>()
-
-    override suspend fun myBooking(): Result<MyBookingInfo?> = LibraryBookingQuery.fetch(
-        knownAreaNames = labels.values.toSet(),
-        read = { path -> LibraryBookingQuery.Page(request(path), LIBRARY + path) },
+internal class PhoneLibrary(
+    accounts: KtorAccounts,
+    private val epoch: Long,
+    private val account: String?,
+    private val scope: CoroutineScope,
+) : LibrarySource {
+    private val service = LibraryService(
+        exchange = { request -> accounts.withAccount(epoch) { it.libraryRequest(request) } },
+        onMyPage = { html, url, booking ->
+            if (isCurrent()) {
+                LibraryLog.recordCards(account, LibraryPages.parseCards(html, url))
+                LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
+            }
+        },
     )
 
-    override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus =
-        LibrarySeatPage.checked(request(qr.availabilityPath()))
+    override val canBook = true
+    override val hasSeatPlan = true
+    override suspend fun campus() = service.getCurrentCampus()
+    override suspend fun areas(floorCode: String) = service.getFloorAreas(floorCode)
+    override suspend fun seats(areaCode: String) = service.getSeats(areaCode)
+    override suspend fun seatLayout(areaCode: String) = service.getSeatLayout(areaCode)
+    override suspend fun myBooking() = service.fetchMyBooking()
+    override suspend fun seatAvailability(qr: LibrarySeatQr) = service.seatAvailability(qr)
+    override fun areaStats() = service.cachedAreaStats
+    override fun areaNameOf(areaCode: String) = service.areaNameOf(areaCode)
+    override fun floorOfArea(areaCode: String) = service.floorOfArea(areaCode)
+    override fun isForeignArea(areaName: String?) = service.isForeignArea(areaName)
+    override suspend fun warmCampusAreas(campus: LibraryCampus) = service.warmCampusAreas(campus)
+    override suspend fun switchCampus(campus: LibraryCampus) = service.switchCampus(campus)
+    override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean) = service.bookSeat(seatId, areaCode, autoSwap)
+    override suspend fun swapSeat(seatId: String, areaCode: String) = service.swapSeat(seatId, areaCode)
+    override suspend fun action(actionUrl: String) = service.executeAction(actionUrl)
 
-    override fun areaStats() = stats
-    override fun areaNameOf(areaCode: String) = labels[areaCode] ?: areaCode
-    override fun floorOfArea(areaCode: String) = floors[areaCode]
-    override fun isForeignArea(areaName: String?): Boolean {
-        val campus = current ?: return false
-        val candidates = LibraryQrArea.entries.filter { it.areaLabel == areaName || it.displayName == areaName }
-        return candidates.isNotEmpty() && candidates.none { it.campus == campus }
+    override suspend fun planBase(areaCode: String) =
+        service.getPlanImage(LibraryPages.planImageNames(areaCode).getValue(null))
+
+    override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = buildMap {
+        for ((status, name) in LibraryPages.planImageNames(areaCode)) {
+            if (status != null) service.getPlanImage(name)?.let { put(status, it) }
+        }
     }
-    override suspend fun warmCampusAreas(campus: LibraryCampus) = Unit // Catalogue preloaded from LibraryQrArea.
-    override suspend fun switchCampus(campus: LibraryCampus) = current == campus
-    override fun restoreCampus(campus: LibraryCampus, onRestored: () -> Unit) = onRestored()
-    override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean) = BookResult(false, "仅可查询座位")
-    override suspend fun swapSeat(seatId: String, areaCode: String) = BookResult(false, "仅可查询座位")
-    override suspend fun action(actionUrl: String) = BookResult(false, "仅可查询座位")
+
+    override fun restoreCampus(campus: LibraryCampus, onRestored: () -> Unit) {
+        scope.launch {
+            if (!isCurrent()) return@launch
+            try {
+                if (service.switchCampus(campus, interactive = false) && isCurrent()) onRestored()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The shared page retains the pending restore marker for the next visit.
+            }
+        }
+    }
+
+    fun publishBooking(booking: MyBookingInfo?, desk: Boolean) {
+        if (!isCurrent()) return
+        LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)
+        OwnInbox.publishLibrary(booking, account)
+    }
+
+    private fun isCurrent() = account != null && AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account
 }

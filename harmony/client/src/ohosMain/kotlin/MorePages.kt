@@ -10,7 +10,6 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.emptyroom.publicRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.faculty.*
-import com.xjtu.toolbox.library.LibraryScreen
 import com.xjtu.toolbox.platform.BitmapLruCache
 import com.xjtu.toolbox.platform.decodeImage
 import com.xjtu.toolbox.platform.decodeImageSize
@@ -29,7 +28,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 
 internal val moreRoutes: Set<AppRoute> = setOf(
-    AppRoute.Notification, AppRoute.Library, AppRoute.YellowPage,
+    AppRoute.Notification, AppRoute.YellowPage,
     AppRoute.CampusBus, AppRoute.EmptyRoom, AppRoute.Faculty,
 )
 
@@ -93,15 +92,6 @@ internal fun MorePage(
             onBack = onBack,
         )
         AppRoute.Notification -> NotificationScreen(remember { PhoneNotices() }, onBack, onNavigate, onAskAgent = onAskAgent)
-        AppRoute.Library -> {
-            val source = remember { PhoneLibrary() }
-            LibraryScreen(
-                source = source,
-                onBack = onBack,
-                showFirstUseHint = !hints.getBoolean("library", false),
-                onFirstUseHintRead = { hints.putBoolean("library", true) },
-            )
-        }
         AppRoute.EmptyRoom -> {
             val settings = remember { SettingsStore() }
             val legacyRead = remember { hints.getBoolean("rooms", false) }

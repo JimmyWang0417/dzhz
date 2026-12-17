@@ -100,6 +100,7 @@ import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
 import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.LibraryScreen
+import com.xjtu.toolbox.library.MobileLibraryPage
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
 import com.xjtu.toolbox.lms.AppLmsSource
@@ -581,11 +582,9 @@ private class PageEnv(
                 val hintPrefs = remember(libraryContext) {
                     libraryContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE)
                 }
-                // 页内扫一扫，扫到座位码交回页面定位（null = 没在扫）
-                var onScannedSeat by remember { mutableStateOf<((com.xjtu.toolbox.library.LibraryFocus.Target) -> Unit)?>(null) }
-                LibraryScreen(
-                    onScan = { onSeat -> onScannedSeat = onSeat },
-                    source = remember(site) { AppLibrarySource(site, libraryContext) },
+                val libraryEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+                MobileLibraryPage(
+                    source = remember(site, libraryEpoch) { AppLibrarySource(site, libraryContext) },
                     onBack = back,
                     onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
                     reAuthenticate = {
@@ -596,23 +595,17 @@ private class PageEnv(
                     },
                     showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
                     onFirstUseHintRead = { hintPrefs.edit().putBoolean("library_hint_shown", true).apply() },
-                )
-                // 单开一个全屏窗口：图书馆放进底栏时页面只占内容区，盖在页内会被底栏挡住
-                onScannedSeat?.let { onSeat ->
-                    androidx.compose.ui.window.Dialog(
-                        onDismissRequest = { onScannedSeat = null },
-                        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-                    ) {
-                        com.xjtu.toolbox.qrlogin.QrLoginScreen(
-                            sessionManager = loginState.sessionManager,
-                            onBack = { onScannedSeat = null },
-                            onLibrarySeat = { qr ->
-                                onScannedSeat = null
-                                onSeat(qr.focusTarget())
-                            },
+                    scanner = { dismiss, onSeat ->
+                        com.xjtu.toolbox.qrlogin.QrLoginScreen(loginState.sessionManager, dismiss, onSeat)
+                    },
+                    scanWindow = { dismiss, content ->
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = dismiss,
+                            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                            content = content,
                         )
-                    }
-                }
+                    },
+                )
             }
         }
         page<AppRoute.CampusCard>(transition = expand(AppRoute.CampusCard::class)) {

@@ -30,6 +30,9 @@ private class SiteBackedLibrarySession(private val site: SiteSession) : LibraryS
 
     override suspend fun fetch(request: Request): Response = site.executeWithReAuth(request)
 
+    override suspend fun submitOnce(request: Request): Response =
+        site.executeWithReAuth(request, followRedirects = false, replayOnAuthFailure = false)
+
     override fun authExpired(siteName: String) = SessionExpiredException(siteName)
 }
 

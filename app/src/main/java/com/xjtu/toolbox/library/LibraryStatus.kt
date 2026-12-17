@@ -3,8 +3,6 @@ package com.xjtu.toolbox.library
 import android.content.Context
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.home.HomeSignals
-import com.xjtu.toolbox.inbox.InboxCategories
-import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.notification.LibraryArrivalWatch
@@ -21,9 +19,6 @@ object LibraryStatus {
     /** 按账号分开存：别的账号扫码约的座位不能顶到当前账号头上。 */
     private fun prefs(context: Context) =
         context.getSharedPreferences("$PREFS${AccountContext.safeSuffix()}", Context.MODE_PRIVATE)
-
-    fun urgentAction(booking: MyBookingInfo?): String? =
-        booking?.actionUrls?.keys?.firstOrNull { it in URGENT_BOOKING_ACTIONS }
 
     /**
      * @param bookedAtDesk 这张预约是不是**在座位前扫码**约下来的（`LibraryScreen` 的 `bookedAtDesk`）。
@@ -48,9 +43,8 @@ object LibraryStatus {
         LibraryArrivalWatch.sync(context, booking, account)
 
         val isCurrent = account == AccountContext.activeAccountId
-        val action = urgentAction(booking)
+        val action = OwnInbox.publishLibrary(booking, account)
         if (isCurrent) HomeSignals.libraryUrgentAction = action
-        InboxStore.setTodos(InboxCategories.LIBRARY, listOfNotNull(action?.let { OwnInbox.library(it, booking) }), account)
 
         // 卡片那一屏要「坐哪个座、还能点哪几个按钮」：**当场落盘**，小组件进程冷启动时才有得读
         // （见 LibrarySeatStore 的注释）。只存动作名，不存 URL。

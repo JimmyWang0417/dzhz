@@ -545,6 +545,7 @@ abstract class SiteSession(
                 val callClient = if (followRedirects) boundClient else boundClient.newBuilder()
                     .followRedirects(false)
                     .followSslRedirects(false)
+                    .apply { if (!replayOnAuthFailure) retryOnConnectionFailure(false) }
                     .build()
                 val call = callClient.newCall(finalRequest)
                 // 登记与注销检查在同一把 stateLock 内一次完成（CodeRabbit 八轮）：入口检查

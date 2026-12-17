@@ -69,5 +69,7 @@
 **/ss/SsActivityApi.kt
 **/lms/LmsHtml.kt
 **/library/LibraryPages.kt
+**/library/LibraryService.kt
+**/library/LibraryTransport.kt
 **/library/LibraryBookingQuery.kt
 **/library/LibrarySeatPage.kt

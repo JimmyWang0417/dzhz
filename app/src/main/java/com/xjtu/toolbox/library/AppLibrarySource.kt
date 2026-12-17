@@ -56,7 +56,7 @@ class AppLibrarySource(
         withContext(Dispatchers.IO) { api.fetchMyBooking() }
 
     override suspend fun seatAvailability(qr: LibrarySeatQr): LibrarySeatStatus =
-        withContext(Dispatchers.IO) { LibrarySeatAvailability.fetch(session.client, qr) }
+        withContext(Dispatchers.IO) { api.seatAvailability(qr) }
 
     override fun areaStats(): Map<String, AreaStats> = api.cachedAreaStats
 
