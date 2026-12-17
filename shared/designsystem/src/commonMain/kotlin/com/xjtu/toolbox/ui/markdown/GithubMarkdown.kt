@@ -33,7 +33,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -181,14 +180,6 @@ fun GithubMarkdown(
         }
     }
 }
-
-/** 正文里 `#编号`、`GH-编号` 的类型查询；查到的才换成链接。社区页提供，别处没有就只认完整链接。 */
-interface IssueRefs {
-    val kinds: Map<Int, GithubRefKind>
-    fun request(numbers: Set<Int>)
-}
-
-val LocalIssueRefs = staticCompositionLocalOf<IssueRefs?> { null }
 
 internal sealed interface PostPart {
     data class Text(val markdown: String) : PostPart
@@ -711,47 +702,6 @@ private fun decodeEntity(m: MatchResult): String? {
     }
     // 解出来的是 Markdown / HTML 记号就转义，免得 `&lt;b&gt;` 又变回标签
     return if (text.length == 1 && text[0] in "<>&\\`*_[]") "\\$text" else text
-}
-
-/** 只改代码块和行内代码以外的文字。 */
-private fun mapOutsideCode(markdown: String, transform: (String) -> String): String =
-    mapOutsideCodeIn(markdown) { text, _ -> transform(text) }
-
-/** 同 [mapOutsideCode]，[transform] 另外拿到这段文字所在的整行。 */
-private fun mapOutsideCodeIn(markdown: String, transform: (text: String, line: String) -> String): String {
-    val out = StringBuilder(markdown.length + 32)
-    var fenced = false
-    markdown.split('\n').forEachIndexed { i, line ->
-        if (i > 0) out.append('\n')
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fenced = !fenced
-            out.append(line)
-            return@forEachIndexed
-        }
-        if (fenced) { out.append(line); return@forEachIndexed }
-        // 按反引号切开，奇数段是行内代码
-        line.split('`').forEachIndexed { j, part ->
-            if (j > 0) out.append('`')
-            out.append(if (j % 2 == 1) part else transform(part, line))
-        }
-    }
-    return out.toString()
-}
-
-private val ISSUE_REF = Regex("""(^|[\s(（，。、：；！？])#(\d{1,7})(?![\w-])""")
-private val GH_REF = Regex("""(^|[\s(（，。、：；！？])GH-(\d{1,7})(?![\w-])""")
-
-/** 正文里出现的 `#编号`、`GH-编号`，代码里的不算。社区列表拿它给 [IssueRefs] 预取。 */
-fun issueNumbersIn(markdown: String): Set<Int> {
-    if ('#' !in markdown && "GH-" !in markdown) return emptySet()
-    val found = linkedSetOf<Int>()
-    mapOutsideCode(markdown) { text ->
-        ISSUE_REF.findAll(text).forEach { m -> m.groupValues[2].toIntOrNull()?.let(found::add) }
-        GH_REF.findAll(text).forEach { m -> m.groupValues[2].toIntOrNull()?.let(found::add) }
-        text
-    }
-    return found
 }
 
 /** 把确认存在的 `#编号`、`GH-编号` 换成链接；没查到的保持普通文字。 */

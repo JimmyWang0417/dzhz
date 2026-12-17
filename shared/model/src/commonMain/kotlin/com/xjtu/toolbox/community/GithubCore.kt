@@ -10,6 +10,8 @@ import kotlinx.coroutines.CancellationException
 object CommunityRepo {
     const val OWNER = "xjtu-dzhz"
     const val NAME = "dzhz"
+    const val GRAPHQL_URL = "https://api.github.com/graphql"
+    const val LOGIN_URL = "https://github.com/login/"
     const val WEB_URL = "https://github.com/$OWNER/$NAME/discussions"
 
     /**

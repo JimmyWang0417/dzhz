@@ -54,11 +54,8 @@ import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.community.CommunityRepo
-import com.xjtu.toolbox.community.CommunityScreen
+import com.xjtu.toolbox.community.MobileCommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
-import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
-import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.coupon.AppCouponSource
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.data.CredentialStore
@@ -1130,14 +1127,8 @@ private class PageEnv(
         page<AppRoute.Community>(transition = expand(AppRoute.Community::class)) {
             val app = LocalContext.current.applicationContext
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
-                CommunityScreen(
-                    session = remember { SecureGithubSession.get() },
-                    deviceAuth = remember {
-                        GithubOAuthDeviceAuthRepository(
-                            GithubNetwork.client,
-                            CommunityRepo.CLIENT_ID,
-                        )
-                    },
+                MobileCommunityScreen(
+                    client = GithubNetwork.client,
                     onBack = back,
                 )
             }
@@ -1162,9 +1153,8 @@ private class PageEnv(
         page<AppRoute.CommunityPost>(transition = expand(AppRoute.CommunityPost::class)) { route ->
             val app = LocalContext.current.applicationContext
             androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
-                CommunityScreen(
-                    session = remember { SecureGithubSession.get() },
-                    deviceAuth = remember { GithubOAuthDeviceAuthRepository(GithubNetwork.client, CommunityRepo.CLIENT_ID) },
+                MobileCommunityScreen(
+                    client = GithubNetwork.client,
                     onBack = back,
                     discussionNumber = route.number,
                 )

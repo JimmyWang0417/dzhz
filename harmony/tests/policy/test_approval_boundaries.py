@@ -61,3 +61,17 @@ class ApprovalBoundaries(unittest.TestCase):
             // No calendar.deleteEvent(id)
             fileOperation(context, 'exportFile', token, name)
         """))
+
+    def test_community_credentials_stay_in_their_own_device_only_assets(self):
+        common = ROOT.parent / 'shared/data/src/commonMain/kotlin/com/xjtu/toolbox/community'
+        session = (common / 'SecureGithubSession.kt').read_text()
+        self.assertIn('secureKeyValueStore(STORE_NAME)', session)
+        self.assertNotRegex(session, r'\b(?:keyValueStore|println|print|Log\.\w+)\s*\(')
+        assets = (ROOT / 'client/src/ohosMain/kotlin/AssetStore.ohos.kt').read_text()
+        self.assertIn('namespace = partition.prefix', assets)
+        self.assertIn('partition.allows(key)', assets)
+        self.assertIn('ASSET_ACCESSIBILITY_DEVICE_UNLOCKED', assets)
+        self.assertIn('ASSET_SYNC_TYPE_NEVER', assets)
+        self.assertIn('removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_1, namespaceBytes)', assets)
+        self.assertIn('removeMatching(ASSET_TAG_DATA_LABEL_CRITICAL_2, assetName(group))', assets)
+        self.assertNotRegex(assets, r'\b(?:keyValueStore|println|print|Log\.\w+)\s*\(')

@@ -2,32 +2,32 @@ package com.xjtu.toolbox.community
 
 // 改编自 JoyinJoester/Etoile（GPL-3.0）的 github/data/GithubOAuthDeviceAuthRepository.kt
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import kotlinx.coroutines.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.FormBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import kotlin.time.Clock
 
-/** [GithubDeviceAuthRepository] 的 okhttp 实现。 */
+/** Device flow shared by the OkHttp and Ktor clients. */
 class GithubOAuthDeviceAuthRepository(
-    private val client: OkHttpClient,
+    private val client: GithubAuthClient,
     clientId: String,
     scopes: Set<String> = DEFAULT_SCOPES,
     private val json: Json = Json { ignoreUnknownKeys = true },
-    baseUrl: String = "https://github.com/login/",
-    private val nowEpochMillis: () -> Long = { System.currentTimeMillis() }
+    baseUrl: String = CommunityRepo.LOGIN_URL,
+    private val nowEpochMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) : GithubDeviceAuthRepository {
     private val normalizedClientId = clientId.trim()
-    private val normalizedScopes = scopes.map(String::trim).filter(String::isNotEmpty).toSortedSet()
-    private val loginBaseUrl = baseUrl.toHttpUrl()
+    private val normalizedScopes = scopes.map(String::trim).filter(String::isNotEmpty).distinct().sorted()
+    private val loginBaseUrl = Url(baseUrl)
 
     init {
-        require(loginBaseUrl.isHttps || loginBaseUrl.host in LOCAL_TEST_HOSTS)
+        require(loginBaseUrl.protocol == URLProtocol.HTTPS ||
+            (loginBaseUrl.protocol == URLProtocol.HTTP && loginBaseUrl.host in LOCAL_TEST_HOSTS))
+        require(loginBaseUrl.user == null && loginBaseUrl.password == null)
+        require(loginBaseUrl.encodedQuery.isEmpty() && loginBaseUrl.encodedFragment.isEmpty())
     }
 
     override val isConfigured: Boolean = isValidClientId(normalizedClientId)
@@ -35,21 +35,12 @@ class GithubOAuthDeviceAuthRepository(
     override suspend fun start(): Result<GithubDeviceAuthorization> = withContext(Dispatchers.IO) {
         githubRunCatching {
             if (!isConfigured) throw GithubDeviceFlowNotConfiguredException()
-            val body = FormBody.Builder()
-                .add("client_id", normalizedClientId)
-                .apply {
-                    if (normalizedScopes.isNotEmpty()) add("scope", normalizedScopes.joinToString(" "))
-                }
-                .build()
-            val request = oauthRequest("device/code").post(body).build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw githubApiExceptionOf(response)
-                val payload = json.decodeFromString(
-                    DeviceCodeResponse.serializer(),
-                    response.body.string()
-                )
-                payload.toDomain(nowEpochMillis(), loginBaseUrl.host)
-            }
+            val response = exchange("device/code", buildMap {
+                put("client_id", normalizedClientId)
+                if (normalizedScopes.isNotEmpty()) put("scope", normalizedScopes.joinToString(" "))
+            })
+            json.decodeFromString(DeviceCodeResponse.serializer(), response.body)
+                .toDomain(nowEpochMillis(), loginBaseUrl.host)
         }
     }
 
@@ -57,26 +48,24 @@ class GithubOAuthDeviceAuthRepository(
         githubRunCatching {
             if (!isConfigured) throw GithubDeviceFlowNotConfiguredException()
             require(deviceCode.length in 20..255 && deviceCode.none(Char::isWhitespace))
-            val body = FormBody.Builder()
-                .add("client_id", normalizedClientId)
-                .add("device_code", deviceCode)
-                .add("grant_type", DEVICE_GRANT_TYPE)
-                .build()
-            val request = oauthRequest("oauth/access_token").post(body).build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw githubApiExceptionOf(response)
-                json.decodeFromString(
-                    AccessTokenResponse.serializer(),
-                    response.body.string()
-                ).toDomain(nowEpochMillis())
-            }
+            val response = exchange("oauth/access_token", mapOf(
+                "client_id" to normalizedClientId,
+                "device_code" to deviceCode,
+                "grant_type" to DEVICE_GRANT_TYPE,
+            ))
+            json.decodeFromString(AccessTokenResponse.serializer(), response.body).toDomain(nowEpochMillis())
         }
     }
 
-    private fun oauthRequest(path: String): Request.Builder = Request.Builder()
-        .url(loginBaseUrl.resolve(path) ?: throw IllegalArgumentException("Invalid GitHub OAuth endpoint"))
-        .header("Accept", "application/json")
-        .header("User-Agent", "XJTUToolbox-Community")
+    private suspend fun exchange(path: String, form: Map<String, String>): GithubHttpResponse {
+        val endpoint = loginBaseUrl.toString().trimEnd('/') + "/" + path
+        val response = client.githubForm(endpoint, mapOf(
+            "Accept" to "application/json",
+            "User-Agent" to "XJTUToolbox-Community",
+        ), form)
+        if (response.status !in 200..299) throw githubApiExceptionOf(response)
+        return response
+    }
 
     @Serializable
     private data class DeviceCodeResponse(
@@ -87,15 +76,17 @@ class GithubOAuthDeviceAuthRepository(
         val interval: Int = MINIMUM_INTERVAL_SECONDS
     ) {
         fun toDomain(nowEpochMillis: Long, expectedHost: String): GithubDeviceAuthorization {
-            val verificationUrl = verificationUri.toHttpUrlOrNull()
+            val verificationUrl = runCatching { Url(verificationUri) }.getOrNull()
             if (
                 deviceCode.length !in 20..255 ||
                 deviceCode.any(Char::isWhitespace) ||
                 userCode.length !in 4..32 ||
                 userCode.any(Char::isWhitespace) ||
-                verificationUrl == null ||
-                !verificationUrl.isHttps ||
-                !isTrustedVerificationHost(verificationUrl.host, expectedHost) ||
+                !verificationUri.startsWith("https://", ignoreCase = true) || verificationUrl == null ||
+                verificationUrl.protocol != URLProtocol.HTTPS || verificationUrl.port != 443 ||
+                verificationUrl.user != null || verificationUrl.password != null ||
+                verificationUri.any { it.isWhitespace() || it.isISOControl() || it == '\\' } ||
+                !isTrustedVerificationHost(verificationUrl.host.lowercase(), expectedHost.lowercase()) ||
                 expiresIn !in 60..86_400 ||
                 interval !in 1..300
             ) {

@@ -47,7 +47,7 @@ class GraphQlGithubDiscussionsRepository(
     private val token: () -> String?,
     private val transport: GithubHttpTransport,
     private val onUnauthorized: () -> Unit = {},
-    private val endpoint: String = "https://api.github.com/graphql",
+    private val endpoint: String = CommunityRepo.GRAPHQL_URL,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : GithubDiscussionsRepository {
     override suspend fun viewerLogin(): Result<String> = execute("query{viewer{login}}", buildJsonObject { }) {

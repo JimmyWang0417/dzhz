@@ -75,7 +75,7 @@ private val nativePages = setOf(
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
-    AppRoute.Settings, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
+    AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
@@ -238,6 +238,9 @@ internal fun PhoneApp() {
                 }
             }
             val publicStats = rememberPublicHomeStats(
+                community = remember(homeReady, navigator.current == AppRoute.Main) {
+                    if (homeReady) com.xjtu.toolbox.community.SecureGithubSession.available() else null
+                },
                 accountFeeds = accountFeeds,
                 accountType = accountType,
                 validated = { accounts.isSiteReady(epoch, it) },
@@ -297,7 +300,7 @@ internal fun PhoneApp() {
                 ) { destination ->
                     when {
                         destination in nativePages || destination is AppRoute.Lms ||
-                            destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager -> {
+                            destination is AppRoute.CommunityPost || destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager -> {
                             if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
                                 search.expanded = false
                             }
@@ -592,6 +595,20 @@ internal fun PhoneApp() {
                                             Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() })
                                             SideEffect { surface.display(bounds, display.copy(paused = display.paused || !visible)) }
                                             DisposableEffect(surface) { onDispose { surface.close() } }
+                                        }
+                                        current == AppRoute.Community || current is AppRoute.CommunityPost -> {
+                                            val links = remember {
+                                                object : androidx.compose.ui.platform.UriHandler {
+                                                    override fun openUri(uri: String) = external(uri)
+                                                }
+                                            }
+                                            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
+                                                com.xjtu.toolbox.community.MobileCommunityScreen(
+                                                    client = checkNotNull(com.xjtu.toolbox.community.communityClient),
+                                                    onBack = ::back,
+                                                    discussionNumber = (current as? AppRoute.CommunityPost)?.number,
+                                                )
+                                            }
                                         }
                                         current == AppRoute.Feedback -> {
                                             val diagnostics = remember { FeedbackDeviceDiagnostics(feedbackVersionLabel, ::readFeedbackDevice) }

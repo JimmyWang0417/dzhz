@@ -54,3 +54,6 @@
 **/feedback/FeedbackApi.kt
 **/feedback/AppFeedbackSource.kt
 **/bulletin/BulletinApi.kt
+**/community/GithubDiscussions.kt
+**/community/SecureGithubSession.kt
+**/community/GithubOAuthDeviceAuthRepository.kt

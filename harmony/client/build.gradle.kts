@@ -48,9 +48,10 @@ val portableSources = tasks.register<Sync>("portableSources") {
         include(rootProject.file("cas-sources.txt").readLines())
     }
     from(repo.resolve("feature/community/src/commonMain/kotlin")) {
-        include("**/feedback/*.kt", "**/community/CommunityDiagnostics.kt")
+        include("**/feedback/*.kt", "**/community/*.kt")
+        exclude("**/community/CommunityCoil.kt")
     }
-    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/feedback/MobileFeedbackPolls.kt") }
+    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/feedback/MobileFeedbackPolls.kt", "**/community/MobileCommunityScreen.kt") }
     from(repo.resolve("shared/data/src/ktorMain/kotlin"))
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }

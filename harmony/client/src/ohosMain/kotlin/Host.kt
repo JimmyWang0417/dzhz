@@ -141,6 +141,8 @@ private fun detachController() {
     currentBack?.clear()
     currentBack = null
     com.xjtu.toolbox.feedback.FeedbackApi.config = null
+    com.xjtu.toolbox.community.communityClient?.close()
+    com.xjtu.toolbox.community.communityClient = null
     com.xjtu.toolbox.feedback.publicFeedbackClient = null
     GameSurface.detach()
     com.xjtu.toolbox.game.OhosGameAudio.foreground(false)
@@ -180,6 +182,7 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
     val dispatcher = PhoneBackDispatcher()
     currentBack = dispatcher
     // Bind before the first composition. Constructing the public client does not fetch anything.
+    com.xjtu.toolbox.community.communityClient = com.xjtu.toolbox.community.GithubAuthClient(campusPublicClient.engine)
     com.xjtu.toolbox.feedback.publicFeedbackClient = campusPublicClient
     com.xjtu.toolbox.feedback.FeedbackApi.config = com.xjtu.toolbox.feedback.FeedbackApi.Config(
         versionLabel = feedbackVersionLabel, deviceLabel = "", osLabel = "",

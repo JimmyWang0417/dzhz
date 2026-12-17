@@ -6,6 +6,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bus.BusSource
+import com.xjtu.toolbox.community.GithubSession
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.nav.AppRoute
@@ -138,6 +139,7 @@ fun rememberPublicHomeStats(
     accountFeeds: AccountHomeFeeds?,
     accountType: AccountType,
     validated: (LoginType) -> Boolean = { false },
+    community: GithubSession? = null,
 ): Map<String, HomeStat> {
     if (!enabled) return emptyMap()
     val current by rememberUpdatedState(isCurrent)
@@ -147,16 +149,28 @@ fun rememberPublicHomeStats(
         val entries = feeds.entries(PublicHomeCards()) + accountFeeds?.entries(accountType).orEmpty()
         PublicHomeRound(entries, { current() }, { online() }, validated = { ready(it) })
     }
+    // GitHub logout discards only its summary. It must not reset campus TTLs or restart login.
+    val githubLogin = community?.login?.collectAsState()?.value
+    val discussions = remember(community, githubLogin) {
+        if (community == null || githubLogin == null) null
+        else CommunityHome.round(community, githubLogin) { online() }
+    }
+    LaunchedEffect(discussions) { discussions?.refresh(false) }
     key(round) {
         val scope = rememberCoroutineScope()
         LaunchedEffect(round) { round.refresh(false) }
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             scope.launch { round.refresh(false) }
+            if (discussions != null) scope.launch { discussions.refresh(false) }
         }
         RefreshHomeOnReturn(currentRoute) { requests.request(force = false, from = it) }
         ConsumeHomeRefresh(requests, onError = { /* 公开源刷新失败时保留上次内容。 */ }) {
             round.refresh(it.force, it.from)
+            discussions?.refresh(it.force, it.from)
         }
     }
-    return if (current()) round.stats else emptyMap()
+    if (!current()) return emptyMap()
+    return if (discussions != null && community?.login?.value == githubLogin) {
+        round.stats + discussions.stats
+    } else round.stats
 }

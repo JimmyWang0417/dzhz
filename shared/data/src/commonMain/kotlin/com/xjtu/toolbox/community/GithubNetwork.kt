@@ -5,6 +5,7 @@ package com.xjtu.toolbox.community
 import com.xjtu.toolbox.network.HttpClients
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -49,3 +50,22 @@ object OkHttpGithubTransport : GithubHttpTransport {
 /** 限流判定的 okhttp 形状重载。 */
 fun githubApiExceptionOf(response: okhttp3.Response): GithubApiException =
     githubApiExceptionOf(response.toGithubHttpResponse())
+
+typealias GithubAuthClient = OkHttpClient
+
+internal fun GithubAuthClient.githubForm(
+    url: String, headers: Map<String, String>, form: Map<String, String>,
+): GithubHttpResponse {
+    val body = FormBody.Builder().apply { form.forEach { (key, value) -> add(key, value) } }.build()
+    val request = Request.Builder().url(url).apply {
+        headers.forEach { (key, value) -> header(key, value) }
+    }.post(body).build()
+    return newCall(request).execute().use { it.toGithubHttpResponse() }
+}
+
+internal val githubTransport: GithubHttpTransport get() = OkHttpGithubTransport
+
+// The legacy image host existed only on JVM installations.
+internal val clearLegacyGithubImages: ((String) -> Unit)? = { name ->
+    com.xjtu.toolbox.platform.secureKeyValueStore("community_images_${name.lowercase()}").clear()
+}

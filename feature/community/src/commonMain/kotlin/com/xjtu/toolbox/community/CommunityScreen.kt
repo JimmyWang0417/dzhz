@@ -34,7 +34,7 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.ui.markdown.LocalIssueRefs
 import io.ktor.client.network.sockets.SocketTimeoutException
-import okio.IOException
+import com.xjtu.toolbox.platform.classifyNetworkFailure
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -46,7 +46,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 @Composable
 fun CommunityScreen(
     session: GithubSession,
-    /** 设备码登录的实现（okhttp，留在 :app）。由导航层注入，界面不再自己造。 */
+    /** 设备码登录的实现。由导航层注入，界面不再自己造。 */
     deviceAuth: GithubDeviceAuthRepository,
     onBack: () -> Unit,
     /** 非空时直接打开这一帖，从帖子返回即退出社区。 */
@@ -236,7 +236,14 @@ private fun CommunityForum(
                     Spacer(Modifier.width(20.dp))
                     TextButton(
                         text = "退出登录",
-                        onClick = { accountDialog = false; session.signOut() },
+                        onClick = {
+                            try {
+                                session.signOut()
+                                accountDialog = false
+                            } catch (_: IllegalStateException) {
+                                showBriefMessage("无法清除 GitHub 登录信息，请解锁设备后重试")
+                            }
+                        },
                         modifier = Modifier.weight(1f),
                         colors = com.xjtu.toolbox.ui.components.appDangerTextButtonColors(),
                     )
@@ -456,7 +463,7 @@ private fun ManualTokenLogin(
                             },
                             onFailure = { e ->
                                 onMessage(when {
-                                    e is IOException -> "连不上 GitHub，检查网络后重试。"
+                                    classifyNetworkFailure(e) != null -> "连不上 GitHub，检查网络后重试。"
                                     e.message?.contains("401") == true -> "token 无效或已过期，重新创建一个。"
                                     e.message?.contains("403") == true -> "token 权限不足：需要 public_repo + write:discussion。"
                                     else -> "登录失败：${e.message}"

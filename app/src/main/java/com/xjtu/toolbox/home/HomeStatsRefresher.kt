@@ -140,14 +140,8 @@ object HomeStatsRefresher {
             val done = ended.code in com.xjtu.toolbox.termreport.TermReportStore.codes(com.xjtu.toolbox.termreport.AndroidTermReportEnv(ctx))
             HomeStat(if (done) "可回顾" else "已就绪", ended.name)
         },
-        Source(AppRoute.Community, 30 * 60 * 1000L, null) { _, _ ->
-            val session = com.xjtu.toolbox.community.SecureGithubSession.get()
-            if (session.login.value == null) return@Source null
-            val page = session.repository.list(com.xjtu.toolbox.community.CommunityRepo.OWNER, com.xjtu.toolbox.community.CommunityRepo.NAME, null,
-                com.xjtu.toolbox.community.DiscussionQuery(sort = com.xjtu.toolbox.community.DiscussionSort.CREATED)).getOrThrow()
-            val posts = page.items.sortedByDescending { it.createdAt }.take(TILE_LINES)
-            posts.firstOrNull()?.let { first -> HomeStat(first.title, "社区最新发布",
-                posts.map { HomeLine(it.title, "app:${AppRoute.CommunityPost(it.number).id}", listOfNotNull(it.author, "${it.comments} 回复").joinToString(" · "), badge = "${it.comments}") }) }
+        Source(AppRoute.Community, CommunityHome.TTL_MS, null) { _, _ ->
+            CommunityHome.load(com.xjtu.toolbox.community.SecureGithubSession.get())
         },
         // 评教：一周一次。开没开评教窗口在一周内不会反复变。
         Source(AppRoute.Judge, 7 * DAY, LoginType.QMS) { _, site ->

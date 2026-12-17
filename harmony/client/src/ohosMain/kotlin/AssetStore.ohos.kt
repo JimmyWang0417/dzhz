@@ -2,7 +2,6 @@
 
 package com.xjtu.toolbox.platform
 
-import com.xjtu.toolbox.account.AccountStore
 import kotlinx.cinterop.*
 import platform.AssetStoreKit.AssetApi.OH_Asset_Add
 import platform.AssetStoreKit.AssetApi.OH_Asset_FreeResultSet
@@ -12,24 +11,23 @@ import platform.AssetStoreKit.AssetApi.OH_Asset_Remove
 import platform.AssetStoreKit.AssetType.*
 
 actual fun secureKeyValueStore(name: String, legacyFallbackName: String?): KeyValueStore {
-    require(name == AccountStore.FILE_NAME && legacyFallbackName == null)
-    return AccountAssetStore(name)
+    return AccountAssetStore(AssetPartition(name, legacyFallbackName))
 }
 
 actual fun wipeSecureStore(name: String) {
     secureKeyValueStore(name).clear()
 }
 
-private class AccountAssetStore(name: String) : KeyValueStore, AssetChunks.Storage {
-    private val namespace = "dzhz:account:${name.length}:$name:"
+private class AccountAssetStore(private val partition: AssetPartition) : KeyValueStore, AssetChunks.Storage {
+    private val namespace = partition.prefix
     private val namespaceBytes = namespace.encodeToByteArray()
     private val values = AssetChunks(this)
 
     private fun assetName(key: String) = (namespace + key).encodeToByteArray()
 
-    // Only AccountStore's fixed keys may reach Asset aliases or group labels.
+    // Only the selected store's fixed keys may reach Asset aliases or group labels.
     private fun accountKey(key: String): String {
-        if (!AccountStore.isStorageKey(key)) throw SecureStoreUnavailable("key", ASSET_INVALID_ARGUMENT.toInt())
+        if (!partition.allows(key)) throw SecureStoreUnavailable("key", ASSET_INVALID_ARGUMENT.toInt())
         return key
     }
 
