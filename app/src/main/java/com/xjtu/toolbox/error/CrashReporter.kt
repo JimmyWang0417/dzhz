@@ -8,6 +8,9 @@ import com.xjtu.toolbox.feedback.FeedbackStore
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
+import java.security.MessageDigest
+import java.util.Collections
+import java.util.IdentityHashMap
 import com.xjtu.toolbox.util.formatOnCampus
 
 /**
@@ -22,6 +25,7 @@ import com.xjtu.toolbox.util.formatOnCampus
  *   未同意当前版本用户协议（v4 起写明了本功能）之前不上报，见 [uploadPending]。
  * - 堆栈里异常 message 可能带 URL 参数、学号、token，落盘前统一脱敏，见 [redact]。
  * - 堆栈是 R8 混淆后的，需要用 CI 上传的对应 run 的 mapping.txt 做 retrace。
+ * - 每条崩溃带一个指纹（[fingerprint]），后台按它把同一种崩溃归成一组。
  * - 设置里可关（[isEnabled]），关掉后既不落盘也不上报。
  */
 object CrashReporter {
@@ -36,6 +40,10 @@ object CrashReporter {
     /** 待报文件最多留几个，崩溃循环时最旧的丢掉。 */
     private const val MAX_PENDING = 10
     private const val MAX_CONTENT_CHARS = 8000
+    /** 指纹里每个异常取栈顶几帧。 */
+    private const val FINGERPRINT_FRAMES = 5
+    /** 指纹最多沿 cause 链看几层。 */
+    private const val FINGERPRINT_CAUSES = 5
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true)
@@ -68,11 +76,13 @@ object CrashReporter {
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
         val ts = formatOnCampus(System.currentTimeMillis(), "yyyy-MM-dd HH:mm:ss")
+        val fp = runCatching { fingerprint(throwable) }.getOrNull()
         val text = buildString {
             append("time=").append(ts).append('\n')
             append("build=").append(currentBuild()).append('\n')
             append("preview=").append(BuildConfig.IS_PREVIEW).append('\n')
             append("thread=").append(thread.name).append('\n')
+            if (fp != null) append("fingerprint=").append(fp).append('\n')
             append(redact(sw.toString()))
         }.take(MAX_CONTENT_CHARS)
         File(d, "${System.currentTimeMillis()}.txt").writeText(text)
@@ -80,6 +90,38 @@ object CrashReporter {
 
     /** 日志里 [write] 记下的崩溃时版本（`build=` 那一行）。 */
     internal fun crashBuild(content: String): String? = field(content, "build")
+
+    /** 日志里 [write] 记下的指纹（`fingerprint=` 那一行）；旧版本落的盘没有，返回 null。 */
+    internal fun crashFingerprint(content: String): String? = field(content, "fingerprint")
+
+    /**
+     * 崩溃指纹：同一处代码抛出的同一种异常得到同一个值，用来在后台归组。
+     *
+     * 沿 cause 链（最多 [FINGERPRINT_CAUSES] 层）取每个异常的类名和栈顶 [FINGERPRINT_FRAMES] 帧的
+     * `类名.方法名`，拼起来做 SHA-256，取前 16 位十六进制。
+     * - 不含 message：message 里常有 id、路径、数字，同一个崩溃会被拆成很多组。
+     * - 不含行号：改动无关代码会挪行号，同一个崩溃不该因此换组。
+     * - 整条 cause 链都算进去：只看根因时，`NoClassDefFoundError` 这类根因停在类加载器里的
+     *   崩溃会不分缺的是哪个类全部归成一组；外层异常的栈帧才指出是哪里出的事。
+     * R8 混淆后的名字随版本变，同一个崩溃在不同版本会是不同指纹，这里不处理。
+     */
+    internal fun fingerprint(throwable: Throwable): String {
+        val seen = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+        val key = buildString {
+            var t: Throwable? = throwable
+            var depth = 0
+            while (t != null && depth < FINGERPRINT_CAUSES && seen.add(t)) {
+                append(t.javaClass.name).append('\n')
+                t.stackTrace.take(FINGERPRINT_FRAMES).forEach {
+                    append(it.className).append('.').append(it.methodName).append('\n')
+                }
+                t = t.cause
+                depth++
+            }
+        }
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
 
     private fun field(content: String, key: String): String? =
         content.lineSequence().firstOrNull { it.startsWith("$key=") }?.removePrefix("$key=")?.trim()?.ifBlank { null }
@@ -126,6 +168,7 @@ object CrashReporter {
                     contact = "",
                     anonId = FeedbackStore.anonId(),
                     version = crashBuild(content),
+                    fingerprint = crashFingerprint(content),
                 )
                 runCatching { f.copyTo(last(context), overwrite = true) }
                 f.delete()

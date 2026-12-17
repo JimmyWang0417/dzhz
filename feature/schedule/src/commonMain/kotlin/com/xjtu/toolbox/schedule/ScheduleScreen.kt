@@ -1619,7 +1619,9 @@ private fun rememberSlotBadge(attendanceMarks: AttendanceMarks?): (ScheduleSlot,
     fun badgeOf(slot: ScheduleSlot, week: Int): SlotMark? {
         if ((slot as? CourseItem)?.isExam == true) return null
         val idx = attendanceMarks ?: return null
-        return when (idx.statusOf(week, slot.slotDayOfWeek, slot.slotStartSection)) {
+        // 带上是哪门课：同一时间两门课时，各自只认自己的考勤
+        val code = (slot as? CourseItem)?.courseCode.orEmpty()
+        return when (idx.statusOf(week, slot.slotDayOfWeek, slot.slotStartSection, slot.slotName, code)) {
             com.xjtu.toolbox.attendance.WaterType.ABSENCE -> SlotMark(attendanceColors.danger.foreground)
             com.xjtu.toolbox.attendance.WaterType.LATE -> SlotMark(attendanceColors.warning.foreground)
             com.xjtu.toolbox.attendance.WaterType.LEAVE -> SlotMark(neutralAttendanceColor)

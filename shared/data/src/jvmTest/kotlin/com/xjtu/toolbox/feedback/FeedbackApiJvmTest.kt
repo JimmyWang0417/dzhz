@@ -60,6 +60,7 @@ class FeedbackApiJvmTest {
         assertTrue(body.contains("\"version\":\"$VERSION_LABEL\""), body)
         assertTrue(body.contains("\"device\":\"$DEVICE_LABEL\""), body)
         assertTrue(body.contains("\"system\":\"$OS_LABEL\""), body)
+        assertFalse(body.contains("fingerprint"), "普通反馈不带指纹：$body")
 
         // 崩溃日志显式传 version 时应覆盖默认版本串
         runBlocking {
@@ -68,6 +69,15 @@ class FeedbackApiJvmTest {
         assertTrue(
             fake.feedback.lastSubmitBody.orEmpty().contains("\"version\":\"0.0.0-crash\""),
             "显式传的 version 应当覆盖注入的版本串：${fake.feedback.lastSubmitBody}",
+        )
+
+        // 崩溃上报带指纹，作为独立字段发出
+        runBlocking {
+            FeedbackApi.submit(TICKET, "崩溃", "示例堆栈", "", "anon01", fingerprint = "0123456789abcdef")
+        }
+        assertTrue(
+            fake.feedback.lastSubmitBody.orEmpty().contains("\"fingerprint\":\"0123456789abcdef\""),
+            "指纹应当作为独立字段发送：${fake.feedback.lastSubmitBody}",
         )
     }
 

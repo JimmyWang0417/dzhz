@@ -88,6 +88,7 @@ fun FeedbackPromptSheet(
     fun send(rating: String, text: String) {
         // 失败就静默丢弃：这是我们主动打扰用户换来的一句话，不值得再弹一个错误提示
         val ticket = FeedbackStore.newTicket()
+        // 版本评价不算工单：后台只确认已读、必要时转 Issue，不回复，所以不记进「我提过的」
         scope.launch {
             runCatching {
                 source.submit(
@@ -97,11 +98,6 @@ fun FeedbackPromptSheet(
                     contact = "",
                     anonId = FeedbackStore.anonId(),
                 )
-            }.onSuccess {
-                // 只点了「挺好」没写字的不记：不会有回复，记了只会占「我提过的」、还让回复一直显得没到
-                if (text.isNotBlank()) {
-                    FeedbackStore.addTicket(FeedbackStore.Ticket(ticket, "版本评价", text, nowMillis()))
-                }
             }
         }
         FeedbackStore.markPrompted(versionCode)
@@ -122,7 +118,7 @@ fun FeedbackPromptSheet(
         ) {
             if (sent) {
                 Text(
-                    "谢了，收到。有回复会在「反馈中心」里看到。",
+                    "收到，谢谢。",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -197,8 +193,6 @@ private fun usageCount(): Int {
     return TRACKED_KEYS.sumOf { store.getInt(it, 0) }
 }
 
-/** `System.currentTimeMillis()` 在 commonMain 不存在（`Clock.System` 是同一时刻、同一 epoch 毫秒）。 */
-private fun nowMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 // 只是用来估算"这人用了多少"，不需要跟服务列表严格同步
 private val TRACKED_KEYS = listOf(
     "schedule", "score", "card", "library", "emptyroom",
