@@ -19,7 +19,6 @@ import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.coupon.CouponScreen
-import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
@@ -167,7 +166,6 @@ internal fun PhoneApp() {
             val http = remember(epoch) { campusTransport(epoch, interactive = false) }
             val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
             val coupon = remember(epoch) { accounts.coupons(epoch, interactive = true) }
-            val couponPage = remember(epoch, active?.accountId) { CouponPageSummary.inMemory(com.xjtu.toolbox.platform.FileStore()) }
             val announcements = remember { PhoneBulletins() }
             LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
@@ -177,6 +175,7 @@ internal fun PhoneApp() {
             val schedule = remember(epoch, active?.accountId, loggedIn) {
                 PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
             }
+            val couponPage = remember(schedule) { MobileHomeSummaries.coupons(schedule.screenCache) }
             val publicFeeds = remember(schedule) { publicHomeFeeds(schedule.screenCache) }
             val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
             val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
@@ -675,8 +674,9 @@ private fun PhoneHome(
     val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision, publicStats) {
         if (schedule == null || !sessionReady) publicStats
         else buildMap {
-            putAll(publicStats)
             val cache = schedule.screenCache
+            putAll(MobileHomeSummaries.collect(cache))
+            putAll(publicStats)
             putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date, rememberCourseNames = false))
             if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
         }

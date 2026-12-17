@@ -24,12 +24,6 @@ import kotlinx.datetime.minus
  */
 object HomeStats {
 
-    /** 各功能页写入的摘要缓存前缀，后接 [AppRoute.id]，与首页取值一一对应。 */
-    private const val PUSHED_PREFIX = "home_stat_"
-
-    /** 摘要保留 7 天。过期即视为"太旧不可信"，宁可不显示也不显示陈旧数据。 */
-    private const val PUSHED_TTL_MS = 7L * 24 * 60 * 60 * 1000L
-
     /**
      * 功能页在**已经拿到数据**的地方顺手调一次，把一句话摘要留给首页。
      *
@@ -50,10 +44,7 @@ object HomeStats {
         count: Int? = null,
     ) {
         runCatching {
-            val cache = DataCache(context, accountId)
-            val k = PUSHED_PREFIX + route.id
-            if (value.isNullOrBlank()) cache.invalidate(k)
-            else cache.write(k, HomeStat(value, detail, lines, count))
+            MobileHomeSummaries.push(DataCache(context, accountId), route, value, detail, lines, count)
         }
     }
 
@@ -130,7 +121,7 @@ object HomeStats {
     fun snapshot(context: Context): Map<String, HomeStat> {
         val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
         held?.takeIf { it.accountId == account }?.let { return it.stats }
-        val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, PUSHED_TTL_MS) }
+        val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, MobileHomeSummaries.PUSHED_TTL_MS) }
             .getOrNull().orEmpty()
         held = Held(account, stats)
         return stats
@@ -149,31 +140,7 @@ object HomeStats {
 
     /** 某个功能推送过的摘要（没有或过期返回 null），给功能页顶部的入口卡显示状态。 */
     fun pushed(context: Context, route: AppRoute, account: String? = AccountContext.activeAccountId): HomeStat? =
-        readPushed(DataCache(context, account), route.id)
-
-    private fun readPushed(cache: DataCache, routeKey: String): HomeStat? =
-        cache.read<HomeStat>(PUSHED_PREFIX + routeKey, if (routeKey == AppRoute.EmptyRoom.id) 10 * 60 * 1000L else PUSHED_TTL_MS)
-
-    /**
-     * 各功能页推送过摘要的路由。加新功能时只要在这里登记，首页即可显示。
-     *
-     * 列的是路由对象而不是手写字符串：以前手写 "attendance"，考勤路由的 ID 却是
-     * "new_attendance"，写进去的摘要首页永远读不到，后台每轮还都当作过期重拉一次。
-     */
-    private val PUSHED_KEYS = listOf(
-        AppRoute.Attendance,    // 本周出勤率
-        AppRoute.Iclassface,    // 最新一条刷卡记录
-        AppRoute.Lms(),         // 最新作业/资料
-        AppRoute.Library,       // 常去区域空座
-        AppRoute.Judge,         // 待评教门数
-        AppRoute.Coupon,        // 待领取 / 待使用
-        AppRoute.Fitness,       // 最近学年体测总分
-        AppRoute.JwappScore,    // 成绩门数 / 新增门数
-        AppRoute.Notification,  // 教务处最新通知
-        AppRoute.EmptyRoom,     // 此刻各楼空教室
-        AppRoute.Community,
-        AppRoute.SchoolCalendar,
-    ).map { it.id }
+        MobileHomeSummaries.read(DataCache(context, account), route.id)
 
     // ── 屁岱主动提醒用的两个游标 ────────────────────────────────────────
     // ── 屁岱主动提醒用的游标 ────────────────────────────────────────────
@@ -254,7 +221,7 @@ object HomeStats {
             val out = LinkedHashMap<String, HomeStat>()
 
             // 各功能页推送的摘要（主要来源）
-            PUSHED_KEYS.forEach { k -> readPushed(cache, k)?.let { out[k] = it } }
+            out.putAll(MobileHomeSummaries.collect(cache))
 
             // ── 校园卡：余额 + 最近一笔消费 ──
             runCatching {

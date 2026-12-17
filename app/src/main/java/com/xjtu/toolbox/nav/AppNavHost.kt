@@ -60,9 +60,7 @@ import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.coupon.AppCouponSource
-import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponScreen
-import com.xjtu.toolbox.coupon.CouponSummary
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.dzpz.AppTranscriptSaver
 import com.xjtu.toolbox.dzpz.AppTranscriptSource
@@ -462,14 +460,8 @@ private class PageEnv(
     val accountManager = deps.accountManager
     val onOpenWithWebVpn = deps.onOpenWithWebVpn
 
-    fun androidCouponSummary(context: Context, accountId: String?) = CouponPageSummary(
-        read = {
-            HomeStats.pushed(context, AppRoute.Coupon, accountId)?.let {
-                CouponSummary(it.value, it.detail, it.count)
-            }
-        },
-        write = { HomeStats.push(context, AppRoute.Coupon, it.value, it.detail, accountId, count = it.count) },
-    )
+    fun androidCouponSummary(context: Context, accountId: String?) =
+        com.xjtu.toolbox.home.MobileHomeSummaries.coupons(com.xjtu.toolbox.data.DataCache(context, accountId))
 
     /** 拿站点会话，拿不到（被清掉、切了账号）就退回。 */
     @Composable
