@@ -102,11 +102,32 @@ class CouponViewModelTest {
 
         // 打开那次（init）已经打了一枪；领取 = 详情 + 激活 + 静默刷新
         assertEquals(
-            listOf("queryCoupons(USABLE, 1)", "activate(CARD-假-0001)", "queryCoupons(USABLE, 1)"),
+            listOf("queryCoupons(USABLE, 1)", "getCouponDetail(CARD-假-0001)", "activate(CARD-假-0001)", "queryCoupons(USABLE, 1)"),
             source.calls,
         )
         assertEquals("劳动节放假加餐（假）", vm.statusMessage, "详情标题优先，兜底才是『已领取 X』")
         assertTrue(coupon.showCardId !in vm.receivingIds, "领完要退场")
+    }
+
+    @Test
+    fun `只读来源仍可浏览和刷新，领取动作不会调用详情或激活`() {
+        val source = FakeCouponSource(canActivate = false)
+        var pushed = CouponSummary("旧摘要", null, 8)
+        val pageSummary = CouponPageSummary(read = { pushed }, write = { pushed = it })
+        val vm = CouponViewModel(source, onSummary = pageSummary::publish)
+        assertEquals(8, pageSummary.entry()?.badge, "只查到一类，保留原角标")
+        vm.selectFilter(CouponFilter.AVAILABLE)
+        assertEquals(3, pageSummary.entry()?.badge, "两类都查到了，校园卡入口用最新角标")
+
+        vm.receive(vm.records.single())
+        assertEquals(listOf("queryCoupons(USABLE, 1)", "queryCoupons(AVAILABLE, 1)"), source.calls)
+        assertTrue(vm.receivingIds.isEmpty())
+        assertNull(vm.statusMessage)
+
+        vm.refresh()
+        assertEquals("queryCoupons(AVAILABLE, 1)", source.calls.last())
+        assertEquals(3, source.calls.size)
+        assertEquals(3, pageSummary.entry()?.badge)
     }
 
     @Test
@@ -127,7 +148,7 @@ class CouponViewModelTest {
 private class FakeSessionExpired : RuntimeException("登录态已失效"), SessionExpiredFailure
 
 /** 记账用的假取数实现：把调用顺序记下来，并允许在某一步注入失败。 */
-private class FakeCouponSource : CouponSource {
+private class FakeCouponSource(override val canActivate: Boolean = true) : CouponSource {
 
     val calls: MutableList<String> = mutableListOf()
     var failNext: Throwable? = null
@@ -149,8 +170,9 @@ private class FakeCouponSource : CouponSource {
         return CouponPage(records, records.size)
     }
 
-    override suspend fun getCouponDetail(showCardId: String): CouponDetail =
-        CouponDetail(
+    override suspend fun getCouponDetail(showCardId: String): CouponDetail {
+        calls += "getCouponDetail($showCardId)"
+        return CouponDetail(
             showCardId = showCardId,
             voucherName = "劳动节加餐券（假）",
             title = "劳动节放假加餐（假）",
@@ -164,6 +186,7 @@ private class FakeCouponSource : CouponSource {
             closedPacketImageUrl = "",
             openPacketImageUrl = "",
         )
+    }
 
     override suspend fun activateCoupon(showCardId: String) {
         calls += "activate($showCardId)"

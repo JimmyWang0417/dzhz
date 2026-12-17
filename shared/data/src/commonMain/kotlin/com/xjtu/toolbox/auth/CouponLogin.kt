@@ -9,42 +9,35 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
 import com.xjtu.toolbox.platform.Log
 import kotlinx.serialization.json.JsonElement
+import com.xjtu.toolbox.util.decodeUrlComponentOrNull
+import com.xjtu.toolbox.util.encodeUrlComponent
 import com.xjtu.toolbox.util.safeGet
 import com.xjtu.toolbox.util.safeParseJsonObject
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import java.io.IOException
-import java.net.URLDecoder
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
+import com.xjtu.toolbox.coupon.CouponProtocol
 
 // 加餐券有自己的独立登录链：CAS OAuth2 `client_id=1596` → `org.xjtu.edu.cn`（authorizesw）
 // → `egc.xjtu.edu.cn/page/cas/receiveCas.html` → 再换 `auth_token`。
 private const val COUPON_TAG = "CouponLogin"
 
 class CouponLogin(
-    session: OkHttpClient? = null,
+    session: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null
-) : XJTULogin(buildCouponOAuthUrl(), session.withCouponTimeouts(), visitorId, cachedRsaKey) {
+) : XJTULogin(buildCouponOAuthUrl(), session, visitorId, cachedRsaKey) {
 
     companion object {
-        private const val BASE_URL = "https://egc.xjtu.edu.cn"
-        private const val RECEIVE_URL = "$BASE_URL/page/cas/receiveCas.html?version=SAFT_VERSION"
-        private const val SSO_LOGIN_BASE = "$BASE_URL/sso/login"
-        private val JSON = "application/json;charset=UTF-8".toMediaType()
-
         private const val ORG_REDIRECT =
             "https://org.xjtu.edu.cn/openplatform/oauth/authorizesw?redirect_uri=base64aHR0cHM6Ly9lZ2MueGp0dS5lZHUuY24vcGFnZS9jYXMvcmVjZWl2ZUNhcy5odG1sP3ZlcnNpb249U0FGVF9WRVJTSU9O"
+
+        internal fun isAuthFailureBody(body: String): Boolean =
+            """"code"\s*:\s*401""".toRegex().containsMatchIn(body) ||
+                body.contains("登录过期") || body.contains("未登录")
 
         fun buildCouponOAuthUrl(): String {
             return "https://login.xjtu.edu.cn/cas/oauth2.0/authorize" +
                 "?response_type=code" +
                 "&client_id=1596" +
-                "&redirect_uri=${urlEncode(ORG_REDIRECT)}" +
+                "&redirect_uri=${encodeUrlComponent(ORG_REDIRECT)}" +
                 "&state=1995"
         }
     }
@@ -52,11 +45,11 @@ class CouponLogin(
     var authToken: String? = null
         private set
 
-    override fun postLogin(response: Response) {
-        if (!response.isSuccessful) {
+    override fun postLogin(response: CasResponse) {
+        if (response.code !in 200..299) {
             throw RuntimeException("登录失败：加餐券认证入口返回 HTTP ${response.code}")
         }
-        val finalUrl = response.request.url.toString()
+        val finalUrl = response.casUrl.toString()
         Log.d(COUPON_TAG, "postLogin: finalUrl=${finalUrl.redactCouponCallback()}")
         val params = extractCallbackParams(finalUrl)
             ?: extractCallbackParams(lastResponseBody)
@@ -69,26 +62,20 @@ class CouponLogin(
             COUPON_TAG,
             "exchangeCodeForToken: start userType=${params.userType.isNotBlank()} employeeNo=${params.employeeNo.isNotBlank()}"
         )
-        val url = "$SSO_LOGIN_BASE?code=${urlEncode(params.code)}&userType=${urlEncode(params.userType)}&employeeNo=${urlEncode(params.employeeNo)}"
-        val request = Request.Builder()
-            .url(url)
-            .post("""{"json":true}""".toRequestBody(JSON))
-            .header("Accept", "application/json, text/javascript, */*; q=0.01")
-            .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-            .header("Content-Type", "application/json;charset=UTF-8")
-            .header("Origin", BASE_URL)
-            .header("Referer", RECEIVE_URL)
-            .header("X-Requested-With", "XMLHttpRequest")
-            .build()
+        val url = "${CouponProtocol.BASE_URL}/sso/login?code=${encodeUrlComponent(params.code)}" +
+            "&userType=${encodeUrlComponent(params.userType)}&employeeNo=${encodeUrlComponent(params.employeeNo)}"
+        val request = CasRequest(
+            url,
+            CouponProtocol.headers + ("Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8"),
+            json = """{"json":true}""",
+        )
 
-        client.newCall(request).execute().use { response ->
-            val text = response.body.string()
-            Log.d(COUPON_TAG, "exchangeCodeForToken: response code=${response.code}, bodyLen=${text.length}")
-            val headerToken = response.header("Authorization")?.normalizeToken()
-            val bodyToken = extractToken(text)
-            authToken = headerToken ?: bodyToken
-                ?: throw RuntimeException("登录失败：无法获取加餐券令牌 (${text.take(80)})")
-            Log.d(COUPON_TAG, "exchangeCodeForToken: token obtained, len=${authToken?.length}")
+        client.casCall(request).casUse { response ->
+            val text = response.casText()
+            val headerToken = response.casHeader("Authorization")?.normalizeToken()
+            authToken = (headerToken ?: extractToken(text))
+                ?.takeIf { it.isNotBlank() && it.none(Char::isISOControl) }
+                ?: throw RuntimeException("登录失败：无法获取加餐券令牌")
         }
     }
 
@@ -100,7 +87,7 @@ class CouponLogin(
 
     private fun extractCallbackParams(text: String): CallbackParams? {
         if (text.isBlank()) return null
-        val decoded = runCatching { URLDecoder.decode(text, "UTF-8") }.getOrDefault(text)
+        val decoded = decodeUrlComponentOrNull(text) ?: text
         val code = findParam(decoded, "code") ?: return null
         return CallbackParams(
             code = code,
@@ -111,7 +98,7 @@ class CouponLogin(
 
     private fun findParam(text: String, key: String): String? {
         val encoded = Regex("""[?&#]$key=([^&#"']*)""").find(text)?.groupValues?.getOrNull(1)
-        if (!encoded.isNullOrBlank()) return URLDecoder.decode(encoded, "UTF-8")
+        if (!encoded.isNullOrBlank()) return requireNotNull(decodeUrlComponentOrNull(encoded))
         val jsonLike = Regex(""""$key"\s*:\s*"([^"]+)"""").find(text)?.groupValues?.getOrNull(1)
         return jsonLike?.takeIf { it.isNotBlank() }
     }
@@ -142,45 +129,9 @@ class CouponLogin(
     }
 }
 
-private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")
-
-private fun OkHttpClient?.withCouponTimeouts(): OkHttpClient? =
-    this?.newBuilder()
-        ?.connectTimeout(60, TimeUnit.SECONDS)
-        ?.readTimeout(60, TimeUnit.SECONDS)
-        ?.writeTimeout(60, TimeUnit.SECONDS)
-        ?.callTimeout(120, TimeUnit.SECONDS)
-        ?.addInterceptor { chain ->
-            val request = chain.request()
-            // 不自设 UA，用全局的 APP_UA（见 HttpClients）
-            val requestWithBrowserHeaders = request.newBuilder()
-                .header(
-                    "Accept",
-                    request.header("Accept")
-                        ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
-                )
-                .header("Accept-Language", request.header("Accept-Language") ?: "zh-CN,zh;q=0.9,en;q=0.8")
-                .build()
-            val start = System.nanoTime()
-            Log.d(COUPON_TAG, "HTTP start ${requestWithBrowserHeaders.method} ${requestWithBrowserHeaders.url.redactCouponCallback()}")
-            try {
-                val response = chain.proceed(requestWithBrowserHeaders)
-                val elapsedMs = (System.nanoTime() - start) / 1_000_000
-                Log.d(COUPON_TAG, "HTTP end ${response.code} ${requestWithBrowserHeaders.url.redactCouponCallback()} ${elapsedMs}ms")
-                response
-            } catch (e: IOException) {
-                val elapsedMs = (System.nanoTime() - start) / 1_000_000
-                Log.e(COUPON_TAG, "HTTP fail ${requestWithBrowserHeaders.url.redactCouponCallback()} ${elapsedMs}ms ${e.javaClass.simpleName}: ${e.message}", e)
-                throw e
-            }
-        }
-        ?.build()
-
 private fun String.normalizeToken(): String =
     trim().removePrefix("Bearer ").removePrefix("bearer ")
 
 private fun String.redactCouponCallback(): String =
     replace(Regex("""code=[^&#]+"""), "code=<redacted>")
         .replace(Regex("""employeeNo=[^&#]+"""), "employeeNo=<redacted>")
-
-private fun okhttp3.HttpUrl.redactCouponCallback(): String = toString().redactCouponCallback()

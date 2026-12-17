@@ -44,3 +44,5 @@
 **/profile/StudentInfoFields.kt
 **/hello/HelloProfileParser.kt
 **/hello/HelloLogin.kt
+**/auth/CouponLogin.kt
+**/coupon/CouponApiCore.kt

@@ -18,6 +18,8 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
+import com.xjtu.toolbox.coupon.CouponScreen
+import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
@@ -59,7 +61,8 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
 private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
-    AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.JwappScore, AppRoute.CampusCard, AppRoute.Lms(), AppRoute.Accounts,
+    AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.JwappScore, AppRoute.CampusCard,
+    AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -162,6 +165,8 @@ internal fun PhoneApp() {
             }
             val http = remember(epoch) { campusTransport(epoch, interactive = false) }
             val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
+            val coupon = remember(epoch) { accounts.coupons(epoch, interactive = true) }
+            val couponPage = remember(epoch, active?.accountId) { CouponPageSummary.inMemory(com.xjtu.toolbox.platform.FileStore()) }
             val announcements = remember { PhoneBulletins() }
             LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
@@ -548,7 +553,17 @@ internal fun PhoneApp() {
                                                 icon?.let { androidx.compose.foundation.Image(it, null, modifier, colorFilter = tint) }
                                             },
                                         )
-                                        current == AppRoute.CampusCard -> CampusCardScreen(campusCard, ::back)
+                                        current == AppRoute.CampusCard -> CampusCardScreen(
+                                            source = campusCard,
+                                            onBack = ::back,
+                                            onOpenCoupon = { open(AppRoute.Coupon) },
+                                            couponStat = { couponPage.entry() },
+                                        )
+                                        current == AppRoute.Coupon -> CouponScreen(
+                                            source = coupon,
+                                            onBack = ::back,
+                                            onSummary = couponPage::publish,
+                                        )
                                         current is AppRoute.Lms -> CompositionLocalProvider(
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {

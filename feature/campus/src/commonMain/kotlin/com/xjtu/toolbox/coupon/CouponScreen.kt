@@ -336,7 +336,7 @@ private fun CouponSummaryCard(
 private fun CouponRecordCard(
     source: CouponSource,
     coupon: CouponRecord,
-    /** 本端能不能真领取（见 [CouponSource.canActivate]）：`false` 时不画那个按钮。 */
+    /** 本端能不能真领取（见 [CouponSource.canActivate]）：只读来源禁用领取按钮。 */
     canReceive: Boolean,
     filter: CouponFilter,
     isReceiving: Boolean,
@@ -396,11 +396,11 @@ private fun CouponRecordCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (filter == CouponFilter.AVAILABLE && canReceive) {
+                if (filter == CouponFilter.AVAILABLE) {
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { onReceive(coupon) },
-                        enabled = !isReceiving && coupon.showCardId.isNotBlank(),
+                        enabled = canReceive && !isReceiving && coupon.showCardId.isNotBlank(),
                         colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.buttonColorsPrimary(),
                         modifier = Modifier.fillMaxWidth()
                     ) {

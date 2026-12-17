@@ -52,13 +52,13 @@ internal fun CasClient.casCall(request: CasAuthRequest): CasResponse = newCall(r
 @Suppress("UNUSED_PARAMETER")
 internal fun casAuthRequest(request: CasRequest, host: String): CasAuthRequest = request.toOkHttpRequest()
 
-private fun CasRequest.toOkHttpRequest(): Request {
+internal fun CasRequest.toOkHttpRequest(): Request {
     val builder = Request.Builder().url(url)
     for ((name, value) in headers) builder.header(name, value)
     form?.let { fields ->
         builder.post(FormBody.Builder().apply { for ((name, value) in fields) add(name, value) }.build())
     }
-    json?.let { builder.post(it.toRequestBody("application/json".toMediaType())) }
+    json?.let { builder.post(it.toRequestBody((headers["Content-Type"] ?: "application/json").toMediaType())) }
     return builder.build()
 }
 

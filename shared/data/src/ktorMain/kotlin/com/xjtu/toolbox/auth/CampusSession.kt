@@ -11,6 +11,7 @@ import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.account.AccountVerification
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.card.CampusCardContract
+import com.xjtu.toolbox.coupon.CouponProtocol
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
@@ -133,6 +134,7 @@ internal class CampusSession(
                     LoginType.YWTB -> YwtbLogin(client, visitor, key)
                     LoginType.LMS -> LmsLogin(client, visitor, key)
                     LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
+                    LoginType.COUPON -> CouponLogin(client, visitor, key)
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
                     else -> throw IllegalArgumentException("不支持的认证类型")
                 }
@@ -199,6 +201,22 @@ internal class CampusSession(
             val token = (site as JwappLogin).authToken ?: throw AuthExpiredException()
             CasRequest(url, mapOf("Authorization" to token), json = json)
         }.casText()
+    }
+
+    suspend fun readCoupon(request: CasRequest, interactive: Boolean): String {
+        require(request.url == CouponProtocol.LIST_URL || request.url == CouponProtocol.DETAIL_URL)
+        require(request.json != null && request.headers == CouponProtocol.headers)
+        return readAuthenticated(LoginType.COUPON, interactive, CouponLogin::isAuthFailureBody) { site ->
+            val token = (site as CouponLogin).authToken ?: throw AuthExpiredException("加餐券")
+            CasRequest(request.url, request.headers + ("Authorization" to token), json = request.json)
+        }.casText()
+    }
+
+    suspend fun readCouponImage(url: String): ByteArray? = inSession {
+        val target = casUrlOrNull(url)?.takeIf { it.isCasOrigin() } ?: return@inSession null
+        if (target.encodedPath == Url(CouponProtocol.ACTIVATE_URL).encodedPath) return@inSession null
+        val response = client.exchange(CasRequest(target.toString()), followRedirects = false)
+        response.casBytes().takeIf { response.code in 200..299 }
     }
 
     suspend fun refreshScoreLogin() = inSession {

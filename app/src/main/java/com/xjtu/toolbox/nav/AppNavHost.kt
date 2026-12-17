@@ -54,14 +54,15 @@ import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.card.CouponEntryStat
 import com.xjtu.toolbox.community.CommunityRepo
 import com.xjtu.toolbox.community.CommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.community.GithubOAuthDeviceAuthRepository
 import com.xjtu.toolbox.community.SecureGithubSession
 import com.xjtu.toolbox.coupon.AppCouponSource
+import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponScreen
+import com.xjtu.toolbox.coupon.CouponSummary
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.dzpz.AppTranscriptSaver
 import com.xjtu.toolbox.dzpz.AppTranscriptSource
@@ -461,6 +462,15 @@ private class PageEnv(
     val accountManager = deps.accountManager
     val onOpenWithWebVpn = deps.onOpenWithWebVpn
 
+    fun androidCouponSummary(context: Context, accountId: String?) = CouponPageSummary(
+        read = {
+            HomeStats.pushed(context, AppRoute.Coupon, accountId)?.let {
+                CouponSummary(it.value, it.detail, it.count)
+            }
+        },
+        write = { HomeStats.push(context, AppRoute.Coupon, it.value, it.detail, accountId, count = it.count) },
+    )
+
     /** 拿站点会话，拿不到（被清掉、切了账号）就退回。 */
     @Composable
     fun WithSite(siteKey: String, content: @Composable (SiteSession) -> Unit) {
@@ -642,6 +652,9 @@ private class PageEnv(
                 )
             } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
                 val cardContext = LocalContext.current
+                val couponPage = remember(cardContext, loginState.accountId) {
+                    androidCouponSummary(cardContext, loginState.accountId.takeIf { it.isNotBlank() })
+                }
                 CampusCardScreen(
                     source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
                     onBack = back,
@@ -653,13 +666,7 @@ private class PageEnv(
                     onBalanceChanged = {
                         com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(cardContext)
                     },
-                    couponStat = {
-                        withContext(Dispatchers.IO) {
-                            HomeStats.pushed(cardContext, AppRoute.Coupon)?.let { stat ->
-                                CouponEntryStat(stat.value, stat.detail, stat.count ?: 0)
-                            }
-                        }
-                    },
+                    couponStat = { withContext(Dispatchers.IO) { couponPage.entry() } },
                     savedState = { createSavedStateHandle() },
                 )
             }
@@ -670,15 +677,14 @@ private class PageEnv(
     fun NavEntryBuilder.servicePages() {
         page<AppRoute.Coupon>(transition = expand(AppRoute.Coupon::class)) {
             val couponContext = LocalContext.current
+            val couponPage = remember(couponContext, loginState.accountId) {
+                androidCouponSummary(couponContext, loginState.accountId.takeIf { it.isNotBlank() })
+            }
             WithSite("coupon") { site ->
                 CouponScreen(
                     source = remember(site) { AppCouponSource(site) },
                     onBack = back,
-                    onSummary = { value, detail, count ->
-                        // 只查了一类时张数不全，沿用上次算全的那个数（后台刷新会再算准）
-                        val badge = count ?: HomeStats.pushed(couponContext, AppRoute.Coupon)?.count
-                        HomeStats.push(couponContext, AppRoute.Coupon, value, detail, count = badge)
-                    },
+                    onSummary = couponPage::publish,
                 )
             }
         }

@@ -109,17 +109,13 @@ internal class CouponViewModel(
         if (filter == CouponFilter.AVAILABLE) pendingCount = count
         if (filter == CouponFilter.USABLE) usableCount = count
         if (pendingCount < 0 && usableCount < 0) return
-        val parts = buildList {
-            if (pendingCount > 0) add("$pendingCount 个待领取")
-            if (usableCount > 0) add("$usableCount 个待使用")
-        }
-        val count = if (pendingCount >= 0 && usableCount >= 0) pendingCount + usableCount else null
-        onSummary(parts.firstOrNull() ?: "暂无可用", parts.drop(1).firstOrNull(), count)
+        val summary = CouponSummary.fromPageCounts(pendingCount.takeIf { it >= 0 }, usableCount.takeIf { it >= 0 })
+        onSummary(summary.value, summary.detail, summary.count)
     }
 
     fun receive(coupon: CouponRecord) {
         val id = coupon.showCardId
-        if (id.isBlank() || id in receivingIds) return
+        if (!source.canActivate || id.isBlank() || id in receivingIds) return
         receivingIds = receivingIds + id
         statusMessage = null
         viewModelScope.launch {

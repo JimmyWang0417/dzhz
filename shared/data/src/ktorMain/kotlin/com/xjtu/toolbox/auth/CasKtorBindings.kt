@@ -79,10 +79,11 @@ internal fun casArchitecture() = ""
 class CasResponse internal constructor(
     val casUrl: CasUrl,
     val code: Int,
-    private val content: String,
+    private val content: ByteArray,
     val headers: Headers,
 ) {
-    internal fun casText() = content
+    internal fun casText() = content.decodeToString()
+    internal fun casBytes() = content
     internal fun casHeader(name: String): String? = headers[name]
 }
 
@@ -166,7 +167,7 @@ class CasClient internal constructor(
         var forwardHeaders = true
         repeat(20) {
             if (!current.isCasOrigin()) throw IOException("认证跳转地址无效")
-            if (landing(current)) return CasResponse(current, 200, "", Headers.Empty)
+            if (landing(current)) return CasResponse(current, 200, byteArrayOf(), Headers.Empty)
             val response = http.prepareRequest(current) {
                 headers.append(HttpHeaders.UserAgent, APP_UA)
                 if (forwardHeaders) request.headers.forEach { (k, v) -> headers.append(k, v) }
@@ -177,14 +178,14 @@ class CasClient internal constructor(
                         setBody(form, TypeInfo(FormDataContent::class))
                     }
                     request.json?.let {
-                        contentType(ContentType.Application.Json)
+                        if (HttpHeaders.ContentType !in headers) contentType(ContentType.Application.Json)
                         setBody(it, TypeInfo(String::class))
                     }
                 }
             }.execute { raw ->
                 val bytes = raw.bodyAsChannel().readRemaining(8L * 1024 * 1024 + 1).readByteArray()
                 if (bytes.size > 8 * 1024 * 1024) throw IOException("认证响应过大")
-                CasResponse(current, raw.status.value, bytes.decodeToString(), raw.headers)
+                CasResponse(current, raw.status.value, bytes, raw.headers)
             }
             if (!followRedirects || response.code !in REDIRECTS) return response
             val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
@@ -203,7 +204,7 @@ class CasClient internal constructor(
             if (next.protocol == URLProtocol.HTTP && next.port == 80 &&
                 next.user == null && next.password == null && next.host == "jwapp.xjtu.edu.cn" &&
                 next.encodedPath == "/app/index" && response.code in 301..303 && landing(next)
-            ) return CasResponse(next, 200, "", Headers.Empty)
+            ) return CasResponse(next, 200, byteArrayOf(), Headers.Empty)
             if (!next.isCasOrigin()) throw IOException("认证跳转地址无效")
             val sameOrigin = current.host.equals(next.host, ignoreCase = true)
             if (response.code != 307 && response.code != 308) forwardBody = false
