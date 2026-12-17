@@ -1,16 +1,22 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.notification.*
-import com.xjtu.toolbox.util.encodeUrlComponent
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareRequest
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpMethod
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.datetime.LocalDate
+import kotlinx.io.readByteArray
 
 // School news sites use the same VSB list format. Only follow numbered pagination
 // and /info/ links under the source's original HTTPS origin.
@@ -40,6 +46,21 @@ private fun article(row: String, origin: String, source: NotificationSource): No
     return Notification(heading, address, source, tags = listOfNotNull(label), date = date)
 }
 
+private suspend fun requestOa(request: OaNoticeRequest): String =
+    campusPublicClient.prepareRequest(request.url) {
+        request.headers.forEach { (name, value) -> header(name, value) }
+        request.form?.let {
+            method = HttpMethod.Post
+            setBody(it)
+        }
+    }.execute { response ->
+        check(response.status.value == 200)
+        val limit = 8 * 1024 * 1024
+        val bytes = response.bodyAsChannel().readRemaining(limit.toLong() + 1).readByteArray()
+        check(bytes.isNotEmpty() && bytes.size <= limit)
+        bytes.decodeToString()
+    }
+
 internal class PhoneNotices : NoticeSource {
     private val connectionLimit = Semaphore(4)
     private val lock = Mutex()
@@ -68,10 +89,8 @@ internal class PhoneNotices : NoticeSource {
         connectionLimit.withPermit {
             try {
                 if (source == NotificationSource.OA) {
-                    val base = source.baseUrl
-                    val body = if (keyword == null) com.xjtu.toolbox.harmony.publicRequest(if (page == 1) base else "$base?strPageNo=$page")
-                    else com.xjtu.toolbox.harmony.publicRequest(base, "_ggzt=" + encodeUrlComponent(keyword) + "&_fromdeptname=&strPageNo=$page")
-                    parseOaPage(body, page, searching = keyword != null)
+                    if (keyword == null) OaNotices.page(page) { requestOa(it) }
+                    else OaNotices.search(keyword) { requestOa(it) }
                 } else {
                     val list = loadSite(source, page)
                     if (keyword == null) list
@@ -89,7 +108,7 @@ internal class PhoneNotices : NoticeSource {
         val parts = sources.distinct().map { site ->
             async(Dispatchers.Default) {
                 val first = fetch(site, page, keyword)
-                val result = if (keyword != null && first.hasMore) {
+                val result = if (site != NotificationSource.OA && keyword != null && first.hasMore) {
                     val second = fetch(site, page + 1, keyword)
                     first.copy(items = first.items + second.items, hasMore = false)
                 } else first

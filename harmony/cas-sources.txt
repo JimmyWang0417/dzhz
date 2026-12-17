@@ -32,3 +32,4 @@
 **/jwapp/JwappApiCore.kt
 **/jwapp/CjcxApiCore.kt
 **/webvpn/CampusWebVpnCodec.kt
+**/notification/OaNotices.kt

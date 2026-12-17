@@ -21,7 +21,6 @@
 1 client/src/ohosMain/kotlin/KeepScreenOn.ohos.kt Compose KeepScreenOn
 1 client/src/ohosMain/kotlin/LiquidBackground.ohos.kt Compose PlatformLiquidBackground
 1 client/src/ohosMain/kotlin/MorePages.kt Compose MorePage
-1 client/src/ohosMain/kotlin/OaParser.kt URL https://oa.xjtu.edu.cn
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose PhoneApp
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose PhoneHome
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose rememberPageOwner

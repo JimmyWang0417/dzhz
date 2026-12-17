@@ -39,9 +39,6 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "NotificationApi"
 
-private const val USER_AGENT =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
 /** client_id 缓存：域名 -> (client_id, 取得时刻)。服务端 Max-Age=86400，这里同样按 1 天过期。 */
 private val domainCookies = ConcurrentHashMap<String, Pair<String, Long>>()
 private const val CLIENT_ID_TTL_MS = 24 * 60 * 60 * 1000L
@@ -117,15 +114,15 @@ private fun extractChallenge(html: String): WebsiteChallenge? {
 private fun buildChallengeBody(challenge: WebsiteChallenge): String {
     val answer = challenge.answer
     return if (challenge.requiresHash) {
-        val hash = javascriptSimpleHash("${challenge.challengeId}$answer${USER_AGENT.take(10)}")
+        val hash = javascriptSimpleHash("${challenge.challengeId}$answer${NOTICE_USER_AGENT.take(10)}")
         """{"challenge_id":"${challenge.challengeId}","answer":$answer,""" +
-            """"browser_info":{"userAgent":"$USER_AGENT","language":"zh-CN","platform":"Win32",""" +
+            """"browser_info":{"userAgent":"$NOTICE_USER_AGENT","language":"zh-CN","platform":"Win32",""" +
             """"screen":{"width":1920,"height":1080,"colorDepth":24},""" +
             """"timezoneOffset":-480,"hasTouchEvents":false},"hash":$hash}"""
     } else {
         """{"challenge_id":"${challenge.challengeId}","answer":$answer,""" +
             """"browser_info":{"cookieEnabled":true,"deviceMemory":8,"hardwareConcurrency":4,""" +
-            """"language":"zh-CN","platform":"Win32","timezone":"Asia/Shanghai","userAgent":"$USER_AGENT"}}"""
+            """"language":"zh-CN","platform":"Win32","timezone":"Asia/Shanghai","userAgent":"$NOTICE_USER_AGENT"}}"""
     }
 }
 
@@ -147,10 +144,8 @@ private fun markDomainFailed(domain: String) {
 }
 
 /** GET 一次目标页，带上已缓存的 client_id。404/5xx 抛异常，DNS/超时标记域名失败。 */
-private fun getPage(client: OkHttpClient, url: String, domain: String): String {
-    val reqBuilder = Request.Builder()
-        .url(url)
-        .header("User-Agent", USER_AGENT)
+private fun getPage(client: OkHttpClient, request: Request, domain: String): String {
+    val reqBuilder = request.newBuilder()
     cachedClientId(domain)?.let { reqBuilder.header("Cookie", "client_id=$it") }
 
     val response = try {
@@ -164,7 +159,7 @@ private fun getPage(client: OkHttpClient, url: String, domain: String): String {
     }
     response.use {
         if (it.code == 404 || it.code >= 500) {
-            throw java.io.IOException("HTTP ${it.code} for $url")
+            throw java.io.IOException("HTTP ${it.code} for ${request.url}")
         }
         return it.body.string()
     }
@@ -180,7 +175,7 @@ private fun solveChallenge(client: OkHttpClient, url: String, challenge: Website
     val req = Request.Builder()
         .url("$baseUri/dynamic_challenge")
         .post(buildChallengeBody(challenge).toRequestBody("application/json; charset=utf-8".toMediaType()))
-        .header("User-Agent", USER_AGENT)
+        .header("User-Agent", NOTICE_USER_AGENT)
         .header("Referer", url)
         .header("X-Requested-With", "XMLHttpRequest")
         .build()
@@ -213,15 +208,24 @@ private fun solveChallenge(client: OkHttpClient, url: String, challenge: Website
  * 与新结构的 `browser_info`。通过后 `client_id` 按域名缓存 1 天，后续请求直接带上。
  */
 private fun fetchDocumentWithChallenge(client: OkHttpClient, url: String): Document {
+    val request = Request.Builder().url(url).header("User-Agent", NOTICE_USER_AGENT).build()
+    return Jsoup.parse(fetchHtmlWithChallenge(client, request, url), url)
+}
+
+private fun fetchHtmlWithChallenge(
+    client: OkHttpClient,
+    request: Request,
+    url: String = request.url.toString(),
+): String {
     val domain = URI(url).host
 
     if (isDomainFailed(domain)) {
         throw java.net.UnknownHostException("Domain $domain is cached as failed")
     }
 
-    var html = getPage(client, url, domain)
+    var html = getPage(client, request, domain)
     if (!html.contains("dynamic_challenge")) {
-        return Jsoup.parse(html, url)
+        return html
     }
 
     // 缓存的 client_id 已失效（否则不会再收到挑战页），清掉避免后续复用
@@ -230,30 +234,29 @@ private fun fetchDocumentWithChallenge(client: OkHttpClient, url: String): Docum
     // 服务端偶发 Invalid challenge，重试一轮；每轮都要重新取页面，challengeId 是一次性的
     repeat(2) { attempt ->
         if (attempt > 0) {
-            html = getPage(client, url, domain)
-            if (!html.contains("dynamic_challenge")) return Jsoup.parse(html, url)
+            html = getPage(client, request, domain)
+            if (!html.contains("dynamic_challenge")) return html
         }
 
         val challenge = extractChallenge(html)
         if (challenge == null) {
             Log.w(TAG, "challenge page not recognized for $url")
-            return Jsoup.parse(html, url)
+            return html
         }
         if (challenge.answer == null) {
             Log.w(TAG, "challenge has no answer for $url, page format may have changed")
-            return Jsoup.parse(html, url)
+            return html
         }
 
         val clientId = solveChallenge(client, url, challenge)
         if (clientId != null) {
             domainCookies[domain] = clientId to System.currentTimeMillis()
-            val retryHtml = getPage(client, url, domain)
-            return Jsoup.parse(retryHtml, url)
+            return getPage(client, request, domain)
         }
     }
 
     Log.w(TAG, "challenge failed after retry for $url")
-    return Jsoup.parse(html, url)
+    return html
 }
 
 // ==================== 爬虫接口 ====================
@@ -665,95 +668,30 @@ private class GenericXjtuCrawler(
     }
 }
 
-/**
- * 办公自动化公开通知。列表是表格行，正文靠 `gotodetail(id)` 打开，
- * 不是学院 CMS 的 `/info/` 路径。
- */
-private class OaNoticeCrawler(
-    private val client: OkHttpClient,
-    private val source: NotificationSource,
-) : NotificationCrawler {
-
-    override fun fetchPage(page: Int): NotificationPage {
-        val pageNo = page.coerceAtLeast(1)
-        val url = if (pageNo == 1) INDEX_URL else "$INDEX_URL?strPageNo=$pageNo"
-        val domain = URI(INDEX_URL).host
-        if (isDomainFailed(domain)) {
-            Log.d(TAG, "OaCrawler skipping - domain $domain cached as failed")
-            return NotificationPage(emptyList(), false, failed = true)
-        }
-        val doc = try {
-            fetchDocumentWithChallenge(client, url)
-        } catch (e: Exception) {
-            Log.w(TAG, "OaCrawler fetch error at $url: ${e.message}")
-            return NotificationPage(emptyList(), false, failed = true)
-        }
-        val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }
-        val hasMore = PAGE_META_RE.find(doc.body().text())?.let { match ->
-            val current = match.groupValues[1].toIntOrNull() ?: pageNo
-            val total = match.groupValues[2].toIntOrNull() ?: current
-            current < total
-        } ?: (items.size >= PAGE_SIZE)
-        Log.d(TAG, "OaCrawler page $pageNo: ${items.size} items hasMore=$hasMore")
-        return NotificationPage(items, hasMore)
+private class OaNoticeCrawler(private val client: OkHttpClient) : NotificationCrawler {
+    override fun fetchPage(page: Int): NotificationPage = try {
+        OaNotices.page(page) { fetchHtmlWithChallenge(client, it.toOkHttpRequest()) }
+    } catch (e: Exception) {
+        Log.w(TAG, "OA list fetch failed: ${e.message}")
+        NotificationPage(emptyList(), hasMore = false, failed = true)
     }
 
-    /**
-     * 按公告主题搜：列表页自带的表单，POST `_ggzt`，结果和列表同一种表格、按时间倒序。
-     * 翻页同样靠表单里的 `strPageNo`。
-     */
-    fun search(keyword: String, page: Int): NotificationPage {
-        val pageNo = page.coerceAtLeast(1)
-        val body = okhttp3.FormBody.Builder(StandardCharsets.UTF_8)
-            .add("_ggzt", keyword)
-            .add("_fromdeptname", "")
-            .apply { if (pageNo > 1) add("strPageNo", pageNo.toString()) }
-            .build()
-        val req = Request.Builder()
-            .url(INDEX_URL)
-            .post(body)
-            .header("User-Agent", USER_AGENT)
-            .header("Referer", INDEX_URL)
-            .build()
-        val html = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} for OA search")
-            resp.body.string()
+    fun search(keyword: String, pages: Int): List<Notification> {
+        val result = OaNotices.search(keyword, pages) { request ->
+            client.newCall(request.toOkHttpRequest()).execute().use { response ->
+                if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code} for OA search")
+                response.body.string()
+            }
         }
-        val doc = Jsoup.parse(html, INDEX_URL)
-        val items = doc.select("a.noa_list").mapNotNull { parseRow(it) }.distinctBy { it.link }
-        val hasMore = PAGE_META_RE.find(doc.body().text())?.let { match ->
-            val current = match.groupValues[1].toIntOrNull() ?: pageNo
-            val total = match.groupValues[2].toIntOrNull() ?: current
-            current < total
-        } ?: (items.size >= PAGE_SIZE)
-        return NotificationPage(items, hasMore)
+        if (result.failed) throw java.io.IOException("Invalid OA search response")
+        return result.items
     }
 
-    private fun parseRow(a: org.jsoup.nodes.Element): Notification? {
-        val title = a.attr("title").ifBlank { a.text() }.trim()
-        if (title.length < 4) return null
-        val id = DETAIL_ID_RE.find(a.attr("onclick"))?.groupValues?.get(1) ?: return null
-        val link = "$DETAIL_URL?processInsId=${URLEncoder.encode(id, "UTF-8")}"
-        val meta = a.closest("tr")
-            ?.selectFirst("td.timedate1")
-            ?.text()
-            .orEmpty()
-            .replace('\u00a0', ' ')
-            .trim()
-        val match = META_RE.find(meta)
-        val dept = match?.groupValues?.get(1)?.trim().orEmpty()
-        val date = match?.groupValues?.get(2)?.let { parseDateSafe(it) } ?: LocalDate.now(CampusZoneId)
-        val tags = if (dept.isNotEmpty()) listOf(dept) else emptyList()
-        return Notification(title = title, link = link, source = source, date = date.toKx(), tags = tags)
-    }
-
-    companion object {
-        private const val INDEX_URL = "https://oa.xjtu.edu.cn/zxgg_index.jsp"
-        private const val DETAIL_URL = "https://oa.xjtu.edu.cn/zxgg_infonew.jsp"
-        private const val PAGE_SIZE = 25
-        private val DETAIL_ID_RE = Regex("""gotodetail\('([^']+)'\)""")
-        private val META_RE = Regex("""^(.*?)[（(](\d{4}-\d{1,2}-\d{1,2})[）)]""")
-        private val PAGE_META_RE = Regex("""页次:\s*(\d+)\s*/\s*(\d+)\s*页""")
+    private fun OaNoticeRequest.toOkHttpRequest(): Request {
+        val builder = Request.Builder().url(url)
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        form?.let { builder.post(it.toRequestBody()) }
+        return builder.build()
     }
 }
 
@@ -902,7 +840,7 @@ object XjtuSiteFetcher {
     /** 下载站内文件（图片等）。先取过 [document] 的话会带上已通过验证的 client_id。 */
     fun bytes(url: String, referer: String? = null): ByteArray {
         val domain = URI(url).host
-        val builder = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+        val builder = Request.Builder().url(url).header("User-Agent", NOTICE_USER_AGENT)
         referer?.let { builder.header("Referer", it) }
         cachedClientId(domain)?.let { builder.header("Cookie", "client_id=$it") }
         notificationClient.newCall(builder.build()).execute().use { resp ->
@@ -922,7 +860,7 @@ class NotificationApi(
         NotificationSource.entries.forEach { source ->
             put(
                 source,
-                if (source == NotificationSource.OA) OaNoticeCrawler(client, source)
+                if (source == NotificationSource.OA) OaNoticeCrawler(client)
                 else GenericXjtuCrawler(client, source),
             )
         }
@@ -1006,18 +944,19 @@ class NotificationApi(
     fun searchSource(source: NotificationSource, keyword: String, pages: Int = 2): List<Notification> {
         val kw = keyword.trim()
         if (kw.isEmpty()) return emptyList()
-        val found = LinkedHashMap<String, Notification>()
         val oa = crawlers[source] as? OaNoticeCrawler
-        var action = if (oa == null) SiteSearch.actionFor(client, source) else null
+        if (oa != null) return oa.search(kw, pages)
+
+        val found = LinkedHashMap<String, Notification>()
+        var action = SiteSearch.actionFor(client, source)
         for (page in 1..pages.coerceAtLeast(1)) {
-            var vsb = if (oa == null && action != null) SiteSearch.searchVsb(client, source, action, kw, page) else null
+            var vsb = if (action != null) SiteSearch.searchVsb(client, source, action, kw, page) else null
             // 这个站的检索结果不带完整日期（只有「11-14」或没有）：没法按时间排，改用列表本地筛
             if (vsb != null && page == 1 && vsb.page.items.isEmpty() && vsb.undatedHits > 0) {
                 action = null
                 vsb = null
             }
             val result = when {
-                oa != null -> oa.search(kw, page)
                 vsb != null -> vsb.page
                 else -> {
                     val terms = kw.split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -1031,7 +970,7 @@ class NotificationApi(
             result.items.forEach { found.putIfAbsent(it.link, it) }
             if (!result.hasMore) break
         }
-        Log.d(TAG, "search ${source.name} \"$kw\" via ${if (oa != null) "oa" else action ?: "list"}: ${found.size}")
+        Log.d(TAG, "search ${source.name} \"$kw\" via ${action ?: "list"}: ${found.size}")
         return found.values.sortedByDescending { it.date }
     }
 
