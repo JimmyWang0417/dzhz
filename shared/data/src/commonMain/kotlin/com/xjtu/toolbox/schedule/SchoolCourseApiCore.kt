@@ -110,7 +110,7 @@ class SchoolCourseApiCore internal constructor(
             mapOf("*order" to "-DM"),
         )
 
-        return JwxtScheduleParser.termList(body.safeParseJsonObject())
+        return JwxtScheduleParser.schoolCourseTerms(body.safeParseJsonObject())
     }
 
     /** 获取开课单位列表 */

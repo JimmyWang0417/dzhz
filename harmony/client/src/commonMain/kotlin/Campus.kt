@@ -53,16 +53,21 @@ class Teaching(private val http: Transport) : JwxtScheduleSource {
         val term = JwxtScheduleParser.currentTerm(post("wdkb/modules/jshkcb/dqxnxq"))
             ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
         val code = termCode(term.code)
-        synchronizedBlock(cacheLock) { names[code] = term.name }
+        ScheduleTermStore.usableName(code, term.name)?.let { name ->
+            synchronizedBlock(cacheLock) { names[code] = name }
+        }
         return code
     }
 
     override suspend fun termList(): List<String> {
         http.request("$JW/kcbcx/*default/index.do", null)
-        val terms = JwxtScheduleParser.termList(post("kcbcx/modules/bjkcb/xnxqcx", "*order=-DM"))
-            .associate { termCode(it.code) to it.name }
-        synchronizedBlock(cacheLock) { names.putAll(terms) }
-        return terms.keys.toList()
+        val root = post("kcbcx/modules/bjkcb/xnxqcx", "*order=-DM")
+        val terms = JwxtScheduleParser.forSchedule(JwxtScheduleParser.termList(root))
+        if (terms.isEmpty()) return JwxtScheduleParser.recentTerms(currentTerm())
+        synchronizedBlock(cacheLock) {
+            terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { names[t.code] = it } }
+        }
+        return terms.map { it.code }
     }
 
     override suspend fun termStart(term: String): TermStartData {

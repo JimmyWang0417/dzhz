@@ -28,9 +28,6 @@ private const val TAG = "JwxtScheduleApi"
 private const val MAX_CREDIT_PAGES = 5
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
-/** 学期切换里最多列多少个学期：每学年四个（秋、春、夏季小学期、暑假），约五年。 */
-private const val MAX_TERMS = 20
-
 /** [term] 是不是一个学期号（`2026-2027-1`）。 */
 fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
 
@@ -231,9 +228,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
     /** 可选学期，新的在前，如 ["2025-2026-2", "2025-2026-1", ...]。 */
     override suspend fun termList(): List<String> = try {
-        val terms = SchoolCourseApi(site).getTermList()
-            .filter { isTermCode(it.code) }
-            .take(MAX_TERMS)
+        val terms = JwxtScheduleParser.forSchedule(SchoolCourseApi(site).getTermList())
         terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { termNameCache[t.code] = it } }
         terms.map { it.code }.ifEmpty { generateRecentTerms() }
     } catch (e: CancellationException) {
@@ -248,16 +243,7 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
         val current = runCatching { currentTerm() }.getOrNull()
             ?.takeIf { it.split("-").size == 3 && it.split("-").all { p -> p.toIntOrNull() != null } }
             ?: currentTermFromDate()
-        val parts = current.split("-")
-        var y1 = parts[0].toInt(); var y2 = parts[1].toInt(); var s = parts[2].toInt()
-        val terms = mutableListOf<String>()
-        // 学期在同一学年内按 1(秋)→2(春)→3(短学期) 顺序递增；退回上一学期则反向。
-        // s=1 时上一学期是前一学年的 3；s=2/3 时上一学期是同学年的 s-1。
-        repeat(8) {
-            terms.add("$y1-$y2-$s")
-            if (s == 1) { y1--; y2--; s = 3 } else { s-- }
-        }
-        return terms
+        return JwxtScheduleParser.recentTerms(current)
     }
 
     /**

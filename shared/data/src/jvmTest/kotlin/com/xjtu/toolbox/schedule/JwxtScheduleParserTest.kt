@@ -38,6 +38,19 @@ class JwxtScheduleParserTest {
     }
 
     @Test
+    fun missingNamesUseCodeAndOnlyScheduleFiltersAndLimitsOptions() {
+        for (name in listOf("null", "\"\"", "\"   \"")) {
+            val rows = """[{"DM":"$term","MC":$name}]"""
+            assertEquals(TermOption(term, term), parser.currentTerm(response("dqxnxq", rows)))
+            assertEquals(TermOption(term, term), parser.termList(response("xnxqcx", rows)).single())
+        }
+        val valid = (2031 downTo 2010).map { TermOption("$it-${it + 1}-1", "秋季") }
+        val special = TermOption("2031-2032-10", "特殊学期")
+        assertEquals(valid.take(20), parser.forSchedule(listOf(special) + valid))
+        assertFailsWith<IllegalStateException> { parser.termList("""{"code":"-1"}""".safeParseJsonObject()) }
+    }
+
+    @Test
     fun termStartRequiresDateAndBoundsWeekCount() {
         val date = "2031-09-01"
         val start = response("cxjcs", """[{"XQKSRQ":"$date 00:00:00","ZZC":18}]""")

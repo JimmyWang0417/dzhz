@@ -9,6 +9,7 @@ import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.stringValue
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -37,16 +38,40 @@ object JwxtScheduleParser {
             .firstOrNull()?.jsonObject ?: return null
         val code = row["DM"].safeString().trim()
         check(code.isNotEmpty()) { "教务未返回当前学期代码" }
-        return TermOption(code, row["MC"]?.stringValue ?: code)
+        return TermOption(code, row["MC"].safeString().ifBlank { code })
     }
 
-    /** 按上游顺序投影，课表学期列表的限额和兜底由调用端处理。 */
+    /** 日程需要区分响应损坏与合法空列表，避免错误触发学期推算。 */
     fun termList(root: JsonObject): List<TermOption> =
-        root.obj("datas")?.obj("xnxqcx")?.arr("rows").orEmpty().map { element ->
-            val row = element.jsonObject
-            val code = row["DM"].stringValue
-            TermOption(code, row["MC"]?.stringValue ?: code)
+        root.requireObj("datas").requireObj("xnxqcx").requireArr("rows").map(::termOption)
+
+    /** 全校课程查询沿用原有的可选筛选项契约，缺少列表时返回空选项。 */
+    fun schoolCourseTerms(root: JsonObject): List<TermOption> =
+        root.obj("datas")?.obj("xnxqcx")?.arr("rows").orEmpty().map(::termOption)
+
+    private fun termOption(element: JsonElement): TermOption {
+        val row = element.jsonObject
+        val code = row["DM"].stringValue
+        return TermOption(code, row["MC"].safeString().ifBlank { code })
+    }
+
+    /** 仅日程切换器限制为最近 20 项，全校课程查询保留原始列表。 */
+    fun forSchedule(options: List<TermOption>): List<TermOption> =
+        options.filter { isTermCode(it.code) }.take(20)
+
+    /** 列表没有可选学期时，从当前学期倒推最近 8 项。 */
+    fun recentTerms(current: String): List<String> {
+        val parts = current.split("-")
+        var y1 = parts[0].toInt(); var y2 = parts[1].toInt(); var s = parts[2].toInt()
+        val terms = mutableListOf<String>()
+        // 学期在同一学年内按 1(秋)→2(春)→3(短学期) 顺序递增；退回上一学期则反向。
+        // s=1 时上一学期是前一学年的 3；s=2/3 时上一学期是同学年的 s-1。
+        repeat(8) {
+            terms.add("$y1-$y2-$s")
+            if (s == 1) { y1--; y2--; s = 3 } else { s-- }
         }
+        return terms
+    }
 
     fun termStart(root: JsonObject, term: String): TermStartData {
         val row = root.obj("datas")?.obj("cxjcs")?.arr("rows")?.firstOrNull()?.jsonObject

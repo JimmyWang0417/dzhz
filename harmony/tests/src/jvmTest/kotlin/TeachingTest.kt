@@ -48,7 +48,7 @@ class TeachingTest {
         assertEquals(listOf("", "XN=2026-2027&XQ=1", null, "*order=-DM"), calls.map { it.second })
         assertEquals("第一学期", original[TERM])
         assertEquals("秋季", source.termNames()[TERM])
-        assertEquals("2025-2026-2", source.termNames()["2025-2026-2"])
+        assertNull(source.termNames()["2025-2026-2"])
         assertTrue(other.termNames().isEmpty())
         assertNull(other.termWeeksOf(TERM))
     }
@@ -60,13 +60,52 @@ class TeachingTest {
                 "$BASE/wdkb/modules/jshkcb/dqxnxq.do" -> response("dqxnxq", """{"DM":"$TERM","MC":"秋季"}""")
                 "$BASE/kcbcx/*default/index.do" -> ""
                 "$BASE/kcbcx/modules/bjkcb/xnxqcx.do" ->
-                    response("xnxqcx", """{"DM":"$TERM","MC":"意外覆盖"}""", """{"DM":"无效学期"}""")
+                    response("xnxqcx", """{"DM":"$TERM","MC":"意外覆盖"}""", """{"MC":"缺少学期代码"}""")
                 else -> fail("unexpected route")
             }
         }
         source.currentTerm()
-        assertFailsWith<IllegalArgumentException> { source.termList() }
+        assertFailsWith<IllegalStateException> { source.termList() }
         assertEquals(mapOf(TERM to "秋季"), source.termNames())
+    }
+
+    @Test
+    fun skipsUnsupportedCodesAndPreservesGoodNamesAcrossIncompleteResponses() = runTest {
+        var result = response("xnxqcx", """{"DM":"2026-2027-10"}""", """{"DM":"特殊学期"}""",
+            """{"DM":"$TERM","MC":null}""", """{"DM":"2025-2026-2","MC":" "}""")
+        val source = Teaching { url, _ ->
+            when {
+                url.endsWith("dqxnxq.do") -> response("dqxnxq", """{"DM":"$TERM","MC":"秋季"}""")
+                url.endsWith("index.do") -> ""
+                else -> result
+            }
+        }
+        source.currentTerm()
+        assertEquals(listOf(TERM, "2025-2026-2"), source.termList())
+        for (bad in listOf("""{"code":"-1"}""", """{"datas":{}}""", """{"datas":{"xnxqcx":{"rows":null}}}""")) {
+            result = bad
+            assertFailsWith<IllegalStateException> { source.termList() }
+        }
+        assertEquals(mapOf(TERM to "秋季"), source.termNames())
+    }
+
+    @Test
+    fun validEmptyTermsUseCurrentSemesterAndPreserveCancellation() = runTest {
+        var cancelled = false
+        val source = Teaching { url, _ ->
+            when {
+                url.endsWith("index.do") -> ""
+                url.endsWith("xnxqcx.do") -> response("xnxqcx")
+                cancelled -> throw CancellationException()
+                else -> response("dqxnxq", """{"DM":"$TERM","MC":null}""")
+            }
+        }
+        val terms = source.termList()
+        assertEquals(8, terms.size)
+        assertEquals(listOf(TERM, "2025-2026-3", "2025-2026-2"), terms.take(3))
+        assertTrue(source.termNames().isEmpty())
+        cancelled = true
+        assertFailsWith<CancellationException> { source.termList() }
     }
 
     @Test
