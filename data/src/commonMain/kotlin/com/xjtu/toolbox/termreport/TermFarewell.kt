@@ -37,7 +37,7 @@ internal fun isGraduatingTerm(code: String, years: StudentYears?): Boolean {
 }
 
 /** 这学期课表里日期最晚、同一天节次最晚的那节课。 */
-internal fun lastClassOf(env: TermReportEnv, account: String?, term: KnownTerm): LastClass? {
+internal fun lastClassOf(env: ReportAnalysisEnv, account: String?, term: KnownTerm): LastClass? {
     val items = ScheduleCache.readCourses(env.cache(account), term.code).orEmpty().filter { !it.isUserCreated && it.courseName.isNotBlank() }
     val monday = term.startDate.minus(term.startDate.dayOfWeek.ordinal, DateTimeUnit.DAY)
     return items.flatMap { c ->

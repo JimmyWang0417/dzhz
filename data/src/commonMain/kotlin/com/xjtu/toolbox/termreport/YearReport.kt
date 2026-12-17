@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.termreport
 
-import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.AgentUsage
 import com.xjtu.toolbox.card.Transaction
 import com.xjtu.toolbox.card.uniqueKey
@@ -328,11 +327,11 @@ internal data class YearCardCache(val until: String, val txs: List<Transaction>)
 
 internal fun yearCardKey(year: Int) = "year_report_card_$year"
 
-internal fun yearCardCache(env: TermReportEnv, account: String?, year: Int): YearCardCache? =
+internal fun yearCardCache(env: ReportAnalysisEnv, account: String?, year: Int): YearCardCache? =
     runCatching { env.cache(account).readStaleAs<YearCardCache>(yearCardKey(year)) }.getOrNull()
 
 /** 这一年本机能拼出来的全部流水：整年补齐的那份、各学期补齐的、校园卡页快照，按时间+金额+商户去重。 */
-private suspend fun yearTransactions(env: TermReportEnv, account: String?, year: Int, terms: List<KnownTerm>): List<Transaction> {
+private suspend fun yearTransactions(env: ReportAnalysisEnv, account: String?, year: Int, terms: List<KnownTerm>): List<Transaction> {
     val all = buildList {
         yearCardCache(env, account, year)?.let { addAll(it.txs) }
         terms.forEach { t -> termCardTransactions(env, account, t.code)?.let { addAll(it) } }
@@ -343,13 +342,13 @@ private suspend fun yearTransactions(env: TermReportEnv, account: String?, year:
         .sortedBy { it.time }
 }
 
-suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = todayOnCampus()): YearReport =
+suspend fun loadYearReport(env: ReportAnalysisEnv, year: Int, refreshProjectStory: Boolean = true, today: LocalDate = todayOnCampus()): YearReport =
     withContext(Dispatchers.IO) {
-        val account = AccountContext.activeAccountId
+        val account = env.reportAccountId
         val from = LocalDate(year, 1, 1)
         val until = YearReportSchedule.until(year, today)
         // 校历只给当前学年：今年 1—7 月那几个学期从内置的往年学期里找（见 knownTermsWithHistory）
-        val terms = runCatching { knownTermsWithHistory() }.getOrDefault(emptyList())
+        val terms = runCatching { env.reportTerms(history = true) }.getOrDefault(emptyList())
             .filter { it.startDate <= until && it.endDate >= from }
         val txs = runCatching { yearTransactions(env, account, year, terms) }.getOrDefault(emptyList())
         val courses = runCatching { yearCourses(env, account, terms, from, until) }.getOrNull()
@@ -381,7 +380,7 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
             seasons = runCatching {
                 val extra = listOfNotNull(worldCup?.let { SeasonItem(it.date, it.title, it.line, it.you) })
                 // 生成过总结的学期，称号挂在那学期结束的那天（秋季学期 1 月、春季学期 7 月），进对应季节的时间线
-                val titled = termTitles(env, year)
+                val titled = termTitles(env, account, year)
                 val termEnds = terms.mapNotNull { t ->
                     titled[t.code]?.let { title -> Triple(t.endDate, if (t.code.endsWith("-1")) "秋季学期" else "春季学期", title) }
                 }.filter { it.first.year == year && it.first <= until }
@@ -391,7 +390,7 @@ suspend fun loadYearReport(env: TermReportEnv, year: Int, refreshProjectStory: B
                 seasons(year, until, courses, card, txs, traces, special, termEnds, extra, includeKaoyan = showKaoyan, includeGaokao = showGaokao, isNewIntake = isNewIntake)
             }.getOrDefault(emptyList()),
             specialDays = special,
-            project = runCatching { loadProjectStory(refreshProjectStory) }.getOrNull(),
+            project = runCatching { env.projectStory(refreshProjectStory) }.getOrNull(),
             installedOn = env.installDate(),
             cohort = cohort,
             journey = cohort?.takeIf { it.fromProfile && !it.postgraduate && (it.graduatesNextYear(year) || it.graduatedThisYear(year)) }
@@ -433,12 +432,12 @@ private fun worldCupNight(year: Int, usageRows: List<Triple<LocalDate, String, L
 }
 
 /**
- * 你是哪一届：优先用学籍里的年级和学制（[TermReportEnv.studentYears]）。
+ * 你是哪一届：优先用学籍里的年级和学制（[ReportAnalysisEnv.studentYears]）。
  * 没有就按成绩里最早的学期推，而且只在明显还在读（入学不满四年）时才用：
  * 只看课表缓存会把这学期才开始用盒子的高年级同学认成新生，入学满四年的又分不清毕业没毕业。
  */
-private suspend fun cohort(env: TermReportEnv, account: String?, year: Int): Cohort? {
-    val pg = AccountContext.activeAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE
+private suspend fun cohort(env: ReportAnalysisEnv, account: String?, year: Int): Cohort? {
+    val pg = env.reportAccountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE
     val fallCode = "$year-${year + 1}-1"
     val fallCourses = ScheduleCache.readCourses(env.cache(account), fallCode).orEmpty().any { !it.isUserCreated }
     env.studentYears(account)?.takeIf { it.grade in (year - 10)..year }?.let { y ->
@@ -458,7 +457,7 @@ private fun occurrence(term: KnownTerm, week: Int, dayOfWeek: Int): LocalDate =
     term.startDate.minus(term.startDate.dayOfWeek.ordinal, DateTimeUnit.DAY)
         .plus((week - 1) * 7 + (dayOfWeek - 1), DateTimeUnit.DAY)
 
-private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownTerm>, from: LocalDate, until: LocalDate): YearCourses? {
+private fun yearCourses(env: ReportAnalysisEnv, account: String?, terms: List<KnownTerm>, from: LocalDate, until: LocalDate): YearCourses? {
     val perMonth = IntArray(12)
     val perDay = HashMap<LocalDate, Int>()
     val dayCourses = HashMap<LocalDate, MutableList<Pair<Int, String>>>()
@@ -508,7 +507,7 @@ private fun yearCourses(env: TermReportEnv, account: String?, terms: List<KnownT
 }
 
 /** 今年出分的课 = 「(year-1)-year」这一学年的全部成绩（秋季那学期的分是 1 月出的）。 */
-private suspend fun yearGrades(env: TermReportEnv, account: String?, year: Int): YearGrades? {
+private suspend fun yearGrades(env: ReportAnalysisEnv, account: String?, year: Int): YearGrades? {
     val terms = StoreJwappScoreCache(env.cache(account)).read(Long.MAX_VALUE) ?: return null
     val prefix = "${year - 1}-$year-"
     val list = terms.filter { it.termCode.startsWith(prefix) }.flatMap { it.scoreList }
@@ -598,7 +597,7 @@ private fun specialDays(courses: YearCourses?, card: YearCard?, usageRows: List<
 
 /** 今年生日那天的记录，做成「打破日常的几天」里的一条。 */
 private fun yearBirthday(
-    env: TermReportEnv, account: String?, terms: List<KnownTerm>,
+    env: ReportAnalysisEnv, account: String?, terms: List<KnownTerm>,
     from: LocalDate, until: LocalDate, txs: List<com.xjtu.toolbox.card.Transaction>, libDays: Map<LocalDate, String>,
 ): RareMoment? {
     val birth = env.birthday(account) ?: return null

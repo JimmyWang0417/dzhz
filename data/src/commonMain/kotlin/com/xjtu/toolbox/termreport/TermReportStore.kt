@@ -25,7 +25,10 @@ object TermReportStore {
     fun save(env: TermReportEnv, code: String, html: String, meta: TermReportMeta? = null) =
         archive(env).saveTerm(code, html, meta)
 
-    fun meta(env: TermReportEnv, code: String): TermReportMeta? = archive(env).termMeta(code)
+    fun meta(env: TermReportEnv, code: String): TermReportMeta? = meta(env, AccountContext.activeAccountId, code)
+
+    internal fun meta(env: TermReportEnv, account: String?, code: String): TermReportMeta? =
+        ReportArchive(FileReportDocuments(env.reportsDir(account))).termMeta(code)
 
     fun load(env: TermReportEnv, code: String): String? = archive(env).loadTerm(code)
 

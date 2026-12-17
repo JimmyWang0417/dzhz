@@ -118,9 +118,9 @@ internal fun libraryDays(account: String?, from: LocalDate, until: LocalDate): M
         .toMap()
 
 /** 这一年碰到的几个正常学期，生成过总结的拿出称号：学期码 → 称号。 */
-internal fun termTitles(env: TermReportEnv, year: Int): Map<String, String> =
+internal fun termTitles(env: ReportAnalysisEnv, account: String?, year: Int): Map<String, String> =
     listOf("${year - 1}-$year-1", "${year - 1}-$year-2", "$year-${year + 1}-1").mapNotNull { code ->
-        runCatching { TermReportStore.meta(env, code)?.title }.getOrNull()?.takeIf { it.isNotBlank() }?.let { code to it }
+        runCatching { env.termMeta(account, code)?.title }.getOrNull()?.takeIf { it.isNotBlank() }?.let { code to it }
     }.toMap()
 
 /**

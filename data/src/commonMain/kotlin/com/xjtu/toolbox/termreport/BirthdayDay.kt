@@ -35,7 +35,7 @@ internal fun zodiacOf(month: Int, day: Int): String {
 }
 
 /** 这学期课表里 [day] 那天的课（按节次排，课名去重）。 */
-internal fun classesOn(env: TermReportEnv, account: String?, term: KnownTerm, day: LocalDate): List<String> {
+internal fun classesOn(env: ReportAnalysisEnv, account: String?, term: KnownTerm, day: LocalDate): List<String> {
     if (day !in term.startDate..term.endDate) return emptyList()
     val monday = term.startDate.minus(term.startDate.dayOfWeek.ordinal, DateTimeUnit.DAY)
     val week = (day.toEpochDays() - monday.toEpochDays()) / 7 + 1
