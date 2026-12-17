@@ -144,3 +144,102 @@ test('preview uses recorded MIME and falls back to read-only viewData on unsuppo
     if (preview === 'broken') assert.equal(host.actions[0].flags, 1)
   }
 })
+
+const pngHeader = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)
+const imageDir = '/cache/share-png-123456'
+const imagePath = imageDir + '/meal-report.png'
+const imageRequest = JSON.stringify({ name: 'meal-report.png', title: '分享干饭人账单' })
+
+function imageShare({ windowFails = false, copyStep = () => {}, header = pngHeader, cutCopy = false } = {}) {
+  const state = { copied: false, opens: 0, shown: [], removed: [] }
+  const ctx = { filesDir: '/private', cacheDir: '/cache' }
+  const files = {
+    OpenMode: { READ_ONLY: 0 },
+    async open(path, mode) {
+      assert.equal(path, staged)
+      assert.equal(mode, 0)
+      state.opens += 1
+      return { fd: staged }
+    },
+    async close({ fd }) {
+      assert.equal(fd, staged)
+      state.opens -= 1
+    },
+    async stat(path) {
+      assert.ok(path === staged || path === imagePath)
+      return { size: path === imagePath && cutCopy ? 9 : 24 }
+    },
+    async read(fd, buffer) {
+      assert.equal(fd, staged)
+      new Uint8Array(buffer).set(header)
+      return header.length
+    },
+    async mkdtemp(path) {
+      assert.equal(path, '/cache/share-png-XXXXXX')
+      return imageDir
+    },
+    async copyFile(source, target) {
+      assert.equal(source, staged)
+      assert.equal(target, imagePath)
+      state.copied = true
+      copyStep()
+    },
+    async unlink(path) { state.removed.push(path) },
+    async rmdir(path) { state.removed.push(path) },
+  }
+  const dispatch = runInNewContext(script, {
+    fs: files,
+    fileUri: { getUriFromPath: path => `file://com.xjtu.toolbox${path}` },
+    systemShare: {
+      SharedData: class { constructor(record) { Object.assign(this, record) } },
+      ShareController: class {
+        constructor(record) { this.record = record }
+        async show(context) {
+          assert.equal(context, ctx)
+          if (windowFails) throw Error('panel unavailable')
+          state.shown.push(this.record)
+        }
+      },
+    },
+  })
+  return { show: (id, request, active) => dispatch(ctx, 'sharePng', id, request, active), state }
+}
+
+test('generated PNG uses the original name and title in the user-invoked share sheet', async () => {
+  const { show, state } = imageShare()
+  assert.equal(await show(token, imageRequest, () => true), '')
+  assert.equal(state.opens, 0)
+  assert.equal(state.copied, true)
+  assert.equal(state.shown.length, 1)
+  assert.equal(state.shown[0].utd, 'general.png')
+  assert.equal(state.shown[0].title, '分享干饭人账单')
+  assert.equal(state.shown[0].uri, `file://com.xjtu.toolbox${imagePath}`)
+  assert.deepEqual(state.removed, [])
+})
+
+test('invalid PNG metadata and mismatched contents never open the share sheet', async () => {
+  const good = imageShare()
+  await assert.rejects(good.show('../bad', imageRequest), /图片不可用/)
+  await assert.rejects(good.show(token, JSON.stringify({ name: '../outside.png', title: '测试' })), /图片文件名无效/)
+  assert.equal(good.state.copied, false)
+  const bad = imageShare({ header: new Uint8Array(8) })
+  await assert.rejects(bad.show(token, imageRequest, () => true), /图片格式无效/)
+  assert.equal(bad.state.opens, 0)
+  assert.equal(bad.state.copied, false)
+  assert.equal(bad.state.shown.length, 0)
+})
+
+test('cancellation, short copy, or sheet failure removes only the private share cache', async () => {
+  let active = true
+  const cancelled = imageShare({ copyStep: () => { active = false } })
+  assert.equal(await cancelled.show(token, imageRequest, () => active), '')
+  const incomplete = imageShare({ cutCopy: true })
+  await assert.rejects(incomplete.show(token, imageRequest, () => true), /图片写入不完整/)
+  const refused = imageShare({ windowFails: true })
+  await assert.rejects(refused.show(token, imageRequest, () => true), /panel unavailable/)
+  for (const { state } of [cancelled, incomplete, refused]) {
+    assert.equal(state.opens, 0)
+    assert.equal(state.shown.length, 0)
+    assert.deepEqual(state.removed, [imagePath, imageDir])
+  }
+})

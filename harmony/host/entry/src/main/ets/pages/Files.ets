@@ -5,6 +5,8 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { filePreview } from '@kit.PreviewKit'
 import { systemShare } from '@kit.ShareKit'
 
+const exportToken = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
 function documentName(name: string): string {
   const clean = name.replace(/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').trim()
   if (!clean || clean === '.' || clean === '..') throw new Error('文件名无效')
@@ -59,6 +61,55 @@ async function shareIcs(context: common.UIAbilityContext, text: string, name: st
   }
 }
 
+interface PngShare {
+  name: string
+  title: string
+}
+
+async function sharePng(context: common.UIAbilityContext, token: string, body: string,
+  active: () => boolean): Promise<string> {
+  if (!exportToken.test(token)) throw new Error('图片不可用')
+  const input = JSON.parse(body) as PngShare
+  if (typeof input.name !== 'string' || typeof input.title !== 'string' ||
+    documentName(input.name) !== input.name || !input.name.toLowerCase().endsWith('.png')) {
+    throw new Error('图片文件名无效')
+  }
+  if (!active()) return ''
+  const source = context.filesDir + '/export-' + token + '.part'
+  const file = await fs.open(source, fs.OpenMode.READ_ONLY)
+  let size: number
+  try {
+    size = (await fs.stat(file.fd)).size
+    const bytes = new ArrayBuffer(8)
+    const expected = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+    const count = await fs.read(file.fd, bytes)
+    if (size <= 8 || count !== 8 || !new Uint8Array(bytes).every((byte, index) => byte === expected[index])) {
+      throw new Error('图片格式无效')
+    }
+  } finally {
+    await fs.close(file)
+  }
+  if (!active()) return ''
+  const dir = await fs.mkdtemp(context.cacheDir + '/share-png-XXXXXX')
+  const path = dir + '/' + input.name
+  let presented = false
+  try {
+    await fs.copyFile(source, path)
+    if ((await fs.stat(path)).size !== size) throw new Error('图片写入不完整')
+    if (!active()) return ''
+    const data = new systemShare.SharedData({ utd: 'general.png', uri: fileUri.getUriFromPath(path), title: input.title })
+    await new systemShare.ShareController(data).show(context, {})
+    presented = true
+    return ''
+  } finally {
+    // Once presented, the receiver may need the cache URI after the sheet closes.
+    if (!presented) {
+      try { await fs.unlink(path) } catch (_) {}
+      try { await fs.rmdir(dir) } catch (_) {}
+    }
+  }
+}
+
 async function selectedBytes(uri: string, limit: number): Promise<Uint8Array> {
   const file = await fs.open(uri, fs.OpenMode.READ_ONLY)
   try {
@@ -110,7 +161,7 @@ function localExport(uri: string): boolean {
 // The caller creates a fresh, fully verified staging file. No URL or directory is accepted.
 async function exportFile(context: common.UIAbilityContext, token: string, name: string,
   active: () => boolean): Promise<string> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(token) ||
+  if (!exportToken.test(token) ||
     documentName(name) !== name) throw new Error('文件名无效')
   const uri = await saveAs(context, name)
   if (!uri || !active()) return ''
@@ -173,6 +224,8 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return pickImage()
     case 'exportFile':
       return exportFile(context, value, body ?? '', active)
+    case 'sharePng':
+      return sharePng(context, value, body ?? '', active)
     case 'openFile':
     case 'shareFile': {
       if (!localExport(value)) throw new Error('文件位置不可用')

@@ -1,5 +1,3 @@
-@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlin.uuid.ExperimentalUuidApi::class)
-
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
@@ -7,8 +5,6 @@ import com.xjtu.toolbox.dzpz.TranscriptSaveSink
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.ExportedFileHistory
 import kotlin.time.Clock
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,14 +14,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import platform.posix.fclose
-import platform.posix.fflush
-import platform.posix.fileno
-import platform.posix.fopen
-import platform.posix.fsync
-import platform.posix.fwrite
-import platform.posix.unlink
-import kotlin.uuid.Uuid
 
 /** Hands the downloaded PDF to the existing system save picker. */
 internal class HarmonyTranscriptSaver(
@@ -47,26 +35,10 @@ internal class HarmonyTranscriptSaver(
         if (saving || !isCurrent()) return
         saving = true
         scope.launch {
-            val token = Uuid.random().toString()
-            val path = "${Host.directory}/export-$token.part"
-            var ownsStage = false
             try {
-                withContext(Dispatchers.IO) {
-                    check(bytes.isNotEmpty())
-                    val file = checkNotNull(fopen(path, "wbx"))
-                    ownsStage = true
-                    try {
-                        bytes.usePinned {
-                            check(fwrite(it.addressOf(0), 1uL, bytes.size.toULong(), file) == bytes.size.toULong())
-                        }
-                        check(fflush(file) == 0 && fsync(fileno(file)) == 0)
-                    } finally {
-                        check(fclose(file) == 0)
-                    }
+                val uri = withStagedExport(bytes) { token ->
+                    if (isCurrent()) Host.call("exportFile", token, filename) else ""
                 }
-                currentCoroutineContext().ensureActive()
-                if (!isCurrent()) return@launch
-                val uri = Host.call("exportFile", token, filename)
                 currentCoroutineContext().ensureActive()
                 if (uri.isEmpty() || !isCurrent()) return@launch
                 try {
@@ -88,7 +60,6 @@ internal class HarmonyTranscriptSaver(
             } catch (_: Exception) {
                 if (isCurrent()) Host.notify("文件操作未完成")
             } finally {
-                if (ownsStage) unlink(path)
                 saving = false
             }
         }

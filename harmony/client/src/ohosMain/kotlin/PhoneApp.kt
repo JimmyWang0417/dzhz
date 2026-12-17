@@ -869,6 +869,10 @@ internal fun PhoneApp() {
                                         current == AppRoute.CampusCard -> CampusCardScreen(
                                             source = campusCard,
                                             onBack = ::back,
+                                            mealReportExport = remember(epoch, active?.accountId) {
+                                                val owner = active?.accountId
+                                                harmonyMealReportExport { owner != null && accounts.ownsSession(epoch, owner) }
+                                            },
                                             onOpenCoupon = { open(AppRoute.Coupon) },
                                             couponStat = { couponPage.entry() },
                                         )

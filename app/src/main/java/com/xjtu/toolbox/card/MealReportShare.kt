@@ -12,8 +12,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 「干饭人账单」海报在 Android 上的存图。 */
-fun appMealReportExport(context: Context): MealReportExport = MealReportExport("存图分享") { image ->
-    shareImage(context, image, "meal-report.png", "分享干饭人账单")
+fun appMealReportExport(context: Context): MealReportExport = mealReportShareExport { image, name, title ->
+    shareImage(context, image, name, title)
 }
 
 /** 把一张图写进 cache/exports，再弹系统分享。 */

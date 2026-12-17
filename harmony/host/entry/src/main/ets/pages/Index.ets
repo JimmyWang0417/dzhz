@@ -326,6 +326,7 @@ struct Index {
             if (!this.exports.delete(command.id)) return
           }
           break
+        case 'sharePng':
         case 'exportFile':
           this.exports.add(command.id)
           try {
@@ -353,7 +354,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
         return
       }
-      if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile') {
+      if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile' || command.op === 'sharePng') {
         if (command.id !== 0) native.receive(command.id, 0, '文件操作未完成')
         return
       }
