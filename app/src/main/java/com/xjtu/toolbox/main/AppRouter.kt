@@ -123,9 +123,6 @@ class AppRouter(
     }
 }
 
-/** 真正落到了这一页（小游戏解锁、常用排序据此记）。 */
-internal fun recordLanded(route: AppRoute) = com.xjtu.toolbox.game.GameStore.recordOpened(route.id)
-
 /** 会话预热据此挑站点。 */
 internal fun recordSiteUse(credentialStore: CredentialStore, type: LoginType) {
     runCatching { credentialStore.recordSiteUse(type.siteKey()) }

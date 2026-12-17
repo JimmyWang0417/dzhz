@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit'
 import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
+import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation } from './Calendar'
 import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
@@ -39,11 +40,64 @@ struct Index {
   private controllerReady: boolean = false
   private subscription?: HostSubscription
   private exports: Set<number> = new Set()
+  @State private gameArea: GameArea | undefined = undefined
+  private gameLoaded: boolean = false
+  private gameRestart: number = 0
   @State private webRequests: Command[] = []
   @State private webError: string = ''
   @State private loading: boolean = false
   @State private origin: string = ''
   @State private error: string = ''
+
+  private displayGame(area: GameArea): void {
+    if (!Number.isInteger(area.token) || area.token >= 0 || !Number.isFinite(area.width) ||
+      !Number.isFinite(area.height) || area.width <= 0 || area.height <= 0) return
+    const active = this.webRequests[0]
+    if (active && (active.op !== 'gameSurface' || active.id !== area.token)) return
+    this.gameArea = area
+    if (!active) {
+      this.gameLoaded = false
+      this.gameRestart = area.restart
+      this.webRequests = [{ id: area.token, op: 'gameSurface', value: gameEntry(area.dark) }]
+    }
+    this.syncGame()
+  }
+
+  private attachGame(command: Command): void {
+    const area = this.gameArea
+    if (!area || area.token !== command.id || command.op !== 'gameSurface') return
+    const bridge = new LocalGameBridge(area.best, (event: number, text: string) => {
+      if (this.gameArea?.token === command.id && this.pageVisible && !this.gameArea.paused) {
+        native.receive(command.id, event, text)
+      }
+    })
+    try {
+      this.web.registerJavaScriptProxy(bridge, 'AndroidGameBridge',
+        ['progress', 'submitScore', 'bestScore', 'finishRun', 'playSound'])
+    } catch (_) {
+      this.failGame(command.id)
+    }
+  }
+
+  private failGame(token: number): void {
+    if (this.gameArea?.token !== token) return
+    this.closeWeb(false)
+    native.receive(token, 6, '')
+  }
+
+  private syncGame(): void {
+    const area = this.gameArea
+    if (!area || !this.gameLoaded) return
+    const paused = area.paused || !this.pageVisible
+    const restart = this.gameRestart !== area.restart
+    this.gameRestart = area.restart
+    const script = (restart ? 'window.restartGame();' : '') + (paused ? 'window.pauseGame();' : 'window.resumeGame();')
+    try {
+      this.web.runJavaScript(script).catch(() => this.failGame(area.token))
+    } catch (_) {
+      this.failGame(area.token)
+    }
+  }
 
   private allowsNavigation(request: Command, url: string): boolean {
     if (campus(request.value)) return campus(url)
@@ -147,13 +201,18 @@ struct Index {
     const command = this.webRequests[0]
     if (!command) return
     this.webRequests = []
+    if (command.op === 'gameSurface') {
+      this.gameArea = undefined
+      this.gameLoaded = false
+      try { this.web.deleteJavaScriptRegister('AndroidGameBridge') } catch (_) {}
+    }
     try {
       this.web.stop()
     } catch (_) {
       // The command can be cancelled before the Web component attaches.
     }
     this.web = new webview.WebviewController()
-    native.receive(command.id, success ? 1 : 0, success ? '' : '已取消')
+    if (command.op !== 'gameSurface') native.receive(command.id, success ? 1 : 0, success ? '' : '已取消')
     this.resumeLaunch()
   }
 
@@ -188,6 +247,12 @@ struct Index {
           }
           await this.context().openLink(command.value)
           break
+        case 'gameSurface':
+          this.displayGame(JSON.parse(command.value) as GameArea)
+          return
+        case 'gameClose':
+          if (this.gameArea?.token === Number(command.value)) this.closeWeb(false)
+          return
         case 'web':
           if (!this.allowsNavigation(command, command.value)) throw new Error('无法打开')
           if (this.webRequests.length !== 0) throw new Error('请先关闭已经打开的页面')
@@ -254,40 +319,69 @@ struct Index {
       // Each command gets its own Web component, even if close and open share a frame.
       ForEach(this.webRequests, (command: Command) => {
         Column() {
-          Row({ space: 8 }) {
-            Button('关闭').onClick(() => {
-              if (this.webRequests[0]?.id === command.id) this.closeWeb(true)
-            })
-            Text(this.origin).layoutWeight(1).maxLines(2).fontSize(14)
-          }.width('100%').padding(8)
-          if (this.loading) {
-            LoadingProgress().width(24).height(24)
-          }
-          if (this.webError.length > 0) {
+          if (command.op !== 'gameSurface') {
             Row({ space: 8 }) {
-              Text(this.webError).fontSize(14).layoutWeight(1)
-              Button('重试').onClick(() => {
-                if (this.webRequests[0]?.id !== command.id) return
-                this.webError = ''
-                this.web.loadUrl(command.value)
+              Button('关闭').onClick(() => {
+                if (this.webRequests[0]?.id === command.id) this.closeWeb(true)
               })
-            }.padding(12)
+              Text(this.origin).layoutWeight(1).maxLines(2).fontSize(14)
+            }.width('100%').padding(8)
+            if (this.loading) {
+              LoadingProgress().width(24).height(24)
+            }
+            if (this.webError.length > 0) {
+              Row({ space: 8 }) {
+                Text(this.webError).fontSize(14).layoutWeight(1)
+                Button('重试').onClick(() => {
+                  if (this.webRequests[0]?.id !== command.id) return
+                  this.webError = ''
+                  this.web.loadUrl(command.value)
+                })
+              }.padding(12)
+            }
           }
           Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
-            .javaScriptAccess(true).domStorageAccess(true).fileAccess(false)
+            .javaScriptAccess(true).domStorageAccess(command.op !== 'gameSurface').fileAccess(false)
+            .blockNetwork(command.op === 'gameSurface')
+            .onlineImageAccess(command.op !== 'gameSurface')
+            .zoomAccess(command.op !== 'gameSurface')
+            .onControllerAttached(() => this.attachGame(command))
+            .onInterceptRequest((event) => {
+              if (command.op !== 'gameSurface' || (this.gameArea?.token === command.id &&
+                localAsset(command.value, event.request.getRequestUrl(), event.request.isMainFrame()))) return null
+              const denied = new WebResourceResponse()
+              denied.setResponseCode(403)
+              denied.setReasonMessage('Forbidden')
+              denied.setResponseMimeType('text/plain')
+              denied.setResponseData('')
+              return denied
+            })
             .mixedMode(MixedMode.None)
+            .onRenderExited(() => this.failGame(command.id))
             .onErrorReceive((event) => {
+              if (command.op === 'gameSurface') {
+                if (event.request.isMainFrame()) this.failGame(command.id)
+                return
+              }
               if (this.webRequests[0]?.id === command.id && event.request.isMainFrame()) {
                 this.loading = false
                 this.webError = '加载失败，请检查网络连接'
               }
             })
             .onPageEnd(() => {
+              if (this.gameArea?.token === command.id) {
+                this.gameLoaded = true
+                this.syncGame()
+                return
+              }
               if (this.webRequests[0]?.id === command.id) this.loading = false
             })
             .onLoadIntercept((event) => {
               const url = event.data.getRequestUrl()
+              if (command.op === 'gameSurface') {
+                return this.gameArea?.token !== command.id || !localAsset(command.value, url, event.data.isMainFrame())
+              }
               if (url === 'about:blank' || !event.data.isMainFrame()) return false
               if (this.allowsNavigation(command, url)) return false
               this.getUIContext().getPromptAction().showToast({ message: '已阻止跳转到未允许的网址' })
@@ -307,7 +401,13 @@ struct Index {
                 this.webError = '学校网站的证书验证未通过'
               }
             })
-        }.width('100%').height('100%').backgroundColor($r('sys.color.ohos_id_color_background'))
+        }
+        .width(this.gameArea ? this.getUIContext().px2vp(this.gameArea.width) : '100%')
+        .height(this.gameArea ? this.getUIContext().px2vp(this.gameArea.height) : '100%')
+        .position({ x: this.gameArea ? this.getUIContext().px2vp(this.gameArea.x) : 0,
+          y: this.gameArea ? this.getUIContext().px2vp(this.gameArea.y) : 0 })
+        .visibility(this.gameArea?.paused ? Visibility.Hidden : Visibility.Visible)
+        .backgroundColor($r('sys.color.ohos_id_color_background'))
       }, (command: Command) => command.id.toString())
     }.width('100%').height('100%')
   }
@@ -315,6 +415,7 @@ struct Index {
   onPageHide(): void {
     if (!this.pageVisible) return
     this.pageVisible = false
+    this.syncGame()
     this.stop()
     if (!this.pageVisible && this.controllerReady) this.controller?.onPageHide()
   }
@@ -322,6 +423,7 @@ struct Index {
   onPageShow(): void {
     this.pageVisible = true
     this.start()
+    this.syncGame()
   }
 
   aboutToDisappear(): void {
@@ -329,9 +431,10 @@ struct Index {
     this.pageVisible = false
     this.controllerReady = false
     this.stop()
+    if (this.gameArea) this.closeWeb(false)
   }
   onBackPress(): boolean {
-    if (this.webRequests.length === 0) {
+    if (this.gameArea || this.webRequests.length === 0) {
       if (!this.controller) return false
       return this.controller.onBackPress()
     }

@@ -6,6 +6,7 @@ import os
 import struct
 import zipfile
 from pathlib import Path
+from game_assets import verify_assets
 
 
 def identity(data):
@@ -85,6 +86,7 @@ def verify(path, abi, native=None, metadata=None):
             if native is not None or "versionName" in values or "versionCode" in values:
                 verify_version(info["app"], values)
         verify_artwork(hap, info, native is not None, values.get("project_artwork"))
+        verify_assets(hap, native is not None)
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")

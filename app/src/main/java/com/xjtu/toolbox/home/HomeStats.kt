@@ -270,10 +270,7 @@ object HomeStats {
             out.lines(AppRoute.YellowPage.id, "", null,
                 picks.map { d -> HomeLine(d.name, "tel:" + d.dialNumber(d.phoneItems.first()), d.phoneItems.first().withXianAreaCode()) })
         }
-        val games = com.xjtu.toolbox.game.GameStore.recentRoutes().mapNotNull { id ->
-            com.xjtu.toolbox.game.GameStore.titles[id]?.let { HomeLine(it, "app:$id", com.xjtu.toolbox.game.GameStore.summary(id)) }
-        }
-        if (games.isNotEmpty()) out[AppRoute.Games.id] = HomeStat("继续玩 ${games.first().text}", "最近玩过", games)
+        MobileHomeSummaries.recentGames()?.let { out[AppRoute.Games.id] = it }
         withScheduleLines(context, cache, out)
     }
 

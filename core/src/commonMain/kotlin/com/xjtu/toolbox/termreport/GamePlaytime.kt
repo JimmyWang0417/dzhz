@@ -20,12 +20,12 @@ fun TrackGamePlaytime(game: String) {
     DisposableEffect(owner, game) {
         var since: Long? = null
         fun stop() {
-            since?.let { GamePlaytime.add(game, ((System.currentTimeMillis() - it) / 1000).coerceAtMost(MAX_SESSION_S)) }
+            since?.let { GamePlaytime.add(game, ((kotlin.time.Clock.System.now().toEpochMilliseconds() - it) / 1000).coerceAtMost(MAX_SESSION_S)) }
             since = null
         }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> if (since == null) since = System.currentTimeMillis()
+                Lifecycle.Event.ON_START -> if (since == null) since = kotlin.time.Clock.System.now().toEpochMilliseconds()
                 Lifecycle.Event.ON_STOP -> stop()
                 else -> Unit
             }

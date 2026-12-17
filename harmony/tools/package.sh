@@ -44,6 +44,7 @@ cp "$native/libkn.so" "$entry/libs/$abi/"
 cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
 mkdir -p "$resources/drawable"
+python3 -B tools/game_assets.py "$entry/src/main/resources/rawfile"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
 if [[ ${DZHZ_ARTWORK_AUTHORIZED:-false} == true ]]; then
     # Both desktop launch and the starting window reference $media:icon.

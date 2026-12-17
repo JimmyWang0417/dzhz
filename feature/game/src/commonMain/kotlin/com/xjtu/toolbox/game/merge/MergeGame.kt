@@ -110,7 +110,7 @@ class MergeGameFlow internal constructor(
     var confirmRestart by mutableStateOf(false)
 
     /** 有菜单或询问盖在游戏上：页面里的物理循环要停住，否则球在弹窗底下接着掉。 */
-    val menuShown: Boolean get() = leave.menuOpen || confirmRestart || asker.offer != null
+    val menuShown: Boolean get() = leave.menuOpen || confirmRestart || asker.offer != null || boardAsk != null
 
     /** 顶栏「重新开始」：对局中先二次确认，否则直接重开。 */
     fun requestRestart() {

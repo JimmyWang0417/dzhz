@@ -94,7 +94,7 @@ kotlin {
     sourceSets {
         commonMain {
             val modules = listOf("shared/model", "shared/designsystem", "shared/network", "shared/navigation",
-                "thirdparty/backdrop", "thirdparty/pinyin", "feature/home", "feature/schedule", "feature/agent", "core",
+                "thirdparty/backdrop", "thirdparty/pinyin", "feature/game", "feature/home", "feature/schedule", "feature/agent", "core",
                 "feature/campus", "feature/account", "feature/score", "feature/webvpn",
                 "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings")
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }

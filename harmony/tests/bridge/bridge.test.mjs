@@ -29,7 +29,8 @@ const indexSource = withoutImports(readSource('pages/Index.ets'))
   .replace(/@State\s+/g, '')
   // The only method removed is the ArkUI declarative builder.
   .replace(/^  build\(\)\s*\{[\s\S]*?^  \}$/m, '')
-const index = new Script(stripTypeScriptTypes(indexSource) + '\nnew Index()', { filename: 'Index.ets' })
+const gameSource = baseline ? '' : withoutImports(readSource('pages/LocalGame.ets')).replace(/^export /gm, '')
+const index = new Script(stripTypeScriptTypes(gameSource + '\n' + indexSource) + '\nnew Index()', { filename: 'Index.ets' })
 
 function fakeClock() {
   const timers = new Map()
@@ -119,6 +120,10 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } 
       WebviewController: class {
         historyDepth = 0
         stopped = false
+        scripts = []
+        registerJavaScriptProxy(bridge, name, methods) { this.proxy = { bridge, name, methods } }
+        deleteJavaScriptRegister(name) { if (this.proxy?.name === name) this.proxy = undefined }
+        async runJavaScript(source) { this.scripts.push(source) }
         stop() { this.stopped = true }
         accessBackward() { return this.historyDepth > 0 }
         backward() { this.historyDepth-- }
@@ -598,3 +603,107 @@ if (!baseline) {
     assert.deepEqual(cancellations, [undefined, 41])
   })
 }
+
+test('H22d accepts only the fixed rawfile entry and packaged game assets', () => {
+  const { gameEntry, localAsset } = new Script(stripTypeScriptTypes(gameSource) +
+    '\n;({gameEntry,localAsset})').runInNewContext()
+  const root = 'resource://rawfile/games/merge/'
+  for (const dark of [false, true]) {
+    const entry = gameEntry(dark)
+    assert.equal(entry, root + 'index.html' + (dark ? '?dark=1' : ''))
+    assert.equal(localAsset(entry, entry, true), true)
+    for (const path of ['matter.min.js', 'index.js', 'img/game_c9_xjtu.webp']) {
+      assert.equal(localAsset(entry, root + path, false), true)
+      assert.equal(localAsset(entry, root + path, true), false)
+    }
+    for (const url of [root + '../secret', root + '%2e%2e/other', root + 'index.js?script',
+      root + 'index.html#x', root + 'img/../index.js', root + 'img/game_c9_1.webp\n',
+      'file:///data/app', 'https://example.com', 'javascript:evil()', 'data:text/html,x', 'about:blank']) {
+      assert.equal(localAsset(entry, url, true), false, url)
+      assert.equal(localAsset(entry, url, false), false, url)
+    }
+  }
+})
+
+test('H22d owns five callbacks, lifecycle pause, one restart and cleanup under delayed callbacks', async () => {
+  const host = setup()
+  host.show()
+  const page = host.page
+  const render = async (paused, restart, token = -1) => {
+    await page.handle({ id: 0, op: 'gameSurface', value: JSON.stringify({
+      x: 0, y: 42, width: 400, height: 702, token, paused, restart, dark: true, best: 17,
+    }) })
+  }
+  await render(false, 0)
+  const controller = page.web
+  page.attachGame(page.webRequests[0])
+  const { name, methods, bridge } = controller.proxy
+  assert.equal(name, 'AndroidGameBridge')
+  assert.deepEqual([...methods], ['progress', 'submitScore', 'bestScore', 'finishRun', 'playSound'])
+  assert.equal(bridge.bestScore(), 17)
+  page.gameLoaded = true
+  page.syncGame()
+  bridge.progress(24, false)
+  bridge.progress(25, true)
+  bridge.submitScore(25)
+  bridge.finishRun(25)
+  bridge.playSound('POP', 1.5)
+  bridge.playSound('POP', Infinity)
+  bridge.playSound('POP);evil()', 1)
+  bridge.finishRun(-2)
+  bridge.progress(1.5, false)
+  assert.deepEqual(host.replies, [[-1, 1, '24'], [-1, 2, '25'], [-1, 3, '25'], [-1, 4, '25'], [-1, 5, 'POP:1.5']])
+  page.onPageHide()
+  assert.equal(controller.scripts.at(-1), 'window.pauseGame();')
+  bridge.finishRun(20)
+  page.onPageShow()
+  await render(true, 0)
+  bridge.submitScore(20)
+  await render(false, 1)
+  await render(false, 1)
+  assert.equal(controller.scripts.filter(js => js.includes('restartGame')).length, 1)
+  assert.equal(controller.scripts.at(-1), 'window.resumeGame();')
+  await page.handle({ id: 0, op: 'gameClose', value: '-1' })
+  assert.equal(controller.proxy, undefined)
+  assert.ok(controller.stopped)
+  await render(false, 0, -2)
+  await page.handle({ id: 0, op: 'gameClose', value: '-1' })
+  bridge.submitScore(20)
+  assert.equal(page.gameArea.token, -2)
+  page.aboutToDisappear()
+  assert.equal(page.webRequests.length, 0)
+  assert.equal(host.replies.length, 5)
+})
+
+test('H22d a failed local renderer returns once and does not bind to ordinary browsing', async () => {
+  const host = setup()
+  host.show()
+  const page = host.page
+  await page.handle({ id: 0, op: 'gameSurface', value: JSON.stringify({
+    x: 0, y: 44, width: 320, height: 420, token: -5, paused: false, restart: 0, dark: false, best: 0,
+  }) })
+  const first = page.web
+  page.attachGame(page.webRequests[0])
+  const old = first.proxy.bridge
+  page.failGame(-5)
+  page.failGame(-5)
+  assert.equal(first.stopped, true)
+  assert.equal(first.proxy, undefined)
+  assert.deepEqual(host.replies, [[-5, 6, '']])
+  await page.handle(web(40))
+  page.attachGame(page.webRequests[0])
+  assert.equal(page.web.proxy, undefined)
+  old.finishRun(7)
+  page.failGame(-5)
+  assert.equal(page.webRequests[0].id, 40)
+  assert.deepEqual(host.replies, [[-5, 6, '']])
+})
+
+test('H22d the Web node uses the same allowlist for navigation and subresource interception', () => {
+  const code = readSource('pages/Index.ets')
+  assert.match(code, /\.blockNetwork\(command\.op === 'gameSurface'\)/)
+  assert.match(code, /\.onlineImageAccess\(command\.op !== 'gameSurface'\)/)
+  assert.match(code, /\.domStorageAccess\(command\.op !== 'gameSurface'\)\.fileAccess\(false\)/)
+  assert.match(code, /\.onInterceptRequest\([\s\S]*?localAsset\(command\.value, event\.request\.getRequestUrl\(\), event\.request\.isMainFrame\(\)\)[\s\S]*?denied\.setResponseCode\(403\)/)
+  assert.match(code, /\.onLoadIntercept\([\s\S]*?!localAsset\(command\.value, url, event\.data\.isMainFrame\(\)\)/)
+})

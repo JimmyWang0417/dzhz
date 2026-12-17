@@ -31,4 +31,18 @@ class SynthTest {
         // 1.0 × 0.5 → 16383
         assertEquals(16383, (half[6].toInt() and 0xFF) or (half[7].toInt() shl 8))
     }
+
+    @Test
+    fun pitchUsesTheSameLinearResamplingForDesktopAndOhos() {
+        val sample = floatArrayOf(0f, 1f, 0f, -1f)
+        assertTrue(resample(sample, 1f) === sample)
+        assertTrue(resample(sample, 0.5f).contentEquals(floatArrayOf(0f, 0.5f, 1f, 0.5f, 0f, -0.5f, -1f, -1f)))
+        assertTrue(resample(sample, 2f).contentEquals(floatArrayOf(0f, 0f)))
+        for (step in 0..7) {
+            val rate = GameSound.scale(step)
+            val pcm = Synth.pcm16(resample(sample, rate), 0f)
+            assertEquals(2 * (sample.size / rate).toInt(), pcm.size)
+            assertTrue(pcm.all { it == 0.toByte() })
+        }
+    }
 }

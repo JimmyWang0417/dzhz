@@ -24,7 +24,7 @@ actual fun platformLog(level: LogLevel, tag: String, message: String, error: Thr
     // Shared logs can include private URLs and response snippets.
     if (level == LogLevel.ERROR) println("Dzhz: $tag ${error?.let { it::class.simpleName } ?: "error"}")
 }
-actual fun deviceInstallId(salt: String): String? = null // No game leaderboard on this target.
+actual fun deviceInstallId(salt: String): String? = null // Shared AnonymousId persists a random installation ID, as on desktop.
 actual fun classifyNetworkFailure(e: Throwable): NetworkFailure? = when {
     e.message.orEmpty().contains("timeout", true) -> NetworkFailure.TIMEOUT
     e.message.orEmpty().contains("certificate", true) -> NetworkFailure.TLS

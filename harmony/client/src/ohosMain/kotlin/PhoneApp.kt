@@ -6,6 +6,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.xjtu.toolbox.game.MobileGame
+import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.OhosGameAudio
+import com.xjtu.toolbox.game.board.LeaderboardApi
+import com.xjtu.toolbox.game.board.LeaderboardHost
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -64,7 +75,7 @@ private val nativePages = setOf(
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
-) + moreRoutes
+) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
@@ -96,6 +107,19 @@ internal fun PhoneApp() {
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
         settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
         if (!mobileAgreementAccepted({ settings.eulaAccepted }, onboarding::acceptEula)) return@XJTUToolBoxTheme
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        DisposableEffect(lifecycle) {
+            LeaderboardApi.install(LeaderboardApi.DEFAULT_BASE_URL)
+            val observer = LifecycleEventObserver { _, _ ->
+                OhosGameAudio.foreground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            }
+            lifecycle.addObserver(observer)
+            onDispose {
+                lifecycle.removeObserver(observer)
+                OhosGameAudio.foreground(false)
+                LeaderboardApi.install("")
+            }
+        }
         val accounts = mobileAccounts
         val vpn = remember { CampusWebVpnCodec(::aesCfb128) }
         val identity by accounts.state.collectAsState()
@@ -267,7 +291,7 @@ internal fun PhoneApp() {
                     hasCredentials = { loggedIn },
                     recordOpenUsage = ::recordMobileOpen,
                     recordSiteUse = siteUsage::recordSiteUse,
-                    recordLanded = null,
+                    recordLanded = ::recordLanded,
                     notify = { com.xjtu.toolbox.platform.showBriefMessage(it) },
                 ) { destination ->
                     when {
@@ -356,6 +380,7 @@ internal fun PhoneApp() {
                     predictiveBack = false,
                 ) {
                     MfaDialogHost(accounts.mfa)
+                    LeaderboardHost()
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
                     // replace that host, so keep each tab's store and saveable state above it.
                     val campusCard = remember { PhoneCard(foreground, epoch, active?.accountId) }
@@ -548,6 +573,22 @@ internal fun PhoneApp() {
                                             )
                                         }
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
+                                        current in MobileGame.pages -> MobileGame.pages.getValue(current).Content(
+                                            back = ::back, navigate = ::open,
+                                            landmarks = {
+                                                produceState<List<androidx.compose.ui.graphics.ImageBitmap>>(emptyList()) {
+                                                    value = hopLandmarks()
+                                                }.value
+                                            },
+                                        ) { session, display, modifier ->
+                                            val leave by rememberUpdatedState { com.xjtu.toolbox.game.onMergeRendererLost(::back) }
+                                            val surface = remember(session) { GameSurface(session) { leave() } }
+                                            var bounds by remember(surface) { mutableStateOf(Rect.Zero) }
+                                            val visible = LocalPageVisible.current.value
+                                            Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() })
+                                            SideEffect { surface.display(bounds, display.copy(paused = display.paused || !visible)) }
+                                            DisposableEffect(surface) { onDispose { surface.close() } }
+                                        }
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open)
                                         current == AppRoute.Iclassface -> com.xjtu.toolbox.iclassface.IclassfaceScreen(
                                             source = remember(epoch) { accounts.checkins(epoch, interactive = true) },
@@ -712,9 +753,14 @@ private fun PhoneHome(
         )
     }
     val snapshot = schedule?.takeIf { sessionReady }?.let { campusCard.homeSnapshot(it.accountId) }
-    val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision, publicStats) {
-        if (schedule == null || !sessionReady) publicStats
-        else buildMap {
+    val games = remember(GameStore.version) { MobileHomeSummaries.recentGames() }
+    val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision, publicStats, games) {
+        buildMap {
+            games?.let { put(AppRoute.Games.id, it) }
+            if (schedule == null || !sessionReady) {
+                putAll(publicStats)
+                return@buildMap
+            }
             val cache = schedule.screenCache
             putAll(MobileHomeSummaries.collect(cache))
             putAll(publicStats)

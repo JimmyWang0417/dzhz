@@ -248,3 +248,15 @@ internal object Synth {
         }
     }
 }
+
+/** 线性插值变调：[rate] > 1 变快变高。 */
+internal fun resample(x: FloatArray, rate: Float): FloatArray {
+    if (x.isEmpty() || kotlin.math.abs(rate - 1f) < 0.01f) return x
+    return FloatArray((x.size / rate).toInt()) { i ->
+        val p = i * rate
+        val k = p.toInt()
+        val a = x[k.coerceAtMost(x.lastIndex)]
+        val b = x[(k + 1).coerceAtMost(x.lastIndex)]
+        a + (b - a) * (p - k)
+    }
+}

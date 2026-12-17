@@ -2,6 +2,7 @@ package com.xjtu.toolbox.home
 
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponSummary
+import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.readAs
@@ -9,6 +10,17 @@ import com.xjtu.toolbox.schedule.writeAs
 
 /** 页面把已取得的结果留给首页。缓存由调用方绑定到发起操作的账号。 */
 object MobileHomeSummaries {
+    /** 跟随本机的游戏记录，访客也能从首页回到刚玩过的游戏。 */
+    fun recentGames(): HomeStat? = recentGames(GameStore.recentRoutes(), GameStore::summary)
+
+    internal fun recentGames(ids: List<String>, summary: (String) -> String?): HomeStat? {
+        val games = ids.mapNotNull { id ->
+            GameStore.titles[id]?.let { HomeLine(it, "app:$id", summary(id)) }
+        }
+        if (games.isEmpty()) return null
+        return HomeStat("继续玩 ${games.first().text}", "最近玩过", games)
+    }
+
     /** 各功能页写入的摘要缓存前缀，后接 [AppRoute.id]，与首页取值一一对应。 */
     private const val PUSHED_PREFIX = "home_stat_"
 

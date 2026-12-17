@@ -8,28 +8,19 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.util.recoverFromRendererGone
 import com.xjtu.toolbox.util.releaseSafely
-import top.yukonga.miuix.kmp.basic.Scaffold
+import androidx.compose.ui.graphics.toArgb
+import com.xjtu.toolbox.game.MergeDisplay
+import com.xjtu.toolbox.game.MobileMergeGame
+import com.xjtu.toolbox.game.onMergeRendererLost
 import java.io.InputStream
-
-/** 页面顶部渐变的起始色，与 index.html 的 --bg-top 一致。 */
-private const val MERGE_BG_TOP_LIGHT = 0xFFEAF1FFL
-private const val MERGE_BG_TOP_DARK = 0xFF0E141DL
 
 // 游戏本体资源的根目录，只有这个前缀下的文件允许被 WebView 加载。
 private const val ASSET_ROOT = "games/merge/"
@@ -46,94 +37,69 @@ private const val RESTART_JS = "window.restartGame && window.restartGame();"
  * WebView 里唯一允许通过的请求就是 file:///android_asset/games/merge/ 前缀下的文件，
  * 其余一律在 shouldInterceptRequest 里拦掉。记分与上榜流程见 [MergeGameSession] / [MergeGameFlow]（桌面共用）。
  */
+@Composable
+fun MergeGameScreen(onBack: () -> Unit) = MobileMergeGame(onBack) { session, state, modifier ->
+    AndroidMergeSurface(session, state, modifier, onBack)
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MergeGameScreen(onBack: () -> Unit) {
-    val lifecycleOwner = LocalLifecycleOwner.current
+fun AndroidMergeSurface(session: MergeGameSession, state: MergeDisplay, modifier: Modifier, onBack: () -> Unit) {
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
-    val session = remember { MergeGameSession() }
-    fun runJs(code: String) = webViewRef.value?.evaluateJavascript(code, null)
-    val flow = rememberMergeGameFlow(session, onBack) { runJs(RESTART_JS) }
-
-    // 页面不可见、或菜单盖在上面时暂停 JS 侧的物理循环，避免空跑耗电 / 球在菜单下面接着掉。
-    LaunchedEffect(flow.menuShown) { runJs(if (flow.menuShown) PAUSE_JS else RESUME_JS) }
-    val menuShown by rememberUpdatedState(flow.menuShown)
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> runJs(PAUSE_JS)
-                Lifecycle.Event.ON_RESUME -> if (!menuShown) runJs(RESUME_JS)
-                else -> {}
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LaunchedEffect(state.restart) {
+        if (state.restart != 0) webViewRef.value?.evaluateJavascript(RESTART_JS, null)
     }
+    LaunchedEffect(state.paused, state.restart) {
+        webViewRef.value?.evaluateJavascript(if (state.paused) PAUSE_JS else RESUME_JS, null)
+    }
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(state.background.toArgb())
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true // 本地最高分存在 localStorage 里
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
 
-    val dark = com.xjtu.toolbox.ui.theme.LocalIsDarkTheme.current
-    Scaffold(
-        topBar = {
-            // 游戏画面是 WebView，录不进 COUI 的页面采样层：顶栏照原版钉死小标题的版式，
-            // 按钮材质采的是这层不透明顶栏底色（没有页面采样源时也不会崩，见 CouiToolbarActionButton）。
-            MergeGameTopBar(flow, androidx.compose.ui.graphics.Color(if (dark) MERGE_BG_TOP_DARK else MERGE_BG_TOP_LIGHT))
-        }
-    ) { padding ->
-        // 深浅色经 URL 参数交给页面：WebView 的 prefers-color-scheme 不一定跟 App 主题走。
-        // 底色和页面顶部渐变一致，加载那一下不白闪。
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setBackgroundColor((if (dark) MERGE_BG_TOP_DARK else MERGE_BG_TOP_LIGHT).toInt())
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true // 本地最高分存在 localStorage 里
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                    settings.setSupportZoom(false)
-                    settings.builtInZoomControls = false
+                addJavascriptInterface(MergeGameBridge(session), "AndroidGameBridge")
 
-                    addJavascriptInterface(MergeGameBridge(session), "AndroidGameBridge")
-
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): WebResourceResponse? {
-                            val url = request?.url?.toString().orEmpty()
-                            if (!url.startsWith("file:///android_asset/$ASSET_ROOT")) {
-                                // 非游戏目录下的一切请求（理论上不会有，因为页面没有外链）一律拦掉。
-                                return blockedResponse()
-                            }
-                            return null // 交给 WebView 默认的 android_asset 加载逻辑
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val url = request?.url?.toString().orEmpty()
+                        if (!url.startsWith("file:///android_asset/$ASSET_ROOT")) {
+                            // 非游戏目录下的一切请求（理论上不会有，因为页面没有外链）一律拦掉。
+                            return blockedResponse()
                         }
-
-                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
-                            view.recoverFromRendererGone {
-                                webViewRef.value = null
-                                com.xjtu.toolbox.platform.showBriefMessage("游戏页面崩溃了，再进一次试试")
-                                onBack()
-                            }
+                        return null // 交给 WebView 默认的 android_asset 加载逻辑
                     }
 
-                    webViewRef.value = this
-                    loadUrl(if (dark) "$ENTRY_URL?dark=1" else ENTRY_URL)
+                    override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
+                        view.recoverFromRendererGone {
+                            webViewRef.value = null
+                            onMergeRendererLost(onBack)
+                        }
                 }
-            },
-            onRelease = { view ->
-                if (webViewRef.value === view) webViewRef.value = null
-                view.releaseSafely(listOf("AndroidGameBridge"))
-            },
-            // 以前没套 padding，画面从屏幕顶端画起，上面一截压在顶栏底下
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        )
-        flow.Overlays()
-    }
+
+                webViewRef.value = this
+                loadUrl(if (state.dark) "$ENTRY_URL?dark=1" else ENTRY_URL)
+            }
+        },
+        onRelease = { view ->
+            if (webViewRef.value === view) webViewRef.value = null
+            view.releaseSafely(listOf("AndroidGameBridge"))
+        },
+        modifier = modifier,
+    )
 }
 
 /** 一个空的 404 响应，用来挡掉不在白名单里的请求。 */

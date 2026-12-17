@@ -102,6 +102,10 @@ object Host {
         }
     }
     fun receive(id: Int, success: Int, value: String) {
+        if (id < 0) {
+            GameSurface.receive(id, success, value)
+            return
+        }
         if (id == 0) {
             // A share is always a draft. Deep links still go through XjtuDeepLink's allowlist.
             if (value.length <= 8192) {
@@ -134,6 +138,8 @@ private var currentBack: PhoneBackDispatcher? = null
 private fun detachController() {
     currentBack?.clear()
     currentBack = null
+    GameSurface.detach()
+    com.xjtu.toolbox.game.OhosGameAudio.foreground(false)
     Host.detach()
 }
 

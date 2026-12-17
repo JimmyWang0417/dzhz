@@ -74,16 +74,10 @@ import com.xjtu.toolbox.faculty.FacultyPhoto
 import com.xjtu.toolbox.faculty.FacultyScreen
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
-import com.xjtu.toolbox.game.GamesScreen
-import com.xjtu.toolbox.game.g2048.Gpa2048Screen
-import com.xjtu.toolbox.game.go.GoScreen
-import com.xjtu.toolbox.game.gomoku.GomokuScreen
+import com.xjtu.toolbox.game.MobileGame
+import com.xjtu.toolbox.game.merge.AndroidMergeSurface
 import com.xjtu.toolbox.game.net.rememberAppOnlineLobby
-import com.xjtu.toolbox.game.merge.MergeGameScreen
-import com.xjtu.toolbox.game.blocks.BlocksScreen
-import com.xjtu.toolbox.game.hop.HopScreen
 import com.xjtu.toolbox.game.hop.rememberHopLandmarkImages
-import com.xjtu.toolbox.game.xiangqi.XiangqiScreen
 import com.xjtu.toolbox.iclassface.AppIclassfaceSource
 import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.home.HomeStats
@@ -130,7 +124,6 @@ import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.rememberAppSettingsHost
 import com.xjtu.toolbox.social.AppMatchScreen
 import com.xjtu.toolbox.termreport.TermReportScreen
-import com.xjtu.toolbox.termreport.TrackGamePlaytime
 import com.xjtu.toolbox.venue.AppVenueSource
 import com.xjtu.toolbox.venue.VenueScreen
 import com.xjtu.toolbox.venue.VenueSlideCaptchaHost
@@ -192,11 +185,9 @@ private val standaloneHostedRoutes: Set<AppRoute> = setOf(
     AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
     AppRoute.OfficialServices,
-    AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge, AppRoute.GameBlocks,
-    AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi,
     AppRoute.Match,
     AppRoute.Tips,
-)
+) + MobileGame.pages.keys
 
 /**
  * 返回栈：栈底是主界面，其余子页见 [appPageEntries]。转场用 miuix-nav 默认，首页格子进来的页面从那一格放大。
@@ -1189,40 +1180,25 @@ private class PageEnv(
         }
     }
 
+    private inline fun <reified T : AppRoute> NavEntryBuilder.game(route: T) {
+        val game = MobileGame.pages.getValue(route)
+        page<T>(transition = expand(T::class), swipeDismiss = if (game.disableSwipe) NavSwipeDirection.None else null) {
+            game.Content(back, router::open, { rememberHopLandmarkImages() }, { rememberAppOnlineLobby() }) { session, state, modifier ->
+                AndroidMergeSurface(session, state, modifier, back)
+            }
+        }
+    }
+
     /** 游戏、学期总结、匹配、账号、WebVPN 转换。 */
     fun NavEntryBuilder.gamePages() {
-        page<AppRoute.Games>(transition = expand(AppRoute.Games::class)) {
-            GamesScreen(onBack = back, onNavigate = router::open)
-        }
-        // 每个游戏页都记时长，给学期总结用
-        page<AppRoute.Game2048>(transition = expand(AppRoute.Game2048::class)) {
-            TrackGamePlaytime("2048")
-            Gpa2048Screen(onBack = back)
-        }
-        page<AppRoute.GameMerge>(transition = expand(AppRoute.GameMerge::class), swipeDismiss = NavSwipeDirection.None) {
-            TrackGamePlaytime("合成")
-            MergeGameScreen(onBack = back)
-        }
-        page<AppRoute.GameBlocks>(transition = expand(AppRoute.GameBlocks::class), swipeDismiss = NavSwipeDirection.None) {
-            TrackGamePlaytime("方块")
-            BlocksScreen(onBack = back)
-        }
-        page<AppRoute.GameHop>(transition = expand(AppRoute.GameHop::class), swipeDismiss = NavSwipeDirection.None) {
-            TrackGamePlaytime("跳一跳")
-            HopScreen(onBack = back, landmarkImages = rememberHopLandmarkImages())
-        }
-        page<AppRoute.GameGomoku>(transition = expand(AppRoute.GameGomoku::class), swipeDismiss = NavSwipeDirection.None) {
-            TrackGamePlaytime("五子棋")
-            GomokuScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
-        }
-        page<AppRoute.GameGo>(transition = expand(AppRoute.GameGo::class), swipeDismiss = NavSwipeDirection.None) {
-            TrackGamePlaytime("围棋")
-            GoScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
-        }
-        page<AppRoute.GameXiangqi>(transition = expand(AppRoute.GameXiangqi::class), swipeDismiss = NavSwipeDirection.None) {
-            TrackGamePlaytime("象棋")
-            XiangqiScreen(onBack = back, onlineLobby = rememberAppOnlineLobby())
-        }
+        game(AppRoute.Games)
+        game(AppRoute.Game2048)
+        game(AppRoute.GameMerge)
+        game(AppRoute.GameBlocks)
+        game(AppRoute.GameHop)
+        game(AppRoute.GameGomoku)
+        game(AppRoute.GameGo)
+        game(AppRoute.GameXiangqi)
         page<AppRoute.TermReport>(transition = expand(AppRoute.TermReport::class), swipeDismiss = NavSwipeDirection.None) {
             TermReportScreen(onBack = back, onNavigate = router::openAsPage)
         }
