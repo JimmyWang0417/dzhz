@@ -58,8 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.auth.LocalAuthExpiry
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.SsSession
+import com.xjtu.toolbox.ui.components.LocalPageVisible
 import com.xjtu.toolbox.lms.htmlToPlainText
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.ui.components.AppPullToRefresh
@@ -93,11 +92,11 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 /** 智慧社区活动（#465）：找活动、一键报名 / 取消、现场签到签退、我的报名。附件 / 团体报名跳网页。 */
 @Composable
 fun SsActivityScreen(
-    site: SiteSession,
+    site: SsActivitySite,
     onBack: () -> Unit,
     onOpenWeb: (String) -> Unit,
     /** 当前位置（WGS84 纬度, 经度）；null = 这一端没有定位，要定位的活动只能去手机上签到。 */
-    locate: (suspend () -> Pair<Double, Double>?)? = null,
+    locate: (suspend (maxErrorMeters: Int) -> Pair<Double, Double>?)? = null,
 ) {
     val vm: SsActivityViewModel = viewModel { SsActivityViewModel(site) }
     val authExpiry = LocalAuthExpiry.current
@@ -386,20 +385,35 @@ private const val GUESSED_GROUP = "疑似集体活动"
 private const val NO_APPLY = "无需报名"
 
 @Composable
-private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend () -> Pair<Double, Double>?)?, onOpenWeb: (String) -> Unit) {
-    var signing by remember { mutableStateOf(false) }
-    var code by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+private fun ActivitySheet(vm: SsActivityViewModel, locate: (suspend (maxErrorMeters: Int) -> Pair<Double, Double>?)?, onOpenWeb: (String) -> Unit) {
+    val visible = LocalPageVisible.current.value
+    val owner = vm.detailId
+    var signing by remember(owner, visible) { mutableStateOf(false) }
+    var code by remember(owner, visible) { mutableStateOf("") }
+    var locating by remember(owner, visible) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.key(owner, visible) { rememberCoroutineScope() }
     val d = vm.detail
     // 需定位的活动和官方页同一条规则：先用手机真实定位确认人在签到范围内，再让输验证码
     fun startSign(detail: SsActivityDetail) {
+        if (!visible || locating || owner != detail.base.id) return
         code = ""
         if (!detail.locationRequired) { signing = true; return }
         if (locate == null) { vm.toast = "这个活动要按定位确认在场，这里没有定位，请在手机上签到"; return }
+        val radius = detail.signRadiusMeters
+        if (detail.signSpot == null || radius == null || radius <= 0) {
+            vm.toast = signLocationBlocker(detail, null)
+            return
+        }
+        locating = true
         scope.launch {
-            vm.toast = "正在确认位置…"
-            val blocker = signLocationBlocker(detail, locate())
-            if (blocker == null) signing = true else vm.toast = blocker
+            try {
+                vm.toast = "正在确认位置…"
+                val blocker = signLocationBlocker(detail, locate(radius))
+                if (vm.detail !== detail || vm.detailId != owner) return@launch
+                if (blocker == null) signing = true else vm.toast = blocker
+            } finally {
+                locating = false
+            }
         }
     }
     OverlayBottomSheet(show = vm.detailId != null, title = d?.base?.title ?: "活动详情", onDismissRequest = { vm.close() }) {
@@ -481,7 +495,7 @@ private fun ColumnScope.DetailBody(d: SsActivityDetail, vm: SsActivityViewModel,
     }
     Spacer(Modifier.height(14.dp))
     val blocker = d.applyBlocker(nowOnCampus())
-    val web = "${SsSession.APP_INDEX}#/hdxq?HDDM=${a.id}"
+    val web = "${SsActivityApi.ACTIVITY_INDEX}#/hdxq?HDDM=${a.id}"
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             d.applied && d.onsiteSignIn && a.status != SsActivityStatus.ENDED ->

@@ -67,3 +67,5 @@
 **/auth/LandingCasLogin.kt
 **/judge/QmsJudgeApi.kt
 **/judge/QmsJudgeSource.kt
+**/ss/SsActivityApi.kt
+**/lms/LmsHtml.kt

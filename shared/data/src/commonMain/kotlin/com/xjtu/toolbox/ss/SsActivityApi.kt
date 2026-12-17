@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.ss
 
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.SsSession
+import com.xjtu.toolbox.auth.SsLogin
+import kotlinx.coroutines.CancellationException
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeParseJson
 import com.xjtu.toolbox.util.safeString
@@ -13,8 +13,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.FormBody
-import okhttp3.Request
 
 /** 活动列表里的一条。 */
 data class SsActivity(
@@ -103,6 +101,26 @@ data class SsMyApply(
     val cover: String? = null,
 )
 
+internal enum class SsActivityEndpoint(val path: String, val readOnly: Boolean = false) {
+    LIST("ykHdController/getActivityList.do", true),
+    DETAIL("ykHdController/getActivityDetail.do", true),
+    MINE("myInfoController/getWdbmInfo.do", true),
+    CHECK("hdController/checkCurUserApply.do"),
+    APPLY("hdController/saveActivityApply.do"),
+    CANCEL("ykHdController/cancelBm.do"),
+    SIGN("ykHdController/saveCcQdqt.do"),
+}
+
+internal class SsActivityRequest(endpoint: SsActivityEndpoint, val data: String) {
+    val readOnly = endpoint.readOnly
+    val url = "${SsLogin.APP_BASE}/${endpoint.path}"
+    val headers = mapOf(
+        "Accept" to "application/json, text/plain, */*",
+        "X-Requested-With" to "XMLHttpRequest",
+        "Referer" to SsLogin.APP_INDEX,
+    )
+}
+
 class SsException(message: String) : RuntimeException(message)
 
 /** 「2026-11-20 08:00(:00)」→ 时间；认不出给 null。 */
@@ -117,21 +135,11 @@ fun parseSsTime(text: String): LocalDateTime? {
  * 智慧社区活动接口（金智 EMAP）：一律 `POST <ctrl>/<fn>.do`，表单 `data=<JSON>`，回 `{code:"0",msg,data}`。
  * 不调 saveAccessRecord / saveBrowseScore（看一眼就记浏览分不合适）。
  */
-class SsActivityApi(private val site: SiteSession) {
+class SsActivityApi(private val site: SsActivitySite) {
 
-    private suspend fun call(path: String, data: JsonObject): JsonElement? {
-        val req = Request.Builder()
-            .url("${SsSession.APP_BASE}/$path")
-            .header("Accept", "application/json, text/plain, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Referer", SsSession.APP_INDEX)
-            .post(FormBody.Builder().add("data", data.toString()).build())
-            .build()
-        val text = site.executeWithReAuth(req).use { resp ->
-            val body = resp.body.string()
-            if (resp.code >= 400) throw SsException("智慧社区返回 HTTP ${resp.code}")
-            body
-        }
+    private suspend fun call(endpoint: SsActivityEndpoint, data: JsonObject): JsonElement? {
+        val (status, text) = site.activityCall(SsActivityRequest(endpoint, data.toString()))
+        if (status !in 200..299) throw SsException("智慧社区返回 HTTP $status")
         val root = text.safeParseJson() as? JsonObject ?: throw SsException("智慧社区返回格式异常")
         if (root["code"].safeString() != "0") throw SsException(root["msg"].safeString().ifBlank { "智慧社区请求失败" })
         return root["data"]
@@ -146,7 +154,7 @@ class SsActivityApi(private val site: SiteSession) {
                 })
             })
         }.toString()
-        val data = call("ykHdController/getActivityList.do", buildJsonObject {
+        val data = call(SsActivityEndpoint.LIST, buildJsonObject {
             put("querySetting", query)
             put("orderColumns", order.columns)
             put("pageNumber", page)
@@ -166,7 +174,7 @@ class SsActivityApi(private val site: SiteSession) {
             .sortedBy { parseSsTime(it.start) }
 
     suspend fun detail(id: String): SsActivityDetail {
-        val o = single(call("ykHdController/getActivityDetail.do", buildJsonObject { put("HDDM", id) }))
+        val o = single(call(SsActivityEndpoint.DETAIL, buildJsonObject { put("HDDM", id) }))
             ?: throw SsException("没找到这个活动")
         return SsActivityDetail(
             base = o.toActivity(),
@@ -197,21 +205,21 @@ class SsActivityApi(private val site: SiteSession) {
     /** 一键报名：先过 checkCurUserApply，再保存。截止校验在服务端保存时才做，调用方先看 [SsActivityDetail.applyBlocker]。 */
     suspend fun apply(id: String) {
         val body = buildJsonObject { put("HDDM", id) }
-        call("hdController/checkCurUserApply.do", body)
-        call("hdController/saveActivityApply.do", body)
+        call(SsActivityEndpoint.CHECK, body)
+        call(SsActivityEndpoint.APPLY, body)
     }
 
     suspend fun cancel(id: String) {
-        call("ykHdController/cancelBm.do", buildJsonObject { put("HDDM", id) })
+        call(SsActivityEndpoint.CANCEL, buildJsonObject { put("HDDM", id) })
     }
 
     /** 现场签到 / 签退：输入现场给的 6 位验证码。需定位的活动由调用方先核对位置（[withinSignRange]）。 */
     suspend fun signIn(id: String, code: String) {
-        call("ykHdController/saveCcQdqt.do", buildJsonObject { put("HDDM", id); put("YZM", code.trim()) })
+        call(SsActivityEndpoint.SIGN, buildJsonObject { put("HDDM", id); put("YZM", code.trim()) })
     }
 
     suspend fun myApplies(page: Int = 1, pageSize: Int = 30): List<SsMyApply> =
-        rows(call("myInfoController/getWdbmInfo.do", buildJsonObject { put("PAGENUM", page); put("PAGESIZE", pageSize); put("querySetting", "[]") }))
+        rows(call(SsActivityEndpoint.MINE, buildJsonObject { put("PAGENUM", page); put("PAGESIZE", pageSize); put("querySetting", "[]") }))
             .map {
                 SsMyApply(
                     activityId = it["HDDM"].safeString(),
@@ -251,15 +259,19 @@ class SsActivityApi(private val site: SiteSession) {
     )
 
     /** 封面原图（站内地址要带会话 cookie）；取不到给 null。 */
-    suspend fun image(url: String): ByteArray? = runCatching {
-        site.client.newCall(Request.Builder().url(url).header("Referer", SsSession.APP_INDEX).build()).execute().use { r ->
-            r.body.bytes().takeIf { r.isSuccessful && r.header("Content-Type")?.startsWith("image") == true }
-        }
-    }.getOrNull()
+    suspend fun image(url: String): ByteArray? = try {
+        site.activityCover(url, ACTIVITY_INDEX)
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        null
+    }
 
-    private fun absolute(url: String) = if (url.startsWith("http")) url else "https://${SsSession.HOST}${if (url.startsWith("/")) "" else "/"}$url"
+    private fun absolute(url: String) = if (url.startsWith("http")) url else "https://${SsLogin.HOST}${if (url.startsWith("/")) "" else "/"}$url"
 
     companion object {
+        const val ACTIVITY_INDEX = SsLogin.APP_INDEX
+
         internal fun status(code: String) = when (code.uppercase()) {
             "JXZ" -> SsActivityStatus.ONGOING
             "YJS" -> SsActivityStatus.ENDED

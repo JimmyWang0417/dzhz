@@ -2,6 +2,9 @@ package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.attendance.attendance
+import com.xjtu.toolbox.ss.SsActivityApi
+import com.xjtu.toolbox.ss.SsActivitySite
+import io.ktor.http.content.OutgoingContent
 import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.keyValueStore
 import io.ktor.client.engine.mock.*
@@ -22,6 +25,8 @@ class KtorAccountsTest {
     private var browserResets = 0
     private var memoryResets = 0
     private var calls = 0
+    private val activityCalls = mutableListOf<Pair<String, String>>()
+    private var expireActivity: String? = null
     private var rejectLanding = false
     private var landings = 0
     private var userInfo = """{"data":{"attributes":{"identityTypeName":"硕士研究生","userName":"synthetic"}}}"""
@@ -36,6 +41,26 @@ class KtorAccountsTest {
         CasClient.create(engine = MockEngine { req ->
             calls++
             when {
+                req.url.host == SsLogin.HOST -> {
+                    val action = req.url.encodedPath.substringAfterLast('/')
+                    when (action) {
+                        "index.do" -> respond("landing")
+                        "getSelRoleConfig.do", "getMenuInfo.do" -> respond("""{"code":"0"}""")
+                        "fixture.png" -> respond(byteArrayOf(1, 2), headers = headersOf(HttpHeaders.ContentType, "image/png"))
+                        else -> {
+                            assertEquals(HttpMethod.Post, req.method)
+                            assertEquals(SsLogin.APP_INDEX, req.headers["Referer"])
+                            val body = assertIs<OutgoingContent.ByteArrayContent>(req.body).bytes().decodeToString()
+                            val fields = parseQueryString(body)
+                            assertEquals(setOf("data"), fields.names())
+                            activityCalls += action to requireNotNull(fields["data"])
+                            if (expireActivity == action) {
+                                expireActivity = null
+                                respond("", HttpStatusCode.Unauthorized)
+                            } else respond("""{"code":"0","data":[{"HDDM":"test","HDMC":"Fixture"}]}""")
+                        }
+                    }
+                }
                 req.url.toString() == com.xjtu.toolbox.ywtb.YwtbProfile.URL -> {
                     assertTrue(req.headers["x-id-token"] == "fixture")
                     assertEquals("PC", req.headers["x-device-info"])
@@ -103,6 +128,43 @@ class KtorAccountsTest {
         assertEquals("local nickname", accounts.state.value.active?.nickname)
         accounts.logout()
         assertNull(accounts.profileFor(epoch, firstId))
+    }
+
+    @Test fun activityWritesUseOnlyExplicitFieldsAndNeverRunAfterSignOut() = runBlocking {
+        loginFirst()
+        val api = SsActivityApi(SsActivitySite(accounts, accounts.state.value.epoch))
+        expireActivity = "getActivityList.do"
+        assertEquals("test", api.list().single().id)
+        assertEquals(2, activityCalls.size)
+        activityCalls.clear()
+        api.apply("test")
+        api.cancel("test")
+        api.signIn("test", " 123456 ")
+        assertEquals(listOf("checkCurUserApply.do", "saveActivityApply.do", "cancelBm.do", "saveCcQdqt.do"),
+            activityCalls.map { it.first })
+        assertEquals("""{"HDDM":"test","YZM":"123456"}""", activityCalls.last().second)
+        for (entry in activityCalls.dropLast(1)) assertEquals("""{"HDDM":"test"}""", entry.second)
+        expireActivity = "saveCcQdqt.do"
+        assertFailsWith<AuthExpiredException> { api.signIn("test", "111111") }
+        assertEquals(5, activityCalls.size)
+        expireActivity = "saveActivityApply.do"
+        assertFailsWith<AuthExpiredException> { api.apply("test") }
+        assertEquals(7, activityCalls.size)
+        accounts.logout()
+        val before = calls
+        assertFailsWith<AccountSwitchedException> { api.signIn("test", "123456") }
+        assertEquals(before, calls)
+    }
+
+    @Test fun activityCoversStayOnTheAuthenticatedHttpsOrigin() = runBlocking {
+        loginFirst()
+        val api = SsActivityApi(SsActivitySite(accounts, accounts.state.value.epoch))
+        val before = calls
+        assertNull(api.image("https://ss.xjtu.edu.cn.example.invalid/fixture.png"))
+        assertNull(api.image("http://ss.xjtu.edu.cn/fixture.png"))
+        assertNull(api.image("https://user@ss.xjtu.edu.cn/fixture.png"))
+        assertEquals(before, calls)
+        assertContentEquals(byteArrayOf(1, 2), api.image("https://ss.xjtu.edu.cn/fixture.png"))
     }
 
     @Test fun attendanceSourceCannotFetchAfterItsAccountLeaves() = runBlocking {

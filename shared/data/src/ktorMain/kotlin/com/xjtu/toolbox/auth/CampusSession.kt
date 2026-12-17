@@ -3,6 +3,7 @@ package com.xjtu.toolbox.auth
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.judge.QmsProtocol
 import com.xjtu.toolbox.judge.QmsRequest
+import com.xjtu.toolbox.ss.SsActivityRequest
 import com.xjtu.toolbox.attendance.AttendanceLogin
 import com.xjtu.toolbox.attendance.AttendanceRead
 import com.xjtu.toolbox.pay.PaymentEndpoint
@@ -187,18 +188,35 @@ internal class CampusSession(
         return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
     }
 
-    /** 只重试读取。问卷提交和撤回即使遇到登录跳转也不自动重发。 */
-    internal suspend fun qms(query: QmsRequest, interactive: Boolean): Pair<Int, String> = inSession {
-        val type = LoginType.QMS
-        val read = query.method == "GET"
+    internal suspend fun qms(query: QmsRequest, interactive: Boolean): Pair<Int, String> =
+        sessionApi(LoginType.QMS, interactive, query.method == "GET",
+            CasRequest(query.url, query.headers, json = query.json), HttpMethod.parse(query.method))
+
+    internal suspend fun activityCall(query: SsActivityRequest): Pair<Int, String> =
+        sessionApi(LoginType.SS, true, query.readOnly,
+            CasRequest(query.url, query.headers, form = listOf("data" to query.data)), HttpMethod.Post)
+
+    internal suspend fun activityCover(url: String, referer: String): ByteArray? = inSession {
+        if (!casAtSite(url, SsLogin.HOST) || referer != SsLogin.APP_INDEX) return@inSession null
+        ensure(LoginType.SS, interactive = false)
+        val response = client.exchange(CasRequest(url, mapOf("Referer" to referer)), followRedirects = false)
+        currentCoroutineContext().ensureActive()
+        response.casBytes().takeIf { response.code == 200 &&
+            response.casHeader(HttpHeaders.ContentType)?.startsWith("image/", ignoreCase = true) == true }
+    }
+
+    /** 仅允许已知只读操作续登后重试一次，包括智慧社区的表单查询。写入一律不重发。 */
+    private suspend fun sessionApi(
+        type: LoginType, interactive: Boolean, read: Boolean, request: CasRequest, method: HttpMethod,
+    ): Pair<Int, String> = inSession {
         require(read || interactive)
-        val request = CasRequest(query.url, query.headers, json = query.json)
         repeat(if (read) 2 else 1) {
             val site = ensure(type, interactive)
-            val response = client.exchange(
-                request, followRedirects = false,
-                bodyMethod = if (read) HttpMethod.Post else HttpMethod.parse(query.method),
-            )
+            val response = if (method == HttpMethod.Get) {
+                client.exchange(request, followRedirects = false)
+            } else {
+                client.exchange(request, followRedirects = false, bodyMethod = method)
+            }
             currentCoroutineContext().ensureActive()
             val text = response.casText()
             if (response.isCasLoginRedirect() || response.code == 401 || response.code == 403 ||

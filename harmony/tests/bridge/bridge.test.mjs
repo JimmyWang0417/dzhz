@@ -105,6 +105,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } 
     },
   }
   const context = createContext({
+    ForegroundFix: class { cancel() {} },
     DeviceVerification: class { cancel() {} },
     fileOperation,
     native,
@@ -286,6 +287,35 @@ if (baseline) {
     await host.flush()
     assert.deepEqual(host.replies, [[2, 1, 'second'], [1, 1, 'first']])
     assert.equal(host.clock.pending, 0)
+  })
+
+  test('location requests belong to the visible page and never return a late position', async () => {
+    const host = setup()
+    host.show()
+    await host.flush()
+    let resolveFix
+    const cancelled = []
+    host.page.fix = {
+      read: (_, id, limit) => {
+        assert.equal(id, 80)
+        assert.equal(limit, 60)
+        return new Promise(resolve => { resolveFix = resolve })
+      },
+      cancel: id => cancelled.push(id),
+    }
+    host.enqueue({ op: 'foregroundFix', id: 80, value: '60' })
+    await host.flush()
+    host.page.onPageHide()
+    host.page.onPageShow()
+    resolveFix('10,20')
+    await host.flush()
+    assert.deepEqual(host.replies, [[80, 1, '']])
+    assert.deepEqual(cancelled, [undefined])
+    host.enqueue({ id: 0, op: 'cancel', value: '81' })
+    await host.flush()
+    assert.equal(cancelled.at(-1), 81)
+    host.page.aboutToDisappear()
+    assert.equal(cancelled.at(-1), undefined)
   })
 
   test('hide cancels queued work and resume drains native and launch backlog once', async () => {

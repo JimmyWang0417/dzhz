@@ -77,7 +77,7 @@ private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
+    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -656,6 +656,18 @@ internal fun PhoneApp() {
                                             }
                                         }
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open)
+                                        current == AppRoute.SsActivity -> com.xjtu.toolbox.ss.SsActivityScreen(
+                                            site = remember(epoch, active?.accountId) {
+                                                com.xjtu.toolbox.ss.SsActivitySite(accounts, epoch)
+                                            },
+                                            onBack = ::back,
+                                            onOpenWeb = { open(AppRoute.Browser(it)) },
+                                            locate = { radius ->
+                                                val account = active?.accountId
+                                                if (account == null || !accounts.ownsSession(epoch, account)) null
+                                                else foregroundFix(radius)?.takeIf { accounts.ownsSession(epoch, account) }
+                                            },
+                                        )
                                         current == AppRoute.Judge -> MobileJudgeScreen(
                                             source = remember(epoch, active?.accountId) { accounts.judge(epoch, interactive = true) },
                                             account = active?.accountId,

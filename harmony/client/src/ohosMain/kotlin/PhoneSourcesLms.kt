@@ -1,8 +1,5 @@
 package com.xjtu.toolbox.harmony
 
-import com.xjtu.toolbox.html.dom.HtmlDom
-import com.xjtu.toolbox.html.dom.HtmlElement
-import com.xjtu.toolbox.html.dom.HtmlText
 import com.xjtu.toolbox.lms.*
 import com.xjtu.toolbox.util.*
 import kotlinx.serialization.json.JsonObject
@@ -181,22 +178,7 @@ internal class PhoneLms(private val http: Transport, private val identity: LmsId
     override suspend fun forumTopicReplies(topicId: Int) =
         request("api/forum/topics/$topicId/replies").requireArr("result").map { extractForumReply(it.jsonObject, topicId) }
 
-    override suspend fun htmlToPlainText(html: String): String {
-        val blocks = setOf("br", "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote")
-        val text = StringBuilder()
-        fun visit(element: HtmlElement, depth: Int) {
-            require(depth < 256) { "正文层级过深" }
-            for (node in element.childNodes()) {
-                when (node) {
-                    is HtmlText -> text.append(node.text())
-                    is HtmlElement -> visit(node, depth + 1)
-                }
-            }
-            if (element.tag in blocks) text.append('\n')
-        }
-        visit(HtmlDom.parseBody(html), 0)
-        return text.lines().joinToString("\n") { it.trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
-    }
+    override suspend fun htmlToPlainText(html: String) = com.xjtu.toolbox.lms.htmlToPlainText(html)
 
     override val supportsDownload = false
     override val supportsVideoQueue = false

@@ -5,6 +5,7 @@ import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation } from './Calendar'
+import { ForegroundFix } from './ForegroundFix'
 import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
 import { hasPendingLaunch, observeLaunch, takeLaunch } from '../entryability/Launch'
@@ -36,6 +37,7 @@ struct Index {
   private controller?: ArkUIViewController
   private web: webview.WebviewController = new webview.WebviewController()
   private pageVisible: boolean = false
+  private fix: ForegroundFix = new ForegroundFix()
   private verification: DeviceVerification = new DeviceVerification()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
@@ -149,6 +151,7 @@ struct Index {
   }
 
   private stop(): void {
+    this.fix.cancel()
     this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
@@ -230,10 +233,19 @@ struct Index {
           return
         case 'cancel':
           const id = Number(command.value)
+          this.fix.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
+        case 'foregroundFix': {
+          const owner = this.subscription
+          if (owner && this.pageVisible && this.controllerReady) {
+            response = await this.fix.read(this.context(), command.id, Number(command.value))
+            if (owner !== this.subscription || !this.pageVisible || !this.controllerReady) response = ''
+          }
+          break
+        }
         case 'verifyDevice': {
           const owner = this.subscription
           response = owner && this.pageVisible && this.controllerReady

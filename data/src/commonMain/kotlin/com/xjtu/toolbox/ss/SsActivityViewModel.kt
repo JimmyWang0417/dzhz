@@ -12,16 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.auth.AuthExpiredException
-import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.nowOnCampus
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
+internal class SsActivityViewModel(site: SsActivitySite) : ViewModel() {
     private val api = SsActivityApi(site)
 
     var keyword by mutableStateOf("")
@@ -51,6 +47,14 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 
+    private inline fun <T> attempt(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     private fun message(e: Throwable): String {
         if (e is AuthExpiredException) expired.trySend(Unit)
         return e.message?.takeIf { it.isNotBlank() } ?: "加载失败"
@@ -70,7 +74,7 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
         loadJob = viewModelScope.launch {
             if (silent) refreshing = true else loading = true
             error = null
-            runCatching { io { if (groupProof) api.groupProofCandidates() else api.list(keyword, order, 1, PAGE) } }
+            attempt { io { if (groupProof) api.groupProofCandidates() else api.list(keyword, order, 1, PAGE) } }
                 .onSuccess { activities = it.distinctBy { a -> a.id }; page = 1; endReached = groupProof || it.size < PAGE }
                 .onFailure { error = message(it) }
             loading = false; refreshing = false
@@ -80,7 +84,7 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
     fun loadMore() {
         if (endReached || loadJob?.isActive == true) return
         loadJob = viewModelScope.launch {
-            runCatching { io { api.list(keyword, order, page + 1, PAGE) } }
+            attempt { io { api.list(keyword, order, page + 1, PAGE) } }
                 .onSuccess { more ->
                     page++
                     endReached = more.size < PAGE
@@ -98,7 +102,7 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
         viewModelScope.launch {
             if (refresh) mineRefreshing = true
             mineError = null
-            runCatching { io { api.myApplies() } }
+            attempt { io { api.myApplies() } }
                 .onSuccess { mine = it }
                 .onFailure { mineError = message(it) }
             mineRefreshing = false
@@ -117,14 +121,14 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
         webPendingId = null
         if (mine != null) loadMine(refresh = true)
         viewModelScope.launch {
-            runCatching { io { api.detail(id) } }.onSuccess { record(it); if (detailId == id) detail = it }
+            attempt { io { api.detail(id) } }.onSuccess { record(it); if (detailId == id) detail = it }
         }
     }
 
     fun open(id: String) {
         detailId = id; detail = null; detailError = null
         viewModelScope.launch {
-            runCatching { io { api.detail(id) } }
+            attempt { io { api.detail(id) } }
                 .onSuccess { record(it); if (detailId == id) detail = it }
                 .onFailure { if (detailId == id) detailError = message(it) }
         }
@@ -134,16 +138,20 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
 
     private fun act(done: String, block: suspend (String) -> Unit) {
         val id = detailId ?: return
+        if (busy) return
+        busy = true
         viewModelScope.launch {
-            busy = true
-            runCatching { io { block(id) } }
-                .onSuccess {
-                    toast = done
-                    runCatching { io { api.detail(id) } }.onSuccess { if (detailId == id) detail = it }
-                    loadMine()
-                }
-                .onFailure { toast = message(it) }
-            busy = false
+            try {
+                attempt { io { block(id) } }
+                    .onSuccess {
+                        toast = done
+                        attempt { io { api.detail(id) } }.onSuccess { if (detailId == id) detail = it }
+                        loadMine()
+                    }
+                    .onFailure { toast = message(it) }
+            } finally {
+                busy = false
+            }
         }
     }
 
@@ -158,9 +166,7 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
     fun signIn(code: String) = act("签到 / 签退成功") { api.signIn(it, code) }
 
     /** 封面缩略图：按地址缓存解码结果（含取不到的 null），最多留 120 张。 */
-    private val covers = object : LinkedHashMap<String, ImageBitmap?>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap?>?) = size > 120
-    }
+    private val covers = linkedMapOf<String, ImageBitmap?>()
 
     /** 列表卡片按详情补的信息：列表接口不带正文，明写的标签和是否要报名只能从详情拿。 */
     data class CardInfo(val explicitTags: List<String>, val needApply: Boolean)
@@ -174,7 +180,7 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
         if (id in cardInfo || !prefetching.add(id)) return
         viewModelScope.launch {
             prefetchGate.withPermit {
-                runCatching { io { api.detail(id) } }.onSuccess { record(it) }
+                attempt { io { api.detail(id) } }.onSuccess { record(it) }
             }
             prefetching.remove(id)
         }
@@ -184,12 +190,18 @@ internal class SsActivityViewModel(site: SiteSession) : ViewModel() {
         cardInfo[d.base.id] = CardInfo(d.explicitTags, d.needApply)
     }
 
-    fun cachedCover(url: String): ImageBitmap? = covers[url]
+    fun cachedCover(url: String): ImageBitmap? {
+        if (url !in covers) return null
+        val hit = covers.remove(url)
+        covers[url] = hit
+        return hit
+    }
 
     suspend fun cover(url: String): ImageBitmap? {
-        if (covers.containsKey(url)) return covers[url]
+        if (url in covers) return cachedCover(url)
         val bitmap = io { api.image(url)?.let(::decodeThumb) }
         covers[url] = bitmap
+        if (covers.size > 120) covers.remove(covers.keys.first())
         return bitmap
     }
 
