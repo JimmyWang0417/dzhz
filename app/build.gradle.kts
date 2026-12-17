@@ -15,6 +15,8 @@ plugins {
     // 消费 :baselineprofile 生成的 profile，并自动建出采集/压测用的
     // nonMinifiedRelease、benchmarkRelease 两个变体
     alias(libs.plugins.baselineprofile)
+    // 构建期给 Compose UI 打补丁，修一镜到底列表的「measure is called on a deactivated node」（#1038）
+    id("toolbox.compose.lookahead-patch")
 }
 
 android {
