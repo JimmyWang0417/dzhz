@@ -1,14 +1,6 @@
 package com.xjtu.toolbox.iclassface
 
-import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.util.redactUrl
-import com.xjtu.toolbox.webvpn.WebVpnUtil
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-
-private const val TAG = "IclassfaceLogin"
+import com.xjtu.toolbox.auth.*
 
 /**
  * 西交人脸识别签到系统（iclassface.xjtu.edu.cn）登录
@@ -25,40 +17,23 @@ private const val TAG = "IclassfaceLogin"
  * 仅支持校园网：iclassface.xjtu.edu.cn 不开放校外访问，WebVPN 可作为校外备选。
  */
 class IclassfaceLogin(
-    session: OkHttpClient? = null,
+    session: CasClient? = null,
     visitorId: String? = null,
     cachedRsaKey: String? = null,
 ) : XJTULogin(LOGIN_URL, session, visitorId, cachedRsaKey) {
 
-    private var sessionReady = false
-
-    override fun postLogin(response: Response) {
-        val finalUrl = response.request.url.toString()
-        Log.d(TAG, "postLogin: finalUrl=${finalUrl.redactUrl()}")
-        // 走 WebVPN 时 finalUrl 形如 https://webvpn.xjtu.edu.cn/https/{AES加密域名}/face/detect，
-        // 明文 "iclassface.xjtu.edu.cn" 根本不出现——原来的字符串包含判断必然为 false，
-        // 于是明明已经 200 落在 /face/detect 上，却仍被判为"登录回调异常"。
-        if (WebVpnUtil.isAtTargetSite(finalUrl, "iclassface.xjtu.edu.cn")) {
-            sessionReady = true
-            return
+    override fun postLogin(response: CasResponse) {
+        if (casAtSite(response.casUrl.toString(), HOST)) return
+        // 重访首页完成会话建立。仅重访一次，取消和网络错误由会话层处理。
+        val ready = client.casCall(CasRequest(FACE_DETECT_URL)).casUse {
+            casAtSite(it.casUrl.toString(), HOST)
         }
-        // 重访首页触发最后一次 cookie 建立，以防重定向链未完整跟随
-        try {
-            val resp = client.newCall(
-                Request.Builder().url(FACE_DETECT_URL).get().build()
-            ).execute()
-            val land = resp.request.url.toString()
-            resp.close()
-            sessionReady = WebVpnUtil.isAtTargetSite(land, "iclassface.xjtu.edu.cn")
-            Log.d(TAG, "postLogin: fallback access land=$land, ready=$sessionReady")
-        } catch (e: Exception) {
-            Log.e(TAG, "postLogin: fallback access failed", e)
-        }
-        if (!sessionReady) throw RuntimeException("快速考勤流水登录回调异常")
+        if (!ready) throw RuntimeException("快速考勤流水登录回调异常")
     }
 
     companion object {
-        const val BASE_URL = "https://iclassface.xjtu.edu.cn"
+        private const val HOST = "iclassface.xjtu.edu.cn"
+        const val BASE_URL = "https://$HOST"
         const val FACE_DETECT_URL = "$BASE_URL/face/detect"
         const val CHECKIN_URL = "$BASE_URL/checkin/records"
 

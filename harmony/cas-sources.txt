@@ -48,3 +48,6 @@
 **/coupon/CouponApiCore.kt
 **/auth/DzpzLogin.kt
 **/dzpz/TranscriptApiCore.kt
+**/iclassface/IclassfaceLogin.kt
+**/iclassface/IclassfaceApi.kt
+**/iclassface/AppIclassfaceSource.kt

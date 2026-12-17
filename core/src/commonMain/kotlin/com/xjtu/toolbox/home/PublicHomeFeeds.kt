@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
@@ -36,6 +37,9 @@ interface MobileHomeFeed {
     val ttlMs: Long
     val loginType: LoginType?
     val ttlNow: () -> Long
+
+    fun appliesTo(type: AccountType): Boolean =
+        loginType != LoginType.ICLASSFACE || type == AccountType.UNDERGRADUATE
 
     fun interval(force: Boolean, focus: AppRoute?, validated: (LoginType) -> Boolean): Long {
         val site = loginType
@@ -131,15 +135,16 @@ fun rememberPublicHomeStats(
     isCurrent: () -> Boolean,
     isOnline: () -> Boolean?,
     currentRoute: () -> AppRoute,
-    coupons: CouponHomeFeed? = null,
+    accountFeeds: AccountHomeFeeds?,
+    accountType: AccountType,
     validated: (LoginType) -> Boolean = { false },
 ): Map<String, HomeStat> {
     if (!enabled) return emptyMap()
     val current by rememberUpdatedState(isCurrent)
     val online by rememberUpdatedState(isOnline)
     val ready by rememberUpdatedState(validated)
-    val round = remember(feeds, coupons) {
-        val entries = feeds.entries(PublicHomeCards()) + listOfNotNull(coupons?.entry())
+    val round = remember(feeds, accountFeeds, accountType) {
+        val entries = feeds.entries(PublicHomeCards()) + accountFeeds?.entries(accountType).orEmpty()
         PublicHomeRound(entries, { current() }, { online() }, validated = { ready(it) })
     }
     key(round) {

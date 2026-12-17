@@ -272,6 +272,12 @@ internal class KtorAccounts(
         exchange = { request -> withAccount(epoch) { it.requestTranscript(request) } },
     )
 
+    fun checkins(epoch: Long, interactive: Boolean) = com.xjtu.toolbox.iclassface.AppIclassfaceSource(
+        com.xjtu.toolbox.auth.IclassfaceSite { request ->
+            withAccount(epoch) { it.checkinRecords(request, interactive) }
+        },
+    )
+
     fun schoolCourses(epoch: Long): SchoolCourseSource = AppSchoolCourseSourceCore(
         SchoolCourseApiCore { url, form, headers ->
             withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = true) }

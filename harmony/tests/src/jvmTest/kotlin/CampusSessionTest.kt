@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.iclassface.*
+import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.profile.*
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ss.SsProfileApi
@@ -20,6 +22,64 @@ import kotlinx.coroutines.flow.first
 import kotlinx.io.IOException
 
 class CampusSessionTest {
+    @Test
+    fun checkinsUseTheSelectedDateAndRetryOnlyConfirmedExpiry() = runBlocking {
+        var logins = 0
+        var queries = 0
+        val day = LocalDate(2026, 6, 4)
+        val row = "<tr><td>1</td><td>Fixture &amp; Test</td><td>S01</td>" +
+            "<td>08:05</td><td><strong>Room</strong> 3</td><td>Card</td></tr>"
+        withSession(handler = { request ->
+            when (request.url) {
+                Url(IclassfaceLogin.LOGIN_URL) -> {
+                    logins++
+                    redirect(IclassfaceLogin.FACE_DETECT_URL)
+                }
+                Url(IclassfaceLogin.FACE_DETECT_URL) -> respond("synthetic landing")
+                Url(IclassfaceLogin.CHECKIN_URL) -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals(IclassfaceLogin.CHECKIN_URL, request.headers["Referer"])
+                    assertEquals("date=2026-06-04", request.bodyText())
+                    when (++queries) {
+                        1 -> redirect(CAS_LOGIN)
+                        2 -> respond("<table><thead>$row</thead><tbody>$row<tr><td>summary</td></tr></tbody></table>")
+                        3 -> respond("<table><tbody></tbody></table>")
+                        4 -> respond("<table>$row</table>")
+                        5 -> redirect("https://example.invalid/other")
+                        else -> error("Unexpected replay")
+                    }
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            val source = AppIclassfaceSource(IclassfaceSite { session.checkinRecords(it, false) })
+            val expected = CheckinRecord("Fixture & Test", "S01", "08:05", "Room 3", "Card")
+            assertEquals(listOf(expected), source.fetchRecords(day))
+            assertTrue(source.fetchRecords(day).isEmpty())
+            assertEquals(listOf(expected), source.fetchRecords(day))
+            assertFailsWith<CampusHttpError> { source.fetchRecords(day) }
+            assertEquals(2, logins)
+            assertEquals(5, queries)
+        }
+    }
+
+    @Test
+    fun checkinsRejectOtherActionsBeforeLogin() = runBlocking {
+        withSession(handler = { error("No request expected") }) { session ->
+            val url = IclassfaceLogin.CHECKIN_URL
+            val headers = mapOf("Referer" to url)
+            val date = "date" to "2026-06-04"
+            for (request in listOf(
+                CasRequest(IclassfaceLogin.FACE_DETECT_URL, headers, listOf(date)),
+                CasRequest(url, headers + ("Cookie" to "fixture"), listOf(date)),
+                CasRequest(url, headers, listOf(date, date)),
+                CasRequest(url, headers, listOf("other" to date.second)),
+                CasRequest(url, headers, listOf("date" to "invalid")),
+                CasRequest(url, headers),
+            )) assertFailsWith<IllegalArgumentException> { session.checkinRecords(request, true) }
+        }
+    }
+
     @Test
     fun sharedTeachingRequestsKeepOriginalHeadersAndNeverReplayAnEmptyPost() = runBlocking {
         var queries = 0

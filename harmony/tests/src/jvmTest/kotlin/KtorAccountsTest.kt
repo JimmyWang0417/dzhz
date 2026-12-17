@@ -334,6 +334,18 @@ class KtorAccountsTest {
         assertEquals(before, calls)
     }
 
+    @Test fun oldCheckinSourcesCannotQueryAfterSwitchingAccounts() = runBlocking {
+        loginFirst()
+        val old = listOf(true, false).map { accounts.checkins(accounts.state.value.epoch, it) }
+        store.upsert(Account(secondId, "synthetic"))
+        accounts.switchTo(secondId)
+        val before = calls
+        old.forEach {
+            assertFailsWith<AccountSwitchedException> { it.fetchRecords(kotlinx.datetime.LocalDate(2026, 6, 4)) }
+        }
+        assertEquals(before, calls)
+    }
+
     @Test fun oldTranscriptSourceCannotDownloadOrSubmitWithTheNextAccount() = runBlocking {
         loginFirst()
         val previous = accounts.transcript(accounts.state.value.epoch)

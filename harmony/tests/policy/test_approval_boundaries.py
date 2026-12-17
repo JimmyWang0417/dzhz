@@ -1,0 +1,63 @@
+"""H21b. New system capabilities need separate review, never a shell exception."""
+import re
+import unittest
+
+from check_shell import ROOT
+
+
+# Only concrete SDK imports and operations. A shared game, ordinary notification,
+# file export or calendar update must not be treated as a deferred capability.
+RESTRICTED = {
+    'H05b': r'@ohos\.net\.http\b|@kit\.RemoteCommunicationKit\b|\bhttp\b[^}]*}\s*from\s*["\']@kit\.NetworkKit',
+    'H08b': r'\b(?:relationalStore|sendableRelationalStore)\b',
+    'H16c': r'\.\s*(?:deleteEvent|deleteEvents|deleteCalendar)\s*\(',
+    'H17d': r'\.\s*setDoNotDisturb\w*\s*\(',
+    'H18c': r'@kit\.LiveViewKit\b|@hms\.core\.liveview\.',
+    'H19b': r'@ohos\.bluetooth\.ble\b|\bble\b[^}]*}\s*from\s*["\']@kit\.ConnectivityKit|ohos\.permission\.ACCESS_BLUETOOTH\b',
+    'H19d': r'\bspeechRecognizer\b',
+    'H20d': r'["\']?signingConfigs?["\']?\s*:',
+}
+
+
+def violations(text):
+    code = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
+    return {item for item, pattern in RESTRICTED.items() if re.search(pattern, code)}
+
+
+class ApprovalBoundaries(unittest.TestCase):
+    def test_restricted_apis_are_not_hidden_by_exceptions(self):
+        host = ROOT / 'host'
+        main = host / 'entry/src/main'
+        paths = [*main.rglob('*.ets'), main/'module.json5', host/'build-profile.json5',
+                 host/'entry/build-profile.json5']
+        for path in paths:
+            with self.subTest(file=path.relative_to(host)):
+                self.assertEqual(violations(path.read_text()), set())
+
+    def test_each_boundary_fails_independently(self):
+        samples = {
+            'H05b': "import { http as transport } from '@kit.NetworkKit'",
+            'H08b': "import { relationalStore as db } from '@kit.ArkData'",
+            'H16c': "calendar.deleteEvents(ids)",
+            'H17d': "notifications.setDoNotDisturbDate(date)",
+            'H18c': "import { liveViewManager } from '@kit.LiveViewKit'",
+            'H19b': '{"name": "ohos.permission.ACCESS_BLUETOOTH"}',
+            'H19d': "import { speechRecognizer as asr } from '@kit.CoreSpeechKit'",
+            'H20d': '{"signingConfigs": [{}]}',
+        }
+        self.assertEqual(set(samples), set(RESTRICTED))
+        for item, sample in samples.items():
+            with self.subTest(item=item):
+                self.assertEqual(violations(sample), {item})
+
+    def test_approved_neighbors_remain_available(self):
+        self.assertFalse(violations("""
+            import { connection } from '@kit.NetworkKit'
+            import { preferences } from '@kit.ArkData'
+            calendar.addEvent(event)
+            calendar.updateEvent(event)
+            notificationManager.publish(request)
+            notificationManager.cancel(id)
+            // No calendar.deleteEvent(id)
+            fileOperation(context, 'exportFile', token, name)
+        """))

@@ -189,17 +189,9 @@ object HomeStatsRefresher {
 
         // 快速考勤流水：最新一条刷卡记录。用户要求"打开时立即请求"，
         // 所以 TTL 给到 10 分钟——首页每次进来基本都会重取，又不至于同一次浏览里反复打。
-        Source(AppRoute.Iclassface, 10 * 60 * 1000L, LoginType.ICLASSFACE) { _, site ->
+        Source(AppRoute.Iclassface, CheckinHome.TTL_MS, LoginType.ICLASSFACE) { _, site ->
             site ?: return@Source null
-            withContext(Dispatchers.IO) {
-                val records = runCatching {
-                    com.xjtu.toolbox.iclassface.IclassfaceApi(site).fetchRecords()
-                }.getOrNull().orEmpty()
-                Log.d(TAG, "iclassface: 今日 ${records.size} 条")
-                records.firstOrNull()?.let { r ->
-                    HomeStat(r.time, listOfNotNull(r.location.takeIf { it.isNotBlank() }).joinToString())
-                } ?: HomeStat("今日未刷卡", "还没有签到记录")
-            }
+            CheckinHome.load(com.xjtu.toolbox.iclassface.AppIclassfaceSource(site))
         },
 
         // 加餐券：6 小时一次。
@@ -501,7 +493,7 @@ object HomeStatsRefresher {
             Log.d(TAG, "start; coldStart=$coldStart 已有内容=$existing stamps=${stamps.mapValues { (now - it.value) / 60000 }} (分钟前)")
             for (s in MobileHomeFeed.ordered(sources(manager))) {
                 if (s.loginType != null && !canLogin) continue
-                if (s.loginType == LoginType.ICLASSFACE && accountType != AccountType.UNDERGRADUATE) continue
+                if (!s.appliesTo(accountType)) continue
                 val last = stamps[s.route.id] ?: 0L
                 val hasContent = s.route.id in existing
                 // 用户触发的提前刷新（下拉、从那一页回来）：有效期缩到共享下限。

@@ -62,7 +62,7 @@ private val nativePages = setOf(
     AppRoute.Main, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts,
+    AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
@@ -198,17 +198,23 @@ internal fun PhoneApp() {
             val publicFeeds = remember(schedule) { publicHomeFeeds(schedule.screenCache) }
             val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
             val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
-            val couponRefresh = remember(schedule, homeReady) {
+            val accountFeeds = remember(schedule, homeReady) {
                 homeAccount?.takeIf { homeReady }?.let { owner ->
-                    CouponHomeFeed(
+                    AccountHomeFeeds(
                         owner.accountId, schedule.screenCache, accounts.coupons(epoch, interactive = false),
-                        current = { accounts.canRefreshSilently(epoch, owner.accountId) },
-                        publishIfCurrent = { publish -> accounts.withIdentityLock(publish) },
+                        canQuery = { accounts.canRefreshSilently(epoch, owner.accountId) },
+                        publishIfCurrent = { publish ->
+                            accounts.withIdentityLock {
+                                if (accounts.ownsSession(epoch, owner.accountId)) publish()
+                            }
+                        },
+                        checkins = accounts.checkins(epoch, interactive = false),
                     )
                 }
             }
             val publicStats = rememberPublicHomeStats(
-                coupons = couponRefresh,
+                accountFeeds = accountFeeds,
+                accountType = accountType,
                 validated = { accounts.isSiteReady(epoch, it) },
                 feeds = publicFeeds,
                 requests = homeRefresh,
@@ -543,6 +549,10 @@ internal fun PhoneApp() {
                                         }
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open)
+                                        current == AppRoute.Iclassface -> com.xjtu.toolbox.iclassface.IclassfaceScreen(
+                                            source = remember(epoch) { accounts.checkins(epoch, interactive = true) },
+                                            onBack = ::back,
+                                        )
                                         current == AppRoute.SchoolCourse -> SchoolCourseScreen(
                                             source = remember(epoch) { accounts.schoolCourses(epoch) },
                                             onBack = ::back,

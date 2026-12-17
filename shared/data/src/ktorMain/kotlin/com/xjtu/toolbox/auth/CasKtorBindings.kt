@@ -266,6 +266,8 @@ internal fun casClient(
     isLanding: (CasUrl) -> Boolean,
 ): CasClient = (existingClient ?: CasClient.create(cookieJar ?: AcceptAllCookiesStorage())).forSite(isLanding)
 
+class IclassfaceSite internal constructor(internal val checkinCall: suspend (CasRequest) -> CasResponse)
+
 typealias SsProfileSite = CasClient
 
 internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =

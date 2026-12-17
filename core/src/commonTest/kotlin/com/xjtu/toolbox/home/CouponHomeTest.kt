@@ -1,6 +1,9 @@
 package com.xjtu.toolbox.home
 
+import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.iclassface.CheckinRecord
+import com.xjtu.toolbox.iclassface.IclassfaceSource
 import com.xjtu.toolbox.coupon.*
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
@@ -73,11 +76,11 @@ class CouponHomeTest {
         var tick = 1000L
         var validated = false
         var calls = 0
-        val feed = CouponHomeFeed(account, cache, source {
+        val feed = AccountHomeFeeds(account, cache, source {
             if (++calls == 4) pageSummary.publish("页面更新", null, 8)
             page("")
         }, { true }, { it() })
-        val round = PublicHomeRound(listOf(feed.entry()), { true }, { true }, { tick }) {
+        val round = PublicHomeRound(feed.entries(AccountType.UNDERGRADUATE), { true }, { true }, { tick }) {
             assertEquals(LoginType.COUPON, it)
             validated
         }
@@ -97,5 +100,50 @@ class CouponHomeTest {
             store.clear()
             InboxStore.clearAccount(account)
         }
+    }
+
+    @Test fun checkinsRespectAudienceAndDropResultsAfterAccountChange() = runTest {
+        val store = keyValueStore("test_checkin_summary")
+        store.clear()
+        val cache = KeyValueScheduleCacheStore(store)
+        var current = true
+        var calls = 0
+        val checkins = object : IclassfaceSource {
+            override suspend fun fetchRecords(date: LocalDate): List<CheckinRecord> {
+                if (++calls == 2) current = false
+                return listOf(
+                    CheckinRecord("Fixture", "S1", "09:00", "Room $calls", "Card"),
+                    CheckinRecord("Fixture", "S1", "08:00", "Room 0", "Card"),
+                )
+            }
+        }
+        val feeds = AccountHomeFeeds("fixture", cache, source { error("No coupon request") },
+            { current }, { if (current) it() }, checkins)
+        try {
+            assertFalse(feeds.entries(AccountType.POSTGRADUATE).any { it.route == AppRoute.Iclassface })
+            val feed = feeds.entries(AccountType.UNDERGRADUATE).single { it.route == AppRoute.Iclassface }
+            assertEquals(600_000L, feed.ttlMs)
+            assertEquals(HomeStat("09:00", "Room 1"), feed.read())
+            assertNull(feed.read())
+            assertEquals(HomeStat("09:00", "Room 1"), MobileHomeSummaries.read(cache, AppRoute.Iclassface.id))
+            assertNull(feed.read())
+            assertEquals(2, calls)
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test fun checkinsOnlyReportAnEmptyDayAfterAValidResponse() = runTest {
+        var fail = false
+        val checkins = object : IclassfaceSource {
+            override suspend fun fetchRecords(date: LocalDate): List<CheckinRecord> {
+                assertEquals(today, date)
+                if (fail) throw CancellationException()
+                return emptyList()
+            }
+        }
+        assertEquals(HomeStat("今日未刷卡", "还没有签到记录"), CheckinHome.load(checkins, today))
+        fail = true
+        assertFailsWith<CancellationException> { CheckinHome.load(checkins, today) }
     }
 }

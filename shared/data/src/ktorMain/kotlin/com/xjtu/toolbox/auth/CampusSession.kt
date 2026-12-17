@@ -137,6 +137,7 @@ internal class CampusSession(
                     LoginType.LMS -> LmsLogin(client, visitor, key)
                     LoginType.DZPZ -> DzpzLogin(client, visitor, key)
                     LoginType.CAMPUS_CARD -> CampusCardLogin(client, visitor)
+                    LoginType.ICLASSFACE -> com.xjtu.toolbox.iclassface.IclassfaceLogin(client, visitor, key)
                     LoginType.COUPON -> CouponLogin(client, visitor, key)
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
                     else -> throw IllegalArgumentException("不支持的认证类型")
@@ -177,6 +178,14 @@ internal class CampusSession(
         if (code !in setOf(301, 302, 303, 307, 308)) return false
         val dest = casHeader(HttpHeaders.Location)?.let(::casUrlOrNull) ?: return false
         return dest.isCasOrigin() && XJTULogin.isCasLoginUrl(dest)
+    }
+
+    internal suspend fun checkinRecords(request: CasRequest, interactive: Boolean): CasResponse {
+        val url = com.xjtu.toolbox.iclassface.IclassfaceLogin.CHECKIN_URL
+        require(request.url == url && request.headers == mapOf("Referer" to url))
+        val field = requireNotNull(request.form?.singleOrNull())
+        require(field.first == "date" && kotlinx.datetime.LocalDate.parse(field.second).toString() == field.second)
+        return readAuthenticated(LoginType.ICLASSFACE, interactive, XJTULogin::isAuthFailureResponse) { request }
     }
 
     suspend fun officialServices(): String =

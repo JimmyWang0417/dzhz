@@ -1,14 +1,9 @@
 package com.xjtu.toolbox.iclassface
 
-import com.xjtu.toolbox.auth.SessionExpiredException
+import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.html.dom.HtmlDom
 import com.xjtu.toolbox.util.todayOnCampus
-import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.XJTULogin
-import com.xjtu.toolbox.platform.Log
 import kotlinx.datetime.LocalDate
-import okhttp3.FormBody
-import okhttp3.Request
-import org.jsoup.Jsoup
 
 /**
  * 人脸识别签到查询 API（iclassface.xjtu.edu.cn）
@@ -17,52 +12,27 @@ import org.jsoup.Jsoup
  * 服务端渲染 HTML 表格。不涉及 /wifi/location（教室定位，依赖真实校园网 WiFi
  * 环境，客户端无法稳定复刻，详见 PLAN.md）。
  */
-class IclassfaceApi(private val site: SiteSession) {
-
-    companion object {
-        private const val TAG = "IclassfaceApi"
-    }
-
-    private suspend fun execute(builder: Request.Builder) =
-        site.executeWithReAuth(builder.build())
-
-    /**
-     * 查询指定日期的签到记录（默认今天）。
-     * 返回空列表表示当天确实没有任何记录（含"还没刷上卡"的情况）。
-     */
+class IclassfaceApi(private val site: IclassfaceSite) {
     suspend fun fetchRecords(date: LocalDate = todayOnCampus()): List<CheckinRecord> {
-        val dateStr = date.toString()
-        val formBody = FormBody.Builder().add("date", dateStr).build()
-        val response = execute(
-            Request.Builder()
-                .url(IclassfaceLogin.CHECKIN_URL)
-                .header("Referer", IclassfaceLogin.CHECKIN_URL)
-                .post(formBody)
-        )
-        val html = response.body?.string() ?: throw RuntimeException("查询签到记录失败")
-        response.close()
-        if (XJTULogin.isAuthFailureResponse(html)) {
-            throw SessionExpiredException("快速考勤流水")
-        }
+        val url = IclassfaceLogin.CHECKIN_URL
+        val request = CasRequest(url, mapOf("Referer" to url), listOf("date" to date.toString()))
+        val html = site.checkinCall(request).casUse { it.casText() }
+        if (XJTULogin.isAuthFailureResponse(html)) throw SessionExpiredException(LoginType.ICLASSFACE.label)
 
-        return try {
-            val doc = Jsoup.parse(html, IclassfaceLogin.BASE_URL)
-            doc.select("table tbody tr").mapNotNull { tr ->
-                val cells = tr.select("td").map { it.text().trim() }
-                // <序号, 姓名, 学号, 时间, 地点, 类型>
-                if (cells.size < 6) return@mapNotNull null
-                CheckinRecord(
-                    name = cells[1],
-                    studentNo = cells[2],
-                    time = cells[3],
-                    location = cells[4],
-                    type = cells[5]
-                )
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "fetchRecords parse error", e)
-            emptyList()
-        }
+        // 浏览器和 Jsoup 会为直接放在 table 下的 tr 补 tbody。共享 DOM 保留原始层级。
+        return HtmlDom.parseBody(html).elements().filter { row ->
+            row.tag == "tr" && (row.parent?.tag == "table" ||
+                (row.parent?.tag == "tbody" && row.parent?.parent?.tag == "table"))
+        }.mapNotNull { row ->
+            val cells = row.children().filter { it.tag == "td" }
+            if (cells.size < 6) return@mapNotNull null
+            CheckinRecord(
+                name = cells[1].text(),
+                studentNo = cells[2].text(),
+                time = cells[3].text(),
+                location = cells[4].text(),
+                type = cells[5].text(),
+            )
+        }.toList()
     }
 }
-

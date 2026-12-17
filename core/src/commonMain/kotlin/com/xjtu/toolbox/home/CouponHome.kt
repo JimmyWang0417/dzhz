@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.home
 
-import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.coupon.CouponFilter
 import com.xjtu.toolbox.coupon.CouponPage
 import com.xjtu.toolbox.coupon.CouponSource
@@ -9,12 +8,9 @@ import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.util.CampusTimeZone
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.*
@@ -88,32 +84,5 @@ class CouponHome private constructor(
             )
             return CouponHome(stat, alert, todos)
         }
-    }
-}
-
-/** 券页与后台刷新共用一个账号的缓存。查询途中若券页已有更新，保留页面结果。 */
-class CouponHomeFeed(
-    private val account: String,
-    private val cache: ScheduleCacheStore,
-    private val source: CouponSource,
-    private val current: () -> Boolean,
-    private val publishIfCurrent: (() -> Unit) -> Unit,
-) {
-    internal fun entry() = HomeFeed(AppRoute.Coupon, CouponHome.TTL_MS, LoginType.COUPON) {
-        withContext(Dispatchers.Default) { refresh() }
-    }
-
-    private suspend fun refresh(): HomeStat? {
-        val before = MobileHomeSummaries.read(cache, AppRoute.Coupon.id)
-        val result = CouponHome.load(source, current) ?: return null
-        currentCoroutineContext().ensureActive()
-        publishIfCurrent {
-            if (current() && before == MobileHomeSummaries.read(cache, AppRoute.Coupon.id)) {
-                result.publishTodos(account)
-                val stat = result.stat
-                MobileHomeSummaries.push(cache, AppRoute.Coupon, stat.value, stat.detail, count = stat.count)
-            }
-        }
-        return result.stat
     }
 }
