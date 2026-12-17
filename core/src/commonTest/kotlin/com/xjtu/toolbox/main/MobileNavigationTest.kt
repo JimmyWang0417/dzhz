@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.main
 
+import androidx.compose.runtime.mutableStateOf
 import com.xjtu.toolbox.nav.AppNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import kotlin.test.*
@@ -35,6 +36,23 @@ class MobileNavigationTest {
         time += 1999
         assertFalse(tabs.consumeBack(bar, exit))
         assertEquals(2, notices)
+    }
+
+    @Test fun rootBackClosesSearchBeforeUnwindingDetailsAndTabHistory() {
+        val search = MobileHomeSearch(mutableStateOf(true), mutableStateOf("校历"), keyboard = null)
+        val exit = MobileExit { fail("These events must not exit") }
+        tabs.select(BottomTab.PROFILE)
+        navigator.navigate(AppRoute.Settings)
+
+        assertTrue(tabs.consumeBack(bar, exit, search, navigator::popBackStack))
+        assertFalse(search.expanded)
+        assertEquals("校历", search.query)
+        assertEquals(AppRoute.Settings, navigator.current)
+        assertTrue(tabs.consumeBack(bar, exit, search, navigator::popBackStack))
+        assertEquals(AppRoute.Main, navigator.current)
+        assertEquals(BottomTab.PROFILE.name, tabs.selectedId)
+        assertTrue(tabs.consumeBack(bar, exit, search, navigator::popBackStack))
+        assertEquals(BottomTab.COURSES.name, tabs.selectedId)
     }
 
     @Test fun courseTileUsesTabBeforeLoginAndFallsBackToNormalRoutingWhenRemoved() {

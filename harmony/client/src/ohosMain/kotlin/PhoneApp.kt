@@ -55,7 +55,6 @@ import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.showsBeforeLogin
-import com.xjtu.toolbox.platform.LocalPhoneBack
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.keyValueStore
@@ -118,7 +117,7 @@ private fun rememberPageOwner(): PageOwner {
 }
 
 @Composable
-internal fun PhoneApp() {
+internal fun PhoneApp(rootBack: RootBack) {
     val settings = remember { SettingsStore() }
     var appearance by remember { mutableIntStateOf(0) }
     // Read the revision here so preference writes also recompose the theme itself.
@@ -402,18 +401,13 @@ internal fun PhoneApp() {
                 accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
                 returningOf = { mainTabs.returning })
             val searchingHome = target == firstPage && search.expanded
-            val dispatcher = LocalPhoneBack.current
             val exit = remember { MobileExit() }
             val backAction by rememberUpdatedState<() -> Boolean> {
-                when {
-                    searchingHome -> { search.expanded = false; true }
-                    navigator.popBackStack() -> true
-                    else -> mainTabs.consumeBack(bar, exit)
-                }
+                mainTabs.consumeBack(bar, exit, search.takeIf { target == firstPage }, navigator::popBackStack)
             }
-            DisposableEffect(dispatcher) {
-                val unregister = dispatcher.register { backAction() }
-                onDispose { unregister() }
+            DisposableEffect(rootBack) {
+                rootBack.action = { backAction() }
+                onDispose { rootBack.action = null }
             }
             MobileWindow(settings.navBarStyle, settings.reducedEffects) {
                 val glass = LocalGlassStyle.current

@@ -18,8 +18,6 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.profile.DeviceVerificationResult
-import com.xjtu.toolbox.platform.LocalPhoneBack
-import com.xjtu.toolbox.platform.PhoneBackDispatcher
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.internal.SynchronizedObject
@@ -147,10 +145,15 @@ fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id,
 
 internal const val feedbackVersionLabel = "$PHONE_VERSION ($PHONE_CODE)"
 
-private var currentBack: PhoneBackDispatcher? = null
+/** One root fallback per controller. Page and overlay handlers belong to CPF. */
+internal class RootBack {
+    var action: (() -> Boolean)? = null
+}
+
+private var currentBack: RootBack? = null
 
 private fun detachController() {
-    currentBack?.clear()
+    currentBack?.action = null
     currentBack = null
     com.xjtu.toolbox.feedback.FeedbackApi.config = null
     com.xjtu.toolbox.community.communityClient?.close()
@@ -163,7 +166,7 @@ private fun detachController() {
 
 @CName("DzhzBack")
 fun dispatchPhoneBack(): Int = try {
-    if (currentBack?.dispatch() == true) 1 else 0
+    if (currentBack?.action?.invoke() == true) 1 else 0
 } catch (_: Throwable) {
     // Never propagate a Kotlin exception through the C ABI.
     0
@@ -191,8 +194,8 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
     Host.directory = requireNotNull(directory).toKString()
     com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
     initMainHandler(env)
-    val dispatcher = PhoneBackDispatcher()
-    currentBack = dispatcher
+    val rootBack = RootBack()
+    currentBack = rootBack
     // Bind before the first composition. Constructing the public client does not fetch anything.
     com.xjtu.toolbox.community.communityClient = com.xjtu.toolbox.community.GithubAuthClient(campusPublicClient.engine)
     com.xjtu.toolbox.feedback.publicFeedbackClient = campusPublicClient
@@ -200,18 +203,15 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
         versionLabel = feedbackVersionLabel, deviceLabel = "", osLabel = "",
     )
     return ComposeArkUIViewController(env) {
-        DisposableEffect(dispatcher) {
+        DisposableEffect(rootBack) {
             onDispose {
-                if (currentBack === dispatcher) detachController() else dispatcher.clear()
+                if (currentBack === rootBack) detachController() else rootBack.action = null
             }
         }
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
         val phoneWindow = remember(window, density) { PhoneWindowInfo(window, density) }
-        CompositionLocalProvider(
-            LocalPhoneBack provides dispatcher,
-            LocalWindowInfo provides phoneWindow,
-        ) { PhoneApp() }
+        CompositionLocalProvider(LocalWindowInfo provides phoneWindow) { PhoneApp(rootBack) }
     }
 }
 

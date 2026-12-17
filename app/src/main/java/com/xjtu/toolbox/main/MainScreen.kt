@@ -626,8 +626,7 @@ private fun onMainBack(
 ) {
     when {
         qr.show -> qr.show = false
-        search.expanded -> search.expanded = false
-        !tabs.consumeBack(bar, exit) -> (context as? android.app.Activity)?.finishAffinity()
+        !tabs.consumeBack(bar, exit, search) -> (context as? android.app.Activity)?.finishAffinity()
     }
 }
 

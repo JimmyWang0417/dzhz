@@ -429,14 +429,18 @@ struct Index {
     }
   }
 
+  // CPF invokes this only after the IME and Compose handlers decline the event.
+  private onComposeBackFallback(): boolean {
+    return this.pageVisible && this.controllerReady && native.back()
+  }
+
   build() {
     Stack() {
       if (this.controller && !this.error) {
         Compose({
           controller: this.controller,
           libraryName: 'entry',
-          // CPF calls this fallback after its own handlers. Never call the controller here.
-          onBackPressed: () => native.back()
+          onBackPressed: () => this.onComposeBackFallback()
         })
       } else {
         Text(this.error)

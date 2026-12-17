@@ -105,9 +105,18 @@ private fun monotonicMillis(): () -> Long {
     return { start.elapsedNow().inWholeMilliseconds }
 }
 
-/** 浮层、搜索和详情页先处理。仅在根页第二次返回时把事件交回平台。 */
-fun MainTabState.consumeBack(bar: List<BarTab>, exit: MobileExit): Boolean {
-    if (back(bar.mapTo(HashSet()) { it.id })) return true
+/** 浮层由框架先处理。根部依次收起搜索、退详情和底栏，在首页按第二次返回时交回平台。 */
+fun MainTabState.consumeBack(
+    bar: List<BarTab>,
+    exit: MobileExit,
+    search: MobileHomeSearch? = null,
+    popPage: () -> Boolean = { false },
+): Boolean {
+    if (search?.expanded == true) {
+        search.expanded = false
+        return true
+    }
+    if (popPage() || back(bar.mapTo(HashSet()) { it.id })) return true
     if (bar.selectedOf(selectedId).core == BottomTab.HOME) return exit.confirm()
     jumpHome()
     return true

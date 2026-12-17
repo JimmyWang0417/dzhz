@@ -108,7 +108,7 @@ kotlin {
             kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
                 "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
             kotlin.srcDir(tasks.named("miuixCommon"))
-            kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt", "**/platform/BackHandler.kt")
+            kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)
             kotlin.srcDir(phoneVersion)
             dependencies {

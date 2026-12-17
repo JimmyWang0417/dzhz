@@ -529,6 +529,42 @@ if (baseline) {
     assert.equal(host.page.webRequests.length, 0)
   })
 
+  test('Back visits the Compose controller once, with a root fallback only when visible', async () => {
+    const host = setup()
+    host.show()
+    let controllerCalls = 0
+    let fallbackCalls = 0
+    let composeConsumes = true
+    host.native.back = () => ++fallbackCalls === 1
+    host.page.controller.onBackPress = () => {
+      controllerCalls++
+      return composeConsumes || host.page.onComposeBackFallback()
+    }
+
+    assert.equal(host.page.onBackPress(), true)
+    assert.equal(controllerCalls, 1)
+    assert.equal(fallbackCalls, 0)
+
+    composeConsumes = false
+    assert.equal(host.page.onBackPress(), true)
+    assert.equal(host.page.onBackPress(), false)
+    assert.equal(controllerCalls, 3)
+    assert.equal(fallbackCalls, 2)
+
+    host.enqueue(web(1))
+    await host.flush()
+    host.page.web.historyDepth = 1
+    assert.equal(host.page.onBackPress(), true)
+    assert.equal(host.page.web.historyDepth, 0)
+    assert.equal(host.page.onBackPress(), true)
+    assert.equal(controllerCalls, 3)
+    assert.equal(fallbackCalls, 2)
+
+    host.page.onPageHide()
+    assert.equal(host.page.onComposeBackFallback(), false)
+    assert.equal(fallbackCalls, 2)
+  })
+
   test('Back closes Web before its controller attaches', async () => {
     const host = setup()
     host.show()
