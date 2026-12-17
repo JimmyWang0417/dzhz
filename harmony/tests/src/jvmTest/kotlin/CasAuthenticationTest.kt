@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 
@@ -285,7 +286,8 @@ class CasAuthenticationTest {
     @Test
     fun interactiveMfaSendsOnceAndRetriesARejectedCodeBeforeResumingLogin() = runTest {
         val mfa = MfaCoordinator()
-        val detach = mfa.attachMfaHost()
+        val dialog: MfaDialogSource = mfa
+        val detach = dialog.attachMfaHost()
         try {
             withMockCas({
                 openLoginPage(mfaEnabled = true)
@@ -302,13 +304,15 @@ class CasAuthenticationTest {
             }) { client ->
                 val login = newLogin(client)
                 val attempt = launch { login.authenticate(mfa = mfa) }
-                val prompt = mfa.activeMfaRequest.filterNotNull().first()
-                assertEquals(MFAFlow.MFA_DETECT, prompt.mfaContext.flow)
+                val prompt = dialog.activeMfaRequest.filterNotNull().first()
+                assertSame<MfaDialogRequest?>(mfa.activeMfaRequest.value, prompt)
+                assertEquals(SITE_NAME, prompt.siteName)
+                assertEquals(MFAFlow.MFA_DETECT, checkNotNull(mfa.activeMfaRequest.value).mfaContext.flow)
                 assertTrue(mfa.awaitingMfaInput.value)
 
                 assertTrue(prompt.submit("000000"))
                 prompt.rejections.first { it == 1 }
-                assertSame(prompt, mfa.activeMfaRequest.value)
+                assertSame<MfaDialogRequest?>(prompt, mfa.activeMfaRequest.value)
                 assertTrue(prompt.submit(MFA_CODE))
                 attempt.join()
 
@@ -324,7 +328,8 @@ class CasAuthenticationTest {
     @Test
     fun cancellingTheMfaPromptStopsBeforeCodeValidationOrPasswordResubmission() = runTest {
         val mfa = MfaCoordinator()
-        val detach = mfa.attachMfaHost()
+        val dialog: MfaDialogSource = mfa
+        val detach = dialog.attachMfaHost()
         try {
             withMockCas({
                 openLoginPage(mfaEnabled = true)
@@ -336,7 +341,9 @@ class CasAuthenticationTest {
                     val error = assertFailsWith<MfaCancelledException> { login.authenticate(mfa = mfa) }
                     assertEquals(SITE_NAME, error.siteName)
                 }
-                val prompt = mfa.activeMfaRequest.filterNotNull().first()
+                val prompt = dialog.activeMfaRequest.filterNotNull().first()
+                assertSame<MfaDialogRequest?>(mfa.activeMfaRequest.value, prompt)
+                assertEquals(SITE_NAME, prompt.siteName)
                 assertTrue(prompt.cancel())
                 attempt.join()
 
@@ -351,46 +358,53 @@ class CasAuthenticationTest {
 
     @Test
     fun safetyVerifyPostsTheHiddenFormToTheOriginalUrlWithoutSendingSmsAgain() = runTest {
-        val mfa = MfaCoordinator()
-        val detach = mfa.attachMfaHost()
-        try {
-            withMockCas({
-                get(JWXT_URL) { redirectTo(SAFETY_URL) }
-                get(SAFETY_URL) { respond(safetyPage) }
-                get("$CAS_ORIGIN/cas/sec/initByType/securephone?state=$MFA_STATE") { respond(phoneResponse) }
-                validateMfaCode()
-                post(SAFETY_URL) { request ->
-                    assertTrue(request.headers[HttpHeaders.Referrer] == SAFETY_URL, "Safety form lost its referrer")
-                    val form = readForm(request)
-                    assertFields(
-                        form,
-                        "secState" to MFA_STATE,
-                        "execution" to "synthetic-safety-step",
-                        "_eventId" to "syntheticVerify",
-                        "submit" to "SyntheticLogin",
-                        "geolocation" to "",
-                        "fpVisitorId" to VISITOR,
-                    )
-                    assertFalse(form.contains("password"), "Safety form contained a password")
-                    assertFalse(form.contains("username"), "Safety form contained a username")
-                    respond("Synthetic CAS confirmation")
-                }
-                get(JWXT_URL) { respond("Synthetic JWXT landing") }
-            }) { client ->
-                val login = newLogin(client)
-                val attempt = launch { login.authenticate(mfa = mfa) }
-                val prompt = mfa.activeMfaRequest.filterNotNull().first()
-                assertEquals(MFAFlow.SAFETY_VERIFY, prompt.mfaContext.flow)
-                assertTrue(prompt.mfaContext.getPhoneNumber() == MASKED_PHONE)
-                assertTrue(prompt.submit(MFA_CODE))
-                attempt.join()
+        // The dialog obtains the phone number on Dispatchers.IO. Keep the login's
+        // MFA timeout on a real clock as well, so virtual time cannot outrun that call.
+        withContext(Dispatchers.Default) {
+            val mfa = MfaCoordinator()
+            val dialog: MfaDialogSource = mfa
+            val detach = dialog.attachMfaHost()
+            try {
+                withMockCas({
+                    get(JWXT_URL) { redirectTo(SAFETY_URL) }
+                    get(SAFETY_URL) { respond(safetyPage) }
+                    get("$CAS_ORIGIN/cas/sec/initByType/securephone?state=$MFA_STATE") { respond(phoneResponse) }
+                    validateMfaCode()
+                    post(SAFETY_URL) { request ->
+                        assertTrue(request.headers[HttpHeaders.Referrer] == SAFETY_URL, "Safety form lost its referrer")
+                        val form = readForm(request)
+                        assertFields(
+                            form,
+                            "secState" to MFA_STATE,
+                            "execution" to "synthetic-safety-step",
+                            "_eventId" to "syntheticVerify",
+                            "submit" to "SyntheticLogin",
+                            "geolocation" to "",
+                            "fpVisitorId" to VISITOR,
+                        )
+                        assertFalse(form.contains("password"), "Safety form contained a password")
+                        assertFalse(form.contains("username"), "Safety form contained a username")
+                        respond("Synthetic CAS confirmation")
+                    }
+                    get(JWXT_URL) { respond("Synthetic JWXT landing") }
+                }) { client ->
+                    val login = newLogin(client)
+                    val attempt = launch { login.authenticate(mfa = mfa) }
+                    val prompt = dialog.activeMfaRequest.filterNotNull().first()
+                    assertSame<MfaDialogRequest?>(mfa.activeMfaRequest.value, prompt)
+                    assertEquals(SITE_NAME, prompt.siteName)
+                    assertEquals(MFAFlow.SAFETY_VERIFY, checkNotNull(mfa.activeMfaRequest.value).mfaContext.flow)
+                    assertTrue(prompt.getPhoneNumber() == MASKED_PHONE)
+                    assertTrue(prompt.submit(MFA_CODE))
+                    attempt.join()
 
-                assertTrue(login.hasLogin)
-                assertNull(mfa.activeMfaRequest.value)
-                assertFalse(mfa.awaitingMfaInput.value)
+                    assertTrue(login.hasLogin)
+                    assertNull(mfa.activeMfaRequest.value)
+                    assertFalse(mfa.awaitingMfaInput.value)
+                }
+            } finally {
+                detach()
             }
-        } finally {
-            detach()
         }
     }
 

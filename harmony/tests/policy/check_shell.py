@@ -29,6 +29,8 @@ def findings(path, text):
                 yield 'shell source transformation'
         return
     if path.endswith('.gradle.kts'):
+        if re.search(r'(?:^|[/\x22\x27])app/src/', text):
+            yield 'Android app sources in Harmony build'
         # The pinned third-party MIUIX adapter has no application source inputs.
         if path == 'miuix.gradle.kts':
             if re.search(r'(?:shared|feature|app|data|core)/[^"]*src/', text):

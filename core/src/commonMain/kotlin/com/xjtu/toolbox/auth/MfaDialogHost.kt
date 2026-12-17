@@ -21,8 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.*
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -34,7 +33,7 @@ import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
 
 /**
- * MFA 短信验证弹窗，挂在 [SessionManager.activeMfaRequest] 上。
+ * MFA 短信验证弹窗，挂在 [MfaDialogSource.activeMfaRequest] 上。
  *
  * 只在 NavHost 外层挂**一次**，覆盖所有页面（Overlay* 只能渲染在页面自己的 Scaffold 里，从子页面触发的重认证弹不出框）。
  * 画在哪，弹出那一刻定下：
@@ -43,12 +42,12 @@ import com.xjtu.toolbox.ui.overlay.rememberOverlayHost
  *   获取焦点的 Popup），或者 App 在后台——就用自带窗口的 [WindowDialog]：覆盖层在主窗口里，
  *   画在那些窗口下面会被挡住。独立窗口一出现主窗口就失焦，所以「主窗口有没有焦点」就是「有没有别的窗口盖着」。
  *
- * 挂载期间向 [SessionManager] 登记为宿主；没有任何宿主时（Activity 已销毁、纯后台）
- * [SessionManager.verifyMfaWithUser] 直接报错，不再占着登录锁空等。
+ * 挂载期间向 [MfaDialogSource] 登记为宿主；没有任何宿主时（Activity 已销毁、纯后台）
+ * 会话层直接报错，不再占着登录锁空等。
  * 验证码被拒时弹窗保留并提示，由用户重输。
  */
 @Composable
-fun MfaDialogHost(sessionManager: MfaCoordinator?) {
+fun MfaDialogHost(sessionManager: MfaDialogSource?) {
     DisposableEffect(sessionManager) {
         val detach = sessionManager?.attachMfaHost()
         onDispose { detach?.invoke() }
@@ -76,8 +75,10 @@ fun MfaDialogHost(sessionManager: MfaCoordinator?) {
         LaunchedEffect(req) {
             sending = true
             try {
-                phone = withContext(Dispatchers.IO) { req.mfaContext.getPhoneNumber() }
+                phone = req.getPhoneNumber()
                 codeSent = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 err = com.xjtu.toolbox.error.FriendlyError.of(e, "获取验证手机号")
             }

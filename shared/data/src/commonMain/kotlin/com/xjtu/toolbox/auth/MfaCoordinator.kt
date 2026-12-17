@@ -17,23 +17,26 @@ import kotlinx.io.IOException
  */
 class MfaRequest(
     val siteKey: String,
-    val siteName: String,
+    override val siteName: String,
     val mfaContext: MFAContext,
-) {
+) : MfaDialogRequest {
+    override suspend fun getPhoneNumber(): String =
+        withContext(Dispatchers.IO) { mfaContext.getPhoneNumber() }
+
     private val codes = Channel<String?>(Channel.CONFLATED)
     private val _rejections = MutableStateFlow(0)
-    val rejections: StateFlow<Int> = _rejections
+    override val rejections: StateFlow<Int> = _rejections
 
-    fun submit(code: String): Boolean = codes.trySend(code).isSuccess
-    fun cancel(): Boolean = codes.trySend(null).isSuccess
+    override fun submit(code: String): Boolean = codes.trySend(code).isSuccess
+    override fun cancel(): Boolean = codes.trySend(null).isSuccess
     internal suspend fun awaitCode(): String? = codes.receive()
     internal fun reject() { _rejections.value++ }
 }
 
 /** One prompt queue per session, kept across screen navigation. */
-class MfaCoordinator {
+class MfaCoordinator : MfaDialogSource {
     private val _activeMfaRequest = MutableStateFlow<MfaRequest?>(null)
-    val activeMfaRequest: StateFlow<MfaRequest?> = _activeMfaRequest
+    override val activeMfaRequest: StateFlow<MfaRequest?> = _activeMfaRequest
 
     private val mfaMutex = Mutex()
 
@@ -48,7 +51,7 @@ class MfaCoordinator {
         if (mfaHosts.value == 0) throw IOException("现在没有可以输入验证码的界面，请回到应用里再试一次")
     }
 
-    fun attachMfaHost(): () -> Unit {
+    override fun attachMfaHost(): () -> Unit {
         mfaHosts.update { it + 1 }
         val detached = MutableStateFlow(false)
         return {

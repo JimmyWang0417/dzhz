@@ -17,6 +17,14 @@ class ShellChecks(unittest.TestCase):
             self.assertTrue(list(findings('PhoneApp.kt', sample)))
 
 
+    def test_mfa_dialog_is_shared_without_copying_android_sources(self):
+        for sample in ('from(repo.resolve("app/src/main/java"))', 'kotlin.srcDir("../app/src/debug")'):
+            self.assertIn("Android app sources in Harmony build", list(findings("client/build.gradle.kts", sample)))
+        self.assertFalse(list(findings("client/build.gradle.kts", 'from(repo.resolve("core/src/commonMain"))')))
+        path = "com/xjtu/toolbox/auth/MfaDialogHost.kt"
+        self.assertTrue((ROOT.parent / "core/src/commonMain/kotlin" / path).is_file())
+        self.assertFalse((ROOT.parent / "app/src/main/java" / path).exists())
+
     def test_shared_schedule_has_no_migration_only_login_button(self):
         source = ROOT.parent / 'feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt'
         for label in ('"登录教务"', '"登录教务后同步课程与考试"', '"还没有课表"'):

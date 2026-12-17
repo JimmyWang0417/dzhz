@@ -48,7 +48,6 @@ val portableSources = tasks.register<Sync>("portableSources") {
         include(rootProject.file("cas-sources.txt").readLines())
     }
     from(repo.resolve("shared/data/src/ktorMain/kotlin"))
-    from(repo.resolve("app/src/main/java")) { include("**/auth/MfaDialogHost.kt") }
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
