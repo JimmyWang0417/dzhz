@@ -62,7 +62,24 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('AccountManagerScreen(', app)
         self.assertIn('accountManager = accounts', app)
         self.assertIn('MfaDialogHost(accounts.mfa)', app)
-        self.assertIn('ProfileLoginCard(', (kotlin / 'PhoneProfile.kt').read_text())
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/profile/ProfileTab.kt').read_text()
+        shared = (ROOT.parent / 'feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/ProfileTabContent.kt').read_text()
+        self.assertFalse((kotlin / 'PhoneProfile.kt').exists())
+        for source in (android, app):
+            self.assertIn('ProfileTabContent(', source)
+            self.assertNotIn('ProfileLoginCard(', source)
+        self.assertIn('ProfileLoginCard(', shared)
+        self.assertIn('SettingsColors.', shared)
+        self.assertNotIn('ProfileMenuColors', shared)
+        for source in (app, (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt').read_text()):
+            self.assertIn('object : MobileHomeEntry(', source)
+            self.assertNotIn('override fun onOpenLink(', source)
+        self.assertNotRegex(app, r'loginProgress\s*=\s*\d')
+        router = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt').read_text()
+        for source in (router, app):
+            self.assertIn('mobileRoutePolicy.open(', source)
+            self.assertIn('navigator.land(', source)
+        self.assertNotIn('mutableStateListOf<ShellTarget>', app)
         host = (ROOT / 'host/entry/src/main/ets/pages/Index.ets').read_text()
         for marker in ('完成登录', 'WebCookieManager.fetchCookie', 'requestBody(', "case 'login'", "case 'http'"):
             self.assertNotIn(marker, host)

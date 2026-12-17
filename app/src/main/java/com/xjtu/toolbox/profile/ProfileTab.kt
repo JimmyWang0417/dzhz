@@ -30,23 +30,13 @@ import com.xjtu.toolbox.account.AccountActivation
 import com.xjtu.toolbox.account.applyDetectedAccountType
 import com.xjtu.toolbox.hello.HelloProfileStore
 import com.xjtu.toolbox.ywtb.YwtbApi
-import com.xjtu.toolbox.account.ProfileLoginCard
-import com.xjtu.toolbox.account.ProfileLoginFields
-import com.xjtu.toolbox.account.PROFILE_LOGOUT_SUMMARY
-import com.xjtu.toolbox.account.ProfileMenuColors
 import com.xjtu.toolbox.account.ProfileTabAccount
 import com.xjtu.toolbox.account.ProfileTabContent
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.settings.SettingsColors
 
 // ══════════════════════════════════════════
 //  Tab 4 — 我的（含统一登录）
 // ══════════════════════════════════════════
-
-private val profileMenuColors = ProfileMenuColors(
-    teal = SettingsColors.Teal, blue = SettingsColors.Blue,
-    indigo = SettingsColors.Indigo, orange = SettingsColors.Orange,
-)
 
 @Composable
 internal fun ProfileTab(
@@ -66,7 +56,6 @@ internal fun ProfileTab(
     val activeUsername = demo?.studentId ?: loginState.activeUsername
 
     // 登录表单状态
-    val loginFields = remember { ProfileLoginFields() }
     var isLoggingIn by remember { mutableStateOf(false) }
     var refreshAfterLogin by remember { mutableStateOf<AccountActivation?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
@@ -336,7 +325,6 @@ internal fun ProfileTab(
             accountCount = accountCount,
             downloadSummary = downloadSummary,
         ) else null,
-        colors = profileMenuColors,
         onNavigate = onNavigate,
         onAvatarClick = {
             if (demo != null) showBriefMessage(DEMO_UNAVAILABLE)
@@ -349,20 +337,14 @@ internal fun ProfileTab(
             if (demo == null) scope.launch { accountManager.logoutCurrent() }
             else if (!DemoOptions.exit(ctx)) showBriefMessage("保存失败，请重试")
         },
-        logoutSummary = PROFILE_LOGOUT_SUMMARY,
         scrollBehavior = scrollBehavior,
         contentTopPadding = contentTopPadding,
         extraBottomPadding = extraBottomPadding,
-    ) { modifier ->
-        ProfileLoginCard(
-            modifier = modifier,
-            fields = loginFields,
-            isLoggingIn = isLoggingIn,
-            loginStage = loginStage,
-            loginProgress = loginProgress,
-            loginError = loginError,
-            onLoginErrorChange = { loginError = it },
-            onLogin = ::loginAllSystems,
-        )
-    }
+        isLoggingIn = isLoggingIn,
+        loginStage = loginStage,
+        loginProgress = loginProgress,
+        loginError = loginError,
+        onLoginErrorChange = { loginError = it },
+        onLogin = ::loginAllSystems,
+    )
 }

@@ -142,6 +142,25 @@ class VerifiedInstallTest(unittest.TestCase):
 
 
 class GuestSmokeTest(unittest.TestCase):
+    @patch.object(smoke.time, 'sleep')
+    def test_guest_links_preserve_screen_and_distinguish_unobserved_toast(self, _):
+        ui = Mock()
+        ui.pid.return_value = '123'
+        ui.controls.return_value = {'CampusTest': (1, 1), '发送': (2, 2)}
+        with redirect_stdout(io.StringIO()) as capture:
+            smoke.check_guest_deep_links(ui)
+        self.assertEqual(ui.start.call_count, 5)
+        self.assertEqual(capture.getvalue().count('UNVERIFIED system login notice'), 5)
+        ui.controls.return_value['请先登录后使用校园卡'] = (3, 3)
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected authentication notice'):
+            smoke.check_guest_deep_links(ui)
+        ui.controls.return_value = {'请先在「我的」里登录校园账号': (3, 3)}
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected guest login screen'):
+            smoke.check_guest_deep_links(ui)
+        ui.controls.return_value = {'常用功能': (1, 1)}
+        with self.assertRaisesRegex(RuntimeError, 'displaced guest draft'):
+            smoke.check_guest_deep_links(ui)
+
     def exercise(self, platform, changed=None, *, mismatch=None, launch_flag=None):
         emulator = SyntheticEmulator(platform, PAGES | (changed or {}))
         if launch_flag in ('--onboarding', '--login-page'):

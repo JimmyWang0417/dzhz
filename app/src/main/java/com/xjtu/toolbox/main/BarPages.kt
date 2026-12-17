@@ -112,7 +112,7 @@ internal fun RouteTabPage(
     ) {
         CompositionLocalProvider(
             LocalTabRoot provides true,
-            LocalTabBottomPadding provides if (insets.bottomBarReserve > 0.dp) insets.bottomBarReserve + 12.dp else 0.dp,
+            LocalTabBottomPadding provides com.xjtu.toolbox.shell.mobileRouteTabPadding(insets.bottomBarReserve),
         ) {
             val type = route.loginType
             val context = androidx.compose.ui.platform.LocalContext.current

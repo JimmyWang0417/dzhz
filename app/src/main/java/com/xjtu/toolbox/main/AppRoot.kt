@@ -64,7 +64,7 @@ import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.nav.AppNavHost
 import com.xjtu.toolbox.nav.AppPageDeps
-import com.xjtu.toolbox.nav.AppNavigator
+import com.xjtu.toolbox.nav.androidNavigator
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.onboarding.OnboardingStore
 import com.xjtu.toolbox.pay.PaymentCodeDialog
@@ -155,7 +155,7 @@ private fun AppSessionContent(
     val backStack = if (demo == null) rememberNavBackStack<AppRoute>(AppRoute.Main)
     else remember { top.yukonga.miuix.kmp.nav.core.navBackStackOf(AppRoute.Main) }
     val hostView = LocalView.current
-    val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
+    val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
     val tabs = rememberSessionTabs(credentialStore, demo != null)
 
     val router = remember(navigator, tabs) {

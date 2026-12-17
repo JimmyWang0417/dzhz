@@ -42,7 +42,7 @@ import com.xjtu.toolbox.main.MainHandoff
 import com.xjtu.toolbox.main.MainTabState
 import com.xjtu.toolbox.main.RegisterAppWindow
 import com.xjtu.toolbox.main.WindowOverlays
-import com.xjtu.toolbox.nav.AppNavigator
+import com.xjtu.toolbox.nav.androidNavigator
 import com.xjtu.toolbox.nav.AppPageDeps
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.ExpandOriginPopOverlay
@@ -164,7 +164,7 @@ private fun SeamlessWindow(initialRoute: AppRoute, windowId: String, onExit: () 
         ApplySystemWallpaperAfterTransition(window, wallpaper?.system == true)
     }
     val hostView = LocalView.current
-    val navigator = remember(backStack, hostView) { AppNavigator(backStack, hostView) }
+    val navigator = remember(backStack, hostView) { androidNavigator(backStack, hostView) }
     // 底栏和主界面读同一份设置：router 据此认出「这一页在主界面是底栏格」，交回主界面去切
     val tabs = remember { MainTabState(BottomTab.HOME.name) }
     val barIds by AppearanceSettings.get(context).bottomTabs.collectAsStateWithLifecycle()

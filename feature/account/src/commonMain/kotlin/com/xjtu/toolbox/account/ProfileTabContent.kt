@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.settings.SettingsColors
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.ui.components.AppCardColor
 import com.xjtu.toolbox.ui.components.CouiPreferenceSpec
@@ -50,9 +51,6 @@ import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-/** 由宿主传入设置页色板，避免账号模块依赖设置模块。 */
-data class ProfileMenuColors(val teal: Color, val blue: Color, val indigo: Color, val orange: Color)
-
 /** 身份卡及菜单中要展示的内容。未登录时整项传 null。 */
 data class ProfileTabAccount(
     val name: String,
@@ -65,26 +63,32 @@ data class ProfileTabAccount(
     val downloadSummary: String? = null,
 )
 
-const val PROFILE_LOGOUT_SUMMARY = "账号和缓存会保留，之后可在「账号管理」一键切回。"
-const val PROFILE_LOGIN_PRIVACY_NOTE = "密码加密保存在本机，只发往学校统一认证"
+private const val PROFILE_LOGOUT_SUMMARY = "账号和缓存会保留，之后可在「账号管理」一键切回。"
 
-/** “我的”共用同一套滚动、入场动画、菜单和退出确认。 */
+/**
+ * “我的”页的身份卡、登录表单、菜单与退出确认。
+ * [canLogin] 控制表单是否可用，[isLoggingIn] 表示登录请求正在执行。
+ * [loginProgress] 为 null 时只显示等待动画。
+ */
 @Composable
 fun ProfileTabContent(
     account: ProfileTabAccount?,
-    colors: ProfileMenuColors,
     onNavigate: (AppRoute) -> Unit,
+    onLogin: (String, String) -> Unit,
     onLogout: () -> Unit,
-    logoutSummary: String,
     scrollBehavior: CouiTopBarScrollBehavior?,
     contentTopPadding: Dp,
     extraBottomPadding: Dp,
+    isLoggingIn: Boolean,
+    loginError: String?,
+    onLoginErrorChange: (String?) -> Unit,
+    onRetryStorage: (() -> Unit)? = null,
+    canLogin: Boolean = true,
+    loginStage: String = "认证中…",
+    loginProgress: Float? = null,
     onAvatarClick: (() -> Unit)? = null,
-    feedbackSummary: String? = null,
-    showStudentInfo: Boolean = true,
-    showPlugins: Boolean = true,
-    loginCard: @Composable (Modifier) -> Unit,
 ) {
+    val loginFields = remember { ProfileLoginFields() }
     val scroll = rememberReportedScrollState(scrollBehavior)
     Column(
         Modifier
@@ -118,51 +122,58 @@ fun ProfileTabContent(
             Spacer(Modifier.height(PROFILE_GAP))
 
             if (account == null) {
-                loginCard(Modifier.enterOnce(1))
+                ProfileLoginCard(
+                    fields = loginFields,
+                    isLoggingIn = isLoggingIn,
+                    canLogin = canLogin,
+                    loginStage = loginStage,
+                    loginProgress = loginProgress,
+                    loginError = loginError,
+                    onLoginErrorChange = onLoginErrorChange,
+                    onLogin = onLogin,
+                    modifier = Modifier.enterOnce(1),
+                    onRetryStorage = onRetryStorage,
+                )
                 Spacer(Modifier.height(PROFILE_GAP))
                 // 没登录的多半是新人：小贴士单独一组放在最前
-                ProfileMenuGroup(Modifier.enterOnce(2)) { ProfileTipsRow(colors.orange, onNavigate) }
+                ProfileMenuGroup(Modifier.enterOnce(2)) { ProfileTipsRow(SettingsColors.Orange, onNavigate) }
 
                 Spacer(Modifier.height(PROFILE_GAP))
                 ProfileMenuGroup(Modifier.enterOnce(2)) {
-                    ProfileFeedbackRow(colors.blue, onNavigate, feedbackSummary)
+                    ProfileFeedbackRow(SettingsColors.Blue, onNavigate)
                 }
             } else {
                 // ━━ 已登录 ━━
-                if (showStudentInfo) {
-                    // #857：个人档案是独立功能页，这里只留入口
-                    ProfileMenuGroup(Modifier.enterOnce(1)) {
-                        ProfileMenuRow(
-                            Icons.Default.School, colors.blue, "个人档案",
-                            onClick = { onNavigate(AppRoute.StudentInfo) },
-                            subtitle = "学籍、老师与联系方式",
-                            route = AppRoute.StudentInfo,
-                        )
-                    }
-                    Spacer(Modifier.height(PROFILE_GAP))
+                // #857：个人档案是独立功能页，这里只留入口
+                ProfileMenuGroup(Modifier.enterOnce(1)) {
+                    ProfileMenuRow(
+                        Icons.Default.School, SettingsColors.Blue, "个人档案",
+                        onClick = { onNavigate(AppRoute.StudentInfo) },
+                        subtitle = "学籍、老师与联系方式",
+                        route = AppRoute.StudentInfo,
+                    )
                 }
+                Spacer(Modifier.height(PROFILE_GAP))
 
                 // #720：在读证明收进首页「证明材料」，这里不再单列
 
                 ProfileMenuGroup(Modifier.enterOnce(3)) {
-                    ProfileAccountsRow(colors.indigo, account.accountCount, onNavigate, account.accountSummary)
+                    ProfileAccountsRow(SettingsColors.Indigo, account.accountCount, onNavigate, account.accountSummary)
                     CouiSectionDivider()
-                    ProfileDownloadsRow(colors.orange, account.downloadSummary, onNavigate)
-                    if (showPlugins) {
-                        CouiSectionDivider()
-                        ProfileMenuRow(
-                            Icons.Default.Extension, colors.teal, "插件",
-                            onClick = { onNavigate(AppRoute.Plugins) },
-                            subtitle = "安装与管理功能扩展",
-                            route = AppRoute.Plugins,
-                        )
-                    }
+                    ProfileDownloadsRow(SettingsColors.Orange, account.downloadSummary, onNavigate)
                     CouiSectionDivider()
-                    ProfileTipsRow(colors.orange, onNavigate)
+                    ProfileMenuRow(
+                        Icons.Default.Extension, SettingsColors.Teal, "插件",
+                        onClick = { onNavigate(AppRoute.Plugins) },
+                        subtitle = "安装与管理功能扩展",
+                        route = AppRoute.Plugins,
+                    )
+                    CouiSectionDivider()
+                    ProfileTipsRow(SettingsColors.Orange, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
                 ProfileMenuGroup(Modifier.enterOnce(4)) {
-                    ProfileFeedbackRow(colors.blue, onNavigate, feedbackSummary)
+                    ProfileFeedbackRow(SettingsColors.Blue, onNavigate)
                 }
                 Spacer(Modifier.height(PROFILE_GAP))
 
@@ -196,7 +207,7 @@ fun ProfileTabContent(
 
                 if (showLogoutDialog.value) {
                     AccountLogoutDialog(
-                        summary = logoutSummary,
+                        summary = PROFILE_LOGOUT_SUMMARY,
                         onDismiss = { showLogoutDialog.value = false },
                         onConfirm = onLogout,
                     )
@@ -245,26 +256,25 @@ internal fun AccountLogoutDialog(
 
 /** 跟随“我的”页的组合存活。输入内容只用 remember，不写入可恢复的页面状态。 */
 @Stable
-class ProfileLoginFields {
-    internal var username by mutableStateOf("")
-    internal var password by mutableStateOf("")
+private class ProfileLoginFields {
+    var username by mutableStateOf("")
+    var password by mutableStateOf("")
 }
 
 const val ACCOUNT_STORAGE_UNAVAILABLE = "安全存储暂时不可用，请解锁设备后重试"
 
-/** “我的”统一认证表单。宿主执行登录并回传进度和错误。 */
 @Composable
-fun ProfileLoginCard(
+private fun ProfileLoginCard(
     fields: ProfileLoginFields,
     isLoggingIn: Boolean,
+    canLogin: Boolean,
     loginStage: String,
-    loginProgress: Float,
+    loginProgress: Float?,
     loginError: String?,
     onLoginErrorChange: (String?) -> Unit,
     onLogin: (String, String) -> Unit,
-    modifier: Modifier = Modifier,
-    privacyNote: String = PROFILE_LOGIN_PRIVACY_NOTE,
-    onRetryStorage: (() -> Unit)? = null,
+    modifier: Modifier,
+    onRetryStorage: (() -> Unit)?,
 ) {
     if (onRetryStorage != null) {
         StatusNotice(ACCOUNT_STORAGE_UNAVAILABLE, onRetryStorage)
@@ -289,7 +299,7 @@ fun ProfileLoginCard(
             onValueChange = { fields.username = it; onLoginErrorChange(null) },
             label = "学号 / 手机号",
             singleLine = true,
-            enabled = !isLoggingIn,
+            enabled = canLogin && !isLoggingIn,
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
         )
@@ -300,7 +310,7 @@ fun ProfileLoginCard(
             onValueChange = { fields.password = it; onLoginErrorChange(null) },
             label = "密码",
             singleLine = true,
-            enabled = !isLoggingIn,
+            enabled = canLogin && !isLoggingIn,
             modifier = Modifier.fillMaxWidth().sensitive(),
             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -327,7 +337,7 @@ fun ProfileLoginCard(
                 }
             },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            enabled = !isLoggingIn,
+            enabled = canLogin && !isLoggingIn,
             colors = ButtonDefaults.buttonColorsPrimary(),
         ) {
             if (isLoggingIn) {
@@ -344,7 +354,7 @@ fun ProfileLoginCard(
                 Text("登录", style = MiuixTheme.textStyles.subtitle, color = MiuixTheme.colorScheme.onPrimary)
             }
         }
-        if (isLoggingIn) {
+        if (isLoggingIn && loginProgress != null) {
             Spacer(Modifier.height(14.dp))
             val animatedProgress by animateFloatAsState(
                 targetValue = loginProgress,
@@ -364,7 +374,7 @@ fun ProfileLoginCard(
             Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f))
             Spacer(Modifier.width(4.dp))
             Text(
-                privacyNote,
+                "密码加密保存在本机，只发往学校统一认证",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center,

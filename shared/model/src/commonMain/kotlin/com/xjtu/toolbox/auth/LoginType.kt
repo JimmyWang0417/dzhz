@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.auth
 
 /**
- * 业务登录类型。运行时会通过 [SessionManager] / [SiteSession] 转换为 siteKey。
+ * 业务登录类型。两端通过 [siteKey] 映射到会话和使用记录的站点键。
  */
 enum class LoginType(val label: String, val description: String) {
     JWXT("教务系统", "日程/考试"),
@@ -19,4 +19,22 @@ enum class LoginType(val label: String, val description: String) {
     ICLASSFACE("快速考勤流水", "今日签到/刷卡记录快速查询"),
     QMS("学生评教", "课程评教"),
     SS("智慧社区", "活动报名与签到"),
+}
+
+fun LoginType.siteKey(): String = when (this) {
+    LoginType.JWXT -> "jwxt"
+    LoginType.JWAPP -> "jwapp"
+    LoginType.YWTB -> "ywtb"
+    LoginType.LIBRARY -> "library"
+    LoginType.CAMPUS_CARD -> "campus_card"
+    LoginType.DZPZ -> "dzpz"
+    LoginType.VENUE -> "venue"
+    LoginType.LMS -> "lms"
+    LoginType.JIAOCAI -> "jiaocai"
+    LoginType.COUPON -> "coupon"
+    LoginType.FITNESS -> "fitness"
+    LoginType.ATTENDANCE -> "new_attendance"
+    LoginType.ICLASSFACE -> "iclassface"
+    LoginType.QMS -> "qms"
+    LoginType.SS -> "ss"
 }

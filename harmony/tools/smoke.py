@@ -272,6 +272,34 @@ def check_cold_draft(ui):
     print('PASS cold link, Back to tabs and unsent draft on reopen')
 
 
+def check_guest_deep_links(ui):
+    """A protected link cannot replace the current guest page or discard its draft."""
+    previous = ui.pid()
+    for route, service in (('score', '移动教务'), ('campus_card', '校园卡'), ('lms', '思源学堂'),
+                           ('library', '图书馆'), ('schedule', '教务系统')):
+        ui.start('xjtu://' + route)
+        expected = '请先登录后使用' + service
+        toast_seen = False
+        # System toasts are not always exposed by UITest. Never claim the text
+        # was verified when we only saw the unchanged destination.
+        for _ in range(3):
+            time.sleep(0.45)
+            controls = ui.controls()
+            if any(label in controls for label in ('请先在「我的」里登录校园账号', '登录校园卡',
+                                                    '登录思源学堂', '登录图书馆', '完成登录', '登录教务')):
+                raise RuntimeError('Unexpected guest login screen for ' + route)
+            for label in controls:
+                if label.startswith('请先登录后使用'):
+                    if label != expected:
+                        raise RuntimeError('Unexpected authentication notice for ' + route)
+                    toast_seen = True
+        if not all(label in controls for label in ('CampusTest', '发送')) or ui.pid() != previous:
+            raise RuntimeError('Protected link displaced guest draft for ' + route)
+        print('PASS guest draft retained for ' + route)
+        print(('PASS' if toast_seen else 'UNVERIFIED') + ' system login notice for ' + route)
+        time.sleep(1)
+
+
 def extra_checks(ui):
     previous = ui.pid()
     check_home_actions(ui)
@@ -295,11 +323,7 @@ def extra_checks(ui):
     if ui.pid() != previous:
         raise RuntimeError('Unexpected process restart on resume')
     print('PASS foreground restore')
-    for route in ('score', 'campus_card', 'lms', 'library'):
-        ui.start('xjtu://' + route)
-        expect_guest(ui, route, '请先在「我的」里登录校园账号',
-                     absent=('登录校园卡', '登录思源学堂', '登录图书馆'))
-        print('PASS shared authentication gate ' + route)
+    check_guest_deep_links(ui)
     ui.stop()
     ui.start('xjtu://empty_room')
     ui.find('今天')
@@ -317,7 +341,11 @@ def extra_checks(ui):
     ui.start('xjtu://notice_detail?id=smoke-no-such-bulletin')
     ui.find('未找到该公告，可能已过期或链接无效。', wait=50)
     print('PASS bulletin detail deep link and missing ID')
-    ui.start('xjtu://schedule')
+    # Opening the tab bypasses the deep-link credential check, as in the APK.
+    ui.stop()
+    ui.start()
+    launch = expect_guest(ui, 'launch before calendar', '首页', '日程')
+    ui.tap(launch['日程'])
     expect_guest(ui, 'guest schedule', *GUEST_SCHEDULE)
     ui.snapshot('schedule')
     ui.click('更多')

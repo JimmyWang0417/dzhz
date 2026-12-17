@@ -237,23 +237,13 @@ class CredentialStore(context: Context) {
         get() = appPrefs.getBoolean(KEY_EMPTY_ROOM_CDN_TIP, false)
         set(value) { appPrefs.edit().putBoolean(KEY_EMPTY_ROOM_CDN_TIP, value).apply() }
 
-    /** 最近 + 常用的前 [n] 个站点（见 [SiteUsage]），会话预热按它挑。 */
-    fun topSites(n: Int): List<String> = SiteUsage.top(siteUsage(), n, System.currentTimeMillis())
+    private val siteUsage by lazy { SiteUsageStore() }
+
+    /** 最近 + 常用的前 [n] 个站点，会话预热按它挑。 */
+    fun topSites(n: Int): List<String> = siteUsage.topSites(n)
 
     /** 记录一次打开。 */
-    fun recordSiteUse(siteKey: String) {
-        if (siteKey.isBlank()) return
-        val next = SiteUsage.record(siteUsage(), siteKey, System.currentTimeMillis())
-        appPrefs.edit().putString(KEY_SITE_USAGE, SiteUsage.encode(next)).remove(KEY_RECENT_SITES).apply()
-    }
-
-    private fun siteUsage(): Map<String, SiteUsage.Entry> {
-        appPrefs.getString(KEY_SITE_USAGE, null)?.let { return SiteUsage.decode(it) }
-        // 旧版只记了打开顺序，越新的给越高的起始分
-        val legacy = appPrefs.getString(KEY_RECENT_SITES, null)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
-        val now = System.currentTimeMillis()
-        return legacy.withIndex().associate { (i, key) -> key to SiteUsage.Entry((legacy.size - i).toDouble(), now) }
-    }
+    fun recordSiteUse(siteKey: String) = siteUsage.recordSiteUse(siteKey)
 
     var showQuickActions: Boolean
         get() = settings.showQuickActions
@@ -287,9 +277,6 @@ class CredentialStore(context: Context) {
         private const val KEY_LAST_AUTO_UPDATE_CHECK_AT = "last_auto_update_check_at"
         private const val KEY_ACCOUNT_TYPE = "account_type"
         private const val KEY_EMPTY_ROOM_CDN_TIP = "empty_room_cdn_tip"
-        /** 旧版「最近打开」顺序，只用于迁移到 [KEY_SITE_USAGE]。 */
-        private const val KEY_RECENT_SITES = "recent_site_keys"
-        private const val KEY_SITE_USAGE = "site_usage"
 
         const val SCHEDULE_SOURCE_JWXT = SettingsStore.SCHEDULE_SOURCE_JWXT
         const val SCHEDULE_SOURCE_ATTENDANCE = SettingsStore.SCHEDULE_SOURCE_ATTENDANCE

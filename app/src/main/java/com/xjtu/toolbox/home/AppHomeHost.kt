@@ -279,8 +279,21 @@ internal fun rememberAppHome(
     val bulletinTapNow = rememberUpdatedState(onBulletinTap)
     val bulletinDismissNow = rememberUpdatedState(onBulletinDismiss)
 
-    val host = remember(context, loginState) { object : MobileHomeHost(
+    val host = remember(context, loginState, demo) { object : MobileHomeEntry(
         today = { dateNow.value },
+        demo = demo != null,
+        navigate = { navigateNow.value(it) },
+        courses = { coursesNow.value() },
+        profile = { profileNow.value() },
+        settings = { showSettingsSheet.value = true },
+        dial = { number ->
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + number))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        },
     ) {
         override val inbox: HomeInboxSummary? get() = inboxNow.value
         override val extraServices: List<AppService> get() = pluginExtrasNow.value
@@ -320,39 +333,6 @@ internal fun rememberAppHome(
         override val glances: List<HomeGlanceItem>
             get() = MobileHomeSummary.glances(loggedInNow.value, cachedBalance, cachedDailyRate, statsNow.value)
 
-        override fun onRoute(route: AppRoute) {
-            // 日程格子直接切 tab，不先登教务：日程页自己有缓存，也会自己登
-            if (route == AppRoute.Schedule) coursesNow.value() else navigateNow.value(route)
-        }
-
-        override fun onProfile() = profileNow.value()
-
-        override fun onOpenLink(link: String) {
-            if (demo != null && !link.startsWith("app:")) {
-                com.xjtu.toolbox.platform.showBriefMessage(com.xjtu.toolbox.demo.DEMO_UNAVAILABLE)
-                return
-            }
-            if (link.startsWith("app:")) {
-                com.xjtu.toolbox.nav.appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
-            } else if (link.startsWith(com.xjtu.toolbox.library.LibraryLastSeat.LINK_PREFIX)) {
-                // 上次预约推荐里的座位：进图书馆页选中它，预约要用户自己点
-                com.xjtu.toolbox.library.LibraryLastSeat.parseLink(link)?.let(com.xjtu.toolbox.library.LibraryFocus::request)
-                onRoute(AppRoute.Library)
-            } else if (link.startsWith("agent:")) {
-                com.xjtu.toolbox.agent.AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
-                onRoute(AppRoute.Agent)
-            } else if (link.startsWith("tel:")) {
-                runCatching {
-                    context.startActivity(
-                        android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse(link))
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            } else {
-                navigateNow.value(AppRoute.Browser(link))
-            }
-        }
-
         override suspend fun paymentCode(): String? {
             if (demo != null) return null
             val manager = loginState.sessionManager ?: return null
@@ -370,10 +350,6 @@ internal fun rememberAppHome(
             seamlessOpener(context, loginState, { onBarNow.value(it) }, ::onRoute)(route, source)
 
         override fun onBulletinDismiss(bulletin: Bulletin) = bulletinDismissNow.value(bulletin)
-        override fun onOpenHomeSettings() {
-            showSettingsSheet.value = true
-        }
-        override val hasHomeSettings get() = true
     } }
 
     return AppHome(host, showSettingsSheet)

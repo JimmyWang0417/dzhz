@@ -27,7 +27,6 @@
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose rememberPageOwner
 1 client/src/ohosMain/kotlin/PhoneBulletins.kt URL https://raw.githubusercontent.com
 1 client/src/ohosMain/kotlin/PhoneInbox.kt Compose PhoneInbox
-1 client/src/ohosMain/kotlin/PhoneProfile.kt Compose PhoneProfile
 1 client/src/ohosMain/kotlin/PlatformSystemBars.ohos.kt Compose PlatformSystemBars
 1 client/src/ohosMain/kotlin/Schedule.kt URL https://cdn.jsdelivr.net
 1 client/src/ohosMain/kotlin/Share.ohos.kt Compose rememberShareLink

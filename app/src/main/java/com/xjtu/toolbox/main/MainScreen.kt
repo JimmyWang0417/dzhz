@@ -26,7 +26,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,7 +38,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.unit.toSize
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -175,7 +173,7 @@ internal fun MainScreen(
     val bar = remember(barIds) { BarTab.barOf(barIds) }
     val shellTabs = remember(bar) { androidShellTabs(bar) }
     val pidaiInBar = bar.any { it.core == BottomTab.PIDAI }
-    LaunchedEffect(bar) { tabs.bar = bar }
+    BindMobileTabs(tabs, bar)
 
     if (demo == null) MainAgentInsights(loginState, router)
 
@@ -185,17 +183,13 @@ internal fun MainScreen(
     /** 选中的原生格；选中的是放上来的子页时为 null。 */
     val selectedTab: () -> BottomTab? = { selectedBarTab().core }
     if (demo == null) MainSessionPrewarm(bar, loginState)
-    // 刚把当前这格移出底栏时回首页（画面先按首页画，状态随后跟上）
-    LaunchedEffect(bar) {
-        snapshotFlow { bar.selectedOf(tabs.selectedId).id }.collect { tabs.selectedId = it }
-    }
     // 学辅的搜索在顶栏里，ViewModel 提到这一层和页面共用；第一次上屏才发请求（见 ensureStarted）
     val zyxfVm: ZyxfBrowseViewModel? = viewModel(key = "zyxf-${demo != null}") { ZyxfBrowseViewModel(androidZyxfHost(context, demo != null)) }
     val zyxfSearchState = rememberCouiSearchBarState(expanded = true)
     // 在宿主层读：顶栏是子组合，这样排序胶囊不会拿到旧的选中态
     val zyxfSearching = zyxfVm?.searching == true
     val navAccountCount = remember(loginState.accountId, com.xjtu.toolbox.dev.DemoOptions.added) { accountManager.accountList().size + if (com.xjtu.toolbox.dev.DemoOptions.added) 1 else 0 }
-    val lastBackPressTime = remember { mutableLongStateOf(0L) }
+    val exit = remember { MobileExit() }
     val qr = remember { QrReveal() }
     val search = rememberMobileHomeSearch()
     val searchState = rememberCouiTopAppBarSearchState(search.expanded)
@@ -379,7 +373,7 @@ internal fun MainScreen(
             )
             if (demo == null) PasswordInvalidatedDialog(loginState, AppWindow.MAIN, onUpdatePassword = { router.open(AppRoute.Settings) })
         },
-        onBack = { onMainBack(qr, search, tabs, bar, selectedTab, context, lastBackPressTime) },
+        onBack = { onMainBack(qr, search, tabs, bar, context, exit) },
         restoring = isRestoring,
         restoreStep = restoreStep,
         page = { shellPage, insets ->
@@ -660,25 +654,13 @@ private fun onMainBack(
     search: MobileHomeSearch,
     tabs: MainTabState,
     bar: List<BarTab>,
-    selectedTab: () -> BottomTab?,
     context: android.content.Context,
-    lastBackPressTime: androidx.compose.runtime.MutableLongState,
+    exit: MobileExit,
 ) {
     when {
         qr.show -> qr.show = false
         search.expanded -> search.expanded = false
-        // 先退回上一格（当前页缩回自己的按钮）；没有历史了再回首页
-        tabs.back(bar.mapTo(HashSet()) { it.id }) -> Unit
-        selectedTab() != BottomTab.HOME -> tabs.jumpHome()
-        else -> {
-            val now = System.currentTimeMillis()
-            if (now - lastBackPressTime.longValue < 2000) {
-                (context as? android.app.Activity)?.finishAffinity()
-            } else {
-                lastBackPressTime.longValue = now
-                com.xjtu.toolbox.platform.showBriefMessage("再按一次返回退出")
-            }
-        }
+        !tabs.consumeBack(bar, exit) -> (context as? android.app.Activity)?.finishAffinity()
     }
 }
 
@@ -823,8 +805,6 @@ private fun MainHomeSearchBar(
     ) { }
 }
 
-/** 选中的 id 已不在底栏上时按第一格算。 */
-private fun List<BarTab>.selectedOf(id: String): BarTab = firstOrNull { it.id == id } ?: first()
 
 /** 覆盖层长出 / 缩回的时长：和收纳圆钮打开子页同一个时钟。 */
 private const val REVEAL_OPEN_MS = 460

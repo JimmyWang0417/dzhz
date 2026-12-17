@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.ui.isWideLayout
 
 data class MobileShellWindowInsets(val content: WindowInsets, val bottomBar: Dp)
@@ -31,3 +32,10 @@ fun mobileShellWindowInsets(): MobileShellWindowInsets {
         bottomBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
     )
 }
+
+/** 自带顶栏的功能被用户固定到底栏后，正文末尾额外留出滚动余量。 */
+fun mobileRouteTabPadding(bottomBarReserve: Dp): Dp =
+    if (bottomBarReserve > 0.dp) bottomBarReserve + 12.dp else 0.dp
+
+val ShellBarAccessoryForm.mobileOrbDiameter: Dp
+    get() = if (this == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp

@@ -83,6 +83,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.xjtu.toolbox.shell.ShellBarAccessoryForm
+import com.xjtu.toolbox.shell.mobileOrbDiameter
 import com.xjtu.toolbox.ui.glass.GLASS_BAR_HEIGHT
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
@@ -197,7 +198,7 @@ internal fun PidaiOrb(
             onClick = onTap,
             excited = excited,
             thinking = thinking,
-            diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp,
+            diameter = form.mobileOrbDiameter,
             paper = MiuixTheme.colorScheme.surface,
             ink = style.ink,
             cast = style.cast,

@@ -29,7 +29,9 @@ import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.platform.BackHandler
+import com.xjtu.toolbox.nav.AppNavigator
+import com.xjtu.toolbox.platform.LocalPhoneBack
+import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
@@ -106,15 +108,19 @@ internal fun PhoneApp() {
     val active = identity.active
     val accountType = active?.accountType ?: AccountType.UNDERGRADUATE
     var appearance by remember { mutableIntStateOf(0) }
-    val tabs = remember(appearance, accountType) {
-        androidShellTabs(BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType, rules)))
+    val bar = remember(appearance, accountType) {
+        BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType, rules))
     }
-    val stack = remember { mutableStateListOf<ShellTarget>(firstPage).apply {
-        val start = tabs.byId(BottomBarTabs.defaultTab(settings.defaultTab, tabs.ids))?.target
-        if (onboard) add(ShellTarget.App(AppRoute.Accounts))
-        else if (start != null && start != firstPage) add(start)
-    } }
-    val target = stack.last()
+    val tabs = remember(bar) { androidShellTabs(bar) }
+    val mainTabs = androidx.compose.runtime.saveable.rememberSaveable(saver = MainTabState.Saver) {
+        MainTabState(BottomBarTabs.defaultTab(settings.defaultTab, tabs.ids)).also { it.bar = bar }
+    }
+    BindMobileTabs(mainTabs, bar)
+    val backStack = rememberNavBackStack<AppRoute>(AppRoute.Main)
+    val navigator = remember(backStack) { AppNavigator(backStack) }
+    val target = if (navigator.current == AppRoute.Main) bar.selectedOf(mainTabs.selectedId).shellTab().target
+        else ShellTarget.App(navigator.current)
+    val siteUsage = remember { com.xjtu.toolbox.data.SiteUsageStore() }
     val scope = rememberCoroutineScope()
     val epoch = identity.epoch
     var busy by remember { mutableStateOf(false) }
@@ -164,15 +170,15 @@ internal fun PhoneApp() {
     }
     var homeSettings by remember { mutableStateOf(false) }
     val search = key(epoch) { rememberMobileHomeSearch() }
-    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun back() {
+        if (!navigator.popBackStack()) mainTabs.select(BottomTab.HOME)
+    }
     fun select(tab: ShellTab) {
         if (tab.target != firstPage) {
             search.expanded = false
             search.keyboard?.hide()
         }
-        stack.clear()
-        stack.add(firstPage)
-        if (tab.target != firstPage) stack.add(tab.target)
+        navigator.selectBarTab(mainTabs, tab.id)
     }
     fun external(url: String) { scope.action { Host.call("external", url) } }
     suspend fun browse(op: String, url: String) {
@@ -182,16 +188,35 @@ internal fun PhoneApp() {
     fun web(url: String) { scope.action { browse("web", url) } }
     fun open(route: AppRoute) {
         search.keyboard?.hide()
-        val tab = tabs.tabs.firstOrNull { it.target != profile && it.target.route() == route }
-        when {
-            tab != null -> select(tab)
-            route in nativePages || route is AppRoute.Lms || route is AppRoute.NoticeDetail || route is AppRoute.DownloadManager -> {
-                val next = ShellTarget.App(route)
-                if (next != target) stack.add(next)
+        mobileRoutePolicy.open(
+            route, demo = false, demoActive = false,
+            isOnline = ::defaultNetworkOnline,
+            hasCredentials = { loggedIn },
+            recordOpenUsage = ::recordMobileOpen,
+            recordSiteUse = siteUsage::recordSiteUse,
+            recordLanded = null,
+            notify = { com.xjtu.toolbox.platform.showBriefMessage(it) },
+        ) { destination ->
+            when {
+                destination in nativePages || destination is AppRoute.Lms ||
+                    destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager -> {
+                    if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
+                        search.expanded = false
+                    }
+                    navigator.land(mainTabs, destination) { Host.notify("此功能暂未适配鸿蒙") }
+                }
+                destination == AppServices.XJTU_LINKS -> scope.action {
+                    Host.call("web", AppServices.XJTU_LINKS.url, "static-link")
+                }
+                destination is AppRoute.Browser -> web(destination.url)
+                else -> Host.notify("此功能暂未适配鸿蒙")
             }
-            route == AppServices.XJTU_LINKS -> scope.action { Host.call("web", AppServices.XJTU_LINKS.url, "static-link") }
-            route is AppRoute.Browser -> web(route.url)
-            else -> Host.notify("此功能暂未适配鸿蒙")
+        }
+    }
+    LaunchedEffect(onboard, identity.ready, identity.unavailable, loggedIn) {
+        if (onboard && identity.ready && !identity.unavailable) {
+            onboard = false
+            if (!loggedIn) open(AppRoute.Accounts)
         }
     }
     fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
@@ -251,9 +276,22 @@ internal fun PhoneApp() {
     }
     val host = remember(agent) { PhoneSettings(agent, ::web) { appearance++ } }
     val nav = ShellNavState(tabs, { target }, ::select,
-        accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn))
+        accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
+        returningOf = { mainTabs.returning })
     val searchingHome = target == firstPage && search.expanded
-    BackHandler(stack.size > 1 || searchingHome) { if (searchingHome) search.expanded = false else back() }
+    val dispatcher = LocalPhoneBack.current
+    val exit = remember { MobileExit() }
+    val backAction by rememberUpdatedState<() -> Boolean> {
+        when {
+            searchingHome -> { search.expanded = false; true }
+            navigator.popBackStack() -> true
+            else -> mainTabs.consumeBack(bar, exit)
+        }
+    }
+    DisposableEffect(dispatcher) {
+        val unregister = dispatcher.register { backAction() }
+        onDispose { unregister() }
+    }
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
         settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
         val glass = settings.navBarStyle == SettingsStore.NAV_STYLE_FLOATING
@@ -296,7 +334,7 @@ internal fun PhoneApp() {
                         bottomInset = shellInsets.bottomBar,
                         glassStyle = glass,
                         barAccessory = { form ->
-                            val diameter = if (form == ShellBarAccessoryForm.CLASSIC) 38.dp else 40.dp
+                            val diameter = form.mobileOrbDiameter
                             // Keep the accessory slot in place while searching, as on Android.
                             val shown = androidx.compose.animation.core.animateFloatAsState(
                                 if (searchingHome) 0f else 1f, label = "orbShown",
@@ -339,19 +377,23 @@ internal fun PhoneApp() {
                                 CompositionLocalProvider(
                                     LocalViewModelStoreOwner provides (owners[tab?.id] ?: detailOwner),
                                     LocalTabRoot provides routeTab,
-                                    LocalTabBottomPadding provides if (routeTab && bottom > 0.dp) bottom + 12.dp else 0.dp,
+                                    LocalTabBottomPadding provides if (routeTab) mobileRouteTabPadding(bottom) else 0.dp,
                                 ) {
                                     when {
-                                        target == profile -> PhoneProfile(
+                                        target == profile -> ProfileTabContent(
                                             active?.let {
                                                 ProfileTabAccount(
                                                     name = it.nickname ?: it.accountId, subtitle = it.accountId,
                                                     accountCount = identity.accounts.size,
                                                 )
                                             },
-                                            busy || !identity.ready, ::open, ::login,
-                                            { scope.action { accounts.logout() } }, scrollBehavior, top, bottom,
-                                            loginError, { loginError = it }, retryStorage,
+                                            onNavigate = ::open, onLogin = ::login,
+                                            onLogout = { scope.action { accounts.logout() } },
+                                            scrollBehavior = scrollBehavior, contentTopPadding = top,
+                                            extraBottomPadding = bottom, isLoggingIn = busy,
+                                            canLogin = identity.ready && !identity.unavailable,
+                                            loginError = loginError, onLoginErrorChange = { loginError = it },
+                                            onRetryStorage = retryStorage,
                                         )
                                         current == AppRoute.Accounts -> AccountManagerScreen(
                                             accountManager = accounts, activeAccountId = active?.accountId,
@@ -386,7 +428,9 @@ internal fun PhoneApp() {
                                                 homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
                                                 HomeHero.mobileGreetingName(homeAccount?.nickname, null, homeAccount?.accountId),
                                                 schedule.takeIf { homeAccount != null }, campusCard, announcements, ::external, ::open,
-                                                { select(tabs.tabs.last()) }, { homeSettings = true },
+                                                { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
+                                                { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
+                                                { homeSettings = true },
                                             ),
                                             extraBottomPadding = bottom, contentTopPadding = top,
                                             contentTopShift = insets.contentTopShift,
@@ -547,6 +591,7 @@ private fun PhoneHome(
     announcements: PhoneBulletins,
     external: (String) -> Unit,
     open: (AppRoute) -> Unit,
+    courses: () -> Unit,
     profile: () -> Unit,
     settings: () -> Unit,
 ): HomeHost {
@@ -598,10 +643,17 @@ private fun PhoneHome(
     val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
     val externalNow = rememberUpdatedState(external)
     val openNow = rememberUpdatedState(open)
+    val coursesNow = rememberUpdatedState(courses)
     val profileNow = rememberUpdatedState(profile)
     val settingsNow = rememberUpdatedState(settings)
-    return remember(schedule) { object : MobileHomeHost(
+    return remember(schedule, dial) { object : MobileHomeEntry(
         today = { todayNow.value },
+        demo = false,
+        navigate = { openNow.value(it) },
+        courses = { coursesNow.value() },
+        profile = { profileNow.value() },
+        settings = { settingsNow.value() },
+        dial = dial,
     ) {
         override val audience get() = audienceNow.value
         override val greetingName get() = greetingNow.value
@@ -618,21 +670,6 @@ private fun PhoneHome(
         }
         override fun onBulletinDetail(bulletin: Bulletin, source: com.xjtu.toolbox.nav.SeamlessCardSource?) =
             onRoute(AppRoute.NoticeDetail.of(bulletin))
-        override val hasHomeSettings = true
-        override fun onOpenHomeSettings() = settingsNow.value()
-        override fun onProfile() = profileNow.value()
-        override fun onRoute(route: AppRoute) = openNow.value(route)
-        override fun onOpenLink(link: String) {
-            when {
-                link.startsWith("app:") -> com.xjtu.toolbox.nav.appRouteOf(link.removePrefix("app:"))?.let(::onRoute)
-                link.startsWith("agent:") -> {
-                    AgentPendingPrompt.set(link.removePrefix("agent:"), draftOnly = true)
-                    onRoute(AppRoute.Agent)
-                }
-                link.startsWith("tel:") -> dial(link.removePrefix("tel:"))
-                else -> externalNow.value(link)
-            }
-        }
     } }
 }
 
