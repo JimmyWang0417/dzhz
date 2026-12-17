@@ -1,15 +1,20 @@
 package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.schedule.CourseItem
-import com.xjtu.toolbox.util.CampusZoneId
-import org.junit.Assert.*
-import org.junit.Test
-import java.time.LocalDate
-import java.time.ZonedDateTime
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.plus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class DynamicSchedulePlanTest {
-    private val monday = LocalDate.of(2026, 11, 2)
-    private fun now(time: String, date: LocalDate = monday) = ZonedDateTime.parse("${date}T$time+08:00[Asia/Shanghai]")
+    private val monday = LocalDate(2026, 11, 2)
+    private fun now(time: String, date: LocalDate = monday) = Instant.parse("${date}T$time+08:00")
     private fun course(name: String = "高等数学", start: Int = 1, end: Int = 2) = CourseItem(
         courseName = name, location = "中二-1200", weekBits = "11", dayOfWeek = 1,
         startSection = start, endSection = end, courseCode = name,
@@ -22,7 +27,7 @@ class DynamicSchedulePlanTest {
         val plan = planDynamicSchedule(listOf(course(), agenda()), monday, now("07:59:59"))
         assertEquals("高等数学", plan.current!!.course.courseName)
         assertFalse(plan.ongoing)
-        assertEquals(now("08:00:00").toInstant().toEpochMilli(), plan.nextRefreshAt)
+        assertEquals(now("08:00:00").toEpochMilliseconds(), plan.nextRefreshAt)
         assertEquals(1, plan.coursesLeft)
         assertEquals(1, plan.agendasLeft)
     }
@@ -31,7 +36,7 @@ class DynamicSchedulePlanTest {
         val items = listOf(course(), agenda())
         val during = planDynamicSchedule(items, monday, now("08:00:00"))
         assertTrue(during.ongoing)
-        assertEquals(now("09:50:00").toInstant().toEpochMilli(), during.nextRefreshAt)
+        assertEquals(now("09:50:00").toEpochMilliseconds(), during.nextRefreshAt)
         val after = planDynamicSchedule(items, monday, now("09:50:00"))
         assertEquals("小组讨论", after.current!!.course.courseName)
         assertFalse(after.ongoing)
@@ -43,7 +48,7 @@ class DynamicSchedulePlanTest {
         val short = agenda(510, 540)
         val plan = planDynamicSchedule(listOf(course(), short), monday, now("08:30:00"))
         assertEquals(short, plan.current!!.course)
-        assertEquals(now("09:00:00").toInstant().toEpochMilli(), plan.nextRefreshAt)
+        assertEquals(now("09:00:00").toEpochMilliseconds(), plan.nextRefreshAt)
         assertEquals("高等数学", planDynamicSchedule(listOf(course(), short), monday, now("09:00:00")).current!!.course.courseName)
     }
 
@@ -59,11 +64,11 @@ class DynamicSchedulePlanTest {
         val plan = planDynamicSchedule(listOf(agenda(1430, 1440)), monday, now("23:51:00"))
         assertTrue(plan.ongoing)
         assertEquals(1430, plan.current!!.startMinute)
-        assertEquals(now("00:00:00", monday.plusDays(1)).toInstant().toEpochMilli(), plan.nextRefreshAt)
+        assertEquals(now("00:00:00", monday.plus(1, DateTimeUnit.DAY)).toEpochMilliseconds(), plan.nextRefreshAt)
     }
 
     @Test fun `夏季午后课程按夏季作息 冬季不延后`() {
-        val summerMonday = LocalDate.of(2026, 6, 1)
+        val summerMonday = LocalDate(2026, 6, 1)
         val item = course(start = 5, end = 6)
         val summer = planDynamicSchedule(listOf(item), summerMonday, now("13:00:00", summerMonday))
         val winter = planDynamicSchedule(listOf(item), monday, now("13:00:00"))
@@ -77,22 +82,48 @@ class DynamicSchedulePlanTest {
         assertNull(planDynamicSchedule(listOf(item), monday, now("09:50:00")).current)
         assertNull(planDynamicSchedule(listOf(item.copy(weekBits = "01")), monday, now("07:00:00")).current)
         assertNull(planDynamicSchedule(listOf(item.copy(dayOfWeek = 2)), monday, now("07:00:00")).current)
-        assertNull(planDynamicSchedule(listOf(item), monday.plusWeeks(1), now("07:00:00")).current)
+        assertNull(planDynamicSchedule(listOf(item), monday.plus(7, DateTimeUnit.DAY), now("07:00:00")).current)
     }
 
     @Test fun `今日无剩余时收起 跨天仍安排下一次检查`() {
         val plan = planDynamicSchedule(emptyList(), monday, now("23:59:59"))
         assertNull(plan.current)
-        assertEquals(now("00:00:00", monday.plusDays(1)).toInstant().toEpochMilli(), plan.nextRefreshAt)
+        assertEquals(now("00:00:00", monday.plus(1, DateTimeUnit.DAY)).toEpochMilliseconds(), plan.nextRefreshAt)
     }
 
     @Test fun `设备时区不同也按校园时间选择课程`() {
         val campusNow = now("08:30:00")
-        val utcNow = campusNow.withZoneSameInstant(java.time.ZoneOffset.UTC)
+        val utcNow = Instant.parse("2026-11-02T00:30:00Z")
         assertEquals(
             planDynamicSchedule(listOf(course()), monday, campusNow),
             planDynamicSchedule(listOf(course()), monday, utcNow),
         )
-        assertEquals(CampusZoneId, campusNow.zone)
+    }
+
+    @Test fun `通知内容和计时目标沿用课前与进行中规则`() {
+        val before = now("07:59:00")
+        val beforePlan = planDynamicSchedule(listOf(course(), agenda()), monday, before)
+        val first = assertNotNull(beforePlan.noticeAt(before.toEpochMilliseconds()))
+        assertEquals("接下来课程 · 高等数学", first.title)
+        assertEquals("距开始", first.countdownLabel)
+        assertEquals("08:00–09:50 · 中二-1200", first.detail)
+        assertEquals("${first.detail}\n今日剩余 1 项课程 · 1 项日程", first.expandedText)
+        assertEquals(now("08:00:00").toEpochMilliseconds(), first.targetAt)
+        assertNull(beforePlan.noticeAt(first.expiresAt))
+
+        val during = now("08:10:00")
+        val duringPlan = planDynamicSchedule(listOf(course(), agenda()), monday, during)
+        val live = assertNotNull(duringPlan.noticeAt(during.toEpochMilliseconds()))
+        assertEquals("正在进行课程 · 高等数学", live.title)
+        assertEquals("距结束", live.countdownLabel)
+        assertEquals(now("09:50:00").toEpochMilliseconds(), live.targetAt)
+    }
+
+    @Test fun `步行提示覆盖正文且空课表不产生通知`() {
+        val at = now("07:59:00")
+        val nowMs = at.toEpochMilliseconds()
+        val plan = planDynamicSchedule(listOf(course()), monday, at)
+        assertEquals("到出发时间", plan.noticeAt(nowMs, "到出发时间")?.detail)
+        assertNull(planDynamicSchedule(emptyList(), monday, at).noticeAt(nowMs))
     }
 }

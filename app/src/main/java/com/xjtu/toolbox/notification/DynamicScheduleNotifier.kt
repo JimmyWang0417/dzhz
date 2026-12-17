@@ -11,10 +11,9 @@ import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
-import com.xjtu.toolbox.util.minuteOfDayText
 
 internal object DynamicScheduleNotifier {
-    const val ID = 3206
+    const val ID = DYNAMIC_SCHEDULE_NOTIFICATION_ID
 
     fun cancel(context: Context) = NotificationManagerCompat.from(context).cancel(ID)
 
@@ -40,13 +39,7 @@ internal object DynamicScheduleNotifier {
         nowMs: Long,
         walkHint: String? = null,
     ): Notification? {
-        val item = plan.current ?: return null
-        if (plan.nextRefreshAt <= nowMs) return null
-        val kind = if (item.isAgenda) "日程" else "课程"
-        val state = if (plan.ongoing) "正在进行" else "接下来"
-        val time = "${minuteOfDayText(item.startMinute)}–${minuteOfDayText(item.endMinute)}"
-        val detail = walkHint ?: listOf(time, item.course.location.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
-        val left = "今日剩余 ${plan.coursesLeft} 项课程 · ${plan.agendasLeft} 项日程"
+        val notice = plan.noticeAt(nowMs, walkHint) ?: return null
         val launch = MainActivity.internalLaunchIntent(context, AppRoute.Schedule.id)
         val pending = PendingIntent.getActivity(
             context, RequestCodes.DYNAMIC_SCHEDULE, launch,
@@ -54,11 +47,11 @@ internal object DynamicScheduleNotifier {
         )
         return NotificationCompat.Builder(context, AppNotificationChannels.CHANNEL_DYNAMIC_SCHEDULE)
             .setSmallIcon(R.drawable.ic_notification_app)
-            .setContentTitle("$state$kind · ${item.course.courseName}")
-            .setContentText(detail)
-            .setSubText(if (plan.ongoing) "距结束" else "距开始")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$detail\n$left"))
-            .setWhen(if (plan.ongoing) item.endAt else item.startAt)
+            .setContentTitle(notice.title)
+            .setContentText(notice.detail)
+            .setSubText(notice.countdownLabel)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notice.expandedText))
+            .setWhen(notice.targetAt)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
             .setContentIntent(pending)
@@ -69,7 +62,7 @@ internal object DynamicScheduleNotifier {
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // 后台切换被系统推迟时先移除旧卡，避免继续倒数已经开始/结束的安排。
-            .setTimeoutAfter(plan.nextRefreshAt - nowMs)
+            .setTimeoutAfter(notice.expiresAt - nowMs)
             .build()
     }
 }

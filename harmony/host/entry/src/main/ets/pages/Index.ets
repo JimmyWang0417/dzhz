@@ -1,3 +1,4 @@
+import { ScheduleNotice } from './ScheduleNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { common } from '@kit.AbilityKit'
 import { webview } from '@kit.ArkWeb'
@@ -42,6 +43,7 @@ struct Index {
   private cameraPreview: CameraPreview = new CameraPreview()
   private fix: ForegroundFix = new ForegroundFix()
   private verification: DeviceVerification = new DeviceVerification()
+  private scheduleNotice: ScheduleNotice = new ScheduleNotice()
   private controllerReady: boolean = false
   private subscription?: HostSubscription
   private exports: Set<number> = new Set()
@@ -218,6 +220,7 @@ struct Index {
   }
 
   private reset(): void {
+    this.scheduleNotice.reset()
     this.resumePhotoReads(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
@@ -325,6 +328,27 @@ struct Index {
         case 'reset':
           this.reset()
           break
+        case 'scheduleNoticeStatus':
+          response = await this.scheduleNotice.status()
+          break
+        case 'scheduleNoticePermission':
+          if (this.pageVisible) response = await this.scheduleNotice.request(this.context())
+          break
+        case 'scheduleNoticeSettings':
+          if (this.pageVisible) response = await this.scheduleNotice.settings(this.context())
+          break
+        case 'scheduleNoticeCancel':
+          await this.scheduleNotice.cancel(command.value)
+          break
+        case 'scheduleNoticePublish':
+          this.exports.add(command.id)
+          try {
+            await this.scheduleNotice.publish(this.context(), command.value, command.body ?? '',
+              () => this.exports.has(command.id) && this.pageVisible)
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
           break
@@ -385,6 +409,10 @@ struct Index {
       }
       if (command.op === 'pickPdf' || command.op === 'renderPdfPage' || command.op === 'pdfPageCount') {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
+        return
+      }
+      if (command.op.startsWith('scheduleNotice')) {
+        if (command.id !== 0) native.receive(command.id, 0, '系统通知操作未完成')
         return
       }
       if (command.op === 'pickImages') {

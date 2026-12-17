@@ -70,7 +70,12 @@ function fakeClock() {
   }
 }
 
-function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } = {}) {
+function setup({
+  wakeOnSubscribe = true,
+  failSubscribe = false,
+  fileOperation,
+  scheduleNotice = class { reset() {} },
+} = {}) {
   const clock = fakeClock()
   const queue = []
   const subscriptions = new Map()
@@ -108,6 +113,7 @@ function setup({ wakeOnSubscribe = true, failSubscribe = false, fileOperation } 
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     DeviceVerification: class { cancel() {} },
+    ScheduleNotice: scheduleNotice,
     fileOperation,
     native,
     setInterval: clock.setInterval,
@@ -688,6 +694,33 @@ if (!baseline) {
       assert.equal(readable, reset === 'none')
       assert.deepEqual(host.replies, [[46, 1, reset === 'none' ? '["AQ=="]' : '']])
     }
+  })
+
+  test('account reset revokes the pending ordinary notification without acknowledging its old result', async () => {
+    const pending = Promise.withResolvers()
+    const calls = []
+    let gate
+    const host = setup({
+      scheduleNotice: class {
+        async publish(_context, id, _body, active) {
+          gate = active
+          calls.push(['publish', id])
+          await pending.promise
+        }
+        reset() { calls.push(['reset']) }
+      },
+    })
+    host.show()
+    host.enqueue({ id: 47, op: 'scheduleNoticePublish', value: '3206', body: '{"fixture":true}' })
+    await host.flush()
+    assert.equal(gate(), true)
+    host.enqueue({ id: 0, op: 'reset', value: '' })
+    await host.flush()
+    assert.equal(gate(), false)
+    pending.resolve()
+    await host.flush()
+    assert.deepEqual(calls, [['publish', '3206'], ['reset']])
+    assert.deepEqual(host.replies, [[47, 1, '']])
   })
 
   test('verification result from a prior foreground window cannot unlock a new one', async () => {

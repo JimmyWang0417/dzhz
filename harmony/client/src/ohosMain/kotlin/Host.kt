@@ -76,11 +76,23 @@ object Host {
     fun post(op: String, value: String) = enqueue(0, op, value)
     fun notify(message: String) = enqueue(0, "toast", message)
 
-    suspend fun call(op: String, value: String, body: String? = null) = withContext(Dispatchers.Main) {
+    // enqueueWith may synchronously omit the request under the session owner's lock.
+    suspend fun call(
+        op: String,
+        value: String,
+        body: String? = null,
+        enqueueWith: ((() -> Unit) -> Unit)? = null,
+    ) = withContext(Dispatchers.Main) {
         val id = ++nextId
         val result = CompletableDeferred<String>()
-        waiting[id] = result
-        enqueue(id, op, value, body)
+        var queued = false
+        val start = {
+            queued = true
+            waiting[id] = result
+            enqueue(id, op, value, body)
+        }
+        if (enqueueWith == null) start() else enqueueWith(start)
+        if (!queued) return@withContext ""
         try {
             withTimeout(600_000L) { result.await() }
         } finally {

@@ -165,6 +165,7 @@ internal fun PhoneApp() {
         }
         val epoch = identity.epoch
         val windowScope = rememberCoroutineScope()
+        val scheduleNotifications = remember { ScheduleNotifications() }
         MobileAppRoot(
             session = epoch to active?.accountId,
             initialTab = { BottomBarTabs.defaultTab(settings.defaultTab, tabs.ids) },
@@ -234,6 +235,17 @@ internal fun PhoneApp() {
             val schedule = remember(epoch, active?.accountId, loggedIn) {
                 PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
             }
+            val scheduleNoticeSource = remember(schedule, homeAccount != null, identity.unavailable) {
+                if (homeAccount == null || identity.unavailable) null else DynamicScheduleNoticeSource(
+                    schedule.screenCache, schedule.cacheRevision, schedule.customCourses, schedule.accountId,
+                    holidays = { schedule.peekCached(schedule.screenCache).keys },
+                    isCurrent = { accounts.ownsSession(epoch, schedule.accountId) },
+                )
+            }
+            BindForegroundScheduleNotice(
+                scheduleNotifications.enabled, scheduleNotifications.walkHint, scheduleNoticeSource,
+                scheduleNotifications::refreshAccess, scheduleNotifications::show,
+            )
             val couponPage = remember(schedule) { MobileHomeSummaries.coupons(schedule.screenCache) }
             val publicFeeds = remember(schedule) { publicHomeFeeds(schedule.screenCache) }
             val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
@@ -379,7 +391,7 @@ internal fun PhoneApp() {
                     } finally { busy = false }
                 }
             }
-            val host = remember(agent) { PhoneSettings(agent, ::web) { appearance++ } }
+            val host = remember(agent) { PhoneSettings(agent, ::web, scheduleNotifications) { appearance++ } }
             val nav = ShellNavState(tabs, { target }, ::select,
                 accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
                 returningOf = { mainTabs.returning })
@@ -1051,6 +1063,7 @@ private fun PhoneHome(
 private class PhoneSettings(
     private val agent: AgentHost,
     override val onOpenUrl: (String) -> Unit,
+    private val scheduleNotifications: ScheduleNotifications,
     private val refresh: () -> Unit,
 ) : SettingsHost {
     override val versionText = "$PHONE_VERSION · HarmonyOS"
@@ -1060,7 +1073,22 @@ private class PhoneSettings(
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
-    override val noticeSection = null
+    override val noticeSection: @Composable () -> Unit = {
+        val scope = rememberCoroutineScope()
+        val supported = scheduleNotifications.access != "unsupported"
+        DynamicSchedulePreferenceContent(
+            enabled = scheduleNotifications.enabled,
+            canPost = scheduleNotifications.access == "enabled",
+            walkHint = scheduleNotifications.walkHint,
+            onEnabledChange = { on -> scope.launch { scheduleNotifications.changeEnabled(on) } },
+            onWalkHintChange = scheduleNotifications::changeWalkHint,
+            openNotificationSettings = { scope.launch { scheduleNotifications.openSettings() } },
+            timingSummary = "应用在前台时按课程时间切换，离开应用后系统会收起过期通知",
+            grantedSettingsSummary = "可以在系统中管理应用通知",
+            available = supported,
+            unavailableSummary = if (supported) null else "当前系统无法隐藏锁屏课程详情，暂无法启用",
+        )
+    }
     override val dataPrivacySection = null
     override val updateSection = null
     override val onNetworkModeChanged = null

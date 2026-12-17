@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+
+const source = readFileSync(new URL('../../host/entry/src/main/ets/pages/ScheduleNotice.ets', import.meta.url), 'utf8')
+const script = stripTypeScriptTypes(source.replace(/^import .*\n/gm, '').replace(/^export /gm, '') + '\nnew ScheduleNotice()')
+const id = 3206
+const now = 1800000000000
+const notice = {
+  title: '课程合成样本',
+  detail: '08:00–09:50 · 合成地点',
+  expandedText: '08:00–09:50 · 合成地点\n今日剩余 1 项课程 · 0 项日程',
+  countdownLabel: '距开始',
+  clickUri: 'xjtu://schedule',
+  targetAt: now + 5000,
+  expiresAt: now + 5000,
+}
+const context = { abilityInfo: { bundleName: 'fixture.app', moduleName: 'entry', name: 'EntryAbility' } }
+
+function setup({ version = 23, allowed = true, clock = () => now, getAgent, publish } = {}) {
+  let asked = 0
+  const messages = [], cancels = [], wants = []
+  const manager = {
+    SlotType: { OTHER_TYPES: 65535 },
+    ContentType: { NOTIFICATION_CONTENT_LONG_TEXT: 1 },
+    isNotificationEnabled: async () => allowed,
+    requestEnableNotification: async () => { asked++; allowed = true },
+    cancel: async current => cancels.push(current),
+    publish: async message => { messages.push(message); await publish?.() },
+  }
+  const binder = runInNewContext(script, {
+    notificationManager: manager,
+    deviceInfo: { sdkApiVersion: version },
+    wantAgent: {
+      OperationType: { START_ABILITY: 1 },
+      WantAgentFlags: { UPDATE_PRESENT_FLAG: 2 },
+      getWantAgent: async info => {
+        wants.push(info)
+        return getAgent ? getAgent() : 'fixture-agent'
+      },
+    },
+    Date: { now: clock },
+  })
+  return {
+    binder, manager, messages, cancels, wants,
+    asks: () => asked,
+    publish: (body = notice, active = () => true) => binder.publish(context, String(id), JSON.stringify(body), active),
+  }
+}
+
+test('an older system never requests access or displays course names', async () => {
+  const host = setup({ version: 22, allowed: false })
+  assert.equal(await host.binder.status(), 'unsupported')
+  assert.equal(await host.binder.request(context), 'unsupported')
+  await host.publish()
+  assert.equal(host.asks(), 0)
+  assert.equal(host.messages.length, 0)
+  assert.equal(host.wants.length, 0)
+})
+
+test('publishing never requests permission and prompts only via the original enable action', async () => {
+  const host = setup({ allowed: false })
+  assert.equal(await host.binder.status(), 'disabled')
+  await host.publish()
+  assert.deepEqual(host.cancels, [id])
+  assert.equal(host.messages.length, 0)
+  assert.equal(host.asks(), 0)
+
+  assert.equal(await host.binder.request(context), 'enabled')
+  assert.equal(await host.binder.request(context), 'enabled')
+  assert.equal(host.asks(), 1)
+})
+
+test('publishes one ordinary silent notification with private lock-screen flags and the shared route', async () => {
+  const host = setup()
+  await host.publish()
+  const message = host.messages[0]
+  assert.equal(message.id, id)
+  assert.equal(message.notificationSlotType, host.manager.SlotType.OTHER_TYPES)
+  assert.equal(message.content.longText.title, notice.title)
+  assert.equal(message.content.longText.text, notice.detail)
+  assert.equal(message.content.longText.longText, notice.expandedText)
+  assert.equal(message.content.longText.briefText, notice.countdownLabel)
+  assert.equal(message.notificationFlags.lockScreenEnabled, 2)
+  assert.equal(message.notificationFlags.soundEnabled, 2)
+  assert.equal(message.notificationFlags.vibrationEnabled, 2)
+  assert.equal(message.notificationFlags.bannerEnabled, 2)
+  assert.equal(message.isCountDown, true)
+  assert.equal(message.deliveryTime, notice.targetAt)
+  assert.equal(message.autoDeletedTime, notice.expiresAt)
+  assert.equal(host.wants[0].wants[0].uri, notice.clickUri)
+  assert.equal(host.wants[0].wants[0].bundleName, context.abilityInfo.bundleName)
+
+  await host.publish({ ...notice, title: '进行中' })
+  assert.deepEqual(host.messages.map(item => item.id), [id, id])
+  assert.equal(host.asks(), 0)
+})
+
+test('expiry, revoked access and unknown click URLs cannot raise a notification', async () => {
+  const host = setup()
+  await host.publish({ ...notice, expiresAt: now })
+  assert.deepEqual(host.cancels, [id])
+  await assert.rejects(host.publish({ ...notice, clickUri: 'https://fixture.invalid/' }), /无效/)
+  host.manager.isNotificationEnabled = async () => { throw Error('system unavailable') }
+  await host.publish()
+  assert.deepEqual(host.cancels, [id, id])
+  assert.equal(host.messages.length, 0)
+})
+
+test('an account change cancels while the platform resolves a click target', async () => {
+  const target = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  let active = true
+  const host = setup({ getAgent: () => { entered.resolve(); return target.promise } })
+  const pending = host.publish(notice, () => active)
+  await entered.promise
+  active = false
+  host.binder.reset()
+  target.resolve('outdated')
+  await pending
+  await new Promise(setImmediate)
+  assert.deepEqual(host.messages, [])
+  assert.deepEqual(host.cancels, [id])
+})
+
+test('crossing an expiry while resolving the click target clears the previous card', async () => {
+  let time = now
+  const host = setup({
+    clock: () => time,
+    getAgent: async () => { time = notice.expiresAt; return 'fixture-agent' },
+  })
+  await host.publish()
+  assert.equal(host.messages.length, 0)
+  assert.deepEqual(host.cancels, [id])
+})
+
+test('a completed in-flight publication is removed before a later publication', async () => {
+  const inFlight = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  const host = setup({ publish: () => { entered.resolve(); return inFlight.promise } })
+  const pending = host.publish()
+  await entered.promise
+  const cancelled = host.binder.cancel(String(id))
+  assert.deepEqual(host.cancels, [])
+  inFlight.resolve()
+  await pending
+  await cancelled
+  assert.deepEqual(host.cancels, [id])
+  await host.publish({ ...notice, title: '新账号' })
+  assert.equal(host.messages.at(-1).content.longText.title, '新账号')
+})

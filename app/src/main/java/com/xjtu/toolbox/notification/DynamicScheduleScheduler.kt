@@ -18,38 +18,36 @@ import com.xjtu.toolbox.data.AppDatabase
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
-import com.xjtu.toolbox.util.toJavaTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import kotlin.time.Clock
 
 /** 一条持续更新的通知 + 一个下一边界闹钟；不跑每分钟 Worker，不启动前台服务。 */
 internal object DynamicScheduleScheduler {
-    private const val PREFS = "dynamic_schedule_notification"
+    private const val PREFS = DynamicSchedulePreferences.STORE_NAME
     internal const val ACTION_REFRESH = "com.xjtu.toolbox.DYNAMIC_SCHEDULE_REFRESH"
     /** 本轮刷新出错时，隔多久再试一次；不能直接撤掉闹钟，否则不打开 App 就再也醒不过来。 */
     private const val RETRY_MS = 15 * 60_000L
     private val lock = Mutex()
 
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DynamicSchedulePreferences.ENABLED_KEY, DynamicSchedulePreferences.DEFAULT_ENABLED)
 
     /** 跨楼时提前提醒出发，默认开。 */
     fun isWalkHintOn(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("walk_hint", true)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DynamicSchedulePreferences.WALK_HINT_KEY, DynamicSchedulePreferences.DEFAULT_WALK_HINT)
 
     fun setWalkHintOn(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("walk_hint", on).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DynamicSchedulePreferences.WALK_HINT_KEY, on).apply()
         requestRefresh(context)
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DynamicSchedulePreferences.ENABLED_KEY, enabled).apply()
         if (!enabled) cancel(context)
         requestRefresh(context)
     }
@@ -98,12 +96,13 @@ internal object DynamicScheduleScheduler {
             val custom = term?.let {
                 AppDatabase.getInstance(context).customCourseDao().getByTerm(account, it).map { row -> row.toCourseItem() }
             }.orEmpty()
-            val now = ZonedDateTime.now(CampusZoneId)
-            val nowMs = now.toInstant().toEpochMilli()
+            val now = Clock.System.now()
+            val nowMs = now.toEpochMilliseconds()
             val allCourses = courses + custom
-            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }?.toJavaTime()
-            val holidays = HolidayApi.peekCached(cache).keys.map { it.toJavaTime() }.toSet()
-            val plan = planDynamicSchedule(allCourses, termStart, now, holidays)
+            val termStart = term?.let { ScheduleCache.readStartDate(cache, it) }
+            val holidays = HolidayApi.peekCached(cache).keys
+            val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
+            val plan = planDynamicSchedule(todayItems, now)
             // 查 Room 期间切了账号/关了开关，旧账号这一轮必须失效。
             if (accounts.activeAccountId() != account ||
                 (AccountContext.activeAccountId != null && AccountContext.activeAccountId != account)) {
@@ -111,7 +110,6 @@ internal object DynamicScheduleScheduler {
                 AutoDndScheduler.restore(context)
                 return@withLock
             }
-            val todayItems = todayScheduleItems(allCourses, termStart, now, holidays)
             // 跨楼「该出发」：只在显示的是下一节（未开始）时生效，出发时刻本身也是一次唤醒
             val walk = if (isWalkHintOn(context) && !plan.ongoing) {
                 plan.current?.let { walkPlanFor(todayItems, it) }

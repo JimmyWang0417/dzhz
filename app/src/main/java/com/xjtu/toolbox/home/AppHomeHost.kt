@@ -40,10 +40,9 @@ import com.xjtu.toolbox.schedule.toCustomCourse
 import com.xjtu.toolbox.schedule.weekCalendar
 import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.util.toJavaTime
-import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.notification.freeGapHint
 import com.xjtu.toolbox.notification.todayScheduleItems
-import java.time.ZonedDateTime
+import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -159,8 +158,7 @@ internal fun rememberAppHome(
                 )
                 // 空堂建议也在这里算：只看今天的课，失败就不给
                 gapText = runCatching {
-                    val holidaySet = holidayDates.map { it.toJavaTime() }.toSet()
-                    val items = todayScheduleItems(allSchedules, startDate.toJavaTime(), ZonedDateTime.now(CampusZoneId), holidaySet)
+                    val items = todayScheduleItems(allSchedules, startDate, Clock.System.now(), holidayDates)
                     freeGapHint(items, System.currentTimeMillis())
                 }.getOrNull()
                 focus
