@@ -214,6 +214,14 @@ grep -rn "5\.[0-9]\+\.[0-9]\+" --include="*.kts" --include="*.kt" --include="*.m
 - 涉及 UI 的改动应当附截图或录屏；涉及更新与发版的改动应当说明版本号与升级路径。
 - 不得在提交、Issue、PR 或截图中包含账号、密码、Cookie、API Key、签名口令或其他凭据。
 
+Review 与合并：
+
+- 第一轮 review 意见都要回应：要么修改，要么说明为什么不改。
+- 第二轮起只修真问题：会导致行为出错、崩溃、丢数据或有安全隐患的才改；Minor、Trivial、架构建议、代码风格这类回一句「这个 PR 不处理」即可，觉得值得做就另开 Issue 记录。
+- 代码风格检查不作为合并门槛：复杂度、多余括号之类，CodeFactor 标红也不挡合并。
+- 满足两个条件即可合并：编译和测试通过，review 走完一轮。
+- CodeRabbit 仅在开 PR 时自动审一次（配置见根目录 `.coderabbit.yaml`），后续推送不再自动重审，也不把 PR 标为「要求修改」；需要重审时评论 `@coderabbitai review` 手动触发。回应首轮意见后，PR 作者也可以尝试新建一条仅含 `@coderabbitai approve` 的顶层评论关闭其评审讨论（是否允许触发与提交审批取决于仓库配置，不会自动合并 PR，也不会绕过 GitHub 的其他合并要求）。
+
 ## 4. 构建、测试与模块边界
 
 - 本地环境：JDK 21、Android SDK 37。构建命令见 [`README.md`](README.md)。
