@@ -26,8 +26,6 @@ on:
       - 'core/**'
       - 'data/**'
       - 'app/build.gradle.kts'
-      - 'app/src/main/assets/games/merge/**'
-      - 'app/src/main/res/drawable-nodpi/hop_landmark_*.webp'
       - 'app/src/main/java/com/xjtu/toolbox/auth/MfaDialogHost.kt'
       - 'LICENSE'
       - 'THIRD_PARTY_NOTICES.md'
