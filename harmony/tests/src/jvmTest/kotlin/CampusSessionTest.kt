@@ -1028,6 +1028,54 @@ class CampusSessionTest {
         assertNull(proxy.libraryUrl(Url("https://example.invalid/my/")))
     }
 
+    @Test
+    fun fitnessReadRecoveryRebuildsTheSignedRequestButWriteDoesNotReplay() = runBlocking {
+        val wire = com.xjtu.toolbox.fitness.FitnessWire
+        val launchBase = wire.H5_HOME_URL
+        var starts = 0
+        val tokensSeen = mutableListOf<String>()
+        var writes = 0
+        withSession(handler = { request ->
+            val url = request.url.toString()
+            when (url) {
+                wire.LOGIN_URL -> {
+                    starts++
+                    redirect("$launchBase?uid=fixture&school_id=school&term_id=term&student_num=fixture&card_id=card&nonce=111111&user_type=2&token=token-$starts")
+                }
+                wire.USER_INFO_URL -> respond("""{"status":1,"data":{"number":"fixture"}}""")
+                "${wire.LEGACY_API_ROOT}/Index/checkLogin" -> respond("""{"status":1}""")
+                "${wire.API_V3}/WpCourse/myCourse" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals(wire.ORIGIN, request.headers["Origin"])
+                    val encrypted = request.bodyText().split('&').single { it.startsWith("data=") }.substringAfter('=')
+                    val clear = assertIs<kotlinx.serialization.json.JsonObject>(
+                        wire.decryptPayload(URLDecoder.decode(encrypted, Charsets.UTF_8)),
+                    )
+                    tokensSeen += clear["token"].toString()
+                    if (tokensSeen.size == 1) redirect(CAS_LOGIN) else respond("""{"status":1,"data":[]}""")
+                }
+                "${wire.API_V3}/WpCourse/taskCourse" -> {
+                    writes++
+                    assertEquals(HttpMethod.Post, request.method)
+                    redirect(CAS_LOGIN)
+                }
+                else -> error("Unexpected fixture request: ${request.url.encodedPath}")
+            }
+        }) { session ->
+            assertEquals("[]", session.sportsCall("WpCourse/myCourse", mapOf("term_id" to "term"), false, false).toString())
+            assertEquals(listOf("\"token-1\"", "\"token-2\""), tokensSeen)
+            assertEquals(2, starts)
+            assertFailsWith<AuthExpiredException> {
+                session.sportsCall("WpCourse/taskCourse", mapOf("course_id" to "fixture"), false, true)
+            }
+            assertFailsWith<IllegalArgumentException> {
+                session.sportsCall("WpCourse/taskCourse", mapOf("course_id" to "fixture"), false, false)
+            }
+            assertEquals(1, writes)
+            assertEquals(2, starts)
+        }
+    }
+
     private suspend fun withSession(
         mfa: MfaCoordinator = MfaCoordinator(),
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,

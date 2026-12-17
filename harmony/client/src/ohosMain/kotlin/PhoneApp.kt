@@ -83,7 +83,7 @@ private val nativePages = setOf(
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
-    AppRoute.Library,
+    AppRoute.Library, AppRoute.Fitness,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
@@ -711,6 +711,44 @@ internal fun PhoneApp() {
                                             onBack = ::back,
                                             onOpenIclassface = { open(AppRoute.Iclassface) },
                                         )
+                                        current == AppRoute.Fitness && active != null -> {
+                                            val accountId = active.accountId
+                                            val services = remember(epoch, accountId) { HarmonySports(accounts, epoch) }
+                                            val writes = remember(accountId) { sportsWriteStore(accountId) }
+                                            val calendar = remember(epoch, accountId, schedule) {
+                                                com.xjtu.toolbox.sports.SportsScheduleCalendar(
+                                                    schedule.screenCache, { teaching },
+                                                    { accounts.ownsSession(epoch, accountId) },
+                                                )
+                                            }
+                                            com.xjtu.toolbox.sports.MobileCampusSportsScreen(
+                                                services.sports, services.fitness, "${accountId}_$epoch",
+                                                onBack = ::back,
+                                                onOpenWeb = { open(AppRoute.Browser(it)) },
+                                                onScoreLoaded = { year, score ->
+                                                    scope.launch {
+                                                        accounts.withIdentityLock {
+                                                            if (accounts.ownsSession(epoch, accountId)) {
+                                                                val stat = com.xjtu.toolbox.home.fitnessHomeStat(year.name, score)
+                                                                MobileHomeSummaries.push(schedule.screenCache, AppRoute.Fitness,
+                                                                    stat.value, stat.detail, stat.lines)
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                loadTermStart = calendar::start,
+                                                writeStore = writes,
+                                                enrollYear = {
+                                                    hello?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }?.grade
+                                                        ?: com.xjtu.toolbox.profile.StudentInfoCache.cachedPublic(
+                                                            KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(accountId)),
+                                                        )?.parts?.flatMap { it.rows.flatten() }
+                                                            ?.firstOrNull { "年级" in it.caption }?.value
+                                                            ?.let { Regex("""\d{4}""").find(it)?.value?.toIntOrNull() }
+                                                            ?.takeIf { it in 1990..2100 }
+                                                },
+                                            )
+                                        }
                                         current == AppRoute.Iclassface -> com.xjtu.toolbox.iclassface.IclassfaceScreen(
                                             source = remember(epoch) { accounts.checkins(epoch, interactive = true) },
                                             onBack = ::back,

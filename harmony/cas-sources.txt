@@ -73,3 +73,9 @@
 **/library/LibraryTransport.kt
 **/library/LibraryBookingQuery.kt
 **/library/LibrarySeatPage.kt
+**/fitness/FitnessWire.kt
+**/fitness/CampusSportsService.kt
+**/fitness/CampusSportsContract.kt
+**/fitness/CampusFitnessApi.kt
+**/sports/SportsScheduleCalendar.kt
+**/fitness/FitnessScoreSource.kt

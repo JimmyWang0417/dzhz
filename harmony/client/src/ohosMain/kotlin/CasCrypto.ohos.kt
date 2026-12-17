@@ -78,19 +78,22 @@ internal actual fun casRsaPkcs1(spki: ByteArray, message: ByteArray): ByteArray 
     }
 }
 
-internal actual fun casSha256(message: ByteArray): ByteArray = memScoped {
+internal actual fun casSha256(message: ByteArray): ByteArray = digest("SHA256", 32, message)
+internal actual fun casMd5(message: ByteArray): ByteArray = digest("MD5", 16, message)
+
+private fun digest(algorithm: String, size: Int, message: ByteArray): ByteArray = memScoped {
     val digest = alloc<CPointerVar<OH_CryptoDigest>> { value = null }
     try {
-        checkCrypto("SHA-256 creation", OH_CryptoDigest_Create("SHA256", digest.ptr))
+        checkCrypto("$algorithm creation", OH_CryptoDigest_Create(algorithm, digest.ptr))
         val digestHandle = checkNotNull(digest.value)
         if (message.isNotEmpty()) {
             withCryptoInput(message) { input ->
-                checkCrypto("SHA-256 update", OH_CryptoDigest_Update(digestHandle, input))
+                checkCrypto("$algorithm update", OH_CryptoDigest_Update(digestHandle, input))
             }
         }
-        cryptoOutput("SHA-256 finalization") { output ->
+        cryptoOutput("$algorithm finalization") { output ->
             OH_CryptoDigest_Final(digestHandle, output)
-        }.also { check(it.size == 32) { "Unexpected SHA-256 digest size" } }
+        }.also { check(it.size == size) { "Unexpected $algorithm digest size" } }
     } finally {
         digest.value?.let { OH_DigestCrypto_Destroy(it) }
     }
@@ -155,24 +158,32 @@ private fun checkCrypto(operation: String, status: OH_Crypto_ErrCode) {
 }
 
 /** AES-CFB is provided by CryptoArchitectureKit. No key material goes through ArkTS. */
-internal fun aesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray = memScoped {
-    require(key.size == 16)
+internal fun aesCfb128(key: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray =
+    aes128("AES128|CFB|NoPadding", key, key, input, decrypt).also { check(it.size == input.size) }
+
+internal actual fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray =
+    aes128("AES128|CBC|PKCS7", key, iv, input, decrypt)
+
+private fun aes128(algorithm: String, key: ByteArray, iv: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray = memScoped {
+    require(key.size == 16 && iv.size == 16)
     val generator = alloc<CPointerVar<OH_CryptoSymKeyGenerator>> { value = null }
     val secret = alloc<CPointerVar<OH_CryptoSymKey>> { value = null }
     val cipher = alloc<CPointerVar<OH_CryptoSymCipher>> { value = null }
     val params = alloc<CPointerVar<OH_CryptoSymCipherParams>> { value = null }
     try {
         checkCrypto("AES importer", OH_CryptoSymKeyGenerator_Create("AES128", generator.ptr))
-        checkCrypto("AES cipher", OH_CryptoSymCipher_Create("AES128|CFB|NoPadding", cipher.ptr))
+        checkCrypto("AES cipher", OH_CryptoSymCipher_Create(algorithm, cipher.ptr))
         checkCrypto("AES parameters", OH_CryptoSymCipherParams_Create(params.ptr))
         withCryptoInput(key) { bytes ->
             checkCrypto("AES key", OH_CryptoSymKeyGenerator_Convert(generator.value, bytes, secret.ptr))
+        }
+        withCryptoInput(iv) { bytes ->
             checkCrypto("AES IV", OH_CryptoSymCipherParams_SetParam(params.value, CRYPTO_IV_DATABLOB, bytes))
             val mode = if (decrypt) CRYPTO_DECRYPT_MODE else CRYPTO_ENCRYPT_MODE
             checkCrypto("AES initialization", OH_CryptoSymCipher_Init(cipher.value, mode, secret.value, params.value))
             withCryptoInput(input) { data ->
-                cryptoOutput("AES-CFB") { out -> OH_CryptoSymCipher_Final(cipher.value, data, out) }
-            }.also { check(it.size == input.size) }
+                cryptoOutput(algorithm) { out -> OH_CryptoSymCipher_Final(cipher.value, data, out) }
+            }
         }
     } finally {
         cipher.value?.let { OH_CryptoSymCipher_Destroy(it) }

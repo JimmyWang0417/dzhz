@@ -39,6 +39,13 @@ class FitnessProtocolTest {
     }
 
     @Test
+    fun expiryMessageDoesNotInspectNoticeContent() {
+        assertEquals(true, sportsAuthFailure("登录信息失效"))
+        assertEquals(true, sportsAuthFailure("\"获取登录信息失败！\""))
+        assertEquals(false, sportsAuthFailure("""{"status":1,"data":{"content":"遇到登录信息失效，请刷新后重试"}}"""))
+    }
+
+    @Test
     fun extract_readsFragmentNotQuery() {
         val launch = FitnessProtocol.extractLaunch(
             callback(query = "token=query-token&sign=query-sign")

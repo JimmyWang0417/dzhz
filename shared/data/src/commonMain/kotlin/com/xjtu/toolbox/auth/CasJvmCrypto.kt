@@ -18,3 +18,15 @@ internal fun casRsaPkcs1(spki: ByteArray, message: ByteArray): ByteArray {
 
 internal fun casSha256(message: ByteArray): ByteArray =
     java.security.MessageDigest.getInstance("SHA-256").digest(message)
+
+internal fun casMd5(message: ByteArray): ByteArray =
+    java.security.MessageDigest.getInstance("MD5").digest(message)
+
+internal fun casAesCbc128(key: ByteArray, iv: ByteArray, input: ByteArray, decrypt: Boolean): ByteArray {
+    require(key.size == 16 && iv.size == 16)
+    return Cipher.getInstance("AES/CBC/PKCS5Padding").run {
+        val mode = if (decrypt) Cipher.DECRYPT_MODE else Cipher.ENCRYPT_MODE
+        init(mode, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
+        doFinal(input)
+    }
+}

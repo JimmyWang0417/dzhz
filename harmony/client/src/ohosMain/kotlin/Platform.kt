@@ -97,10 +97,25 @@ internal fun discardLegacyCampusCaches(directory: String) {
 }
 
 // One atomic snapshot per namespace, in the app's private filesDir. Never store credentials here.
-internal class FileStore(private val path: String? = null, retainCorrupt: Boolean = false) : KeyValueStore {
+internal fun reconciliationStore(name: String): KeyValueStore = synchronized(guard) {
+    require(name.startsWith("sports_pending_write_"))
+    stores.getOrPut(name) {
+        FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), requireReadable = true)
+    }
+}
+
+internal class FileStore(
+    private val path: String? = null,
+    retainCorrupt: Boolean = false,
+    private val requireReadable: Boolean = false,
+) : KeyValueStore {
+    private var readFailed = false
     private fun read(): Map<String, String> {
         if (path == null) return emptyMap()
-        val file = fopen(path, "rb") ?: return emptyMap()
+        val file = fopen(path, "rb") ?: run {
+            check(!requireReadable || errno == ENOENT)
+            return emptyMap()
+        }
         try {
             check(fseek(file, 0, SEEK_END) == 0)
             val size = ftell(file)
@@ -112,10 +127,14 @@ internal class FileStore(private val path: String? = null, retainCorrupt: Boolea
         } finally { fclose(file) }
     }
     private var data = runCatching { read() }.getOrElse {
-        if (retainCorrupt && path != null) rename(path, "$path.bad")
+        readFailed = requireReadable
+        if (!readFailed && retainCorrupt && path != null) rename(path, "$path.bad")
         emptyMap()
     }
+
+    private fun checkReadable() = check(!readFailed) { "本地办理记录无法读取" }
     private fun edit(change: MutableMap<String, String>.() -> Unit) = synchronized(guard) {
+        checkReadable()
         val next = data.toMutableMap().apply(change)
         if (path == null) { data = next; return@synchronized }
         val bytes = Json.encodeToString(next).encodeToByteArray()
@@ -128,7 +147,10 @@ internal class FileStore(private val path: String? = null, retainCorrupt: Boolea
         check(rename("$path.new", path) == 0)
         data = next
     }
-    override fun getString(key: String) = synchronized(guard) { data[key] }
+    override fun getString(key: String) = synchronized(guard) {
+        checkReadable()
+        data[key]
+    }
     override fun putString(key: String, value: String?) = edit { if (value == null) remove(key) else put(key, value) }
     override fun getBoolean(key: String, default: Boolean) = getString(key)?.toBooleanStrictOrNull() ?: default
     override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())

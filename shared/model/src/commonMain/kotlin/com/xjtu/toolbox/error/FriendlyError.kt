@@ -7,6 +7,9 @@ import kotlinx.coroutines.CancellationException
 /** 「登录态失效」这一类失败。 */
 interface SessionExpiredFailure
 
+/** The operation belongs to a campus account that is no longer active. */
+interface AccountSwitchedFailure
+
 /** 消息本身就是给用户看的中文短句的异常（应用自己抛的，例如 `账号或密码无效`）。 */
 interface UserFacingFailure
 

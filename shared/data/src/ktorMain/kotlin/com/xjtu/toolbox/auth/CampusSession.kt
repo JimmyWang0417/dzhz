@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.fitness.*
+import kotlinx.serialization.json.JsonElement
 import com.xjtu.toolbox.library.LibraryBookingQuery
 import com.xjtu.toolbox.library.LibraryRequest
 import com.xjtu.toolbox.library.LibraryResponse
@@ -152,6 +154,7 @@ internal class CampusSession(
                     LoginType.ATTENDANCE -> AttendanceLogin(client, visitor, key, identityType.value.toXjtuLoginAccountType())
                     LoginType.ICLASSFACE -> com.xjtu.toolbox.iclassface.IclassfaceLogin(client, visitor, key)
                     LoginType.COUPON -> CouponLogin(client, visitor, key)
+                    LoginType.FITNESS -> KtorFitnessLogin(client, visitor, key)
                     LoginType.LIBRARY -> LibraryLogin(client, visitor, key, LIBRARY_GATEWAY)
                     else -> throw IllegalArgumentException("不支持的认证类型")
                 }
@@ -376,6 +379,66 @@ internal class CampusSession(
     suspend fun requestTranscript(request: CasRequest): CasResponse = inSession {
         require(casAtSite(request.url, DzpzLogin.HOST) && request.json == null)
         requestSite(LoginType.DZPZ, request, interactive = true, sameOriginOnly = true)
+    }
+
+    internal suspend fun sportsModule(module: SportsFitnessModule): String = inSession {
+        val site = ensure(LoginType.FITNESS, interactive = true) as KtorFitnessLogin
+        FitnessWire.buildModuleUrl(site.tokens(), module.url)
+    }
+
+    internal suspend fun sportsCall(path: String, fields: Map<String, Any>, legacy: Boolean, write: Boolean): JsonElement {
+        val changes = setOf("WpCourse/taskCourse", "WpCourse/addFavorite")
+        require((path in changes) == write && (!write || !legacy))
+        val (status, text) = fitnessCall(write) { sportsRequest(it.tokens(), path, fields, legacy) }
+        if (status !in 200..299) {
+            if (write) throw SportsWriteUncertainException(IOException("HTTP $status"))
+            FitnessWire.checkNotServerError(status)
+            throw CampusSportsFailure("学校体育服务响应 $status")
+        }
+        return try {
+            decodeSportsResponse(text, requireAcknowledgement = write, keepEnvelope = path == "fitness/getGraduationScore")
+        } catch (failure: CampusSportsFailure) {
+            throw failure
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            if (write) throw SportsWriteUncertainException(failure)
+            throw CampusSportsFailure("学校体育服务返回的数据无法解析")
+        }
+    }
+
+    internal suspend fun fitnessScoreBody(path: String, fields: Map<String, String>, legacy: Boolean): String {
+        val (status, text) = fitnessCall(write = false) { it.scoreRequest(path, fields, legacy) }
+        FitnessWire.checkNotServerError(status)
+        if (status !in 200..299) throw CampusSportsFailure("学校体育服务响应 $status")
+        return text
+    }
+
+    private suspend fun fitnessCall(write: Boolean, request: (KtorFitnessLogin) -> CasRequest): Pair<Int, String> = inSession {
+        for (attempt in 0..1) {
+            val site = ensure(LoginType.FITNESS, interactive = true, fresh = attempt != 0) as KtorFitnessLogin
+            val call = request(site)
+            check(casAtSite(call.url, FitnessWire.TARGET_HOST) && call.form != null)
+            val response = try {
+                client.exchange(call, followRedirects = false)
+            } catch (failure: IOException) {
+                currentCoroutineContext().ensureActive()
+                lifetime.ensureActive()
+                if (write) throw SportsWriteUncertainException(failure)
+                throw failure
+            }
+            lifetime.ensureActive()
+            currentCoroutineContext().ensureActive()
+            val text = response.casText()
+            val redirect = if (response.code in 300..399) {
+                response.casHeader(HttpHeaders.Location)?.let(response.casUrl::casResolve)
+            } else null
+            val expired = response.code == 401 || redirect?.let(XJTULogin::isCasLoginUrl) == true ||
+                (response.code < 500 && (sportsAuthFailure(text) || CasLoginPages.isAuthFailureResponse(text)))
+            if (!expired) return@inSession response.code to text
+            lock.withLock { if (sites[LoginType.FITNESS] === site) sites.remove(LoginType.FITNESS) }
+            if (write || attempt != 0) throw AuthExpiredException("校园体育")
+        }
+        throw AuthExpiredException("校园体育")
     }
 
     internal suspend fun libraryRequest(call: LibraryRequest): LibraryResponse = inSession {

@@ -6,17 +6,19 @@ import com.xjtu.toolbox.schedule.JwxtScheduleSource
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.schedule.TermWeeks
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 
 /** Uses 日程's per-term first Monday, including cached historical terms. */
-internal class SportsScheduleCalendar(
+class SportsScheduleCalendar(
     private val cache: ScheduleCacheStore,
     private val source: suspend () -> JwxtScheduleSource,
     private val isCurrent: () -> Boolean,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
-    suspend fun start(term: SportsTerm): LocalDate = withContext(Dispatchers.IO) {
+    suspend fun start(term: SportsTerm): LocalDate = withContext(dispatcher) {
         checkAccount()
         val code = sportsScheduleTerm(term.name)
             ?: error("无法将乐跑学期与日程对应，请刷新学期列表。")

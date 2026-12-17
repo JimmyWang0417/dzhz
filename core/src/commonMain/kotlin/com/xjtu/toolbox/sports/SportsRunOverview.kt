@@ -27,7 +27,7 @@ import com.xjtu.toolbox.ui.overlay.MorphDialog
 import com.xjtu.toolbox.ui.overlay.rememberElementAnchor
 
 @Composable
-internal fun SportsRunDashboard(
+fun SportsRunDashboard(
     page: SportsPage.Run,
     today: LocalDate = rememberCampusNow().date,
     onRecords: (() -> Unit)? = null,

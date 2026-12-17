@@ -9,14 +9,16 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.error.AccountSwitchedFailure
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.fitness.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import java.util.UUID
+import kotlin.uuid.Uuid
+import kotlin.uuid.ExperimentalUuidApi
 
-internal sealed interface SportsDestination {
+sealed interface SportsDestination {
     data object Home : SportsDestination
     data object Fitness : SportsDestination
     data object Standards : SportsDestination
@@ -33,7 +35,7 @@ internal sealed interface SportsDestination {
     data object RunRules : SportsDestination
 }
 
-internal sealed interface SportsPage {
+sealed interface SportsPage {
     data class Notices(val value: List<SportsFitnessRecord>) : SportsPage
     data class Document(val value: SportsFitnessDocument) : SportsPage
     data class QrCode(val value: String) : SportsPage
@@ -45,16 +47,16 @@ internal sealed interface SportsPage {
         val start: LocalDate? = null, val calendarError: String? = null, val scoreError: String? = null) : SportsPage
 }
 
-internal data class SportsPageState(
+data class SportsPageState(
     val data: SportsPage? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val loadingMore: Boolean = false,
 )
 
-internal data class SportsConfirmation(val detail: SportsCourseDetail, val action: SportsCourseAction)
+data class SportsConfirmation(val detail: SportsCourseDetail, val action: SportsCourseAction)
 
-internal class CampusSportsViewModel(
+class CampusSportsViewModel(
     private var source: CampusSportsSource,
     private val writeStore: SportsWriteStore = SportsWriteStore(),
     /** 入学那一年（档案里的年级）；乐跑学期只列这一学年以后的（#940），不知道就不筛。 */
@@ -248,7 +250,7 @@ internal class CampusSportsViewModel(
             terms.firstOrNull { it.id == term }?.let { termStart(it) }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
+            if (e is AccountSwitchedFailure) throw e
             calendarError = FriendlyError.of(e, "读取日程学期起点")
             null
         }
@@ -387,7 +389,7 @@ internal class CampusSportsViewModel(
                 throw e
             } catch (e: Exception) {
                 failure(e)
-                if (started && (acknowledged || e is SportsWriteUncertainException || e is com.xjtu.toolbox.auth.AccountSwitchedException)) {
+                if (started && (acknowledged || e is SportsWriteUncertainException || e is AccountSwitchedFailure)) {
                     writeUncertain = true
                     confirmation = null
                 } else if (started) {
@@ -410,12 +412,13 @@ internal class CampusSportsViewModel(
         }
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     private suspend fun pendingFor(selected: SportsConfirmation): PendingSportsWrite = PendingSportsWrite(
         if (selected.action == SportsCourseAction.FAVORITE) "favorite" else "course",
         selected.detail.course.id, selected.detail.termId,
         before = if (selected.action == SportsCourseAction.FAVORITE) selected.detail.favorite.toString()
             else source.courses(selected.detail.termId, SportsCourseList.MINE).items.any { it.id == selected.detail.course.id }.toString(),
-    ).copy(attempt = UUID.randomUUID().toString())
+    ).copy(attempt = Uuid.random().toString())
 
     private fun failure(error: Exception) {
         if (error is SessionExpiredFailure) authExpired = true

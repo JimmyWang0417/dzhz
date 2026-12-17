@@ -927,6 +927,7 @@ private class PageEnv(
                     com.xjtu.toolbox.data.DataCache(fitnessContext, account),
                     { session.ensureLogin(userInitiated = false) },
                     { com.xjtu.toolbox.account.AccountContext.switchEpoch == sportsEpoch },
+                    dispatcher = Dispatchers.IO,
                 )
             }
             WithSite("fitness") { site ->

@@ -96,7 +96,7 @@ private fun LazyListScope.sportsRunRecords(
 }
 
 /** Keep A/B entries together by month and date; unclassified entries only appear in All. */
-internal fun runRecordGroups(
+fun runRecordGroups(
     records: List<SportsRunRecord>, kind: SportsRunKind?, month: String, start: LocalDate?,
 ): List<Pair<String, List<SportsRunRecord>>> = records
     .filter { kind == null || it.kind == kind }

@@ -47,7 +47,13 @@ class CampusFitnessApiTest {
 
     @Test fun moduleLaunchRejectsForeignOriginsAndSignsOnlySchoolUrls() {
         val tokens = mapOf("uid" to "test-user", "token" to "test-token", "school_id" to "test-school", "student_num" to "test-student")
-        for (url in listOf("https://example.com/view", "//example.com/view", "javascript:alert(1)", "http://tyxylp.xjtu.edu.cn/test")) {
+        val disallowed = listOf(
+            "https://example.com/view", "//example.com/view", "javascript:alert(1)", "http://tyxylp.xjtu.edu.cn/test",
+            "/bdlp_h5_fitness_test/view/../../outside",
+            "/bdlp_h5_fitness_test/view/%2E%2e/%2E%2e/outside",
+            "/bdlp_h5_fitness_test/view/test%2f..%2foutside",
+        )
+        for (url in disallowed) {
             assertFails { FitnessProtocol.buildModuleUrl(tokens, url) }
         }
         val url = FitnessProtocol.buildModuleUrl(tokens, "/bdlp_h5_fitness_test/view/fitness/homepage/graduation.html").toHttpUrl()

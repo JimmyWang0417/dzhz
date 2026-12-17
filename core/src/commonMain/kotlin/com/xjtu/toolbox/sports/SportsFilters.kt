@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 
 /** COUI 分类胶囊与边缘渐隐。 */
 @Composable
-internal fun SportsFilters(tabs: List<String>, selectedTabIndex: Int, onCard: Boolean = false, onTabSelected: (Int) -> Unit) {
+fun SportsFilters(tabs: List<String>, selectedTabIndex: Int, onCard: Boolean = false, onTabSelected: (Int) -> Unit) {
     if (tabs.isEmpty()) return
     AppChipTabRow(options = tabs.indices.toList(), selected = selectedTabIndex.coerceIn(tabs.indices),
         onSelect = onTabSelected, label = { tabs[it] },

@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.error.UserFacingFailure
+import com.xjtu.toolbox.error.AccountSwitchedFailure
 import kotlinx.io.IOException
 
 /** Shared CAS transition loop. The caller owns the site lock and identity generation. */
@@ -81,7 +82,7 @@ class PasswordInvalidatedException(
 class MfaCancelledException(val siteName: String) : IOException("${siteName}的登录验证已取消"), UserFacingFailure
 
 /** 登录还没完成就切换了账号，这次登录已作废。 */
-class AccountSwitchedException(val siteName: String) : IOException("已切换账号，${siteName}的登录已取消"), UserFacingFailure
+class AccountSwitchedException(val siteName: String) : IOException("已切换账号，${siteName}的登录已取消"), UserFacingFailure, AccountSwitchedFailure
 
 class LoginCooldownException(
     val siteName: String,
