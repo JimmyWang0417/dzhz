@@ -198,6 +198,25 @@ class GuestSmokeTest(unittest.TestCase):
         ui.command.assert_called_once_with('shell', 'uitest', 'uiInput', 'inputText', 20, 40, 'jwxt.xjtu.edu.cn/')
         ui.snapshot.assert_not_called()
 
+    def test_webvpn_does_not_accept_stale_or_incorrect_output(self):
+        page = {'网址转换': (1, 1), '校内网址（如 kq.xjtu.edu.cn/）': (20, 40),
+                '转换': (4, 4), 'WebVPN → 原始': (8, 8)}
+        wrong = {'转换结果': (5, 5), 'https://example.org/': (6, 6), '用 WebVPN 打开': (7, 7)}
+        for stale in (True, False):
+            with self.subTest(stale=stale):
+                ui = Mock()
+                ui.find.return_value = (400, 1520)
+                ui.locate.return_value = (400, 730)
+                ui.controls.side_effect = [dict(page, **wrong) if stale else page] + [wrong] * 100
+                with patch.object(smoke.time, 'sleep'), patch.object(smoke.time, 'monotonic', side_effect=range(1000)):
+                    with self.assertRaisesRegex(RuntimeError, 'already contains' if stale else 'WebVPN local output'):
+                        smoke.check_webvpn(ui)
+                if stale:
+                    ui.command.assert_not_called()
+                    ui.click.assert_not_called()
+                else:
+                    ui.click.assert_called_once_with('转换')
+
     def test_webvpn_fails_before_typing_if_the_tile_opens_a_website(self):
         ui = Mock()
         ui.find.return_value = (400, 1520)

@@ -382,12 +382,15 @@ def check_webvpn(ui):
     open_home_service(ui, 'WebVPN')
     field = '校内网址（如 kq.xjtu.edu.cn/）'
     page = expect_guest(ui, 'WebVPN converter', '网址转换', field, '转换', 'WebVPN → 原始')
-    x, y = page[field]
-    ui.command('shell', 'uitest', 'uiInput', 'inputText', x, y, 'jwxt.xjtu.edu.cn/')
-    ui.find('jwxt.xjtu.edu.cn/', wait=10)
-    ui.click('转换')
     expected = ('https://webvpn.xjtu.edu.cn/https/77726476706e69737468656265737421'
                 'fae05988692862446b468ca88d1b203b/')
+    # ArkUI can expose the field label but omit its editable text. Require a
+    # transition from no result to the exact known answer after conversion.
+    if '转换结果' in page or expected in page:
+        raise RuntimeError('WebVPN converter already contains a result')
+    x, y = page[field]
+    ui.command('shell', 'uitest', 'uiInput', 'inputText', x, y, 'jwxt.xjtu.edu.cn/')
+    ui.click('转换')
     expect_guest(ui, 'WebVPN local output', '转换结果', expected, '用 WebVPN 打开')
     print('PASS shared WebVPN converter and original APK known-answer vector')
 
