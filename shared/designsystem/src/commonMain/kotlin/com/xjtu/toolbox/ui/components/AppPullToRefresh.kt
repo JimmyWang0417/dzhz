@@ -4,7 +4,14 @@ import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -22,6 +29,11 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 /**
  * miuix 下拉刷新，带中文提示。[scrollBehavior] 是本页 COUI 顶栏的折叠行为：
  * 下拉要先把顶栏展开到底，展开完才算下拉。[topPadding] 是指示器让出的顶栏高度。
+ *
+ * [isRefreshing] 是数据还在不在拉，**不直接交给 miuix**：miuix 刷新圈停着的整段时间里会吃掉
+ * 全部滚动，拉得久的页面（首页要把各服务挨个拉一遍）就一直滑不动（#1055）。所以刷新圈最多停
+ * [REFRESH_HOLD_MS] 就收起，数据在后台接着拉，收起时还没拉完提示「在后台刷新」。
+ * [indicateBackgroundLoad] = false：不是下拉引起的加载（打开页面、切回前台）不弹刷新圈。
  */
 @Composable
 fun AppPullToRefresh(
@@ -31,8 +43,35 @@ fun AppPullToRefresh(
     scrollBehavior: CouiTopBarScrollBehavior? = null,
     topPadding: Dp = 0.dp,
     state: PullToRefreshState = rememberPullToRefreshState(),
+    indicateBackgroundLoad: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val loading by rememberUpdatedState(isRefreshing)
+    // 交给 miuix 的那份：只管刷新圈停不停，和数据拉没拉完分开
+    var spinning by remember { mutableStateOf(false) }
+    var spinSeq by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isRefreshing, indicateBackgroundLoad) {
+        if (isRefreshing && indicateBackgroundLoad && !spinning) {
+            spinning = true
+            spinSeq++
+        }
+    }
+    LaunchedEffect(spinSeq) {
+        if (spinSeq == 0) return@LaunchedEffect
+        // 拉完了就跟着收；拉得久的到点先收，滚动交还给列表。按帧时钟计时，和刷新圈的动画同一个钟
+        var sawLoading = loading
+        val start = withFrameMillis { it }
+        while (withFrameMillis { it } - start < REFRESH_HOLD_MS) {
+            if (loading) sawLoading = true else if (sawLoading) break
+        }
+        spinning = false
+    }
+    val onPulled: () -> Unit = {
+        // 已经在拉（被动加载没弹圈时用户又下拉）就并进这一轮，不重复发请求
+        if (!loading) onRefresh()
+        spinning = true
+        spinSeq++
+    }
     val gate = com.xjtu.toolbox.ui.glass.LocalTopBarScrollGate.current
     val bridge = scrollBehavior?.let { rememberMiuixBridge(it, gate) }
     if (scrollBehavior != null) {
@@ -42,13 +81,13 @@ fun AppPullToRefresh(
         }
     }
     PullToRefresh(
-        isRefreshing = isRefreshing,
-        onRefresh = onRefresh,
+        isRefreshing = spinning,
+        onRefresh = onPulled,
         modifier = modifier,
         pullToRefreshState = state,
         contentPadding = PaddingValues(top = topPadding),
         topAppBarScrollBehavior = bridge,
-        refreshTexts = RefreshTexts,
+        refreshTexts = if (isRefreshing) BackgroundRefreshTexts else RefreshTexts,
     ) {
         // 里面的列表据此把实际滚动位置报给顶栏（见 LocalCouiScrollReporter）；未传 scrollBehavior 时保留外层骨架的 reporter
         val parentReporter = com.xjtu.toolbox.ui.glass.LocalCouiScrollReporter.current
@@ -92,5 +131,11 @@ private fun rememberMiuixBridge(
     }
 }
 
+/** 刷新圈最多停这么久（毫秒，从转到位算起），过后收起、滚动交还给列表，数据在后台接着拉。 */
+const val REFRESH_HOLD_MS = 600L
+
 // miuix 默认是英文；顺序固定：下拉中、可松手、刷新中、刷新完成
 private val RefreshTexts = listOf("下拉刷新", "松手刷新", "正在刷新…", "都是最新的了")
+
+// 刷新圈收起时数据还没拉完：最后一句不能说「都是最新的了」
+private val BackgroundRefreshTexts = RefreshTexts.dropLast(1) + "在后台刷新"

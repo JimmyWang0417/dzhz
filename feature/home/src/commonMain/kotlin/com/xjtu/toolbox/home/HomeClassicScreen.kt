@@ -221,6 +221,7 @@ fun HomeClassicScreen(
                 searchContent = topBarSearch,
                 searching = searching,
                 alignWithGreeting = masthead,
+                refreshing = host.pullRefreshing,
             )
         }
     }

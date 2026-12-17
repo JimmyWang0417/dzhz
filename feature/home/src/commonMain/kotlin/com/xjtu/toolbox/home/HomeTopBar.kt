@@ -10,6 +10,14 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -82,6 +90,8 @@ internal fun HomeTopBar(
     onHomeSettings: () -> Unit = {},
     onSaveEdit: () -> Unit = {},
     alignWithGreeting: Boolean = false,
+    /** 首页下拉刷新还在后台拉：头像露出来、外圈转一道细环（#1055）。 */
+    refreshing: Boolean = false,
 ) {
     // 经 rememberUpdatedState 读最新的 progress：刊头量完高度后折叠区间会变，只记第一份会判早。
     // 折叠判据放 derivedStateOf：滚动时每帧都在变，直接读会让整条顶栏跟着重组。
@@ -169,7 +179,7 @@ internal fun HomeTopBar(
                         .graphicsLayer { alpha = avatarAlpha },
                 ) {
                     AnimatedContent(editing, transitionSpec = { BarSwap }, label = "barLeading") { edit ->
-                        if (!edit) HomeBarAvatar(progress)
+                        if (!edit) HomeBarAvatar(progress, refreshing)
                     }
                 }
                 if (!editing && searchContent != null) {
@@ -231,17 +241,57 @@ internal fun HomeTopBar(
     }
 }
 
-/** 顶栏左侧的「交小西」头像：随上滑淡入、由 0.78 放大到 1，停在顶部时看不见。 */
+/**
+ * 顶栏左侧的「交小西」头像：随上滑淡入、由 0.78 放大到 1，停在顶部时看不见。
+ * [refreshing] 时停在顶部也露出来，外圈转一道细环；下拉圈早早收起后，靠它知道后台还在拉（#1055）。
+ */
 @Composable
-private fun HomeBarAvatar(progress: () -> Float) {
-    JiaoxiaoxiAvatar(
-        Modifier.size(28.dp).graphicsLayer {
-            val f = progress()
-            alpha = f
-            scaleX = 0.78f + 0.22f * f
-            scaleY = scaleX
-        },
+private fun HomeBarAvatar(progress: () -> Float, refreshing: Boolean) {
+    val busy = animateFloatAsState(
+        if (refreshing) 1f else 0f,
+        tween(if (refreshing) 220 else 360),
+        label = "homeBarBusy",
     )
+    val ringColor = MiuixTheme.colorScheme.primary
+    // 环画在头像格子外面：这一层不能带 graphicsLayer，带了透明度会进离屏图，格子外的部分被裁掉
+    Box(
+        Modifier.size(28.dp).then(
+            if (busy.value > 0f) Modifier.busyRing(ringColor, alpha = { busy.value }) else Modifier,
+        ),
+    ) {
+        JiaoxiaoxiAvatar(
+            Modifier.matchParentSize().graphicsLayer {
+                val f = maxOf(progress(), busy.value)
+                alpha = f
+                scaleX = 0.78f + 0.22f * f
+                scaleY = scaleX
+            },
+        )
+    }
+}
+
+/** 头像外圈的转环：一圈淡底加一段弧。只在要显示时挂上，平时不跑无限动画。 */
+@Composable
+private fun Modifier.busyRing(color: Color, alpha: () -> Float): Modifier {
+    val angle = rememberInfiniteTransition(label = "homeBarRing").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "homeBarRingAngle",
+    )
+    return drawBehind {
+        val stroke = 1.5.dp.toPx()
+        val radius = size.minDimension / 2f + 2.5.dp.toPx() + stroke / 2f
+        val topLeft = Offset(center.x - radius, center.y - radius)
+        val arcSize = Size(radius * 2f, radius * 2f)
+        val a = alpha()
+        drawCircle(color, radius, center, alpha = 0.18f * a, style = Stroke(stroke))
+        drawArc(
+            color, angle.value - 90f, 100f, useCenter = false,
+            topLeft = topLeft, size = arcSize, alpha = a,
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+    }
 }
 
 /** 顶栏在常规 / 编辑两套按钮之间切换：旧的缩小淡出，新的放大淡入。 */

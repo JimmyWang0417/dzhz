@@ -1074,6 +1074,8 @@ private fun WeekPage(
     val overlayFriend = d.overlayFriend
     AppPullToRefresh(
         isRefreshing = vm.isRefreshingFromNetwork,
+        // 打开页面先画缓存、后台联网那一轮不弹刷新圈，免得一进来就滑不动（#1055）
+        indicateBackgroundLoad = false,
         // 考试倒计时横幅在每个 tab 上都常驻，下拉刷新时顺带把它也刷了。
         onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
         scrollBehavior = refresh.scrollBehavior,
@@ -1137,6 +1139,8 @@ private fun TodayPage(
     val vm = s.vm
     AppPullToRefresh(
         isRefreshing = vm.isRefreshingFromNetwork,
+        // 打开页面先画缓存、后台联网那一轮不弹刷新圈，免得一进来就滑不动（#1055）
+        indicateBackgroundLoad = false,
         onRefresh = { vm.refreshSchedule(); vm.refreshExams() },
         scrollBehavior = refresh.scrollBehavior,
         topPadding = refresh.topPadding,
