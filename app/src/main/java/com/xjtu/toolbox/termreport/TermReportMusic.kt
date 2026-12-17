@@ -21,11 +21,6 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 学期手账的背景音乐：知晏、Zenn白景《当此刻听见你我》。 */
-internal const val TERM_SONG_ID = 3332739305L
-
-/** 年度手账的背景音乐：欧阳娜娜、Wing《我们终将在音乐里相遇》（纯音乐）。 */
-internal const val YEAR_SONG_ID = 2107579370L
 private const val MAX_VOLUME = 0.6f
 
 /**
@@ -47,8 +42,6 @@ private suspend fun resolveSongUrl(songId: Long): String? = withContext(Dispatch
         }
     }.getOrNull()
 }
-
-internal enum class MusicState { OFF, LOADING, PLAYING }
 
 /** 看总结时循环放背景音乐（[songId] 网易云歌曲 id）；[playing] 为 false 或 App 退到后台时暂停，取不到直链或播放失败时回调 [onFailed]。 */
 @Composable
