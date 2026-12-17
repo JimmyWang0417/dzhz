@@ -673,9 +673,6 @@ val COMMUNITY_GREEN = Color(0xFF2DA44E)
 val COMMUNITY_PURPLE = Color(0xFF8250DF)
 val COMMUNITY_ORANGE = Color(0xFFBC4C00)
 
-/** 宿主提供的诊断信息（App 版本、机型、系统）；null = 这一端不提供，发帖页不出现相关入口（#463）。 */
-val LocalCommunityDiagnostics = androidx.compose.runtime.staticCompositionLocalOf<(() -> String)?> { null }
-
 private const val DIAGNOSTICS_HEADER = "> ### 诊断信息"
 
 internal fun hasDiagnostics(body: String): Boolean = body.lines().any { it.trim() == DIAGNOSTICS_HEADER }

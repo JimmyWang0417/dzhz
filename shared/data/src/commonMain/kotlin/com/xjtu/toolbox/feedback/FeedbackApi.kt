@@ -1,11 +1,9 @@
 package com.xjtu.toolbox.feedback
 
-import com.xjtu.toolbox.network.HttpClients
+import kotlinx.coroutines.*
 import com.xjtu.toolbox.util.AppJson
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.xjtu.toolbox.util.encodeUrlComponent
+import kotlin.concurrent.Volatile
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -13,10 +11,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** 反馈后端（Cloudflare Workers + D1）的客户端。 */
 object FeedbackApi {
@@ -51,15 +45,6 @@ object FeedbackApi {
     val isConfigured: Boolean
         get() = config?.baseUrl?.isNotBlank() ?: false
 
-    private val JSON = "application/json; charset=utf-8".toMediaType()
-
-    private val client: OkHttpClient by lazy {
-        HttpClients.base.newBuilder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-    }
-
     /** 提交一条反馈。 */
     suspend fun submit(
         ticket: String,
@@ -68,9 +53,14 @@ object FeedbackApi {
         contact: String,
         anonId: String,
         version: String? = null,
+    ) = send(ticket, category, content, contact, anonId, version, null)
+
+    internal suspend fun send(
+        ticket: String, category: String, content: String, contact: String, anonId: String,
+        version: String?, device: FeedbackDeviceInfo?,
     ): Unit = withContext(Dispatchers.IO) {
         val cfg = requireConfig()
-        val diag = runCatching { cfg.diagnostics() }.getOrDefault("")
+        val diag = if (device != null || cfg.osLabel.isBlank()) "" else runCatching { cfg.diagnostics() }.getOrDefault("")
         val system = if (diag.isBlank()) cfg.osLabel else "${cfg.osLabel} · $diag"
         val body = buildJsonObject {
             put("ticket", ticket)
@@ -79,14 +69,10 @@ object FeedbackApi {
             put("contact", contact)
             put("anonId", anonId)
             put("version", version ?: cfg.versionLabel)
-            put("device", cfg.deviceLabel)
-            put("system", system)
+            (device?.model ?: cfg.deviceLabel).takeIf { it.isNotBlank() }?.let { put("device", it) }
+            (device?.system ?: system).takeIf { it.isNotBlank() }?.let { put("system", it) }
         }.toString()
-        val req = Request.Builder()
-            .url("${baseUrl(cfg)}/submit")
-            .post(body.toRequestBody(JSON))
-            .build()
-        executeJson(req, "提交反馈")
+        executeJson("${baseUrl(cfg)}/submit", "提交反馈", body)
     }
 
     /** 拉取这些工单号对应的回复（同一工单取最新）。全部失败抛异常，让调用方保留缓存。 */
@@ -97,12 +83,8 @@ object FeedbackApi {
             if (wanted.isEmpty()) return@withContext emptyMap()
             val found = linkedMapOf<String, FeedbackReply>()
             wanted.chunked(20).forEach { batch ->
-                val encoded = URLEncoder.encode(batch.joinToString(","), "UTF-8")
-                val req = Request.Builder()
-                    .url("${baseUrl(cfg)}/replies?tickets=$encoded")
-                    .get()
-                    .build()
-                val json = executeJson(req, "回复拉取失败")
+                val encoded = encodeUrlComponent(batch.joinToString(","))
+                val json = executeJson("${baseUrl(cfg)}/replies?tickets=$encoded", "回复拉取失败")
                 val arr = json["replies"] as? JsonArray ?: return@forEach
                 for (i in 0 until arr.size) {
                     val row = arr[i] as? JsonObject ?: continue
@@ -122,11 +104,7 @@ object FeedbackApi {
     /** 「大家在问」公开问答（D1 聚合 + 边缘缓存）。 */
     suspend fun publicQa(): List<FeedbackPublicQa> = withContext(Dispatchers.IO) {
         val cfg = requireConfig()
-        val req = Request.Builder()
-            .url("${baseUrl(cfg)}/public-qa")
-            .get()
-            .build()
-        val json = executeJson(req, "公开问答拉取失败")
+        val json = executeJson("${baseUrl(cfg)}/public-qa", "公开问答拉取失败")
         val items = json["items"] as? JsonArray ?: return@withContext emptyList()
         buildList {
             for (i in 0 until items.size) {
@@ -158,11 +136,7 @@ object FeedbackApi {
             put("anonId", anonId)
             put("selected", buildJsonArray { selected.forEach { add(JsonPrimitive(it)) } })
         }.toString()
-        val req = Request.Builder()
-            .url("${baseUrl(cfg)}/polls/vote")
-            .post(body.toRequestBody(JSON))
-            .build()
-        executeJson(req, "提交投票失败")
+        executeJson("${baseUrl(cfg)}/polls/vote", "提交投票失败", body)
     }
 
     /** 拉取多个投票的实时计数与参与人数。 */
@@ -173,12 +147,8 @@ object FeedbackApi {
             if (wanted.isEmpty()) return@withContext emptyMap()
             val out = linkedMapOf<String, PollLiveSummary>()
             wanted.chunked(20).forEach { batch ->
-                val encoded = URLEncoder.encode(batch.joinToString(","), "UTF-8")
-                val req = Request.Builder()
-                    .url("${baseUrl(cfg)}/polls/results?ids=$encoded")
-                    .get()
-                    .build()
-                val json = executeJson(req, "投票结果拉取失败")
+                val encoded = encodeUrlComponent(batch.joinToString(","))
+                val json = executeJson("${baseUrl(cfg)}/polls/results?ids=$encoded", "投票结果拉取失败")
                 val polls = json["polls"] as? JsonObject ?: return@forEach
                 for (id in polls.keys) {
                     val obj = polls[id] as? JsonObject ?: continue
@@ -196,16 +166,14 @@ object FeedbackApi {
             out
         }
 
-    private fun executeJson(req: Request, action: String): JsonObject {
-        return client.newCall(req).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            val json = parse(raw)
-            if (!resp.isSuccessful) {
-                val msg = json.text("error").ifBlank { "HTTP ${resp.code}" }
-                error("$action：$msg")
-            }
-            json
+    private suspend fun executeJson(url: String, action: String, body: String? = null): JsonObject {
+        val (status, raw) = feedbackRequest(url, body)
+        val json = parse(raw)
+        if (status !in 200..299) {
+            val msg = json.text("error").ifBlank { "HTTP $status" }
+            error("$action：$msg")
         }
+        return json
     }
 
     private fun baseUrl(cfg: Config): String = cfg.baseUrl.trim().trimEnd('/')

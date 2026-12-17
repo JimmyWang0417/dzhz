@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.xjtu.toolbox.feedback.*
 import com.xjtu.toolbox.game.MobileGame
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.OhosGameAudio
@@ -74,7 +75,7 @@ private val nativePages = setOf(
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.Iclassface,
-    AppRoute.Settings, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
+    AppRoute.Settings, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
 ) + moreRoutes + MobileGame.pages.keys
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
@@ -402,6 +403,9 @@ internal fun PhoneApp() {
                     val shellInsets = mobileShellWindowInsets()
                     AppShell(
                         nav = nav,
+                        sheets = {
+                            if (nav.selected != null) FeedbackPromptSheet(AppFeedbackSource, PHONE_CODE, PHONE_VERSION)
+                        },
                         pageHost = ShellPageHost.VISITED_TABS,
                         showNavigation = nav.selected != null,
                         // 独立页由自己的 Scaffold 处理窗口边距。
@@ -588,6 +592,19 @@ internal fun PhoneApp() {
                                             Box(modifier.onGloballyPositioned { bounds = it.boundsInWindow() })
                                             SideEffect { surface.display(bounds, display.copy(paused = display.paused || !visible)) }
                                             DisposableEffect(surface) { onDispose { surface.close() } }
+                                        }
+                                        current == AppRoute.Feedback -> {
+                                            val diagnostics = remember { FeedbackDeviceDiagnostics(feedbackVersionLabel, ::readFeedbackDevice) }
+                                            val polls = remember {
+                                                // Keep raw update notices out of the in-app announcement cache.
+                                                MobileFeedbackPolls(PHONE_VERSION, PHONE_CODE, separateFeed = true)
+                                            }
+                                            CompositionLocalProvider(LocalFeedbackDeviceDiagnostics provides diagnostics) {
+                                                FeedbackScreen(
+                                                    source = AppFeedbackSource, onOpenUrl = ::external, onBack = ::back,
+                                                    onOpenCommunity = { open(AppRoute.Community) }, polls = polls,
+                                                )
+                                            }
                                         }
                                         current == AppRoute.Tips -> TipsScreen(::back, ::open)
                                         current == AppRoute.Iclassface -> com.xjtu.toolbox.iclassface.IclassfaceScreen(

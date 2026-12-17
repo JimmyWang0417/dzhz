@@ -23,6 +23,10 @@ object AppFeedbackSource : FeedbackSource {
         version: String?,
     ) = FeedbackApi.submit(ticket, category, content, contact, anonId, version)
 
+    override suspend fun submitForm(
+        ticket: String, category: String, form: FeedbackFormPayload, anonId: String,
+    ) = FeedbackApi.send(ticket, category, form.content, "", anonId, null, form.device)
+
     override suspend fun replies(tickets: List<String>): Map<String, FeedbackReply> =
         FeedbackApi.replies(tickets)
 
@@ -30,7 +34,13 @@ object AppFeedbackSource : FeedbackSource {
      * 优先读 Worker + D1 实时公开问答（边缘缓存 60s）；Worker 异常时降级读 announce 分支静态 `feedback-qa.json`。
      */
     override suspend fun publicQa(): List<FeedbackPublicQa> {
-        val live = runCatching { FeedbackApi.publicQa() }.getOrNull()
+        val live = try {
+            FeedbackApi.publicQa()
+        } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         if (live != null) return live
         val ua = FeedbackApi.config?.versionLabel.orEmpty()
         return BulletinApi.fetchFile(QA_FILE, ua)?.let(::parseQa) ?: emptyList()

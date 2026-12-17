@@ -133,11 +133,15 @@ fun read(out: CPointer<ByteVar>?, capacity: Int): Int = Host.read(out, capacity)
 @CName("DzhzReceive")
 fun receive(id: Int, success: Int, value: CPointer<ByteVar>?) = Host.receive(id, success, value?.toKString().orEmpty())
 
+internal const val feedbackVersionLabel = "$PHONE_VERSION ($PHONE_CODE)"
+
 private var currentBack: PhoneBackDispatcher? = null
 
 private fun detachController() {
     currentBack?.clear()
     currentBack = null
+    com.xjtu.toolbox.feedback.FeedbackApi.config = null
+    com.xjtu.toolbox.feedback.publicFeedbackClient = null
     GameSurface.detach()
     com.xjtu.toolbox.game.OhosGameAudio.foreground(false)
     Host.detach()
@@ -175,6 +179,11 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
     initMainHandler(env)
     val dispatcher = PhoneBackDispatcher()
     currentBack = dispatcher
+    // Bind before the first composition. Constructing the public client does not fetch anything.
+    com.xjtu.toolbox.feedback.publicFeedbackClient = campusPublicClient
+    com.xjtu.toolbox.feedback.FeedbackApi.config = com.xjtu.toolbox.feedback.FeedbackApi.Config(
+        versionLabel = feedbackVersionLabel, deviceLabel = "", osLabel = "",
+    )
     return ComposeArkUIViewController(env) {
         DisposableEffect(dispatcher) {
             onDispose {

@@ -1,11 +1,7 @@
 package com.xjtu.toolbox.bulletin
 
-import com.xjtu.toolbox.network.HttpClients
+import kotlinx.coroutines.*
 import com.xjtu.toolbox.platform.Log
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
 
 /**
  * announce 分支上的文件（公告 `bulletin.json`、大家在问 `feedback-qa.json`）的取数。
@@ -14,13 +10,6 @@ import java.util.concurrent.TimeUnit
  */
 object BulletinApi {
     private const val TAG = "BulletinApi"
-
-    private val client = HttpClients.base.newBuilder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
 
     data class FetchResult(
         val items: List<Bulletin>,
@@ -37,14 +26,8 @@ object BulletinApi {
         fetchFileNow(name, uaVersion)
     }
 
-    private fun fetchFileNow(name: String, uaVersion: String): String? {
+    private suspend fun fetchFileNow(name: String, uaVersion: String): String? {
         val file = BulletinFileRequest(name, uaVersion) { message, error -> Log.w(TAG, message, error) }
-        return file.fetch { request ->
-            val builder = Request.Builder().url(request.url)
-            request.headers.forEach { (header, value) -> builder.header(header, value) }
-            client.newCall(builder.build()).execute().use { response ->
-                request.readResponse(response.code) { response.body?.string().orEmpty() }
-            }
-        }?.json
+        return file.fetch { readBulletin(it) }?.json
     }
 }

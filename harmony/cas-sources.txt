@@ -51,3 +51,6 @@
 **/iclassface/IclassfaceLogin.kt
 **/iclassface/IclassfaceApi.kt
 **/iclassface/AppIclassfaceSource.kt
+**/feedback/FeedbackApi.kt
+**/feedback/AppFeedbackSource.kt
+**/bulletin/BulletinApi.kt

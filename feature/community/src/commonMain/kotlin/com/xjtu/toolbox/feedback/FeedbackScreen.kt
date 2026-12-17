@@ -107,8 +107,9 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 private const val FEEDBACK_GITHUB_ISSUE_URL = "https://github.com/xjtu-dzhz/dzhz/issues/new"
 private const val FEEDBACK_DISCUSSIONS_URL = "https://github.com/xjtu-dzhz/dzhz/discussions"
 
-/** 诊断信息与正文之间的分隔线（日报按它把诊断单独折叠）。 */
-private const val DIAGNOSTICS_SEPARATOR = "———— 诊断信息 ————"
+/** Optional, scoped to the feedback form. Community posts do not inherit this supplier. */
+val LocalFeedbackDeviceDiagnostics =
+    androidx.compose.runtime.staticCompositionLocalOf<FeedbackDeviceDiagnostics?> { null }
 
 private val CATEGORIES = FeedbackStore.CATEGORIES
 
@@ -381,6 +382,7 @@ private fun AskForm(
 ) {
     val store = submission.store
     val diagnostics = LocalCommunityDiagnostics.current
+    val deviceDiagnostics = LocalFeedbackDeviceDiagnostics.current
     var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
     // 报 bug 时默认附诊断信息，换了类别按新类别重置
     var attachDiagnostics by remember(category) { mutableStateOf(category == CATEGORIES.first()) }
@@ -419,13 +421,13 @@ private fun AskForm(
         hint = null
         submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
-        val payload = diagnostics?.takeIf { attachDiagnostics }?.let { runCatching(it).getOrNull() }
-            ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
+        val payload = deviceDiagnostics?.prepare(text, attachDiagnostics)
+            ?: FeedbackFormPayload(text, diagnostics?.takeIf { attachDiagnostics }?.let { runCatching(it).getOrNull() })
         val sentCategory = category
         submitScope.launch {
             val ticket = store.newTicket()
             val result = runCatching {
-                source.submit(ticket = ticket, category = sentCategory, content = payload, contact = "", anonId = store.anonId())
+                source.submitForm(ticket, sentCategory, payload, store.anonId())
             }
             submission.submitting = false
             result.onSuccess {
@@ -477,18 +479,23 @@ private fun AskForm(
                     }
                     Text("${submission.content.length} 字", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
-                if (diagnostics != null) {
+                if (diagnostics != null || deviceDiagnostics != null) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { attachDiagnostics = !attachDiagnostics }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("附上诊断信息", style = MiuixTheme.textStyles.body2)
-                            Text("版本、机型和最近一次崩溃日志，不含账号", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text(if (deviceDiagnostics != null) "应用版本、机型和系统版本" else "版本、机型和最近一次崩溃日志，不含账号", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         Text(
                             "预览",
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                .clickable { previewDiagnostics = runCatching(diagnostics).getOrNull() ?: "（这次没取到诊断信息）" }
+                                .clickable(enabled = deviceDiagnostics == null || attachDiagnostics) {
+                                    previewDiagnostics = if (deviceDiagnostics != null) {
+                                        deviceDiagnostics.preview(attachDiagnostics)
+                                    } else diagnostics?.let { runCatching(it).getOrNull() }
+                                    if (previewDiagnostics == null) previewDiagnostics = "（这次没取到诊断信息）"
+                                }
                                 .padding(horizontal = 10.dp, vertical = 12.dp),
                         )
                         Switch(checked = attachDiagnostics, onCheckedChange = { attachDiagnostics = it })

@@ -2,13 +2,13 @@ package com.xjtu.toolbox.bulletin
 
 import com.xjtu.toolbox.platform.keyValueStore
 /** 公告本地状态：上次成功的 JSON 缓存、已关闭 / 已确认的 id。 */
-class BulletinStore {
+class BulletinStore(private val cacheKey: String = KEY_CACHE) {
     private val prefs = keyValueStore(PREFS)
 
     var cachedJson: String?
-        get() = prefs.getString(KEY_CACHE)
+        get() = prefs.getString(cacheKey)
         set(value) {
-            prefs.putString(KEY_CACHE, value)
+            prefs.putString(cacheKey, value)
         }
 
     val dismissedIds: Set<String>
