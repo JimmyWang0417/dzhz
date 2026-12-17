@@ -343,5 +343,40 @@ class GuestSmokeTest(unittest.TestCase):
                 run.assert_not_called()
 
 
+class GuestKeyboardTest(unittest.TestCase):
+    def test_hidden_panel_with_nonzero_size_is_not_visible(self):
+        ui = Mock()
+        for z, size, visible in [(-1, 1000, False), (80, 0, False), (80, 1000, True)]:
+            ui.command.return_value = f'SCBKeyboardPanel 0 1101 38 2134 1 0 {z} 0 [ 0 0 {size} 2400 ]'
+            self.assertEqual((visible, size // 2), smoke.keyboard_panel(ui))
+        ui.command.return_value = 'No panel information'
+        with self.assertRaisesRegex(RuntimeError, 'visibility'):
+            smoke.keyboard_panel(ui)
+
+    def exercise(self, opened, returned):
+        ui = Mock(android=False, platform='harmony')
+        home = {'常用功能': (200, 800), '我的': (800, 2100)}
+        form = dict.fromkeys(smoke.GUEST_PROFILE, (800, 780))
+        form.update({'学号 / 手机号': (200, 750), '密码': (200, 970), '首页': (220, 2100)})
+        ui.controls.side_effect = [home, form, form, form, form if returned else home, home]
+        with patch.object(smoke, 'keyboard_panel', side_effect=[(False, 500), (opened, 500), (False, 500)]), \
+             patch.object(smoke.time, 'monotonic', side_effect=[0, 0, 0, 4, 4, 5, 5, 16, 16, 16, 60, 61]):
+            smoke.check_guest_keyboard(ui)
+        ui.back.assert_called_once_with()
+        ui.tap.assert_any_call((500, 750))
+        ui.snapshot.assert_not_called()
+
+    def test_requires_keyboard_and_one_back_on_profile(self):
+        self.exercise(True, True)
+
+    def test_missing_keyboard_is_not_a_back_regression(self):
+        with self.assertRaisesRegex(RuntimeError, 'did not open'):
+            self.exercise(False, True)
+
+    def test_back_leaving_profile_fails(self):
+        with self.assertRaisesRegex(RuntimeError, 'keyboard closed with one Back'):
+            self.exercise(True, False)
+
+
 if __name__ == '__main__':
     unittest.main()

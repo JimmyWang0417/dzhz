@@ -219,6 +219,57 @@ def check_guest(ui):
     expect_guest(ui, 'return home', '常用功能')
 
 
+def keyboard_panel(ui):
+    # A hidden panel can still occupy the full display rectangle. Check its Z order too.
+    dump = ui.command('shell', 'hidumper', '-s', 'WindowManagerService', '-a', "'-a'")
+    panel = re.search(
+        r'^\s*SCBKeyboardPanel\s+(?:\d+\s+){6}(-?\d+)\s+\d+\s+'
+        r'\[\s*(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s*\]', dump, re.M)
+    if not panel:
+        raise RuntimeError('Cannot determine HarmonyOS keyboard visibility')
+    z, x, _, width, height = map(int, panel.groups())
+    return z >= 0 and width > 0 and height > 0, x + width // 2
+
+
+def check_guest_keyboard(ui):
+    home = expect_guest(ui, 'before keyboard test', '常用功能', '我的')
+    ui.tap(home['我的'])
+    profile = expect_guest(ui, 'blank guest form', *GUEST_PROFILE, '首页')
+    shown, center = keyboard_panel(ui)
+    if shown:
+        raise RuntimeError('Keyboard was already visible before focusing the blank form')
+    # The first tap on the hint can leave CPF's input unfocused. Only retry on
+    # the same empty form, then verify the keyboard before sending any Back.
+    ui.tap(profile['学号 / 手机号'])
+    for attempt in range(2):
+        deadline = time.monotonic() + (3 if not attempt else 10)
+        while time.monotonic() < deadline:
+            shown, center = keyboard_panel(ui)
+            if shown:
+                break
+            time.sleep(0.3)
+        if shown:
+            break
+        if attempt:
+            raise RuntimeError('Keyboard did not open')
+        profile = expect_guest(ui, 'blank guest form retry', *GUEST_PROFILE, '首页')
+        x, y = profile['学号 / 手机号']
+        if not (0 < y < profile['密码'][1] < profile['首页'][1] and 0 < x <= center):
+            raise RuntimeError('Cannot locate the blank guest input safely')
+        ui.tap((center, y))
+    expect_guest(ui, 'keyboard open', *GUEST_PROFILE)
+    ui.back()
+    deadline = time.monotonic() + 10
+    while keyboard_panel(ui)[0]:
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Keyboard remained after Back')
+        time.sleep(0.3)
+    profile = expect_guest(ui, 'keyboard closed with one Back', *GUEST_PROFILE, '首页')
+    ui.tap(profile['首页'])
+    expect_guest(ui, 'home after keyboard', '常用功能')
+    print('PASS guest keyboard appeared and one Back kept the profile open')
+
+
 def check_home_actions(ui):
     ui.click('搜索')
     ui.find('搜索功能')
@@ -529,6 +580,7 @@ def main(argv=None):
     if args.faculty_sheet:
         check_faculty_sheet(ui)
     if args.extended:
+        check_guest_keyboard(ui)
         extra_checks(ui)
         check_home_scroll(ui)
         check_cold_draft(ui)
