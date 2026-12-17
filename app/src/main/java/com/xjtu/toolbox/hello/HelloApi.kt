@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.hello
 
+import com.xjtu.toolbox.auth.SiteSession
 import okhttp3.Request
 
 /**
