@@ -26,13 +26,6 @@ import java.security.MessageDigest
 import kotlin.math.sqrt
 
 private const val TAG = "AndroidLocalPdf"
-private const val RENDER_MAX_WIDTH = 1440
-private const val THUMB_MAX_WIDTH = 400
-/** 单页位图的像素上限（ARGB_8888 约 32 MB），超长页面按比例缩小。 */
-private const val RENDER_MAX_PIXELS = 8_000_000f
-private const val JPEG_QUALITY = 88
-private const val IMPORT_MAX_BYTES = 512L * 1024 * 1024
-
 private fun localPdfDirectory(context: Context): File = File(context.filesDir, "local_pdfs")
 
 internal fun readLocalTextbookPage(context: Context, ssno: String, index: Int): String? {
@@ -115,29 +108,19 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
             }.onFailure { Log.w(TAG, "打开本地 PDF 失败：${it.message}") }.getOrNull()
         } ?: return@withContext null
         if (pageCount <= 0) return@withContext null
-        // 8 种页型里只填第 5 类（正文 1..pageCount），其余留空范围（1..0）
-        val ranges = List(Jiaocai1Paging.TYPE_COUNT) { type ->
-            if (type == Jiaocai1Paging.TYPE_CONTENT) 1..pageCount else 1..0
-        }
-        Jiaocai1BookHandle(
-            ssno = ssno,
-            title = "",
-            jpgPath = "",
-            pageRanges = ranges,
-            bookPages = pageCount,
-        )
+        LocalPdfPolicy.handle(ssno, pageCount)
     }
 
     override suspend fun pageBytes(handle: Jiaocai1BookHandle, page: Jiaocai1Page): ByteArray? =
-        renderPage(handle.ssno, page.index, RENDER_MAX_WIDTH)
+        renderPage(handle.ssno, page.index, LocalPdfPolicy.renderWidth)
 
     override suspend fun coverBytes(url: String): ByteArray? = null
 
     override suspend fun cachedFirstPageBytes(ssno: String): ByteArray? = withContext(Dispatchers.IO) {
-        val first = pageCacheFile(ssno, 0, RENDER_MAX_WIDTH)
+        val first = pageCacheFile(ssno, 0, LocalPdfPolicy.renderWidth)
         if (first.exists()) return@withContext runCatching { first.readBytes() }.getOrNull()
         if (!pdfFile(ssno).exists()) return@withContext null
-        renderPage(ssno, 0, THUMB_MAX_WIDTH)
+        renderPage(ssno, 0, LocalPdfPolicy.thumbnailWidth)
     }
 
     override fun prefetchWindow(handle: Jiaocai1BookHandle, center: Int) {
@@ -152,7 +135,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
         for (idx in keep) {
             if (prefetchJobs[idx]?.isActive == true) continue
             prefetchJobs[idx] = prefetchScope.launch {
-                renderPage(handle.ssno, idx, RENDER_MAX_WIDTH)
+                renderPage(handle.ssno, idx, LocalPdfPolicy.renderWidth)
             }
         }
     }
@@ -199,7 +182,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                             renderer.openPage(index).use { page ->
                                 val pageWidth = page.width.coerceAtLeast(1).toFloat()
                                 val pageHeight = page.height.coerceAtLeast(1).toFloat()
-                                val scale = minOf(maxWidth / pageWidth, sqrt(RENDER_MAX_PIXELS / (pageWidth * pageHeight)))
+                                val scale = minOf(maxWidth / pageWidth, sqrt(LocalPdfPolicy.maxPixels / (pageWidth * pageHeight)))
                                 val w = (page.width * scale).toInt().coerceIn(1, maxWidth)
                                 val h = (page.height * scale).toInt().coerceAtLeast(1)
                                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -208,7 +191,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                                     Canvas(bmp).drawColor(Color.WHITE)
                                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                     val out = ByteArrayOutputStream()
-                                    bmp.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, LocalPdfPolicy.jpegQuality, out)
                                     val bytes = out.toByteArray()
                                     runCatching { publishPage(cached, bytes) }
                                         .onFailure { Log.w(TAG, "写页缓存失败：${it.message}") }
@@ -248,7 +231,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                             val n = src.read(buf)
                             if (n <= 0) break
                             total += n
-                            if (total > IMPORT_MAX_BYTES) error("PDF 超过 512 MB，无法导入")
+                            if (total > LocalPdfPolicy.maxImportBytes) error("PDF 超过 512 MB，无法导入")
                             dst.write(buf, 0, n)
                             digest.update(buf, 0, n)
                         }
@@ -264,12 +247,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                 val hash = digest.digest().copyOf(8).toHex()
                 val ssno = "$LOCAL_PDF_PREFIX$hash"
                 val dest = File(dir, "$hash.pdf")
-                val displayTitle = queryDisplayName(app, uri)
-                    ?.removeSuffix(".pdf")
-                    ?.removeSuffix(".PDF")
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: "本地 PDF"
+                val displayTitle = LocalPdfPolicy.titleOf(queryDisplayName(app, uri))
 
                 // 落盘和上架不可取消：要么都成，要么都没有
                 withContext(NonCancellable) { originals.withLock {
@@ -278,21 +256,7 @@ class AndroidLocalPdfStore(context: Context) : LocalPdfBookStore {
                     if (created && !tmp.renameTo(dest)) error("保存 PDF 失败")
                     try {
                         val now = System.currentTimeMillis()
-                        val existing = shelfStore.get(ssno)
-                        val record = existing?.copy(
-                            totalPages = pageCount,
-                            lastReadIndex = existing.lastReadIndex.coerceIn(0, pageCount - 1),
-                            lastReadAt = now,
-                        ) ?: Jiaocai1ShelfRecord(
-                            ssno = ssno,
-                            title = displayTitle,
-                            author = "本地 PDF",
-                            coverUrl = "",
-                            totalPages = pageCount,
-                            lastReadIndex = 0,
-                            lastReadAt = now,
-                            addedAt = now,
-                        )
+                        val record = localPdfShelfRecord(ssno, displayTitle, pageCount, now, shelfStore.get(ssno))
                         shelfStore.upsert(record)
                         record
                     } catch (e: Throwable) {

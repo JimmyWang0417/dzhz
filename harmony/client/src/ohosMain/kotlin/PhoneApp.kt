@@ -46,6 +46,7 @@ import com.xjtu.toolbox.library.MobileLibraryPage
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
 import com.xjtu.toolbox.lms.LmsScreen
+import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
@@ -83,8 +84,14 @@ private val nativePages = setOf(
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
-    AppRoute.Library, AppRoute.Fitness,
+    AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1,
 ) + moreRoutes + MobileGame.pages.keys
+private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource {
+    override suspend fun search(keyword: String): List<com.xjtu.toolbox.jiaocai.JiaocaiBook> =
+        throw com.xjtu.toolbox.jiaocai1.Jiaocai1SignedOutException()
+    override suspend fun fetchSsno(book: com.xjtu.toolbox.jiaocai.JiaocaiBook): String? = null
+}
+
 private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
@@ -311,7 +318,8 @@ internal fun PhoneApp() {
                 ) { destination ->
                     when {
                         destination in nativePages || destination is AppRoute.Lms ||
-                            destination is AppRoute.CommunityPost || destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager -> {
+                            destination is AppRoute.CommunityPost || destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager ||
+                            (destination is AppRoute.Jiaocai1Reader && com.xjtu.toolbox.jiaocai1.isLocalPdfSsno(destination.ssno)) -> {
                             if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
                                 search.expanded = false
                             }
@@ -711,6 +719,49 @@ internal fun PhoneApp() {
                                             onBack = ::back,
                                             onOpenIclassface = { open(AppRoute.Iclassface) },
                                         )
+                                        current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1 -> {
+                                            val source = remember { com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(null, HarmonyLocalPdfStore()) }
+                                            val shelf = remember { com.xjtu.toolbox.jiaocai1.LocalOnlyShelf(textbookShelf) }
+                                            val importScope = rememberCoroutineScope()
+                                            val termBooks = remember(schedule) {
+                                                object : com.xjtu.toolbox.jiaocai.JiaocaiTermTextbooks {
+                                                    override suspend fun currentTerm() = schedule.screenCache.currentTermTextbooks()
+                                                }
+                                            }
+                                            com.xjtu.toolbox.jiaocai.TextbookScreen(
+                                                source = signedOutTextbooks, termTextbooks = termBooks,
+                                                jiaocai1Source = source, jiaocai1Shelf = shelf,
+                                                jiaocai1Cache = remember(schedule) {
+                                                    com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache(schedule.screenCache)
+                                                },
+                                                onBack = ::back,
+                                                onOpenBook = { ssno, title -> open(AppRoute.Jiaocai1Reader(ssno, title)) },
+                                                initialTab = 1, authExpiredRoute = current, libraryKey = "local",
+                                                onImportPdf = {
+                                                    importScope.launch {
+                                                        try {
+                                                            val book = importLocalPdf(shelf)
+                                                            if (book != null) Host.notify("已将「${book.title}」加入书架")
+                                                        } catch (cancelled: CancellationException) {
+                                                            throw cancelled
+                                                        } catch (failure: HostError) {
+                                                            Host.notify(failure.message ?: "导入 PDF 失败")
+                                                        } catch (_: Exception) {
+                                                            Host.notify("导入 PDF 失败")
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        current is AppRoute.Jiaocai1Reader && com.xjtu.toolbox.jiaocai1.isLocalPdfSsno(current.ssno) -> {
+                                            val source = remember(current.ssno) {
+                                                com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(null, HarmonyLocalPdfStore())
+                                            }
+                                            com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen(
+                                                source = source, shelfStore = textbookShelf, ssno = current.ssno,
+                                                fallbackTitle = current.title, onBack = ::back,
+                                            )
+                                        }
                                         current == AppRoute.Fitness && active != null -> {
                                             val accountId = active.accountId
                                             val services = remember(epoch, accountId) { HarmonySports(accounts, epoch) }
@@ -862,7 +913,9 @@ internal fun PhoneApp() {
                                 }
                             }
                             val render: @Composable () -> Unit = {
-                                val type = current.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
+                                val textbookShelfOnly = current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1
+                                val type = if (textbookShelfOnly) null else
+                                    current.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
                                 if (type == null) pageContent() else {
                                     val online = type != LoginType.JIAOCAI || defaultNetworkOnline() != false
                                     SharedLoginGate(

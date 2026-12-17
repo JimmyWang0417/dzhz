@@ -13,16 +13,12 @@ import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
-import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
-import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.Jiaocai1SignedOutException
 import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
-import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
+import com.xjtu.toolbox.jiaocai1.LocalOnlyShelf
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -87,12 +83,6 @@ fun AppJiaocaiScreen(
         onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
         libraryKey = site?.let { "-${System.identityHashCode(it)}" } ?: "-signed-out",
     )
-}
-
-/** 没登录时的书架：只露本地 PDF，之前账号读过的在线教材不显示。 */
-private class LocalOnlyShelf(private val store: Jiaocai1ShelfStore) : Jiaocai1ShelfStore by store {
-    override fun observeAll(): Flow<List<Jiaocai1ShelfRecord>> =
-        store.observeAll().map { rows -> rows.filter { isLocalPdfSsno(it.ssno) } }
 }
 
 private object SignedOutJiaocaiSource : JiaocaiSource {

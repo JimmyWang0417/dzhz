@@ -11,6 +11,7 @@ import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
 import { hasPendingLaunch, observeLaunch, takeLaunch } from '../entryability/Launch'
 import { fileOperation } from './Files'
+import { pdfOperation } from './PdfFiles'
 
 interface Command {
   id: number
@@ -311,6 +312,20 @@ struct Index {
         case 'shareFile':
           response = await fileOperation(this.context(), command.op, command.value, command.body)
           break
+        case 'pdfPageCache':
+        case 'pdfPageCount':
+          response = await pdfOperation(this.context(), command.op, command.value, command.body ?? '', () => true)
+          break
+        case 'pickPdf':
+        case 'renderPdfPage':
+          this.exports.add(command.id)
+          try {
+            response = await pdfOperation(this.context(), command.op, command.value, command.body ?? '',
+              () => this.exports.has(command.id))
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
         case 'exportFile':
           this.exports.add(command.id)
           try {
@@ -332,6 +347,10 @@ struct Index {
     } catch (e) {
       if (command.op === 'cameraStream' || command.op === 'cameraPermission') {
         if (command.id !== 0) native.receive(command.id, 0, '')
+        return
+      }
+      if (command.op === 'pickPdf' || command.op === 'renderPdfPage' || command.op === 'pdfPageCount') {
+        if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
         return
       }
       if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile') {

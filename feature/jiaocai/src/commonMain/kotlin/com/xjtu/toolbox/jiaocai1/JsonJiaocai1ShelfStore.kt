@@ -21,7 +21,10 @@ import kotlinx.serialization.json.put
  * 每次写整份落盘（按最近阅读倒序）。读写都在一把锁里：serve 会有并发请求。
  * 两端各用自己的店名（桌面 `jiaocai1_shelf`、serve `serve_jiaocai1_shelf`），互不读写对方的文件。
  */
-class JsonJiaocai1ShelfStore(private val store: KeyValueStore) : Jiaocai1ShelfStore {
+class JsonJiaocai1ShelfStore(
+    private val store: KeyValueStore,
+    private val requirePersistence: Boolean = false,
+) : Jiaocai1ShelfStore {
 
     private val lock = Any()
 
@@ -59,7 +62,7 @@ class JsonJiaocai1ShelfStore(private val store: KeyValueStore) : Jiaocai1ShelfSt
      */
     override fun saveProgressOnLeave(ssno: String, index: Int, at: Long, totalPages: Int) {
         synchronizedBlock(lock) {
-            write(progressed(rows.value, ssno, index, at, totalPages))
+            runCatching { write(progressed(rows.value, ssno, index, at, totalPages)) }
         }
     }
 
@@ -76,8 +79,9 @@ class JsonJiaocai1ShelfStore(private val store: KeyValueStore) : Jiaocai1ShelfSt
 
     private fun write(next: List<Jiaocai1ShelfRecord>) {
         val sorted = next.sortedByDescending { it.lastReadAt }
-        // 写盘失败不往外抛（同 JsonDownloadTaskStore）：内存快照照常更新，下次写盘再整份落一次
-        runCatching { store.putString(KEY_ROWS, encode(sorted)) }
+        // 本地文件与书架一同提交时，写盘失败不能发布新快照。
+        if (requirePersistence) store.putStringDurably(KEY_ROWS, encode(sorted))
+        else runCatching { store.putString(KEY_ROWS, encode(sorted)) }
         rows.value = sorted
     }
 
