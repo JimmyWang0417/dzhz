@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -1298,6 +1300,13 @@ private class PhoneSettings(
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
+    override val launcherShortcutPreference: @Composable () -> Unit = {
+        CouiPreferenceItem(
+            title = "桌面快捷方式",
+            summary = "长按桌面图标可打开付款码、小岱、日程和校园卡。长按菜单不支持重新排序。",
+            icon = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) },
+        )
+    }
     override val noticeSection: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val supported = scheduleNotifications.access != "unsupported"
