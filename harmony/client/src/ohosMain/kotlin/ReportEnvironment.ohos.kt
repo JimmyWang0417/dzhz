@@ -123,7 +123,7 @@ internal class HarmonyReportEnvironment(
         val api = scheduleForReport() ?: return false
         ensureScheduleCache(cache, api, code, null, { current() && isCurrent() },
             fetchCourses = { api.schedule(it).courses },
-            holidays = { schedule.peekCached(cache) },
+            holidays = { schedule.holidays.peekCached(cache) },
         )
         return current() && isCurrent()
     }

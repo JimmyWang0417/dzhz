@@ -18,6 +18,7 @@
 **/auth/LmsLogin.kt
 **/ywtb/YwtbProfile.kt
 **/webvpn/WebVpnUrl.kt
+**/schedule/HolidayCalendar.kt
 **/schedule/CourseLinkCache.kt
 **/schedule/JwxtScheduleParser.kt
 **/schedule/SchoolCourseApiCore.kt

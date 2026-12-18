@@ -3,30 +3,29 @@ package com.xjtu.toolbox.harmony
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.schedule.*
-import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.map
-import kotlinx.datetime.LocalDate
-import kotlinx.serialization.json.*
 import kotlin.time.Instant
 
 internal class PhoneScheduleHost(
-    override val source: Teaching?, private val transport: Transport, private val scope: CoroutineScope,
+    override val source: Teaching?, transport: Transport, private val scope: CoroutineScope,
     private val epoch: Long, override val accountId: String,
     accountType: com.xjtu.toolbox.auth.AccountType, lms: com.xjtu.toolbox.lms.LmsSource,
-) : MobileScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
+) : MobileScheduleHost, ScheduleSession, ScheduleLogin {
     override val studentId = accountId
     override val hasCredentials get() = isLoggedIn
     override val rememberCourseNames = false
     override val friendTimetables = null
     override val session get() = this
     override val login get() = this
-    override val holidays get() = this
+    override val holidays = HolidayCalendar { url -> transport.request(url, null) }
+    internal val publicFeeds by lazy { publicHomeFeeds(screenCache) }
+    override suspend fun roomSeatCount(location: String) = publicFeeds.rooms.seatCount(location)
     override val courseLinks = if (source == null || accountId.isEmpty()) null
         else mobileAccounts.courseLinks(epoch, accountId, accountType, lms, ::isCurrent)
     override val honored = setOf(
         ScheduleCapability.SHARE_FILE, ScheduleCapability.CUSTOM_COURSE_EDIT, ScheduleCapability.ONLINE_CHECK,
-        ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK,
+        ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK, ScheduleCapability.SEAT_COUNT,
     )
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
         if (mimeType != "text/calendar" || !captureSession()() || !scope.isActive) return false
@@ -83,17 +82,5 @@ internal class PhoneScheduleHost(
         // The shared schedule flow persists the accepted course list together
         // with its selected term. A speculative request must not write it.
         return ServedSchedule(source.schedule(termCode).courses, "jwxt")
-    }
-    override fun peekCached(cache: ScheduleCacheStore) =
-        cache.readStaleAs<Map<String, String>>("days")?.mapKeys { LocalDate.parse(it.key) }.orEmpty()
-
-    override suspend fun refresh(cache: ScheduleCacheStore, force: Boolean): Map<LocalDate, String> {
-        if (!force && peekCached(cache).isNotEmpty()) return peekCached(cache)
-        val url = "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/${todayOnCampus().year}.json"
-        val rows = Json.parseToJsonElement(transport.request(url, null)).jsonObject.getValue("days").jsonArray
-        val days = rows.map { it.jsonObject }.filter { it.getValue("isOffDay").jsonPrimitive.boolean }
-            .associate { it.getValue("date").jsonPrimitive.content to it.getValue("name").jsonPrimitive.content }
-        cache.writeAs("days", days)
-        return peekCached(cache)
     }
 }

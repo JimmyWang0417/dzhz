@@ -275,7 +275,7 @@ internal fun PhoneApp(rootBack: RootBack) {
             val scheduleNoticeSource = remember(schedule, homeAccount != null, identity.unavailable) {
                 if (homeAccount == null || identity.unavailable) null else DynamicScheduleNoticeSource(
                     schedule.screenCache, schedule.cacheRevision, schedule.customCourses, schedule.accountId,
-                    holidays = { schedule.peekCached(schedule.screenCache).keys },
+                    holidays = { schedule.holidays.peekCached(schedule.screenCache).keys },
                     isCurrent = { accounts.ownsSession(epoch, schedule.accountId) },
                 )
             }
@@ -284,7 +284,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                 scheduleNotifications::refreshAccess, scheduleNotifications::show,
             )
             val couponPage = remember(schedule) { MobileHomeSummaries.coupons(schedule.screenCache) }
-            val publicFeeds = remember(schedule) { publicHomeFeeds(schedule.screenCache) }
+            val publicFeeds = schedule.publicFeeds
             val homeReady = identity.ready && !identity.unavailable && (!loggedIn || homeAccount != null)
             val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
             val accountFeeds = remember(schedule, homeReady) {
@@ -1361,7 +1361,7 @@ private fun PhoneHome(
             startOfTerm = term?.start,
             today = now.date,
             holidayDates = schedule?.takeIf { term?.start != null }?.let {
-                runCatching { it.peekCached(it.screenCache).keys }.getOrDefault(emptySet())
+                runCatching { it.holidays.peekCached(it.screenCache).keys }.getOrDefault(emptySet())
             }.orEmpty(),
             now = now,
         )
