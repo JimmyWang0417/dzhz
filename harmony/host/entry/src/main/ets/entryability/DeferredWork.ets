@@ -1,6 +1,6 @@
 import { WorkSchedulerExtensionAbility, workScheduler } from '@kit.BackgroundTasksKit'
 import native from 'libentry.so'
-import { updateForms } from '../forms/NoticeUpdates'
+import { updateForms } from '../forms/LauncherUpdates'
 import { ScheduleNotice } from '../pages/ScheduleNotice'
 
 interface TaskOutput {
@@ -36,7 +36,7 @@ export default class DeferredWork extends WorkSchedulerExtensionAbility {
       if (typeof moduleName !== 'string' || typeof abilityName !== 'string' ||
         work.bundleName !== this.context.applicationInfo.name) return
       const data = await native.runDeferred(token, work.workId, this.context.filesDir)
-      if (active()) await updateForms(this.context.filesDir)
+      if (active()) await updateForms(this.context.filesDir, 'NoticeCard')
       if (!data || !active()) return
       const result = JSON.parse(data) as TaskOutput
       if (!Number.isSafeInteger(result.id) || result.id <= 0 || !result.body || typeof result.body !== "object") return

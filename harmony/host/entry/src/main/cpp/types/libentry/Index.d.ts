@@ -9,4 +9,4 @@ export const unsubscribe: (token: number) => void
 export const cameraFrame: (token: number, width: number, height: number, pixels: ArrayBuffer) => void
 export const runDeferred: (token: number, id: number, directory: string) => Promise<string>
 export const cancelDeferred: (token: number) => void
-export const noticeForm: (directory: string) => string
+export const launcherForm: (directory: string, name: string) => string

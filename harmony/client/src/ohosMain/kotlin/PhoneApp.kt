@@ -158,6 +158,14 @@ internal fun PhoneApp(rootBack: RootBack) {
         val identity by accounts.state.collectAsState()
         LaunchedEffect(accounts) { accounts.restore() }
         val active = identity.active
+        DisposableEffect(accounts) {
+            com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = { Host.post("updateForms", "TodoCard") }
+            onDispose { com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = null }
+        }
+        LaunchedEffect(identity.ready, identity.unavailable, identity.epoch, active?.accountId,
+            com.xjtu.toolbox.schedule.CourseColors.revision) {
+            if (identity.ready) Host.post("updateForms", "")
+        }
         val accountType = active?.accountType ?: AccountType.UNDERGRADUATE
         val bar = remember(revision, accountType) {
             BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType))

@@ -51,6 +51,15 @@ export async function acceptLaunch(want: Want): Promise<void> {
     uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {
     publishLaunch({ shared: false, text: uri })
   } else if (!want.action || want.action === 'ohos.want.action.home') {
+    if (want.parameters?.['dzhzBalance'] === 'open') {
+      publishLaunch({ shared: false, text: 'form:balance' })
+      return
+    }
+    const todo = want.parameters?.['dzhzTodo']
+    if (typeof todo === 'string' && (todo === '' || /^[0-9a-f]{64}$/.test(todo))) {
+      publishLaunch({ shared: false, text: 'form:todo:' + todo })
+      return
+    }
     const reference = want.parameters?.['dzhzNotice']
     if (typeof reference === 'string' && (reference === '' ||
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9]$/.test(reference))) {

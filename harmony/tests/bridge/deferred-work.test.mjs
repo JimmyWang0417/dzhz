@@ -107,8 +107,8 @@ test('wrong destination, malformed results and native failure cannot publish or 
 test('launcher refresh only reads public cache for added notice forms and tolerates removal', async () => {
   let forms = [], reads = 0
   const sent = []
-  const update = load('../forms/NoticeUpdates', 'updateForms', {
-    native: { noticeForm() { reads++; return '{"updated":"time"}' } },
+  const update = load('../forms/LauncherUpdates', 'updateForms', {
+    native: { launcherForm() { reads++; return '{"updated":"time"}' } },
     formBindingData: { createFormBindingData: JSON.parse },
     formProvider: {
       getPublishedRunningFormInfos: async () => forms,
@@ -125,16 +125,64 @@ test('launcher refresh only reads public cache for added notice forms and tolera
   forms.push({ formName: 'NoticeCard', formId: 'removed' }, { formName: 'NoticeCard', formId: 'active' })
   await update('/private')
   assert.deepEqual(sent, [['active', 'time']])
-  assert.equal(reads, 1)
+  assert.equal(reads, 2)
 })
 
 test('notice card height is applied only on add or resize, including compact heights', () => {
-  const read = load('../forms/NoticeUpdates', 'noticeData', {
-    native: { noticeForm() { return '{"rows":[]}' } },
+  const read = load('../forms/LauncherUpdates', 'launcherData', {
+    native: { launcherForm() { return '{"rows":[]}' } },
     formBindingData: { createFormBindingData: JSON.parse }
   })
-  assert.equal(read('/private', 158).capacity, 4)
-  assert.equal(read('/private', 314).capacity, 10)
-  assert.equal(read('/private', 52).capacity, 1)
-  assert.equal(read('/private').capacity, undefined)
+  assert.equal(read('/private', 'NoticeCard', 158).capacity, 4)
+  assert.equal(read('/private', 'NoticeCard', 314).capacity, 10)
+  assert.equal(read('/private', 'NoticeCard', 52).capacity, 1)
+  assert.equal(read('/private', 'NoticeCard').capacity, undefined)
+})
+
+test('public work never reads private snapshots and a locked store clears every personal field', async () => {
+  let locked = false
+  const reads = [], state = {}
+  const update = load('../forms/LauncherUpdates', 'updateForms', {
+    native: { launcherForm(dir, name) {
+      reads.push(name)
+      if (locked) {
+        if (name === 'TodoCard') throw Error('locked')
+        return ''
+      }
+      return name === 'TodoCard' ? '{"rows":[1],"countText":"1"}' : '{"balance":"10","lunch":"5"}'
+    } },
+    formBindingData: { createFormBindingData: JSON.parse },
+    formProvider: {
+      getPublishedRunningFormInfos: async () => ['BalanceCard', 'TodoCard'].map(formName => ({ formName, formId: formName })),
+      async updateForm(id, data) { state[id] = { ...state[id], ...data } }
+    }
+  })
+  await update('/private', 'NoticeCard')
+  assert.deepEqual(reads, [])
+  await update('/private')
+  assert.equal(state.BalanceCard.balance, '10')
+  assert.deepEqual(state.TodoCard.rows, [1])
+  locked = true
+  await update('/private')
+  assert.equal(state.BalanceCard.balance, '--')
+  assert.equal(state.BalanceCard.lunch, '--')
+  assert.deepEqual(state.TodoCard.rows, [])
+  assert.equal(state.TodoCard.countText, '')
+})
+
+test('form deadlines use one system refresh and skip changes beyond the daily update', () => {
+  const planned = []
+  let delay = 1000
+  const read = load('../forms/LauncherUpdates', 'launcherData', {
+    native: { launcherForm() { return JSON.stringify({ nextChangeMs: delay }) } },
+    formBindingData: { createFormBindingData: JSON.parse },
+    formProvider: { async setFormNextRefreshTime(id, minutes) { planned.push([id, minutes]) } }
+  })
+  const snapshot = () => read('/private', 'TodoCard', undefined, 'active')
+  assert.equal(snapshot().nextChangeMs, undefined)
+  delay = 601000
+  snapshot()
+  delay = 86400000
+  snapshot()
+  assert.deepEqual(planned, [['active', 5], ['active', 11]])
 })

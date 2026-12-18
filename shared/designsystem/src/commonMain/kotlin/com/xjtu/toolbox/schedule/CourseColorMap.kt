@@ -25,12 +25,15 @@ fun termCourseColorNames(courses: Collection<CourseItem>): List<String> =
     courses.map { it.courseName }.distinct().sorted()
 
 /** 一批课程的「课名 → 颜色」表。 */
-fun courseColorMap(names: Collection<String>, useSavedColors: Boolean = true): Map<String, Color> {
+fun courseColorMap(names: Collection<String>, useSavedColors: Boolean = true): Map<String, Color> =
+    courseColorMap(names) { if (useSavedColors) CourseColors.of(it) else null }
+
+fun courseColorMap(names: Collection<String>, saved: (String) -> Color?): Map<String, Color> {
     val n = COURSE_COLORS.size
     val used = BooleanArray(n)
     val out = HashMap<String, Color>()
     for (name in names.distinct().sorted()) {
-        val custom = if (useSavedColors) CourseColors.of(name) else null
+        val custom = saved(name)
         if (custom != null) {
             out[name] = custom
             continue

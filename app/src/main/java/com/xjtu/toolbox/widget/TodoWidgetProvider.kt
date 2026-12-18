@@ -14,20 +14,17 @@ import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import com.xjtu.toolbox.MainActivity
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxData
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.inbox.InboxRules
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.todoCardRouteId
 import com.xjtu.toolbox.schedule.colorOf
 import com.xjtu.toolbox.schedule.courseColorMap
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.CampusZoneId
-import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * 待办桌面小组件：收纳页「待办」栏的前几条（行数按卡片高度算），快截止的在前。一行一条：左边一道色条，作业按科目取课表那门课的颜色，
@@ -36,28 +33,12 @@ import java.time.format.DateTimeFormatter
  * 数据来自 [InboxStore]，每次收纳写入都重画，小组件自己不发请求。点击进收纳页。
  */
 object TodoWidgetUpdater {
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+    internal fun dueLabel(expiresAt: Long, now: Long, zone: ZoneId = CampusZoneId): String =
+        TodoCard.dueLabel(expiresAt, now, kotlinx.datetime.TimeZone.of(zone.id))
 
-    /** 截止时间：今天、明天带钟点，更远只给日期；没有截止时间给空串。 */
-    internal fun dueLabel(expiresAt: Long, now: Long, zone: ZoneId = CampusZoneId): String {
-        if (expiresAt <= 0) return ""
-        val at = Instant.ofEpochMilli(expiresAt).atZone(zone)
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return when (at.toLocalDate()) {
-            today -> "今天 " + at.format(CLOCK)
-            today.plusDays(1) -> "明天 " + at.format(CLOCK)
-            else -> "${at.monthValue}/${at.dayOfMonth}"
-        }
-    }
+    internal fun itemTitle(item: InboxItem): String = TodoCard.itemTitle(item)
 
-    internal fun itemTitle(item: InboxItem): String =
-        if (item.title == item.source && item.body.isNotBlank()) item.body else item.title
-
-    internal fun nextChange(inbox: InboxData?, now: Long): Long? =
-        inbox?.todos?.values?.flatten().orEmpty()
-            .flatMap { listOf(it.expiresAt, it.availableAt) }
-            .filter { it > now }
-            .minOrNull()
+    internal fun nextChange(inbox: InboxData?, now: Long): Long? = TodoCard.nextChange(inbox, now)
 
     fun requestUpdate(context: Context) {
         val app = context.applicationContext
@@ -116,15 +97,14 @@ object TodoWidgetUpdater {
     ): RemoteViews {
         val courseColors = courseColorMap(todos.mapNotNull { it.colorCourse })
         // 思源学堂作业和自建作业按课程上色，自建待办用自己挑的色，其余按分类
-        fun accent(item: InboxItem) = item.colorCourse?.let { courseColors.colorOf(it).toArgb() }
-            ?: item.colorArgb ?: InboxCategories.argb(item.category)
+        fun accent(item: InboxItem) = TodoCard.accent(item) { courseColors.colorOf(it).toArgb() }
 
         val views = RemoteViews(context.packageName, R.layout.widget_todo)
         WidgetScale.apply(context, views, R.layout.widget_todo, scale)
         if (!rowClicks) {
             views.setViewLayoutMargin(R.id.widget_todo_count, RemoteViews.MARGIN_END, 48f, TypedValue.COMPLEX_UNIT_DIP)
         }
-        views.setTextViewText(R.id.widget_todo_count, if (todos.isEmpty()) "" else "${todos.size} 项")
+        views.setTextViewText(R.id.widget_todo_count, TodoCard.countText(todos.size))
         val rowHeight = if (rowClicks) h else h - 8f * scale
         val rows = WidgetScale.rows(context, R.layout.widget_todo, R.id.widget_todo_list, w, rowHeight, scale)
         // 桌面在旧视图上 reapply，不清空的话新行接在旧行后面
@@ -152,7 +132,7 @@ object TodoWidgetUpdater {
             PendingIntent.getActivity(
                 context,
                 RequestCodes.TODO_WIDGET_ROW + index,
-                MainActivity.internalLaunchIntent(context, item.route ?: AppRoute.Inbox.id),
+                MainActivity.internalLaunchIntent(context, item.todoCardRouteId()),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             ),
         )

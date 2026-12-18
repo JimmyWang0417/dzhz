@@ -5,7 +5,6 @@ package com.xjtu.toolbox.harmony
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.noticeCardRoute
 import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.NoticeActions
 import com.xjtu.toolbox.notification.NoticePresentation
@@ -65,7 +64,7 @@ internal class NoticeDelivery(private val agent: PhoneAgent, private val scope: 
     fun apply(enabled: Boolean) {
         if (!agent.isCurrentAccount()) return
         val expected = ++revision
-        Host.post("updateForms", "")
+        Host.post("updateForms", "NoticeCard")
         runCatching { handoff.clear() }
         actions.replace(null)
         Host.post("scheduleNoticeCancel", id)
@@ -110,8 +109,8 @@ internal class NoticeDelivery(private val agent: PhoneAgent, private val scope: 
     fun handle(uri: String, open: (AppRoute) -> Unit, draft: (AgentForward) -> Unit): Boolean {
         if (!agent.isCurrentAccount()) return false
         if (uri.startsWith("form:")) {
-            val entry = runCatching { state.card().resolve(uri.removePrefix("form:")) }.getOrNull()
-            open(entry.noticeCardRoute())
+            val route = launcherTarget(uri.removePrefix("form:"), agent.accountId.ifBlank { null })
+            if (agent.isCurrentAccount()) open(route)
             return true
         }
         if (!state.enabled) return false

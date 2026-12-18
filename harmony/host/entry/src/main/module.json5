@@ -77,6 +77,24 @@
         ]
       },
       {
+        "name": "BalanceExtension",
+        "srcEntry": "./ets/forms/BalanceExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:balance_form" }
+        ]
+      },
+      {
+        "name": "TodoExtension",
+        "srcEntry": "./ets/forms/TodoExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:todo_form" }
+        ]
+      },
+      {
         "name": "DeferredWork",
         "srcEntry": "./ets/entryability/DeferredWork.ets",
         "type": "workScheduler",

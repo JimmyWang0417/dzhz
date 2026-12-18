@@ -493,6 +493,20 @@ if (baseline) {
     assert.deepEqual(host.replies, [[0, 1, 'form:' + ref], [0, 1, 'form:']])
   })
 
+  test('private widgets accept only opaque task references and the fixed card action', async () => {
+    const host = setup()
+    const ref = 'ab'.repeat(32)
+    await host.acceptWant({ parameters: { dzhzTodo: ref } })
+    host.show()
+    await host.flush()
+    for (const parameters of [{ dzhzTodo: 'xjtu://agent' }, { dzhzTodo: ref + '0' }, { dzhzTodo: '' },
+      { dzhzBalance: 'https://example.invalid' }, { dzhzBalance: 'open' }]) {
+      await host.acceptWant({ parameters })
+      await host.flush()
+    }
+    assert.deepEqual(host.replies, [[0, 1, 'form:todo:' + ref], [0, 1, 'form:todo:'], [0, 1, 'form:balance']])
+  })
+
   test('launcher shortcuts match APK defaults and arrive on cold and warm launch', async () => {
     const manifest = JSON.parse(readSource('../module.json5')).module
     const ability = manifest.abilities.find(item => item.name === 'EntryAbility')

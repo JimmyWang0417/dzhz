@@ -455,13 +455,21 @@ object InboxStore {
         }
     }
 
+    /** A launcher process can outlive the window that last edited the inbox. */
+    fun readForWidget(account: String?): InboxData = synchronizedBlock(lock) {
+        val store = prefs(account)
+        store.withFreshSnapshot { decode(store.getString("data")) }
+    }
+
+    private fun decode(raw: String?) = raw
+        ?.let { runCatching { AppJson.decodeFromString<InboxData>(it) }.getOrNull() }
+        ?.let { InboxRules.migrate(it, Clock.System.now().toEpochMilliseconds()) }
+        ?: InboxData()
+
     private fun loadLocked(account: String?): InboxData {
         val key = AccountContext.suffixFor(account)
         cached?.let { (k, d) -> if (k == key) return d }
-        val data = prefs(account).getString("data")
-            ?.let { runCatching { AppJson.decodeFromString<InboxData>(it) }.getOrNull() }
-            ?.let { InboxRules.migrate(it, Clock.System.now().toEpochMilliseconds()) }
-            ?: InboxData()
+        val data = decode(prefs(account).getString("data"))
         cached = key to data
         return data
     }

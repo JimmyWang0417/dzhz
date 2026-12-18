@@ -1,0 +1,48 @@
+import { formBindingData, formProvider } from '@kit.FormKit'
+import native from 'libentry.so'
+
+export function launcherData(directory: string, name: string, height?: number, formId?: string): formBindingData.FormBindingData {
+  // FormKit merges updates. Explicitly replace private fields even if the store is locked.
+  const cleared = '{"rows":[],"countText":"","balance":"--","today":"--","breakfast":"--","lunch":"--","dinner":"--","updated":"--:--","emptyTitle":"","emptyDetail":""}'
+  let fields = JSON.parse(cleared) as Record<string, Object>
+  try {
+    const value = native.launcherForm(directory, name)
+    if (value) {
+      const data = JSON.parse(value) as Record<string, Object>
+      const delay = data['nextChangeMs']
+      if (formId && typeof delay === 'number' && Number.isFinite(delay) && delay > 0 && delay < 86400000) {
+        // FormKit accepts intervals of at least five minutes. Midnight is scheduled by the profile.
+        formProvider.setFormNextRefreshTime(formId, Math.max(5, Math.ceil((delay + 1000) / 60000))).catch(() => {})
+      }
+      for (const key of Object.keys(fields)) {
+        if (data[key] !== undefined) fields[key] = data[key]
+      }
+    }
+  } catch (_) {
+    // Publish the cleared snapshot.
+  }
+  if (height !== undefined && Number.isFinite(height) && height > 0) {
+    // Header, gap and vertical padding occupy 54 vp. Preserve capacity on data-only updates.
+    fields['capacity'] = Math.max(1, Math.floor((height - 54) / 26))
+  }
+  return formBindingData.createFormBindingData(JSON.stringify(fields))
+}
+
+let pending: Promise<void> = Promise.resolve()
+
+// No local list of form IDs. Removed instances must never be recreated by a refresh.
+export function updateForms(directory: string, changed: string = ''): Promise<void> {
+  pending = pending.then(async () => {
+    if (typeof formProvider.getPublishedRunningFormInfos !== 'function') return
+    const forms = (await formProvider.getPublishedRunningFormInfos()).filter(item =>
+      ['NoticeCard', 'TodoCard', 'BalanceCard'].includes(item.formName) && (!changed || item.formName === changed))
+    for (const item of forms) {
+      try {
+        await formProvider.updateForm(item.formId, launcherData(directory, item.formName, undefined, item.formId))
+      } catch (_) {
+        // Removed while this update was in flight.
+      }
+    }
+  }).catch(() => {})
+  return pending
+}

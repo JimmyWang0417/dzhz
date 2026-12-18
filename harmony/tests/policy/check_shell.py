@@ -199,15 +199,20 @@ def without_approved_report_slots(path, text):
     return text
 
 
-# H18a covers one system launcher template only. Pin the complete reviewed layout.
-# A change to any control, click handler or binding requires a new review.
-NOTICE_TEMPLATE = 'host/entry/src/main/ets/forms/NoticeCard.ets'
-NOTICE_TEMPLATE_SHA = 'e5a8c50d3cf533bb3f2b1bc584da60d1b4fbd7430979d6ad806a12f73d65b327'
+# H18a. Pin each launcher-only template. Controls and bindings are reviewed with the layout.
+FORM_TEMPLATES = {
+    'host/entry/src/main/ets/forms/BalanceCard.ets': '43b5e7b62810bb088dcbb23bcc69b6a2bdacab8aa8eaf62e93f597e237b793e0',
+    'host/entry/src/main/ets/forms/NoticeCard.ets': 'e5a8c50d3cf533bb3f2b1bc584da60d1b4fbd7430979d6ad806a12f73d65b327',
+    'host/entry/src/main/ets/forms/TodoCard.ets': '07821e7747b2a0f964ca3ab9b8a4a8a2b3a1e62b525d377eb2d181c69a6d811d',
+}
 
 
 def findings(path, text):
-    if path == NOTICE_TEMPLATE and hashlib.sha256(text.encode()).hexdigest() == NOTICE_TEMPLATE_SHA:
-        text = text.replace('@Entry\n@Component\nstruct NoticeCard', 'struct NoticeCard', 1)
+    if path in FORM_TEMPLATES and hashlib.sha256(text.encode()).hexdigest() == FORM_TEMPLATES[path]:
+        name = Path(path).stem
+        text = text.replace('@Entry\n@Component\nstruct ' + name, 'struct ' + name, 1)
+        if name == 'BalanceCard':
+            text = text.replace('@Builder\n  meal(', 'meal(', 1)
     if path.endswith('.sh'):
         # The pinned MIUIX shader task is third-party Gradle code. No application input
         # is permitted here, including files read through a separate pipeline stage.

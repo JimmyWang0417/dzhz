@@ -66,7 +66,7 @@ internal object NoticeWatchBinding {
             },
             post = { fresh -> if (owner != null) InboxStore.post(fresh.map(OwnInbox::notice), owner) },
             published = { poll, _ ->
-                if (background == null) Host.post("updateForms", "")
+                if (background == null) Host.post("updateForms", "NoticeCard")
                 if (current() && enabled && poll != null) {
                     if (background == null) notifications?.publish(poll.toPush)
                     else prefs.withFreshSnapshot {

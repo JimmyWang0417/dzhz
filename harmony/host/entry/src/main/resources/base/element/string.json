@@ -1,5 +1,9 @@
 {
   "string": [
+    { "name": "todo_form_name", "value": "待办" },
+    { "name": "todo_form_description", "value": "查看待办事项和截止时间，点事项进入对应页面。" },
+    { "name": "balance_form_name", "value": "校园卡" },
+    { "name": "balance_form_description", "value": "查看最近更新的余额和今日分餐消费。" },
     { "name": "notice_form_name", "value": "教务通知" },
     { "name": "notice_form_description", "value": "显示所选栏目的最新通知，点标题查看原文。" },
     {

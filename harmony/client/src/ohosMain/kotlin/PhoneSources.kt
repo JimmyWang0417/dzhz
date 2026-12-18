@@ -4,6 +4,8 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.account.KtorAccounts
 import kotlin.time.Clock
+import com.xjtu.toolbox.widget.BalanceCardStore
+import com.xjtu.toolbox.util.campusDateTimeOf
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
@@ -32,11 +34,26 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
 
     override suspend fun load(accountId: String?) = lock.withLock { current(accountId) }
 
+    private fun updateWidget(card: CardInfo, at: Long, transactions: List<Transaction>?) {
+        val account = owner ?: return
+        val date = campusDateTimeOf(at).date
+        try {
+            BalanceCardStore(account).update(card.balance.toFloat(), at, date,
+                transactions?.let { todaySummaryOf(it, date) }) { validOwner(account) }
+        } catch (_: Exception) {
+            // A launcher cache failure must not discard a successful card query.
+            return
+        }
+        if (validOwner(account)) Host.post("updateForms", "BalanceCard")
+    }
+
     override suspend fun persistCard(card: CardInfo, accountId: String?) {
         lock.withLock {
             if (!validOwner(accountId)) return@withLock
+            val at = Clock.System.now().toEpochMilliseconds()
             cached.value = current(accountId)?.copy(cardInfo = card)
-                ?: CampusCardSnapshot(cardInfo = card, savedAt = Clock.System.now().toEpochMilliseconds())
+                ?: CampusCardSnapshot(cardInfo = card, savedAt = at)
+            updateWidget(card, at, null)
         }
     }
 
@@ -50,8 +67,11 @@ private class CardMemory(private val epoch: Long, private val owner: String?) : 
         if (!coversCurrentCardPeriod(to)) return persistCard(card, accountId)
         lock.withLock {
             if (!validOwner(accountId)) return@withLock
+            val at = Clock.System.now().toEpochMilliseconds()
             cached.value = CampusCardSnapshot(card, transactions.toList(), from.toString(), to.toString(),
-                Clock.System.now().toEpochMilliseconds(), transactionsComplete = true)
+                at, transactionsComplete = true)
+            val today = campusDateTimeOf(at).date
+            updateWidget(card, at, transactions.takeIf { today in from..to })
         }
     }
 }
