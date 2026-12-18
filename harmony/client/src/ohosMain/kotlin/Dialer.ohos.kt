@@ -2,15 +2,29 @@ package com.xjtu.toolbox.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.harmony.Host
-
-private val phoneNumber = Regex("""\+?[0-9]{3,20}""")
+import com.xjtu.toolbox.harmony.HostError
+import kotlinx.coroutines.launch
 
 @Composable
-actual fun rememberPhoneDialer(): (String) -> Unit = remember {
-    { number: String ->
-        val digits = number.trim().replace(" ", "").replace("-", "")
-        if (phoneNumber.matches(digits)) Host.post("deviceDial", digits)
-        else Host.notify("无法识别电话号码，请核对号码")
+actual fun rememberPhoneDialer(): (String) -> Unit {
+    val scope = rememberCoroutineScope()
+    return remember(scope) {
+        { number: String ->
+            scope.launch {
+                val result = try {
+                    val digits = number.trim().replace(" ", "").replace("-", "")
+                    when (Host.call("deviceDial", digits)) {
+                        "ok" -> DialResult.OPENED
+                        "invalid" -> DialResult.INVALID
+                        else -> DialResult.UNAVAILABLE
+                    }
+                } catch (_: HostError) {
+                    DialResult.UNAVAILABLE
+                }
+                result.report()
+            }
+        }
     }
 }

@@ -194,17 +194,11 @@ export async function deviceOperation(context: common.UIAbilityContext, op: stri
   }
   if (op === 'deviceDial') {
     try {
-      if (!/^\+?[0-9]{3,20}$/.test(value)) throw new Error('Invalid phone number')
+      if (!/^\+?[0-9]{3,20}$/.test(value)) return 'invalid'
       // makeCall opens the system dial pad. It does not place the call.
       await call.makeCall(context, value)
       return 'ok'
     } catch (_) {
-      try {
-        context.windowStage.getMainWindowSync().getUIContext().getPromptAction()
-          .showToast({ message: '无法打开拨号盘，请复制号码后手动拨号' })
-      } catch (_) {
-        // The UIAbility may already have been closed.
-      }
       return 'unavailable'
     }
   }

@@ -39,3 +39,20 @@ test('silent mode suppresses feedback and unsupported hardware uses one fallback
   await fallback.play('CLICK')
   assert.deepEqual(fallback.calls, [['time', undefined, 'touch']])
 })
+
+test('dial pad returns a status without showing platform messages or submitting malformed numbers', async () => {
+  const numbers = []
+  const invoke = runInNewContext(source, {
+    call: { async makeCall(_, digits) {
+      numbers.push(digits)
+      if (numbers.length > 1) throw new Error('no handler')
+    } },
+  })
+  const context = { get windowStage() { numbers.push('unexpected prompt') } }
+  for (const value of ['', '12', 'tel:123', '123#', '1'.repeat(21), '123\n']) {
+    assert.equal(await invoke(context, 'deviceDial', value), 'invalid')
+  }
+  assert.equal(await invoke(context, 'deviceDial', '+86123456789'), 'ok')
+  assert.equal(await invoke(context, 'deviceDial', '12345'), 'unavailable')
+  assert.deepEqual(numbers, ['+86123456789', '12345'])
+})
