@@ -10,7 +10,9 @@ function load(name, symbol, bindings) {
     '\n' + symbol, bindings)
 }
 const info = { bundleName: 'demo', moduleName: 'entry', name: 'Main' }
-const plan = { periodic: 1, initial: 2, interval: 14400000, enabled: true, first: true }
+const plan = [{ id: 1, interval: 14400000, enabled: true }, { id: 2, interval: 0, enabled: true }]
+const onlyPeriodic = [plan[0], { ...plan[1], enabled: false }]
+const stopAll = plan.map(task => ({ ...task, enabled: false }))
 function scheduler() {
   const works = new Map(), changes = []
   const workScheduler = {
@@ -21,7 +23,7 @@ function scheduler() {
     stopWork(w, remove) { assert.equal(remove, true); works.delete(w.workId); changes.push(-w.workId) }
   }
   const apply = load('DeferredSchedule', 'updateDeferredSchedule', { workScheduler })
-  return { works, changes, update: patch => apply({ abilityInfo: info }, JSON.stringify({ ...plan, ...patch })) }
+  return { works, changes, update: patch => apply({ abilityInfo: info }, JSON.stringify(patch ?? plan)) }
 }
 test('concurrent starts register one constrained periodic check and one initial check', async () => {
   const { works, changes, update } = scheduler()
@@ -34,29 +36,41 @@ test('concurrent starts register one constrained periodic check and one initial 
     assert.deepEqual([w.networkType, w.batteryStatus, w.storageRequest, w.isPersisted], [3, 5, 7, true])
     assert.deepEqual(Object.keys(w.parameters).sort(), ['ability', 'module'])
   }
-  await update({ first: false })
-  await update({ enabled: false })
+  await update(onlyPeriodic)
+  await update(stopAll)
   assert.deepEqual(changes, [1, 2, -2, -1])
 })
 test('invalid plans and foreign work fail closed without poisoning later updates', async () => {
   const { works, changes, update } = scheduler()
-  for (const patch of [{ interval: 1 }, { periodic: 2 }, { initial: -1 }, { enabled: 1 }]) {
+  for (const patch of [{}, ...[{ interval: 1 }, { id: 1 }, { id: -1 }, { id: 2147483648 }, { enabled: 1 }]
+    .map(change => [plan[0], { ...plan[1], ...change }])]) {
     await assert.rejects(update(patch))
   }
   works.set(1, { workId: 1, abilityName: 'Other', bundleName: 'demo' })
-  await assert.rejects(update({ enabled: false }))
+  await assert.rejects(update(stopAll))
   assert.deepEqual(changes, [])
   works.clear()
-  await update({ first: false })
+  await update(onlyPeriodic)
   assert.deepEqual(changes, [1])
+})
+test('unrelated tasks survive partial updates and a conflict at the end rejects the entire batch', async () => {
+  const { works, changes, update } = scheduler()
+  const other = { id: 77, interval: 0, enabled: true }
+  await update([other])
+  await update(plan)
+  await update(stopAll)
+  assert.deepEqual([...works.keys()], [77])
+  works.set(2, { workId: 2, abilityName: 'Other', bundleName: 'demo' })
+  await assert.rejects(update(plan))
+  assert.deepEqual(changes, [77, 1, 2, -1, -2])
 })
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const result = JSON.stringify({ id: 3101, body: { title: 'test' } })
 function worker() {
-  const pending = [], stopped = [], cancelled = [], sent = []
+  const pending = [], stopped = [], cancelled = [], sent = [], forms = []
   const Worker = load('DeferredWork', 'DeferredWork', {
     WorkSchedulerExtensionAbility: class {},
-    updateForms: async directory => { assert.equal(directory, "/private") },
+    updateForms: async (directory, form) => { assert.equal(directory, "/private"); forms.push(form) },
     ScheduleNotice: class { async publishTextFor(dest, id, body, active) { if (active()) sent.push([dest.name, id, body]) } },
     native: {
       runDeferred(token, id, path) {
@@ -73,7 +87,7 @@ function worker() {
   instance.context = { applicationInfo: { name: 'demo' }, filesDir: '/private' }
   const start = (id, patch) => instance.onWorkStart({ workId: id, bundleName: 'demo',
     parameters: { module: 'entry', ability: 'Main' }, ...patch })
-  return { pending, stopped, cancelled, sent, start, stop: workId => instance.onWorkStop({ workId }) }
+  return { pending, stopped, cancelled, sent, forms, start, stop: workId => instance.onWorkStop({ workId }) }
 }
 test('stopping and restarting the same ID discards the late result without stopping its successor', async () => {
   const w = worker()
@@ -89,6 +103,17 @@ test('stopping and restarting the same ID discards the late result without stopp
   await tick()
   assert.deepEqual(w.sent, [['Main', '3101', '{"title":"test"}']])
   assert.deepEqual(w.stopped, [[2, false], [1, false]])
+})
+test('a task can request a form refresh without a notification, cancelled work cannot refresh', async () => {
+  const w = worker()
+  w.start(77)
+  w.start(78)
+  w.stop(78)
+  w.pending[0].resolve(JSON.stringify({ form: 'ExampleCard' }))
+  w.pending[1].resolve(JSON.stringify({ form: 'StaleCard' }))
+  await tick()
+  assert.deepEqual(w.forms, ['ExampleCard'])
+  assert.deepEqual(w.sent, [])
 })
 test('wrong destination, malformed results and native failure cannot publish or leak running slots', async () => {
   const w = worker()

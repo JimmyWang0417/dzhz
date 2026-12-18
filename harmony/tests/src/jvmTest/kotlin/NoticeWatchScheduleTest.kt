@@ -22,4 +22,15 @@ class NoticeWatchScheduleTest {
         assertEquals(NoticeWatchSchedule.Plan.OFF, NoticeWatchSchedule.plan(state) { fail("disabled") })
         assertFalse(NoticeWatchSchedule.enabled(state))
     }
+
+    @Test fun tasksKeepStableIdentitiesAcrossPlanChanges() {
+        val plans = NoticeWatchSchedule.Plan.entries.map { NoticeWatchSchedule.tasks(it) }
+        for (tasks in plans) {
+            assertEquals(listOf(1, 2), tasks.map { it.id })
+            assertEquals(listOf("notice_watch", "notice_watch_once"), tasks.map { it.name })
+            assertEquals(listOf(14_400_000L, 0L), tasks.map { it.intervalMs })
+        }
+        assertEquals(listOf(emptyList(), listOf(1), listOf(1, 2)),
+            plans.map { tasks -> tasks.filter { it.enabled }.map { it.id } })
+    }
 }

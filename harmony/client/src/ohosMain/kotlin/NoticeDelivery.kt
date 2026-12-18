@@ -2,6 +2,7 @@
 
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.nav.AppRoute
@@ -43,14 +44,8 @@ internal class NoticeDelivery(private val agent: PhoneAgent, private val scope: 
         try {
             val plan = withContext(Dispatchers.IO) { NoticeWatchBinding.plan() }
             if (!agent.isCurrentAccount()) return
-            val request = buildJsonObject {
-                put("periodic", NoticeWorkIds.PERIODIC)
-                put("initial", NoticeWorkIds.INITIAL)
-                put("enabled", plan != NoticeWatchSchedule.Plan.OFF)
-                put("first", plan == NoticeWatchSchedule.Plan.PERIODIC_AND_INITIAL)
-                put("interval", NoticeWatchSchedule.INTERVAL_MS)
-            }
-            val result = Host.call("deferredSchedule", "", request.toString(), enqueueWith = { enqueue ->
+            val request = encodeDeferredTasks(NoticeWatchSchedule.tasks(plan))
+            val result = Host.call("deferredSchedule", "", request, enqueueWith = { enqueue ->
                 mobileAccounts.withIdentityLock { if (current()) enqueue() }
             })
             if (report && result != "ok" && current()) Host.notify("系统未能更新后台提醒计划")
@@ -138,4 +133,32 @@ internal fun noticePayload(next: NoticeActions.Target) = buildJsonObject {
     put("clickUri", next.click)
     put("actionUri", next.ask)
     put("actionLabel", NoticePresentation.ASK)
+}
+
+internal val deferredHandlers: Map<Int, suspend (Int) -> String> =
+    NoticeWatchSchedule.tasks(NoticeWatchSchedule.Plan.OFF).associate { it.id to ::collectNoticeWork }
+
+private suspend fun collectNoticeWork(id: Int): String {
+    val plan = NoticeWatchBinding.plan()
+    if (NoticeWatchSchedule.tasks(plan).none { it.id == id && it.enabled }) return ""
+    // Read only the active row key. Never load a password, initialize a session or request a login.
+    val accounts = AccountStore()
+    val owner = accounts.activeAccountId()
+    fun current() = accounts.activeAccountId() == owner && NoticeWatchSchedule.enabled(NoticeWatchBinding.state)
+    var result = buildJsonObject { put("form", "NoticeCard") }.toString()
+    NoticeWatchBinding.refresh(owner, ::current, notifications = null, background = { items ->
+        val batch = NoticePresentation.from(items)
+        if (batch != null && current()) {
+            val target = noticeTarget(batch)
+            NoticeHandoff.forOwner(owner).save(target)
+            if (current()) {
+                result = buildJsonObject {
+                    put("form", "NoticeCard")
+                    put("id", NoticePresentation.ID)
+                    put("body", noticePayload(target))
+                }.toString()
+            }
+        }
+    })
+    return if (current()) result else ""
 }

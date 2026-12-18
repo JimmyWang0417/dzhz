@@ -39,16 +39,16 @@ class NoticeWatchWorker(
 }
 
 object NoticeWatchScheduler {
-    private const val UNIQUE_PERIODIC = NoticeWatchSchedule.PERIODIC
-    private const val UNIQUE_ONCE = NoticeWatchSchedule.INITIAL
-
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
         val plan = NoticeWatchSchedule.plan(NoticeWatchStore.state()) { NoticeWatchStore.lastSyncAt(app) }
-        if (plan == NoticeWatchSchedule.Plan.OFF) {
-            wm.cancelUniqueWork(UNIQUE_PERIODIC)
-            wm.cancelUniqueWork(UNIQUE_ONCE)
+        val tasks = NoticeWatchSchedule.tasks(plan)
+        val repeating = tasks.single { it.intervalMs > 0 }
+        val initial = tasks.single { it.intervalMs == 0L }
+        if (!repeating.enabled) {
+            wm.cancelUniqueWork(repeating.name)
+            wm.cancelUniqueWork(initial.name)
             return
         }
 
@@ -59,24 +59,24 @@ object NoticeWatchScheduler {
             .build()
 
         val periodic = PeriodicWorkRequestBuilder<NoticeWatchWorker>(
-            NoticeWatchSchedule.INTERVAL_MS, TimeUnit.MILLISECONDS,
+            repeating.intervalMs, TimeUnit.MILLISECONDS,
             NoticeWatchSchedule.FLEX_MS, TimeUnit.MILLISECONDS,
         )
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, NoticeWatchSchedule.BACKOFF_MS, TimeUnit.MILLISECONDS)
             .build()
         wm.enqueueUniquePeriodicWork(
-            UNIQUE_PERIODIC,
+            repeating.name,
             ExistingPeriodicWorkPolicy.UPDATE,
             periodic,
         )
 
         // 从未同步过时补一次即时任务。不加速、不精确，等约束满足再跑。
-        if (plan == NoticeWatchSchedule.Plan.PERIODIC_AND_INITIAL) {
+        if (initial.enabled) {
             val once = OneTimeWorkRequestBuilder<NoticeWatchWorker>()
                 .setConstraints(constraints)
                 .build()
-            wm.enqueueUniqueWork(UNIQUE_ONCE, ExistingWorkPolicy.KEEP, once)
+            wm.enqueueUniqueWork(initial.name, ExistingWorkPolicy.KEEP, once)
         }
     }
 }
