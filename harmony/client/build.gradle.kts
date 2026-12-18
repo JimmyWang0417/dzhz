@@ -100,17 +100,38 @@ val syntaxSources = tasks.register<Sync>("syntaxSources") {
         val archive = rootProject.file(".deps/$artifact.jar")
         inputs.file(archive)
         doFirst {
-            check("$key = \"$version\"" in catalog.readLines()) { "Update $artifact source lock" }
+            check(key == "transitive" || "$key = \"$version\"" in catalog.readLines()) { "Update $artifact source lock" }
             check(MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).toHexString() == digest) {
                 "Invalid $artifact sources. Run harmony/tools/sources.sh"
             }
         }
-        from(zipTree(archive)) { include("commonMain/**/*.kt", "nativeMain/**/*.kt") }
+        from(zipTree(archive)) {
+            if (artifact != "latex-renderer-jvm") include("commonMain/**/*.kt", "nativeMain/**/*.kt")
+            // Same Skia, Compose Font and resource APIs. Object identity comes from Kotlin/Native.
+            if (artifact == "latex-renderer") include("appleMain/**/*.kt")
+            if (artifact == "latex-renderer-jvm") {
+                include("jvmMain/**/Platform.jvm.kt",
+                    "jvmMain/**/ActualResourceCollectors.kt")
+            }
+        }
+    }
+    // PlatformType has no OHOS member in 1.6.3. Its unused utility must never
+    // become an input to layout or device classification on this target.
+    doLast {
+        val query = Regex("""\b(getCurrentPlatform|isMobilePlatform)\b""")
+        destinationDir.walkTopDown().forEach { source ->
+            if (source.extension == "kt" && source.name !in setOf("Platform.kt", "Platform.jvm.kt")) {
+                check(!query.containsMatchIn(source.readText())) {
+                    "Review platform classification before using ${source.name} on HarmonyOS"
+                }
+            }
+        }
     }
 }
 
 // Use source roots, never JVM/Android artifacts or the desktop serve implementation.
 kotlin {
+    compilerOptions { freeCompilerArgs.add("-Xreturn-value-checker=check") }
     ohosArm64().also { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
         target.compilations.getByName("main").cinterops.create("snapshotLock")
@@ -129,7 +150,7 @@ kotlin {
             kotlin.srcDir(repo.resolve("data/src/reportMain/kotlin"))
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
-            kotlin.exclude("**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
+            kotlin.exclude("**/ui/markdown/GithubCoil.kt", "**/archive/**")
             kotlin.srcDir(tasks.named("miuixCommon"))
             kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)
@@ -150,10 +171,13 @@ kotlin {
         }
         ohosMain {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("nativeMain") })
+            kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("appleMain") })
+            kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
             if (projectArtwork) kotlin.exclude("**/Avatar.ohos.kt")
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
+                implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")
                 api("org.jetbrains.compose.export:export:$cmp")
             }
         }

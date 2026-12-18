@@ -90,3 +90,7 @@ Markdown 解析与语法高亮
 
   JetBrains Markdown 0.7.9 和 SnipMe Highlights 1.1.0，Apache-2.0。
   对应源码坐标及 SHA-256 见 harmony/markdown-sources.lock。
+  mikepenz/multiplatform-markdown-renderer 0.45.0、JetBrains
+  kotlinx-collections-immutable 0.5.1 及 atomicfu，Apache-2.0。
+  huarangmeng/latex 1.6.3 和 KaTeX 0.16.11 字体，MIT 授权及版权
+  声明见同目录 THIRD_PARTY_NOTICES.md。

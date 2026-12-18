@@ -46,6 +46,9 @@ cp "$native/libkn.so" "$entry/libs/$abi/"
 cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"
 resources="$entry/src/main/resources/rawfile/composeResources/xjtutoolbox.shared.designsystem.generated.resources"
 mkdir -p "$resources/drawable"
+fonts=.deps/latex-fonts-katex-jvm.jar
+printf '%s  %s\n' 03283ea17e4d52fc4b78750c2afe8f4ed102965fcb6214736117de338a343e4c "$fonts" | sha256sum -c --status
+unzip -q "$fonts" 'composeResources/com.hrm.latex.fonts.katex.resources/font/*.ttf' -d "$entry/src/main/resources/rawfile"
 python3 -B tools/game_assets.py "$entry/src/main/resources/rawfile"
 cp ../shared/designsystem/src/jvmMain/composeResources/drawable/hero_forest.webp "$resources/drawable/"
 if [[ ${DZHZ_ARTWORK_AUTHORIZED:-false} == true ]]; then

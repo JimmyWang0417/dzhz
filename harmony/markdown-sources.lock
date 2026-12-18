@@ -1,2 +1,8 @@
 jetbrainsMarkdown org/jetbrains markdown 0.7.9 870e3b4ef2b69459f144fa0a2224deb27cda469e373903fbca360e2615bce350
 highlights dev/snipme highlights 1.1.0 0afa41259cc46801ba9bd7d72c374b7432914d800e79496b666e9f6b0fb8bc7b
+markdownRenderer com/mikepenz multiplatform-markdown-renderer 0.45.0 1db7e348c9fb06a06eec4992c7d9d1846a7d0bedb640b5d17c35a02d2150fbb5
+transitive org/jetbrains/kotlinx kotlinx-collections-immutable 0.5.1 db081133d1c3cd39ae3b98116b50067cf6f7c07bf9fa128f62f9232e6e5bc679
+latex io/github/huarangmeng latex-base 1.6.3 551bab06202f18402858eb64f8f1a3a0497de82518b0c91e07ba00e21d4ce925
+latex io/github/huarangmeng latex-parser 1.6.3 415cf949cda353f1a4e6c7ca8672d4f49ef9f3059ac5ad77b72a5510e4ac6d7a
+latex io/github/huarangmeng latex-renderer 1.6.3 f64ff5d9e0c64b1de406bd71f6f74e12ec37e4975802b1be5a50532ec03aae1d
+latex io/github/huarangmeng latex-renderer-jvm 1.6.3 085dd03590eda161441510b6a0705302c9ab22d1e261e5c44d608b1d86a4052e

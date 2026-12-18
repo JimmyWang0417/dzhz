@@ -94,3 +94,11 @@ CPF Kotlin 2.4.21-0.1.0 编译这版 Markdown 的三个生成词法器时，旧�
 | org.intellij.markdown.lexer | _MarkdownLexer.kt 第 132 行 |
 | org.intellij.markdown.flavours.gfm.lexer | _GFMLexer.kt 第 139 行 |
 | org.intellij.markdown.flavours.space.lexer | _SFMLexer.kt 第 142 行 |
+
+### 正文渲染（H10a、H11a、H08c）
+
+两端编译同一份 GithubMarkdown.kt、MarkdownText.kt、CodeHighlight.kt 和 LiquidBackground.kt。鸿蒙不再提供纯文本替代组件。图片请求仍使用社区的匿名来源，正文按窗口宽度解码，全屏原图不进预览缓存。Coil 可供 CPF 使用并通过匿名图片边界测试后可移除字节加载绑定。
+
+- 原版 multiplatform-markdown-renderer 0.45.0 需要 kotlinx-collections-immutable 0.5.1，否则 ImmutableMap 和 toPersistentMap 无法解析。原集合源码使用 IgnorableReturnValue，按编译器提示启用返回值检查。匹配的鸿蒙二进制可用后移除源码导入与此选项。
+- huarangmeng/latex 1.6.3 完整使用 base、parser、renderer 的公共源码。桌面字形缓存使用 JVM 的 Synchronized 和有序映射构造器，Native 编译失败。改用该版本已有的 Native Skia 实现（appleMain），字体缓存仅在一处调用 NSLock 的 lock、unlock。NativeLock.ohos.kt 对应到 CPF 已提供的 atomicfu 锁，不访问 Apple 框架。库提供通用 Native 源集后移除映射。
+- 该版资源收集器取自同版 JVM 源码包。库的 PlatformType 枚举尚无鸿蒙值，未被渲染流程调用的平台查询函数也取自该包，其返回值 JVM 不能用于平台判断。若上游开始依赖此函数，必须先取得正确的鸿蒙实现。只从字体归档取出 20 份原始 TTF，验包复核文件路径与逐份摘要，不打入 JVM 字节码。

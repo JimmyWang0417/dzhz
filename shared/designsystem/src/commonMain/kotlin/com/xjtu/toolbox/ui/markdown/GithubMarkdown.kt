@@ -41,7 +41,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.SpanStyle
@@ -54,13 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil3.compose.AsyncImage
-import coil3.compose.LocalPlatformContext
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import coil3.size.Dimension
-import coil3.size.Size as CoilSize
-import com.mikepenz.markdown.coil3.Coil3ImageTransformerImpl
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
@@ -154,7 +146,7 @@ fun GithubMarkdown(
         // 所以首帧当场解析（GitHub 正文上限 64 KB，解析比随后的排版还便宜），之后的更新留着旧结果直到新结果出来
         Markdown(
             linked, markdownColors, typography, textModifier,
-            components = components, imageTransformer = Coil3ImageTransformerImpl, annotator = annotator,
+            components = components, imageTransformer = githubPictures.inlineImages, annotator = annotator,
             retainState = true, immediate = true,
         )
     }
@@ -524,21 +516,13 @@ private fun PostImage(image: PostPart.Image) {
         contentAlignment = Alignment.Center,
     ) {
         key(attempt) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalPlatformContext.current).data(image.url).crossfade(true)
-                    .placeholderMemoryCacheKey(markdownThumbCacheKey(image.url))
-                    .size(CoilSize(Dimension(decodeWidth), Dimension.Undefined)).build(),
-                contentDescription = image.alt.ifBlank { null },
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-                onLoading = { state -> placeholder = state.painter != null },
+            githubPictures.Render(
+                image.url, image.alt.ifBlank { null }, Modifier.fillMaxSize(), decodeWidth,
+                onLoading = { placeholder = it },
                 onError = { status = ImageStatus.FAILED },
-                onSuccess = { state ->
+                onReady = { size ->
                     status = ImageStatus.READY
-                    if (ratio == null) {
-                        val size = state.painter.intrinsicSize
-                        if (size.width > 0f && size.height > 0f) ratio = size.width / size.height
-                    }
+                    if (ratio == null && size.width > 0f && size.height > 0f) ratio = size.width / size.height
                 },
             )
         }
@@ -572,13 +556,7 @@ private fun ImageViewer(url: String, alt: String, onDismiss: () -> Unit) {
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             ZoomableBox(Modifier.fillMaxSize(), key = url, onTap = onDismiss) { zoom ->
-                AsyncImage(
-                    // 全屏要能放大看细节：解原图，不按屏幕尺寸缩
-                    model = ImageRequest.Builder(LocalPlatformContext.current).data(url).size(CoilSize.ORIGINAL).build(),
-                    contentDescription = alt.ifBlank { null },
-                    contentScale = ContentScale.Fit,
-                    modifier = zoom,
-                )
+                githubPictures.Render(url, alt.ifBlank { null }, zoom, width = null)
             }
             IconButton(onClick = onDismiss, modifier = Modifier.statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)

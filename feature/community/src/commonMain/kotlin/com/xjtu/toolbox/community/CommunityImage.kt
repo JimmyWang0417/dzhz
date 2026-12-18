@@ -21,8 +21,10 @@ internal fun CommunityImage(url: String, description: String?, modifier: Modifie
 }
 
 /** Shared image decoder for targets without a Coil binary. Only public image bytes are supplied. */
-internal class CommunityByteImages(private val load: suspend (String) -> ByteArray?) : CommunityImageSource {
-    private val pictures = BitmapLruCache(12L * 1024 * 1024)
+internal class CommunityByteImages(
+    private val pictures: BitmapLruCache,
+    private val load: suspend (String) -> ByteArray?,
+) : CommunityImageSource {
 
     @Composable
     override fun Render(url: String, description: String?, modifier: Modifier, thumbnail: Boolean) = key(url) {

@@ -48,3 +48,6 @@ fetch_source io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar .deps/shapes
 while read -r key group artifact version sha; do
     fetch_source "$group/$artifact/$version/$artifact-$version-sources.jar" ".deps/$artifact.jar" "$sha"
 done < markdown-sources.lock
+# Only the original twenty KaTeX fonts are packaged, never JVM bytecode.
+fetch_source io/github/huarangmeng/latex-fonts-katex-jvm/1.6.3/latex-fonts-katex-jvm-1.6.3.jar \
+    .deps/latex-fonts-katex-jvm.jar 03283ea17e4d52fc4b78750c2afe8f4ed102965fcb6214736117de338a343e4c

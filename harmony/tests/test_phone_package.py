@@ -5,7 +5,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from verify import verify_phone_libraries
+from verify import verify_math_fonts, verify_phone_libraries
 
 
 class PhonePackageTest(unittest.TestCase):
@@ -32,3 +32,15 @@ class PhonePackageTest(unittest.TestCase):
     def test_reject_mislabeled_extra_library(self):
         with self.assertRaisesRegex(ValueError, 'wrong ELF'):
             self.check_package(('libs/arm64-v8a/libextra.so', b'\x7fELF\x02\x01' + bytes(14)))
+
+    def test_incomplete_math_fonts_fail_validation(self):
+        with zipfile.ZipFile(io.BytesIO(), 'w') as hap:
+            with self.assertRaisesRegex(ValueError, 'missing or duplicate'):
+                verify_math_fonts(hap)
+
+    def test_wrong_math_font_bytes_fail_even_with_twenty_fonts(self):
+        with zipfile.ZipFile(io.BytesIO(), 'w') as hap:
+            for i in range(20):
+                hap.writestr(f'resources/rawfile/composeResources/com.hrm.latex.fonts.katex.resources/font/{i}.ttf', b'bad')
+            with self.assertRaisesRegex(ValueError, 'fonts differ'):
+                verify_math_fonts(hap)

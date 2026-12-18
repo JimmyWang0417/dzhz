@@ -36,6 +36,20 @@ def identity(data):
     return result
 
 
+def verify_math_fonts(hap):
+    root = "resources/rawfile/"
+    prefix = root + "composeResources/com.hrm.latex.fonts.katex.resources/font/"
+    fonts = sorted(name for name in hap.namelist() if name.startswith(prefix) and name.endswith(".ttf"))
+    if len(fonts) != 20:
+        raise ValueError("missing or duplicate KaTeX fonts")
+    digest = hashlib.sha256()
+    for path in fonts:
+        digest.update(path[len(root):].encode())
+        digest.update(hashlib.sha256(hap.read(path)).digest())
+    if digest.hexdigest() != "f7e0a30952a60796da1d98cfdb8643be7980a66784a1db4ac6488234f0f90faf":
+        raise ValueError("KaTeX fonts differ from latex-fonts-katex 1.6.3")
+
+
 def verify_artwork(hap, info, check_source, expected_artwork=None):
     app = info["app"]
     entry = next(a for a in info["module"]["abilities"] if a["name"] == "EntryAbility")
@@ -106,6 +120,7 @@ def verify(path, abi, native=None, metadata=None):
                 verify_version(info["app"], values)
         verify_artwork(hap, info, native is not None, values.get("project_artwork"))
         verify_assets(hap, native is not None)
+        verify_math_fonts(hap)
         if native is not None:
             expected = json.loads((Path(__file__).resolve().parents[1] / "tests/build/profiles/shortcuts_config.json").read_text())
             packaged = json.loads(hap.read("resources/base/profile/shortcuts_config.json"))
