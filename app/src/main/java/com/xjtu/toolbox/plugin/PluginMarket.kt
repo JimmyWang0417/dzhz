@@ -46,6 +46,8 @@ internal data class MarketEntry(
     val notes: String = "",
     val notesUrl: String = "",
     val isWebUi: Boolean = false,
+    val downloadCount: Long? = null,
+    val downloadCountUpdatedAt: String? = null,
 ) {
     val type: String get() = if (isWebUi) "web-ui" else if (isWeb) "web" else "dex"
 }
@@ -104,6 +106,9 @@ internal object MarketIndexParser {
             iconName = o.str("iconName"),
             notes = o.str("notes").take(2000),
             notesUrl = o.str("notesUrl").takeIf { it.startsWith("https://") }.orEmpty(),
+            downloadCount = (o["downloadCount"] as? JsonPrimitive)
+                ?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 },
+            downloadCountUpdatedAt = o.str("downloadCountUpdatedAt").takeIf { it.isNotEmpty() },
         )
     }
 
