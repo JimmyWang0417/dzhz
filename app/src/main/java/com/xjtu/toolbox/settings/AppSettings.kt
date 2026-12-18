@@ -130,7 +130,7 @@ private class AppSettingsHost(
     private val notifyNetworkModeChanged: suspend () -> Unit,
     private val agentPageImpl: (@Composable (onBack: () -> Unit) -> Unit)?,
     private val openUri: (String) -> Unit,
-) : SettingsHost {
+) : MobileSettingsHost {
 
     override val agentPage: (@Composable (onBack: () -> Unit) -> Unit)? get() = agentPageImpl
 
@@ -158,10 +158,8 @@ private class AppSettingsHost(
     override val versionText: String =
         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})${if (BuildConfig.IS_PREVIEW) "（预览版）" else ""}"
 
-    /** Android 每一项都有宿主面在读它（见 `SettingsRow` 的 KDoc），所以全列；stable 版没有频道横幅，那一行不列（#723）。 */
-    override val honoredRows: Set<SettingsRow> =
-        if (appChannel == null) SettingsRow.entries.toSet() - SettingsRow.CHANNEL_BANNER
-        else SettingsRow.entries.toSet()
+    override val hasChannelBanner = appChannel != null
+    override val hasSystemPalette = true
 
     override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
         ChangelogSource.entry(version, log.items, log.issues)

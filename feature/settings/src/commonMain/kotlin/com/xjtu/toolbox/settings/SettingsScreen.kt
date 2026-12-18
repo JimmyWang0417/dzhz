@@ -123,19 +123,20 @@ fun SettingsScreen(
     onOpenAccounts: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
-    val showDarkMode = SettingsRow.DARK_MODE in host.honoredRows
-    val showDynamicColor = SettingsRow.DYNAMIC_COLOR in host.honoredRows
-    val showQuickActions = SettingsRow.QUICK_ACTIONS in host.honoredRows
-    val showChannelBanner = SettingsRow.CHANNEL_BANNER in host.honoredRows
-    val showNavStyle = SettingsRow.NAV_STYLE in host.honoredRows
-    val showHomeHero = SettingsRow.HOME_HERO in host.honoredRows
-    val showDefaultTab = SettingsRow.DEFAULT_TAB in host.honoredRows
-    val showBottomTabs = SettingsRow.BOTTOM_TABS in host.honoredRows
-    val showHaptics = SettingsRow.HAPTICS in host.honoredRows
-    val showNetworkMode = SettingsRow.NETWORK_MODE in host.honoredRows && host.onNetworkModeChanged != null
-    val scheduleOptions = if (SettingsRow.SCHEDULE_SOURCE in host.honoredRows) host.scheduleSourceOptions else emptyList()
+    val honoredRows = host.honoredRows
+    val showDarkMode = SettingsRow.DARK_MODE in honoredRows
+    val showDynamicColor = SettingsRow.DYNAMIC_COLOR in honoredRows
+    val showQuickActions = SettingsRow.QUICK_ACTIONS in honoredRows
+    val showChannelBanner = SettingsRow.CHANNEL_BANNER in honoredRows
+    val showNavStyle = SettingsRow.NAV_STYLE in honoredRows
+    val showHomeHero = SettingsRow.HOME_HERO in honoredRows
+    val showDefaultTab = SettingsRow.DEFAULT_TAB in honoredRows
+    val showBottomTabs = SettingsRow.BOTTOM_TABS in honoredRows
+    val showHaptics = SettingsRow.HAPTICS in honoredRows
+    val showNetworkMode = SettingsRow.NETWORK_MODE in honoredRows && host.onNetworkModeChanged != null
+    val scheduleOptions = if (SettingsRow.SCHEDULE_SOURCE in honoredRows) host.scheduleSourceOptions else emptyList()
     val showScheduleSource = scheduleOptions.isNotEmpty()
-    val showScheduleAttendance = SettingsRow.SCHEDULE_ATTENDANCE in host.honoredRows
+    val showScheduleAttendance = SettingsRow.SCHEDULE_ATTENDANCE in honoredRows
     val launcherShortcuts = host.launcherShortcutPreference
     val transitionPreference = host.transitionPreference
 
@@ -257,7 +258,7 @@ fun SettingsScreen(
                         host.onAppearanceChanged()
                     }
                 )
-                if (SettingsRow.BROWSER_DARK in host.honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
+                if (SettingsRow.BROWSER_DARK in honoredRows && darkMode != SettingsStore.DARK_MODE_LIGHT) {
                     SwitchPreference(
                         title = "网页跟随深色模式",
                         summary = "内置网页跟随深色模式（可在网页菜单中单站关闭）",
@@ -363,7 +364,7 @@ fun SettingsScreen(
                 )
             }
         }
-        if (showHomeHero) HomeSettingsBody(onDismiss = {}, showTips = SettingsRow.HOME_TIPS in host.honoredRows)
+        if (showHomeHero) HomeSettingsBody(onDismiss = {}, showTips = SettingsRow.HOME_TIPS in honoredRows)
         if (showHomeHero || showQuickActions) {
             SmallTitle("首页内容")
             SettingsCard {

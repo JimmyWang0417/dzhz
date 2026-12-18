@@ -401,9 +401,9 @@ internal class CampusSession(
         throw AuthExpiredException(type.label)
     }
 
-    internal suspend fun attendanceRead(endpoint: AttendanceRead, json: String?): Pair<Int, String> {
+    internal suspend fun attendanceRead(endpoint: AttendanceRead, json: String?, interactive: Boolean = true): Pair<Int, String> {
         require(endpoint.paged == (json != null))
-        val response = readAuthenticated(LoginType.ATTENDANCE, true, AttendanceLogin::isExpired) { auth ->
+        val response = readAuthenticated(LoginType.ATTENDANCE, interactive, AttendanceLogin::isExpired) { auth ->
             val site = auth as AttendanceLogin
             val token = site.authToken ?: throw AuthExpiredException(LoginType.ATTENDANCE.label)
             val base = site.resolvedBaseUrl ?: AttendanceLogin.BASE_URL

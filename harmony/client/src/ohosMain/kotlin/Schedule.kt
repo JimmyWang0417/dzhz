@@ -3,7 +3,6 @@ package com.xjtu.toolbox.harmony
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.schedule.*
-import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.map
@@ -14,7 +13,8 @@ import kotlin.time.Instant
 internal class PhoneScheduleHost(
     override val source: Teaching?, private val transport: Transport, private val scope: CoroutineScope,
     private val epoch: Long, override val accountId: String,
-) : ScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
+    accountType: com.xjtu.toolbox.auth.AccountType, lms: com.xjtu.toolbox.lms.LmsSource,
+) : MobileScheduleHost, ScheduleSession, ScheduleLogin, HolidaySource {
     override val studentId = accountId
     override val hasCredentials get() = isLoggedIn
     override val rememberCourseNames = false
@@ -22,8 +22,12 @@ internal class PhoneScheduleHost(
     override val session get() = this
     override val login get() = this
     override val holidays get() = this
-    override val courseLinks = null
-    override val honored = setOf(ScheduleCapability.SHARE_FILE, ScheduleCapability.CUSTOM_COURSE_EDIT)
+    override val courseLinks = if (source == null || accountId.isEmpty()) null
+        else mobileAccounts.courseLinks(epoch, accountId, accountType, lms, ::isCurrent)
+    override val honored = setOf(
+        ScheduleCapability.SHARE_FILE, ScheduleCapability.CUSTOM_COURSE_EDIT, ScheduleCapability.ONLINE_CHECK,
+        ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK,
+    )
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
         if (mimeType != "text/calendar" || !captureSession()() || !scope.isActive) return false
         scope.action {
@@ -36,7 +40,6 @@ internal class PhoneScheduleHost(
     override val customCourses = files.customCourses
     private val store = KeyValueScheduleCacheStore(FileStore(), timetable = files)
 
-    override val openWeekViewByDefault: Boolean get() = SettingsStore().scheduleOpenWeekView
     override fun isOnline(): Boolean = defaultNetworkOnline() != false
 
     private fun isCurrent(): Boolean {

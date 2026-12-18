@@ -5,7 +5,6 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.data.AppDatabase
-import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.home.HomeSignals
@@ -24,7 +23,7 @@ internal class AppScheduleHost(
     private val context: Context,
     private val loginState: AppLoginState,
     override val systemCalendarWriter: SystemCalendarWriter? = null,
-) : ScheduleHost {
+) : MobileScheduleHost {
 
     private val app get() = context.applicationContext
 
@@ -78,8 +77,6 @@ internal class AppScheduleHost(
     override suspend fun roomSeatCount(location: String): Int? =
         com.xjtu.toolbox.emptyroom.EmptyRoomApi().getRoomSeatCount(location)
 
-    override val attendanceBadgeEnabled: Boolean get() = CredentialStore(app).scheduleAttendanceBadge
-    override val openWeekViewByDefault: Boolean get() = CredentialStore(app).scheduleOpenWeekView
 
     override fun isOnline(): Boolean {
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true

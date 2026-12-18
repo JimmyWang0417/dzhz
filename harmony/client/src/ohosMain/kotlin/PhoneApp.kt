@@ -260,12 +260,12 @@ internal fun PhoneApp(rootBack: RootBack) {
             }
             val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
             val teaching = remember(epoch) { Teaching(http) }
-            val schedule = key(epoch, active?.accountId, identity.ready, identity.unavailable) {
+            val schedule = key(epoch, active?.accountId, accountType, identity.ready, identity.unavailable) {
                 val scheduleScope = rememberCoroutineScope()
                 remember {
                     PhoneScheduleHost(
                         teaching.takeIf { loggedIn }, Transport(::publicRequest),
-                        scheduleScope, epoch, active?.accountId.orEmpty(),
+                        scheduleScope, epoch, active?.accountId.orEmpty(), accountType, lms,
                     )
                 }
             }
@@ -1417,13 +1417,13 @@ private class PhoneSettings(
     private val scheduleNotifications: ScheduleNotifications,
     private val plugins: OhosPluginHost,
     private val refresh: () -> Unit,
-) : SettingsHost {
+) : MobileSettingsHost {
     override val pluginsPage: @Composable (() -> Unit) -> Unit = { onBack ->
         MobilePluginsPage(plugins, onBack, { plugins.open(AppRoute.PluginDetail(it)) })
     }
     override val versionText = "$PHONE_VERSION · HarmonyOS"
-    override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.BROWSER_DARK, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
-        SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.HAPTICS, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
+    override val hasChannelBanner = false
+    override val hasSystemPalette = false
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()

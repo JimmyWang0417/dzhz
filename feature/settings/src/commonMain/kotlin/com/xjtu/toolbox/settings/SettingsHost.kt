@@ -134,3 +134,20 @@ interface SettingsHost {
     /** 「关于 → 岱宗盒子的故事」的正文（外壳与顶栏由设置页给）；没有项目数据的端为 null，整条不出现。 */
     val projectStoryPage: (@Composable () -> Unit)? get() = null
 }
+
+/** Phone settings follow the shared defaults. Only platform-dependent rows need capabilities. */
+interface MobileSettingsHost : SettingsHost {
+    val hasChannelBanner: Boolean
+    val hasSystemPalette: Boolean
+
+    override val honoredRows: Set<SettingsRow>
+        get() = SettingsRow.entries.filterTo(mutableSetOf()) { row ->
+            when (row) {
+                SettingsRow.CHANNEL_BANNER -> hasChannelBanner
+                SettingsRow.DYNAMIC_COLOR -> hasSystemPalette
+                SettingsRow.NETWORK_MODE -> onNetworkModeChanged != null
+                SettingsRow.SCHEDULE_SOURCE -> scheduleSourceOptions.isNotEmpty()
+                else -> true
+            }
+        }
+}

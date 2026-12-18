@@ -843,6 +843,34 @@ class CampusSessionTest {
         }
     }
 
+    @Test fun timetableAttendanceStopsAtMfaWithoutPromptOrFurtherRequests() = runBlocking {
+        val mfa = MfaCoordinator()
+        val detach = mfa.attachMfaHost()
+        val paths = mutableListOf<String>()
+        try {
+            withSession(mfa, handler = { request ->
+                paths += request.url.encodedPath
+                when {
+                    request.url == Url(CAS_LOGIN) -> respond(SAFETY_FORM)
+                    request.url.encodedPath == "/sa/auth/cas/login/student-pc" -> redirect(CAS_LOGIN)
+                    else -> error("Unexpected silent attendance request")
+                }
+            }) { session ->
+                session.applyIdentityType(AccountType.UNDERGRADUATE)
+                withTimeout(5_000) {
+                    assertFailsWith<MfaRequiredException> {
+                        session.attendanceRead(AttendanceRead.TERMS, null, interactive = false)
+                    }
+                }
+                assertEquals(listOf("/sa/auth/cas/login/student-pc", "/cas/login"), paths)
+                assertNull(mfa.activeMfaRequest.value)
+                assertFalse(mfa.awaitingMfaInput.value)
+            }
+        } finally {
+            detach()
+        }
+    }
+
     @Test fun attendanceUsesResolvedSiteAndRenewsOnlyReadQueries() = runBlocking {
         var exchanges = 0
         var reads = 0

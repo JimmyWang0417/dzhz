@@ -57,6 +57,12 @@ interface AutoDndAccess {
     fun openAccessSettings()
 }
 
+/** Both mobile timetables consume the same preferences as the mobile settings screen. */
+interface MobileScheduleHost : ScheduleHost {
+    override val attendanceBadgeEnabled get() = com.xjtu.toolbox.settings.SettingsStore().scheduleAttendanceBadge
+    override val openWeekViewByDefault get() = com.xjtu.toolbox.settings.SettingsStore().scheduleOpenWeekView
+}
+
 /** 日程页的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface ScheduleHost {
 
