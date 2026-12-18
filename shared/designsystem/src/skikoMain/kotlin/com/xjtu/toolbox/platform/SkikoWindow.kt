@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.IntSize
 /** Optional native window capabilities. Desktop and browser windows are freely resizable. */
 interface SkikoWindow {
     val useShortEdge: Boolean
+    fun haptic(feel: com.xjtu.toolbox.ui.HapticFeel)
     fun setSystemBars(darkTheme: Boolean)
     fun acquireScreenOn(): () -> Unit
 }

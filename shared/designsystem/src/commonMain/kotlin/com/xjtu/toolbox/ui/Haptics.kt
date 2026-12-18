@@ -54,6 +54,15 @@ interface HapticsController {
     fun error()
 }
 
+internal abstract class SemanticHaptics : HapticsController {
+    protected abstract fun play(feel: HapticFeel)
+    override fun tick() = play(HapticFeel.TICK)
+    override fun click() = play(HapticFeel.CLICK)
+    override fun lowTick() = play(HapticFeel.LOW_TICK)
+    override fun success() = play(HapticFeel.SUCCESS)
+    override fun error() = play(HapticFeel.ERROR)
+}
+
 /** Compose 入口：`val haptics = rememberHaptics()`，页面里只调 [HapticsController] 的语义化方法。 */
 @Composable
 expect fun rememberHaptics(): HapticsController

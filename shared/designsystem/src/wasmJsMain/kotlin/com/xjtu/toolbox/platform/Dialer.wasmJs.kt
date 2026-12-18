@@ -2,14 +2,10 @@
 
 package com.xjtu.toolbox.platform
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-
-/** 网页：触屏设备交给 `tel:` 拨号，电脑浏览器复制号码并提示。 */
-@Composable
-actual fun rememberPhoneDialer(): (String) -> Unit {
-    val copy = rememberCopyText()
-    return remember(copy) { { number -> if (webIsTouchDevice()) webOpenTel(number) else copy(number) } }
+internal suspend fun openSkikoDialer(number: String): DialResult? {
+    if (!webIsTouchDevice()) return null
+    webOpenTel(number)
+    return DialResult.OPENED
 }
 
 @JsFun("() => (navigator.maxTouchPoints || 0) > 0 && window.matchMedia('(pointer: coarse)').matches")

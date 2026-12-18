@@ -20,6 +20,7 @@ class SkikoWindowTest {
 
     private class Window : SkikoWindow {
         override val useShortEdge = true
+        override fun haptic(feel: com.xjtu.toolbox.ui.HapticFeel) = Unit
         val themes = mutableListOf<Boolean>()
         val leases = mutableSetOf<Int>()
         var count = 0

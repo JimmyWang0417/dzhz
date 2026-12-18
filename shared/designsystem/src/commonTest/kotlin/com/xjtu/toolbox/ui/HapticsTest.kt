@@ -4,8 +4,16 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** [shouldPlayHaptic] 是触感开关唯一的纯逻辑，其余部分都要碰真实 Vibrator/View，测不了。 */
 class HapticsTest {
+    @Test fun eachGestureKeepsItsOwnSemantic() {
+        val events = mutableListOf<HapticFeel>()
+        val controller = object : SemanticHaptics() {
+            override fun play(feel: HapticFeel) { events += feel }
+        }
+        with(controller) { tick(); click(); lowTick(); success(); error() }
+        kotlin.test.assertEquals(HapticFeel.entries.toList(), events)
+    }
+
 
     private companion object {
         const val RINGER_MODE_SILENT = 0

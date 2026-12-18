@@ -1,24 +1,11 @@
 package com.xjtu.toolbox.platform
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import com.xjtu.toolbox.harmony.Host
 import com.xjtu.toolbox.harmony.HostError
-import kotlinx.coroutines.launch
 
-@Composable
-actual fun rememberShareLink(): (title: String, url: String) -> Unit {
-    val scope = rememberCoroutineScope()
-    return remember(scope) {
-        { title, url ->
-            scope.launch {
-                try {
-                    Host.call("share", shareLinkText(title, url))
-                } catch (e: HostError) {
-                    if (!e.message.orEmpty().startsWith("已取消")) showBriefMessage("无法打开系统分享面板")
-                }
-            }
-        }
-    }
+internal suspend fun shareSkikoLink(title: String, url: String): ShareResult = try {
+    Host.call("share", shareLinkText(title, url))
+    ShareResult.HANDED_OFF
+} catch (e: HostError) {
+    if (e.message.orEmpty().startsWith("已取消")) ShareResult.CANCELLED else ShareResult.FAILED
 }

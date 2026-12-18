@@ -34,17 +34,11 @@ private class AndroidHapticsController(
     private val context: Context,
     private val view: View,
     private val composeHaptics: HapticFeedback,
-) : HapticsController {
+) : SemanticHaptics() {
 
     private val vibrator: Vibrator? by lazy {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
     }
-
-    override fun tick() = play(HapticFeel.TICK)
-    override fun click() = play(HapticFeel.CLICK)
-    override fun lowTick() = play(HapticFeel.LOW_TICK)
-    override fun success() = play(HapticFeel.SUCCESS)
-    override fun error() = play(HapticFeel.ERROR)
 
     private fun enabled(): Boolean {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -54,7 +48,7 @@ private class AndroidHapticsController(
         )
     }
 
-    private fun play(feel: HapticFeel) {
+    override fun play(feel: HapticFeel) {
         // 调用方大多在 Compose 回调 / 主线程里，但课表这类"加载完成"的成功触感是从
         // IO 协程里触发的（见 ScheduleScreen.kt 的 paintCourses）。playViewFallback 里的
         // View.performHapticFeedback 必须在主线程调，这里统一兜底切一下，调用方不用操心。

@@ -229,6 +229,10 @@ private var nextScreenOwner = 0L
 private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
     override val useShortEdge = true
 
+    override fun haptic(feel: com.xjtu.toolbox.ui.HapticFeel) {
+        if (currentBack === owner) Host.post("deviceHaptic", feel.name)
+    }
+
     override fun setSystemBars(darkTheme: Boolean) {
         if (currentBack === owner) Host.post("deviceBars", if (darkTheme) "dark" else "light")
     }
