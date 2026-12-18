@@ -1,12 +1,15 @@
 package com.xjtu.toolbox.nav
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.bus.BusSource
+import com.xjtu.toolbox.calendar.SchoolCalendarScreen
+import com.xjtu.toolbox.calendar.SchoolCalendarSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.faculty.FacultyMember
@@ -15,7 +18,14 @@ import com.xjtu.toolbox.faculty.FacultySource
 import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.profile.CertificatesScreen
+import com.xjtu.toolbox.schedule.SchoolCourseScreen
+import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.tips.TipsScreen
+import com.xjtu.toolbox.webvpn.WebVpnCodec
+import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
+import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 
@@ -24,7 +34,9 @@ class MobileFaculty(val source: FacultySource, val photo: @Composable (FacultyMe
 /** Both phone hosts supply lazy sources. Only the visible destination acquires its dependencies. */
 enum class MobileCampusPage(val route: AppRoute) {
     ROOMS(AppRoute.EmptyRoom), NOTICES(AppRoute.Notification), BUS(AppRoute.CampusBus),
-    DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty);
+    DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty),
+    COURSES(AppRoute.SchoolCourse), CALENDAR(AppRoute.SchoolCalendar),
+    CERTIFICATES(AppRoute.Certificates), TIPS(AppRoute.Tips), VPN(AppRoute.WebVpnConverter);
 
     companion object {
         val pages = entries.associateBy { it.route }
@@ -35,21 +47,44 @@ enum class MobileCampusPage(val route: AppRoute) {
         onBack: () -> Unit,
         onNavigate: (AppRoute) -> Unit,
         onAskAgent: (AgentForward) -> Unit,
-        accountType: AccountType?,
+        accountType: @Composable () -> AccountType?,
         rooms: @Composable () -> EmptyRoomSource,
         notices: @Composable () -> NoticeSource,
         bus: () -> BusSource,
         directory: @Composable () -> YellowPageSource,
         faculty: @Composable () -> MobileFaculty,
+        courses: @Composable () -> SchoolCourseSource?,
+        calendar: @Composable () -> SchoolCalendarSource,
+        calendarImage: (@Composable (String?) -> Unit)?,
+        certificateAccount: () -> AccountType,
+        openCertificateLink: (AppRoute.Browser) -> Unit,
+        vpn: WebVpnCodec,
+        openVpn: (String) -> Unit,
+        tipRoutes: () -> Set<String>? = { null },
         demoOpenUrl: ((String) -> Unit)? = null,
         legacyRoomTipRead: () -> Boolean = { false },
     ) {
         when (this) {
+            COURSES -> {
+                val source = courses()
+                if (source == null) LaunchedEffect(Unit) { onBack() }
+                else SchoolCourseScreen(source, onBack)
+            }
+            CALENDAR -> SchoolCalendarScreen(calendar(), onBack, calendarImage)
+            CERTIFICATES -> CertificatesScreen(certificateAccount(), onBack) { target ->
+                // Only the static links in this directory get the dedicated browser policy.
+                if (target is AppRoute.Browser) openCertificateLink(target) else onNavigate(target)
+            }
+            TIPS -> TipsScreen(onBack, onNavigate, openableRouteIds = tipRoutes())
+            VPN -> WebVpnConverterScreen(
+                codec = vpn, onBack = onBack, onOpenWithWebVpn = openVpn,
+                onOpenApply = { onNavigate(AppRoute.Browser(WebVpnDenied.APPLY_URL)) },
+            )
             ROOMS -> {
                 val settings = remember { SettingsStore() }
                 val legacyRead = remember { legacyRoomTipRead() }
                 EmptyRoomScreen(
-                    source = rooms(), accountType = accountType, onBack = onBack,
+                    source = rooms(), accountType = accountType(), onBack = onBack,
                     showCdnTip = demoOpenUrl == null && !settings.hasReadEmptyRoomCdnTip && !legacyRead,
                     onCdnTipRead = { settings.hasReadEmptyRoomCdnTip = true },
                 )

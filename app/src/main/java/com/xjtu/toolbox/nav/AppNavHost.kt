@@ -53,7 +53,6 @@ import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
-import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.card.CampusCardScreen
@@ -115,7 +114,6 @@ import com.xjtu.toolbox.media.AndroidVideoPlayerHost
 import com.xjtu.toolbox.media.AppDownloadManagerScreen
 import com.xjtu.toolbox.notification.AppNoticeSource
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
-import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
@@ -126,7 +124,6 @@ import com.xjtu.toolbox.termreport.TermReportScreen
 import com.xjtu.toolbox.venue.AppVenueSource
 import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.auth.AccountType
-import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.yellowpage.appYellowPageApi
 import kotlinx.coroutines.Dispatchers
@@ -553,7 +550,7 @@ private class PageEnv(
             val context = LocalContext.current
             destination.Content(
                 onBack = back, onNavigate = router::open, onAskAgent = { sendToPidai(it, router::open) },
-                accountType = remember { credentialStore.accountType },
+                accountType = { remember { credentialStore.accountType } },
                 rooms = { demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) } },
                 notices = { remember { AppNoticeSource() } },
                 bus = { if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi },
@@ -561,6 +558,16 @@ private class PageEnv(
                     appYellowPageApi(context, loginState.accountId.takeIf { it.isNotEmpty() })
                 } },
                 faculty = { MobileFaculty(remember { FacultyApiSource() }) { member, modifier -> FacultyPhoto(member, modifier) } },
+                courses = {
+                    val site = loginState.sessionManager?.getSiteOrNull("jwxt")
+                    demo?.student?.schoolCourses ?: remember(site) { site?.let { AppSchoolCourseSource(it) } }
+                },
+                calendar = { demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() } },
+                calendarImage = if (demo == null) ({ year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }) else null,
+                certificateAccount = { loginState.accountType },
+                openCertificateLink = router::open,
+                tipRoutes = { demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() } },
+                vpn = WebVpnUtil, openVpn = onOpenWithWebVpn,
                 demoOpenUrl = if (demo != null) ({ url -> openPublicUrl(context, url) }) else null,
             )
         }
@@ -572,6 +579,11 @@ private class PageEnv(
         campus(AppRoute.CampusBus)
         campus(AppRoute.YellowPage)
         campus(AppRoute.Faculty)
+        campus(AppRoute.SchoolCourse)
+        campus(AppRoute.SchoolCalendar)
+        campus(AppRoute.Certificates)
+        campus(AppRoute.Tips)
+        campus(AppRoute.WebVpnConverter)
         page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
             val libraryContext = LocalContext.current
             if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
@@ -663,13 +675,6 @@ private class PageEnv(
                     saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
                 )
             }
-        }
-        page<AppRoute.Certificates>(transition = expand(AppRoute.Certificates::class)) {
-            com.xjtu.toolbox.profile.CertificatesScreen(
-                accountType = loginState.accountType,
-                onBack = back,
-                onNavigate = { router.open(it) },
-            )
         }
         page<AppRoute.StudentInfo>(transition = expand(AppRoute.StudentInfo::class)) {
             com.xjtu.toolbox.profile.StudentInfoScreen(loginState, accountManager, demo?.student, onBack = back)
@@ -853,27 +858,6 @@ private class PageEnv(
 
     /** 全校课程、校历、黄页、学业进度、校车、体测、快速考勤流水。 */
     fun NavEntryBuilder.schoolInfoPages() {
-        page<AppRoute.SchoolCourse>(transition = expand(AppRoute.SchoolCourse::class)) {
-            // 没会话就直接退回。
-            val jwxtSite = loginState.sessionManager?.getSiteOrNull("jwxt")
-            if (demo == null && jwxtSite == null) {
-                LaunchedEffect(Unit) { back() }
-            } else {
-                SchoolCourseScreen(
-                    source = demo?.student?.schoolCourses ?: remember(jwxtSite) { AppSchoolCourseSource(checkNotNull(jwxtSite)) },
-                    onBack = back,
-                )
-            }
-        }
-        page<AppRoute.SchoolCalendar>(transition = expand(AppRoute.SchoolCalendar::class)) {
-            SchoolCalendarScreen(
-                source = demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() },
-                onBack = back,
-                calendarImage = if (demo == null) {
-                    { year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }
-                } else null,
-            )
-        }
 
         page<AppRoute.DegreeProgress>(transition = expand(AppRoute.DegreeProgress::class)) {
             val degreeContext = LocalContext.current
@@ -1067,11 +1051,6 @@ private class PageEnv(
                 },
             )
         }
-        // 小贴士与常见问题：首页小贴士的「更多」、我的页入口
-        page<AppRoute.Tips>(transition = expand(AppRoute.Tips::class)) {
-            com.xjtu.toolbox.tips.TipsScreen(onBack = back, onRoute = { router.open(it) },
-                openableRouteIds = demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() })
-        }
         // 公告详情：首页公告条「查看详情」的落点。ROM 支持金标联盟一镜到底时由
         // sharedview.SeamlessPageActivity 承载同一个屏；其余设备压这条路由，从公告卡放大进来。
         page<AppRoute.NoticeDetail>(transition = expand(AppRoute.NoticeDetail::class)) { route ->
@@ -1171,14 +1150,6 @@ private class PageEnv(
                 canManageRealAccounts = demo == null,
                 accountPhoto = if (demo == null) AppAccountPhotoSource else null,
                 onBack = back,
-            )
-        }
-        page<AppRoute.WebVpnConverter>(transition = expand(AppRoute.WebVpnConverter::class)) {
-            WebVpnConverterScreen(
-                codec = WebVpnUtil,
-                onBack = back,
-                onOpenWithWebVpn = onOpenWithWebVpn,
-                onOpenApply = { router.open(AppRoute.Browser(com.xjtu.toolbox.webvpn.WebVpnDenied.APPLY_URL)) },
             )
         }
         // 付款码是覆盖层，不进返回栈（见 AppRouter.open）

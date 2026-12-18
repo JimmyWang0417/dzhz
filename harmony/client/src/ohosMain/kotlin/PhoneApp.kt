@@ -38,7 +38,6 @@ import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
-import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.home.*
@@ -84,7 +83,6 @@ import com.xjtu.toolbox.profile.StudentInfoContent
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
-import com.xjtu.toolbox.tips.TipsScreen
 import com.xjtu.toolbox.termreport.SharedReportViewer
 import com.xjtu.toolbox.termreport.TermReportPage
 import kotlin.time.Instant
@@ -717,14 +715,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             verify = ::verifyDevice,
                                             onBack = ::back,
                                         )
-                                        current == AppRoute.Certificates -> com.xjtu.toolbox.profile.CertificatesScreen(
-                                            accountType = accountType, onBack = ::back,
-                                            onNavigate = { item ->
-                                                // Only static destinations selected in the shared directory get this capability.
-                                                if (item is AppRoute.Browser) openBrowser(item, staticLink = true)
-                                                else open(item)
-                                            },
-                                        )
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
@@ -931,7 +921,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 )
                                             }
                                         }
-                                        current == AppRoute.Tips -> TipsScreen(::back, ::open)
                                         current == AppRoute.SsActivity -> com.xjtu.toolbox.ss.SsActivityScreen(
                                             site = remember(epoch, active?.accountId) {
                                                 com.xjtu.toolbox.ss.SsActivitySite(accounts, epoch)
@@ -1100,18 +1089,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             source = remember(epoch) { accounts.checkins(epoch, interactive = true) },
                                             onBack = ::back,
                                         )
-                                        current == AppRoute.SchoolCourse -> SchoolCourseScreen(
-                                            source = remember(epoch) { accounts.schoolCourses(epoch) },
-                                            onBack = ::back,
-                                        )
-                                        current == AppRoute.SchoolCalendar -> SchoolCalendarScreen(
-                                            publicFeeds.calendar, ::back,
-                                            calendarImage = { year ->
-                                                SchoolCalendarImageSlot(year, PhoneCalendarImages) { image, bytes ->
-                                                    exportCalendarImage(image, bytes, studyHost.files, studyHost::isCurrent)
-                                                }
-                                            },
-                                        )
                                         current == AppRoute.JwappScore -> {
                                             val scores = remember { KtorScores(accounts, epoch) }
                                             JwappScoreScreen(
@@ -1139,10 +1116,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             },
                                             onBack = ::back,
                                             onAskAgent = ::forwardToAgent,
-                                        )
-                                        current == AppRoute.WebVpnConverter -> WebVpnConverterScreen(
-                                            codec = vpn, onBack = ::back, onOpenWithWebVpn = ::web,
-                                            onOpenApply = { open(AppRoute.Browser(WebVpnDenied.APPLY_URL)) },
                                         )
                                         current == AppRoute.OfficialServices -> OfficialServicesDirectoryScreen(
                                             vm = androidx.lifecycle.viewmodel.compose.viewModel {
@@ -1253,9 +1226,19 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         }
                                         current in MobileCampusPage.pages -> MobileCampusPage.pages.getValue(current).Content(
                                             onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
-                                            accountType = accountType, rooms = { publicFeeds.rooms },
+                                            accountType = { accountType }, rooms = { publicFeeds.rooms },
                                             notices = { remember { PhoneNotices() } }, bus = { publicFeeds.bus },
                                             directory = { publicFeeds.yellowPage },
+                                            courses = { remember(epoch) { accounts.schoolCourses(epoch) } },
+                                            calendar = { publicFeeds.calendar },
+                                            calendarImage = { year ->
+                                                SchoolCalendarImageSlot(year, PhoneCalendarImages) { image, bytes ->
+                                                    exportCalendarImage(image, bytes, studyHost.files, studyHost::isCurrent)
+                                                }
+                                            },
+                                            certificateAccount = { accountType },
+                                            openCertificateLink = { openBrowser(it, staticLink = true) },
+                                            vpn = vpn, openVpn = ::web,
                                             legacyRoomTipRead = { keyValueStore("campus_hints").getBoolean("rooms", false) },
                                             faculty = {
                                                 val transport = remember { FacultyKtor(campusPublicClient.engine) }
