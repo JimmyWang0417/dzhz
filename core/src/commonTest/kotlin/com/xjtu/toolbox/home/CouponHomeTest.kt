@@ -135,6 +135,42 @@ class CouponHomeTest {
         }
     }
 
+    @Test fun lmsRoundUsesSharedIntervalAndCannotOverwriteNewerResults() = runTest {
+        val store = keyValueStore("test_lms_round")
+        store.clear()
+        val cache = KeyValueScheduleCacheStore(store)
+        val route = AppRoute.Lms()
+        var current = true
+        var load: suspend () -> HomeStat? = { HomeStat("资料") }
+        val feeds = AccountHomeFeeds("lms-fixture", cache, source { error("unexpected coupon request") },
+            { current }, { if (current) it() }, lms = { load() })
+        try {
+            for (type in listOf(AccountType.POSTGRADUATE, AccountType.UNDERGRADUATE)) {
+                val feed = feeds.entries(type).single { it.route == route }
+                assertEquals(LoginType.LMS, feed.loginType)
+                assertEquals(HomeRefreshPolicy.LMS_MS, feed.interval(true, null) { false })
+                assertEquals(30_000L, feed.interval(false, AppRoute.Lms()) { true })
+                feed.read()
+                assertEquals("资料", MobileHomeSummaries.read(cache, route.id)?.value)
+            }
+            val feed = feeds.entries(AccountType.UNDERGRADUATE).single { it.route == route }
+            load = {
+                MobileHomeSummaries.push(cache, route, "页面更新", null)
+                HomeStat("旧结果")
+            }
+            feed.read()
+            assertEquals("页面更新", MobileHomeSummaries.read(cache, route.id)?.value)
+            load = { null }
+            feed.read()
+            assertNull(MobileHomeSummaries.read(cache, route.id))
+            load = { current = false; HomeStat("上一账号") }
+            assertNull(feed.read())
+            assertNull(MobileHomeSummaries.read(cache, route.id))
+        } finally {
+            store.clear()
+        }
+    }
+
     @Test fun judgeRefreshAndPageShareTodoCountsAndIgnoreLateAccountResults() = runTest {
         val account = "judge-fixture"
         val store = keyValueStore("test_judge_summary")

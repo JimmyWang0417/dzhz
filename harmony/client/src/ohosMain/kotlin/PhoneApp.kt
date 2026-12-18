@@ -38,7 +38,8 @@ import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.bulletin.MobileBulletins
 import com.xjtu.toolbox.bulletin.MobileBulletinDetail
 import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
-import com.xjtu.toolbox.card.CampusCardScreen
+import com.xjtu.toolbox.nav.MobileCard
+import com.xjtu.toolbox.nav.MobileInbox
 import com.xjtu.toolbox.home.*
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.officialservices.*
@@ -300,12 +301,17 @@ internal fun PhoneApp(rootBack: RootBack) {
             val homeRefresh = remember(schedule, homeReady) { MobileHomeRefresh() }
             val accountFeeds = remember(schedule, homeReady) {
                 homeAccount?.takeIf { homeReady }?.let { owner ->
+                    val current = { accounts.ownsSession(epoch, owner.accountId) }
+                    val publish: (() -> Unit) -> Unit = { write ->
+                        accounts.withIdentityLock { if (current()) write() }
+                    }
                     AccountHomeFeeds(
                         owner.accountId, schedule.screenCache, accounts.coupons(epoch, interactive = false),
                         canQuery = { accounts.canRefreshSilently(epoch, owner.accountId) },
-                        publishIfCurrent = { publish ->
-                            accounts.withIdentityLock {
-                                if (accounts.ownsSession(epoch, owner.accountId)) publish()
+                        publishIfCurrent = publish,
+                        lms = {
+                            com.xjtu.toolbox.lms.loadLmsHome(lms::myCourses, lms::courseActivities, current) {
+                                com.xjtu.toolbox.lms.collectLmsDeadlines(owner.accountId, lms::todos, publish, current)
                             }
                         },
                         checkins = accounts.checkins(epoch, interactive = false),
@@ -822,16 +828,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             current, PHONE_VERSION, PHONE_CODE, hasUpdater = false,
                                             onBack = ::back, onOpenUrl = ::external,
                                         )
-                                        current == AppRoute.Inbox -> {
-                                            val version by schedule.cacheRevision.collectAsState()
-                                            val termStart = inboxTermStart(homeAccount?.accountId, schedule, version) {
-                                                if (homeAccount != null && schedule.captureSession()()) schedule.screenCache else null
-                                            }
-                                            PhoneInbox(
-                                                lms.takeIf { loggedIn }, inboxFeeds, library, ::back, ::open,
-                                                active?.accountId, epoch, termStart, agent::isCurrentAccount,
-                                            )
-                                        }
                                         current == AppRoute.Schedule -> {
                                             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
                                                 Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
@@ -1114,16 +1110,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 icon?.let { androidx.compose.foundation.Image(it, null, modifier, colorFilter = tint) }
                                             },
                                         )
-                                        current == AppRoute.CampusCard -> CampusCardScreen(
-                                            source = campusCard,
-                                            onBack = ::back,
-                                            mealReportExport = remember(epoch, active?.accountId) {
-                                                val owner = active?.accountId
-                                                harmonyMealReportExport { owner != null && accounts.ownsSession(epoch, owner) }
-                                            },
-                                            onOpenCoupon = { open(AppRoute.Coupon) },
-                                            couponStat = { couponPage.entry() },
-                                        )
                                         current is AppRoute.Lms -> CompositionLocalProvider(
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {
@@ -1203,6 +1189,28 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 }
                                             },
                                             certificateAccount = { accountType },
+                                            inbox = {
+                                                val account = active?.accountId
+                                                val expiry = LocalAuthExpiry.current
+                                                val expired = rememberUpdatedState { expiry.onAuthExpired(AppRoute.Lms(), ::back) }
+                                                val source = remember(account, epoch, loggedIn, lms, inboxFeeds, library) {
+                                                    phoneInboxSource(account, epoch, lms.takeIf { loggedIn }, inboxFeeds, library) {
+                                                        expired.value()
+                                                    }
+                                                }
+                                                LaunchedEffect(source) { source.refreshMessagesOnEntry() }
+                                                val version by schedule.cacheRevision.collectAsState()
+                                                MobileInbox(source, account, cache = {
+                                                    if (homeAccount != null && schedule.captureSession()()) schedule.screenCache else null
+                                                }, revision = version, isCurrent = agent::isCurrentAccount)
+                                            },
+                                            card = { render ->
+                                                val export = remember(epoch, active?.accountId) {
+                                                    val owner = active?.accountId
+                                                    harmonyMealReportExport { owner != null && accounts.ownsSession(epoch, owner) }
+                                                }
+                                                render(MobileCard(campusCard, couponStat = { couponPage.entry() }, export = export))
+                                            },
                                             attendance = {
                                                 remember(epoch, active?.accountId) {
                                                     accounts.attendance(epoch, active?.accountId.orEmpty())

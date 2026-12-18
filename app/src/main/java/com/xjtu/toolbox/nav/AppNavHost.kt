@@ -54,7 +54,6 @@ import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.MobileBulletinDetail
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
-import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.community.MobileCommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.coupon.AppCouponSource
@@ -166,9 +165,9 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.TermReport, AppRoute.Library, AppRoute.CampusCard, AppRoute.StudentInfo,
+    AppRoute.TermReport, AppRoute.Library, AppRoute.StudentInfo,
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Fitness, AppRoute.Settings,
-    AppRoute.Inbox, AppRoute.QrScan, AppRoute.Community, AppRoute.Feedback,
+    AppRoute.QrScan, AppRoute.Community, AppRoute.Feedback,
     AppRoute.Accounts, AppRoute.OfficialServices, AppRoute.Match,
 ) + MobileCampusPage.pages.keys + MobileGame.pages.keys
 
@@ -443,24 +442,6 @@ private class PageEnv(
         if (site != null) content(site) else LaunchedEffect(Unit) { back() }
     }
 
-    @Composable
-    fun InboxPage() {
-        val inboxContext = androidx.compose.ui.platform.LocalContext.current
-        val sessionManager = loginState.sessionManager
-        com.xjtu.toolbox.main.MobileInboxPage(
-            source = remember(inboxContext, sessionManager, loginState.accountId) {
-                com.xjtu.toolbox.inbox.AppInboxSource(sessionManager,
-                    com.xjtu.toolbox.inbox.appInboxLibraryBooking(inboxContext, sessionManager))
-            },
-            onBack = back,
-            open = router::open,
-            account = loginState.accountId.ifEmpty { null },
-            termStart = com.xjtu.toolbox.main.inboxTermStart(loginState.accountId, inboxContext) {
-                com.xjtu.toolbox.data.DataCache(inboxContext)
-            },
-        )
-    }
-
     /** 课表、小岱、学辅，以及教务日常的几页。 */
     fun NavEntryBuilder.schedulePages() {
         // 底栏那几格被用户移出底栏后，作为普通页压栈
@@ -512,7 +493,32 @@ private class PageEnv(
                         }
                     }
                 },
-                attendanceState = { createSavedStateHandle() },
+                savedState = { createSavedStateHandle() },
+                inbox = {
+                    val manager = loginState.sessionManager
+                    val account = loginState.accountId.ifEmpty { null }
+                    val source = remember(context, manager, account) {
+                        com.xjtu.toolbox.inbox.AppInboxSource(manager,
+                            com.xjtu.toolbox.inbox.appInboxLibraryBooking(context, manager))
+                    }
+                    MobileInbox(source, account, cache = { com.xjtu.toolbox.data.DataCache(context) })
+                },
+                card = { render ->
+                    if (demo != null) {
+                        render(MobileCard(demo.student.campusCard, couponStat = { null }))
+                    } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
+                        val couponPage = remember(context, loginState.accountId) {
+                            androidCouponSummary(context, loginState.accountId.takeIf { it.isNotBlank() })
+                        }
+                        render(MobileCard(
+                            source = remember(site) { AppCampusCardSource(site, appCampusCardStore(context)) },
+                            couponStat = { withContext(Dispatchers.IO) { couponPage.entry() } },
+                            export = remember(context) { com.xjtu.toolbox.card.appMealReportExport(context) },
+                            cacheUpdated = { loginState.campusCardCacheVersion++ },
+                            balanceChanged = { com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context) },
+                        ))
+                    }
+                },
                 judge = { loginState.sessionManager?.getSiteOrNull("qms")?.let { rememberAppJudge(it) } },
                 activitySite = { loginState.sessionManager?.getSiteOrNull(com.xjtu.toolbox.auth.SsSession.SITE_KEY) },
                 locate = { com.xjtu.toolbox.agent.AgentLocation.current(context) },
@@ -610,37 +616,7 @@ private class PageEnv(
                 )
             }
         }
-        page<AppRoute.CampusCard>(transition = expand(AppRoute.CampusCard::class)) {
-            if (demo != null) {
-                CampusCardScreen(
-                    source = demo.student.campusCard,
-                    onBack = back,
-                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
-                    onOpenCoupon = { router.open(AppRoute.Coupon) },
-                    couponStat = { null },
-                    savedState = { createSavedStateHandle() },
-                )
-            } else AwaitSite(loginState, "campus_card", onTimeout = back) { site ->
-                val cardContext = LocalContext.current
-                val couponPage = remember(cardContext, loginState.accountId) {
-                    androidCouponSummary(cardContext, loginState.accountId.takeIf { it.isNotBlank() })
-                }
-                CampusCardScreen(
-                    source = remember(site) { AppCampusCardSource(site, appCampusCardStore(cardContext)) },
-                    onBack = back,
-                    // 跟着设置实时变：直接读存储只在进页那一刻读一次，页面开着时切风格不会跟过来
-                    glass = com.xjtu.toolbox.ui.glass.LocalGlassStyle.current,
-                    onOpenCoupon = { router.open(AppRoute.Coupon) },
-                    mealReportExport = remember(cardContext) { com.xjtu.toolbox.card.appMealReportExport(cardContext) },
-                    onCacheUpdated = { loginState.campusCardCacheVersion++ },
-                    onBalanceChanged = {
-                        com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(cardContext)
-                    },
-                    couponStat = { withContext(Dispatchers.IO) { couponPage.entry() } },
-                    savedState = { createSavedStateHandle() },
-                )
-            }
-        }
+        campus(AppRoute.CampusCard)
     }
 
     /** 餐券、成绩单、证明材料、学籍、场馆、下载管理。 */
@@ -981,9 +957,7 @@ private class PageEnv(
                 onBack = back,
             )
         }
-        page<AppRoute.Inbox>(transition = expand(AppRoute.Inbox::class)) {
-            InboxPage()
-        }
+        campus(AppRoute.Inbox)
         // 扫一扫：顶栏圆钮的落点。ROM 支持金标联盟一镜到底时由 sharedview.SeamlessPageActivity
         // 承载这一屏；其余设备由主界面自己的整屏浮层承载（不压这条路由，见 MainScreen 的 onScan）。
         page<AppRoute.QrScan>(transition = expand(AppRoute.QrScan::class)) {

@@ -3,6 +3,10 @@ package com.xjtu.toolbox.nav
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import com.xjtu.toolbox.inbox.InboxSource
+import com.xjtu.toolbox.main.MobileInboxPage
+import com.xjtu.toolbox.main.inboxTermStart
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
@@ -19,6 +23,11 @@ import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.card.CampusCardScreen
+import com.xjtu.toolbox.card.CampusCardSource
+import com.xjtu.toolbox.card.CouponEntryStat
+import com.xjtu.toolbox.card.MealReportExport
+import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import com.xjtu.toolbox.coupon.CouponPageSummary
 import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.coupon.CouponSource
@@ -54,6 +63,22 @@ import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 
+class MobileInbox(
+    val source: InboxSource,
+    val account: String?,
+    val cache: () -> ScheduleCacheStore?,
+    val revision: Any? = null,
+    val isCurrent: () -> Boolean = { true },
+)
+
+class MobileCard(
+    val source: CampusCardSource,
+    val couponStat: suspend () -> CouponEntryStat?,
+    val export: MealReportExport? = null,
+    val cacheUpdated: () -> Unit = {},
+    val balanceChanged: () -> Unit = {},
+)
+
 class MobileJudge(
     val source: QmsJudgeSource,
     val account: String?,
@@ -75,6 +100,7 @@ enum class MobileCampusPage(val route: AppRoute) {
     ROOMS(AppRoute.EmptyRoom), NOTICES(AppRoute.Notification), BUS(AppRoute.CampusBus),
     DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty),
     COURSES(AppRoute.SchoolCourse), CALENDAR(AppRoute.SchoolCalendar),
+    CARD(AppRoute.CampusCard), INBOX(AppRoute.Inbox),
     ATTENDANCE(AppRoute.Attendance), JUDGE(AppRoute.Judge), ACTIVITIES(AppRoute.SsActivity),
     CHECKINS(AppRoute.Iclassface), VENUE(AppRoute.Venue),
     SCORES(AppRoute.JwappScore), TRANSCRIPT(AppRoute.Transcript),
@@ -101,7 +127,9 @@ enum class MobileCampusPage(val route: AppRoute) {
         calendarImage: (@Composable (String?) -> Unit)?,
         certificateAccount: () -> AccountType,
         attendance: @Composable () -> AttendanceSource?,
-        attendanceState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
+        inbox: @Composable () -> MobileInbox,
+        card: @Composable (@Composable (MobileCard) -> Unit) -> Unit,
+        savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
         judge: @Composable () -> MobileJudge?,
         activitySite: @Composable () -> SsActivitySite?,
         locate: suspend (Int) -> Pair<Double, Double>?,
@@ -122,9 +150,35 @@ enum class MobileCampusPage(val route: AppRoute) {
         legacyRoomTipRead: () -> Boolean = { false },
     ) {
         when (this) {
+            INBOX -> {
+                val data = inbox()
+                key(data.account, data.source) {
+                    MobileInboxPage(
+                        source = data.source,
+                        account = data.account,
+                        termStart = inboxTermStart(data.account, data.source, data.revision, cache = data.cache),
+                        onBack = onBack,
+                        open = onNavigate,
+                        isCurrent = data.isCurrent,
+                    )
+                }
+            }
+            CARD -> card { data ->
+                CampusCardScreen(
+                    source = data.source,
+                    onBack = onBack,
+                    glass = LocalGlassStyle.current,
+                    onOpenCoupon = { onNavigate(AppRoute.Coupon) },
+                    mealReportExport = data.export,
+                    onCacheUpdated = data.cacheUpdated,
+                    onBalanceChanged = data.balanceChanged,
+                    couponStat = data.couponStat,
+                    savedState = savedState,
+                )
+            }
             ATTENDANCE -> WithSource(attendance(), onBack) { source ->
                 AttendanceScreen(source, onBack, onOpenIclassface = { onNavigate(AppRoute.Iclassface) },
-                    savedState = attendanceState)
+                    savedState = savedState)
             }
             JUDGE -> WithSource(judge(), onBack) { data ->
                 MobileJudgeScreen(data.source, data.account, data.cache, onBack, data.publishIfCurrent)

@@ -274,11 +274,18 @@ class ShellChecks(unittest.TestCase):
         for host in (android, app):
             self.assertIn('MobileCampusPage.pages.getValue(', host)
         routes = re.findall(r'\b[A-Z_]+\(AppRoute\.(\w+)\)', shared)
-        self.assertGreaterEqual(len(routes), 19)
+        self.assertGreaterEqual(len(routes), 21)
         self.assertCountEqual(routes, re.findall(r'campus\(AppRoute\.(\w+)\)', android))
         for route in routes:
             self.assertNotIn(f'current == AppRoute.{route} ->', app)
-        for screen in ('AttendanceScreen', 'MobileJudgeScreen', 'SsActivityScreen', 'IclassfaceScreen', 'MobileVenuePage', 'JwappScoreScreen', 'TranscriptScreen', 'DegreeScreen', 'CouponScreen',
+        self.assertIn('glass = LocalGlassStyle.current', shared)
+        self.assertIn('onOpenCoupon = { onNavigate(AppRoute.Coupon) }', shared)
+        inbox = (kotlin / 'PhoneInbox.kt').read_text()
+        self.assertNotIn('@Composable', inbox)
+        self.assertNotIn('collectLmsDeadlines', inbox)
+        self.assertIn('loadLmsHome(', app)
+        self.assertIn('loadLmsHome(', (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/home/HomeStatsRefresher.kt').read_text())
+        for screen in ('MobileInboxPage', 'CampusCardScreen', 'AttendanceScreen', 'MobileJudgeScreen', 'SsActivityScreen', 'IclassfaceScreen', 'MobileVenuePage', 'JwappScoreScreen', 'TranscriptScreen', 'DegreeScreen', 'CouponScreen',
                        'SchoolCourseScreen', 'SchoolCalendarScreen', 'CertificatesScreen',
                        'TipsScreen', 'WebVpnConverterScreen', 'FacultyScreen', 'BusScreen', 'YellowPageScreen', 'NotificationScreen', 'EmptyRoomScreen'):
             self.assertIn(screen + '(', shared)

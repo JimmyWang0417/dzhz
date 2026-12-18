@@ -34,12 +34,18 @@ class AccountHomeFeeds(
     private val publishIfCurrent: (() -> Unit) -> Unit,
     private val checkins: IclassfaceSource? = null,
     private val judge: JudgeSource<*>? = null,
+    private val lms: (suspend () -> HomeStat?)? = null,
 ) {
     internal fun entries(type: AccountType) = listOfNotNull(
         judge?.let { source ->
             feed(AppRoute.Judge, JudgeStatus.TTL_MS, LoginType.QMS) {
                 val counts = JudgeStatus.counts(source)
                 Result(counts.summary) { JudgeStatus.publishTodo(counts.todo, account) }
+            }
+        },
+        lms?.let { load ->
+            feed(AppRoute.Lms(), HomeRefreshPolicy.LMS_MS, LoginType.LMS) {
+                Result(load())
             }
         },
         checkins?.let { source ->

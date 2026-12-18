@@ -1,12 +1,6 @@
 package com.xjtu.toolbox.harmony
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import com.xjtu.toolbox.account.AccountContext
-import com.xjtu.toolbox.auth.LocalAuthExpiry
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.UserFacingFailure
@@ -14,7 +8,6 @@ import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.inbox.*
 import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsNotificationGroups
-import com.xjtu.toolbox.lms.collectLmsDeadlines
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
@@ -26,7 +19,6 @@ import com.xjtu.toolbox.platform.withFreshSnapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.LocalDate
 import kotlin.time.Clock
 
 /** Called before changing the account. Guest-created local tasks have a separate namespace. */
@@ -94,50 +86,17 @@ internal class InboxFeedState {
     var lmsAt: Long? = null
 }
 
-/** The shared screen handles local tasks, read state, filtering, swipe actions and undo. */
-@Composable
-internal fun PhoneInbox(
-    lms: PhoneLms?,
-    feeds: InboxFeedState,
-    library: PhoneLibrary,
-    onBack: () -> Unit,
-    onNavigate: (AppRoute) -> Unit,
-    account: String?,
-    epoch: Long,
-    termStart: LocalDate?,
-    isCurrent: () -> Boolean,
-) {
-    val expiry = LocalAuthExpiry.current
-    val expired = rememberUpdatedState { expiry.onAuthExpired(AppRoute.Lms(), onBack) }
-    val source = remember(account, epoch, lms, feeds, library) {
-        val school = mobileAccounts.schoolInbox(epoch, account, silent = false) {
-            refreshInboxBooking(library.source::myBooking) { library.publishBooking(it, desk = false) }
-        }
-        PhoneInboxSource(account, epoch, lms, feeds, school) { expired.value() }
+internal fun phoneInboxSource(
+    account: String?, epoch: Long, lms: PhoneLms?, feeds: InboxFeedState,
+    library: PhoneLibrary, expired: () -> Unit,
+): PhoneInboxSource {
+    val school = mobileAccounts.schoolInbox(epoch, account, silent = false) {
+        refreshInboxBooking(library.source::myBooking) { library.publishBooking(it, desk = false) }
     }
-    LaunchedEffect(source) {
-        try {
-            // Supplemental feeds must never advance the portal's refresh timestamp or prompt for MFA.
-            source.refreshFeeds(manual = false)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isCurrent()) Host.notify(FriendlyError.of(e, "刷新学校消息"))
-        }
-    }
-    key(account, epoch) {
-        com.xjtu.toolbox.main.MobileInboxPage(
-            source = source,
-            account = account,
-            termStart = termStart,
-            onBack = onBack,
-            open = onNavigate,
-            isCurrent = isCurrent,
-        )
-    }
+    return PhoneInboxSource(account, epoch, lms, feeds, school, expired)
 }
 
-private class PhoneInboxSource(
+internal class PhoneInboxSource(
     private val owner: String?,
     private val epoch: Long,
     private val lms: PhoneLms?,
@@ -158,48 +117,37 @@ private class PhoneInboxSource(
         if (current()) write()
     }
 
-    suspend fun refreshFeeds(manual: Boolean) = feeds.lock.withLock {
-        if (!current()) return@withLock
-        suspend fun attempt(label: String, load: suspend () -> Unit): String? = try {
-            load()
-            null
+    suspend fun refreshMessagesOnEntry() {
+        try {
+            refreshFeeds(manual = false)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (e is CancellationException || e is SessionExpiredFailure || e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
-            label
+            if (current()) Host.notify(FriendlyError.of(e, "刷新学校消息"))
         }
-
-        val failed = try {
-            coroutineScope {
-                val now = Clock.System.now().toEpochMilliseconds()
-                val earlyLms = manual && mobileAccounts.isSiteReady(epoch, com.xjtu.toolbox.auth.LoginType.LMS)
-                val lmsTtl = HomeRefreshPolicy.interval(HomeRefreshPolicy.LMS_MS, earlyLms)
-                val learning = if (lms != null && HomeRefreshPolicy.due(now, feeds.lmsAt, lmsTtl)) {
-                    listOf(
-                        async { attempt("思源待办") { refreshTodos(lms) } },
-                        async { attempt("思源消息") { refreshMessages(lms) } },
-                    )
-                } else emptyList()
-                val lmsFailures = learning.awaitAll().filterNotNull()
-                if (learning.isNotEmpty() && lmsFailures.isEmpty()) feeds.lmsAt = now
-                lmsFailures
-            }
-        } catch (e: Exception) {
-            if (e !is SessionExpiredFailure) throw e
-            if (current()) expired()
-            return@withLock
-        }
-        if (!current()) return@withLock
-        if (failed.isNotEmpty()) throw InboxRefreshFailure(failed)
     }
 
-    private suspend fun refreshTodos(api: PhoneLms) {
-        val account = owner ?: return
-        collectLmsDeadlines(account, api::todos, ::publish) { mobileAccounts.ownsSession(epoch, account) }
+    // Deadlines are collected by the shared home refresh, never by a second inbox request.
+    private suspend fun refreshFeeds(manual: Boolean) = feeds.lock.withLock {
+        val api = lms ?: return@withLock
+        if (!current()) return@withLock
+        val now = Clock.System.now().toEpochMilliseconds()
+        val early = manual && mobileAccounts.isSiteReady(epoch, com.xjtu.toolbox.auth.LoginType.LMS)
+        if (!HomeRefreshPolicy.due(now, feeds.lmsAt, HomeRefreshPolicy.interval(HomeRefreshPolicy.LMS_MS, early))) return@withLock
+        try {
+            refreshMessages(api)
+            if (current()) feeds.lmsAt = now
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (e is CancellationException || e is com.xjtu.toolbox.auth.AccountSwitchedException) throw e
+            if (!current()) return@withLock
+            if (e is SessionExpiredFailure) expired() else throw InboxRefreshFailure(listOf("思源消息"))
+        }
     }
 
     private suspend fun refreshMessages(api: PhoneLms) {
         val messages = api.notifications(0)
+        currentCoroutineContext().ensureActive()
         if (!current()) return
         val read = mutableListOf<String>()
         val items = messages.mapNotNull { message ->
