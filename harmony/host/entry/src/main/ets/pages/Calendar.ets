@@ -1,7 +1,6 @@
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
 import { calendarManager as cal } from '@kit.CalendarKit'
-import { fileIo as fs, picker } from '@kit.CoreFileKit'
-import { util } from '@kit.ArkTS'
+import { pickText } from './Files'
 
 const ACCOUNT_PREFIX = 'com.xjtu.toolbox.harmony.schedule.v2.'
 const EVENT_PREFIX = 'dzhz/schedule/v2/'
@@ -41,32 +40,6 @@ class CalendarWriteError extends Error {}
 
 // Only the user-selected .ics file takes this path. The shared IcsImport parser
 // handles external calendar formats, recurrence, exclusions and term filtering.
-async function pickIcs(context: common.UIAbilityContext): Promise<string> {
-  const files = await new picker.DocumentViewPicker(context).select({
-    maxSelectNumber: 1, fileSuffixFilters: ['日历文件|.ics']
-  })
-  if (!files.length) throw new Error('已取消选择')
-  const file = await fs.open(files[0], fs.OpenMode.READ_ONLY)
-  try {
-    const size = (await fs.stat(file.fd)).size
-    if (size <= 0 || size > 5 * 1024 * 1024) throw new Error('日历文件为空或超过 5 MB')
-    const bytes = new Uint8Array(size)
-    const chunk = new ArrayBuffer(Math.min(size, 262144))
-    let pos = 0
-    while (pos < size) {
-      const n = await fs.read(file.fd, chunk, { length: Math.min(chunk.byteLength, size - pos) })
-      if (n === 0) throw new Error('日历文件读取不完整')
-      bytes.set(new Uint8Array(chunk, 0, n), pos)
-      pos += n
-    }
-    const text = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes)
-    if (text.includes('\u0000')) throw new Error('日历文件格式错误')
-    return text
-  } finally {
-    await fs.close(file)
-  }
-}
-
 // The string-command entry point only supports the user-initiated file picker.
 export async function calendarOperation(context: common.UIAbilityContext, op: string, _value: string,
   _body?: string): Promise<string> {
@@ -74,9 +47,14 @@ export async function calendarOperation(context: common.UIAbilityContext, op: st
   if (busy) throw new Error('日历操作正在进行')
   busy = true
   try {
-    return await pickIcs(context)
+    const text = await pickText(context, 5 * 1024 * 1024, ['日历文件|.ics'])
+    if (!text) throw new Error('日历文件为空或超过 5 MB')
+    return text
   } catch (error) {
     const message = (error as Error).message ?? ''
+    if (message === '文件过大') throw new Error('日历文件为空或超过 5 MB')
+    if (message === '文件读取不完整') throw new Error('日历文件读取不完整')
+    if (message === '文件不是文本') throw new Error('日历文件格式错误')
     if (message.startsWith('日历') || message.startsWith('已取消')) throw new Error(message)
     throw new Error('日历操作未完成，请检查权限后重试')
   } finally {

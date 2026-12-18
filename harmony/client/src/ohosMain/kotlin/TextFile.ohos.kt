@@ -16,9 +16,9 @@ actual fun rememberSaveTextFile(): (fileName: String, text: String) -> Unit {
             scope.launch {
                 try {
                     Host.call("save", text, fileName)
-                    showBriefMessage("已保存文件")
+                    showBriefMessage(saveTextMessage(fileName, true))
                 } catch (e: HostError) {
-                    if (!e.message.orEmpty().startsWith("已取消")) showBriefMessage("保存失败，请检查文件位置")
+                    if (!e.message.orEmpty().startsWith("已取消")) showBriefMessage(saveTextMessage(fileName, false))
                 }
             }
         }
@@ -36,7 +36,7 @@ actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) ->
                 val text = try {
                     Host.call("pickText", "")
                 } catch (e: HostError) {
-                    if (!e.message.orEmpty().startsWith("已取消")) failed.value("无法读取这个文本文件")
+                    if (!e.message.orEmpty().startsWith("已取消")) failed.value(TEXT_READ_FAILURE)
                     return@launch
                 }
                 loaded.value(text)

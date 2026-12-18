@@ -14,7 +14,7 @@ actual fun rememberShareLink(): (title: String, url: String) -> Unit {
         { title, url ->
             scope.launch {
                 try {
-                    Host.call("share", if (title.isBlank()) url else "$title\n$url")
+                    Host.call("share", shareLinkText(title, url))
                 } catch (e: HostError) {
                     if (!e.message.orEmpty().startsWith("已取消")) showBriefMessage("无法打开系统分享面板")
                 }

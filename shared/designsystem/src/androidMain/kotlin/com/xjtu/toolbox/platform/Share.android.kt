@@ -12,7 +12,7 @@ actual fun rememberShareLink(): (title: String, url: String) -> Unit {
         { title, url ->
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, title)
-                .putExtra(Intent.EXTRA_TEXT, "$title\n$url")
+                .putExtra(Intent.EXTRA_TEXT, shareLinkText(title, url))
             context.startActivity(Intent.createChooser(send, "分享到"))
         }
     }

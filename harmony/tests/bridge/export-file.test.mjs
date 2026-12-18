@@ -374,3 +374,33 @@ test('album export accepts only one system-created image and cleans up on every 
     assert.deepEqual(removed, [imagePath, imageDir])
   }
 })
+
+test('text import accepts any user-selected suffix and a missing save name never defaults to a timetable', async () => {
+  const data = new TextEncoder().encode('布局备份')
+  let closed = 0
+  const dispatch = runInNewContext(script, {
+    picker: { DocumentViewPicker: class {
+      async select(options) {
+        assert.equal(options.maxSelectNumber, 1)
+        assert.equal(options.fileSuffixFilters, undefined)
+        return ['file://docs/backup.custom']
+      }
+      async save() { assert.fail('picker must not open without a name') }
+    } },
+    fs: {
+      OpenMode: { READ_ONLY: 1 },
+      async open(path, mode) {
+        assert.equal(path, 'file://docs/backup.custom')
+        assert.equal(mode, 1)
+        return { fd: 42 }
+      },
+      async stat() { return { size: data.length } },
+      async read(fd, bytes) { new Uint8Array(bytes).set(data); return data.length },
+      async close() { closed++ },
+    },
+    util: { TextDecoder: { create: (...args) => ({ decodeToString: buffer => new TextDecoder(...args).decode(buffer) }) } },
+  })
+  assert.equal(await dispatch({}, 'pickText', ''), '布局备份')
+  assert.equal(closed, 1)
+  await assert.rejects(dispatch({}, 'save', 'layout'), /文件名无效/)
+})

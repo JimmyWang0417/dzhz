@@ -9,8 +9,9 @@ import { Script } from 'node:vm'
 // Run production ArkTS logic with in-memory implementations of the HarmonyOS kits.
 const source = new URL('../../host/entry/src/main/ets/pages/Calendar.ets', import.meta.url)
 const code = readFileSync(source, 'utf8')
+const files = readFileSync(new URL('Files.ets', source), 'utf8')
 const script = new Script(
-  stripTypeScriptTypes(code.replace(/^import .* from '@kit\.[^']+'$/gm, '').replace(/^export /gm, '')) +
+  stripTypeScriptTypes((files + '\n' + code).replace(/^import .*$/gm, '').replace(/^export /gm, '')) +
     '\n({ calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent })',
   { filename: source.pathname },
 )
@@ -138,7 +139,11 @@ function setup() {
     util: { TextDecoder: { create: (...args) => ({ decodeToString: bytes => new TextDecoder(...args).decode(bytes) }) } },
     picker: {
       DocumentViewPicker: class {
-        async select() { return state.selected ? ['file://docs/term.ics'] : [] }
+        async select(options) {
+          assert.equal(options.maxSelectNumber, 1)
+          assert.equal(options.fileSuffixFilters.join(), '日历文件|.ics')
+          return state.selected ? ['file://docs/term.ics'] : []
+        }
       },
     },
   })

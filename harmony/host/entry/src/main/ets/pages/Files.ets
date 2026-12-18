@@ -179,13 +179,13 @@ async function pickArchive(context: common.UIAbilityContext, token: string, limi
   }
 }
 
-async function pickText(context: common.UIAbilityContext): Promise<string> {
-  const files = await new picker.DocumentViewPicker(context).select({
-    maxSelectNumber: 1,
-    fileSuffixFilters: ['文本文件|.txt,.json,.md']
-  })
+export async function pickText(context: common.UIAbilityContext, limit: number,
+  filters?: string[]): Promise<string> {
+  const view = new picker.DocumentViewPicker(context)
+  const files = filters ? await view.select({ maxSelectNumber: 1, fileSuffixFilters: filters }) :
+    await view.select({ maxSelectNumber: 1 })
   if (files.length === 0) throw new Error('已取消选择')
-  const bytes = await selectedBytes(files[0], 2 * 1024 * 1024)
+  const bytes = await selectedBytes(files[0], limit)
   const text = util.TextDecoder.create('utf-8', { fatal: true }).decodeToString(bytes)
   // The native bridge receives a NUL-terminated UTF-8 string.
   if (text.includes('\u0000')) throw new Error('文件不是文本')
@@ -298,13 +298,13 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
   ready: () => Promise<boolean> = async () => true): Promise<string> {
   switch (op) {
     case 'save':
-      return saveText(context, value, body ?? '岱宗课表.ics')
+      return saveText(context, value, body ?? '')
     case 'shareIcs':
       return shareIcs(context, value, body ?? '')
     case 'pickArchive':
       return pickArchive(context, value, Number(body), active, ready)
     case 'pickText':
-      return pickText(context)
+      return pickText(context, 2 * 1024 * 1024)
     case 'pickImages':
       return pickImages(value, body ?? '', active, ready)
     case 'exportFile':
