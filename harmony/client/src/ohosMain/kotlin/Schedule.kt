@@ -3,6 +3,7 @@ package com.xjtu.toolbox.harmony
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.FileStore
 import com.xjtu.toolbox.schedule.*
+import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.*
 import kotlinx.datetime.LocalDate
@@ -29,20 +30,30 @@ internal class PhoneScheduleHost(
         return true
     }
 
-    override val customCourses = KeyValueCustomCourseStore(FileStore())
-    private val memory = KeyValueScheduleCacheStore(FileStore())
-    override fun captureSession(): () -> Boolean = {
-        AccountContext.switchEpoch == epoch && AccountContext.activeAccountId.orEmpty() == accountId
+    private val files = PrivateScheduleStorage(accountId, ::isCurrent)
+    override val customCourses = files.customCourses
+    private val store = KeyValueScheduleCacheStore(FileStore(), timetable = files)
+
+    override val openWeekViewByDefault: Boolean get() = SettingsStore().scheduleOpenWeekView
+    override fun isOnline(): Boolean = defaultNetworkOnline() != false
+
+    private fun isCurrent(): Boolean {
+        val identity = mobileAccounts.state.value
+        if (!scope.isActive || AccountContext.switchEpoch != epoch || !identity.ready || identity.unavailable) return false
+        return if (accountId.isEmpty()) identity.active == null && AccountContext.activeAccountId == null
+            else mobileAccounts.ownsSession(epoch, accountId)
     }
-    internal val cacheRevision get() = memory.revision
+
+    override fun captureSession(): () -> Boolean = ::isCurrent
+    internal val cacheRevision get() = store.revision
     override val isLoggedIn get() = source != null && accountId.isNotEmpty() && captureSession()()
     // A composition can still be retiring when the worker advances the account epoch.
     // Keep its store private to that owner and never look up the next account here.
-    internal val screenCache: ScheduleCacheStore get() = memory
+    internal val screenCache: ScheduleCacheStore get() = store
 
     override fun cache(accountId: String?): ScheduleCacheStore {
-        check(captureSession()() && accountId.orEmpty() == this.accountId)
-        return memory
+        require(accountId.orEmpty() == this.accountId)
+        return store
     }
 
     override suspend fun ensureLogin(userInitiated: Boolean): Teaching {
@@ -55,11 +66,9 @@ internal class PhoneScheduleHost(
         return ensureLogin(userInitiated)
     }
     override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean): ServedSchedule {
-        val result = source.schedule(termCode)
-        val cache = cache(accountId)
-        ScheduleCache.writeRawCourses(cache, termCode, result.courses)
-        cache.writeAs("changes_$termCode", result.changes)
-        return ServedSchedule(result.courses, "jwxt")
+        // The shared schedule flow persists the accepted course list together
+        // with its selected term. A speculative request must not write it.
+        return ServedSchedule(source.schedule(termCode).courses, "jwxt")
     }
     override fun peekCached(cache: ScheduleCacheStore) =
         cache.readStaleAs<Map<String, String>>("days")?.mapKeys { LocalDate.parse(it.key) }.orEmpty()

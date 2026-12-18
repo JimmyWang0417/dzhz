@@ -238,8 +238,14 @@ internal fun PhoneApp(rootBack: RootBack) {
             val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
             val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
             val teaching = remember(epoch) { Teaching(http) }
-            val schedule = remember(epoch, active?.accountId, loggedIn) {
-                PhoneScheduleHost(teaching.takeIf { loggedIn }, Transport(::publicRequest), scope, epoch, active?.accountId.orEmpty())
+            val schedule = key(epoch, active?.accountId, identity.ready, identity.unavailable) {
+                val scheduleScope = rememberCoroutineScope()
+                remember {
+                    PhoneScheduleHost(
+                        teaching.takeIf { loggedIn }, Transport(::publicRequest),
+                        scheduleScope, epoch, active?.accountId.orEmpty(),
+                    )
+                }
             }
             val scheduleNoticeSource = remember(schedule, homeAccount != null, identity.unavailable) {
                 if (homeAccount == null || identity.unavailable) null else DynamicScheduleNoticeSource(
@@ -760,15 +766,18 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         current == AppRoute.Schedule -> {
                                             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
                                                 Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-                                                    ScheduleScreen(
-                                                        host = schedule, onBack = ::back, onNavigate = ::open,
-                                                        contentTopPadding = inset, contentBottomPadding = bottom,
-                                                        topAppBarScrollBehavior = scrollBehavior,
-                                                        onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
-                                                        systemCalendarPanel = { load, dismiss ->
-                                                            SystemCalendarPanel(load, dismiss, rememberPicker = { phoneIcsPicker(it) })
-                                                        },
-                                                    )
+                                                    val owner = key(schedule) { rememberPageOwner() }
+                                                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                                                        ScheduleScreen(
+                                                            host = schedule, onBack = ::back, onNavigate = ::open,
+                                                            contentTopPadding = inset, contentBottomPadding = bottom,
+                                                            topAppBarScrollBehavior = scrollBehavior,
+                                                            onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
+                                                            systemCalendarPanel = { load, dismiss ->
+                                                                SystemCalendarPanel(load, dismiss, rememberPicker = { phoneIcsPicker(it) })
+                                                            },
+                                                        )
+                                                    }
                                                 }
                                             }
                                             if (tab == null) StandaloneSchedule(scheduleActions, below, scrollBehavior, ::back, content)

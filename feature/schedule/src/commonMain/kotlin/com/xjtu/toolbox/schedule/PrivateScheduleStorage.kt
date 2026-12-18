@@ -1,0 +1,80 @@
+package com.xjtu.toolbox.schedule
+
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.base64UrlEncode
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
+import kotlinx.coroutines.CancellationException
+
+/** An app-private schedule file bound to one active account generation. */
+class PrivateScheduleStorage(
+    accountId: String?,
+    private val isCurrent: () -> Boolean,
+) {
+    private val name = namespace(accountId)
+    private val file by lazy { keyValueStore(name, retainCorruptCopy = false) }
+
+    val customCourses: CustomCourseStore = KeyValueCustomCourseStore(object : KeyValueStore {
+        override fun getString(key: String) = read(key)
+        override fun putString(key: String, value: String?) = write(key, value)
+        override fun getBoolean(key: String, default: Boolean) = read(key)?.toBooleanStrictOrNull() ?: default
+        override fun putBoolean(key: String, value: Boolean) = write(key, value.toString())
+        override fun getInt(key: String, default: Int) = read(key)?.toIntOrNull() ?: default
+        override fun putInt(key: String, value: Int) = write(key, value.toString())
+        override fun getStringSet(key: String): Set<String>? = withFile { getStringSet(key) }
+        override fun putStringSet(key: String, value: Set<String>) = mutateFile { putStringSet(key, value) }
+        override fun remove(key: String) = write(key, null)
+        override fun contains(key: String) = read(key) != null
+        override fun keys() = withFile { keys() }.orEmpty()
+        override fun clear() = mutateFile { clear() }
+    }, ownerAccountId = accountId.orEmpty())
+
+    internal fun readTimetable(key: String): String? {
+        require(ScheduleCache.isTimetableKey(key))
+        return read(key)
+    }
+
+    internal fun writeTimetable(key: String, value: String?) {
+        require(ScheduleCache.isTimetableKey(key))
+        write(key, value)
+    }
+
+    internal fun removeIfUnchanged(key: String, expected: String): Boolean {
+        require(ScheduleCache.isTimetableKey(key))
+        return withFile {
+            if (getString(key) != expected) return@withFile false
+            putStringDurably(key, null)
+            true
+        } ?: false
+    }
+
+    private fun read(key: String): String? = withFile { getString(key) }
+
+    private fun write(key: String, value: String?) = mutateFile { putStringDurably(key, value) }
+
+    private fun <T> withFile(block: KeyValueStore.() -> T): T? = synchronizedBlock(lock) {
+        if (isCurrent()) file.block() else null
+    }
+
+    // Use the same lock for deletion. A stale screen can neither repopulate a
+    // removed account nor operate on the next account's file.
+    private fun mutateFile(action: KeyValueStore.() -> Unit) = synchronizedBlock(lock) {
+        if (!isCurrent()) throw CancellationException("账号已切换")
+        file.action()
+    }
+
+    companion object {
+        private val lock = Any()
+
+        private fun namespace(accountId: String?): String =
+            if (accountId.isNullOrEmpty()) "mobile_schedule_guest"
+            else "mobile_schedule_account_" + base64UrlEncode(accountId.encodeToByteArray())
+
+        fun clearAccount(accountId: String) {
+            require(accountId.isNotEmpty())
+            synchronizedBlock(lock) {
+                keyValueStore(namespace(accountId), retainCorruptCopy = false).clear()
+            }
+        }
+    }
+}

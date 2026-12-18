@@ -173,7 +173,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun loadUnscheduled() {
         val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
         unscheduledAll = ScheduleCache.readUnscheduled(cache, term)
-        unscheduledDismissed = unscheduledStore().getStringSet(dismissedKey(term)).orEmpty()
+        unscheduledDismissed = unscheduledStore().getStringSet(ScheduleCache.dismissedNudgeKey(term)).orEmpty()
         val source = activeSource ?: return
         unscheduledJob?.cancel()
         val current = captureScheduleSession()
@@ -195,12 +195,11 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
     fun dismissUnscheduled(id: String) {
         val term = selectedTermCode.takeIf { it.isNotEmpty() } ?: return
         unscheduledDismissed = unscheduledDismissed + id
-        unscheduledStore().putStringSet(dismissedKey(term), unscheduledDismissed)
+        unscheduledStore().putStringSet(ScheduleCache.dismissedNudgeKey(term), unscheduledDismissed)
     }
 
     // 忽略记录是用户的选择，不放 DataCache：那份缓存每次升级都会清空（#844）
     private fun unscheduledStore() = com.xjtu.toolbox.platform.keyValueStore("schedule_unscheduled" + AccountContext.safeSuffix())
-    private fun dismissedKey(term: String) = "dismissed_$term"
 
     /** 「填时间地点」：课名、教师、周次先填进新建日程的草稿。 */
     fun draftFromUnscheduled(u: UnscheduledCourse) {

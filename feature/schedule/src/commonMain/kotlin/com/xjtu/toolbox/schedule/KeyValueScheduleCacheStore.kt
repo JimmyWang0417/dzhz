@@ -6,9 +6,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** 键值缝上的 [ScheduleCacheStore] —— 给没有 `cacheDir` 的端用（桌面端）。 */
+/** 键值缝上的 [ScheduleCacheStore]。只给选择离线课表的宿主打开独立的日程文件。 */
 class KeyValueScheduleCacheStore(
     private val store: KeyValueStore,
+    private val timetable: PrivateScheduleStorage? = null,
     /** 取当前毫秒时间戳。可注入，便于测试 TTL。 */
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ScheduleCacheStore {
@@ -17,30 +18,72 @@ class KeyValueScheduleCacheStore(
     val revision = changes.asStateFlow()
 
     override fun readJson(key: String, ttlMs: Long): String? {
-        val age = ageMsOfJson(key) ?: return null
+        val privateStore = timetableFor(key)
+        if (privateStore == null) {
+            val age = ageMsOfJson(key) ?: return null
+            if (ttlMs != NEVER && age > ttlMs) {
+                dropJson(key)
+                return null
+            }
+            return store.getString(key)
+        }
+        val record = privateStore.readTimetable(key) ?: return null
+        val entry = parse(record) ?: return null
+        val age = (nowMs() - entry.writtenAt).coerceAtLeast(0L)
         if (ttlMs != NEVER && age > ttlMs) {
-            dropJson(key)
+            if (privateStore.removeIfUnchanged(key, record)) changes.update { it + 1 }
             return null
         }
-        return store.getString(key)
+        return entry.json
     }
 
     override fun writeJson(key: String, json: String) {
-        store.putString(key, json)
-        store.putString(ageKeyOf(key), nowMs().toString())
+        val privateStore = timetableFor(key)
+        if (privateStore != null) {
+            // Write the timestamp and payload in one snapshot. A crash cannot
+            // renew an old payload or leave a new payload without an expiry.
+            privateStore.writeTimetable(key, "${nowMs()}\n$json")
+        } else {
+            store.putString(key, json)
+            store.putString(ageKeyOf(key), nowMs().toString())
+        }
         changes.update { it + 1 }
     }
 
-    override fun readJsonStale(key: String): String? = store.getString(key)
+    override fun readJsonStale(key: String): String? {
+        val privateStore = timetableFor(key) ?: return store.getString(key)
+        return privateStore.readTimetable(key)?.let(::parse)?.json
+    }
 
     override fun dropJson(key: String) {
-        store.remove(key)
-        store.remove(ageKeyOf(key))
+        val privateStore = timetableFor(key)
+        if (privateStore != null) {
+            privateStore.writeTimetable(key, null)
+        } else {
+            store.remove(key)
+            store.remove(ageKeyOf(key))
+        }
         changes.update { it + 1 }
     }
 
-    override fun ageMsOfJson(key: String): Long? =
-        store.getString(ageKeyOf(key))?.toLongOrNull()?.let { (nowMs() - it).coerceAtLeast(0L) }
+    override fun ageMsOfJson(key: String): Long? {
+        val privateStore = timetableFor(key)
+        val writtenAt = if (privateStore != null) privateStore.readTimetable(key)?.let(::parse)?.writtenAt
+            else store.getString(ageKeyOf(key))?.toLongOrNull()
+        return writtenAt?.let { (nowMs() - it).coerceAtLeast(0L) }
+    }
+
+    private data class Entry(val writtenAt: Long, val json: String)
+
+    private fun parse(value: String): Entry? {
+        val separator = value.indexOf('\n')
+        if (separator < 0) return null
+        val writtenAt = value.substring(0, separator).toLongOrNull() ?: return null
+        return Entry(writtenAt, value.substring(separator + 1))
+    }
+
+    private fun timetableFor(key: String): PrivateScheduleStorage? =
+        timetable?.takeIf { ScheduleCache.isTimetableKey(key) }
 
     private fun ageKeyOf(key: String) = "$key$AGE_SUFFIX"
 
@@ -48,7 +91,7 @@ class KeyValueScheduleCacheStore(
         /** 与 `ScheduleCache` 的 `FOREVER` 同值：`ttlMs == Long.MAX_VALUE` 表示永不过期。 */
         const val NEVER = Long.MAX_VALUE
 
-        /** 时间戳键的后缀。`#` 不会出现在课表族任何键名里（都是 `schedule_*` / `exams_*` 这类）。 */
+        /** 原键值缓存的时间戳键后缀。 */
         const val AGE_SUFFIX = "#written_at"
     }
 }

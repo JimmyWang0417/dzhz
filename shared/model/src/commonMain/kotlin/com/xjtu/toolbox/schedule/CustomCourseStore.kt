@@ -55,7 +55,14 @@ interface CustomCourseStore {
 }
 
 /** 键值缝上的那份实现 —— 桌面端用（这一端没有 Room）。 */
-class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourseStore {
+class KeyValueCustomCourseStore(
+    private val store: KeyValueStore,
+    private val ownerAccountId: String? = null,
+) : CustomCourseStore {
+
+    private fun checkOwner(accountId: String) {
+        require(ownerAccountId == null || ownerAccountId == accountId)
+    }
 
     override fun observeByTerm(accountId: String, termCode: String): Flow<List<CustomCourse>> =
         version.map { byTerm(accountId, termCode) }.distinctUntilChanged()
@@ -69,14 +76,16 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         dayOfWeek: Int,
         startSection: Int,
         endSection: Int,
-    ): List<CustomCourse> = all()
-        .filter {
+    ): List<CustomCourse> {
+        checkOwner(accountId)
+        return all().filter {
             it.accountId == accountId && it.termCode == termCode && it.dayOfWeek == dayOfWeek &&
                 !(it.endSection < startSection || it.startSection > endSection)
-        }
-        .sortedBy { it.startMinuteOfDay }
+        }.sortedBy { it.startMinuteOfDay }
+    }
 
     override suspend fun insert(course: CustomCourse): Long = lock.withLock {
+        checkOwner(course.accountId)
         val rows = all()
         val id = (rows.maxOfOrNull { it.id } ?: 0L) + 1
         write(rows + course.copy(id = id))
@@ -88,6 +97,8 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
         replacing: List<CustomCourse>,
         conflictsToReview: (List<CustomCourse>) -> List<CustomCourse>?,
     ): List<CustomCourse>? = lock.withLock {
+        courses.forEach { checkOwner(it.accountId) }
+        replacing.forEach { checkOwner(it.accountId) }
         val rows = all()
         val first = courses.first()
         val termRows = rows.filter { it.accountId == first.accountId && it.termCode == first.termCode }
@@ -103,26 +114,33 @@ class KeyValueCustomCourseStore(private val store: KeyValueStore) : CustomCourse
     }
 
     override suspend fun update(course: CustomCourse) = lock.withLock {
+        checkOwner(course.accountId)
         write(all().map { if (it.id == course.id) course else it })
     }
 
     override suspend fun delete(course: CustomCourse) = lock.withLock {
+        checkOwner(course.accountId)
         write(all().filterNot { it.id == course.id })
     }
 
-    override suspend fun getAll(accountId: String): List<CustomCourse> =
-        all().filter { it.accountId == accountId }
+    override suspend fun getAll(accountId: String): List<CustomCourse> {
+        checkOwner(accountId)
+        return all().filter { it.accountId == accountId }
             .sortedWith(compareByDescending<CustomCourse> { it.termCode }.thenBy { it.dayOfWeek }
                 .thenBy { it.startSection }.thenBy { it.startMinuteOfDay })
+    }
 
     override suspend fun deleteByAccount(accountId: String) = lock.withLock {
+        checkOwner(accountId)
         write(all().filterNot { it.accountId == accountId })
     }
 
-    private fun byTerm(accountId: String, termCode: String): List<CustomCourse> =
-        all().filter { it.accountId == accountId && it.termCode == termCode }
+    private fun byTerm(accountId: String, termCode: String): List<CustomCourse> {
+        checkOwner(accountId)
+        return all().filter { it.accountId == accountId && it.termCode == termCode }
             .sortedWith(compareBy<CustomCourse> { it.dayOfWeek }.thenBy { it.startSection }
                 .thenBy { it.startMinuteOfDay })
+    }
 
     /**
      * 逐条解码：坏掉的那几条跳过，其余照常可用。只要有读不出来的，原文先另存一份再说——

@@ -1,0 +1,151 @@
+package com.xjtu.toolbox.schedule
+
+import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStoreRootOverride
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class PrivateScheduleStorageTest {
+    @get:Rule val files = TemporaryFolder()
+
+    private val term = "2026-2027-1"
+
+    private fun schedule(owner: String?, current: () -> Boolean = { true }) = PrivateScheduleStorage(owner, current)
+
+    private fun cache(schedule: PrivateScheduleStorage, now: () -> Long = { 100L }) =
+        KeyValueScheduleCacheStore(MemoryValues(), timetable = schedule, nowMs = now)
+
+    private fun course(owner: String, name: String) = CustomCourse(
+        accountId = owner, courseName = name, weekBits = "1", dayOfWeek = 1,
+        startSection = 1, endSection = 2, termCode = term,
+    )
+
+    private suspend fun inStorageRoot(body: suspend (File) -> Unit) {
+        val previous = keyValueStoreRootOverride
+        val root = files.newFolder()
+        keyValueStoreRootOverride = root
+        try {
+            body(root)
+        } finally {
+            keyValueStoreRootOverride = previous
+        }
+    }
+
+    @Test
+    fun reopensDiskSnapshotWithTimetableExamAndCustomCourseOnly() = runTest {
+        inStorageRoot { root ->
+            val storage = schedule("synthetic-account")
+            val before = cache(storage)
+            val courses = listOf(CourseItem(courseName = "工程制图", weekBits = "10", dayOfWeek = 1))
+            val exams = listOf(ExamItem(courseName = "工程制图", examDate = "2027-01-03"))
+            val start = LocalDate(2026, 9, 7)
+            ScheduleCache.writeTermList(before, listOf(term))
+            ScheduleCache.writeCurrentTerm(before, term)
+            ScheduleCache.writeLastTerm(before, term)
+            ScheduleCache.writeRawCourses(before, term, courses)
+            ScheduleCache.writeExams(before, term, exams)
+            ScheduleCache.writeStartDate(before, term, start, 18)
+            storage.customCourses.insert(course("synthetic-account", "自建实验"))
+            for (key in listOf("jwapp_grades", "campus_cookie", "schedule_${term}_session", "card_balance")) {
+                before.writeJson(key, "\"session-only-fixture\"")
+                assertEquals("\"session-only-fixture\"", before.readJsonStale(key))
+            }
+
+            // A different absolute path forces the JVM backend to load the actual file.
+            val reopened = files.newFolder()
+            root.copyRecursively(reopened, overwrite = true)
+            keyValueStoreRootOverride = reopened
+            val afterStorage = schedule("synthetic-account")
+            val after = cache(afterStorage) { 150L }
+            assertEquals(ScheduleCache.TermSchedule(term, courses, start), ScheduleCache.readCurrentTermSchedule(after, false))
+            assertEquals(exams, ScheduleCache.readExams(after, term))
+            assertEquals(18, ScheduleCache.totalWeeks(after, term, courses))
+            assertEquals(50L, after.ageMsOfJson(ScheduleCache.rawKey(term)))
+            assertEquals(listOf("自建实验"), afterStorage.customCourses.getByTerm("synthetic-account", term).map { it.courseName })
+            for (key in listOf("jwapp_grades", "campus_cookie", "schedule_${term}_session", "card_balance")) {
+                assertNull(after.readJsonStale(key))
+            }
+        }
+    }
+
+    @Test
+    fun accountRemovalDoesNotTouchGuestOrSimilarAccountIdAndFencesOldOwner() = runTest {
+        inStorageRoot {
+            var ownerActive = true
+            val old = schedule("a-b") { ownerActive }
+            cache(old).writeJson(ScheduleCache.rawKey(term), "[]")
+            old.customCourses.insert(course("a-b", "甲"))
+            val similar = schedule("a_b")
+            similar.customCourses.insert(course("a_b", "乙"))
+            val guest = schedule(null)
+            guest.customCourses.insert(course("", "访客"))
+            assertFailsWith<IllegalArgumentException> {
+                old.customCourses.insert(course("a_b", "不属于甲"))
+            }
+
+            ownerActive = false
+            PrivateScheduleStorage.clearAccount("a-b")
+            assertFailsWith<CancellationException> { cache(old).writeJson(ScheduleCache.rawKey(term), "[]") }
+            assertFailsWith<CancellationException> { old.customCourses.insert(course("a-b", "晚到写入")) }
+            assertNull(cache(schedule("a-b")).readJsonStale(ScheduleCache.rawKey(term)))
+            assertEquals(emptyList(), schedule("a-b").customCourses.getAll("a-b"))
+            assertEquals(listOf("乙"), similar.customCourses.getAll("a_b").map { it.courseName })
+            assertEquals(listOf("访客"), guest.customCourses.getAll("").map { it.courseName })
+        }
+    }
+
+    @Test
+    fun refreshRacingExpiryKeepsNewSnapshot() = runTest {
+        inStorageRoot {
+            val key = ScheduleCache.rawKey(term)
+            val schedule = schedule("synthetic")
+            cache(schedule).writeJson(key, "[0]")
+            val refreshed = cache(schedule) { 200L }
+            val racingReader = cache(schedule) {
+                refreshed.writeJson(key, "[1]")
+                200L
+            }
+            assertNull(racingReader.readJson(key, 20L))
+            assertEquals("[1]", refreshed.readJson(key, 20L))
+            assertEquals(0L, refreshed.ageMsOfJson(key))
+            assertNull(cache(schedule) { 250L }.readJson(key, 20L))
+            assertNull(refreshed.readJsonStale(key))
+        }
+    }
+
+    @Test
+    fun vaultLockedDoesNotOpenGuestFileOrAcceptAWrite() = runTest {
+        inStorageRoot { root ->
+            val locked = schedule(null) { false }
+            assertNull(cache(locked).readJsonStale(ScheduleCache.rawKey(term)))
+            assertEquals(emptyList(), locked.customCourses.getByTerm("", term))
+            assertFailsWith<CancellationException> { locked.customCourses.insert(course("", "禁止写入")) }
+            assertEquals(emptyList(), root.listFiles().orEmpty().toList())
+        }
+    }
+
+    private class MemoryValues : KeyValueStore {
+        private val values = mutableMapOf<String, String>()
+        override fun getString(key: String) = values[key]
+        override fun putString(key: String, value: String?) {
+            if (value == null) values.remove(key) else values[key] = value
+        }
+        override fun getBoolean(key: String, default: Boolean) = values[key]?.toBooleanStrictOrNull() ?: default
+        override fun putBoolean(key: String, value: Boolean) = putString(key, value.toString())
+        override fun getInt(key: String, default: Int) = values[key]?.toIntOrNull() ?: default
+        override fun putInt(key: String, value: Int) = putString(key, value.toString())
+        override fun getStringSet(key: String): Set<String>? = error("No set values in a schedule cache")
+        override fun putStringSet(key: String, value: Set<String>) = error("No set values in a schedule cache")
+        override fun remove(key: String) = putString(key, null)
+        override fun contains(key: String) = key in values
+        override fun clear() = values.clear()
+    }
+}

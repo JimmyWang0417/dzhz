@@ -36,6 +36,23 @@ object ScheduleCache {
     private fun startKey(termCode: String) = "start_date_$termCode"
     private fun weeksKey(termCode: String) = "term_weeks_$termCode"
 
+    private val fixedTimetableKeys = setOf(CURRENT_TERM_KEY, LAST_TERM_KEY, TERM_LIST_KEY, ScheduleTermStore.CACHE_KEY)
+    private val termSuffix = Regex("""[0-9]{4}-[0-9]{4}-[0-9]{1,2}$""")
+
+    /** Only the timetable family may go into the portable offline schedule file. */
+    fun isTimetableKey(key: String): Boolean {
+        if (key in fixedTimetableKeys) return true
+        val term = termSuffix.find(key)?.value ?: return false
+        return key == rawKey(term) || key == optimizedScheduleKey(term) ||
+            key == startKey(term) || key == weeksKey(term) || key == examsKey(term) ||
+            key == textbookKey(term) || key == creditsKey(term) || key == unscheduledKey(term) ||
+            key == dismissedNudgeKey(term)
+    }
+
+    private fun creditsKey(termCode: String) = "credits_$termCode"
+    private fun unscheduledKey(termCode: String) = "unscheduled_$termCode"
+    fun dismissedNudgeKey(termCode: String) = "dismissed_$termCode"
+
     /** 按类型读一个键；过期、不存在、或读不回来（旧格式损坏）都返回 null。 */
     private inline fun <reified T> ScheduleCacheStore.read(key: String, ttlMs: Long): T? = readAs(key, ttlMs)
 
@@ -89,17 +106,17 @@ object ScheduleCache {
 
     /** 课程号 → 学分（课表接口不给，另外查来的，见 [JwxtScheduleSource.courseCredits]）；学分不会变，长期有效。 */
     fun readCredits(cache: ScheduleCacheStore, termCode: String): Map<String, Double> =
-        cache.read<Map<String, Double>>("credits_$termCode", FOREVER).orEmpty()
+        cache.read<Map<String, Double>>(creditsKey(termCode), FOREVER).orEmpty()
 
     fun writeCredits(cache: ScheduleCacheStore, termCode: String, credits: Map<String, Double>) {
-        runCatching { cache.write("credits_$termCode", credits) }
+        runCatching { cache.write(creditsKey(termCode), credits) }
     }
 
     fun readUnscheduled(cache: ScheduleCacheStore, termCode: String): List<UnscheduledCourse> =
-        cache.read<List<UnscheduledCourse>>("unscheduled_$termCode", FOREVER).orEmpty()
+        cache.read<List<UnscheduledCourse>>(unscheduledKey(termCode), FOREVER).orEmpty()
 
     fun writeUnscheduled(cache: ScheduleCacheStore, termCode: String, courses: List<UnscheduledCourse>) {
-        runCatching { cache.write("unscheduled_$termCode", courses) }
+        runCatching { cache.write(unscheduledKey(termCode), courses) }
     }
 
     fun readOptimizedCourses(cache: ScheduleCacheStore, termCode: String, ttlMs: Long = TERM_TTL_MS): List<CourseItem>? =
