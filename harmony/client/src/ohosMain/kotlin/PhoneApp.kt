@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.xjtu.toolbox.community.MobileCommunityPage
+import com.xjtu.toolbox.community.isCommunityDestination
 import com.xjtu.toolbox.feedback.*
 import com.xjtu.toolbox.nav.MobileJudge
 import com.xjtu.toolbox.judge.judge
@@ -945,25 +947,17 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             SideEffect { surface.display(bounds, display.copy(paused = display.paused || !visible)) }
                                             DisposableEffect(surface) { onDispose { surface.close() } }
                                         }
-                                        current == AppRoute.Community || current is AppRoute.CommunityPost -> {
-                                            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
-                                                com.xjtu.toolbox.community.MobileCommunityScreen(
-                                                    client = checkNotNull(com.xjtu.toolbox.community.communityClient),
-                                                    onBack = ::back,
-                                                    discussionNumber = (current as? AppRoute.CommunityPost)?.number,
-                                                )
-                                            }
-                                        }
-                                        current == AppRoute.Feedback -> {
+                                        current != null && current.isCommunityDestination -> {
                                             val diagnostics = remember { FeedbackDeviceDiagnostics(feedbackVersionLabel, ::readFeedbackDevice) }
-                                            val polls = remember {
-                                                // Keep raw update notices out of the in-app announcement cache.
-                                                MobileFeedbackPolls(PHONE_VERSION, PHONE_CODE, separateFeed = true)
-                                            }
-                                            CompositionLocalProvider(LocalFeedbackDeviceDiagnostics provides diagnostics) {
-                                                FeedbackScreen(
-                                                    source = AppFeedbackSource, onOpenUrl = ::external, onBack = ::back,
-                                                    onOpenCommunity = { open(AppRoute.Community) }, polls = polls,
+                                            CompositionLocalProvider(
+                                                androidx.compose.ui.platform.LocalUriHandler provides links,
+                                                LocalFeedbackDeviceDiagnostics provides diagnostics,
+                                            ) {
+                                                MobileCommunityPage(
+                                                    route = current, demo = false,
+                                                    client = { checkNotNull(com.xjtu.toolbox.community.communityClient) },
+                                                    polls = { remember { MobileFeedbackPolls(PHONE_VERSION, PHONE_CODE, separateFeed = true) } },
+                                                    onBack = ::back, openUrl = ::external, navigate = ::open,
                                                 )
                                             }
                                         }

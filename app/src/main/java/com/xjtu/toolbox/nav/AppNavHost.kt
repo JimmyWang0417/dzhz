@@ -54,7 +54,7 @@ import com.xjtu.toolbox.browser.isXjtuLinksNavigation
 import com.xjtu.toolbox.bulletin.MobileBulletinDetail
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
-import com.xjtu.toolbox.community.MobileCommunityScreen
+import com.xjtu.toolbox.community.MobileCommunityPage
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.coupon.AppCouponSource
 import com.xjtu.toolbox.data.CredentialStore
@@ -65,8 +65,6 @@ import com.xjtu.toolbox.emptyroom.EmptyRoomCache
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyApiSource
 import com.xjtu.toolbox.faculty.FacultyPhoto
-import com.xjtu.toolbox.feedback.AppFeedbackSource
-import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.game.MobileGame
 import com.xjtu.toolbox.game.merge.AndroidMergeSurface
 import com.xjtu.toolbox.game.net.rememberAppOnlineLobby
@@ -986,43 +984,24 @@ private class PageEnv(
 
     /** 社区、反馈、教师检索。 */
     fun NavEntryBuilder.communityPages() {
-        page<AppRoute.Community>(transition = expand(AppRoute.Community::class)) {
-            val app = LocalContext.current.applicationContext
-            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
-                MobileCommunityScreen(
-                    client = GithubNetwork.client,
-                    onBack = back,
-                )
-            }
-        }
-        page<AppRoute.Feedback>(transition = expand(AppRoute.Feedback::class)) {
+        @Composable
+        fun Destination(route: AppRoute) {
             val context = LocalContext.current
-            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(context.applicationContext) }) {
-            FeedbackScreen(
-                source = AppFeedbackSource,
-                store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
-                onOpenUrl = { url ->
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    }
-                },
-                onBack = back,
-                onOpenCommunity = if (demo == null) ({ router.open(AppRoute.Community) }) else null,
-                polls = com.xjtu.toolbox.feedback.AppFeedbackPolls,
-            )
-            }
-        }
-        page<AppRoute.CommunityPost>(transition = expand(AppRoute.CommunityPost::class)) { route ->
-            val app = LocalContext.current.applicationContext
-            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) }) {
-                MobileCommunityScreen(
-                    client = GithubNetwork.client,
-                    onBack = back,
-                    discussionNumber = route.number,
+            val app = context.applicationContext
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(app) },
+            ) {
+                MobileCommunityPage(
+                    route = route, demo = demo != null,
+                    client = { GithubNetwork.client },
+                    polls = { com.xjtu.toolbox.feedback.AppFeedbackPolls },
+                    onBack = back, openUrl = { openPublicUrl(context, it) }, navigate = router::open,
                 )
             }
         }
-
+        page<AppRoute.Community>(transition = expand(AppRoute.Community::class)) { Destination(it) }
+        page<AppRoute.Feedback>(transition = expand(AppRoute.Feedback::class)) { Destination(it) }
+        page<AppRoute.CommunityPost>(transition = expand(AppRoute.CommunityPost::class)) { Destination(it) }
     }
 
     private inline fun <reified T : AppRoute> NavEntryBuilder.game(route: T) {
