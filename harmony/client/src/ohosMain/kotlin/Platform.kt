@@ -49,18 +49,19 @@ actual fun secureRandomInt(bound: Int): Int {
     }
 }
 
-private val guard = SynchronizedObject()
-actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = synchronized(guard) { block() }
+private val storeRegistry = SynchronizedObject()
+private val monitors = IdentityMonitors()
+actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = monitors.withLock(lock, block)
 
 private val stores = mutableMapOf<String, FileStore>()
-actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = synchronized(guard) {
+actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = synchronized(storeRegistry) {
     stores.getOrPut(name) {
         if (isPhoneSessionStore(name)) FileStore()
         else FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), retainCorruptCopy)
     }
 }
 
-internal fun clearSessionStores() = synchronized(guard) {
+internal fun clearSessionStores() = synchronized(storeRegistry) {
     val names = stores.keys.filter(::isPhoneSessionStore)
     names.forEach { name ->
         // LibraryLastSeat holds a lazy reference. Keep mixed namespaces registered
@@ -99,7 +100,7 @@ internal fun discardLegacyCampusCaches(directory: String) {
 }
 
 // One atomic snapshot per namespace, in the app's private filesDir. Never store credentials here.
-internal fun reconciliationStore(name: String): KeyValueStore = synchronized(guard) {
+internal fun reconciliationStore(name: String): KeyValueStore = synchronized(storeRegistry) {
     require(name.startsWith("sports_pending_write_"))
     stores.getOrPut(name) {
         FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), requireReadable = true)
@@ -111,6 +112,10 @@ internal class FileStore(
     private val retainCorrupt: Boolean = false,
     private val requireReadable: Boolean = false,
 ) : ProcessSnapshotStore {
+    // A notice transaction can post to InboxStore. Never hold the file registry
+    // while entering that store's monitor: inbox readers acquire them in reverse.
+    // Session-only stores keep the registry lock for atomic sign-out.
+    private val guard = if (path == null) storeRegistry else SynchronizedObject()
     private var readFailed = false
     private fun read(strict: Boolean = requireReadable): Map<String, String> {
         if (path == null) return emptyMap()
