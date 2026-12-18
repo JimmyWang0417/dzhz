@@ -18,17 +18,21 @@ import com.xjtu.toolbox.auth.casResponseUrl
  *
  * 关键 cookie: UID, _d, fid, vc3, uf, p_auth_token, SESSION
  */
-class JiaocaiLogin(
-    existingClient: CasClient? = null,
-    visitorId: String? = null,
-    cachedRsaKey: String? = null
+class JiaocaiLogin internal constructor(
+    existingClient: CasClient?,
+    visitorId: String?,
+    cachedRsaKey: String?,
+    requireHttpsCredentials: Boolean,
 ) : XJTULogin(
     loginUrl = ENTRY,
     existingClient = existingClient,
     visitorId = visitorId,
     cachedRsaKey = cachedRsaKey,
-    requireHttpsCredentials = true,
+    requireHttpsCredentials = requireHttpsCredentials,
 ) {
+    constructor(existingClient: CasClient? = null, visitorId: String? = null, cachedRsaKey: String? = null) :
+        this(existingClient, visitorId, cachedRsaKey, requireHttpsCredentials = false)
+
     companion object {
         internal const val HOST = "jiaocai.lib.xjtu.edu.cn"
         internal const val BASE = "https://$HOST"

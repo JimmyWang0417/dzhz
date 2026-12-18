@@ -137,10 +137,10 @@ class CasClient internal constructor(
     private val cookies: CookiesStorage,
     private val landing: (CasUrl) -> Boolean = { false },
     private val caller: MutableStateFlow<Job?> = MutableStateFlow(null),
-    internal val textbookOrigins: TextbookOrigins? = null,
+    internal val isolatedOrigins: IsolatedOrigins? = null,
 ) {
     internal fun forSite(isLanding: (CasUrl) -> Boolean) =
-        CasClient(http, lifetime, cookies, isLanding, caller, textbookOrigins)
+        CasClient(http, lifetime, cookies, isLanding, caller, isolatedOrigins)
 
     internal val callContext: Job get() = caller.value ?: lifetime
 
@@ -194,8 +194,8 @@ class CasClient internal constructor(
             require(!followRedirects && request.json != null && request.form == null &&
                 (bodyMethod == HttpMethod.Put || bodyMethod == HttpMethod.Patch))
         }
-        val textbook = textbookOrigins
-        if (textbook != null && request.url.any { it == '\\' || it.isISOControl() }) {
+        val policy = isolatedOrigins
+        if (policy != null && request.url.any { it == '\\' || it.isISOControl() }) {
             throw IOException("认证请求地址无效")
         }
         var current = casUrlOrNull(request.url) ?: throw IOException("认证请求地址无效")
@@ -203,11 +203,11 @@ class CasClient internal constructor(
         var forwardHeaders = true
         val route = mutableListOf<CasUrl>()
         repeat(20) {
-            val target = if (textbook == null) current.takeIf { it.isCasOrigin() } else textbook.wire(current)
+            val target = if (policy == null) current.takeIf { it.isCasOrigin() } else policy.wire(current)
             if (target == null) throw CasOriginRejected()
-            val logical = if (textbook == null) target else textbook.logical(target) ?: throw CasOriginRejected()
+            val logical = if (policy == null) target else policy.logical(target) ?: throw CasOriginRejected()
             route += logical
-            if (forwardBody && textbook != null && !textbook.canPost(logical)) throw CasOriginRejected()
+            if (forwardBody && policy != null && !policy.canPost(logical)) throw CasOriginRejected()
             if (landing(logical)) return CasResponse(logical, 200, byteArrayOf(), Headers.Empty, route, target)
             val response = http.prepareRequest(target) {
                 if (lmsDownload != null) downloadTimeout()
@@ -215,7 +215,7 @@ class CasClient internal constructor(
                     headers.append(HttpHeaders.UserAgent, APP_UA)
                 }
                 if (forwardHeaders) request.headers.forEach { (k, v) ->
-                    val value = if (textbook == null) v else textbook.header(k, v)
+                    val value = if (policy == null) v else policy.header(k, v)
                     if (value != null) headers.append(k, value)
                 }
                 if (forwardBody) {
@@ -251,7 +251,7 @@ class CasClient internal constructor(
                     if (content.size != expected) throw IOException("成绩单 PDF 下载不完整")
                 }
                 val bytes = content.readByteArray()
-                if (textbook?.throughVpn == true &&
+                if (policy?.throughVpn == true &&
                     raw.headers[HttpHeaders.ContentType]?.contains("html", ignoreCase = true) == true &&
                     WebVpnDenied.isDeniedPage(bytes.decodeToString(endIndex = minOf(bytes.size, WebVpnDenied.PEEK_BYTES.toInt())))
                 ) throw WebVpnDeniedException()
@@ -261,16 +261,16 @@ class CasClient internal constructor(
             val location = response.headers[HttpHeaders.Location] ?: throw IOException("认证跳转缺少地址")
             // takeFrom on a populated builder appends the previous query to the redirect.
             // CAS tickets, state and service arguments must never follow a later Location.
-            if (textbook != null && location.any { it == '\\' || it.isISOControl() }) throw CasOriginRejected()
+            if (policy != null && location.any { it == '\\' || it.isISOControl() }) throw CasOriginRejected()
             val next = target.casResolve(location) ?: throw CasOriginRejected()
-            val nextWire = if (textbook == null) next.takeIf { it.isCasOrigin() } else textbook.wire(next)
-            val nextLogical = if (textbook == null) nextWire else nextWire?.let(textbook::logical)
+            val nextWire = if (policy == null) next.takeIf { it.isCasOrigin() } else policy.wire(next)
+            val nextLogical = if (policy == null) nextWire else nextWire?.let(policy::logical)
             val sameOrigin = nextLogical != null && nextLogical.host.equals(logical.host, ignoreCase = true) &&
                 nextLogical.protocol == logical.protocol && nextLogical.port == logical.port
             if (sameOriginOnly && !sameOrigin) return response
             // The university's JWAPP callback can be an HTTP Location. Consume only
             // the recognized terminal URL in memory. Never request it or replay a body.
-            if (textbook == null && next.protocol == URLProtocol.HTTP && next.port == 80 &&
+            if (policy == null && next.protocol == URLProtocol.HTTP && next.port == 80 &&
                 next.user == null && next.password == null && next.host == "jwapp.xjtu.edu.cn" &&
                 next.encodedPath == "/app/index" && response.code in 301..303 && landing(next)
             ) return CasResponse(next, 200, byteArrayOf(), Headers.Empty)
@@ -288,7 +288,7 @@ class CasClient internal constructor(
         internal fun create(
             cookies: CookiesStorage = AcceptAllCookiesStorage(),
             engine: HttpClientEngine = toolboxEngine(),
-            textbookOrigins: TextbookOrigins? = null,
+            isolatedOrigins: IsolatedOrigins? = null,
         ): CasClient {
             val scopedCookies = CasCookies(cookies)
             val client = HttpClient(engine) {
@@ -298,7 +298,7 @@ class CasClient internal constructor(
                 install(HttpCookies) { storage = scopedCookies }
             }
             client.coroutineContext[Job]?.invokeOnCompletion { engine.close() }
-            return CasClient(client, SupervisorJob(), scopedCookies, textbookOrigins = textbookOrigins)
+            return CasClient(client, SupervisorJob(), scopedCookies, isolatedOrigins = isolatedOrigins)
         }
     }
 }

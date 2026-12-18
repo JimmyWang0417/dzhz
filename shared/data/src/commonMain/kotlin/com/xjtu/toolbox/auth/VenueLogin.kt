@@ -2,9 +2,7 @@ package com.xjtu.toolbox.auth
 
 import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.platform.Log
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
+import kotlinx.coroutines.CancellationException
 
 /**
  * 体育场馆预订系统登录（202.117.17.144:8080）。
@@ -19,17 +17,27 @@ import okhttp3.Response
  * 早前这里走的是另一套部署（CAS client_id=1439 → 80 端口的 `/xjtu/…`，业务路径不带
  * `/web/` 前缀）。那套会话很不稳定、订单接口也取不到数据，改成本文件现在这套。
  */
-class VenueLogin(
-    session: OkHttpClient? = null,
-    visitorId: String? = null,
-    cachedRsaKey: String? = null
+class VenueLogin internal constructor(
+    session: CasClient?,
+    visitorId: String?,
+    cachedRsaKey: String?,
+    requireHttpsCredentials: Boolean,
 ) : XJTULogin(
     loginUrl = VENUE_OAUTH_URL,
     existingClient = session,
     visitorId = visitorId,
-    cachedRsaKey = cachedRsaKey
+    cachedRsaKey = cachedRsaKey,
+    requireHttpsCredentials = requireHttpsCredentials,
 ) {
+    // Preserve the original JVM site transport, including its local HTTP fixture and legacy landing.
+    constructor(session: CasClient? = null, visitorId: String? = null, cachedRsaKey: String? = null) :
+        this(session, visitorId, cachedRsaKey, requireHttpsCredentials = false)
+
     companion object {
+        internal const val NOT_LOGGED_IN = "USERNOTLOGINYET"
+        internal fun expired(path: String, body: String?) =
+            path.startsWith("/web/login/") || body?.contains(NOT_LOGGED_IN) == true
+
         private const val TAG = "VenueLogin"
 
         /** 业务基址。所有接口都在 `/web/` 下。 */
@@ -52,15 +60,17 @@ class VenueLogin(
                 "?page=1&rows=8&merccode=100001&remark=defaultProList"
     }
 
-    override fun postLogin(response: Response) {
-        Log.d(TAG, "postLogin: finalUrl=${response.request.url.redactUrl()}")
+    override fun postLogin(response: CasResponse) {
+        Log.d(TAG, "postLogin: finalUrl=${response.casResponseUrl().toString().redactUrl()}")
 
         // 首页里带 userno 才算真拿到身份；只看落点 URL 不够，未登录时同样会停在站内
-        var sessionValid = runCatching {
-            client.newCall(
-                Request.Builder().url("$BASE_URL/web/index.html").get().build()
-            ).execute().use { it.body.string() }
-        }.getOrDefault("").hasUserNo()
+        var sessionValid = try {
+            client.casCall(CasRequest("$BASE_URL/web/index.html")).casUse { it.casText() }.hasUserNo()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
 
         if (!sessionValid) {
             Log.w(TAG, "postLogin: index 未包含有效 userno，回退探活接口")
@@ -70,15 +80,13 @@ class VenueLogin(
     }
 
     private fun validateLogin(): Boolean = try {
-        client.newCall(
-            Request.Builder().url(PROBE_URL)
-                .header("Referer", "$BASE_URL/web/index.html")
-                .get().build()
-        ).execute().use { resp ->
-            val body = resp.body.string()
+        client.casCall(CasRequest(PROBE_URL, mapOf("Referer" to "$BASE_URL/web/index.html"))).casUse { resp ->
+            val body = resp.casText()
             // 未登录时这里会返回登录跳转页而非 JSON 数组
             resp.code == 200 && body.trimStart().startsWith("[") && body.trimStart() != "[]"
         }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Exception) {
         false
     }

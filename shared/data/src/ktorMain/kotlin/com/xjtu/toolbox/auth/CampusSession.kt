@@ -62,6 +62,7 @@ internal class CampusSession(
     private val mfa: MfaCoordinator,
     private val client: CasClient,
     private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
+    private val venueClientFactory: (() -> CasClient)? = null,
     private val textbookMode: () -> String = { SettingsStore().networkMode },
 ) {
     private val lock = Mutex()
@@ -98,7 +99,7 @@ internal class CampusSession(
 
     private fun textbookSession(vpn: Boolean): TextbookSession = textbookSessions.getOrPut(vpn) {
         val isolated = checkNotNull(textbookClientFactory) { "教材会话未配置" }(vpn)
-        check(isolated.textbookOrigins?.throughVpn == vpn)
+        check(isolated.isolatedOrigins?.throughVpn == vpn)
         lifetime.invokeOnCompletion { isolated.close() }
         TextbookSession(isolated)
     }
@@ -184,6 +185,10 @@ internal class CampusSession(
                     webVpnExpired = false
                 }
                 val auth = when (type) {
+                    LoginType.VENUE -> {
+                        ensureGateway(venueClient, interactive)
+                        VenueLogin(venueClient, visitor, key, requireHttpsCredentials = true)
+                    }
                     LoginType.SS -> SsLogin(client, visitor, key)
                     LoginType.JWXT -> JwxtLogin(client, visitor, key, allowExistingSession = !fresh)
                     LoginType.JWAPP -> JwappLogin(client, visitor, key)
@@ -205,6 +210,40 @@ internal class CampusSession(
             }
         }
 
+    private suspend fun ensureGateway(isolated: CasClient, interactive: Boolean) {
+        val landing = isolated.exchange(CasRequest(WEBVPN_LOGIN_URL))
+        if (!needsWebVpnLogin(landing.casUrl)) return
+        val gateway = object : XJTULogin(WEBVPN_LOGIN_URL, isolated, visitor, key,
+            requireHttpsCredentials = true) {
+            override fun postLogin(response: CasResponse) {
+                if (needsWebVpnLogin(response.casUrl)) throw AuthExpiredException("WebVPN")
+            }
+        }
+        authenticate(gateway, "webvpn", "WebVPN", interactive)
+    }
+
+    private val venueClient by lazy {
+        checkNotNull(venueClientFactory).invoke().also { isolated ->
+            check(isolated.isolatedOrigins is VenueOrigins)
+            lifetime.invokeOnCompletion { isolated.close() }
+        }
+    }
+
+    internal suspend fun venueRequest(request: CasRequest): CasResponse = inSession {
+        VenueOrigins.checkBusinessRequest(request)
+        repeat(2) { attempt ->
+            val auth = ensure(LoginType.VENUE, interactive = true)
+            val response = auth.client.exchange(request, followRedirects = false)
+            if (!(auth.client.isolatedOrigins as VenueOrigins).expired(response)) {
+                if (response.code in 300..399) throw CasOriginRejected()
+                return@inSession response
+            }
+            lock.withLock { if (sites[LoginType.VENUE] === auth) sites.remove(LoginType.VENUE) }
+            if (request.form != null || attempt != 0) throw AuthExpiredException("体育场馆")
+        }
+        throw AuthExpiredException("体育场馆")
+    }
+
     private suspend fun ensureTextbook(
         interactive: Boolean,
         legacy: Boolean = false,
@@ -223,19 +262,8 @@ internal class CampusSession(
             }
             val session = textbookSession(vpn)
             session.login?.let { return@withLock session.client to it }
-            if (vpn) {
-                val landing = session.client.exchange(CasRequest(WEBVPN_LOGIN_URL))
-                if (needsWebVpnLogin(landing.casUrl)) {
-                    val gateway = object : XJTULogin(WEBVPN_LOGIN_URL, session.client, visitor, key,
-                        requireHttpsCredentials = true) {
-                        override fun postLogin(response: CasResponse) {
-                            if (needsWebVpnLogin(response.casUrl)) throw AuthExpiredException("WebVPN")
-                        }
-                    }
-                    authenticate(gateway, "webvpn", "WebVPN", interactive)
-                }
-            }
-            val login = JiaocaiLogin(session.client, visitor, key)
+            if (vpn) ensureGateway(session.client, interactive)
+            val login = JiaocaiLogin(session.client, visitor, key, requireHttpsCredentials = true)
             authenticate(login, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label, interactive)
             session.login = login
             session.client to login
@@ -282,8 +310,8 @@ internal class CampusSession(
             currentCoroutineContext().ensureActive()
             val redirect = if ((!followRedirects || sameOriginOnly) && response.code in 300..399) {
                 response.casHeader(HttpHeaders.Location)?.let(response.requestUrl::casResolve)
-                    ?.let { isolated.textbookOrigins?.wire(it) }
-                    ?.let { isolated.textbookOrigins?.logical(it) }
+                    ?.let { isolated.isolatedOrigins?.wire(it) }
+                    ?.let { isolated.isolatedOrigins?.logical(it) }
             } else null
             val body = response.casBytes()
             val html = body.decodeToString(endIndex = minOf(body.size, 64 * 1024))

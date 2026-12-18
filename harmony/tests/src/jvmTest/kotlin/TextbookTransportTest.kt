@@ -55,7 +55,7 @@ class TextbookTransportTest {
     @Test
     fun casRedirectsToTheApprovedPortalAsAGetWithoutSchoolHeadersOrCookies() = runTest {
         val origins = TextbookOrigins()
-        val client = CasClient.create(textbookOrigins = origins, engine = MockEngine { request ->
+        val client = CasClient.create(isolatedOrigins = origins, engine = MockEngine { request ->
             when (request.url.toString()) {
                 loginUrl -> {
                     assertEquals(HttpMethod.Post, request.method)
@@ -98,7 +98,7 @@ class TextbookTransportTest {
             HttpStatusCode.Found to "http://portal.chaoxing.com/",
         )) {
             var requests = 0
-            val client = CasClient.create(textbookOrigins = TextbookOrigins(), engine = MockEngine {
+            val client = CasClient.create(isolatedOrigins = TextbookOrigins(), engine = MockEngine {
                 requests++
                 respond("", status, headersOf(HttpHeaders.Location, destination))
             })
@@ -133,7 +133,7 @@ class TextbookTransportTest {
         assertNull(origins.wire(Url("https://${Jiaocai1ApiCore.HOST}/front/%2e%2e/search")))
 
         var requests = 0
-        val client = CasClient.create(textbookOrigins = origins, engine = MockEngine { request ->
+        val client = CasClient.create(isolatedOrigins = origins, engine = MockEngine { request ->
             requests++
             assertEquals(codec.toVpnUrl(loginUrl), request.url.toString())
             assertEquals(codec.toVpnUrl(loginUrl), request.headers[HttpHeaders.Referrer])
@@ -158,7 +158,7 @@ class TextbookTransportTest {
             Account(accountId = "test-only", password = "test-only"), MfaCoordinator(), ordinary,
             textbookClientFactory = { viaVpn ->
                 assertFalse(viaVpn)
-                CasClient.create(textbookOrigins = TextbookOrigins(), engine = MockEngine { request ->
+                CasClient.create(isolatedOrigins = TextbookOrigins(), engine = MockEngine { request ->
                     when (request.url.toString()) {
                         keyUrl -> respond(publicKey)
                         JiaocaiLogin.ENTRY -> {
@@ -196,7 +196,7 @@ class TextbookTransportTest {
             Account(accountId = "test-only", password = "test-only"), MfaCoordinator(),
             CasClient.create(engine = MockEngine { error("Ordinary transport must stay separate") }),
             textbookClientFactory = {
-                CasClient.create(textbookOrigins = TextbookOrigins(), engine = MockEngine { request ->
+                CasClient.create(isolatedOrigins = TextbookOrigins(), engine = MockEngine { request ->
                     when (request.url.toString()) {
                         keyUrl -> respond(publicKey)
                         JiaocaiLogin.ENTRY -> respond("Signed in")

@@ -92,3 +92,6 @@
 **/webvpn/WebVpnDeniedException.kt
 **/jiaocai1/Jiaocai1PageLoaderCore.kt
 **/jiaocai1/Jiaocai1PageDisk.kt
+**/auth/VenueLogin.kt
+**/venue/VenueApiCore.kt
+**/venue/AppVenueSourceCore.kt

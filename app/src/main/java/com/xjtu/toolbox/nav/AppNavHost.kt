@@ -127,8 +127,7 @@ import com.xjtu.toolbox.settings.rememberAppSettingsHost
 import com.xjtu.toolbox.social.AppMatchScreen
 import com.xjtu.toolbox.termreport.TermReportScreen
 import com.xjtu.toolbox.venue.AppVenueSource
-import com.xjtu.toolbox.venue.VenueScreen
-import com.xjtu.toolbox.venue.VenueSlideCaptchaHost
+import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnUtil
@@ -681,19 +680,10 @@ private class PageEnv(
             com.xjtu.toolbox.profile.StudentInfoScreen(loginState, accountManager, demo?.student, onBack = back)
         }
         page<AppRoute.Venue>(transition = expand(AppRoute.Venue::class)) {
-            val context = LocalContext.current
-            val hintPrefs = remember(context) {
-                context.getSharedPreferences("feature_hints", Context.MODE_PRIVATE)
-            }
             WithSite("venue") { site ->
-                VenueScreen(
-                    source = remember(site) { AppVenueSource(site) },
-                    onBack = back,
-                    onOpenBrowser = { url, then -> router.open(AppRoute.Browser(url, then)) },
-                    captchaHost = VenueSlideCaptchaHost,
-                    showFirstUseHint = !hintPrefs.getBoolean("venue_hint_shown", false),
-                    onFirstUseHintRead = { hintPrefs.edit().putBoolean("venue_hint_shown", true).apply() },
-                )
+                MobileVenuePage(remember(site) { AppVenueSource(site) }, back) { url, then ->
+                    router.open(AppRoute.Browser(url, then))
+                }
             }
         }
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->

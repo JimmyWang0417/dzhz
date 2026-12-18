@@ -57,6 +57,7 @@ import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
+import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.main.*
@@ -103,7 +104,7 @@ private val nativePages = setOf(
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
     AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf, AppRoute.TermReport,
-    AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Match,
+    AppRoute.Venue, AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Match,
 ) + moreRoutes + MobileGame.pages.keys
 private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource {
     override suspend fun search(keyword: String): List<com.xjtu.toolbox.jiaocai.JiaocaiBook> =
@@ -959,7 +960,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             val source = remember(epoch, accountId) {
                                                 com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(
                                                     delegate = accountId?.let {
-                                                        accounts.textbookLibrary(epoch, it, textbookDisk(it), vpn::fromVpnUrl, ::decodeTextbook)
+                                                        accounts.textbookLibrary(epoch, it, textbookDisk(it), vpn::fromVpnUrl, ::decodeCampusText)
                                                     },
                                                     localPdf = HarmonyLocalPdfStore(),
                                                 )
@@ -977,7 +978,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             com.xjtu.toolbox.jiaocai.TextbookScreen(
                                                 source = remember(epoch, accountId) {
                                                     if (accountId == null) signedOutTextbooks
-                                                    else accounts.textbooks(epoch, ::decodeTextbook)
+                                                    else accounts.textbooks(epoch, ::decodeCampusText)
                                                 },
                                                 termTextbooks = termBooks,
                                                 jiaocai1Source = source, jiaocai1Shelf = shelf,
@@ -1010,7 +1011,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             val source = remember(current.ssno, epoch, accountId) {
                                                 com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(
                                                     delegate = if (local || accountId == null) null
-                                                    else accounts.textbookLibrary(epoch, accountId, textbookDisk(accountId), vpn::fromVpnUrl, ::decodeTextbook),
+                                                    else accounts.textbookLibrary(epoch, accountId, textbookDisk(accountId), vpn::fromVpnUrl, ::decodeCampusText),
                                                     localPdf = HarmonyLocalPdfStore(),
                                                 )
                                             }
@@ -1199,6 +1200,14 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                         }
                                                     } },
                                                 )
+                                            }
+                                        }
+                                        current == AppRoute.Venue -> {
+                                            val source = remember(epoch, active?.accountId) {
+                                                accounts.venues(epoch, ::decodeCampusText)
+                                            }
+                                            com.xjtu.toolbox.venue.MobileVenuePage(source, ::back) { url, then ->
+                                                open(AppRoute.Browser(vpn.toVpnUrl(url), vpn.toVpnUrl(then)))
                                             }
                                         }
                                         current == AppRoute.Library -> {
