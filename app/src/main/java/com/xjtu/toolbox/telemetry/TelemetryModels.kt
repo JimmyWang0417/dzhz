@@ -1,0 +1,56 @@
+package com.xjtu.toolbox.telemetry
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+internal const val TELEMETRY_EVENT_APP_ACTIVE = "app_active"
+internal const val TELEMETRY_PLATFORM_ANDROID = "android"
+
+/**
+ * 第一方遥测的最小线上协议（v1）。
+ *
+ * 只承载事件名、发生时间和白名单属性；不包含账号、学号、设备型号或任何使用内容。
+ * 服务端只接收 app_active，按北京时间自然日和匿名安装 ID 去重。
+ */
+@Serializable
+internal data class TelemetryEvent(
+    val id: String,
+    val name: String,
+    @SerialName("occurred_at") val occurredAt: String,
+    val props: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+internal data class TelemetryBatch(
+    @SerialName("schema_version") val schemaVersion: Int,
+    val platform: String,
+    @SerialName("install_id") val installId: String,
+    @SerialName("version_name") val versionName: String,
+    @SerialName("version_code") val versionCode: Int,
+    val channel: String,
+    val events: List<TelemetryEvent>,
+)
+
+@Serializable
+internal data class TelemetryForgetRequest(
+    @SerialName("install_id") val installId: String,
+)
+
+internal data class TelemetryVersionInfo(
+    val versionName: String,
+    val versionCode: Int,
+    val channel: String,
+)
+
+internal enum class TelemetryConsent(val wireValue: String) {
+    ENABLED("enabled"),
+    DISABLED("disabled");
+
+    companion object {
+        fun parse(raw: String?): TelemetryConsent? = when (raw) {
+            ENABLED.wireValue -> ENABLED
+            DISABLED.wireValue -> DISABLED
+            else -> null
+        }
+    }
+}

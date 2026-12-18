@@ -60,6 +60,13 @@ android {
                 ?: "https://api.dzhz.top/feedback"
             buildConfigField("String", "FEEDBACK_BASE_URL", "\"$fbUrl\"")
 
+            // 第一方匿名遥测（dzhz-server services/telemetry）。地址是公开的只写入口，不是密钥；
+            // 默认指向正式环境，本地联调可用环境变量 TELEMETRY_BASE_URL 覆盖。
+            // 正式版与预览版在用户明确同意后才上报；debug 构建永不上报。
+            val telemetryUrl = System.getenv("TELEMETRY_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "https://api.dzhz.top/telemetry"
+            buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryUrl\"")
+
             // 小游戏全服榜的服务端地址（服务端在独立仓库 Guochaoo/dzhz-server 的 services/leaderboard）。
             //
             // 新版本直连 Cloudflare Worker（api.dzhz.top/games/*）；老版本里写死的

@@ -1,0 +1,108 @@
+package com.xjtu.toolbox.telemetry
+
+import android.content.Context
+import com.xjtu.toolbox.BuildConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Android 宿主的阶段 1 遥测入口：只上报每个自然日的一条活跃事件及版本信息。
+ *
+ * - 默认未选择：不生成安装 ID、不排事件、不发请求。
+ * - 用户明确允许后才启用，可在设置 → 数据与隐私里随时关闭。
+ * - debug 构建永不上报；预览版标 beta，正式版标 release。
+ * - 所有网络失败都被吞掉并留在本机队列，绝不影响启动、公告或反馈。
+ */
+object TelemetryRecorder {
+    private const val PREFS = "telemetry"
+    private val RETRY_START_MS = 30_000L
+    private const val RETRY_ROUNDS = 4
+    private const val RETRY_MAX_MS = 10 * 60_000L
+
+    private var engine: TelemetryEngine? = null
+    private var scope: CoroutineScope? = null
+    private var store: TelemetryStore? = null
+    private var retryJob: Job? = null
+
+    /** 当前构建是否允许把数据发到正式遥测后端。debug 包不参与统计。 */
+    val isAvailable: Boolean
+        get() = !BuildConfig.DEBUG && BuildConfig.TELEMETRY_BASE_URL.isNotBlank()
+
+    val isEnabled: Boolean
+        get() = isAvailable && store?.isEnabled() == true
+
+    internal val consent: TelemetryConsent?
+        get() = store?.consent()
+
+    /** 需要在用户协议之后询问一次匿名统计意愿；已有选择或被拒/同意都不再询问。 */
+    fun needsConsent(): Boolean = isAvailable && consent == null
+
+    /** 在 XjtuApp.onCreate 中、AppForeground.install 之前调用一次。 */
+    fun install(context: Context, applicationScope: CoroutineScope) {
+        if (engine != null) return
+        val app = context.applicationContext
+        val state = TelemetryStore(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+        val transport = OkHttpTelemetryTransport(BuildConfig.TELEMETRY_BASE_URL)
+        val info = TelemetryVersionInfo(
+            versionName = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE,
+            channel = if (BuildConfig.IS_PREVIEW) "beta" else "release",
+        )
+        store = state
+        scope = applicationScope
+        engine = TelemetryEngine(state, transport, info)
+    }
+
+    /**
+     * 首启提示按钮或设置开关调用。关闭时立即清空本地队列与 ID，并请求服务端删除旧 ID 的记录。
+     * 该入口内部异步执行，不让磁盘或网络阻塞界面；UI 的开关状态由用户选择直接驱动。
+     */
+    fun setEnabled(enabled: Boolean) {
+        if (!isAvailable) return
+        val target = engine ?: return
+        val hostScope = scope ?: return
+        hostScope.launch(Dispatchers.IO) {
+            val ok = runCatching { target.setEnabled(enabled) }.getOrDefault(false)
+            handleAttempt(ok)
+        }
+    }
+
+    /** AppForeground.onStart 调用：当天第一次前台排入 app_active，并尝试发送待发队列/删除请求。 */
+    fun onAppForeground() {
+        if (!isAvailable) return
+        val target = engine ?: return
+        val hostScope = scope ?: return
+        hostScope.launch(Dispatchers.IO) {
+            val ok = runCatching { target.onForeground() }.getOrDefault(false)
+            handleAttempt(ok)
+        }
+    }
+
+    /**
+     * 失败后仅在本次进程存活期间做有限指数退避：30s、60s、120s、240s。
+     * 全部失败也没关系，队列/删除请求已落盘，下次进程启动或回到前台继续重试。
+     */
+    @Synchronized
+    private fun handleAttempt(ok: Boolean) {
+        if (ok) {
+            retryJob?.cancel()
+            retryJob = null
+            return
+        }
+        if (retryJob?.isActive == true) return
+        val hostScope = scope ?: return
+        val target = engine ?: return
+        retryJob = hostScope.launch(Dispatchers.IO) {
+            var waitMs = RETRY_START_MS
+            repeat(RETRY_ROUNDS) {
+                delay(waitMs)
+                val done = runCatching { target.onForeground() }.getOrDefault(false)
+                if (done) return@launch
+                waitMs = (waitMs * 2).coerceAtMost(RETRY_MAX_MS)
+            }
+        }
+    }
+}

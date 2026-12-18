@@ -179,6 +179,24 @@ private fun AppSessionContent(
         return
     }
 
+    // 匿名使用统计单独征得同意：默认未选择，不隐式开启；拒绝或允许后都记住选择，以后可在设置改动。
+    var telemetryDecisionMade by remember {
+        mutableStateOf(!com.xjtu.toolbox.telemetry.TelemetryRecorder.needsConsent())
+    }
+    if (demo == null && !telemetryDecisionMade) {
+        com.xjtu.toolbox.telemetry.TelemetryConsentDialog(
+            onAllow = {
+                com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(true)
+                telemetryDecisionMade = true
+            },
+            onDecline = {
+                com.xjtu.toolbox.telemetry.TelemetryRecorder.setEnabled(false)
+                telemetryDecisionMade = true
+            },
+        )
+        return
+    }
+
     if (demo == null) FirstRunLogin(restore.gateReady, loginState, router)
 
     val notices = if (demo == null) rememberLaunchNotices(credentialStore) else null
