@@ -536,7 +536,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                     LeaderboardHost()
                     // The shared shell keeps visited tabs composed. Detail routes temporarily
                     // replace that host, so keep each tab's store and saveable state above it.
-                    val campusCard = remember { PhoneCard(foreground, epoch, active?.accountId) }
+                    val campusCard = remember { PhoneCard(accounts, epoch, active?.accountId) }
                     val directory = remember { KtorDirectory(accounts, epoch, active?.accountId) }
                     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     val owners = tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberPageOwner() } }

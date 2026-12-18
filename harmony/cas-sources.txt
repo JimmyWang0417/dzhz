@@ -103,3 +103,5 @@
 **/plugin/PluginInspection.kt
 **/plugin/PluginDownload.kt
 **/plugin/PluginArchiveStore.kt
+**/card/CampusCardApiCore.kt
+**/card/AppCampusCardSourceCore.kt

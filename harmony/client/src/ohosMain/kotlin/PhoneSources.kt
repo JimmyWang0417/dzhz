@@ -2,108 +2,35 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.card.*
-import com.xjtu.toolbox.util.*
+import com.xjtu.toolbox.account.KtorAccounts
 import kotlin.time.Clock
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 
-internal class PhoneCard(
-    private val http: Transport,
-    private val epoch: Long,
-    private val owner: String?,
-) : CampusCardSource {
-    private suspend fun data(path: String, op: String): JsonObject {
-        val text = http.request("$CARD/$path", null)
-        if (CampusCardContract.looksLikeMobileRequired(text)) throw Expired()
-        if (CampusCardContract.isAuthFailureBody(text)) throw Expired()
-        val root = text.phoneResponse(op)
-        CampusCardContract.requireSuccess(root, op)
-        return CampusCardContract.requireDataObject(root, op)
-    }
+internal class PhoneCard private constructor(
+    private val store: CardMemory,
+    source: CampusCardSource,
+) : CampusCardSource by source {
+    constructor(accounts: KtorAccounts, epoch: Long, owner: String?) : this(accounts, epoch, CardMemory(epoch, owner))
+    private constructor(accounts: KtorAccounts, epoch: Long, store: CardMemory) :
+        this(store, accounts.campusCard(epoch, store))
 
-    override suspend fun card(): CardInfo = with(CampusCardContract) {
-        val op = "查询校园卡"
-        val data = data("berserker-app/ykt/tsm/queryCard?synAccessSource=h5", op)
-        val card = requireArray(data, "card", op).firstOrNull() as? JsonObject ?: error("没有可用的校园卡")
-        // Name/ID are optional. The balance screen remains usable during profile outages.
-        val profile = try {
-            this@PhoneCard.data("berserker-base/user?synAccessSource=h5", "校园卡资料")
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Expired) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        val expiry = card["expdate"].safeString()
-        CardInfo(
-            account = profile?.get("cardAccount").safeString(),
-            name = profile?.get("name").safeString(),
-            studentNo = profile?.get("sno").safeString(),
-            balance = requireLong(card["elec_accamt"], "余额", op) / 100.0,
-            pendingAmount = requireLong(card["unsettle_amount"], "未结算金额", op) / 100.0,
-            lostFlag = card["barflag"].safeInt() == 1,
-            frozenFlag = card["freezeflag"].safeInt() == 1,
-            expireDate = if (expiry.length == 8) "${expiry.take(4)}-${expiry.substring(4, 6)}-${expiry.takeLast(2)}" else expiry,
-            cardType = card["cardname"].safeString().trim(),
-        )
-    }
+    fun homeSnapshot(accountId: String) = store.current(accountId)
+}
 
-    override suspend fun transactions(
-        from: LocalDate,
-        to: LocalDate,
-        page: Int,
-        pageSize: Int,
-    ): Pair<Int, List<Transaction>> = with(CampusCardContract) {
-        require(page > 0 && pageSize > 0 && from <= to) { "请检查校园卡查询日期和分页参数" }
-        val op = "查询校园卡流水"
-        val result = data("berserker-search/search/personal/turnover?size=$pageSize&current=$page" +
-            "&timeFrom=$from&timeTo=$to&synAccessSource=h5", op)
-        val total = requireLong(result["total"], "流水总数", op)
-        check(total in 0L..Int.MAX_VALUE.toLong()) { "校园卡流水总数异常" }
-        val rows = requireArray(result, "records", op).map { item ->
-            val row = item.jsonObject
-            val desc = row["resume"].safeString().trim()
-            val type = row["turnoverType"].safeString().trim()
-            val cents = signedAmountCents(
-                requireLong(row["tranamt"], "流水金额", op), type, row["icon"].safeString(),
-                typeFromOf(row["typeFrom"]), row["toAccount"].safeString().toLongOrNull(),
-                row["fromAccount"].safeString().trim().toLongOrNull(),
-            )
-            Transaction(
-                time = row["jndatetimeStr"].safeString(),
-                merchant = row["toMerchant"].safeString().trim().ifBlank { merchantFromResume(desc) },
-                amount = cents / 100.0,
-                balance = requireLong(row["cardBalance"], "流水余额", op) / 100.0,
-                type = type,
-                description = desc,
-            )
-        }
-        check(rows.size <= total) { "校园卡流水条数超过总数" }
-        total.toInt() to rows
-    }
-
+private class CardMemory(private val epoch: Long, private val owner: String?) : CampusCardStore {
     // Session IDs are transient. Never persist a user's transactions under a reusable file name.
     private val lock = Mutex()
     private val cached = androidx.compose.runtime.mutableStateOf<CampusCardSnapshot?>(null)
 
-    internal fun homeSnapshot(accountId: String): CampusCardSnapshot? = current(accountId)
-
-    private fun current(accountId: String?): CampusCardSnapshot? =
+    fun current(accountId: String?): CampusCardSnapshot? =
         cached.value?.takeIf { validOwner(accountId) }
 
     private fun validOwner(accountId: String?) = owner != null && owner == accountId &&
         owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
 
-    override suspend fun snapshot(from: LocalDate, to: LocalDate, accountId: String?): CampusCardSnapshot? =
-        lock.withLock {
-            val saved = current(accountId) ?: return@withLock null
-            saved.copy(transactions = saved.transactions.filter { it.time.take(10) in from.toString()..to.toString() })
-        }
+    override suspend fun load(accountId: String?) = lock.withLock { current(accountId) }
 
     override suspend fun persistCard(card: CardInfo, accountId: String?) {
         lock.withLock {

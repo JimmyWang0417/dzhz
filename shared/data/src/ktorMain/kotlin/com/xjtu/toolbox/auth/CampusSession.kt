@@ -31,6 +31,7 @@ import com.xjtu.toolbox.inbox.SchoolInboxResponse
 import com.xjtu.toolbox.account.AccountVerification
 import com.xjtu.toolbox.account.freshRsaPublicKey
 import com.xjtu.toolbox.card.CampusCardContract
+import com.xjtu.toolbox.card.CampusCardReply
 import com.xjtu.toolbox.coupon.CouponProtocol
 import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.ywtb.YwtbProfile
@@ -758,6 +759,16 @@ internal class CampusSession(
             LoginType.CAMPUS_CARD, CasRequest(endpoint.url, endpoint.headers, json = json),
             interactive, sameOriginOnly = true, payment = endpoint,
         ).casText()
+    }
+
+    internal suspend fun readCard(url: String): CampusCardReply = inSession {
+        require(url.startsWith(CampusCardLogin.BASE_URL + "/"))
+        val type = LoginType.CAMPUS_CARD
+        val body = requestSite(type, CasRequest(url), interactive = true, sameOriginOnly = true).casText()
+        lock.withLock {
+            val login = sites[type] as? CampusCardLogin ?: throw AuthExpiredException("校园卡")
+            CampusCardReply(body, login.cardAccount.orEmpty(), login.userName.orEmpty(), login.studentNo.orEmpty())
+        }
     }
 
     private suspend fun requestSite(

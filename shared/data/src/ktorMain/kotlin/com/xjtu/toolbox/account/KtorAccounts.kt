@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.account
 
+import com.xjtu.toolbox.card.*
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.dzpz.TranscriptApiCore
 import com.xjtu.toolbox.dzpz.TranscriptSource
@@ -290,6 +291,9 @@ internal class KtorAccounts(
             withAccount(epoch) { it.checkinRecords(request, interactive) }
         },
     )
+
+    fun campusCard(epoch: Long, store: CampusCardStore): CampusCardSource =
+        AppCampusCardSourceCore(CampusCardApiCore { url -> withAccount(epoch) { it.readCard(url) } }, store)
 
     fun schoolCourses(epoch: Long): SchoolCourseSource = AppSchoolCourseSourceCore(
         SchoolCourseApiCore { url, form, headers ->

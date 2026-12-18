@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.card.CampusCardApiCore
+import com.xjtu.toolbox.card.CampusCardReply
 import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.emptyroom.*
 import com.xjtu.toolbox.lms.LMS_TODOS_PATH
@@ -78,30 +81,55 @@ class CampusServicesTest {
         assertEquals(2, calls)
     }
 
+    private fun cardApi(body: String) = CampusCardApiCore { url ->
+        assertEquals("https://ncard.xjtu.edu.cn/berserker-app/ykt/tsm/queryCard?synAccessSource=h5", url)
+        CampusCardReply(body, "fixture", "tester", "123")
+    }
+
     @Test
     fun cardBalancesUseCentsAndRespectLossAndFreezeFlags() = runTest {
-        val result = cardInfo { url, form ->
-            assertEquals("https://ncard.xjtu.edu.cn/berserker-app/ykt/tsm/queryCard?synAccessSource=h5", url)
-            assertNull(form)
-            """{"code":200,"data":{"card":[
-              {"barflag":1,"elec_accamt":"1234","unsettle_amount":25},
-              {"freezeflag":"1","elec_accamt":88,"unsettle_amount":0}
-            ]}}"""
-        }
-        assertEquals(2, result.size)
-        assertContains(result.first().title, "12.34")
-        assertContains(result.first().detail, "0.25")
-        assertContains(result.first().detail, "已挂失")
-        assertContains(result.last().detail, "已冻结")
+        val card = cardApi("""{"code":200,"data":{"card":[
+            {"barflag":1,"freezeflag":"1","elec_accamt":"1234","unsettle_amount":25},
+            {"elec_accamt":88,"unsettle_amount":0}
+        ]}}""").getCardInfo()
+        assertEquals(12.34, card.balance)
+        assertEquals(0.25, card.pendingAmount)
+        assertTrue(card.lostFlag)
+        assertTrue(card.frozenFlag)
     }
 
     @Test
     fun invalidCardOrExpiredSessionCannotShowFakeZeroBalance() = runTest {
-        assertFailsWith<Expired> { cardInfo { _, _ -> """{"code":"401"}""" } }
-        assertFailsWith<RuntimeException> { cardInfo { _, _ -> """{"code":500}""" } }
-        assertFailsWith<IllegalStateException> { cardInfo { _, _ -> """{"code":200,"data":{"card":[]}}""" } }
+        assertFailsWith<AuthExpiredException> { cardApi("""{"code":"401"}""").getCardInfo() }
+        assertFailsWith<RuntimeException> { cardApi("""{"code":500}""").getCardInfo() }
+        assertFailsWith<RuntimeException> { cardApi("""{"code":200,"data":{"card":[]}}""").getCardInfo() }
         assertFailsWith<RuntimeException> {
-            cardInfo { _, _ -> """{"code":"200","data":{"card":[{"elec_accamt":false,"unsettle_amount":0}]}}""" }
+            cardApi("""{"code":"200","data":{"card":[{"elec_accamt":false,"unsettle_amount":0}]}}""").getCardInfo()
+        }
+    }
+
+    @Test
+    fun turnoverUsesOriginalDatesAndRejectsInvalidCounts() = runTest {
+        var count = "31"
+        var calls = 0
+        val api = CampusCardApiCore { url ->
+            calls++
+            assertEquals("https://ncard.xjtu.edu.cn/berserker-search/search/personal/turnover" +
+                "?size=30&current=2&timeFrom=2026-01-01&timeTo=2026-01-02&synAccessSource=h5", url)
+            CampusCardReply("""{"code":200,"data":{"total":$count,"records":[
+                {"tranamt":125,"typeFrom":"2","cardBalance":750}]}}""", "", "", "")
+        }
+        val from = LocalDate(2026, 1, 1)
+        val to = LocalDate(2026, 1, 2)
+        assertFailsWith<IllegalArgumentException> { api.getTransactions(to, from, 2, 30) }
+        assertEquals(0, calls)
+        val result = api.getTransactions(from, to, 2, 30)
+        assertEquals(31, result.first)
+        assertEquals(-1.25, result.second.single().amount)
+        assertEquals(7.5, result.second.single().balance)
+        for (invalid in listOf("4294967297", "-1", "0")) {
+            count = invalid
+            assertFailsWith<RuntimeException> { api.getTransactions(from, to, 2, 30) }
         }
     }
 

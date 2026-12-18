@@ -234,6 +234,36 @@ class CampusSessionTest {
     }
 
     @Test
+    fun balanceUsesLoginProfileAndRefreshesItAfterExpiry() = runBlocking {
+        var profiles = 0
+        var requests = 0
+        withSession(handler = { request ->
+            when (request.url.encodedPath) {
+                "/berserker-base/redirect" -> redirect(CARD_ORIGIN + "/plat/?ticket=synthetic")
+                "/plat/" -> respond("synthetic card landing")
+                "/berserker-auth/oauth/token" -> respond("""{"access_token":"synthetic"}""")
+                "/berserker-base/user" -> respond(
+                    """{"code":200,"data":{"cardAccount":"card-${++profiles}","name":"fixture","sno":"fixture"}}""",
+                )
+                "/berserker-app/ykt/tsm/queryCard" -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertEquals("bearer synthetic", request.headers["Synjones-Auth"])
+                    if (++requests == 2) respond("""{"code":401}""")
+                    else respond("""{"code":200,"data":{"card":[{"elec_accamt":123,"unsettle_amount":0}]}}""")
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            val api = com.xjtu.toolbox.card.CampusCardApiCore(session::readCard)
+            assertEquals("card-1", api.getCardInfo().account)
+            assertEquals("card-2", api.getCardInfo().account)
+            assertEquals(1.23, api.getCardInfo().balance)
+            assertEquals(2, profiles)
+            assertEquals(4, requests)
+        }
+    }
+
+    @Test
     fun campusCardRebuildsBearerHeaderOnlyForConfirmedJsonExpiry() = runBlocking {
         var tokens = 0
         var requests = 0

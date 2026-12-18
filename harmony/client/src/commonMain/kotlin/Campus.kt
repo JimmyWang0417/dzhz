@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.harmony
 
-import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.core.net.TermStartData
 import com.xjtu.toolbox.lms.LMS_SITE_URL
 import com.xjtu.toolbox.schedule.*
@@ -9,7 +8,6 @@ import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.*
 
 const val JW = "https://jwxt.xjtu.edu.cn/jwapp/sys"
-const val CARD = "https://ncard.xjtu.edu.cn"
 
 fun interface Transport {
     /** null means GET, including an empty string means POST. */
@@ -98,28 +96,6 @@ class Teaching(private val http: Transport) : JwxtScheduleSource {
 
     override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> =
         throw UnsupportedOperationException("请在教材中心查询教材")
-}
-
-data class Line(val title: String, val detail: String)
-
-suspend fun cardInfo(http: Transport): List<Line> {
-    val root = http.request("$CARD/berserker-app/ykt/tsm/queryCard?synAccessSource=h5", null).asObject()
-    return with(CampusCardContract) {
-        requireSuccess(root, "校园卡")
-        val cards = requireArray(requireDataObject(root, "校园卡"), "card", "校园卡")
-        check(cards.isNotEmpty()) { "校园卡返回了空卡片数据" }
-        cards.map {
-            val card = it.jsonObject
-            val balance = requireLong(card["elec_accamt"], "余额", "校园卡")
-            val pending = requireLong(card["unsettle_amount"], "未结算金额", "校园卡")
-            val state = when {
-                card.str("barflag") == "1" -> "已挂失"
-                card.str("freezeflag") == "1" -> "已冻结"
-                else -> card.str("cardname")
-            }
-            Line("余额 ¥" + balance / 100.0, "$state   未结算 ¥" + pending / 100.0)
-        }
-    }
 }
 
 /** Avoid echoing HTML login pages or snippets of the user's data in errors. */
