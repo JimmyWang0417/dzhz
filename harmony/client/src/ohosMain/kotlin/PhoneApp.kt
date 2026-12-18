@@ -112,7 +112,6 @@ private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource
     override suspend fun fetchSsno(book: com.xjtu.toolbox.jiaocai.JiaocaiBook): String? = null
 }
 
-private val rules = BottomBarRules(openableRouteIds = nativePages.mapTo(mutableSetOf()) { it.id }, agentTab = false)
 private val profile = ShellTarget.Custom("profile")
 private val firstPage = ShellTarget.App(AppRoute.Main)
 private fun ShellTarget.route() = when (this) {
@@ -163,7 +162,7 @@ internal fun PhoneApp(rootBack: RootBack) {
         val active = identity.active
         val accountType = active?.accountType ?: AccountType.UNDERGRADUATE
         val bar = remember(revision, accountType) {
-            BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType, rules))
+            BarTab.barOf(BottomBarTabs.barIds(settings.bottomBar, accountType))
         }
         val tabs = remember(bar) { androidShellTabs(bar) }
         // The receiver belongs to the window. A switch may replace every page while a
@@ -1387,7 +1386,6 @@ private class PhoneSettings(
     override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.BROWSER_DARK, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
         SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.HAPTICS, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
-    override val bottomBarRules = rules
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()

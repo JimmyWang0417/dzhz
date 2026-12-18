@@ -98,3 +98,4 @@
 **/plugin/PluginPackageContract.kt
 **/plugin/PluginToolSchema.kt
 **/plugin/PluginInspection.kt
+**/plugin/PluginDownload.kt

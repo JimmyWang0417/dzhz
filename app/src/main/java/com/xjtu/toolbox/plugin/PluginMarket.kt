@@ -4,6 +4,8 @@ import com.xjtu.toolbox.util.toHex
 import android.content.Context
 import com.xjtu.toolbox.network.HttpClients
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
@@ -52,9 +54,7 @@ internal object PluginMarket {
 
     /** 下载插件包并核对整包 sha256；主地址失败依次试镜像。返回临时文件，交给 [PluginManager.inspectFile]。 */
     suspend fun download(context: Context, entry: MarketEntry): File = withContext(Dispatchers.IO) {
-        require(entry.sha256.matches(Regex("[0-9a-f]{64}"))) { "目录里这个插件没给 sha256，不能安装" }
-        var last: Throwable? = null
-        for (url in listOf(entry.download) + entry.mirrors) {
+        entry.downloadVerified(fetch = { url, _ ->
             val temp = File(context.cacheDir, "plugin_import_market_${System.nanoTime()}.zip")
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -66,26 +66,23 @@ internal object PluginMarket {
                         temp.outputStream().use { out ->
                             val buf = ByteArray(64 * 1024)
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 total += n
-                                if (total > MAX_PACKAGE_BYTES + 8L * 1024 * 1024) throw IOException("插件包大得离谱，已停止下载")
+                                checkPluginDownloadSize(total)
                                 digest.update(buf, 0, n)
                                 out.write(buf, 0, n)
                             }
                         }
                     }
                 }
-                val actual = digest.digest().toHex()
-                if (actual != entry.sha256) throw IOException("插件包校验不符，可能被篡改或目录过期")
-                return@withContext temp
+                temp to digest.digest().toHex()
             } catch (t: Throwable) {
                 temp.delete()
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                last = t
+                throw t
             }
-        }
-        throw last ?: IOException("下载失败")
+        }, digest = { it.second }, discard = { it.first.delete() }).first
     }
 
     /** 区分超时、连不上和 HTTP 错误；HTTP 错误的消息已带状态码。 */

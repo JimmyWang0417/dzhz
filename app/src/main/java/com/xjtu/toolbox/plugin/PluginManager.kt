@@ -48,12 +48,12 @@ internal class PendingPluginInstall(
     val tempPackage: File,
     val inspected: InspectedPackage,
     val sizeBytes: Long,
-    val oldVersionName: String?,
-    val isUpdate: Boolean,
-    val startsEnabled: Boolean,
-    val previousRecord: PluginRecord?,
-) {
-    val manifest: PluginManifest get() = inspected.runtime
+    override val oldVersionName: String?,
+    override val isUpdate: Boolean,
+    override val startsEnabled: Boolean,
+    override val previousRecord: PluginRecord?,
+) : PluginInstallReview {
+    override val manifest: PluginManifest get() = inspected.runtime
 }
 
 /** 打开插件页需要的那几样。 */

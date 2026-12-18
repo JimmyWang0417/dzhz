@@ -54,7 +54,9 @@ class ShellChecks(unittest.TestCase):
 
     def test_no_web_substitutes_or_hiding_original_controls(self):
         for sample in ('AppRoute.Judge to "https://a.example/"', 'showPlugins = false',
-                       'showStudentInfo=false', 'override val openableRouteIds get() = supported'):
+                       'showStudentInfo=false', 'override val openableRouteIds get() = supported',
+                       'BottomBarRules(openableRouteIds = nativePages.map { it.id }.toSet())',
+                       'override val bottomBarRules = localRules'):
             self.assertTrue(list(findings('PhoneApp.kt', sample)))
 
 

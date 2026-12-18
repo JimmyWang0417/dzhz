@@ -222,7 +222,7 @@ def findings(path, text):
     if path.endswith('.kt'):
         if re.search(r'AppRoute\.\w+\s+to\s+"https?://|\b(?:showStudentInfo|showPlugins)\s*=\s*false', text):
             yield 'route substitute or hidden profile entry'
-        if re.search(r'override\s+val\s+openableRouteIds\b', text):
+        if re.search(r'override\s+val\s+(?:openableRouteIds|bottomBarRules)\b|\bBottomBarRules\s*\(', text):
             yield 'independent home route filter'
         for name in COMPOSABLE.findall(ui_text):
             yield 'Compose ' + name
