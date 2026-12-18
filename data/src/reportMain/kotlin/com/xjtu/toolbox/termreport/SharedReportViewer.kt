@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -64,6 +65,7 @@ data class ReportImageExport(val savedCount: Int, val failedPages: List<Int>, va
 interface ReportViewerSurface {
     val isAttached: Boolean
     val modern: Boolean?
+    val supportsExport: Boolean get() = true
 
     @Composable
     fun Mount(html: String, annual: Boolean, modifier: Modifier, onLoad: () -> Unit)
@@ -88,16 +90,16 @@ fun SharedReportViewer(
     onRefresh: () -> Unit,
     onLoad: (AppRoute) -> Unit,
     surface: ReportViewerSurface,
-    music: @Composable (Long, Boolean, (MusicState) -> Unit, () -> Unit) -> Unit,
+    music: (@Composable (Long, Boolean, (MusicState) -> Unit, () -> Unit) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     // 背景音乐默认开；进页自动取直链播放，自动加载失败时静默回退到关闭态，手动点开失败才弹提示
-    var musicOn by remember { mutableStateOf(true) }
+    var musicOn by remember { mutableStateOf(music != null) }
     var musicManual by remember { mutableStateOf(false) }
     var musicState by remember { mutableStateOf(MusicState.OFF) }
     key(v.year != null) {
         // 学期、年度各一首；换了一份看，播放器跟着换
-        music(
+        music?.invoke(
             if (v.year != null) YEAR_SONG_ID else TERM_SONG_ID,
             musicOn,
             { musicState = it },
@@ -171,7 +173,12 @@ fun SharedReportViewer(
                     }
                     ToolbarIconButton(
                         icon = if (musicOn) Icons.Default.MusicNote else Icons.Default.MusicOff,
-                        label = if (musicOn) "关闭背景音乐" else "打开背景音乐",
+                        label = when {
+                            music == null -> "本机查看模式不播放背景音乐"
+                            musicOn -> "关闭背景音乐"
+                            else -> "打开背景音乐"
+                        },
+                        enabled = music != null,
                         tint = if (musicState == MusicState.PLAYING) Color(0xFFFDE68A) else Color.White,
                     ) {
                         musicManual = true
@@ -183,12 +190,17 @@ fun SharedReportViewer(
                     }
                     Box {
                         var shareMenu by remember { mutableStateOf(false) }
-                        ToolbarIconButton(Icons.Default.Share, "分享", enabled = surface.isAttached && !busy && !sharing) { shareMenu = true }
+                        ToolbarIconButton(
+                            if (surface.supportsExport) Icons.Default.Share else Icons.Default.Lock,
+                            if (surface.supportsExport) "分享" else "报告隐私设置",
+                            enabled = surface.isAttached && !busy && !sharing,
+                        ) { shareMenu = true }
                         ShareMenu(
                             expanded = shareMenu,
                             onDismiss = { shareMenu = false },
                             hideNumbers = privacyOn,
                             modern = pageModern != false,
+                            supportsExport = surface.supportsExport,
                             onToggleHide = {
                                 val want = !privacyOn
                                 // 先让网页真的打上（或取消）码，确认成功了才改开关
@@ -296,13 +308,21 @@ private fun ShareMenu(
     hideNumbers: Boolean,
     /** false = 升级前存的旧总结：不支持打码和一键导出，提示刷新。 */
     modern: Boolean,
+    supportsExport: Boolean,
     onToggleHide: () -> Unit,
     onShareCurrent: () -> Unit,
     onExportAll: () -> Unit,
 ) = ToolbarPopup(expanded, onDismiss) {
-    PopupRow("分享这一页", onClick = onShareCurrent)
-    PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
-    PopupRow("隐藏 GPA 和消费额", sub = if (modern) "分享、导出的图里打码" else "旧版总结不支持，刷新一下就能用", trailing = {
+    if (supportsExport) {
+        PopupRow("分享这一页", onClick = onShareCurrent)
+        PopupRow("导出全部图片", sub = if (modern) "每页一张，存进相册再一起分享" else "旧版总结不支持，刷新一下就能用", onClick = onExportAll)
+    }
+    val privacySummary = when {
+        !modern -> "旧版总结不支持，刷新一下就能用"
+        supportsExport -> "分享、导出的图里打码"
+        else -> "在本机浏览报告时打码"
+    }
+    PopupRow("隐藏 GPA 和消费额", sub = privacySummary, trailing = {
         Text(if (hideNumbers) "开" else "关", color = if (hideNumbers) Color(0xFFFDE68A) else Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
     }, onClick = onToggleHide)
 }

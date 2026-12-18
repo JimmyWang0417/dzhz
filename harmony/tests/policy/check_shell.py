@@ -88,6 +88,110 @@ def without_approved_video_slots(path, text):
         text = text.replace(NATIVE_VIDEO_SLOT, '', 1)
     return text
 
+# The H22 report approval permits this content-only slot with network and file
+# access shut off. Its host uses a synthetic origin and adds no report controls.
+REPORT_KOTLIN = 'client/src/ohosMain/kotlin/ReportViewer.ohos.kt'
+REPORT_ARKTS = 'host/entry/src/main/ets/pages/LocalReport.ets'
+REPORT_MOUNT = """@Composable
+    override fun Mount(html: String, annual: Boolean, modifier: Modifier, onLoad: () -> Unit) {
+        val listener by rememberUpdatedState(onLoad)
+        val parameters = remember(token, html) { js { "token"(token); "html"(html) } }
+        DisposableEffect(token) {
+            mounted[token] = this@HarmonyReportViewer
+            this@HarmonyReportViewer.onLoad = { listener() }
+            onDispose {
+                mounted.remove(token)
+                loaded = null
+                this@HarmonyReportViewer.onLoad = null
+            }
+        }
+        key(token) {
+            ArkUIView(
+                name = "DzhzReportSurface", modifier = modifier, parameter = parameters,
+                background = Color.Transparent, interactive = true, stopPropagation = true,
+            )
+        }
+    }"""
+NATIVE_REPORT_SLOT = """@Component
+struct ReportSurface {
+  @Require token: number
+  @Require html: string
+  private readonly document = new ReportDocument()
+
+  aboutToDisappear(): void {
+    if (documents.get(this.token) === this.document) documents.delete(this.token)
+    try { this.document.controller.stop() } catch (_) {}
+  }
+
+  private async loaded(): Promise<void> {
+    if (documents.get(this.token) !== this.document) return
+    try {
+      const modern = await this.document.controller.runJavaScript("typeof window.__setPrivate === 'function'")
+      if (documents.get(this.token) !== this.document) return
+      this.document.ready = true
+      native.receive(this.token, 40, modern)
+    } catch (_) {
+      if (documents.get(this.token) === this.document) native.receive(this.token, 41, '')
+    }
+  }
+
+  build() {
+    Web({ src: 'about:blank', controller: this.document.controller, incognitoMode: true })
+      .javaScriptAccess(true)
+      .multiWindowAccess(false)
+      .fileAccess(false)
+      .blockNetwork(true)
+      .domStorageAccess(false)
+      .databaseAccess(false)
+      .onlineImageAccess(false)
+      .geolocationAccess(false)
+      .mixedMode(MixedMode.None)
+      .onControllerAttached(() => {
+        try {
+          const html = localReportDocument(this.html)
+          documents.set(this.token, this.document)
+          this.document.controller.loadData(html, 'text/html', 'UTF-8', REPORT_DOCUMENT, REPORT_DOCUMENT)
+        } catch (_) {
+          if (documents.get(this.token) === this.document) documents.delete(this.token)
+          native.receive(this.token, 41, '')
+        }
+      })
+      .onPageEnd(event => { if (event?.url === REPORT_DOCUMENT) this.loaded() })
+      .onRenderExited(() => {
+        if (documents.get(this.token) === this.document) {
+          documents.delete(this.token)
+          native.receive(this.token, 41, '')
+        }
+      })
+      .onLoadIntercept(event => !localReportRequest(event.data.getRequestUrl(), event.data.isMainFrame()))
+      .onInterceptRequest(event => {
+        if (!event || localReportRequest(event.request.getRequestUrl(), event.request.isMainFrame())) return null
+        const denied = new WebResourceResponse()
+        denied.setResponseCode(403)
+        denied.setReasonMessage('Forbidden')
+        denied.setResponseMimeType('text/plain')
+        denied.setResponseData('')
+        return denied
+      })
+      .width('100%')
+      .height('100%')
+  }
+}
+
+@Builder
+function reportSurface(args: ReportArgs) {
+  ReportSurface({ token: args.token, html: args.html })
+}"""
+REPORT_ORIGIN = "const REPORT_DOCUMENT = 'https://dzhz-report.invalid/report'"
+
+
+def without_approved_report_slots(path, text):
+    if path == REPORT_KOTLIN:
+        return text.replace(REPORT_MOUNT, '', 1)
+    if path == REPORT_ARKTS and NATIVE_REPORT_SLOT in text:
+        return text.replace(NATIVE_REPORT_SLOT, '', 1).replace(REPORT_ORIGIN, '', 1)
+    return text
+
 
 def findings(path, text):
     if path.endswith('.sh'):
@@ -113,7 +217,8 @@ def findings(path, text):
             yield 'build-time source transformation'
         return
     text = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
-    ui_text = without_approved_video_slots(path, text)
+    report_checked = without_approved_report_slots(path, text)
+    ui_text = without_approved_video_slots(path, report_checked)
     if path.endswith('.kt'):
         if re.search(r'AppRoute\.\w+\s+to\s+"https?://|\b(?:showStudentInfo|showPlugins)\s*=\s*false', text):
             yield 'route substitute or hidden profile entry'
@@ -124,7 +229,7 @@ def findings(path, text):
     else:
         for item in ARK_UI.findall(ui_text):
             yield 'ArkUI ' + item.rstrip(' (')
-    for host in ORIGIN.findall(text):
+    for host in ORIGIN.findall(report_checked):
         yield 'URL ' + host
     for login in re.findall(r'完成登录|BrowserAccountSession\s*\(|已登录 [^"\n]*个服务', text):
         yield 'login ' + login

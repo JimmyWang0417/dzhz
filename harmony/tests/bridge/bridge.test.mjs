@@ -120,6 +120,7 @@ function setup({
     VideoSurfaces: class { visibility() {} destroy() {} },
     VideoWindow: class { update() {} },
     registerVideoSurface() {},
+    registerReportSurface() {},
     unregisterVideoSurface() {},
     fileOperation,
     native,

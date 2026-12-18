@@ -72,6 +72,9 @@ import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
 import com.xjtu.toolbox.tips.TipsScreen
+import com.xjtu.toolbox.termreport.SharedReportViewer
+import com.xjtu.toolbox.termreport.TermReportPage
+import kotlin.time.Instant
 import com.xjtu.toolbox.ui.components.*
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.theme.*
@@ -95,7 +98,7 @@ private val nativePages = setOf(
     AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
     AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
     AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
-    AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf,
+    AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf, AppRoute.TermReport,
     AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Match,
 ) + moreRoutes + MobileGame.pages.keys
 private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource {
@@ -978,6 +981,27 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 source = source, shelfStore = textbookShelf, ssno = current.ssno,
                                                 fallbackTitle = current.title, onBack = ::back,
                                             )
+                                        }
+                                        current == AppRoute.TermReport -> {
+                                            var installed by remember { mutableStateOf<Instant?>(null) }
+                                            LaunchedEffect(Unit) {
+                                                runCatching { Host.call("reportInstalled", "") }
+                                                    .onFailure { if (it is CancellationException) throw it }
+                                                    .getOrNull()?.toLongOrNull()?.takeIf { it > 0 }
+                                                    ?.let { installed = Instant.fromEpochMilliseconds(it) }
+                                            }
+                                            val env = remember(epoch, active?.accountId, schedule) {
+                                                HarmonyReportEnvironment(active?.accountId, accountType, schedule, campusCard,
+                                                    accounts, epoch, publicFeeds.calendar) { installed }
+                                            }
+                                            TermReportPage(env, onBack = ::back, onNavigate = ::open,
+                                                logoDataUri = { null }, showDebugExamples = false) { report, busy, refresh, load ->
+                                                val viewerScope = rememberCoroutineScope()
+                                                val viewer = remember(viewerScope, report.html) {
+                                                    HarmonyReportViewer(viewerScope, schedule.captureSession())
+                                                }
+                                                SharedReportViewer(report, busy, refresh, load, viewer, music = null)
+                                            }
                                         }
                                         current == AppRoute.Fitness && active != null -> {
                                             val accountId = active.accountId

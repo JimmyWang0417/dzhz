@@ -17,7 +17,7 @@ internal class KtorScores(
     private val precise = CjcxApiCore { url, form, headers ->
         // FormDataContent sets the content type from the form, including empty POSTs.
         val request = CasRequest(url, headers - "Content-Type", form?.toList())
-        accounts.withAccount(epoch) { it.requestJwxt(request, interactive = true) }
+        accounts.withAccount(epoch) { it.requestJwxt(request, interactive = interactive) }
     }
 
     override suspend fun getGrade(termCode: String?) = mobile.getGrade(termCode)

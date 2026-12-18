@@ -2,7 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from check_shell import ROOT, VIDEO_KOTLIN, VIDEO_ARKTS, findings, allowances, event_base, history_limit
+from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_ARKTS, findings, allowances, event_base, history_limit
 
 
 class ShellChecks(unittest.TestCase):
@@ -109,6 +109,18 @@ class ShellChecks(unittest.TestCase):
         self.assertFalse(list(findings('Index.ets', 'onPageHide(): void { this.unsubscribe() }')))
         self.assertFalse(list(findings('Platform.kt', 'actual fun showBriefMessage(message: String) = Host.notify(message)')))
         self.assertFalse(list(findings('client/build.gradle.kts', 'kotlin.srcDir(repo.resolve("shared/model"))')))
+
+    def test_report_allows_only_the_isolated_content_slot(self):
+        arkts = (ROOT / REPORT_ARKTS).read_text()
+        kotlin = (ROOT / REPORT_KOTLIN).read_text()
+        self.assertEqual(list(findings(REPORT_ARKTS, arkts)), [])
+        self.assertEqual(list(findings(REPORT_KOTLIN, kotlin)), [])
+        for approved, tampered in [('blockNetwork(true)', 'blockNetwork(false)'),
+                                    ('fileAccess(false)', 'fileAccess(true)'),
+                                    ("incognitoMode: true", "incognitoMode: false")]:
+            self.assertIn('ArkUI Web', findings(REPORT_ARKTS, arkts.replace(approved, tampered)))
+        self.assertIn('Compose Mount', findings(REPORT_KOTLIN, kotlin.replace(
+            'background = Color.Transparent', 'background = Color.White')))
 
     def test_credentials_have_no_browser_alternative_in_shared_components(self):
         folder = ROOT.parent / 'feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account'

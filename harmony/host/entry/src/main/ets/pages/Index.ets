@@ -1,7 +1,8 @@
+import { registerReportSurface, reportCommand } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { ScheduleNotice } from './ScheduleNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
-import { common } from '@kit.AbilityKit'
+import { bundleManager, common } from '@kit.AbilityKit'
 import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
@@ -193,6 +194,7 @@ struct Index {
     try {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
+      registerReportSurface()
       this.controller = native.create(this.context().filesDir)
     } catch (_) {
       this.error = '无法启动界面，请检查应用安装是否完整'
@@ -331,6 +333,14 @@ struct Index {
         return
       }
       switch (command.op) {
+        case 'reportInstalled':
+          response = String(bundleManager.getBundleInfoForSelfSync(
+            bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).installTime)
+          break
+        case 'reportToc':
+        case 'reportPrivacy':
+          if (this.pageVisible) response = await reportCommand(Number(command.value), command.op, command.body ?? '')
+          break
         case 'videoWindow':
           this.videoWindow.update(this.context(), command.value, command.body ?? 'restore')
           return

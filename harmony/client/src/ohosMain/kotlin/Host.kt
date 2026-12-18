@@ -120,8 +120,11 @@ object Host {
     }
     fun receive(id: Int, success: Int, value: String) {
         if (id < 0) {
-            if (success in 30..39) HarmonyVideoLane.receive(id, success, value)
-            else GameSurface.receive(id, success, value)
+            when (success) {
+                in 30..39 -> HarmonyVideoLane.receive(id, success, value)
+                40, 41 -> HarmonyReportViewer.receive(id, success, value)
+                else -> GameSurface.receive(id, success, value)
+            }
             return
         }
         if (id == 0) {

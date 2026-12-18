@@ -15,6 +15,7 @@ internal val mobileAccounts by lazy {
             com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
             clearProfileAvatarFiles(account)
             deleteAgentAccountFiles(account)
+            clearReportArchives(account)
             com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
         },
     )
