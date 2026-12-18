@@ -4,15 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asSkiaBitmap
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.skia.EncodedImageFormat
-import org.jetbrains.skia.Image
 
 @Composable
 actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit {
@@ -35,7 +31,3 @@ actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit {
         }
     }
 }
-
-actual fun encodeHeroImage(bitmap: ImageBitmap): ByteArray? = runCatching {
-    Image.makeFromBitmap(bitmap.asSkiaBitmap()).encodeToData(EncodedImageFormat.WEBP, 86)?.bytes
-}.getOrNull()

@@ -12,17 +12,7 @@ import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
 import org.jetbrains.skia.impl.use
 
-private inline fun <T> decode(bytes: ByteArray, read: (Image) -> T): T? = runCatching {
-    Image.makeFromEncoded(bytes).use { source ->
-        // Refuse extreme dimensions before Skia materializes a full raster.
-        require(source.width.toLong() * source.height in 1L..64_000_000L)
-        read(source)
-    }
-}.getOrNull()
-
-actual fun decodeImageSize(bytes: ByteArray): IntSize? = decode(bytes) { IntSize(it.width, it.height) }
-
-actual fun decodeImageFull(bytes: ByteArray): ImageBitmap? = decode(bytes) { it.toComposeImageBitmap() }
+internal const val SKIA_PIXEL_LIMIT = 64_000_000L
 
 // Keep only the requested region and resolution in the Compose bitmap cache.
 private inline fun <T> Image.render(
@@ -45,7 +35,7 @@ private inline fun <T> Image.render(
     }
 }
 
-actual fun decodeImage(bytes: ByteArray, size: IntSize, maxDim: Int): ImageBitmap? = decode(bytes) { image ->
+actual fun decodeImage(bytes: ByteArray, size: IntSize, maxDim: Int): ImageBitmap? = decodeSkia(bytes) { image ->
     val scale = maxDim.toDouble() / maxOf(size.width, size.height)
     image.render(scale) { it.toComposeImageBitmap() }
 }
@@ -55,12 +45,12 @@ actual fun decodeImageDownToWidth(
     size: IntSize,
     wantWidthPx: Int,
     halveSample: Boolean,
-): ImageBitmap? = decode(bytes) { image ->
+): ImageBitmap? = decodeSkia(bytes) { image ->
     val width = wantWidthPx.toDouble() * if (halveSample) 2 else 1
     image.render(width / size.width) { it.toComposeImageBitmap() }
 }
 
-actual fun decodeImagePixels(bytes: ByteArray): ImagePixels? = decode(bytes) { image ->
+actual fun decodeImagePixels(bytes: ByteArray): ImagePixels? = decodeSkia(bytes) { image ->
     val pixels = IntArray(image.width * image.height)
     image.toComposeImageBitmap().readPixels(pixels)
     ImagePixels(image.width, image.height, pixels)
@@ -73,7 +63,7 @@ actual fun cropImageToJpegDataUri(
     right: Int,
     bottom: Int,
     maxDim: Int,
-): String? = decode(bytes) { image ->
+): String? = decodeSkia(bytes) { image ->
     val x = left.coerceIn(0, image.width)
     val y = top.coerceIn(0, image.height)
     val w = right.coerceIn(0, image.width) - x
@@ -82,7 +72,3 @@ actual fun cropImageToJpegDataUri(
         crop.encodeToData(EncodedImageFormat.JPEG, 88)?.use { "data:image/jpeg;base64," + Base64.encode(it.bytes) }
     }
 }
-
-actual fun ImageBitmap.toDisplayBitmap(): ImageBitmap = this
-
-actual fun imageMemoryCacheBudgetBytes(): Int = 32 * 1024 * 1024

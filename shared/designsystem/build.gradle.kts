@@ -6,6 +6,8 @@ plugins {
 
 kotlin {
     sourceSets {
+        jvmMain { kotlin.srcDir("src/skikoMain/kotlin") }
+        wasmJsMain { kotlin.srcDir("src/skikoMain/kotlin") }
         commonMain.dependencies {
             api(project(":shared:model"))
             // PidaiInsightCard 的未配置提示要从 LocalOpenAgentSettings 读壳接的跳转口子

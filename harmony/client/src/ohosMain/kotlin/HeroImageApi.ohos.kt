@@ -4,15 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asSkiaBitmap
 import com.xjtu.toolbox.harmony.HostError
 import com.xjtu.toolbox.harmony.pickSystemPhotos
 import com.xjtu.toolbox.platform.showBriefMessage
 import kotlinx.coroutines.launch
-import org.jetbrains.skia.EncodedImageFormat
-import org.jetbrains.skia.Image
-import org.jetbrains.skia.impl.use
 
 @Composable
 actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit {
@@ -32,9 +27,3 @@ actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit {
         }
     }
 }
-
-actual fun encodeHeroImage(bitmap: ImageBitmap): ByteArray? = runCatching {
-    Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
-        image.encodeToData(EncodedImageFormat.WEBP, 86)?.use { it.bytes }
-    }
-}.getOrNull()
