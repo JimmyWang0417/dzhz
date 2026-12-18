@@ -387,6 +387,11 @@ internal fun PhoneApp(rootBack: RootBack) {
                 navigator.selectBarTab(mainTabs, tab.id)
             }
             fun external(url: String) { scope.action { Host.call("external", url) } }
+            val links = remember(scope) {
+                object : androidx.compose.ui.platform.UriHandler {
+                    override fun openUri(uri: String) = external(uri)
+                }
+            }
             val bulletinScope = key(agent) { rememberCoroutineScope() }
             val announcements = remember(agent, bulletinScope) {
                 MobileBulletins(PHONE_VERSION, PHONE_CODE, bulletinScope, openUrl = ::external,
@@ -460,6 +465,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                 }
             }
             fun web(url: String) = open(AppRoute.Browser(url))
+            val openSettingsWeb by rememberUpdatedState<(String) -> Unit>(::web)
             fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
             FirstRunLogin(onboarding, identity.ready && !identity.unavailable, { loggedIn }, ::open)
             fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
@@ -504,7 +510,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                     } finally { busy = false }
                 }
             }
-            val host = remember(agent) { PhoneSettings(agent, notices, ::web, scheduleNotifications, plugins) { appearance++ } }
             val nav = ShellNavState(tabs, { target }, ::select,
                 accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
                 returningOf = { mainTabs.returning })
@@ -901,7 +906,19 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 contentTopPadding = inset, onActionsChange = { agentActions = it }, onNavIconChange = { leading = it },
                                             )
                                         }
-                                        current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
+                                        current == AppRoute.Settings -> {
+                                            CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
+                                                com.xjtu.toolbox.demo.MobileSettingsPage(
+                                                    store = settings, versionName = PHONE_VERSION,
+                                                    hasCredentials = loggedIn, demo = false,
+                                                    onBack = ::back, onAppearanceChanged = { appearance++ },
+                                                ) {
+                                                    remember(agent, notices, scheduleNotifications, plugins) {
+                                                        PhoneSettings(agent, notices, { openSettingsWeb(it) }, scheduleNotifications, plugins) { appearance++ }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         current != null && current in MobileGame.pages -> MobileGame.pages.getValue(current).Content(
                                             back = ::back, navigate = ::open,
                                             lobby = {
@@ -929,11 +946,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             DisposableEffect(surface) { onDispose { surface.close() } }
                                         }
                                         current == AppRoute.Community || current is AppRoute.CommunityPost -> {
-                                            val links = remember {
-                                                object : androidx.compose.ui.platform.UriHandler {
-                                                    override fun openUri(uri: String) = external(uri)
-                                                }
-                                            }
                                             CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides links) {
                                                 com.xjtu.toolbox.community.MobileCommunityScreen(
                                                     client = checkNotNull(com.xjtu.toolbox.community.communityClient),

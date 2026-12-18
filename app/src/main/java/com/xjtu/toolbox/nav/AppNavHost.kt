@@ -11,7 +11,7 @@ import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.DemoScoreSupplement
 import com.xjtu.toolbox.demo.withDemoCapabilities
 import com.xjtu.toolbox.demo.accounts
-import com.xjtu.toolbox.demo.rememberGuestSettingsHost
+import com.xjtu.toolbox.demo.MobileSettingsPage
 import com.xjtu.toolbox.demo.withDeveloperOptions
 import com.xjtu.toolbox.ui.components.PageWallpaperHost
 import com.xjtu.toolbox.shell.usesSharedPageWallpaper
@@ -110,7 +110,6 @@ import com.xjtu.toolbox.notification.AppNoticeSource
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.platform.keyValueStore
-import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.rememberAppSettingsHost
 import com.xjtu.toolbox.social.rememberAppMatch
@@ -935,12 +934,16 @@ private class PageEnv(
         page<AppRoute.Settings>(transition = expand(AppRoute.Settings::class)) {
             val context = androidx.compose.ui.platform.LocalContext.current
             val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
-            val guest = rememberGuestSettingsHost("v${com.xjtu.toolbox.BuildConfig.VERSION_NAME}")
-            SettingsScreen(
+            MobileSettingsPage(
+                versionName = com.xjtu.toolbox.BuildConfig.VERSION_NAME,
+                hasCredentials = loginState.hasCredentials, demo = demo != null,
+                guestOptions = { it.withDeveloperOptions(options) },
+                onBack = back,
                 openDeveloperPage = com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage,
                 onDeveloperPageOpened = { com.xjtu.toolbox.dev.DemoOptions.openDeveloperPage = false },
                 store = remember { SettingsStore(keyValueStore(SettingsStore.APP_SETTINGS_FILE)) },
-                host = if (demo == null && !loginState.hasCredentials) guest.withDeveloperOptions(options) else rememberAppSettingsHost(
+            ) {
+                rememberAppSettingsHost(
                     credentialStore = credentialStore,
                     onNetworkModeChanged = { loginState.onNetworkChanged() },
                     agentPage = { onAgentBack ->
@@ -953,9 +956,8 @@ private class PageEnv(
                             appearanceSection = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiAppearancePanel() }) else null,
                         )
                     },
-                ).let { if (demo != null) it.withDemoCapabilities() else it },
-                onBack = back,
-            )
+                ).let { if (demo != null) it.withDemoCapabilities() else it }
+            }
         }
         campus(AppRoute.Inbox)
         // 扫一扫：顶栏圆钮的落点。ROM 支持金标联盟一镜到底时由 sharedview.SeamlessPageActivity

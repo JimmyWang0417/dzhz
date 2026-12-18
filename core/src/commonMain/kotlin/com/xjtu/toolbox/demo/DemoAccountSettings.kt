@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.demo
 
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalUriHandler
 import com.xjtu.toolbox.account.AccountsController
 import com.xjtu.toolbox.account.DemoAccountsController
 import com.xjtu.toolbox.community.ConfirmDialog
@@ -61,26 +60,6 @@ fun SettingsHost.withDeveloperOptions(options: DemoAccountSettings, forced: Bool
             { showBriefMessage(if (options.unlock()) "开发者选项已打开" else "保存失败，请重试") }
         } else null
     }
-
-@Composable
-fun rememberGuestSettingsHost(version: String, onAppearanceChanged: () -> Unit = {}): SettingsHost {
-    val uri = LocalUriHandler.current
-    val notify by rememberUpdatedState(onAppearanceChanged)
-    return remember(version, uri) {
-        object : SettingsHost {
-            override val versionText = version
-            override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.DYNAMIC_COLOR, SettingsRow.NAV_STYLE)
-            override val changelog = emptyList<ChangelogEntry>()
-            override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
-            override val noticeSection = null
-            override val dataPrivacySection = null
-            override val updateSection = null
-            override val onNetworkModeChanged = null
-            override val onOpenUrl: (String) -> Unit = { uri.openUri(it) }
-            override fun onAppearanceChanged() = notify()
-        }
-    }
-}
 
 @Composable
 fun DeveloperOptions(
