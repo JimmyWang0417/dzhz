@@ -230,6 +230,8 @@ class ShellChecks(unittest.TestCase):
         for host in (app, apk_settings):
             self.assertIn(': MobileSettingsHost {', host)
             self.assertNotIn('override val honoredRows', host)
+            self.assertNotRegex(host, r'override\s+val\s+changelog\b')
+        self.assertIn('get() = ChangelogSource.entries', settings)
         self.assertIn('SettingsRow.entries.filterTo', settings)
         self.assertIn('HAPTICS,', settings)
         self.assertIn('SCHEDULE_ATTENDANCE,', settings)

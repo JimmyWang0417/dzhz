@@ -69,6 +69,11 @@ export class ScheduleNotice {
     return task
   }
 
+  private destination(context: common.UIAbilityContext): NoticeDestination {
+    const info = context.abilityInfo
+    return { bundleName: info.bundleName, moduleName: info.moduleName, name: info.name }
+  }
+
   private launch(destination: NoticeDestination, code: number, uri: string): Promise<WantAgent> {
     return wantAgent.getWantAgent({
       wants: [{
@@ -86,7 +91,7 @@ export class ScheduleNotice {
 
   async publishText(context: common.UIAbilityContext, value: string, body: string,
     active: () => boolean): Promise<void> {
-    return this.publishTextFor(context.abilityInfo, value, body, active)
+    return this.publishTextFor(this.destination(context), value, body, active)
   }
 
   async publishTextFor(destination: NoticeDestination, value: string, body: string,
@@ -143,7 +148,7 @@ export class ScheduleNotice {
         return
       }
       if (!active()) return
-      const launch = await this.launch(context.abilityInfo, id, notice.clickUri)
+      const launch = await this.launch(this.destination(context), id, notice.clickUri)
       if (!active()) return
       if (notice.expiresAt <= Date.now()) {
         await this.remove(id)
