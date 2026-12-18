@@ -94,14 +94,11 @@ private suspend fun resolveWebState(
         return WebState.Error("这个插件需要先登录校园账号才能使用 WebVPN。")
     }
     val cookies = if (demo) SiteCookies() else prepareCasSites(manager, record, loginState)
-    if (demo || !record.webVpnEnabled()) {
-        return WebState.Ready(
-            url = startUrl,
-            origins = manifest.webOrigins,
-            allowSubdomains = manifest.webAllowSubdomains,
-            cookies = cookies,
-        )
+    fun ready(): WebState.Ready {
+        val target = record.webTarget(WebVpnUtil.GATEWAY_ORIGIN, { WebVpnUtil.getVpnUrl(it) }, demo)
+        return WebState.Ready(target.url, target.origins, target.allowSubdomains, cookies)
     }
+    if (demo || !record.webVpnEnabled()) return ready()
 
     // WebVPN：探活；失效的话 ensureWebVpnClient 会在 App 内重新登录一次
     val client = withContext(Dispatchers.IO) {
@@ -110,12 +107,7 @@ private suspend fun resolveWebState(
     // 走 WebVPN 时页面全在网关域名下，白名单只能按网关放行
     // （网关本身就是边界，能访问什么由学校决定）
     return if (client != null) {
-        WebState.Ready(
-            url = WebVpnUtil.getVpnUrl(startUrl),
-            origins = listOf(WebVpnUtil.GATEWAY_ORIGIN),
-            allowSubdomains = true,
-            cookies = cookies,
-        )
+        ready()
     } else {
         WebState.Error("WebVPN 没登录上，校园账号可能过期了")
     }

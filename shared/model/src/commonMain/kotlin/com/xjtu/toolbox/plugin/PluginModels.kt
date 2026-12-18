@@ -270,3 +270,18 @@ fun PluginRecord.webVpnLocked(): Boolean =
 /** 真正挂给小岱的工具数：总开关开着时，去掉被单独关掉的。 */
 fun PluginRecord.enabledToolCount(): Int =
     if (!toolsEnabled) 0 else manifest.tools.count { it.name !in disabledTools }
+
+data class PluginWebTarget(val url: String, val origins: List<String>, val allowSubdomains: Boolean)
+
+fun PluginRecord.webTarget(
+    gatewayOrigin: String,
+    throughGateway: (String) -> String,
+    demo: Boolean = false,
+): PluginWebTarget {
+    require(enabled && manifest.isWeb && manifest.webStartUrl.isNotBlank())
+    return if (!demo && webVpnEnabled()) {
+        PluginWebTarget(throughGateway(manifest.webStartUrl), listOf(gatewayOrigin), true)
+    } else {
+        PluginWebTarget(manifest.webStartUrl, manifest.webOrigins, manifest.webAllowSubdomains)
+    }
+}

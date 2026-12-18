@@ -64,6 +64,9 @@ import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
+import com.xjtu.toolbox.plugin.MobilePluginsPage
+import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
+import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.mobileTextbookInitialTab
@@ -98,14 +101,6 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
     catch (_: Exception) { Host.notify("操作失败，请稍后重试") }
 }
 
-private val nativePages = setOf(
-    AppRoute.Main, AppRoute.QrScan, AppRoute.Schedule, AppRoute.Agent, AppRoute.SchoolCalendar, AppRoute.SchoolCourse,
-    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.DegreeProgress,
-    AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Transcript, AppRoute.JwappScore, AppRoute.CampusCard,
-    AppRoute.PaymentCode, AppRoute.Coupon, AppRoute.Lms(), AppRoute.Accounts, AppRoute.SsActivity, AppRoute.Judge, AppRoute.Attendance, AppRoute.Iclassface,
-    AppRoute.Settings, AppRoute.Community, AppRoute.Feedback, AppRoute.Tips, AppRoute.Inbox, AppRoute.Zyxf, AppRoute.TermReport,
-    AppRoute.Venue, AppRoute.Library, AppRoute.Fitness, AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Match,
-) + moreRoutes + MobileGame.pages.keys
 private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource {
     override suspend fun search(keyword: String): List<com.xjtu.toolbox.jiaocai.JiaocaiBook> =
         throw com.xjtu.toolbox.jiaocai1.Jiaocai1SignedOutException()
@@ -408,24 +403,35 @@ internal fun PhoneApp(rootBack: RootBack) {
                     recordLanded = ::recordLanded,
                     notify = { com.xjtu.toolbox.platform.showBriefMessage(it) },
                 ) { destination ->
-                    when {
-                        destination in nativePages || destination is AppRoute.Lms ||
-                            destination is AppRoute.CommunityPost || destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager ||
-                            destination is AppRoute.Jiaocai1Reader -> {
+                    when (destination) {
+                        is AppRoute.Browser -> openBrowser(destination, staticLink = destination == AppServices.XJTU_LINKS)
+                        is AppRoute.Plugin, is AppRoute.PluginTools -> Host.notify("此插件需要 Android DEX 运行环境")
+                        is AppRoute.PluginWeb -> {
+                            val source = navigator.current
+                            scope.action {
+                                val record = webRecord(destination.pluginId)
+                                val webTarget = record.webTarget("https://" + WebVpnUrl.INSTITUTION, vpn::toVpnUrl)
+                                val page = PhoneBrowser(webTarget.url, "", true, epoch, active?.accountId, webTarget)
+                                if (page.current() && navigator.current == source && !identity.unavailable) {
+                                    browser = page
+                                    onLanding()
+                                    navigator.land(mainTabs, browserPage, asPage = true) { }
+                                }
+                            }
+                        }
+                        else -> {
                             if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
                                 search.expanded = false
                             }
                             onLanding()
                             navigator.land(mainTabs, destination) { showPaymentCode = true }
                         }
-                        destination is AppRoute.Browser -> openBrowser(
-                            destination, staticLink = destination == AppServices.XJTU_LINKS,
-                        )
-                        else -> Host.notify("此功能暂未适配鸿蒙")
                     }
                 }
             }
             fun open(route: AppRoute) = navigate(route) {}
+            val pluginNavigate by rememberUpdatedState<(AppRoute) -> Unit>(::open)
+            val plugins = remember { OhosPluginHost { pluginNavigate(it) } }
             fun beginAgentVoice() {
                 voice.begin(agent.loadConfig().voiceKey) { text ->
                     AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
@@ -479,7 +485,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                     } finally { busy = false }
                 }
             }
-            val host = remember(agent) { PhoneSettings(agent, ::web, scheduleNotifications) { appearance++ } }
+            val host = remember(agent) { PhoneSettings(agent, ::web, scheduleNotifications, plugins) { appearance++ } }
             val nav = ShellNavState(tabs, { target }, ::select,
                 accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
                 returningOf = { mainTabs.returning })
@@ -660,6 +666,12 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 loginError = loginError, onLoginErrorChange = { loginError = it },
                                                 onRetryStorage = retryStorage,
                                             )
+                                        }
+                                        current == AppRoute.Plugins -> MobilePluginsPage(
+                                            plugins, ::back, { open(AppRoute.PluginDetail(it)) },
+                                        )
+                                        current is AppRoute.PluginDetail -> key(current.pluginId) {
+                                            MobilePluginDetailScreen(plugins, current.pluginId, ::back)
                                         }
                                         current == AppRoute.Accounts -> AccountManagerScreen(
                                             accountManager = accounts, activeAccountId = active?.accountId,
@@ -1381,8 +1393,12 @@ private class PhoneSettings(
     private val agent: AgentHost,
     override val onOpenUrl: (String) -> Unit,
     private val scheduleNotifications: ScheduleNotifications,
+    private val plugins: OhosPluginHost,
     private val refresh: () -> Unit,
 ) : SettingsHost {
+    override val pluginsPage: @Composable (() -> Unit) -> Unit = { onBack ->
+        MobilePluginsPage(plugins, onBack, { plugins.open(AppRoute.PluginDetail(it)) })
+    }
     override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.BROWSER_DARK, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
         SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.HAPTICS, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)

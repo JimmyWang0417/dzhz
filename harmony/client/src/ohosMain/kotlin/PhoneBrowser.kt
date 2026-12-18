@@ -14,6 +14,8 @@ import com.xjtu.toolbox.browser.shareableUrl
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -24,6 +26,7 @@ internal class PhoneBrowser(
     private val staticLink: Boolean,
     private val epoch: Long,
     private val accountId: String?,
+    private val target: com.xjtu.toolbox.plugin.PluginWebTarget? = null,
 ) {
     private var id = 0
     private var lastArea: String? = null
@@ -62,6 +65,10 @@ internal class PhoneBrowser(
         put("height", bounds.height)
         put("hidden", bounds.isEmpty || menuOpen || failure != null)
         put("staticLink", staticLink)
+        target?.let {
+            put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
+            put("allowSubdomains", it.allowSubdomains)
+        }
         put("desktop", desktop)
         put("dark", darkTheme && siteDark && !BrowserPreferences.shouldSkip(url))
     }.toString()
@@ -86,7 +93,7 @@ internal class PhoneBrowser(
         siteDark = BrowserPreferences.enabled(url)
         progress = 0f
         failure = null
-        lms.beginWeb()
+        if (target == null) lms.beginWeb()
         return try {
             val firstArea = area()
             lastArea = firstArea
@@ -103,7 +110,7 @@ internal class PhoneBrowser(
                 menuOpen = false
                 lastArea = null
             }
-            lms.endWeb()
+            if (target == null) lms.endWeb()
         }
     }
 

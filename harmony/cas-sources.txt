@@ -99,3 +99,4 @@
 **/plugin/PluginToolSchema.kt
 **/plugin/PluginInspection.kt
 **/plugin/PluginDownload.kt
+**/plugin/PluginArchiveStore.kt

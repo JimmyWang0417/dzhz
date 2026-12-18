@@ -548,6 +548,24 @@ if (baseline) {
     assert.equal(host.page.allowsNavigation(web(3), 'https://other.xjtu.edu.cn/'), true)
   })
 
+  test('signed origin rules restrict campus and external navigation, including after a resize', async () => {
+    const host = setup()
+    host.show()
+    const policy = { staticLink: true, origins: ['https://fixture.xjtu.edu.cn', 'https://example.org:8443'], allowSubdomains: true }
+    const item = { ...web(1), body: webArea(policy) }
+    host.enqueue(item)
+    await host.flush()
+    assert.equal(host.page.webRequests[0].id, 1)
+    assert.equal(host.page.allowsNavigation(item, 'https://a.example.org:8443/path'), true)
+    assert.equal(host.page.allowsNavigation(item, 'https://fixture.xjtu.edu.cn:443/'), true)
+    host.enqueue({ id: 0, op: 'webBounds', value: '1', body: webArea({ ...policy, origins: [] }) })
+    await host.flush()
+    for (const bad of ['https://other.xjtu.edu.cn/', 'http://fixture.xjtu.edu.cn/', 'https://example.org/',
+      'https://fakeexample.org:8443/', 'https://example.org:8443@fake.org/', 'https://example.org:8443\\@fake.org/']) {
+      assert.equal(host.page.allowsNavigation(item, bad), false)
+    }
+  })
+
   test('legacy login and HTTP commands are rejected by the host', async () => {
     const host = setup()
     host.show()

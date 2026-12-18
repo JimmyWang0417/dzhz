@@ -2,6 +2,16 @@
 
 依据[市场目录](https://github.com/xjtu-dzhz/dzhz-server/blob/HEAD/services/web/public/plugin-market.json) 2026-12-15 23:28:17 +08:00 快照。下表链接定位到对应发布标签。逐包核对了市场大小、SHA-256、原始清单的 ECDSA/SHA-256 签名和清单所列文件的长度与摘要。公钥来自包内，首次信任仍需用户判断。离线检查未加载插件代码。
 
+## 鸿蒙接入范围
+
+| 入口 | 已接入代码 | 待验证或受限 |
+| --- | --- | --- |
+| Plugins、PluginDetail | 复用原移动端列表、市场、详情和安装确认。市场与手选 ZIP 共用签名和文件校验。已确认的普通网页包保存在应用私有目录 | 在设备上检查选择器取消、覆盖升级、重启、卸载及签名验证 |
+| PluginWeb | 打开前重新检查已安装包，沿用网页地址与 WebVPN 选择，浏览器主框架按声明的来源限制跳转 | 不接插件专属 CAS，相关包拒绝安装。WebVPN 只做地址转换，未实现与 Android 相同的会话预热和 Cookie 交接，网关可能要求重新认证 |
+| Plugin、PluginTools | 标明 Android DEX 的平台限制 | 未加载 DEX、未运行市场代码、未开放工具调用或网页脚本注入 |
+
+ZIP 只读取单磁盘 ZIP32 中未加密的存储和 Deflate 条目。读取使用 CPF 的系统 zlib。包内路径不会成为本机路径。写入新版本后再替换注册表，注册表写入失败保留旧版本。重启时只清理注册表未引用的版本包。设备断电、存储空间不足与真实系统回执仍待验证。
+
 ## 构建与运行的分界
 
 [模板的构建任务](https://github.com/xjtu-dzhz/dzhz-plugin-template/blob/v1.0.2/.github/workflows/build.yml) 调用 Android Gradle 的 assembleDebug，再用 package.py 把 plugin.apk、清单、签名和附加资源封入 ZIP。七个代码插件都依赖 Android 的 plugin-api 模块。其同步任务会在缺少源码时拉取宿主 API，多数指向 dev，番茄钟固定了提交。核对版本时要同时看实际生成的包。彭康的发布任务直接校验并发布已有 ZIP。教材助手和番茄钟的标签中有打包脚本，未见发布工作流。

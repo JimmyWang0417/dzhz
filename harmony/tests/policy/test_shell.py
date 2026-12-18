@@ -56,7 +56,8 @@ class ShellChecks(unittest.TestCase):
         for sample in ('AppRoute.Judge to "https://a.example/"', 'showPlugins = false',
                        'showStudentInfo=false', 'override val openableRouteIds get() = supported',
                        'BottomBarRules(openableRouteIds = nativePages.map { it.id }.toSet())',
-                       'override val bottomBarRules = localRules'):
+                       'override val bottomBarRules = localRules',
+                       'private val nativePages = setOf(AppRoute.Main)'):
             self.assertTrue(list(findings('PhoneApp.kt', sample)))
 
 

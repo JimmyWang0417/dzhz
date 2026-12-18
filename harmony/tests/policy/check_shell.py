@@ -224,6 +224,8 @@ def findings(path, text):
             yield 'route substitute or hidden profile entry'
         if re.search(r'override\s+val\s+(?:openableRouteIds|bottomBarRules)\b|\bBottomBarRules\s*\(', text):
             yield 'independent home route filter'
+        if re.search(r'\b(?:nativePages|supportedRoutes|openableRoutes)\s*=\s*(?:setOf|listOf)\s*\(', text):
+            yield 'independent supported route list'
         for name in COMPOSABLE.findall(ui_text):
             yield 'Compose ' + name
     else:

@@ -8,14 +8,15 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.util.Base64
 import kotlin.test.*
+import kotlinx.coroutines.test.runTest
 
 class PluginInspectionTest {
     private val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
     private val payload = "示例".encodeToByteArray()
     private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
-    private fun archive(size: Long = payload.size.toLong()): MutableMap<String, ByteArray> {
+    private fun archive(size: Long = payload.size.toLong(), version: Int = 1): MutableMap<String, ByteArray> {
         val key = Base64.getEncoder().encodeToString(keys.public.encoded)
-        val bytes = """{"id":"test.web","name":"测试","versionCode":1,"type":"web","pubkey":"$key",
+        val bytes = """{"id":"test.web","name":"测试","versionCode":$version,"type":"web","pubkey":"$key",
             "web":{"startUrl":"https://example.org/","origins":["https://example.org"]},
             "files":[{"path":"asset","size":$size,"sha256":"${hash(payload)}"}]}""".encodeToByteArray()
         val sig = Signature.getInstance("SHA256withECDSA").run {
@@ -113,5 +114,79 @@ class PluginInspectionTest {
         assertTrue(update.isUpdate)
         assertFailsWith<IllegalStateException> { update.requireCurrent(emptyList()) }
         assertFailsWith<IllegalStateException> { update.requireCurrent(listOf(installed.copy(enabled = false))) }
+    }
+
+    private class MemoryFiles : PluginFiles {
+        val values = mutableMapOf<String, ByteArray>()
+        var failRegistry = false
+        override fun read(key: String, limit: Int) = values[key]?.copyOf()
+        override fun replace(key: String, bytes: ByteArray) {
+            if (failRegistry && key == "registry.json") error("disk full")
+            values[key] = bytes.copyOf()
+        }
+        override fun remove(key: String) { values.remove(key) }
+        override fun names() = values.keys.toList()
+    }
+
+    private fun storage(files: MemoryFiles) = PluginArchiveStore(files, 109,
+        { PluginArchive(it, JvmZipCodec, 0).inspected }, { if (it.isWeb) null else "unsupported" })
+
+    @Test fun installRestartInterruptedUpgradeAndUninstall() = runTest {
+        val disk = MemoryFiles()
+        val first = storage(disk)
+        val one = first.prepare(testZip(archive()))
+        assertTrue(disk.values.isEmpty())
+        first.commit(one)
+        val previous = first.records.value.single()
+        val second = first.prepare(testZip(archive(version = 2)))
+        disk.failRegistry = true
+        assertFailsWith<IllegalStateException> { first.commit(second) }
+        assertEquals(previous, first.records.value.single())
+        assertFalse("test.web-2.zip" in disk.values)
+        disk.failRegistry = false
+        disk.values["test.web-2.zip"] = second.archive
+        val restarted = storage(disk)
+        restarted.refresh()
+        assertFalse("test.web-2.zip" in disk.values)
+        assertEquals(previous.manifest, restarted.verifyInstalled(previous).runtime)
+        restarted.commit(second)
+        assertFalse("test.web-1.zip" in disk.values)
+        assertFailsWith<IllegalArgumentException> { restarted.prepare(testZip(archive())) }
+        restarted.update("test.web") { it.copy(enabled = false) }
+        assertFalse(restarted.records.value.single().enabled)
+        restarted.update("test.web") { null }
+        assertEquals(setOf("registry.json"), disk.values.keys)
+        val after = storage(disk)
+        after.refresh()
+        assertTrue(after.records.value.isEmpty())
+    }
+
+    @Test fun staleConsentWrongCatalogAndDamagedRegistryFailClosed() = runTest {
+        val disk = MemoryFiles()
+        val manager = storage(disk)
+        val bytes = testZip(archive())
+        val offer = MarketEntry("test.web", "Web", "", true, "1", "Author", versionCode = 1)
+        for (wrong in listOf(offer.copy(id = "bad.id"), offer.copy(isWeb = false), offer.copy(versionCode = 2))) {
+            assertFailsWith<IllegalArgumentException> { manager.prepare(bytes, wrong) }
+        }
+        val review = manager.prepare(bytes, offer)
+        manager.commit(review)
+        assertFailsWith<IllegalStateException> { manager.commit(review) }
+        disk.values["registry.json"] = byteArrayOf(1)
+        val restarted = storage(disk)
+        assertFails { restarted.refresh() }
+        assertTrue("test.web-1.zip" in disk.values)
+        assertFails { restarted.prepare(bytes) }
+    }
+
+    @Test fun signedWebNavigationUsesManifestAndUserVpnChoice() {
+        val signed = inspect(archive())
+        val item = PluginRecord(id = signed.runtime.id, versionCode = 1, versionName = "1",
+            manifest = signed.runtime.copy(webVpn = "optional_on"))
+        assertEquals(listOf("https://gateway.example.org"), item.webTarget("https://gateway.example.org", { "vpn" }).origins)
+        val direct = item.copy(vpnOverride = false).webTarget("https://gateway.example.org", { fail() })
+        assertEquals(signed.runtime.webStartUrl, direct.url)
+        assertEquals(signed.runtime.webOrigins, direct.origins)
+        assertFails { item.copy(enabled = false).webTarget("", { fail() }) }
     }
 }

@@ -134,6 +134,31 @@ async function selectedBytes(uri: string, limit: number, active: () => boolean =
   }
 }
 
+async function pickArchive(context: common.UIAbilityContext, token: string, limit: number,
+  active: () => boolean, ready: () => Promise<boolean>): Promise<string> {
+  if (!exportToken.test(token) || !Number.isSafeInteger(limit) || limit <= 0) throw new Error('文件参数无效')
+  const files = await new picker.DocumentViewPicker(context).select({
+    maxSelectNumber: 1, fileSuffixFilters: ['ZIP|.zip']
+  })
+  if (files.length === 0 || !await ready() || !active()) return ''
+  const bytes = await selectedBytes(files[0], limit, active)
+  if (!active()) return ''
+  if (!bytes.length) throw new Error('文件为空')
+  const path = context.filesDir + '/import-' + token + '.part'
+  const dest = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC)
+  let delivered = false
+  try {
+    await writeBytesAndClose(dest, bytes)
+    if (!active()) return ''
+    delivered = true
+    return token
+  } finally {
+    if (!delivered) {
+      try { await fs.unlink(path) } catch (_) {}
+    }
+  }
+}
+
 async function pickText(context: common.UIAbilityContext): Promise<string> {
   const files = await new picker.DocumentViewPicker(context).select({
     maxSelectNumber: 1,
@@ -252,6 +277,8 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return saveText(context, value, body ?? '岱宗课表.ics')
     case 'shareIcs':
       return shareIcs(context, value, body ?? '')
+    case 'pickArchive':
+      return pickArchive(context, value, Number(body), active, ready)
     case 'pickText':
       return pickText(context)
     case 'pickImages':

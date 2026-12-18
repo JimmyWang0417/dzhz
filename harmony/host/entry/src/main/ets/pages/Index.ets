@@ -32,6 +32,8 @@ interface BrowserArea {
   height: number
   hidden: boolean
   staticLink: boolean
+  origins?: string[]
+  allowSubdomains?: boolean
   desktop: boolean
   dark: boolean
 }
@@ -45,7 +47,27 @@ function browserArea(body: string): BrowserArea {
     typeof area.desktop !== 'boolean' || typeof area.dark !== 'boolean') {
     throw new Error('网页显示区域无效')
   }
+  if (area.origins !== undefined && (!area.staticLink || !Array.isArray(area.origins) ||
+    typeof area.allowSubdomains !== 'boolean' ||
+    !area.origins.every((origin: string) => typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)))) {
+    throw new Error('网页来源无效')
+  }
   return area
+}
+
+function matchesOrigin(url: string, origins: string[], subdomains: boolean): boolean {
+  if (/[\s\\\x00-\x1f]/.test(url)) return false
+  const address = /^https:\/\/([a-z0-9.-]+)(?::([0-9]+))?(?:[/?#]|$)/i.exec(url)
+  if (!address) return false
+  const host = address[1].toLowerCase()
+  const port = Number(address[2] ?? '443')
+  if (port < 1 || port > 65535) return false
+  if (origins.length === 0) return true
+  return origins.some((origin: string) => {
+    const parts = origin.slice(8).split(':')
+    return port === Number(parts[1] ?? '443') &&
+      (host === parts[0] || (subdomains && host.endsWith('.' + parts[0])))
+  })
 }
 
 const DESKTOP_VIEWPORT = "(function(){var m=document.querySelector('meta[name=viewport]');" +
@@ -157,7 +179,8 @@ struct Index {
     const browser = this.browser
     if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
     const next = browserArea(command.body ?? '')
-    if (next.staticLink !== browser.staticLink) return
+    if (next.staticLink !== browser.staticLink || next.allowSubdomains !== browser.allowSubdomains ||
+      JSON.stringify(next.origins) !== JSON.stringify(browser.origins)) return
     this.browser = next
     if (browser.desktop === next.desktop) return
     if (next.desktop) this.applyDesktop(current)
@@ -180,6 +203,8 @@ struct Index {
   }
 
   private allowsNavigation(request: Command, url: string, currentArea?: BrowserArea): boolean {
+    const policy = currentArea ?? this.browser
+    if (policy?.origins !== undefined) return matchesOrigin(url, policy.origins, policy.allowSubdomains === true)
     if (campus(request.value)) return campus(url)
     // Static public links have no school session. Restrict main-frame navigation to the initial HTTPS origin.
     if (!(currentArea ?? this.browser)?.staticLink || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
@@ -527,6 +552,7 @@ struct Index {
             if (!this.exports.delete(command.id)) return
           }
           break
+        case 'pickArchive':
         case 'pickImages':
           this.exports.add(command.id)
           try {

@@ -254,3 +254,48 @@ test('cancellation, short copy, or sheet failure removes only the private share 
     assert.deepEqual(state.removed, [imagePath, imageDir])
   }
 })
+
+test('archive picker stages only the selected bounded file and cleans cancelled handoffs', async () => {
+  for (const outcome of ['ok', 'cancel', 'late', 'oversize', 'short', 'writeFailure']) {
+    const open = new Set(), removed = [], writes = []
+    let active = true
+    const path = '/private/import-' + token + '.part'
+    const run = runInNewContext(script, {
+      picker: { DocumentViewPicker: class {
+        async select(config) {
+          assert.equal(config.maxSelectNumber, 1)
+          return outcome === 'cancel' ? [] : [uri]
+        }
+      } },
+      fs: {
+        OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, CREATE: 2, TRUNC: 4 },
+        async open(file, flags) {
+          assert.equal(file, flags === 0 ? uri : path)
+          open.add(file)
+          return { fd: file }
+        },
+        async stat() { return { size: outcome === 'oversize' ? 5 : 4 } },
+        async read(fd, buffer) {
+          assert.equal(fd, uri)
+          new Uint8Array(buffer).set([1, 2, 3, 4])
+          return outcome === 'short' ? 0 : 4
+        },
+        async write(fd, data) {
+          assert.equal(fd, path)
+          if (outcome === 'writeFailure') throw Error('disk full')
+          if (outcome === 'late') active = false
+          writes.push(...new Uint8Array(data))
+          return data.byteLength
+        },
+        async close(file) { assert.ok(open.delete(file.fd)) },
+        async unlink(name) { removed.push(name) },
+      },
+    })
+    const result = run({ filesDir: '/private' }, 'pickArchive', token, '4', () => active)
+    if (['oversize', 'short', 'writeFailure'].includes(outcome)) await assert.rejects(result)
+    else assert.equal(await result, outcome === 'ok' ? token : '')
+    assert.equal(open.size, 0)
+    assert.deepEqual(removed, ['late', 'writeFailure'].includes(outcome) ? [path] : [])
+    if (outcome === 'ok') assert.deepEqual(writes, [1, 2, 3, 4])
+  }
+})
