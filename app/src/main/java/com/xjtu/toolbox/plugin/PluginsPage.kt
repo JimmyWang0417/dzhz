@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
+import java.text.NumberFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -1087,6 +1088,9 @@ private fun MarketAction(status: MarketStatus) {
     )
 }
 
+private fun MarketEntry.downloadCountLabel(): String? =
+    downloadCount?.let { "下载量 ${NumberFormat.getIntegerInstance().format(it)}" }
+
 /** 横滑精选卡：图标 + 名字作者，两行简介，底下类型与操作。 */
 @Composable
 private fun FeaturedCard(
@@ -1115,7 +1119,7 @@ private fun FeaturedCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = entry.author,
+                        text = listOfNotNull(entry.downloadCountLabel(), entry.author.takeIf { it.isNotBlank() }).joinToString(" · "),
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
@@ -1177,7 +1181,8 @@ private fun MarketRow(entry: MarketEntry, status: MarketStatus, onClick: () -> U
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = listOf(entry.author, entry.version).filter { it.isNotBlank() }.joinToString(" · "),
+                    text = listOfNotNull(entry.downloadCountLabel(), entry.author, entry.version)
+                        .filter { it.isNotBlank() }.joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
@@ -1624,6 +1629,14 @@ internal fun DetailPage(
                                 },
                             )
                         }
+                    }
+                    market?.downloadCountLabel()?.let { label ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "$label · 仅统计 GitHub Release 附件",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     }
                     val summary = manifest?.summary?.ifBlank { null } ?: market?.summary.orEmpty()
                     if (summary.isNotBlank()) {

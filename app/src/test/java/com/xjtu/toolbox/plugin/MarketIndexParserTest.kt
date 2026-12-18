@@ -2,6 +2,7 @@ package com.xjtu.toolbox.plugin
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -60,5 +61,21 @@ class MarketIndexParserTest {
             """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e/a.zip","tags":["生活","工具"]}]}""",
         )
         assertEquals(listOf("生活", "工具"), index.tags)
+    }
+
+    @Test
+    fun downloadCountAcceptsZeroAndLeavesInvalidOrMissingValuesUnknown() {
+        fun parse(fields: String) = MarketIndexParser.parse(
+            """{"schema":1,"plugins":[{"id":"a.b","name":"n","type":"web","download":"https://e/a.zip"$fields}]}""",
+        ).entries.single()
+
+        val entry = parse(""","downloadCount":9876543210,"downloadCountUpdatedAt":"2026-12-17T02:00:00Z"""")
+        assertEquals(9876543210L, entry.downloadCount)
+        assertEquals("2026-12-17T02:00:00Z", entry.downloadCountUpdatedAt)
+        assertEquals(0L, parse(""","downloadCount":0""").downloadCount)
+        assertNull(parse("").downloadCount)
+        for (value in listOf("-1", "null", "1.5", "\"42\"", "true", "{}")) {
+            assertNull(parse(""","downloadCount":$value""").downloadCount)
+        }
     }
 }
