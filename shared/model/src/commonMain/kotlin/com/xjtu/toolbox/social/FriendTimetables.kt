@@ -34,15 +34,15 @@ class FriendTimetables private constructor(
         private val store by lazy { keyValueStore("friend_timetables") }
         private val lock = Any()
         private var changes by singletonState { mutableIntStateOf(0) }
-        val active = FriendTimetables(AccountContext::safeSuffix) { true }
+        val active = FriendTimetables({ AccountContext.scheduleSuffix(AccountContext.activeAccountId) }) { true }
 
         fun forAccount(accountId: String, isCurrent: () -> Boolean): FriendTimetables {
-            val key = AccountContext.suffixFor(accountId.ifEmpty { null })
+            val key = AccountContext.scheduleSuffix(accountId.ifEmpty { null })
             return FriendTimetables({ key }, isCurrent)
         }
 
         fun clearAccount(accountId: String) = synchronizedBlock(lock) {
-            val key = AccountContext.suffixFor(accountId)
+            val key = AccountContext.scheduleSuffix(accountId)
             store.putString("list$key", null)
             store.putString("overlay$key", null)
             changes += 1

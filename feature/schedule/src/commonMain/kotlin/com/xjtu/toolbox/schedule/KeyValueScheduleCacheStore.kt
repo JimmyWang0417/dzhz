@@ -14,6 +14,8 @@ class KeyValueScheduleCacheStore(
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ScheduleCacheStore {
 
+    override val courseColorOwner get() = timetable?.courseColorOwner ?: super.courseColorOwner
+
     private val changes = MutableStateFlow(0L)
     val revision = changes.asStateFlow()
 

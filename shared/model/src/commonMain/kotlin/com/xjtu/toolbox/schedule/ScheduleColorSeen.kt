@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 
 /**
  * 「日程里出现过的课名」这张小表。
@@ -14,29 +15,61 @@ import com.xjtu.toolbox.platform.keyValueStore
  * - 读到课表缓存时（[ScheduleCache.readCourses]：首页统计、日程页、屁岱都走它）；
  * - 用户加 / 改自建日程时（日程页的 `ScheduleViewModel`；自建日程不在课表缓存里）。
  *
- * 只增不减（上限 [LIMIT] 个课名），跨学期留着 —— 换回去还能接着挑同几个色。
+ * 只增不减（上限 200 个课名），跨学期留着 —— 换回去还能接着挑同几个色。
  * 按账号分开存（`course_colors_seen<账号后缀>`），和 `course_colors` 同一个规矩。
  */
 object ScheduleColorSeen {
+    fun names(): List<String> = CourseColorOwner.current().names()
+    fun note(courses: Collection<String>) = CourseColorOwner.current().note(courses)
+}
 
-    private const val KEY = "names"
+/** Capture the destination before reading a timetable or opening a picker. */
+class CourseColorOwner(accountId: String?, private val isCurrent: () -> Boolean) {
+    private val suffix = AccountContext.scheduleSuffix(accountId)
 
-    /** 最多记多少个课名：够盖几个学期，又不至于把这个 store 越写越大。 */
-    private const val LIMIT = 200
+    companion object {
+        private const val LIMIT = 200
+        private const val KEY = "names"
+        private val lock = Any()
 
-    private fun store() = keyValueStore("course_colors_seen" + AccountContext.safeSuffix())
+        fun current(): CourseColorOwner {
+            val epoch = AccountContext.switchEpoch
+            val account = AccountContext.activeAccountId
+            return CourseColorOwner(account) {
+                epoch == AccountContext.switchEpoch && account == AccountContext.activeAccountId
+            }
+        }
 
-    /** 一行一个课名（课名里不会有换行；Web 那份「字符串集合」是按逗号拆的，不能用）。 */
-    fun names(): List<String> =
-        store().getString(KEY)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+        fun clearAccount(accountId: String) = synchronizedBlock(lock) {
+            require(accountId.isNotEmpty())
+            val suffix = AccountContext.scheduleSuffix(accountId)
+            keyValueStore("course_colors_seen$suffix").clear()
+            keyValueStore("course_colors$suffix").clear()
+        }
+    }
 
-    /** 记下这一批课名；没有新的名字就不写盘。 */
+    private fun readNames() = keyValueStore("course_colors_seen$suffix")
+        .getString(KEY)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+    fun names(): List<String> = if (isCurrent()) readNames().takeIf { isCurrent() }.orEmpty() else emptyList()
+
     fun note(courses: Collection<String>) {
-        val clean = courses.map { it.trim() }.filter { it.isNotEmpty() }
+        val clean = courses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (clean.isEmpty()) return
-        val before = names()
-        val fresh = clean.distinct().filter { it !in before }
-        if (fresh.isEmpty()) return
-        store().putString(KEY, (before + fresh).takeLast(LIMIT).joinToString("\n"))
+        synchronizedBlock(lock) {
+            if (!isCurrent()) return@synchronizedBlock
+            val before = readNames()
+            val fresh = clean.filterNot { it in before }
+            if (fresh.isNotEmpty() && isCurrent()) {
+                keyValueStore("course_colors_seen$suffix").putString(KEY, (before + fresh).takeLast(LIMIT).joinToString("\n"))
+            }
+        }
+    }
+
+    fun saveColor(name: String, argb: Int?): Boolean = synchronizedBlock(lock) {
+        if (!isCurrent()) return@synchronizedBlock false
+        val store = keyValueStore("course_colors$suffix")
+        if (argb == null) store.remove(name.trim()) else store.putInt(name.trim(), argb)
+        true
     }
 }

@@ -43,6 +43,13 @@ object AccountContext {
     /** 用于文件名/SharedPreferences 名的安全化账号后缀（当前激活账号）。 */
     fun safeSuffix(): String = suffixFor(activeAccountId)
 
+    /** Keep existing alphanumeric keys. Never reuse a lossy legacy key shared by e.g. a-b and a_b. */
+    fun scheduleSuffix(accountId: String?): String = when {
+        accountId.isNullOrEmpty() -> "default"
+        accountId.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } -> "_$accountId"
+        else -> "v2_" + com.xjtu.toolbox.platform.base64UrlEncode(accountId.encodeToByteArray())
+    }
+
     /** 指定账号的后缀。 */
     fun suffixFor(accountId: String?): String {
         val id = accountId ?: return "default"

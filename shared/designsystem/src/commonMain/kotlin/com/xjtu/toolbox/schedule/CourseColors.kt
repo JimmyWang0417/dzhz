@@ -42,7 +42,7 @@ object CourseColors {
 
     val revision: Int get() = version
 
-    private fun store() = keyValueStore("course_colors" + AccountContext.safeSuffix())
+    private fun store() = keyValueStore("course_colors" + AccountContext.scheduleSuffix(AccountContext.activeAccountId))
 
     fun of(courseName: String): Color? {
         if (version < 0) return null
@@ -53,10 +53,11 @@ object CourseColors {
 
     /** [color] 为 null 恢复默认。 */
     fun set(courseName: String, color: Color?) {
-        val key = courseName.trim()
-        val s = store()
-        if (color == null) s.remove(key) else s.putInt(key, color.toArgb())
-        version++
+        set(courseName, color, CourseColorOwner.current())
+    }
+
+    fun set(courseName: String, color: Color?, owner: CourseColorOwner) {
+        if (owner.saveColor(courseName, color?.toArgb())) version++
     }
 
     /**
@@ -107,6 +108,7 @@ fun rememberCourseColors(names: List<String>): Map<String, Color> {
 
 @Composable
 fun CourseColorDialog(courseName: String, current: Color, agenda: Boolean = false, onDismiss: () -> Unit) {
+    val owner = remember { CourseColorOwner.current() }
     CourseColorPickerDialog(
         title = if (agenda) "日程颜色" else "课程颜色",
         // 按名称存，同名日程一起换
@@ -114,7 +116,7 @@ fun CourseColorDialog(courseName: String, current: Color, agenda: Boolean = fals
         initial = current,
         onDismiss = onDismiss,
         onConfirm = { picked ->
-            CourseColors.set(courseName, picked)
+            CourseColors.set(courseName, picked, owner)
             onDismiss()
         },
     )

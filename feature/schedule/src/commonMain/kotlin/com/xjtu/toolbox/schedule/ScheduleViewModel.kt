@@ -246,9 +246,13 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
         // 日程里出现过的课名交给 ScheduleColorSeen：收纳里给自建待办挑色时，列的就是这些课的颜色
         // （自选色 + 按课名哈希的默认色）。教务课由课表缓存的读取顺手记，这里补上「自建日程」那部分。
         if (host.rememberCourseNames) viewModelScope.launch {
-            snapshotFlow { courses.map { it.courseName } + customCourses.map { it.courseName } }
+            snapshotFlow { accountId to (courses.map { it.courseName } + customCourses.map { it.courseName }) }
                 .distinctUntilChanged()
-                .collect { names -> withContext(host.io) { ScheduleColorSeen.note(names) } }
+                .collect { (account, names) ->
+                    if (account != accountId) return@collect
+                    val owner = cache.courseColorOwner
+                    withContext(host.io) { owner.note(names) }
+                }
         }
     }
 

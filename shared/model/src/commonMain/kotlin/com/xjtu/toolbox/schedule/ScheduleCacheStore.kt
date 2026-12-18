@@ -4,6 +4,8 @@ import com.xjtu.toolbox.util.AppJson
 
 /** 「课表族落盘缓存」这条缝：原始 JSON 字符串 + TTL 两个动作，别的一律不管。 */
 interface ScheduleCacheStore {
+    /** A bound cache can outlive an account switch while its last read finishes. */
+    val courseColorOwner: CourseColorOwner get() = CourseColorOwner.current()
 
     /** 读一段 JSON；不存在、读写错误、或**已过 [ttlMs]**（实现应当顺手把它删掉）返回 null。 */
     fun readJson(key: String, ttlMs: Long): String?

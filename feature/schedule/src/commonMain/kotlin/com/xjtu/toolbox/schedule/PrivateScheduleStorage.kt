@@ -12,6 +12,7 @@ class PrivateScheduleStorage(
     accountId: String?,
     private val isCurrent: () -> Boolean,
 ) {
+    internal val courseColorOwner = CourseColorOwner(accountId, isCurrent)
     private val name = namespace(accountId)
     private val file by lazy { keyValueStore(name, retainCorruptCopy = false) }
 

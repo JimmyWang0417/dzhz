@@ -43,6 +43,40 @@ class PrivateScheduleStorageTest {
     }
 
     @Test
+    fun coursePaletteFollowsTheCacheOwnerAndRejectsRetiredWriters() = runTest {
+        inStorageRoot {
+            var live = true
+            val first = cache(schedule("a-b") { live })
+            val second = cache(schedule("a_b"))
+            val guest = cache(schedule(null))
+            val colors = first.courseColorOwner
+            val courses = listOf(CourseItem(courseName = "  合成演示  ", weekBits = "10", dayOfWeek = 1))
+            ScheduleCache.writeRawCourses(first, term, courses)
+            ScheduleCache.readCourses(first, term, rememberCourseNames = false)
+            assertEquals(emptyList(), colors.names())
+            ScheduleCache.readCourses(first, term)
+            colors.note(listOf("合成演示", "自建日程"))
+            assertEquals(listOf("合成演示", "自建日程"), colors.names())
+            assertEquals(true, colors.saveColor("合成演示", 42))
+            second.courseColorOwner.note(listOf("乙"))
+            guest.courseColorOwner.note(listOf("访客"))
+            val prefs = com.xjtu.toolbox.account.AccountPreferences
+            prefs.clearSavedData("a-b", setOf("prefs:course_colors"))
+            assertEquals(listOf("合成演示", "自建日程"), colors.names())
+            prefs.clearSavedData("a-b")
+            assertEquals(emptyList(), colors.names())
+            assertEquals(listOf("乙"), second.courseColorOwner.names())
+            live = false
+            PrivateScheduleStorage.clearAccount("a-b")
+            colors.note(listOf("迟到的课名"))
+            assertEquals(false, colors.saveColor("合成演示", 55))
+            assertEquals(emptyList(), cache(schedule("a-b")).courseColorOwner.names())
+            assertEquals(listOf("乙"), second.courseColorOwner.names())
+            assertEquals(listOf("访客"), guest.courseColorOwner.names())
+        }
+    }
+
+    @Test
     fun reopensDiskSnapshotWithTimetableExamAndCustomCourseOnly() = runTest {
         inStorageRoot { root ->
             val storage = schedule("synthetic-account")

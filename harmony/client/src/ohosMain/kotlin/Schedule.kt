@@ -14,7 +14,6 @@ internal class PhoneScheduleHost(
 ) : MobileScheduleHost, ScheduleSession, ScheduleLogin {
     override val studentId = accountId
     override val hasCredentials get() = isLoggedIn
-    override val rememberCourseNames = false
     override val friendTimetables = com.xjtu.toolbox.social.FriendTimetables.forAccount(accountId, ::isCurrent)
     override val session get() = this
     override val login get() = this

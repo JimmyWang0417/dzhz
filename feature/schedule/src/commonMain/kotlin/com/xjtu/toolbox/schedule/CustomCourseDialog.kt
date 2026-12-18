@@ -107,6 +107,7 @@ fun CustomCourseDialog(
     }
     val teacher = existing?.teacher.orEmpty()
     val useSavedColors = LocalUseSavedCourseColors.current
+    val colorOwner = remember { CourseColorOwner.current() }
     var color by remember(existing, draft, useSavedColors) {
         mutableStateOf(existing?.takeIf { useSavedColors }?.let { CourseColors.of(it.courseName) }
             ?: draft.colorHex?.let(CourseColors::parseHex))
@@ -513,7 +514,7 @@ fun CustomCourseDialog(
                         note = encodeAgendaNote(note),
                     )
                 }
-                if (useSavedColors) CourseColors.set(entities.first().courseName, color)
+                if (useSavedColors) CourseColors.set(entities.first().courseName, color, colorOwner)
                 if (!isEdit) onAutoSave?.invoke(buildDraft())
                 onSave(entities)
                 show.value = false

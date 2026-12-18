@@ -254,7 +254,9 @@ class AccountManager(
         }
         for (name in AccountPreferences.names) {
             if ("prefs:$name" !in keep) {
-                runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).edit().clear().commit() }
+                for (key in AccountPreferences.stores(name, accountId)) {
+                    runCatching { app.getSharedPreferences(key, Context.MODE_PRIVATE).edit().clear().commit() }
+                }
             }
         }
         // 加密的 Agent 配置（API Key）：文件不存在就别为了清它去创建
@@ -285,7 +287,11 @@ class AccountManager(
                 if (File(app.filesDir, name).exists()) add("files:$name")
             }
             for (name in AccountPreferences.names) {
-                if (runCatching { app.getSharedPreferences(name + suffix, Context.MODE_PRIVATE).all.isNotEmpty() }
+                if (runCatching {
+                        AccountPreferences.stores(name, accountId).any { key ->
+                            app.getSharedPreferences(key, Context.MODE_PRIVATE).all.isNotEmpty()
+                        }
+                    }
                         .getOrDefault(true)) add("prefs:$name")
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")

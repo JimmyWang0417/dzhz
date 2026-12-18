@@ -13,12 +13,24 @@ object AccountPreferences {
         "campus_card_data_cache", "agent_shares", "degree",
     )
 
+    /** Course names and chosen colours share one retention choice. */
+    fun stores(name: String, accountId: String): List<String> {
+        if (name != "course_colors") return listOf(name + AccountContext.suffixFor(accountId))
+        val suffix = AccountContext.scheduleSuffix(accountId)
+        return listOf("course_colors$suffix", "course_colors_seen$suffix")
+    }
+
     fun clearSavedData(accountId: String, keep: Set<String> = emptySet()) {
-        val suffix = AccountContext.suffixFor(accountId)
         for (name in names) {
             if ("prefs:$name" in keep) continue
-            val store = keyValueStore(name + suffix)
-            if (store.keys().isNotEmpty()) store.clear()
+            if (name == "course_colors") {
+                com.xjtu.toolbox.schedule.CourseColorOwner.clearAccount(accountId)
+                continue
+            }
+            for (key in stores(name, accountId)) {
+                val store = keyValueStore(key)
+                if (store.keys().isNotEmpty()) store.clear()
+            }
         }
     }
 }

@@ -41,6 +41,21 @@ class FriendTimetablesTest {
         assertEquals(id, restored.all().single().id)
     }
 
+    @Test fun punctuationDoesNotMergeAccounts() {
+        val left = FriendTimetables.forAccount("fixture-A") { true }
+        val right = FriendTimetables.forAccount("fixture_A") { true }
+        try {
+            left.save("A", "1", emptyList())
+            right.save("B", "1", emptyList())
+            assertEquals("A", left.all().single().name)
+            FriendTimetables.clearAccount("fixture-A")
+            assertEquals("B", right.all().single().name)
+        } finally {
+            FriendTimetables.clearAccount("fixture-A")
+            FriendTimetables.clearAccount("fixture_A")
+        }
+    }
+
     @Test fun wipeOnlyRemovesSelectedAccount() {
         first.overlayId = first.save("A", "1", emptyList())?.id
         second.overlayId = second.save("B", "1", emptyList())?.id

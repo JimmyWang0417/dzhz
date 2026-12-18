@@ -801,7 +801,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         )
                                         current == AppRoute.Inbox -> {
                                             val version by schedule.cacheRevision.collectAsState()
-                                            val termStart = inboxTermStart(homeAccount?.accountId, schedule, version, rememberCourseNames = false) {
+                                            val termStart = inboxTermStart(homeAccount?.accountId, schedule, version) {
                                                 if (homeAccount != null && schedule.captureSession()()) schedule.screenCache else null
                                             }
                                             PhoneInbox(
@@ -1322,7 +1322,7 @@ private fun PhoneHome(
     val sessionReady = schedule?.isLoggedIn == true
     val term = remember(schedule, sessionReady, visible, now, cacheRevision) {
         schedule?.takeIf { sessionReady }?.let {
-            ScheduleCache.readCurrentTermSchedule(it.screenCache, rememberCourseNames = false)
+            ScheduleCache.readCurrentTermSchedule(it.screenCache)
         }
     }
     val custom = if (schedule != null && term != null) {
@@ -1372,7 +1372,7 @@ private fun PhoneHome(
             val cache = schedule.screenCache
             putAll(MobileHomeSummaries.collect(cache))
             putAll(publicStats)
-            putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date, rememberCourseNames = false))
+            putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date))
             if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
         }
     }
