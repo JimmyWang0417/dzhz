@@ -5,15 +5,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.xjtu.toolbox.nav.AppRoute
 import kotlinx.coroutines.CoroutineScope
 
-/** An inspected package held until the user confirms or dismisses installation. */
-interface PluginInstallReview {
-    val manifest: PluginManifest
-    val oldVersionName: String?
-    val previousRecord: PluginRecord?
-    val startsEnabled: Boolean
-    val isUpdate: Boolean
-}
-
 interface MobilePluginHost {
     val records: List<PluginRecord>
     val brokenIds: Set<String>

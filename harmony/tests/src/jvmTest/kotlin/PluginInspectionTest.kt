@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.util.toHex
+import com.xjtu.toolbox.platform.JvmZipCodec
+import com.xjtu.toolbox.platform.testZip
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
@@ -68,5 +70,48 @@ class PluginInspectionTest {
         assertFailsWith<IllegalArgumentException> {
             verifyPluginEntry(PluginEntryReader { _, consume -> consume(ByteArray(payload.size), payload.size) }, file)
         }
+    }
+
+    @Test fun archiveUsesSignedFilesOnlyAndChecksPathsBeforeExtraction() {
+        val data = archive().apply { put("extra", byteArrayOf(1)) }
+        val zip = PluginArchive(testZip(data), JvmZipCodec, 2)
+        assertTrue(zip.inspected.runtime.isWeb)
+        val out = java.io.ByteArrayOutputStream()
+        zip.copyVerified("asset") { bytes, count -> out.write(bytes, 0, count) }
+        assertContentEquals(payload, out.toByteArray())
+        assertFailsWith<IllegalArgumentException> { zip.copyVerified("extra") { _, _ -> fail() } }
+        data["../outside"] = payload
+        assertFailsWith<IllegalArgumentException> { PluginArchive(testZip(data), JvmZipCodec, 2) }
+    }
+
+    @Test fun archiveRechecksStoredPayloadAfterInspection() {
+        val bytes = testZip(archive(), stored = true)
+        val zip = PluginArchive(bytes, JvmZipCodec, 2)
+        val offset = (0..bytes.size - payload.size).last { i -> payload.indices.all { bytes[i + it] == payload[it] } }
+        bytes[offset] = 0
+        assertFailsWith<IllegalArgumentException> { zip.copyVerified("asset") { _, _ -> } }
+    }
+
+    @Test fun consentIsBoundToThePreviouslyInspectedRecord() {
+        val signed = inspect(archive())
+        val first = object : PluginInstallReview {
+            override val manifest = signed.runtime
+            override val previousRecord: PluginRecord? = null
+        }
+        first.requireCurrent(emptyList())
+        val installed = first.installRecord(signed.signerSha256, 42)
+        assertEquals(signed.signerSha256, installed.signerSha256)
+        assertTrue(installed.enabled)
+        assertFalse(installed.toolsEnabled)
+        assertEquals("test.web/1", installed.root)
+        assertFailsWith<IllegalStateException> { first.requireCurrent(listOf(installed)) }
+        val update = object : PluginInstallReview {
+            override val manifest = signed.runtime.copy(versionCode = 2)
+            override val previousRecord = installed
+        }
+        update.requireCurrent(listOf(installed))
+        assertTrue(update.isUpdate)
+        assertFailsWith<IllegalStateException> { update.requireCurrent(emptyList()) }
+        assertFailsWith<IllegalStateException> { update.requireCurrent(listOf(installed.copy(enabled = false))) }
     }
 }

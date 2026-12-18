@@ -48,9 +48,6 @@ internal class PendingPluginInstall(
     val tempPackage: File,
     val inspected: InspectedPackage,
     val sizeBytes: Long,
-    override val oldVersionName: String?,
-    override val isUpdate: Boolean,
-    override val startsEnabled: Boolean,
     override val previousRecord: PluginRecord?,
 ) : PluginInstallReview {
     override val manifest: PluginManifest get() = inspected.runtime
@@ -146,7 +143,7 @@ internal class PluginManager private constructor(private val appContext: Context
     /** 校验已经在缓存里的插件包（文件选择器复制来的，或市场下载的）；失败会删掉 [temp]。 */
     suspend fun inspectFile(temp: File): PendingPluginInstall = withContext(Dispatchers.IO) {
         try {
-            require(temp.length() in 1..(MAX_PACKAGE_BYTES + 8L * 1024 * 1024)) {
+            require(temp.length() in 1..MAX_PLUGIN_DOWNLOAD_BYTES) {
                 "插件包为空，或者大得离谱"
             }
 
@@ -172,9 +169,6 @@ internal class PluginManager private constructor(private val appContext: Context
                 tempPackage = temp,
                 inspected = inspected,
                 sizeBytes = temp.length(),
-                oldVersionName = existing?.versionName,
-                isUpdate = existing != null,
-                startsEnabled = pluginShouldStartEnabled(manifest, existing),
                 previousRecord = existing,
             )
         } catch (t: Throwable) {
@@ -191,9 +185,11 @@ internal class PluginManager private constructor(private val appContext: Context
         val manifest = pending.manifest
         val existingRecords = currentRecords()
         // The install dialog's consent applies only to the version and permissions it inspected.
-        if (existingRecords.firstOrNull { it.id == manifest.id } != pending.previousRecord) {
+        try {
+            pending.requireCurrent(existingRecords)
+        } catch (failure: IllegalStateException) {
             cancel(pending)
-            error("插件状态已变化，请重新选择安装包并确认。")
+            throw failure
         }
         val pluginDir = File(PluginRegistry.root(appContext), manifest.id).apply { mkdirs() }
         val target = File(pluginDir, manifest.versionCode.toString())
@@ -211,18 +207,7 @@ internal class PluginManager private constructor(private val appContext: Context
             runCatching { pending.tempPackage.delete() }
         }
 
-        val record = PluginRecord(
-            id = manifest.id,
-            versionCode = manifest.versionCode,
-            versionName = manifest.version,
-            root = "${manifest.id}/${manifest.versionCode}",
-            apk = manifest.dexApk,
-            signerSha256 = pending.inspected.signerSha256,
-            enabled = pending.startsEnabled,
-            toolsEnabled = false,
-            installedAt = System.currentTimeMillis(),
-            manifest = manifest,
-        )
+        val record = pending.installRecord(pending.inspected.signerSha256, System.currentTimeMillis())
         val next = existingRecords.filterNot { it.id == record.id } + record
         PluginRegistry.write(appContext, next)
         publishRecords(existingRecords, next, record.id)
@@ -517,12 +502,4 @@ internal class PluginManager private constructor(private val appContext: Context
             instance ?: PluginManager(context.applicationContext).also { instance = it }
         }
     }
-}
-
-/** New UI extensions opt in; updates inherit only the same target, and type changes opt out. */
-internal fun pluginShouldStartEnabled(manifest: PluginManifest, previous: PluginRecord?): Boolean = when {
-    manifest.isWebUi -> previous?.manifest?.isWebUi == true &&
-        previous.manifest.webUiTarget == manifest.webUiTarget && previous.enabled
-    previous?.manifest?.isWebUi == true -> false
-    else -> true
 }
