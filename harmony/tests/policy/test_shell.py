@@ -128,6 +128,23 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('Compose Mount', findings(REPORT_KOTLIN, kotlin.replace(
             'background = Color.Transparent', 'background = Color.White')))
 
+    def test_report_music_uses_shared_policy_and_anonymous_transport(self):
+        mobile = ROOT / 'client/src/ohosMain/kotlin'
+        phone = (mobile / 'PhoneApp.kt').read_text()
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/termreport/TermReportMusic.kt').read_text()
+        audio = (mobile / 'PublicAudio.ohos.kt').read_text()
+        shared = (ROOT.parent / 'data/src/reportMain/kotlin/com/xjtu/toolbox/termreport/ReportMusic.kt').read_text()
+        for adapter in (phone, android, audio, (ROOT / REPORT_ARKTS).read_text()):
+            self.assertNotIn('music.163.com', adapter)
+            self.assertNotIn('music.126.net', adapter)
+        self.assertIn('music.163.com', shared)
+        self.assertIn('ReportMusic(', android)
+        self.assertIn('ReportMusic(', phone)
+        self.assertNotIn('music = null', phone)
+        self.assertIn('campusPublicClient.prepareGet(url)', audio)
+        self.assertIn('HarmonyVideoLane(emptyMap()', audio)
+        self.assertNotRegex(audio, r'(?i)cookie|authorization|campussession|ktoraccounts')
+
     def test_credentials_have_no_browser_alternative_in_shared_components(self):
         folder = ROOT.parent / 'feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account'
         sources = '\n'.join(file.read_text() for file in folder.glob('*.kt'))
