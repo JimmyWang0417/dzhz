@@ -147,7 +147,6 @@ kotlin {
                 "feature/campus", "feature/attendance", "feature/account", "feature/score", "feature/webvpn",
                 "feature/notice", "feature/lms", "feature/library", "feature/jiaocai", "feature/settings")
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
-            kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
             kotlin.srcDir(repo.resolve("data/src/reportMain/kotlin"))
             kotlin.srcDir(rootProject.file(".deps/icons"))
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
@@ -175,6 +174,7 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("appleMain") })
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
+            kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
             if (projectArtwork) kotlin.exclude("**/Avatar.ohos.kt")
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
