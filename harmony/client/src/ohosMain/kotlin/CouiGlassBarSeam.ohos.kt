@@ -18,6 +18,8 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.xjtu.toolbox.ui.glass.coui.AccessoryPull
+import com.xjtu.toolbox.ui.glass.coui.MobileBandBlurRadius
+import com.xjtu.toolbox.ui.glass.coui.mobileTopBarTint
 import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
 import com.xjtu.toolbox.ui.glass.coui.navigationFirstColor
 import com.xjtu.toolbox.ui.glass.coui.navigationSecondColor
@@ -40,13 +42,12 @@ private class SkiaPageBackdrop(
     override fun topBarBackground(modifier: Modifier, surface: Color) = modifier.drawBackdrop(
         backdrop = source,
         shape = { RectangleShape },
-        effects = { blur(10.8.dp.toPx() / 2f) },
+        effects = { blur(MobileBandBlurRadius.toPx() / 2f) },
         sampleDownscale = 2,
         shadow = null,
         highlight = null,
         onDrawBehind = { drawRect(surface) },
-        onDrawSurface = { drawRect(surface.copy(alpha = 0.46f)) },
-    )
+    ).mobileTopBarTint(surface)
 }
 
 @Composable

@@ -65,7 +65,7 @@ actual fun CouiPageTopAppBar(
 ) {
     val glass = pageBackdrop as? SkikoPageBackdrop
     val surface = MiuixTheme.colorScheme.surface
-    val barModifier = glass?.topBarBackground(modifier, surface) ?: modifier
+    val barModifier = glass?.topBarBackground(modifier, MiuixTheme.colorScheme.background) ?: modifier
     val resolvedColor = when {
         glass != null -> Color.Transparent
         // 浮动导航的宿主请求透明底时，缺少采样源也要保证标题可读。
