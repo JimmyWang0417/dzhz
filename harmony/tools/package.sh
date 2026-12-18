@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-abi=${1:?expected x86_64 or arm64-v8a}
+abi=${1:?expected arm64-v8a}
 case "$abi" in
-    x86_64) target=ohosX64 ;;
     arm64-v8a) target=ohosArm64 ;;
     *) exit 2 ;;
 esac
@@ -35,7 +34,7 @@ app.write_text(json.dumps(info))
 profile = stage / 'entry/build-profile.json5'
 config = json.loads(profile.read_text())
 config['buildOption']['externalNativeOptions']['abiFilters'] = [abi]
-other = "arm64-v8a" if abi == "x86_64" else "x86_64"
+other = "x86_64"  # Exclude foreign libraries bundled in vendor dependencies.
 config["buildOption"]["nativeLib"] = {"filter":{"excludes":[f"**/{other}/*.so",f"{other}/*.so"]}}
 profile.write_text(json.dumps(config))
 PY

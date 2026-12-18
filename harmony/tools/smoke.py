@@ -486,13 +486,13 @@ def check_home_scroll(ui):
     print('PASS home scroll under glass navigation and return')
 
 
-def verified_emulator_hap(run_id):
+def verified_phone_hap(run_id):
     """Refuse stale staging builds, including an old local libkn.so under build/artifacts."""
     if not re.fullmatch(r'[1-9][0-9]*', run_id):
         raise ValueError('Expected a numeric Actions run ID')
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    folder = ROOT / 'build' / 'actions' / run_id / 'x86_64'
-    hap = folder / 'dzhz-x86_64-unsigned.hap'
+    folder = ROOT / 'build' / 'actions' / run_id / 'arm64-v8a'
+    hap = folder / 'dzhz-arm64-v8a-unsigned.hap'
     source = folder / 'source.txt'
     report = folder / 'verified.txt'
     expected = []
@@ -505,10 +505,10 @@ def verified_emulator_hap(run_id):
     repo, _, revision = metadata.get('source', '').partition('@')
     if (not re.fullmatch(r'[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+', repo) or revision != commit
             or metadata.get('run') != f'https://github.com/{repo}/actions/runs/{run_id}'
-            or metadata.get('abi') != 'x86_64' or metadata.get('signing') != 'unsigned'
+            or metadata.get('abi') != 'arm64-v8a' or metadata.get('signing') != 'unsigned'
             or not metadata.get('versionName') or not metadata.get('versionCode')):
-        raise ValueError('Expected a downloaded simulator HAP from the selected run and current checkout')
-    actual = subprocess.check_output([sys.executable, ROOT / 'tools/verify.py', hap, 'x86_64', '--metadata', source])
+        raise ValueError('Expected a downloaded ARM64 phone HAP from the selected run and current checkout')
+    actual = subprocess.check_output([sys.executable, ROOT / 'tools/verify.py', hap, 'arm64-v8a', '--metadata', source])
     if actual != report.read_bytes():
         raise ValueError('Installed library identity differs from the Actions report')
     return hap.resolve()
@@ -522,7 +522,7 @@ def main(argv=None):
     parser.add_argument('--device', help='Loopback HDC endpoint or explicit adb emulator serial.')
     parser.add_argument('--android-package', default=ANDROID_PACKAGE,
                         choices=(ANDROID_PACKAGE, ANDROID_PACKAGE + '.dev', ANDROID_PACKAGE + '.debug'))
-    parser.add_argument('--install', metavar='RUN_ID', help='Install the verified Actions x86_64 HAP for HEAD.')
+    parser.add_argument('--install', metavar='RUN_ID', help='Install the verified Actions arm64-v8a HAP for HEAD.')
     parser.add_argument('--first-launch', action='store_true', help='Check first launch without accepting the agreement.')
     parser.add_argument('--onboarding', '--login-page', action='store_true',
                         help='Check the open first-run Accounts screen and cancel the native dialog.')
@@ -555,7 +555,7 @@ def main(argv=None):
         print('PASS first-run native account dialog and cancellation')
         return
     if args.install:
-        hap = verified_emulator_hap(args.install)
+        hap = verified_phone_hap(args.install)
         if 'successfully' not in ui.command('install', '-r', hap):
             raise RuntimeError('Emulator installation failed')
     ui.stop()

@@ -89,7 +89,7 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
 
 // Use source roots, never JVM/Android artifacts or the desktop serve implementation.
 kotlin {
-    listOf(ohosArm64(), ohosX64()).forEach { target ->
+    ohosArm64().also { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
         target.compilations.getByName("main").cinterops.create("snapshotLock")
         target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {

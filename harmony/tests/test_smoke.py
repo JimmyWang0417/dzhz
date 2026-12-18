@@ -98,13 +98,13 @@ class VerifiedInstallTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        self.folder = root / 'build/actions/42/x86_64'
+        self.folder = root / 'build/actions/42/arm64-v8a'
         self.folder.mkdir(parents=True)
-        self.hap = self.folder / 'dzhz-x86_64-unsigned.hap'
+        self.hap = self.folder / 'dzhz-arm64-v8a-unsigned.hap'
         self.hap.write_bytes(b'fixture')
         self.source = self.folder / 'source.txt'
         self.source.write_text('source=fixture/dzhz@' + 'a'*40 +
-                               '\nabi=x86_64\nsigning=unsigned\nrun=https://github.com/fixture/dzhz/actions/runs/42'
+                               '\nabi=arm64-v8a\nsigning=unsigned\nrun=https://github.com/fixture/dzhz/actions/runs/42'
                                '\nversionName=1.0\nversionCode=1\n')
         self.report = self.folder / 'verified.txt'
         self.report.write_bytes(b'ELF identity')
@@ -118,27 +118,35 @@ class VerifiedInstallTest(unittest.TestCase):
             f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'
             for p in (self.hap, self.source, self.report)))
 
+    def test_reject_wrong_abi_even_with_current_hashes_and_phone_filename(self):
+        self.source.write_text(self.source.read_text().replace('abi=arm64-v8a', 'abi=wrong'))
+        self.hash_files()
+        with patch.object(smoke.subprocess, 'check_output', return_value='a'*40) as command:
+            with self.assertRaisesRegex(ValueError, 'ARM64'):
+                smoke.verified_phone_hap('42')
+            self.assertEqual(command.call_count, 1)
+
     def test_current_run_and_report_only(self):
         with patch.object(smoke.subprocess, 'check_output', side_effect=['a'*40, b'ELF identity']):
-            self.assertEqual(smoke.verified_emulator_hap('42'), self.hap)
+            self.assertEqual(smoke.verified_phone_hap('42'), self.hap)
         with patch.object(smoke.subprocess, 'check_output', side_effect=['a'*40, b'other library']):
             with self.assertRaisesRegex(ValueError, 'identity'):
-                smoke.verified_emulator_hap('42')
+                smoke.verified_phone_hap('42')
 
     def test_old_checkout_and_mixed_files_stop_before_verification(self):
         with patch.object(smoke.subprocess, 'check_output', return_value='b'*40) as command:
             with self.assertRaisesRegex(ValueError, 'current checkout'):
-                smoke.verified_emulator_hap('42')
+                smoke.verified_phone_hap('42')
             self.assertEqual(command.call_count, 1)
         self.hap.write_bytes(b'old staging file')
         with patch.object(smoke.subprocess, 'check_output', return_value='a'*40):
             with self.assertRaisesRegex(ValueError, 'checksum'):
-                smoke.verified_emulator_hap('42')
+                smoke.verified_phone_hap('42')
 
     def test_untrusted_run_path_is_rejected(self):
         for run in ('../42', '/42', '1/2', '0'):
             with self.assertRaises(ValueError):
-                smoke.verified_emulator_hap(run)
+                smoke.verified_phone_hap(run)
 
 
 class GuestSmokeTest(unittest.TestCase):

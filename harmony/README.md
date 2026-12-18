@@ -8,7 +8,7 @@
 
 ## 从 GitHub Actions 取包
 
-仓库的 **Actions → HarmonyOS Packaging → Run workflow** 默认只为指定分支构建 ARM64 手机 HAP。手动勾选“额外构建 x86_64 模拟器包”才会同时生成模拟器包。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
+仓库的 **Actions → HarmonyOS Packaging → Run workflow** 只构建 ARM64 手机 HAP。GitHub 托管的 Ubuntu runner 从对应提交检出源码，自行获取并校验 DevEco 命令行工具、CPF 和 MIUIX，不依赖开发机。打开成功的运行记录，下载名称含 `arm64-v8a` 的 unsigned artifact。解压后的 `source.txt` 记录源提交、运行链接、尝试次数、架构和签名状态。下载有效期为 14 天。
 
 也可在仓库根目录使用已登录的 GitHub CLI、Python 3、Bash、GNU coreutils 和 cmp，替换下例中的运行编号与仓库名。无需安装鸿蒙 SDK。脚本对照 Actions 返回的提交、运行编号以及包内原生库标识，检查所选架构的 SHA-256，验证成功后写入 `harmony/build/actions/<运行编号>/`。
 
@@ -18,7 +18,7 @@ gh workflow run harmonyos.yml --ref feat/harmonyos --repo JimmyWang0417/dzhz
 harmony/tools/download.sh "$RUN_ID" JimmyWang0417/dzhz
 ```
 
-下载脚本默认只取手机包。若手动构建时勾选了模拟器选项（CLI 加 `-f include_emulator=true`），可在仓库名后加 `x86_64` 只取模拟器包，或加 `all` 一次取齐两个包。每次下载会校验所选的全部产物，并拒绝覆盖已存在的运行目录。
+下载脚本只取 ARM64 手机包。每次下载会校验所选的全部产物，并拒绝覆盖已存在的运行目录。
 
 这些产物用于开发测试。上架需要单独准备 Release App Pack、发布签名和 AppGallery Connect 配置，当前工作流不会读取这些凭据或提交上架。
 
@@ -37,14 +37,13 @@ harmony/tools/build.sh test
 harmony/tools/build.sh --skip-tests arm64-v8a
 ```
 
-直接运行 `harmony/tools/build.sh` 会执行测试并只构建手机包。显式指定 `x86_64` 构建模拟器包，或用 `all` 顺序构建两个目标。Manjaro 本机已有独立环境时，在仓库根目录使用 `harmony run harmony/tools/build.sh`。请在构建完成后再修改输入文件。
+直接运行 `harmony/tools/build.sh` 会执行测试并只构建手机包。Manjaro 本机已有独立环境时，在仓库根目录使用 `harmony run harmony/tools/build.sh`。请在构建完成后再修改输入文件。
 
 首次构建优先使用[华为官方下载](https://developer.huawei.com/consumer/cn/download/)的 `commandline-tools-linux-x64-26.0.1.450.zip`。可将 ZIP 放在 `~/Downloads` 或设置 `HARMONY_TOOLS_ZIP`。找不到本地安装包时，[sdk.sh](tools/sdk.sh) 下载固定版本的社区镜像，验证分卷哈希，再核对从官方 ZIP 计算的目录、文件、链接和可执行位摘要。请遵守工具及镜像的许可。已配置 DevEco 命令行环境时可以直接使用它。安装位置、依赖版本、许可证和校验信息见[依赖清单](DEPENDENCIES.md)。
 
 | 内容 | 路径 |
 | --- | --- |
 | 手机用 ARM64 调试包 | `harmony/build/artifacts/arm64-v8a/dzhz-arm64-v8a-unsigned.hap` |
-| 模拟器调试包 | `harmony/build/artifacts/x86_64/dzhz-x86_64-unsigned.hap` |
 | 包校验 | 每个架构目录中的 `SHA256SUMS.sha256` 和 `verified.txt` |
 | JVM 用例与日历用例 | `harmony/tests/build/test-results/` |
 | JVM HTML 报告 | `harmony/tests/build/reports/tests/jvmTest/index.html` |
@@ -60,19 +59,9 @@ python3 harmony/tools/verify.py "harmony/build/artifacts/$abi/dzhz-$abi-unsigned
 
 [打包脚本](tools/package.sh)每次调用 Gradle 的链接任务，清空对应架构的旧输出，创建干净的 Hvigor 工程，复制 Compose 资源和许可证。通过 [HAP 校验](tools/verify.py) 后再发布到产物目录。校验包括入口、Ark 字节码、资源、四个 ELF 库的架构，以及包内 `libkn.so` 和当次链接文件的代码段、常量段与构建标记。Hvigor 会剥离调试信息，因此不能只比整个动态库的哈希。
 
-## 模拟器验收
+## ARM64 手机验收
 
-需要能使用 KVM 的 Linux x86_64 机器以及带 Emulator 的完整华为命令行工具。CI 的精简 SDK 只用于编译。首次用官方命令行查看许可和镜像列表，按实际可用版本创建独立的手机实例。本次测试使用 Mate 70 Pro 配置、API 26 和 7.0.0.130 镜像。
-
-```bash
-Emulator -license
-Emulator -imageList -deviceType phone
-Emulator -install -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0.1)'
-Emulator -create HarmonyPhone -deviceType phone -osVersion 'HarmonyOS 7.0.0(26.0.1)' -screenProfile 'Mate 70 Pro' -memory 4 -storage 8
-Emulator -start HarmonyPhone -bootMode coldboot -hdcPort 15555 -noWindow
-```
-
-已有实例无需重复创建。用上文下载的 Actions 模拟器包实装，确认是没有个人数据的专用实例。APK 行为基准取自未加入迁移改动的上游源码。设备验收只运行鸿蒙。
+只使用支持 ARM64 的专用鸿蒙测试环境。下列脚本仅连接本机回环 HDC 端口，执行前请确认目标不含个人数据。只有测试环境允许安装未签名调试包时才使用 `--install`。需要签名的手机应在合法签名安装后跳过该参数。APK 行为基准取自未加入迁移改动的上游源码。
 
 ```bash
 hdc tconn 127.0.0.1:15555
@@ -123,5 +112,5 @@ python3 harmony/tools/smoke.py --extended
 ### 工具链与分支
 
 - `feat/harmonyos` 是 CPF 版本适配期间的开发分支。按[项目规范](../CONTRIBUTING.md)先面向 `dev` 集成，再随项目进入 `main`。[独立 Gradle 工程](client/build.gradle.kts) 使用 CPF 工具链，不改根工程的 Kotlin、Compose、Ktor 或 AGP 版本。底栏已移入共享源码，无需从 Android 应用目录复制。空教室、学辅与[思源解析](../shared/data/src/commonMain/kotlin/com/xjtu/toolbox/lms/LmsParsers.kt)使用原始共享 Kotlin 源码，构建脚本不再替换业务判断或截取函数。
-- [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。主流程透传同次 APK 的完整版本名（含 dev 或 beta 序号）和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。推送、PR 和统一构建默认只打 ARM64，手动触发可加 x86_64。产物仍为未签名调试包，不会自动签名或发布鸿蒙正式版。
+- [HarmonyOS Packaging 工作流](../.github/workflows/harmonyos.yml)接收功能分支推送、面向 `dev` 的相关 PR 和手动触发。[统一构建](../.github/workflows/build.yml)通过 `workflow_call` 调用同一工作流。主流程透传同次 APK 的完整版本名（含 dev 或 beta 序号）和版本号。独立运行从 [Android 应用配置](../app/build.gradle.kts) 读取基础版本。客户端、包清单和下载校验使用同一份版本记录。推送、PR、统一构建及手动触发均只打 ARM64。产物仍为未签名调试包，不会自动签名或发布鸿蒙正式版。
 - [测试工程](tests/build.gradle.kts)编译生产解析代码，日历测试运行实际 ArkTS 逻辑并替换系统接口。模拟测试不能代替真机授权、同步、撤权和多账号验证。主工程回归另由 [PR Gate](../.github/workflows/pr-gate.yml) 负责。

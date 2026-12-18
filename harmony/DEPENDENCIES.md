@@ -1,6 +1,6 @@
 # HarmonyOS 原生依赖
 
-核验日期为 2026-12-16。鸿蒙使用独立的 [Gradle 工程](settings.gradle.kts)。ArkTS Stage 宿主通过 N-API 载入 Kotlin/Native 的 `libkn.so`，Compose 渲染共享界面。真机用 `ohosArm64` / `arm64-v8a`，模拟器用 `ohosX64` / `x86_64`。宿主声明的最低兼容版本是 HarmonyOS 5.0.5（API 17）。
+核验日期为 2026-12-16。鸿蒙使用独立的 [Gradle 工程](settings.gradle.kts)。ArkTS Stage 宿主通过 N-API 载入 Kotlin/Native 的 `libkn.so`，Compose 渲染共享界面。手机构建目标仅为 `ohosArm64` / `arm64-v8a`。宿主声明的最低兼容版本是 HarmonyOS 5.0.5（API 17）。
 
 [主项目版本表](../gradle/libs.versions.toml)保留 Kotlin 2.4.20、Compose 1.13.0、MIUIX 0.9.5-rc03、Ktor 3.6.0。鸿蒙用下列配套工具链重新编译共享源码，不会给其他目标引入鸿蒙 SDK。测试工程使用主项目版本表和 JVM 平台实现。
 
@@ -19,7 +19,7 @@
 | [kotlinx.serialization](https://gitcode.com/CPF-KMP-CMP/kotlinx-serialization/tree/v1.11.0-0.1.0) | 1.11.0-0.1.0 | `c03f702c5531cf46d76e3b2f48aca98d18b24d12` |
 | [kotlinx-datetime](https://gitcode.com/CPF-KMP-CMP/kotlinx-datetime/tree/v0.8.0-0.1.0) | 0.8.0-0.1.0 | `216d6a7c50a67245d5b36fbef5974a267522ec8b` |
 
-[客户端](client/build.gradle.kts)还使用同版 Compose Foundation、Material 3、资源、返回事件及导出库。Lifecycle Runtime Compose 和 ViewModel Compose 为 `2.11.0-0.1.0`，NavigationEvent Compose 为 `1.12.0-0.1.0`。[OHPM 锁文件](host/entry/oh-package-lock.json5)记录 `@cpf-kmp-cmp/compose@1.12.0-0.1.0` 的 SHA-512。升级时要同步检查 OHPM、Compose 导出头文件、Skiko 和两种 ABI 的 `libskikobridge.so`。当前 [渲染配置](gradle.properties)为 Skia。
+[客户端](client/build.gradle.kts)还使用同版 Compose Foundation、Material 3、资源、返回事件及导出库。Lifecycle Runtime Compose 和 ViewModel Compose 为 `2.11.0-0.1.0`，NavigationEvent Compose 为 `1.12.0-0.1.0`。[OHPM 锁文件](host/entry/oh-package-lock.json5)记录 `@cpf-kmp-cmp/compose@1.12.0-0.1.0` 的 SHA-512。升级时要同步检查 OHPM、Compose 导出头文件、Skiko 和ARM64 的 `libskikobridge.so`。当前 [渲染配置](gradle.properties)为 Skia。
 
 ## 界面源码与构建时改动
 
@@ -44,9 +44,9 @@
 
 [ArkTS 宿主](host/entry/src/main/ets/pages/Index.ets)还使用 ArkWeb 和 RemoteCommunicationKit。登录会话请求和公开请求分开处理，携带校园 Cookie 的请求禁止自动跟随重定向。只测试 Ktor 无法覆盖这条路径。需要在设备上分别验证登录、取消、过期、换号、重定向、压缩响应与会话清理。
 
-本次解包两种 ABI 的 `cinterop-libcurl.klib`，在 `default/targets/*/included/` 核对静态库及版本字符串。它们都包含 [libcurl 8.20.0](https://github.com/curl/curl/blob/curl-8_20_0/COPYING)（curl 许可）、[nghttp2 1.69.0](https://github.com/nghttp2/nghttp2/blob/v1.69.0/COPYING)（MIT）、[OpenSSL 3.6.3](https://github.com/openssl/openssl/blob/openssl-3.6.3/LICENSE.txt) 的 libssl 和 libcrypto（Apache-2.0）。KLIB 的鸿蒙链接选项使用系统 `-lz`。这些版本随 Ktor 适配包更新，不能通过更新主机的 curl 改变设备上的实现。
+本次解包ARM64 的 `cinterop-libcurl.klib`，在 `default/targets/*/included/` 核对静态库及版本字符串。其中包含 [libcurl 8.20.0](https://github.com/curl/curl/blob/curl-8_20_0/COPYING)（curl 许可）、[nghttp2 1.69.0](https://github.com/nghttp2/nghttp2/blob/v1.69.0/COPYING)（MIT）、[OpenSSL 3.6.3](https://github.com/openssl/openssl/blob/openssl-3.6.3/LICENSE.txt) 的 libssl 和 libcrypto（Apache-2.0）。KLIB 的鸿蒙链接选项使用系统 `-lz`。这些版本随 Ktor 适配包更新，不能通过更新主机的 curl 改变设备上的实现。
 
-Skiko 的[构建配置](https://gitcode.com/CPF-KMP-CMP/skiko/blob/v0.150.1-0.1.0/gradle.properties)指定 Skia `m150-1f14f1166a`。其[依赖清单](https://github.com/JetBrains/skia/blob/m150-1f14f1166a/DEPS)提供文字、图形和图像库的源码定位。对照 Skiko x64 KLIB 的静态库清单，相关许可收录于 [NOTICE](NOTICE/README.txt)。Skia 使用 BSD-3-Clause，LLVM libc++ 使用 Apache-2.0 及 LLVM 例外。
+Skiko 的[构建配置](https://gitcode.com/CPF-KMP-CMP/skiko/blob/v0.150.1-0.1.0/gradle.properties)指定 Skia `m150-1f14f1166a`。其[依赖清单](https://github.com/JetBrains/skia/blob/m150-1f14f1166a/DEPS)提供文字、图形和图像库的源码定位。对照 Skiko KLIB 的静态库清单，相关许可收录于 [NOTICE](NOTICE/README.txt)。Skia 使用 BSD-3-Clause，LLVM libc++ 使用 Apache-2.0 及 LLVM 例外。
 
 ## 制品与源码校验
 
@@ -75,12 +75,10 @@ d90cc989451e2ae3c5103cfb99692fc5cb50915db34c6ae8ef2a0245f8513937  export-1.12.0-
 4fa9589f743b24da811a2e6a5b28d63b2f96acfa3fd5a8d56f5375272fd5eb9f  ktor-client-curl-3.5.1-0.1.0-sources.jar
 c2ea273181ffffe8159a2de62efe52fbdac302b5bbdbc02e17e4ebbb78070673  ktor-client-curl-ohosarm64-3.5.1-0.1.0.klib
 3cfc661f5ab2d07e9135273cb901069c7ddacf354ff57d90d05409042f7425d3  ktor-client-curl-ohosarm64-3.5.1-0.1.0-cinterop-libcurl.klib
-aa32820ca181fe0414b0d780d2a6265a62b216e9014e1a79aa65087b4adb3809  ktor-client-curl-ohosx64-3.5.1-0.1.0.klib
-1a8a011d67245aeb107313bba02d849fcf3fd232df49b89a1cf7a4df8b4d0aef  ktor-client-curl-ohosx64-3.5.1-0.1.0-cinterop-libcurl.klib
 ```
 
 ## 升级与发行检查
 
-1. 对照 [CPF 配套表](https://gitcode.com/CPF-KMP-CMP/docs/blob/main-2.4/en/in-depth-development/third-party-libraries.md)，确认 Maven 上同时发布两个目标的 KLIB。更换 MIUIX 版本时复核生成任务的提取范围和过滤规则，特别是分页手势引用的 Compose 内部 API。
-2. 在仓库根目录运行 `harmony/tools/sources.sh`，然后运行 `harmony/tools/gradle.sh :client:compileKotlinOhosArm64 :client:compileKotlinOhosX64`。本次已在独立 Gradle 工程中编译两套 MIUIX KLIB，并核对项目使用的 76 条不同导入语句。这项检查只覆盖组件编译。
+1. 对照 [CPF 配套表](https://gitcode.com/CPF-KMP-CMP/docs/blob/main-2.4/en/in-depth-development/third-party-libraries.md)，确认 Maven 上发布 ARM64 的 KLIB。更换 MIUIX 版本时复核生成任务的提取范围和过滤规则，特别是分页手势引用的 Compose 内部 API。
+2. 在仓库根目录运行 `harmony/tools/sources.sh`，然后运行 `harmony/tools/gradle.sh :client:compileKotlinOhosArm64`。本次已在独立 Gradle 工程中编译MIUIX KLIB，并核对项目使用的 76 条不同导入语句。这项检查只覆盖组件编译。
 3. 完整编译及打包使用 `harmony/tools/build.sh all`。分别检查生成的 HAP 内的动态库、资源和声明，使用签名的安装包做设备测试。保留[项目许可证](../LICENSE)、[共享代码与素材声明](../THIRD_PARTY_NOTICES.md)和本目录的 [NOTICE](NOTICE/README.txt)。升级静态链接的组件时同步复核其原生依赖和授权文本。

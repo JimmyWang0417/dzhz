@@ -71,8 +71,27 @@ def verify_version(app, values):
         raise ValueError("packaged version does not match the build")
 
 
+def verify_phone_libraries(hap, module):
+    if module.get("deviceTypes") != ["phone"]:
+        raise ValueError("expected a phone-only HAP")
+    prefix = "libs/arm64-v8a/"
+    libraries = {name for name in hap.namelist() if name.endswith(".so")}
+    required = {"libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"}
+    if not {prefix + name for name in required} <= libraries:
+        raise ValueError("missing ARM64 phone libraries")
+    for path in libraries:
+        if not path.startswith(prefix) or path.count("/") != 2:
+            raise ValueError(f"unexpected ABI path: {path}")
+        with hap.open(path) as stream:
+            header = stream.read(20)
+        # ELF64, little endian, EM_AARCH64. Check vendor libraries too.
+        if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\xb7\x00":
+            raise ValueError(f"wrong ELF architecture in {path}")
+
+
 def verify(path, abi, native=None, metadata=None):
-    machine = {"x86_64": 62, "arm64-v8a": 183}[abi]
+    if abi != "arm64-v8a":
+        raise ValueError("Expected arm64-v8a")
     with zipfile.ZipFile(path) as hap:
         if hap.testzip() is not None or len(hap.namelist()) != len(set(hap.namelist())):
             raise ValueError("corrupt or duplicate HAP entries")
@@ -90,13 +109,7 @@ def verify(path, abi, native=None, metadata=None):
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")
-        if {name.split("/")[1] for name in hap.namelist() if name.endswith(".so")} != {abi}:
-            raise ValueError("unexpected ABI")
-        for name in ["libentry.so", "libkn.so", "libskikobridge.so", "libc++_shared.so"]:
-            with hap.open(f"libs/{abi}/{name}") as stream:
-                header = stream.read(20)
-                if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != machine:
-                    raise ValueError(f"wrong ELF architecture in {name}")
+        verify_phone_libraries(hap, info["module"])
         actual = identity(hap.read(f"libs/{abi}/libkn.so"))
         if native is not None and actual != identity(Path(native).read_bytes()):
             raise ValueError("packaged libkn.so does not match linked Kotlin binary")
@@ -114,7 +127,7 @@ def verify(path, abi, native=None, metadata=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hap", type=Path)
-    parser.add_argument("abi", choices=["arm64-v8a", "x86_64"])
+    parser.add_argument("abi", choices=["arm64-v8a"])
     parser.add_argument("native", nargs="?", type=Path)
     parser.add_argument("--metadata", type=Path)
     args = parser.parse_args()
