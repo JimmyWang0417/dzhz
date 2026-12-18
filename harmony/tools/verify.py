@@ -106,6 +106,13 @@ def verify(path, abi, native=None, metadata=None):
                 verify_version(info["app"], values)
         verify_artwork(hap, info, native is not None, values.get("project_artwork"))
         verify_assets(hap, native is not None)
+        if native is not None:
+            expected = json.loads((Path(__file__).resolve().parents[1] / "tests/build/profiles/shortcuts_config.json").read_text())
+            packaged = json.loads(hap.read("resources/base/profile/shortcuts_config.json"))
+            for item in expected["shortcuts"]:
+                item["icon"] = f'$media:{info["app"]["iconId"]}'
+            if packaged != expected:
+                raise ValueError("launcher shortcuts differ from the shared catalog")
         pages = json.loads(hap.read("resources/base/profile/main_pages.json"))
         if "pages/Index" not in pages["src"]:
             raise ValueError("entry page missing")

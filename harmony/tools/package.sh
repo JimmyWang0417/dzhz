@@ -14,6 +14,8 @@ trap 'rm -rf -- "$out"' EXIT
 # Always ask Gradle to resolve the link task. Reusing an arbitrary libkn.so on disk
 # can silently put yesterday's UI inside today's ArkTS package.
 tools/gradle.sh ":client:linkDebugShared${target^}" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
+# The static manifest is rendered from the same compiled catalog as the mobile settings row.
+../gradlew -p tests launcherProfile
 stage="$PWD/build/host-$abi"
 entry="$stage/entry"
 native="$PWD/client/build/bin/$target/debugShared"
@@ -38,6 +40,7 @@ other = "x86_64"  # Exclude foreign libraries bundled in vendor dependencies.
 config["buildOption"]["nativeLib"] = {"filter":{"excludes":[f"**/{other}/*.so",f"{other}/*.so"]}}
 profile.write_text(json.dumps(config))
 PY
+cp tests/build/profiles/shortcuts_config.json "$entry/src/main/resources/base/profile/"
 mkdir -p "$entry/libs/$abi" "$entry/src/main/cpp/include/$abi"
 cp "$native/libkn.so" "$entry/libs/$abi/"
 cp "$native/libkn_api.h" "$entry/src/main/cpp/include/$abi/"

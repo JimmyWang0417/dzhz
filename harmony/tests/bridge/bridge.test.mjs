@@ -1,4 +1,4 @@
-// Node 24+: node harmony/tests/bridge/bridge.test.mjs
+// Run ./gradlew -p harmony/tests launcherProfile first, or use harmony/tools/test.sh.
 // For the old implementation, set BRIDGE_BASELINE_ETS to its ets directory.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -513,10 +513,10 @@ if (baseline) {
     assert.deepEqual(ability.metadata.find(item => item.name === 'ohos.ability.shortcuts'), {
       name: 'ohos.ability.shortcuts', resource: '$profile:shortcuts_config',
     })
-    const profile = JSON.parse(readSource('../resources/base/profile/shortcuts_config.json'))
-    const appFile = new URL('../../../app/src/main/java/com/xjtu/toolbox/shortcuts/LauncherShortcuts.kt', import.meta.url)
-    const appDefaults = readFileSync(appFile, 'utf8').match(/private val defaults = listOf\(([^)]+)\)/)[1]
-    const expected = [...appDefaults.matchAll(/"([a-z_]+)"/g)].map(match => 'xjtu://' + match[1])
+    const profile = JSON.parse(readFileSync(new URL('../build/profiles/shortcuts_config.json', import.meta.url), 'utf8'))
+    const expected = ['payment_code', 'agent', 'schedule', 'campus_card'].map(id => 'xjtu://' + id)
+    assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.label), ['付款码', '小岱', '日程', '校园卡'])
+    assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.shortcutId), expected.map(uri => 'route-' + uri.slice(7)))
     assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.wants[0].parameters.dzhzShortcut), expected)
 
     const host = setup()

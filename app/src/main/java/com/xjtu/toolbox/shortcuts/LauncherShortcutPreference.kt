@@ -6,10 +6,8 @@ import com.xjtu.toolbox.ui.components.SwitchPreference
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.PushPin
-import com.xjtu.toolbox.settings.SettingsColors
-import com.xjtu.toolbox.settings.SettingsIcon
+import com.xjtu.toolbox.settings.LauncherPreference
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,9 +47,7 @@ internal fun LauncherShortcutPreference() {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    ArrowPreference(title = "桌面快捷方式", summary = "长按桌面图标展开快捷方式",
-        startAction = { SettingsIcon(Icons.Default.Apps, SettingsColors.Blue) },
-        onClick = { show = true })
+    LauncherPreference { show = true }
     if (show) OverlayBottomSheet(show = true, title = "桌面快捷方式", onDismissRequest = { show = false }) {
         Column {
             Text("长按图标最多展示 $limit 项，按勾选顺序排列；图钉可将任意功能单独放到桌面。",

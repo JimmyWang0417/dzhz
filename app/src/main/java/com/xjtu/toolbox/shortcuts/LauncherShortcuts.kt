@@ -26,7 +26,7 @@ internal object LauncherShortcuts {
     /** 图标或入口 Intent 变了就加一：已有的动态/固定快捷方式下次同步时跟着换。 */
     private const val ICON_STYLE_VERSION = 2
     private const val MIUI_OP_INSTALL_SHORTCUT = 10017
-    private val defaults = listOf("payment_code", "agent", "schedule", "campus_card")
+    private val defaults = AppServices.launcherDefaults.map { it.route.id }
 
     /** 演示只列演示可用的入口，已选另存一份，不动真实账号的选择。 */
     private val demo get() = com.xjtu.toolbox.dev.DemoOptions.isActive()

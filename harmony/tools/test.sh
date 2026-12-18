@@ -13,10 +13,10 @@ else
     python3 -B harmony/tests/policy/check_shell.py
 fi
 python3 -B -m unittest discover -s harmony/tests -p 'test_*.py'
+./gradlew -p harmony/tests launcherProfile jvmTest "$@"
 node --test --test-isolation=none --test-reporter=spec --test-reporter-destination=stdout \
     --test-reporter=junit --test-reporter-destination=harmony/tests/build/test-results/bridge.xml \
     harmony/tests/bridge/*.test.mjs
 node --test --test-isolation=none --test-reporter=spec --test-reporter-destination=stdout \
     --test-reporter=junit --test-reporter-destination=harmony/tests/build/test-results/calendar.xml \
     harmony/tests/calendar/calendar.test.mjs
-exec ./gradlew -p harmony/tests jvmTest "$@"

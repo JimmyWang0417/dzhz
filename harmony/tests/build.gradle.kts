@@ -19,7 +19,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
-    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
+    from("../../shared/navigation/src/commonMain/kotlin") { include("**/home/AppServices.kt", "**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
         include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
     }
@@ -69,6 +69,7 @@ kotlin {
             }
         }
         jvmMain {
+            kotlin.srcDir("../tools/profile")
             kotlin.srcDir("../../shared/model/src/jvmMain/kotlin")
             dependencies { implementation(libs.zxing.core) }
         }
@@ -84,4 +85,17 @@ kotlin {
 
 tasks.withType<Test>().configureEach {
     systemProperty("xjtu.toolbox.keyValueRoot", layout.buildDirectory.dir("preferences").get().asFile.absolutePath)
+}
+
+// Use the JVM compilation of the real shared catalog, without running any test classes.
+val catalog = kotlin.targets.getByName("jvm").compilations.getByName("main")
+tasks.register<JavaExec>("launcherProfile") {
+    val app = file("../host/AppScope/app.json5")
+    val module = file("../host/entry/src/main/module.json5")
+    val profile = layout.buildDirectory.file("profiles/shortcuts_config.json").get().asFile
+    inputs.files(app, module)
+    outputs.file(profile)
+    classpath(catalog.output.allOutputs, catalog.runtimeDependencyFiles)
+    mainClass.set("com.xjtu.toolbox.harmony.build.LauncherProfileKt")
+    args(app, module, profile)
 }

@@ -157,6 +157,12 @@ object AppServices {
         AppService(AppRoute.Tips, "小贴士", "冷门功能与常见问题", ServiceCategory.TOOL, listOf("tips", "技巧", "常见问题", "帮助", "新手", "彩蛋"), showOnHome = false),
     )
 
+    /** Default long-press order. Dynamic launchers may override this with the user's selection. */
+    val launcherDefaults: List<AppService> by lazy {
+        listOf(AppRoute.PaymentCode, AppRoute.Agent, AppRoute.Schedule, AppRoute.CampusCard)
+            .map { route -> all.single { it.route == route } }
+    }
+
     val home: List<AppService> = all.filter { it.showOnHome }
 
     fun visibleFor(accountType: AccountType): List<AppService> =
