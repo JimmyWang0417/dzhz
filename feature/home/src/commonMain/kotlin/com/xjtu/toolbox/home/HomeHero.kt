@@ -33,6 +33,9 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.toInstant
+import com.xjtu.toolbox.notification.freeGapHint
+import com.xjtu.toolbox.notification.todayScheduleItems
 
 /** 首页只消费已有日程结果，缓存读取的时机仍由持有缓存的调用方决定。 */
 data class MobileHomeSchedule(
@@ -40,6 +43,7 @@ data class MobileHomeSchedule(
     val weekNumber: Int = 0,
     val loaded: Boolean = false,
     val missing: Boolean = false,
+    val freeGap: String? = null,
 )
 
 /** 首页 Hero 里那两项本地推算：「第 N 周」与「下一项安排」。 */
@@ -135,8 +139,16 @@ object HomeHero {
         today: LocalDate,
         holidayDates: Set<LocalDate> = emptySet(),
         now: LocalDateTime = nowOnCampus(),
+        calendar: List<CourseItem> = emptyList(),
     ): MobileHomeSchedule = MobileHomeSchedule(
-        next = find(courses, startOfTerm, holidayDates, now, route = AppRoute.Schedule),
+        next = find(courses + calendar, startOfTerm, holidayDates, now, route = AppRoute.Schedule),
+        // 系统日历可成为下一项，空堂只按教务课和自建课计算。
+        freeGap = startOfTerm?.let { start ->
+            runCatching {
+                val instant = now.toInstant(CampusTimeZone)
+                freeGapHint(todayScheduleItems(courses, start, instant, holidayDates), instant.toEpochMilliseconds())
+            }.getOrNull()
+        },
         weekNumber = weekNumber(startOfTerm, today),
         loaded = true,
         missing = startOfTerm == null,

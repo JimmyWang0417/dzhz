@@ -7,6 +7,7 @@ import com.xjtu.toolbox.agent.AgentPendingPrompt
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.demo.DEMO_UNAVAILABLE
+import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.LibraryLastSeat
 import com.xjtu.toolbox.nav.AppRoute
@@ -80,6 +81,8 @@ fun rememberMobileHome(
     demoName: String? = null,
     refresh: MobileHomeRefresh? = null,
     paymentCode: suspend () -> String? = { null },
+    mealHint: String? = null,
+    classDndEnabled: () -> Boolean = { false },
     formatBalance: (Float) -> String = { formatFixed(it, 2) },
 ): HomeHost {
     val todayNow = rememberUpdatedState(today)
@@ -89,6 +92,9 @@ fun rememberMobileHome(
     val nextNow = rememberUpdatedState(
         schedule.next ?: HomeHero.mobilePlaceholder(loggedIn, schedule.loaded, schedule.missing),
     )
+    val mealNow = rememberUpdatedState(mealHint)
+    val gapNow = rememberUpdatedState(schedule.freeGap)
+    val dndNow = rememberUpdatedState(classDndEnabled)
     val inboxNow = rememberUpdatedState(if (demo) null else rememberMobileInboxSummary(inboxAccountId))
     val statsNow = rememberUpdatedState(stats)
     val glancesNow = rememberUpdatedState(remember(showGlances, card, stats, formatBalance) {
@@ -123,7 +129,8 @@ fun rememberMobileHome(
             override val audience get() = audienceNow.value
             override val greetingName get() = greetingNow.value
             override val weekNumber get() = weekNow.value
-            override val nextUp get() = nextNow.value
+            override val nextUp get() = if (demo) nextNow.value else
+                withHomeHints(nextNow.value, mealNow.value, gapNow.value, dndNow.value())
             override val inbox get() = inboxNow.value
             override val stats get() = statsNow.value
             override val glances get() = glancesNow.value
@@ -142,3 +149,18 @@ fun rememberMobileHome(
         }
     }
 }
+
+/**
+ * 「下一项」的副行：饭点时换成食堂推荐（[meal]）；上课自动勿扰开着时末尾带一句状态。
+ * 只改有路由的项（即日程、饭点相关），登录、加载等占位不动。
+ */
+internal fun withHomeHints(up: HomeNextUp?, meal: String?, gap: String?, dnd: Boolean): HomeNextUp? {
+    if (up?.route == null || (meal == null && gap == null && !dnd)) return up
+    val detail = listOfNotNull(meal ?: gap ?: up.detail, "上课勿扰已开".takeIf { dnd }).joinToString(" · ")
+    return up.copy(detail = detail)
+}
+
+fun mobileMealHint(snapshot: CampusCardSnapshot?, now: kotlinx.datetime.LocalDateTime): String? =
+    snapshot?.let {
+        runCatching { com.xjtu.toolbox.card.mealHomeHint(it.transactions, now.date, now.hour) }.getOrNull()
+    }

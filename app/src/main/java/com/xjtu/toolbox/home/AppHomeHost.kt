@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.home
 
 import android.app.Activity
-import android.content.Context
 import com.xjtu.toolbox.notification.AutoDndScheduler
 import com.xjtu.toolbox.plugin.rememberPluginServices
 import com.xjtu.toolbox.demo.DemoScheduleHost
@@ -36,9 +35,6 @@ import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.toCustomCourse
 import com.xjtu.toolbox.util.toJavaTime
-import com.xjtu.toolbox.notification.freeGapHint
-import com.xjtu.toolbox.notification.todayScheduleItems
-import kotlin.time.Clock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -49,17 +45,6 @@ internal class AppHome(
     /** 「主页设置」抽屉的开关（首页编辑态里点「设置」）。 */
     val showSettingsSheet: MutableState<Boolean>,
 )
-
-/**
- * 「下一项」的副行：饭点时换成食堂推荐（[meal]）；上课自动勿扰开着时末尾带一句状态。
- * 只改有路由的项（即日程、饭点相关），登录、加载等占位不动。
- */
-private fun withHomeHints(context: Context, up: HomeNextUp?, meal: String?, gap: String?): HomeNextUp? {
-    val dnd = AutoDndScheduler.isEnabled(context)
-    if (up?.route == null || (meal == null && gap == null && !dnd)) return up
-    val detail = listOfNotNull(meal ?: gap ?: up.detail, "上课勿扰已开".takeIf { dnd }).joinToString(" · ")
-    return up.copy(detail = detail)
-}
 
 /** 首页的宿主面（`:app` 这一端）—— 把「首页要的数据从哪来」收成一个对象。 */
 @Composable
@@ -85,7 +70,6 @@ internal fun rememberAppHome(
     // ── 仪表盘数据：下一节日程 + 校园卡余额缓存（供 Hero 重点信息区使用）──
     var scheduleFocus by remember { mutableStateOf(MobileHomeSchedule()) }
     var mealHint by remember { mutableStateOf<String?>(null) }
-    var freeGap by remember { mutableStateOf<String?>(null) }
     val cardPrefs = if (demo == null) remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) } else null
     var cachedBalance by remember { mutableStateOf(cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f) }
     var cachedDailyRate by remember { mutableStateOf(cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f) }
@@ -115,7 +99,6 @@ internal fun rememberAppHome(
         // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
         cachedBalance = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
         cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
-        var gapText: String? = null
         val loadedFocus = withContext(Dispatchers.IO) {
             try {
                 val dataCache = DataCache(context)
@@ -142,30 +125,23 @@ internal fun rememberAppHome(
                 val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
                 val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
                 val calendar = HomeHero.calendarSlots(calendarEvents, savedCourses, startDate, today)
-                val focus = HomeHero.mobileSchedule(
-                    courses = allSchedules + calendar,
+                HomeHero.mobileSchedule(
+                    courses = allSchedules,
+                    calendar = calendar,
                     startOfTerm = startDate,
                     today = today,
                     holidayDates = holidayDates,
+                    now = campusNow,
                 )
-                // 空堂建议也在这里算：只看今天的课，失败就不给
-                gapText = runCatching {
-                    val items = todayScheduleItems(allSchedules, startDate, Clock.System.now(), holidayDates)
-                    freeGapHint(items, System.currentTimeMillis())
-                }.getOrNull()
-                focus
             } catch (_: Exception) {
                 MobileHomeSchedule(loaded = true, missing = true)
             }
         }
-        freeGap = gapText
         scheduleFocus = loadedFocus
         // 饭点推荐只读本地校园卡流水，在 IO 线程算好，首页读的是结果
         mealHint = withContext(Dispatchers.IO) {
             runCatching {
-                CampusCardCache.load(context)?.transactions?.let {
-                    com.xjtu.toolbox.card.mealHomeHint(it, com.xjtu.toolbox.util.todayOnCampus(), campusNow.hour)
-                }
+                mobileMealHint(CampusCardCache.load(context), campusNow)
             }.getOrNull()
         }
         // 提醒评估在 MainScreen 层跑，够不到这里的状态，用共享信号带过去。
@@ -252,6 +228,8 @@ internal fun rememberAppHome(
             inboxAccountId = AccountContext.activeAccountId,
             loggedIn = isLoggedIn,
             schedule = scheduleFocus,
+            mealHint = mealHint,
+            classDndEnabled = { AutoDndScheduler.isEnabled(context) },
             stats = homeStats,
             card = MobileHomeCardCache(cachedBalance, cachedDailyRate),
             bulletins = bulletinItems,
@@ -295,9 +273,6 @@ internal fun rememberAppHome(
             }
         override val onChannelBadgeTap: () -> Unit
             get() = { com.xjtu.toolbox.platform.showBriefMessage("可在「设置 › 外观」中关闭版本角标") }
-        override val nextUp: HomeNextUp?
-            get() = if (demo == null) withHomeHints(context, mobile.nextUp, mealHint, freeGap) else mobile.nextUp
-
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，
         // 否则压 AppRoute.NoticeDetail，走同一条 Compose 放大转场（BulletinNoticePanel 已登记起点）。
         override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =

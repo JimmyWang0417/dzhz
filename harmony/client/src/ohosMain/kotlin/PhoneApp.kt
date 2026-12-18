@@ -1375,7 +1375,8 @@ private fun PhoneHome(
         val calendar = term?.start?.let { HomeHero.calendarSlots(calendarEvents, custom, it, now.date) }.orEmpty()
 
         HomeHero.mobileSchedule(
-            courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() } + calendar,
+            courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() },
+            calendar = calendar,
             startOfTerm = term?.start,
             today = now.date,
             holidayDates = schedule?.takeIf { term?.start != null }?.let {
@@ -1414,6 +1415,9 @@ private fun PhoneHome(
             inboxAccountId = schedule?.accountId,
             loggedIn = schedule != null,
             schedule = focus,
+            mealHint = remember(snapshot, now.date, now.hour) {
+                mobileMealHint(snapshot, now)
+            },
             stats = stats,
             card = card,
             bulletins = announcements.visible,
