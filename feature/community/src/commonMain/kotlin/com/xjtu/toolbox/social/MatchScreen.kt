@@ -310,7 +310,7 @@ fun MatchScreen(
                         if (!wide && result != null) {
                             item { resultItem() }
                         }
-                        item { FriendListCard(termNames = local.termNames) }
+                        item { FriendListCard(host.friendTimetables, termNames = local.termNames) }
                     }
                     if (wide) {
                         LazyColumn(
@@ -354,8 +354,8 @@ fun MatchScreen(
                 theirTimetable?.takeIf { savingFriend }?.let { theirs ->
                     SaveFriendDialog(
                         initialName = theirName.takeUnless { it == "对方" }.orEmpty(),
-                        onSave = { name ->
-                            FriendTimetables.save(name, theirs.timetableTerm, theirs.timetable)
+                        onSave = save@{ name ->
+                            host.friendTimetables.save(name, theirs.timetableTerm, theirs.timetable) ?: return@save
                             savingFriend = false
                             com.xjtu.toolbox.platform.showBriefMessage("已存，可在日程「更多 › 好友课表」中叠加")
                         },
@@ -969,8 +969,8 @@ private fun SaveFriendDialog(initialName: String, onSave: (String) -> Unit, onDi
 
 /** 已存的好友课表。没有就不占位置。 */
 @Composable
-private fun FriendListCard(termNames: Map<String, String>) {
-    val friends = remember(FriendTimetables.revision) { FriendTimetables.all() }
+private fun FriendListCard(store: FriendTimetables, termNames: Map<String, String>) {
+    val friends = remember(store, store.revision) { store.all() }
     if (friends.isEmpty()) return
     SectionCard("好友课表") {
         Text(
@@ -999,7 +999,7 @@ private fun FriendListCard(termNames: Map<String, String>) {
                     com.xjtu.toolbox.ui.components.TextLink(
                         text = "确认删除",
                         onClick = {
-                            FriendTimetables.delete(f.id)
+                            store.delete(f.id)
                             pendingDeleteId = null
                         },
                         color = MiuixTheme.colorScheme.error,

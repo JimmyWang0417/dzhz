@@ -22,6 +22,7 @@ internal val mobileAccounts by lazy {
         deleteData = { account ->
             com.xjtu.toolbox.profile.StudentInfoCache.publicStore(account).clear()
             clearPhoneInbox(account)
+            com.xjtu.toolbox.social.FriendTimetables.clearAccount(account)
             com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
             com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(account)
             clearProfileAvatarFiles(account)

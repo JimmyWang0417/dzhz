@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 
 /** 匹配交友的宿主面 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface MatchHost {
+    val friendTimetables: FriendTimetables get() = FriendTimetables.active
 
     /** 课表族的本地缓存（与日程页**同一份**）。[accountId] 为 null 表示「当前账号」。 */
     fun cache(accountId: String?): ScheduleCacheStore

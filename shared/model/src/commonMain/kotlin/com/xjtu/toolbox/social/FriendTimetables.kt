@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.singletonState
@@ -25,44 +26,73 @@ data class FriendTimetable(
  * 存在本机的好友课表，按账号分开，不上传。日程周视图可以挑一位叠上去对比。
  * 对方课表变了就再扫一次，同名同学期的覆盖旧的。
  */
-object FriendTimetables {
-    private val store by lazy { keyValueStore("friend_timetables") }
+class FriendTimetables private constructor(
+    private val suffix: () -> String,
+    private val current: () -> Boolean,
+) {
+    companion object {
+        private val store by lazy { keyValueStore("friend_timetables") }
+        private val lock = Any()
+        private var changes by singletonState { mutableIntStateOf(0) }
+        val active = FriendTimetables(AccountContext::safeSuffix) { true }
 
-    private fun listKey() = "list" + AccountContext.safeSuffix()
-    private fun overlayKey() = "overlay" + AccountContext.safeSuffix()
+        fun forAccount(accountId: String, isCurrent: () -> Boolean): FriendTimetables {
+            val key = AccountContext.suffixFor(accountId.ifEmpty { null })
+            return FriendTimetables({ key }, isCurrent)
+        }
 
-    /** 每写一次加一：界面以它为键重新读（键值存储没有监听）。 */
-    var revision by singletonState { mutableIntStateOf(0) }
-        private set
+        fun clearAccount(accountId: String) = synchronizedBlock(lock) {
+            val key = AccountContext.suffixFor(accountId)
+            store.putString("list$key", null)
+            store.putString("overlay$key", null)
+            changes += 1
+        }
+    }
 
-    fun all(): List<FriendTimetable> = store.getString(listKey())
+    val revision get() = changes
+
+    private fun read(key: String): List<FriendTimetable> = store.getString("list$key")
         ?.let { runCatching { AppJson.decodeFromString<List<FriendTimetable>>(it) }.getOrNull() }
         .orEmpty()
 
-    fun save(name: String, term: String, courses: List<CourseItem>): FriendTimetable {
-        val list = all()
-        val id = list.firstOrNull { it.name == name && it.term == term }?.id
-            ?: ("f" + Clock.System.now().toEpochMilliseconds())
+    fun all(): List<FriendTimetable> = synchronizedBlock(lock) {
+        if (current()) read(suffix()).takeIf { current() }.orEmpty() else emptyList()
+    }
+
+    fun save(name: String, term: String, courses: List<CourseItem>): FriendTimetable? = synchronizedBlock(lock) {
+        if (!current()) return@synchronizedBlock null
+        val key = suffix()
+        val list = read(key)
+        val id = list.firstOrNull { it.name == name && it.term == term }?.id ?: run {
+            var next = Clock.System.now().toEpochMilliseconds()
+            while (list.any { it.id == "f$next" }) next++
+            "f$next"
+        }
         val entry = FriendTimetable(id, name, term, courses)
-        write(list.filterNot { it.id == id } + entry)
-        return entry
+        if (!current()) return@synchronizedBlock null
+        write(key, list.filterNot { it.id == id } + entry)
+        entry.takeIf { current() }
     }
 
-    fun delete(id: String) {
-        write(all().filterNot { it.id == id })
-        if (overlayId == id) overlayId = null
+    fun delete(id: String) = synchronizedBlock(lock) {
+        if (!current()) return@synchronizedBlock
+        val key = suffix()
+        val remaining = read(key).filterNot { it.id == id }
+        if (!current()) return@synchronizedBlock
+        write(key, remaining)
+        if (store.getString("overlay$key") == id) store.putString("overlay$key", null)
     }
 
-    /** 日程周视图叠的是哪一位；null = 不叠。 */
     var overlayId: String?
-        get() = store.getString(overlayKey())
-        set(value) {
-            store.putString(overlayKey(), value)
-            revision++
+        get() = synchronizedBlock(lock) { if (current()) store.getString("overlay${suffix()}") else null }
+        set(value) = synchronizedBlock(lock) {
+            if (!current()) return@synchronizedBlock
+            store.putString("overlay${suffix()}", value)
+            changes += 1
         }
 
-    private fun write(list: List<FriendTimetable>) {
-        store.putString(listKey(), AppJson.encodeToString(list))
-        revision++
+    private fun write(key: String, list: List<FriendTimetable>) {
+        store.putString("list$key", AppJson.encodeToString(list))
+        changes += 1
     }
 }

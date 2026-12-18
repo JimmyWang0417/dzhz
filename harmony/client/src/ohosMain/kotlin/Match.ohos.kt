@@ -18,6 +18,8 @@ internal class HarmonyMatchHost(
 ) : MatchHost {
     private val ownsSession = schedule.captureSession()
 
+    override val friendTimetables = schedule.friendTimetables
+
     override fun cache(accountId: String?) = schedule.cache(accountId)
 
     override fun identity() = if (ownsSession()) profile()?.toMatchIdentity() else null
