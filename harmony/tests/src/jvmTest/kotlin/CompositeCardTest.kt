@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.widget
 
+import com.xjtu.toolbox.harmony.launcherRegistry
 import com.xjtu.toolbox.harmony.stackForm
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.library.LibrarySeatFact
@@ -8,6 +9,24 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class CompositeCardTest {
+    @Test fun legacyRegistryStoresOnlyInstanceAndType() {
+        val id = "18446744073709551615"
+        fun records() = launcherRegistry("registry:list").getValue("forms").jsonArray
+            .map { it.jsonObject }.filter { it.text("formId") == id }
+        try {
+            assertFails { launcherRegistry("registry:add:../bad:BalanceCard") }
+            assertFails { launcherRegistry("registry:add:$id:unknown") }
+            repeat(2) { launcherRegistry("registry:add:$id:BalanceCard") }
+            launcherRegistry("registry:remove:$id:TodoCard")
+            val record = records().single()
+            assertEquals(setOf("formId", "formName"), record.keys)
+            assertEquals("BalanceCard", record.text("formName"))
+        } finally {
+            launcherRegistry("registry:remove:$id:BalanceCard")
+        }
+        assertTrue(records().isEmpty())
+    }
+
     private fun show(id: String, action: String = "") = stackForm("StackCard:$id:$action") { name ->
         buildJsonObject { put("rendered", name) }
     }

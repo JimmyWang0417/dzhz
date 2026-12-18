@@ -222,3 +222,50 @@ test('composite forms keep system instance identity and clear old pages while sw
   read('/private', 'SmartCard', undefined, '33')
   assert.deepEqual(reads, ['StackCard:42', 'SmartCard:33:328:154', 'SmartCard:33:0:0'])
 })
+
+test('legacy form callbacks track added instances, clear on lock and forget removed forms', async () => {
+  const forms = new Map(), sent = []
+  let locked = false
+  const bindings = {
+    formProvider: { async updateForm(id, data) { sent.push([id, data.balance]) } },
+    formBindingData: { createFormBindingData: JSON.parse },
+    native: { launcherForm(dir, command) {
+      assert.equal(dir, '/private')
+      if (command === 'registry:list') return JSON.stringify({ forms: Array.from(forms.values()) })
+      if (command.startsWith('registry:')) {
+        const [, op, formId, formName] = command.split(':')
+        if (op === 'add') forms.set(formId, { formId, formName })
+        else forms.delete(formId)
+        return '{"ok":true}'
+      }
+      assert.equal(command, 'BalanceCard')
+      return locked ? '' : '{"balance":"20"}'
+    } }
+  }
+  const api = load('../forms/LauncherUpdates', '({registerLauncher,updateForms})', bindings)
+  await api.updateForms('/private')
+  assert.equal(api.registerLauncher('/private', '1', 'BalanceCard', true), true)
+  await api.updateForms('/private')
+  locked = true
+  await api.updateForms('/private')
+  api.registerLauncher('/private', '1', 'BalanceCard', false)
+  await api.updateForms('/private')
+  assert.deepEqual(sent, [['1', '20'], ['1', '--']])
+})
+
+test('failed legacy registration never reads a private snapshot on add', () => {
+  const calls = []
+  const bindings = {
+    formProvider: {}, formBindingData: { createFormBindingData: JSON.parse },
+    native: { launcherForm(dir, command) { calls.push(command); return '' } }
+  }
+  const api = load('../forms/LauncherUpdates', '({registerLauncher,launcherData})', bindings)
+  const Extension = load('../forms/LauncherExtension', 'LauncherExtension', {
+    ...api, ...bindings, FormExtensionAbility: class {}, formInfo: { FormParam: { IDENTITY_KEY: 'id' } }
+  })
+  const ext = new Extension()
+  ext.context = { filesDir: '/private' }
+  ext.formName = 'BalanceCard'
+  assert.equal(ext.onAddForm({ parameters: { id: '7' } }).balance, '--')
+  assert.deepEqual(calls, ['registry:add:7:BalanceCard'])
+})

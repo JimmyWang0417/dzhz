@@ -11,7 +11,7 @@ export function launcherData(directory: string, name: string, height?: number, f
     if (name === 'SmartCard' && formId) {
       kind += ':' + formId + ':' + Math.round(width ?? 0).toString() + ':' + Math.round(height ?? 0).toString()
     }
-    const value = native.launcherForm(directory, kind)
+    const value = kind ? native.launcherForm(directory, kind) : ''
     if (value) {
       const data = JSON.parse(value) as Record<string, Object>
       const delay = data['nextChangeMs']
@@ -35,11 +35,44 @@ export function launcherData(directory: string, name: string, height?: number, f
 
 let pending: Promise<void> = Promise.resolve()
 
-// No local list of form IDs. Removed instances must never be recreated by a refresh.
+interface LauncherInstance {
+  formId: string
+  formName: string
+}
+
+interface LauncherList {
+  forms: LauncherInstance[]
+}
+
+interface RegistrationResult {
+  ok: boolean
+}
+
+export function registerLauncher(directory: string, id: string, name: string, added: boolean): boolean {
+  if (!/^[0-9]{1,24}$/.test(id)) return false
+  if (typeof formProvider.getPublishedRunningFormInfos === 'function') return true
+  try {
+    const command = (added ? 'registry:add:' : 'registry:remove:') + id + ':' + name
+    return (JSON.parse(native.launcherForm(directory, command)) as RegistrationResult).ok === true
+  } catch (_) {
+    return false
+  }
+}
+
+async function instances(directory: string): Promise<LauncherInstance[]> {
+  if (typeof formProvider.getPublishedRunningFormInfos === 'function') {
+    const result: LauncherInstance[] = []
+    for (const item of await formProvider.getPublishedRunningFormInfos()) {
+      result.push({ formId: item.formId, formName: item.formName })
+    }
+    return result
+  }
+  return (JSON.parse(native.launcherForm(directory, 'registry:list')) as LauncherList).forms
+}
+
 export function updateForms(directory: string, changed: string = ''): Promise<void> {
   pending = pending.then(async () => {
-    if (typeof formProvider.getPublishedRunningFormInfos !== 'function') return
-    const forms = (await formProvider.getPublishedRunningFormInfos()).filter(item =>
+    const forms = (await instances(directory)).filter(item =>
       ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard'].includes(item.formName) &&
       (!changed || item.formName === changed ||
         (changed !== 'NoticeCard' && (item.formName === 'SmartCard' || item.formName === 'StackCard')) ||

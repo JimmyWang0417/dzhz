@@ -1,19 +1,27 @@
 import { Want } from '@kit.AbilityKit'
 import { FormExtensionAbility, formBindingData, formProvider, formInfo } from '@kit.FormKit'
-import { launcherData } from './LauncherUpdates'
+import { launcherData, registerLauncher } from './LauncherUpdates'
 
 export default class LauncherExtension extends FormExtensionAbility {
   protected formName: string = ''
+
+  private registeredName(id: string): string {
+    return registerLauncher(this.context.filesDir, id, this.formName, true) ? this.formName : ''
+  }
 
   onAddForm(want: Want): formBindingData.FormBindingData {
     const id = want.parameters?.[formInfo.FormParam.IDENTITY_KEY]
     const width = want.parameters?.[formInfo.FormParam.WIDTH_KEY]
     const height = want.parameters?.[formInfo.FormParam.HEIGHT_KEY]
-    return launcherData(this.context.filesDir, this.formName, typeof height === 'number' ? height : undefined,
+    return launcherData(this.context.filesDir, this.registeredName(typeof id === 'string' ? id : ''), typeof height === 'number' ? height : undefined,
       typeof id === 'string' ? id : undefined, typeof width === 'number' ? width : undefined)
   }
 
   onFormEvent(formId: string, message: string): void {
+    if (!this.registeredName(formId)) {
+      formProvider.updateForm(formId, launcherData(this.context.filesDir, '')).catch(() => {})
+      return
+    }
     if (this.formName === 'StackCard' && /^[0-9]{1,24}$/.test(formId)) {
       try {
         const step = (JSON.parse(message) as Record<string, Object>)['step']
@@ -36,16 +44,17 @@ export default class LauncherExtension extends FormExtensionAbility {
   }
 
   onSizeChanged(formId: string, newDimension: formInfo.FormDimension, newRect: formInfo.Rect): void {
-    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.formName, newRect.height, formId, newRect.width)).catch(() => {})
+    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.registeredName(formId), newRect.height, formId, newRect.width)).catch(() => {})
   }
 
   onRemoveForm(formId: string): void {
+    registerLauncher(this.context.filesDir, formId, this.formName, false)
     if ((this.formName === 'StackCard' || this.formName === 'SmartCard') && /^[0-9]{1,24}$/.test(formId)) {
       launcherData(this.context.filesDir, this.formName + ':' + formId + ':removeForm')
     }
   }
 
   onUpdateForm(formId: string): void {
-    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.formName, undefined, formId)).catch(() => {})
+    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.registeredName(formId), undefined, formId)).catch(() => {})
   }
 }

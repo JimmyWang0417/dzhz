@@ -5,7 +5,7 @@ plugins {
 
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
-    from("../client/src/commonMain/kotlin") { include("StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
+    from("../client/src/commonMain/kotlin") { include("LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",

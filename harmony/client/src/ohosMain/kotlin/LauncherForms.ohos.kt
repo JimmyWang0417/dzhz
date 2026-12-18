@@ -86,6 +86,7 @@ internal fun launcherTarget(key: String, owner: String?): AppRoute = when {
 }
 
 private fun snapshot(name: String): JsonObject {
+    if (name.startsWith("registry:")) return launcherRegistry(name)
     if (name == "NoticeCard") return notices()
     if (name.startsWith("StackCard:")) return stackForm(name, ::snapshot)
     if (name.startsWith("SmartCard:")) return smartForm(name)
