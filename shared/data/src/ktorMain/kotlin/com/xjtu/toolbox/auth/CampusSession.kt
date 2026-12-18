@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.lms.LmsAttachment
+import com.xjtu.toolbox.lms.lmsMediaLocation
+import com.xjtu.toolbox.lms.readLmsAttachment
+import com.xjtu.toolbox.lms.readLmsMedia
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.fitness.*
 import kotlinx.serialization.json.JsonElement
@@ -33,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.xjtu.toolbox.platform.secureRandomInt
 import com.xjtu.toolbox.util.toHex
+import io.ktor.client.HttpClient
 import io.ktor.http.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -511,6 +516,20 @@ internal class CampusSession(
         requestSite(type, request, interactive).casText()
     }
 
+    internal suspend fun lmsAttachment(
+        raw: String, name: String, mime: String, anonymous: HttpClient,
+    ): LmsAttachment = inSession {
+        readLmsAttachment(raw, name, mime, readLms = { url ->
+            requestSite(
+                LoginType.LMS,
+                CasRequest(url, mapOf("Referer" to "${LmsLogin.BASE_URL}/user/courses", "Accept" to "*/*")),
+                interactive = true,
+                sameOriginOnly = true,
+                lmsAttachment = true,
+            )
+        }, readMedia = { url -> anonymous.readLmsMedia(url) })
+    }
+
     private val hello = MutableStateFlow<HelloProfile?>(null)
     val cachedHello = hello.asStateFlow()
 
@@ -577,6 +596,7 @@ internal class CampusSession(
         retried: Boolean = false,
         sameOriginOnly: Boolean = false,
         payment: PaymentEndpoint? = null,
+        lmsAttachment: Boolean = false,
     ): CasResponse {
         val target = Url(original.url)
         val site = ensure(type, interactive)
@@ -625,11 +645,13 @@ internal class CampusSession(
             }
             // A non-null body is a POST, including the empty-body convention.
             if (isGet && !retried) {
-                return requestSite(type, original, interactive, retried = true, sameOriginOnly = sameOriginOnly, payment = payment)
+                return requestSite(type, original, interactive, retried = true,
+                    sameOriginOnly = sameOriginOnly, payment = payment, lmsAttachment = lmsAttachment)
             }
             throw AuthExpiredException(type.label)
         }
         if (!sameHost) throw IOException("校园请求跳转到非预期站点")
+        if (lmsAttachment && lmsMediaLocation(response) != null) return response
         if (response.code !in 200..299) throw CampusHttpError(response.code)
         return response
     }

@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.lms.LmsActivity
+import com.xjtu.toolbox.lms.LmsCourseSummary
+import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.keyValueStoreRootOverride
 import kotlinx.coroutines.CancellationException
@@ -129,6 +132,40 @@ class PrivateScheduleStorageTest {
             assertEquals(emptyList(), locked.customCourses.getByTerm("", term))
             assertFailsWith<CancellationException> { locked.customCourses.insert(course("", "禁止写入")) }
             assertEquals(emptyList(), root.listFiles().orEmpty().toList())
+        }
+    }
+
+    @Test
+    fun lmsSnapshotsShareTheDurableAccountLeaseAndCleanup() = runTest {
+        inStorageRoot { root ->
+            val owner = "synthetic-lms"
+            var current = true
+            val ownerCache = cache(schedule(owner) { current })
+            val lms = StoreLmsCache(ownerCache)
+            val courses = listOf(LmsCourseSummary(id = 1, name = "课程甲"))
+            val activities = listOf(LmsActivity(id = 2, courseId = 1, title = "实验"))
+            lms.writeCourses(courses)
+            lms.writeActivities(1, activities)
+            StoreLmsCache(cache(schedule("similar-lms"))).writeCourses(listOf(LmsCourseSummary(3, "课程乙")))
+            ownerCache.writeJson("lms_play_token", "\"fixture-only\"")
+            ownerCache.writeJson("lms_outline_not_an_id", "\"fixture-only\"")
+
+            val reopened = files.newFolder()
+            root.copyRecursively(reopened, overwrite = true)
+            keyValueStoreRootOverride = reopened
+            val restoredCache = cache(schedule(owner) { current })
+            val restored = StoreLmsCache(restoredCache)
+            assertEquals(courses, restored.readCourses())
+            assertEquals(activities, restored.readActivities(1))
+            assertNull(restoredCache.readJsonStale("lms_play_token"))
+            assertNull(restoredCache.readJsonStale("lms_outline_not_an_id"))
+
+            current = false
+            PrivateScheduleStorage.clearAccount(owner)
+            assertNull(restored.readCourses())
+            assertFailsWith<CancellationException> { restoredCache.writeJson("lms_courses", "[]") }
+            assertNull(StoreLmsCache(cache(schedule(owner))).readActivities(1))
+            assertEquals("课程乙", StoreLmsCache(cache(schedule("similar-lms"))).readCourses()?.single()?.name)
         }
     }
 

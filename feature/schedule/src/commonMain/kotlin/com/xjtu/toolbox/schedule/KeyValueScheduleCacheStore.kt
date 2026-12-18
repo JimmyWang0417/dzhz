@@ -18,7 +18,7 @@ class KeyValueScheduleCacheStore(
     val revision = changes.asStateFlow()
 
     override fun readJson(key: String, ttlMs: Long): String? {
-        val privateStore = timetableFor(key)
+        val privateStore = privateStorageFor(key)
         if (privateStore == null) {
             val age = ageMsOfJson(key) ?: return null
             if (ttlMs != NEVER && age > ttlMs) {
@@ -27,7 +27,7 @@ class KeyValueScheduleCacheStore(
             }
             return store.getString(key)
         }
-        val record = privateStore.readTimetable(key) ?: return null
+        val record = privateStore.readCachedEntry(key) ?: return null
         val entry = parse(record) ?: return null
         val age = (nowMs() - entry.writtenAt).coerceAtLeast(0L)
         if (ttlMs != NEVER && age > ttlMs) {
@@ -38,11 +38,11 @@ class KeyValueScheduleCacheStore(
     }
 
     override fun writeJson(key: String, json: String) {
-        val privateStore = timetableFor(key)
+        val privateStore = privateStorageFor(key)
         if (privateStore != null) {
             // Write the timestamp and payload in one snapshot. A crash cannot
             // renew an old payload or leave a new payload without an expiry.
-            privateStore.writeTimetable(key, "${nowMs()}\n$json")
+            privateStore.writeCachedEntry(key, "${nowMs()}\n$json")
         } else {
             store.putString(key, json)
             store.putString(ageKeyOf(key), nowMs().toString())
@@ -51,14 +51,14 @@ class KeyValueScheduleCacheStore(
     }
 
     override fun readJsonStale(key: String): String? {
-        val privateStore = timetableFor(key) ?: return store.getString(key)
-        return privateStore.readTimetable(key)?.let(::parse)?.json
+        val privateStore = privateStorageFor(key) ?: return store.getString(key)
+        return privateStore.readCachedEntry(key)?.let(::parse)?.json
     }
 
     override fun dropJson(key: String) {
-        val privateStore = timetableFor(key)
+        val privateStore = privateStorageFor(key)
         if (privateStore != null) {
-            privateStore.writeTimetable(key, null)
+            privateStore.writeCachedEntry(key, null)
         } else {
             store.remove(key)
             store.remove(ageKeyOf(key))
@@ -67,8 +67,8 @@ class KeyValueScheduleCacheStore(
     }
 
     override fun ageMsOfJson(key: String): Long? {
-        val privateStore = timetableFor(key)
-        val writtenAt = if (privateStore != null) privateStore.readTimetable(key)?.let(::parse)?.writtenAt
+        val privateStore = privateStorageFor(key)
+        val writtenAt = if (privateStore != null) privateStore.readCachedEntry(key)?.let(::parse)?.writtenAt
             else store.getString(ageKeyOf(key))?.toLongOrNull()
         return writtenAt?.let { (nowMs() - it).coerceAtLeast(0L) }
     }
@@ -82,8 +82,8 @@ class KeyValueScheduleCacheStore(
         return Entry(writtenAt, value.substring(separator + 1))
     }
 
-    private fun timetableFor(key: String): PrivateScheduleStorage? =
-        timetable?.takeIf { ScheduleCache.isTimetableKey(key) }
+    private fun privateStorageFor(key: String): PrivateScheduleStorage? =
+        timetable?.takeIf { PrivateScheduleStorage.storesCacheKey(key) }
 
     private fun ageKeyOf(key: String) = "$key$AGE_SUFFIX"
 

@@ -105,6 +105,7 @@ import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
 import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsScreen
+import com.xjtu.toolbox.lms.LmsFeatureHint
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
@@ -713,7 +714,7 @@ private class PageEnv(
                 val lmsScope = rememberCoroutineScope()
                 var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
-                val hintPrefs = remember { lmsContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE) }
+                val hint = remember { LmsFeatureHint() }
                 // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动
                 androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
                     // 第一次取数时才登录，页面不用等
@@ -729,8 +730,8 @@ private class PageEnv(
                     cacheStore = remember(accountId) {
                         StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
                     },
-                    showFirstUseHint = !hintPrefs.getBoolean("lms_hint_shown", false),
-                    onFirstUseHintRead = { hintPrefs.edit().putBoolean("lms_hint_shown", true).apply() },
+                    showFirstUseHint = hint.shouldShow,
+                    onFirstUseHintRead = hint::acknowledge,
                     videoPlayer = AndroidVideoPlayerHost,
                     onAskAgent = { sendToPidai(it, router::open) },
                     // 「去提交作业」：只开官方 h5 提交页，提交本身在学堂网页里做。走 App 内置浏览器，

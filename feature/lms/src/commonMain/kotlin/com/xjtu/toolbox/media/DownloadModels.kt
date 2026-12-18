@@ -113,6 +113,8 @@ data class DownloadedFile(
      */
     val size: Long = 0,
     val zyxfFileId: Int? = null,
+    /** Original attachment title if the save dialog required a different physical file name. */
+    val lmsUploadName: String? = null,
 ) {
     /** 屏上分组用的一行小字。 */
     val categoryLabel: String

@@ -1,12 +1,13 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.coroutines.CancellationException
 
-/** An app-private schedule file bound to one active account generation. */
+/** The app-private mobile cache and custom courses for one active account generation. */
 class PrivateScheduleStorage(
     accountId: String?,
     private val isCurrent: () -> Boolean,
@@ -29,18 +30,18 @@ class PrivateScheduleStorage(
         override fun clear() = mutateFile { clear() }
     }, ownerAccountId = accountId.orEmpty())
 
-    internal fun readTimetable(key: String): String? {
-        require(ScheduleCache.isTimetableKey(key))
+    internal fun readCachedEntry(key: String): String? {
+        require(storesCacheKey(key))
         return read(key)
     }
 
-    internal fun writeTimetable(key: String, value: String?) {
-        require(ScheduleCache.isTimetableKey(key))
+    internal fun writeCachedEntry(key: String, value: String?) {
+        require(storesCacheKey(key))
         write(key, value)
     }
 
     internal fun removeIfUnchanged(key: String, expected: String): Boolean {
-        require(ScheduleCache.isTimetableKey(key))
+        require(storesCacheKey(key))
         return withFile {
             if (getString(key) != expected) return@withFile false
             putStringDurably(key, null)
@@ -65,6 +66,9 @@ class PrivateScheduleStorage(
 
     companion object {
         private val lock = Any()
+
+        internal fun storesCacheKey(key: String): Boolean =
+            ScheduleCache.isTimetableKey(key) || StoreLmsCache.isSnapshotKey(key)
 
         private fun namespace(accountId: String?): String =
             if (accountId.isNullOrEmpty()) "mobile_schedule_guest"

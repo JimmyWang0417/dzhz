@@ -1,7 +1,9 @@
 package com.xjtu.toolbox.harmony
 
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.lms.*
 import com.xjtu.toolbox.util.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -10,6 +12,7 @@ import kotlinx.serialization.json.jsonObject
 internal class PhoneLms(
     private val http: Transport,
     private val identity: LmsIdentity,
+    private val files: HarmonyLmsFiles? = null,
     private val rmsRequest: suspend (LmsReplayRequest.Rms) -> JsonObject?,
 ) : LmsSource {
     private var replayVersion: Long? = null
@@ -115,6 +118,8 @@ internal class PhoneLms(
         val list = data.requireArr("list")
         return extractSubmissionList(data).also {
             check(it.list.size == list.size) { "提交记录不完整，请在思源学堂查看" }
+        }.withMarkedAttachments { submissionId ->
+            request("api/submissions/$submissionId/marked_attachments")
         }
     }
 
@@ -146,12 +151,21 @@ internal class PhoneLms(
             lessonStart = data?.get("lesson_start").safeStringOrNull(),
             lessonEnd = data?.get("lesson_end").safeStringOrNull(),
         ).mergeBrief(brief)
-        return if (detail.type == LmsActivityType.HOMEWORK) {
-            detail.copy(submissionList = submissions(detail))
+        val result = if (detail.type == LmsActivityType.HOMEWORK) {
+            try {
+                detail.copy(submissionList = submissions(detail))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (switched: AccountSwitchedException) {
+                throw switched
+            } catch (_: Exception) {
+                detail
+            }
         } else {
             withLmsActivityMedia(detail, row) { code, id -> replays(code, id, version) }
-                .also { identity.checkVersion(version) }
         }
+        identity.checkVersion(version)
+        return result
     }
 
     override suspend fun courseBulletins(courseId: Int) =
@@ -209,15 +223,15 @@ internal class PhoneLms(
 
     override suspend fun htmlToPlainText(html: String) = com.xjtu.toolbox.lms.htmlToPlainText(html)
 
-    override val supportsDownload = false
+    override val supportsDownload get() = files != null
     override val supportsVideoQueue = false
-    override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = null
+    override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = files?.preview(upload)
     override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult =
-        throw UnsupportedOperationException("请在思源学堂网页中下载附件")
+        files?.save(job) ?: LmsDownloadResult.Failed
 
     override suspend fun queueReplayVideos(
         courseName: String, activityTitle: String, activityId: Int, videos: List<LmsReplayVideo>,
     ): Int = throw UnsupportedOperationException("请在思源学堂网页中查看回放")
 
-    override fun publicPathLabel() = "思源学堂网页"
+    override fun publicPathLabel() = "系统文件选择器中指定的位置"
 }

@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ExportedFileHistoryTest {
@@ -81,6 +82,24 @@ class ExportedFileHistoryTest {
         assertEquals(listOf(provider), history.records())
         history.delete(provider)
         assertTrue(history.records().isEmpty())
+    }
+
+    @Test
+    fun lmsMatchUsesOriginalNameSizeAndReadAccess() = runTest {
+        val readable = mutableSetOf<String>()
+        val history = ExportedFileHistory("account-a", FakeStore(), available = { it in readable }) {}
+        val actual = file(1).copy(name = "Part_1.pdf", size = 25L,
+            category = DownloadedFile.CATEGORY_LMS, lmsUploadName = "Part:1.pdf")
+        val other = file(2).copy(name = "Part_1.pdf", size = 25L,
+            category = DownloadedFile.CATEGORY_LMS, lmsUploadName = "Part?1.pdf")
+        history.record(actual)
+        history.record(other)
+        readable += other.uri
+        assertNull(history.findDownloaded("Part:1.pdf", 25L))
+        readable += actual.uri
+        assertEquals(actual, history.findDownloaded("Part:1.pdf", 25L))
+        assertNull(history.findDownloaded("Part:1.pdf", 26L))
+        assertEquals(other, history.findDownloaded("Part?1.pdf", 25L))
     }
 
     @Test

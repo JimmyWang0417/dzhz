@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.util.safeDocumentName
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
@@ -28,10 +29,7 @@ internal class ZyxfTransfer(private val client: HttpClient) {
         require(link.url.startsWith("https://dl.zyxf.top/") && link.url.none { it <= ' ' || it == '\\' })
         require(link.sizeBytes > 0 && link.name.isNotBlank())
         val ext = link.ext.removePrefix(".")
-        val base = link.name.map {
-            if (it.isISOControl() || it in "\\/:*?\"<>|" || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069') '_' else it
-        }.joinToString("").trim()
-        require(base.isNotEmpty() && base != "." && base != "..")
+        val base = safeDocumentName(link.name)
         val fileName = if (ext.matches(Regex("[a-zA-Z0-9]{1,12}")) && !base.endsWith(".$ext", true)) {
             "$base.$ext"
         } else base

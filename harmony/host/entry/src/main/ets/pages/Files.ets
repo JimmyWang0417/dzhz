@@ -260,11 +260,13 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return exportFile(context, value, body ?? '', active)
     case 'sharePng':
       return sharePng(context, value, body ?? '', active)
+    case 'fileAvailable':
     case 'openFile':
     case 'shareFile': {
       if (!localExport(value)) throw new Error('文件位置不可用')
       const file = await fs.open(value, fs.OpenMode.READ_ONLY)
       await fs.close(file)
+      if (op === 'fileAvailable') return 'true'
       if (op === 'openFile') return openDocument(context, value, body || 'application/octet-stream')
       const data = new systemShare.SharedData({ utd: 'general.file', uri: value })
       await new systemShare.ShareController(data).show(context, {})

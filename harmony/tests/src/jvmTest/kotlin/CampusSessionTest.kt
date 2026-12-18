@@ -16,6 +16,7 @@ import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import com.xjtu.toolbox.ss.SsProfileApi
 import com.xjtu.toolbox.inbox.SchoolInboxEndpoint
 import com.xjtu.toolbox.lms.LmsLogin
+import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.*
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
@@ -326,6 +327,57 @@ class CampusSessionTest {
                 assertFailsWith<IOException> { session.request(query, "", false) }.message)
             assertEquals("synthetic data", session.request(query, null, false))
             assertEquals(1, signIns)
+        }
+    }
+
+    @Test
+    fun lmsAttachmentKeepsTheSchoolCookieInTheSessionAndFollowsTheOriginalSignedHop() = runBlocking {
+        val lms = LmsLogin.BASE_URL
+        val namedCookie = "synthetic_lms=fixture"
+        val blob = "$lms/api/uploads/15/blob?old=private"
+        val media = "https://media.xjtu.edu.cn/fixture.pdf?signature=sample"
+        val payload = "%PDF-fixture".encodeToByteArray()
+        var mediaReads = 0
+        val anonymous = HttpClient(MockEngine { request ->
+            mediaReads++
+            assertEquals(Url(media), request.url)
+            assertEquals(HttpMethod.Get, request.method)
+            assertNull(request.headers[HttpHeaders.Cookie])
+            assertNull(request.headers[HttpHeaders.Authorization])
+            respond(payload, headers = headersOf(HttpHeaders.ContentType, "application/pdf"))
+        }) { followRedirects = false }
+        try {
+            withSession(handler = { request ->
+                when {
+                    request.url.toString().substringBefore('?') == LmsLogin.AUTH_URL -> {
+                        val state = assertNotNull(request.url.parameters["state"])
+                        redirect(LmsLogin.REDIRECT_URI + "?code=synthetic&state=$state")
+                    }
+                    request.url.encodedPath == "/auth/callback" -> respond("synthetic LMS callback")
+                    request.url == Url(LmsLogin.TOKEN_URL) -> respond("""{"access_token":"synthetic"}""")
+                    request.url.encodedPath == "/next/api/login" -> respond("", headers = headersOf(
+                        LmsLogin.SESSION_HEADER to listOf("synthetic-session"),
+                        HttpHeaders.SetCookie to listOf("$namedCookie; Domain=xjtu.edu.cn; Path=/; Secure"),
+                    ))
+                    request.url == Url(blob) -> {
+                        assertEquals(HttpMethod.Get, request.method)
+                        assertTrue(request.headers[HttpHeaders.Cookie].orEmpty().contains(namedCookie))
+                        redirect(media)
+                    }
+                    request.url.encodedPath == "/api/uploads/16/blob" -> respond("", HttpStatusCode.Forbidden)
+                    else -> error("Unexpected synthetic request")
+                }
+            }) { session ->
+                val attachment = session.lmsAttachment(blob, "document.pdf", "application/pdf", anonymous)
+                assertContentEquals(payload, attachment.bytes)
+                assertEquals(1, mediaReads)
+                assertEquals(403, assertFailsWith<CampusHttpError> {
+                    session.lmsAttachment("/api/uploads/16/blob", "document.pdf", "application/pdf", anonymous)
+                }.status)
+                assertEquals(1, mediaReads)
+            }
+        } finally {
+            anonymous.close()
         }
     }
 

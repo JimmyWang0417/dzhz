@@ -58,7 +58,7 @@ interface DownloadedFilesHost {
  * 判紧了就退回「每次点都下一份重复文件」，正是这次要修的那个毛病。
  */
 fun DownloadedFile.matchesUpload(name: String, size: Long): Boolean {
-    if (this.name != name) return false
+    if ((lmsUploadName ?: this.name) != name) return false
     if (size <= 0 || this.size <= 0) return true
     return this.size == size
 }

@@ -49,7 +49,9 @@ import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.MobileLibraryPage
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
+import com.xjtu.toolbox.lms.LmsFeatureHint
 import com.xjtu.toolbox.lms.LmsScreen
+import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.main.*
@@ -236,11 +238,10 @@ internal fun PhoneApp(rootBack: RootBack) {
             val announcements = remember { PhoneBulletins() }
             LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
-            fun lmsSource(transport: Transport) = PhoneLms(transport, lmsIdentity) { request ->
+            fun lmsSource(transport: Transport, files: HarmonyLmsFiles? = null) = PhoneLms(transport, lmsIdentity, files) { request ->
                 accounts.withAccount(epoch) { campusPublicClient.readLmsReplay(request) }
             }
             val lms = remember(epoch) { lmsSource(http) }
-            val foregroundLms = remember(epoch) { lmsSource(foreground) }
             val lmsPlayer = remember(epoch, active?.accountId) {
                 val owner = active?.accountId
                 HarmonyVideoPlayer { owner != null && accounts.ownsSession(epoch, owner) }
@@ -255,6 +256,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                         scheduleScope, epoch, active?.accountId.orEmpty(),
                     )
                 }
+            }
+            val lmsCache = remember(schedule, loggedIn) {
+                if (loggedIn) StoreLmsCache(schedule.screenCache, Dispatchers.IO) else null
             }
             val scheduleNoticeSource = remember(schedule, homeAccount != null, identity.unavailable) {
                 if (homeAccount == null || identity.unavailable) null else DynamicScheduleNoticeSource(
@@ -339,6 +343,10 @@ internal fun PhoneApp(rootBack: RootBack) {
             DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
             val studyScope = key(studyOwner) { rememberCoroutineScope() }
             val studyHost = remember(studyOwner) { HarmonyStudyHost(epoch, active?.accountId, studyScope) }
+            val foregroundLms = remember(studyHost, foreground) {
+                val files = active?.accountId?.let { HarmonyLmsFiles(accounts, epoch, it, studyHost.files) }
+                lmsSource(foreground, files)
+            }
             val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
                 ZyxfBrowseViewModel(studyHost)
             }
@@ -1083,11 +1091,16 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         current is AppRoute.Lms -> CompositionLocalProvider(
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {
+                                            val hint = remember { LmsFeatureHint() }
                                             LmsScreen(
                                                 foregroundLms, ::back, onOpenUrl = ::web,
                                                 initialCourseId = current.courseId, initialActivityId = current.activityId,
                                                 onAskAgent = ::forwardToAgent,
                                                 videoPlayer = lmsPlayer,
+                                                cacheStore = lmsCache,
+                                                files = studyHost.files,
+                                                showFirstUseHint = hint.shouldShow,
+                                                onFirstUseHintRead = hint::acknowledge,
                                             )
                                         }
                                         current == AppRoute.Zyxf && tab != null ->

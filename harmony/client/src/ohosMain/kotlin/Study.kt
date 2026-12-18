@@ -38,7 +38,17 @@ internal class HarmonyStudyHost(
     private val account: String?,
     private val scope: CoroutineScope,
 ) : ZyxfBrowseHost {
-    val files by lazy { ExportedFileHistory(account, historyStore(account)) { handOff("openFile", it) } }
+    val files by lazy {
+        ExportedFileHistory(account, historyStore(account), available = ::isReadable) { handOff("openFile", it) }
+    }
+
+    private suspend fun isReadable(ref: String): Boolean = try {
+        isCurrent() && Host.call("fileAvailable", ref) == "true" && isCurrent()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        false
+    }
 
     override fun isCurrent() = scope.isActive && AccountContext.switchEpoch == epoch &&
         AccountContext.activeAccountId == account

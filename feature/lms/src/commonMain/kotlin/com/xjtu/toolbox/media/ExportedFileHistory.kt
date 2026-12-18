@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonArray
 class ExportedFileHistory(
     override val accountId: String?,
     private val store: KeyValueStore,
+    private val available: suspend (String) -> Boolean = { true },
     private val openFile: (String) -> Unit,
 ) : DownloadedFilesHost {
     override val removesRecordsOnly: Boolean get() = true
@@ -28,6 +29,10 @@ class ExportedFileHistory(
     fun contains(uri: String): Boolean = records().any { it.uri == uri }
 
     override suspend fun list(): List<DownloadedFile> = records()
+
+    override suspend fun findDownloaded(name: String, size: Long): DownloadedFile? =
+        records().firstOrNull { it.category == DownloadedFile.CATEGORY_LMS &&
+            it.matchesUpload(name, size) && available(it.uri) }
 
     override fun open(record: DownloadedFile) {
         if (contains(record.uri)) openFile(record.uri)
@@ -93,6 +98,8 @@ private fun DownloadedFile.localRecordOrNull(): DownloadedFile? {
     if (!uri.isLocalExportUri() || name.isBlank() || name.any { it == '/' || it == '\\' || it.isISOControl() }) return null
     return copy(
         mimeType = mimeType.takeIf(mimeTypePattern::matches) ?: "application/octet-stream",
+        lmsUploadName = lmsUploadName?.takeIf { category == DownloadedFile.CATEGORY_LMS &&
+            it.isNotBlank() && it.none(Char::isISOControl) },
         category = when (category) {
             DownloadedFile.CATEGORY_TRANSCRIPT, DownloadedFile.CATEGORY_LMS, DownloadedFile.CATEGORY_ZYXF -> category
             else -> DownloadedFile.CATEGORY_OTHER

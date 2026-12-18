@@ -30,6 +30,8 @@ import kotlinx.io.readByteArray
 typealias CasUrl = Url
 typealias CasCookieJar = CookiesStorage
 
+internal const val CAS_RESPONSE_LIMIT = 8L * 1024 * 1024
+
 private val universityHost = Regex("""(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*xjtu\.edu\.cn""", RegexOption.IGNORE_CASE)
 
 internal fun CasUrl.isCasOrigin(): Boolean =
@@ -251,7 +253,6 @@ class CasClient internal constructor(
     }
 
     companion object {
-        private const val CAS_RESPONSE_LIMIT = 8L * 1024 * 1024
         private val REDIRECTS = setOf(301, 302, 303, 307, 308)
         internal fun create(
             cookies: CookiesStorage = AcceptAllCookiesStorage(),

@@ -82,6 +82,17 @@ test('only a closed complete export can be opened read-only or explicitly shared
   assert.equal(host.opened.size, 0)
 })
 
+test('availability checks use the recorded grant read-only without launching a viewer', async () => {
+  const host = setup()
+  await host.dispatch('exportFile', token, name)
+  assert.equal(await host.dispatch('fileAvailable', uri), 'true')
+  assert.equal(host.opened.size, 0)
+  assert.equal(host.actions.length + host.previews.length + host.records.length, 0)
+  await assert.rejects(setup({ expired: true }).dispatch('fileAvailable', uri), /no grant/)
+  await assert.rejects(host.dispatch('fileAvailable', 'file://app/private'))
+  assert.equal(host.calls.at(-1), uri)
+})
+
 test('invalid stage, path traversal, remote URL and removed directory shortcuts fail closed', async () => {
   const host = setup()
   for (const args of [['exportFile', '../old', name], ['exportFile', token, '../old'],

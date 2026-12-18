@@ -51,8 +51,8 @@ class ZyxfTransferTest {
         }
     }
 
-    @Test fun validatedChunksReachTheWriterWithoutASignedUrl() = runBlocking {
-        val data = ByteArray(170001) { (it % 251).toByte() }
+    @Test fun validatedChunksAboveTheNormalResponseLimitReachTheWriterWithoutASignedUrl() = runBlocking {
+        val data = ByteArray(8 * 1024 * 1024 + 1) { (it % 251).toByte() }
         runFixture({ request ->
             when (request.url.toString()) {
                 "https://zyxf.top/api/files/9/url?download=1" -> respond(metadata(data.size))

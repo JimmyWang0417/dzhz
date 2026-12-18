@@ -44,7 +44,6 @@ val phoneVersion = tasks.register("phoneVersion") {
 val portableSources = tasks.register<Sync>("portableSources") {
     inputs.file(buildFile)
     from(repo.resolve("shared/data/src/commonMain/kotlin")) {
-        include("**/lms/LmsParsers.kt")
         include(rootProject.file("cas-sources.txt").readLines())
     }
     from(repo.resolve("feature/community/src/commonMain/kotlin")) {

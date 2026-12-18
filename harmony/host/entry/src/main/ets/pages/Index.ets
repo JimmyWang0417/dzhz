@@ -460,6 +460,7 @@ struct Index {
         case 'save':
         case 'pickText':
         case 'openFile':
+        case 'fileAvailable':
         case 'shareFile':
           response = await fileOperation(this.context(), command.op, command.value, command.body)
           break

@@ -352,9 +352,9 @@ class LmsApi(private val site: SiteSession) {
         // homework → 自动注入提交列表及批改附件
         if (detail.type == LmsActivityType.HOMEWORK) {
             try {
-                val submissionList = getSubmissionList(activityId, activityDetail = data)
-                val enrichedItems = submissionList.list.map { sub -> injectMarkedAttachments(sub) }
-                detail = detail.copy(submissionList = submissionList.copy(list = enrichedItems))
+                val submissions = getSubmissionList(activityId, activityDetail = data)
+                    .withMarkedAttachments { id -> getJson("$baseUrl/api/submissions/$id/marked_attachments") }
+                detail = detail.copy(submissionList = submissions)
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -422,35 +422,6 @@ class LmsApi(private val site: SiteSession) {
 
     // ── 内部方法 ──────────────────────
 
-    private suspend fun injectMarkedAttachments(sub: LmsSubmissionItem): LmsSubmissionItem {
-        if (sub.uploads.isEmpty()) return sub
-        return try {
-            val data = getJson("$baseUrl/api/submissions/${sub.id}/marked_attachments") ?: return sub
-            val rules = data.get("rules").safeArray()
-            if (rules.isEmpty()) return sub
-            val nameToUrl = mutableMapOf<String, String>()
-            for (rule in rules) {
-                val r = rule.safeObject() ?: continue
-                val name = (r.get("origin_upload_name").safeStringOrNull()
-                    ?: r.get("origin_name").safeStringOrNull()
-                    ?: r.get("name").safeStringOrNull())?.trim() ?: continue
-                val url = (r.get("marked_attachment_url").safeStringOrNull()
-                    ?: r.get("attachment_url").safeStringOrNull()
-                    ?: r.get("url").safeStringOrNull())?.trim() ?: continue
-                if (name.isNotEmpty() && url.isNotEmpty()) nameToUrl[name.lowercase()] = url
-            }
-            if (nameToUrl.isEmpty()) return sub
-            val enriched = sub.uploads.map { upload ->
-                val attachUrl = nameToUrl[upload.name.lowercase()]
-                if (attachUrl != null) upload.copy(attachmentUrl = attachUrl) else upload
-            }
-            sub.copy(uploads = enriched)
-        } catch (e: Exception) {
-            Log.w(TAG, "injectMarkedAttachments: failed for submission ${sub.id}", e)
-            sub
-        }
-    }
-
     /**
      * 官方下载就是 GET /api/uploads/{id}/blob。
      * 活动未结束时 200 或 302 到 media.xjtu.edu.cn（带 timestamp/token）；
@@ -461,23 +432,15 @@ class LmsApi(private val site: SiteSession) {
     }
 
     suspend fun downloadUpload(upload: LmsUpload, outputStream: java.io.OutputStream): LmsDownloadResult {
-        val url = blobUrl(upload) ?: upload.attachmentUrl.takeIf { it.isNotBlank() }
-        if (url.isNullOrBlank()) return LmsDownloadResult.Failed
+        val url = lmsUploadContentUrl(upload, allowPreview = false, baseUrl = baseUrl) ?: return LmsDownloadResult.Failed
         return pullToStream(url, outputStream)
     }
 
     suspend fun downloadBytes(url: String): ByteArray? = pullToBytes(url)
 
     suspend fun downloadUploadBytes(upload: LmsUpload): ByteArray? {
-        // 没有 blob 地址时按旧顺序退到附件/预览地址（id ≤ 0 只有 previewUrl 的那类）
-        val url = blobUrl(upload) ?: upload.attachmentUrl.ifBlank { upload.previewUrl }.ifBlank { return null }
+        val url = lmsUploadContentUrl(upload, allowPreview = true, baseUrl = baseUrl) ?: return null
         return pullToBytes(url)
-    }
-
-    private fun blobUrl(upload: LmsUpload): String? = when {
-        upload.downloadUrl.isNotBlank() -> upload.downloadUrl
-        upload.id > 0 -> "$baseUrl/api/uploads/${upload.id}/blob"
-        else -> null
     }
 
     private suspend fun pullToStream(url: String, outputStream: java.io.OutputStream): LmsDownloadResult {
