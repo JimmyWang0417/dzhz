@@ -243,6 +243,45 @@ class JwappScoreViewModel(
         }
     }
 
+    /**
+     * 静默预取：学期面板进了屏幕，就把这学期各门课的分项排队一门一门拉下来，点开时直接展开成最终高度，
+     * 不必先撑出加载圈再撑第二次。失败不弹提示（点开时会按 [loadDetail] 正常重试并提示）。
+     */
+    private val prefetchQueue = ArrayDeque<ScoreItem>()
+    private val prefetchQueued = mutableSetOf<String>()
+    private var prefetching = false
+
+    fun prefetchDetails(items: List<ScoreItem>) {
+        val source = source?.takeIf { it.canFetchScoreDetail } ?: return
+        items.filter { it.source == ScoreSource.JWAPP && it.id !in prefetchQueued && !courseDetails.containsKey(it.id) }
+            .forEach { prefetchQueued += it.id; prefetchQueue.addLast(it) }
+        if (prefetching || prefetchQueue.isEmpty()) return
+        prefetching = true
+        viewModelScope.launch {
+            try {
+                while (prefetchQueue.isNotEmpty()) {
+                    val item = prefetchQueue.removeFirst()
+                    if (courseDetails.containsKey(item.id) || item.id in detailLoading) continue
+                    detailLoading = detailLoading + item.id
+                    try {
+                        courseDetails = courseDetails + (item.id to source.getScoreDetail(item.id))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: NoScoreDetailException) {
+                        courseDetails = courseDetails + (item.id to item.asEmptyDetail())
+                    } catch (e: Exception) {
+                        if (isNoScoreDetailMessage(e.message)) courseDetails = courseDetails + (item.id to item.asEmptyDetail())
+                        else Log.w(TAG, "prefetch ${item.courseName}: ${e.message}")
+                    } finally {
+                        detailLoading = detailLoading - item.id
+                    }
+                }
+            } finally {
+                prefetching = false
+            }
+        }
+    }
+
     private companion object {
         const val TAG = "JwappScore"
     }

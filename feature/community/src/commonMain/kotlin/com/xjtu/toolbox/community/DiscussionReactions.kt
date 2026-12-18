@@ -1,5 +1,9 @@
 package com.xjtu.toolbox.community
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,34 +97,163 @@ fun ReactionChips(
     }
 }
 
-/** 主帖、楼层、楼中楼共用的一组动作：赞、踩、加表情。[likeEmpty] 是赞 / 踩数为 0 时的文案。 */
+/** 赞在动作区里只此一处：点一下 +1 / 撤回，长按弹出全部表情（[onLongPress]）。 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ReactionActions(reactions: List<GithubReaction>, canReact: Boolean, likeEmpty: Boolean, onToggle: (String) -> Unit) {
-    LikeAction(reactions, canReact, if (likeEmpty) "赞" else "") { onToggle(LIKE) }
-    LikeAction(reactions, canReact, if (likeEmpty) "踩" else "", DISLIKE) { onToggle(DISLIKE) }
-    ReactionButton(reactions, canReact, onToggle)
+fun LikePill(
+    reactions: List<GithubReaction>,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val liked = reactions.mine(LIKE)
+    val likes = reactions.count(LIKE)
+    val colors = MiuixTheme.colorScheme
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (liked) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainerHigh, label = "likeBg",
+    )
+    val tint by androidx.compose.animation.animateColorAsState(
+        if (liked) colors.primary else colors.onSurfaceVariantSummary, label = "likeTint",
+    )
+    Row(
+        Modifier
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(bg)
+            .combinedClickable(
+                enabled = enabled || liked,
+                onClick = onToggle,
+                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() },
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BouncyThumb(liked, tint, 17.dp)
+        Spacer(Modifier.width(5.dp))
+        RollingCount(if (likes > 0) "$likes" else "赞", tint, MiuixTheme.textStyles.footnote1)
+    }
 }
 
-/** 动作栏里的「加表情」按钮，点开一排表情。 */
+/** 楼层右侧竖排的赞：图标在上、数在下。长按同样弹出全部表情。 */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun ReactionButton(reactions: List<GithubReaction>, enabled: Boolean, onToggle: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        CommunityAction(Icons.Outlined.AddReaction, "", enabled = enabled, onClick = { open = true })
-        AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                REACTION_EMOJI.filterKeys { it !in BAR_REACTIONS }.forEach { (content, emoji) ->
-                    val mine = reactions.mine(content)
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (mine) MiuixTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                            .clickable { open = false; onToggle(content) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(emoji, fontSize = 20.sp) }
-                }
-            }
+fun SideLike(
+    reactions: List<GithubReaction>,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val liked = reactions.mine(LIKE)
+    val likes = reactions.count(LIKE)
+    val colors = MiuixTheme.colorScheme
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val tint by androidx.compose.animation.animateColorAsState(
+        if (liked) colors.primary else colors.onSurfaceVariantSummary, label = "sideLikeTint",
+    )
+    androidx.compose.foundation.layout.Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                enabled = enabled || liked,
+                onClick = onToggle,
+                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongPress() },
+            )
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BouncyThumb(liked, tint, 18.dp)
+        RollingCount(if (likes > 0) "$likes" else "赞", tint, MiuixTheme.textStyles.footnote2)
+    }
+}
+
+/** 点亮那一下图标弹起再落回；首次进来就已点亮的不弹。 */
+@Composable
+private fun BouncyThumb(liked: Boolean, tint: Color, size: androidx.compose.ui.unit.Dp) {
+    val scale = remember { androidx.compose.animation.core.Animatable(1f) }
+    var last by remember { mutableStateOf(liked) }
+    androidx.compose.runtime.LaunchedEffect(liked) {
+        val wasLiked = last
+        // 先记下状态再挂起：动画中途被打断（连点、请求失败回滚）也不会漏记
+        last = liked
+        if (liked && !wasLiked) {
+            scale.animateTo(1.35f, androidx.compose.animation.core.tween(110))
+            scale.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 500f))
+        } else {
+            // 取消赞会打断还没弹完的动画：缩放直接回到原样，不停在半路
+            scale.snapTo(1f)
         }
     }
+    top.yukonga.miuix.kmp.basic.Icon(
+        if (liked) androidx.compose.material.icons.Icons.Filled.ThumbUp else androidx.compose.material.icons.Icons.Outlined.ThumbUp,
+        contentDescription = if (liked) "取消赞" else "赞",
+        tint = tint,
+        modifier = Modifier.size(size).scale(scale.value),
+    )
+}
+
+
+/** 数字变了就上下翻一下（多了往上、少了往下）。 */
+@Composable
+private fun RollingCount(text: String, color: Color, style: androidx.compose.ui.text.TextStyle) {
+    androidx.compose.animation.AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            val up = (targetState.toIntOrNull() ?: 0) >= (initialState.toIntOrNull() ?: 0)
+            slideInVertically { if (up) it else -it } + fadeIn() togetherWith
+                slideOutVertically { if (up) -it else it } + fadeOut()
+        },
+        label = "rollingCount",
+    ) { t -> Text(t, style = style, color = color) }
+}
+
+/** 加表情的小胶囊：点开同一块表情面板。 */
+@Composable
+fun AddReactionPill(enabled: Boolean, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        Modifier
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(colors.surfaceContainerHigh)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        top.yukonga.miuix.kmp.basic.Icon(Icons.Outlined.AddReaction, contentDescription = "加表情", tint = colors.onSurfaceVariantSummary, modifier = Modifier.size(17.dp))
+    }
+}
+
+/** 全部 8 种表情排成一行；自己点过的带底色，再点就撤回。 */
+@Composable
+fun ReactionPanel(reactions: List<GithubReaction>, enabled: Boolean, onPick: (String) -> Unit) {
+    Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        REACTION_EMOJI.forEach { (content, emoji) ->
+            val mine = reactions.mine(content)
+            Box(
+                Modifier
+                    .size(31.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (mine) MiuixTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .clickable(enabled = enabled || mine) { onPick(content) },
+                contentAlignment = Alignment.Center,
+            ) { Text(emoji, fontSize = 18.sp) }
+        }
+    }
+}
+
+/** 一个表情回应的胶囊（「🎉 2」）：列表卡片和详情主帖用同一个样子，转场时原样飞过去。[onToggle] 为空时只展示。 */
+@Composable
+fun ReactionPill(reaction: GithubReaction, enabled: Boolean, onToggle: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val emoji = REACTION_EMOJI[reaction.content] ?: return
+    Text(
+        "$emoji ${reaction.count}",
+        style = MiuixTheme.textStyles.footnote1,
+        color = if (reaction.mine) colors.primary else colors.onSurfaceVariantSummary,
+        modifier = modifier
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(if (reaction.mine) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainerHigh)
+            .then(if (onToggle != null) Modifier.clickable(enabled = enabled || reaction.mine, onClick = onToggle) else Modifier)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    )
 }

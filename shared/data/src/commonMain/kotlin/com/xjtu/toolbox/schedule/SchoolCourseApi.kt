@@ -3,6 +3,8 @@ package com.xjtu.toolbox.schedule
 import com.xjtu.toolbox.auth.SiteSession
 import okhttp3.FormBody
 import okhttp3.Request
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 全校课表的 SiteSession 入口，供 Android、桌面和其他 JVM 调用方使用。 */
 class SchoolCourseApi(site: SiteSession) {
@@ -16,8 +18,10 @@ class SchoolCourseApi(site: SiteSession) {
                 post(body)
             }
         }.build()
-        site.executeWithReAuth(request).use { response ->
-            if (form == null) "" else response.body?.string().orEmpty()
+        withContext(Dispatchers.IO) {
+            site.executeWithReAuth(request).use { response ->
+                if (form == null) "" else response.body?.string().orEmpty()
+            }
         }
     }
 

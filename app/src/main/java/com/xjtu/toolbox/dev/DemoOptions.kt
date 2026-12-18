@@ -108,6 +108,23 @@ internal object DemoOptions {
         if (generation == expected) synchronized(com.xjtu.toolbox.account.AccountContext, publish)
     }
 
+    /**
+     * 小组件专用：核对演示代数后在**锁外**发布，发布前后各核对一次（#1033）。
+     *
+     * Android 16 起 `updateAppWidget` 遇到带集合视图（setRemoteAdapter）的 RemoteViews，会在本进程同步回调
+     * RemoteViewsService 的 `onDataSetChanged()` 并阻塞等它返回。持着这里或 AccountContext 的锁调用，回调线程
+     * 再来拿同一把锁就互等，主线程随后进任何同步方法都卡住 → 启动 ANR。所以小组件不走 [publishIfCurrent]。
+     *
+     * 发布期间演示或账号切了，刚发出去的可能是旧画面：调 [onStale] 再排一次刷新盖掉（切换本身也会刷新小组件，
+     * 这里兜住两边交错、旧的那次后到的情况）。发布前就已过期则什么都不发。
+     */
+    fun publishWidgetIfCurrent(expected: Long, onStale: () -> Unit, publish: () -> Unit) {
+        val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+        if (generation != expected) return
+        publish()
+        if (generation != expected || com.xjtu.toolbox.account.AccountContext.switchEpoch != epoch) onStale()
+    }
+
     fun refreshWidgets(context: Context, redrawOnly: Boolean = false) {
         com.xjtu.toolbox.widget.ScheduleWidgetUpdater.requestUpdate(context, resetToToday = false, refreshSmartWidget = false)
         com.xjtu.toolbox.widget.CampusCardWidgetUpdater.requestUpdate(context, refreshSmartWidget = false)

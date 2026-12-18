@@ -3,18 +3,25 @@ package com.xjtu.toolbox.community
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import com.xjtu.toolbox.ui.components.LocalPageWallpaper
+import com.xjtu.toolbox.ui.components.PageWallpaper
 import com.xjtu.toolbox.ui.theme.XJTUToolBoxTheme
 import java.io.File
 import javax.swing.SwingUtilities
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.jetbrains.skia.Bitmap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -58,6 +65,50 @@ class CommunityNavigationJvmTest {
                 scene.render(0L)
                 val labels = scene.semanticsOwners.flatMap { allNodes(it.rootSemanticsNode) }.flatMap { it.labels() }
                 assertTrue("全部" in labels && "闲聊" in labels && "建议与反馈" in labels && "插件分享" in labels)
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
+    @Test
+    fun communityScaffoldRevealsSharedWallpaperAndUsesThemeSurfaceWhenDisabled() {
+        SwingUtilities.invokeAndWait {
+            val wallpaper = mutableStateOf<PageWallpaper?>(PageWallpaper(image = "fixture", blur = 0))
+            val wallpaperColor = Color(0xFF376DA8)
+            val session = object : GithubSession {
+                override val login = MutableStateFlow<String?>(null)
+                override val repository: GithubDiscussionsRepository get() = error("No session")
+                override suspend fun signIn(accessToken: GithubDeviceAccessToken): Result<String> =
+                    error("Unexpected sign-in")
+                override fun signOut() = Unit
+            }
+            val auth = object : GithubDeviceAuthRepository {
+                override val isConfigured = false
+                override suspend fun start(): Result<GithubDeviceAuthorization> = error("Unexpected device flow")
+                override suspend fun poll(deviceCode: String): Result<GithubDevicePollResult> =
+                    error("Unexpected device flow")
+            }
+            var surfaceArgb = 0
+            val scene = ImageComposeScene(390, 780, Density(1f)) {
+                XJTUToolBoxTheme(darkModeOverride = "light") {
+                    surfaceArgb = MiuixTheme.colorScheme.surface.toArgb()
+                    // 模拟宿主在 Scaffold 后面画的壁纸，不依赖平台图片加载。
+                    Box(Modifier.fillMaxSize().background(wallpaperColor)) {
+                        CompositionLocalProvider(LocalPageWallpaper provides wallpaper.value) {
+                            CommunityScreen(session, auth, onBack = {})
+                        }
+                    }
+                }
+            }
+            try {
+                fun pageBottomColor(time: Long): Int = Bitmap.makeFromImage(scene.render(time)).use {
+                    it.getColor(20, 740)
+                }
+
+                assertEquals(wallpaperColor.toArgb(), pageBottomColor(0L))
+                wallpaper.value = null
+                assertEquals(surfaceArgb, pageBottomColor(16_000_000L))
             } finally {
                 scene.close()
             }

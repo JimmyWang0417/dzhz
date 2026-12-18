@@ -1,5 +1,13 @@
 package com.xjtu.toolbox.community
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -75,9 +83,15 @@ fun CommunityPage(
     actions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    /**
+     * 底部沉浸：正文铺到手势条底下，不整块让出导航栏。打开时页面自己在滚动内容末尾补上 [navigationBarBottom]，
+     * 最后一项不被手势条挡住。（转场时浮层本来就是全屏的，不开的话返回那一下沉浸、落定又不沉浸。）
+     */
+    edgeToEdgeBottom: Boolean = false,
     content: @Composable (top: Dp) -> Unit,
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
+    val tabRoot = root && LocalTabRoot.current
     // 社区搁在底栏上时，RouteTabPage 会给 LocalTabRoot=true。进到帖子 / 发帖 / 编辑
     // 这些往里走的页面仍然带着它，顶栏就会以为「我就是根」而不画返回键。
     // 所以子页(root=false)把它摘掉，只有社区首页本身保留。
@@ -94,6 +108,13 @@ fun CommunityPage(
             // 发帖按钮在 floatingActionButton 里，漏传就是整块入口消失。
             bottomBar = bottomBar,
             floatingActionButton = floatingActionButton,
+            // 底栏上的根页由壳的底栏垫底，本来就不让；其余页面沉浸时只让顶部和左右
+            contentWindowInsets = when {
+                tabRoot -> WindowInsets(0, 0, 0, 0)
+                edgeToEdgeBottom -> WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                else -> WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            },
         ) { page ->
             val top = page.top
             Box(Modifier.fillMaxSize()) {
@@ -107,6 +128,12 @@ fun CommunityPage(
         }
     }
 }
+
+/** 底部沉浸的页面要在滚动内容末尾补上的高度：手势条（导航栏）那么高；在底栏上的根页由壳的底栏另算，这里是 0。 */
+@Composable
+internal fun navigationBarBottom(): Dp =
+    if (LocalTabRoot.current) 0.dp
+    else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
 /** 这一页顶栏的折叠状态：页内下拉刷新要它，才能先展开大标题、展开完才算下拉。 */
 internal val LocalCommunityBarScroll =
@@ -122,6 +149,15 @@ internal object PostShared {
     fun title(id: String) = "community-post-title-$id"
     fun avatar(id: String) = "community-post-avatar-$id"
     fun author(id: String) = "community-post-author-$id"
+    fun tag(id: String) = "community-post-tag-$id"
+    /** 列表里的缩略图 ↔ 详情正文里同一张图（按图片地址配对）。 */
+    fun image(id: String, url: String) = "community-post-image-$id-$url"
+    /** 列表卡片的摘要 ↔ 详情页的整篇正文（展开 / 收起，见 sharedReveal）。 */
+    fun body(id: String) = "community-post-body-$id"
+    /** 赞的胶囊：列表卡片底部 ↔ 详情主帖的互动栏。 */
+    fun like(id: String) = "community-post-like-$id"
+    /** 某个表情回应的胶囊（「🎉 2」）：列表卡片底部 ↔ 详情主帖的互动栏。 */
+    fun reaction(id: String, content: String) = "community-post-reaction-$id-$content"
 }
 
 /**

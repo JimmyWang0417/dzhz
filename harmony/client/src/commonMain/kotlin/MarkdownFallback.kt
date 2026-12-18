@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import com.xjtu.toolbox.community.withoutCommunityImages
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -17,7 +18,9 @@ fun GithubMarkdown(markdown: String, modifier: Modifier = Modifier,
     SelectionContainer { Text(markdown, modifier, color = color, style = textStyle) }
 }
 
-fun markdownSummary(markdown: String) = markdown.lineSequence().joinToString(" ") { it.trim() }.take(300)
+fun markdownSummary(markdown: String, imageAlt: Boolean = true): String =
+    (if (imageAlt) markdown else mapOutsideCode(markdown, ::withoutCommunityImages))
+        .lineSequence().joinToString(" ") { it.trim() }.take(300)
 
 @Composable
 fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier,

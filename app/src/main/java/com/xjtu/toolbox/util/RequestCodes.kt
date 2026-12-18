@@ -18,6 +18,8 @@ object RequestCodes {
     const val TODO_WIDGET = 1300
     /** + 行号（< WidgetScale.MAX_ROWS = 10）。 */
     const val TODO_WIDGET_ROW = 1310
+    const val STACK_WIDGET_OPEN = 1400
+    const val STACK_WIDGET_CONFIG = 1401
     /**
      * 智能卡片按「实例号 × 10 + 位置」编号，实例号不定，所以独占一百万以上：
      * 放在 1400 时实例号 60～71 就会撞上 2xxx 的通知（点通知打开了卡片的页面，或反过来）。
@@ -65,6 +67,7 @@ object RequestCodes {
     /** 待办、通知小组件跨天 / 到期重画（见 WidgetRollover）。 */
     const val TODO_WIDGET_ROLLOVER = 5050
     const val NOTICE_WIDGET_ROLLOVER = 5051
+    const val STACK_WIDGET_ROLLOVER = 5052
 
     /** 卡片上那颗「刷新」：用户主动要立刻查一次，与定时自查分开一个码。 */
     const val SMART_WIDGET_REFRESH_NOW = 5041

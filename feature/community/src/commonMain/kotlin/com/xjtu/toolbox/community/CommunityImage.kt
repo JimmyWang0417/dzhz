@@ -12,12 +12,12 @@ import kotlinx.coroutines.CancellationException
 
 internal fun interface CommunityImageSource {
     @Composable
-    fun Render(url: String, description: String?, modifier: Modifier)
+    fun Render(url: String, description: String?, modifier: Modifier, thumbnail: Boolean)
 }
 
 @Composable
-internal fun CommunityImage(url: String, description: String?, modifier: Modifier) {
-    communityImages.Render(url, description, modifier)
+internal fun CommunityImage(url: String, description: String?, modifier: Modifier, thumbnail: Boolean = false) {
+    communityImages.Render(url, description, modifier, thumbnail)
 }
 
 /** Shared image decoder for targets without a Coil binary. Only public image bytes are supplied. */
@@ -25,7 +25,7 @@ internal class CommunityByteImages(private val load: suspend (String) -> ByteArr
     private val pictures = BitmapLruCache(12L * 1024 * 1024)
 
     @Composable
-    override fun Render(url: String, description: String?, modifier: Modifier) = key(url) {
+    override fun Render(url: String, description: String?, modifier: Modifier, thumbnail: Boolean) = key(url) {
         val picture by produceState<ImageBitmap?>(pictures[url], url) {
             if (value == null) {
                 try {

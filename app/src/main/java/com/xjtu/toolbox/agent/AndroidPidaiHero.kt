@@ -85,10 +85,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 挑一句闲话当问候的第二行；避开推广句和带动作的句子，也避开刚说过的那句。 */
 private fun pickLine(facts: WelcomeFacts, now: LocalDateTime, avoid: String?): String? {
     repeat(6) {
-        val l = ChatterPool.pick(now, emptyList(), facts.nextToday?.courseName, null, facts = facts.chatter)
+        val line = ChatterPool.pick(now, emptyList(), facts.nextToday?.courseName, null, facts = facts.chatter)
             ?.takeIf { !it.id.startsWith("app_") }
-            ?.text
-        if (l != null && l != avoid) return l
+        if (line != null && line.text != avoid) {
+            // 首屏问候也算展示过：生日祝了就记下，自动气泡和点一下回话不再重复
+            ChatterPool.reportShown(line)
+            return line.text
+        }
     }
     return null
 }

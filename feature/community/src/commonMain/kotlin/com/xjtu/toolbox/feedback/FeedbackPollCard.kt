@@ -77,7 +77,7 @@ internal fun PollSection(polls: FeedbackPolls, refreshKey: Int) {
     val now = Clock.System.now()
     val (closed, open) = items.partition { it.isClosedAt(now) }
     if (open.isNotEmpty()) {
-        SmallTitle("投票")
+        // 页签名已经是「投票」，进行中的直接列，不再挂小标题
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             open.forEach { poll ->
                 OpenPollCard(poll, votes[poll.id], now) { selected, onDone ->

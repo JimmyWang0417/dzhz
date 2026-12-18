@@ -270,6 +270,7 @@ fun HomeCardGroupScreen(
                 // 手上的草稿原样留着，关掉抽屉接着摆
                 onHomeSettings = { host.onOpenHomeSettings() },
                 alignWithGreeting = masthead,
+                refreshing = host.pullRefreshing,
             )
         }
 

@@ -142,7 +142,14 @@ fun FacultyScreen(
     }
 
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt
-    val narrowDetail = vm.detail.takeIf { !com.xjtu.toolbox.ui.isWideLayout() }
+    // 右栏常驻与否按本页实际宽度定：导航占掉一截后详情不够 360dp，就改回点名片进详情页（#1040）。
+    // 选中的老师在 vm 里，宽窄来回切换时还是同一位
+    com.xjtu.toolbox.ui.adaptive.AdaptivePanes(
+        paneWidth = FacultyListPaneWidth,
+        minMainWidth = 360.dp,
+        modifier = Modifier.fillMaxSize(),
+    ) { isWide ->
+    val narrowDetail = vm.detail.takeIf { !isWide }
     val listPage: @Composable () -> Unit = {
     PageScaffold(
         title = "教师主页",
@@ -162,7 +169,6 @@ fun FacultyScreen(
     ) { page ->
         // 宽屏：左栏检索 + 列表，右栏常驻详情（点左边的老师直接换右边的内容，不再弹底部弹窗）。
         // 以前宽屏只是把整页限宽 720dp 居中，列表窄窄一条，两边空着。
-        val isWide = com.xjtu.toolbox.ui.isWideLayout()
         Row(
             Modifier
                 
@@ -173,7 +179,7 @@ fun FacultyScreen(
         ) {
         Column(
             Modifier
-                .then(if (isWide) Modifier.width(420.dp) else Modifier.weight(1f))
+                .then(if (isWide) Modifier.width(FacultyListPaneWidth) else Modifier.weight(1f))
                 .fillMaxHeight()
         ) {
             // 搜索框和筛选条是列表的头两项，跟着列表滚到玻璃顶栏下面（宽屏时它们只属于左栏，
@@ -356,7 +362,11 @@ fun FacultyScreen(
             }
         }
     }
+    }
 }
+
+/** 双栏时左边检索与列表那一栏的宽度。 */
+private val FacultyListPaneWidth = 420.dp
 
 /*
  * 名片 → 教师主页的一镜到底用的两对键：整张名片 ↔ 详情整页（容器变形），证件照 ↔ 页头圆头像（原样飞过去）。

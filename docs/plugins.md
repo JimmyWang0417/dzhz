@@ -389,7 +389,7 @@ App 仓库不保留插件源码副本。生成的包须由用户安装和启用�
 
 `definition.function.parameters` 可省略。声明时根节点必须是 `type: object`。宿主支持单一 `type`、`properties`、`required`、`additionalProperties`（布尔值或子 schema）、`items`（单一子 schema）、`enum` 和 `const`，可附 `title`、`description`、`default`、`examples` 和 `$comment`。安装时会拒绝其他关键字。调用时将空参数按空对象检查，其他参数必须是 JSON 对象，通过后才调用插件。
 
-DEX 工具随 Android 插件发布。独立部署、需要跨客户端调用的工具可通过[小岱的 MCP 设置](agent.md#mcp)接入。
+DEX 工具随 Android 插件发布。独立部署、需要跨客户端调用的工具可通过[小岱的 MCP 设置](pidai.md#mcp)接入。
 
 ---
 

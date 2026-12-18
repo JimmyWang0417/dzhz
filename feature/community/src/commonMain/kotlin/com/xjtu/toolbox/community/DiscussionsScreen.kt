@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,6 +55,7 @@ import com.xjtu.toolbox.ui.components.ErrorState
 import com.xjtu.toolbox.ui.components.LoadingState
 import com.xjtu.toolbox.ui.components.sharedContainer
 import com.xjtu.toolbox.ui.components.sharedText
+import com.xjtu.toolbox.ui.components.sharedReveal
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import com.xjtu.toolbox.ui.markdown.GithubMarkdown
@@ -120,6 +122,7 @@ fun DiscussionsScreen(
             title = "社区",
             onBack = onBack,
             root = true,
+            edgeToEdgeBottom = true,
             actions = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -197,7 +200,8 @@ fun DiscussionsScreen(
                         state = listState,
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp)),
+                        // 底部沉浸：列表铺到手势条底下，末尾补上手势条那么高
+                        contentPadding = tabContentPadding(PaddingValues(start = 12.dp, end = 12.dp, top = top + 8.dp, bottom = 96.dp + navigationBarBottom())),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // 窄屏顶部用分区胶囊代替原分区菜单，枚举写死不靠网络，第一帧即稳定显示
@@ -380,16 +384,16 @@ private fun DiscussionCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val summary = remember(discussion.body) { markdownSummary(discussion.body) }
+    val summary = remember(discussion.body) { markdownSummary(discussion.body, imageAlt = false) }
     val images = remember(discussion.body) { extractDiscussionImages(discussion.body) }
     val tagColor = remember(discussion.category.id) { categoryAccentColor(discussion.category.id) } ?: colors.primary
     val timeLabel = communityTime(discussion.updatedAt.ifEmpty { discussion.createdAt })
     val metaText = if (timeLabel.isNotEmpty()) "$timeLabel · #${discussion.number}" else "#${discussion.number}"
     val topReactions = remember(discussion.reactions) {
         discussion.reactions
-            .filter { it.content !in BAR_REACTIONS && it.count > 0 && it.content in REACTION_EMOJI }
+            .filter { it.content != LIKE && it.count > 0 && it.content in REACTION_EMOJI }
             .sortedByDescending { it.count }
-            .take(2)
+            .take(3)
     }
     Card(
         // 点开时整张卡长成帖子详情的主帖卡（一镜到底）；标题、头像、作者名各自飞到主帖卡里同样的位置
@@ -434,7 +438,9 @@ private fun DiscussionCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+            Box(Modifier.sharedContainer(PostShared.tag(discussion.id), CircleShape)) {
+                CommunityTag(discussion.category.name, tagColor, shape = CircleShape)
+            }
         }
         Spacer(Modifier.height(10.dp))
         // 外层占位 Box 保持标题按字宽参与 sharedText 缩放，不把右侧空白算进缩放框
@@ -452,48 +458,52 @@ private fun DiscussionCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 summary,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onSurfaceVariantSummary,
+                // 字号、行高、颜色和详情正文（GithubMarkdown 的默认样式）一样：展开时前两行原地不动，只是往下露出更多
+                style = MiuixTheme.textStyles.body1.copy(lineHeight = 24.sp),
+                color = colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                // 点开时这两行展开成整篇正文，返回时收回来
+                modifier = Modifier.fillMaxWidth().sharedReveal(PostShared.body(discussion.id)),
             )
         }
         if (images.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            DiscussionImageStrip(images)
+            DiscussionImageStrip(discussion.id, images)
         }
         discussion.poll?.let { poll ->
             Spacer(Modifier.height(8.dp))
             DiscussionPollPreview(poll)
         }
         Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val liked = discussion.reactions.mine(LIKE)
             val likes = discussion.reactions.count(LIKE)
-            FeedPill(
-                icon = if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
-                text = if (likes > 0) "$likes" else "赞",
-                active = liked,
-                onClick = if (discussion.canReact) onToggleLike else null,
-            )
-            FeedPill(
-                icon = Icons.Outlined.ChatBubbleOutline,
-                text = "${discussion.comments}",
-            )
+            // 赞的胶囊和详情主帖互动栏里的那个是同一个东西，点开时飞过去
+            Box(Modifier.sharedContainer(PostShared.like(discussion.id), CircleShape)) {
+                FeedPill(
+                    icon = if (liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                    text = if (likes > 0) "$likes" else "赞",
+                    active = liked,
+                    onClick = if (discussion.canReact) onToggleLike else null,
+                )
+            }
+            // 已有的表情和详情主帖互动栏里那几个是同一组胶囊，点开时各自飞过去
             topReactions.forEach { reaction ->
-                val emoji = REACTION_EMOJI[reaction.content] ?: return@forEach
-                Text(
-                    "$emoji ${reaction.count}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = if (reaction.mine) colors.primary else colors.onSurfaceVariantSummary,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (reaction.mine) colors.primary.copy(alpha = 0.12f) else colors.surfaceContainerHigh)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                ReactionPill(
+                    reaction,
+                    enabled = false,
+                    onToggle = null,
+                    modifier = Modifier.sharedContainer(PostShared.reaction(discussion.id, reaction.content), CircleShape),
                 )
             }
             Spacer(Modifier.weight(1f))
             DiscussionStateTags(discussion)
+            // 评论数放最右边：和详情主帖互动栏「左边是赞和表情、右边是其他」一个排法
+            FeedPill(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                text = "${discussion.comments}",
+            )
         }
     }
 }
@@ -513,11 +523,11 @@ private fun FeedPill(
             .clip(CircleShape)
             .background(bg)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
         Text(
             text,
             style = MiuixTheme.textStyles.footnote2,
@@ -529,20 +539,23 @@ private fun FeedPill(
 
 /** 列表卡片内的图片缩略图条：1 张宽图、2 张双列、3 张及以上三列并在末格叠 +N。 */
 @Composable
-private fun DiscussionImageStrip(images: List<String>) {
+private fun DiscussionImageStrip(id: String, images: List<String>) {
     val shown = images.take(3)
     val overflow = (images.size - shown.size).coerceAtLeast(0)
     if (shown.size == 1) {
         DiscussionThumb(
             url = shown[0],
-            modifier = Modifier.fillMaxWidth().height(176.dp),
+            modifier = Modifier.fillMaxWidth().height(176.dp).sharedContainer(PostShared.image(id, shown[0]), RoundedCornerShape(10.dp)),
         )
     } else {
         val ratio = if (shown.size == 2) 4f / 3f else 1f
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             shown.forEachIndexed { index, url ->
                 Box(Modifier.weight(1f).aspectRatio(ratio)) {
-                    DiscussionThumb(url = url, modifier = Modifier.fillMaxSize())
+                    DiscussionThumb(
+                        url = url,
+                        modifier = Modifier.fillMaxSize().sharedContainer(PostShared.image(id, url), RoundedCornerShape(10.dp)),
+                    )
                     if (index == shown.lastIndex && overflow > 0) {
                         Box(
                             Modifier
@@ -573,7 +586,7 @@ private fun DiscussionThumb(url: String, modifier: Modifier = Modifier) {
             .clip(shape)
             .background(MiuixTheme.colorScheme.surfaceContainerHigh),
     ) {
-        CommunityImage(url, null, Modifier.fillMaxSize())
+        CommunityImage(url, null, Modifier.fillMaxSize(), thumbnail = true)
     }
 }
 
@@ -634,26 +647,7 @@ private fun DiscussionPollPreview(poll: GithubPoll) {
     }
 }
 
-private val MD_IMAGE_REGEX = Regex("""!\[[^\]]*]\(\s*<?(https?://[^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
-private val HTML_IMG_REGEX = Regex("""<img\b[^>]*\bsrc\s*=\s*["'](https?://[^"'\s>]+)["']""", RegexOption.IGNORE_CASE)
-
-/** 从帖子 Markdown 正文提取图片 URL（跳过代码块，按出现顺序去重）。 */
-internal fun extractDiscussionImages(markdown: String): List<String> {
-    if (markdown.isBlank()) return emptyList()
-    val result = LinkedHashSet<String>()
-    var fenced = false
-    for (line in markdown.lines()) {
-        val trimmed = line.trimStart()
-        if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
-            fenced = !fenced
-            continue
-        }
-        if (fenced) continue
-        MD_IMAGE_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
-        HTML_IMG_REGEX.findAll(line).forEach { m -> result += m.groupValues[1] }
-    }
-    return result.toList()
-}
+internal fun extractDiscussionImages(markdown: String): List<String> = communityImageUrls(markdown)
 
 /** GitHub 的「已解答」绿、「已关闭」紫、置顶橙。 */
 val COMMUNITY_GREEN = Color(0xFF2DA44E)

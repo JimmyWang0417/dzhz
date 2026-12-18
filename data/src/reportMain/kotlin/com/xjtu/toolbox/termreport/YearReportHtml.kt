@@ -86,7 +86,7 @@ private fun YearReport.coverSlide(): String = slide("封面", PAPER_FROM, PAPER_
         }
         append("</div></div>")
         append("<div class=\"yr-bmeta\"><span>${from.md()} — ${until.md()}</span><span>${esc(yearsTag)}</span></div>")
-        append("<p class=\"yr-epigraph hand\">在交大走过的这一年，坐下来慢慢翻吧</p>")
+        append("<p class=\"yr-epigraph hand\">梧桐绿了又黄——小岱、交大，和你的 $year</p>")
         append("</div>")
     })
 }
@@ -112,11 +112,11 @@ private fun seasonFlavor(key: SeasonKey): String = when (key) {
 
 /** 这一季没有写到具体的校园事件时的开头（没写到的年份都走这里），只说每年都成立的事。 */
 private fun seasonScene(key: SeasonKey): String = when (key) {
-    SeasonKey.WINTER_START -> "年前把攒下的事收了尾，二月的校园难得清静"
-    SeasonKey.SPRING -> "三月一开春，教学楼前的花又陆续开了"
-    SeasonKey.SUMMER -> "西安的夏天晚上八点天还亮着，白昼漫长"
-    SeasonKey.AUTUMN -> "九月返校，课表又悄悄排满了"
-    SeasonKey.WINTER_END -> "十二月一到，图书馆的位置又开始难约了"
+    SeasonKey.WINTER_START -> "一月考完最后一门，终于解放了"
+    SeasonKey.SPRING -> "三月底樱花开的时候，你有没有停下来拍一张"
+    SeasonKey.SUMMER -> "晚上八点天还亮着，那么长的白天，后来都去哪了呢"
+    SeasonKey.AUTUMN -> "九月回来，宿舍楼下的梧桐还绿着"
+    SeasonKey.WINTER_END -> "十二月，起床全靠意志力"
 }
 
 /** 每一季配的一句。 */
@@ -245,7 +245,7 @@ private fun YearReport.bestsSlide(): String? {
     val closing = card?.topWindow?.let { (name, n) -> "${name}你去了 $n 次，窗口的阿姨大概都眼熟你了" }
         ?: card?.topCanteen?.takeIf { it.second >= 10 }?.let { (name, n) -> "${name}去了 $n 次，不知道吃什么的时候，脚步多半往那儿拐" }
         ?: (library?.topSeat ?: library?.topArea)?.takeIf { it.second >= 15 }?.let { (name, n) -> "${name}你去了 $n 次，心里乱的时候，坐到那儿就踏实了" }
-        ?: "这些地方和这些人，今年跟你打照面最多"
+        ?: "今年的 C 位，就是它们了"
     return slide("年度之最", PAPER_FROM, PAPER_TO, monthColor(9), null) {
         lead("medal", "年度之最")
         bests.forEach { (l, v, ic) -> fact(l, v, ic) }
@@ -285,9 +285,9 @@ private fun YearReport.extrasSlide(): String? {
     if (extras.size < 2) return null
     val closing = when {
         (agent?.messages ?: 0) >= 50 -> "和小岱聊的那 ${agent!!.messages} 句里，藏着不少半夜才冒出来的念头吧"
-        (games?.minutes ?: 0) >= 60 -> "课余玩了 ${games!!.minutes} 分钟小游戏，弦绷紧的时候，总得留点空档喘口气"
-        (todos?.done ?: 0) >= 20 -> "记在备忘里的那 ${todos!!.done} 件事都办妥了，心里悬着的事也能放下来不少"
-        (library?.days ?: 0) >= 30 -> "去了 ${library!!.days} 天图书馆，安静翻书的日子不会白费"
+        (games?.minutes ?: 0) >= 60 -> "课余玩了 ${games!!.minutes} 分钟小游戏，劳逸结合嘛"
+        (todos?.done ?: 0) >= 20 -> "${todos!!.done} 件事一件件划掉，划掉的那一下，挺爽的吧"
+        (library?.days ?: 0) >= 30 -> "去了 ${library!!.days} 天图书馆，有几天走出来，天已经黑透了吧"
         else -> null
     }
     return slide("这一年还有这些", PAPER_FROM, PAPER_TO, monthColor(8), null) {
@@ -313,13 +313,26 @@ private fun YearReport.usageSlide(): String? = usage?.let { u ->
             }
         }
         quote(
-            if (u.payCodeOpens >= 50) "赶早八查教室、食堂排队亮码，能替你省点事就好"
-            else "查课表、看成绩，平时没少打照面，明年继续"
+            if (u.payCodeOpens >= 50) "赶早八、排队亮码的那些早晨，它一直在你兜里"
+            else "查课表、看成绩，点开它成了习惯"
         )
     }
 }
 
 private val GRADE_NAMES = listOf("一", "二", "三", "四", "五", "六", "七", "八")
+
+/** 校龄的汉字写法：130 → 一百三十，105 → 一百零五。只用到 100–199。 */
+private fun cnAge(n: Int): String {
+    val d = "零一二三四五六七八九"
+    if (n !in 100..199) return n.toString()
+    val r = n % 100
+    return "一百" + when {
+        r == 0 -> ""
+        r < 10 -> "零" + d[r]
+        r % 10 == 0 -> d[r / 10] + "十"
+        else -> d[r / 10] + "十" + d[r % 10]
+    }
+}
 
 /** 第 n 年 → 「大四」；超出范围的说「第 n 年」。 */
 private fun gradeName(n: Int) = GRADE_NAMES.getOrNull(n - 1)?.let { "大$it" } ?: "第 $n 年"
@@ -357,7 +370,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
         c.enrollYear == y && c.fromProfile -> {
             celebrate = true
             big(intake?.people ?: "第 1 年", 64)
-            body((intake?.opening?.let { "${it.md()}，" } ?: "今年 9 月，") + "你和 ${intake?.people ?: "几千名"}新同学一起走进交大，刚好赶上它 ${YearEvents.schoolAge(y)} 岁")
+            body("交大${cnAge(YearEvents.schoolAge(y))}岁这年，收到最好的礼物，是你们来了")
             intake?.note?.let { small(it) }
             note("heart", "也是西迁 ${YearEvents.westMigrationYears(y)} 周年")
         }
@@ -376,7 +389,7 @@ private fun YearReport.cohortSlide(c: Cohort): String = slide("你和这些同�
         c.fromProfile -> {
             big(gradeName(n), 80)
             body(
-                if (c.graduatesNextYear(y)) "本科的最后一个冬天，身边熟悉的同学要开始各奔东西了"
+                if (c.graduatesNextYear(y)) "好多再普通不过的日子，都在悄悄变成最后一次"
                 else "课业最重的一段路，你正走在这中间"
             )
             intake?.let { note("calendar", "${c.enrollYear} 年秋天，你和 ${it.people}同学一起走进交大") }
@@ -408,7 +421,7 @@ private fun YearReport.journeySlide(j: Journey, c: Cohort): String = slide("这�
     if (j.top95 > 0) note("sparkle", "拿过 ${j.top95} 门 95 分以上")
     j.best?.let { note("trophy", "分数最高的是「${it.courseName}」，${scoreLabel(it)}") }
     if (j.madeUp > 0) note("heart", "挂过的 ${j.madeUp} 门，后来一门一门都补回来了，成绩单上没留下欠账")
-    if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期读下来一直很稳，把每一学期的课都照顾得很周全")
+    if (rise < 0.3 && j.top95 == 0 && j.madeUp == 0) note("check", "好几个学期都没掉过链子，一门一门，稳稳当当")
     quote("从${j.terms.first().first}到现在，${j.courses} 门课，好些老师和同桌的名字，现在还能想起来吧")
 }
 
@@ -452,7 +465,7 @@ private fun YearReport.nextYearSlide(): String? {
                 big("毕业快乐", 60)
                 body(
                     if (c.postgraduate) "这是你读研的最后一本手账，愿往后的路顺顺当当"
-                    else "这是你本科的最后一本手账，以后大概不用再赶早八了"
+                    else "这是你本科的最后一本手账，以后不用再定早八的闹钟了"
                 )
                 note("heart", "祝往后的日子三餐按时，常有好觉")
             }
@@ -470,21 +483,21 @@ private fun YearReport.nextYearSlide(): String? {
             }
             c.postgraduate -> {
                 big("读研第 $next 年", 56)
-                body("工位和食堂都熟门熟路了，愿新的一年走得更从容些")
+                body("工位和食堂都熟门熟路了，新的一年，也记得抬头看看天")
                 note("heart", "祝明年手头的实验和论文都少走弯路，早点忙完出来晒晒太阳")
             }
             c.fromProfile -> {
                 big(gradeName(next), 80)
                 body(
                     if (c.graduatesNextYear(y + 1)) "明年秋天就进毕业年级了，想约的人早点约，想上的课早点选"
-                    else "在这座校园里越来越熟门熟路，愿新的一年走得更从容些"
+                    else "哪个食堂好吃、哪条路近，你已经门儿清了"
                 )
                 note("flower", "三月底樱花还会开，十一月梧桐还会黄")
                 note("heart", nextYearBlessing())
             }
             else -> {
                 big("第 $next 年", 72)
-                body("在交大的第 $next 年，愿新的一年走得更从容些")
+                body("在交大的第 $next 年，慢慢走，好日子还长")
                 note("flower", "三月底樱花还会开，十一月梧桐还会黄")
                 note("heart", nextYearBlessing())
             }
@@ -532,8 +545,8 @@ private fun YearReport.tripSlide(t: Trip): String {
     val closing = when {
         t.backMeal && backPlace.isNotBlank() && isFav -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，果然还是这口"
         t.backMeal && backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一顿还是${backPlace}，一进门就还是熟悉的味道"
-        backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一笔在${backPlace}，又回到熟悉的节奏了"
-        else -> "隔了 ${t.days} 天，又回到这里"
+        backPlace.isNotBlank() -> "隔了 ${t.days} 天，回来第一站是${backPlace}"
+        else -> "隔了 ${t.days} 天，终于又回到这里"
     }
     return slide("${t.label}离校", from, to, accent, null) {
         raw(ReportScene.trip())
@@ -610,7 +623,7 @@ private fun YearReport.letterSlide(): String? {
     if (kept.size < 2) return null
     val lines = buildList {
         add(if (until >= LocalDate(year, 12, 31)) "翻到这里，$year 年也就真的过完了。" else "翻到这里，$year 年也就快过完了。")
-        add("这一年你" + kept.joinToString("，") + "。")
+        add("这一年你" + kept.joinToString("，") + "。说起来只是几个数，可都是你一天一天过出来的。")
         val stay = stays.firstOrNull()
         val failed = grades?.failed ?: 0
         val madeUp = journey?.madeUp ?: 0
@@ -716,18 +729,18 @@ private fun YearReport.posterSlide(logo: String?): String {
     val c2 = monthColor((busiest + 5) % 12 + 1)
     val kw = keyword()
     val why = when (kw) {
-        "三餐" -> "三餐按时，比什么都强"
-        "寻味" -> "把校园里的食堂逛了个遍，胃口和日子一样热腾"
-        "满课" -> "课表排满的一年，教学楼之间没少奔波"
-        "早起" -> "赶了那么多趟早八，清晨的风你没少吹"
-        "丰收" -> "一年的功课都落在了纸面上，没有白费"
-        "自习" -> "在图书馆坐得住的人，心里都有数"
-        "守夜" -> "熬过不少夜，新的一年早点睡"
-        "长伴" -> "这一年几乎每天都在这里打照面"
+        "三餐" -> "一日三餐，把自己照顾得很好"
+        "寻味" -> "把食堂吃了个遍，哪个窗口好吃，问你就对了"
+        "满课" -> "课表排得满满当当，教学楼之间的路，闭着眼都能走"
+        "早起" -> "那么多个早八，你见过这座校园最早醒来的样子"
+        "丰收" -> "一年的课都过来了，出分那几天，总算能松口气"
+        "自习" -> "图书馆那个座位，陪你熬过了好多个下午"
+        "守夜" -> "那么多个夜里还醒着，新的一年，早点睡吧"
+        "长伴" -> "一年到头，天天打卡"
         "好奇" -> "这一年冒出来的许多好奇，你都认真去寻找过答案"
-        "计划" -> "再繁杂的日常，落在你手里也被耐心地捋出了头绪"
-        "手谈" -> "课余摆开几盘棋，忙里偷闲也是本事"
-        else -> "按照自己的步子把寻常日子过好，就是很难得的一年"
+        "计划" -> "再乱的日子，到你手里都能理出头绪"
+        "手谈" -> "忙里偷闲下几盘棋，这一年也有慢下来的时候"
+        else -> "普普通通的一年，回头看，也有不少想记住的时候"
     }
     val lines = buildList {
         card?.topCanteen?.let { (name, n) -> add("去了 $n 次$name") }

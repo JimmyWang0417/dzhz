@@ -25,7 +25,7 @@ internal fun birthdayIn(birth: LocalDate, from: LocalDate, until: LocalDate): Lo
     }
 
 /** 公历星座（常用分界）。 */
-internal fun zodiacOf(month: Int, day: Int): String {
+fun zodiacOf(month: Int, day: Int): String {
     val starts = listOf(
         20 to "水瓶座", 19 to "双鱼座", 21 to "白羊座", 20 to "金牛座", 21 to "双子座", 22 to "巨蟹座",
         23 to "狮子座", 23 to "处女座", 23 to "天秤座", 24 to "天蝎座", 23 to "射手座", 22 to "摩羯座",

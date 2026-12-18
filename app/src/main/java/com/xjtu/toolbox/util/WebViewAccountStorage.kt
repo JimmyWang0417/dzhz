@@ -65,7 +65,14 @@ internal class WebViewClearBarrier(
         check(withTimeoutOrNull(waitMillis) {
             var current = pending
             while (current != null) {
-                current.await()
+                try {
+                    current.await()
+                } catch (error: WebViewCleanupUnsupportedException) {
+                    val latest = pending
+                    if (current === latest) throw error
+                    current = latest
+                    continue
+                }
                 val latest = pending
                 if (current === latest) break
                 current = latest
@@ -104,16 +111,15 @@ internal class WebViewStorageGuard(
     }
 
     /**
-     * Ordinary browsing has a bounded wait, but cannot load while any queued deletion is still running.
-     * A completed failure may use compatibility admission; strict entries keep requiring confirmed cleanup.
-     * Strict entries always clear on first process use, including after a marker failed to reach disk.
-     * Ordinary entries also retain their warning until this process confirms cleanup.
+     * 普通浏览限时等待，但任何排队中的清理未结束前不允许加载。
+     * 若系统 WebView 不支持带回调的 DELETE_BROWSING_DATA（已执行 removeAllCookies 与旧版 deleteAllData），
+     * 降级放行并返回 false，避免旧版系统 WebView 无法打开所有校内网页。
      */
     suspend fun awaitReady(requireConfirmed: Boolean = true): Boolean {
         try {
             synchronized(this) {
                 val failure = barrier.failure
-                if (failure is WebViewCleanupUnsupportedException) throw failure
+                if (failure is WebViewCleanupUnsupportedException) return false
                 if (!barrier.hasAttempt &&
                     (requireConfirmed || requiredInMemory || intent.getBoolean("required", false))) {
                     clear()
@@ -127,11 +133,42 @@ internal class WebViewStorageGuard(
             return confirmedInProcess
         } catch (error: CancellationException) {
             throw error
+        } catch (error: WebViewCleanupUnsupportedException) {
+            return false
         } catch (error: Exception) {
             if (!requireConfirmed && !barrier.isClearing) return false
             throw error
         }
     }
+}
+
+internal fun clearWebViewBrowsingData(
+    removeAllCookies: ((Boolean) -> Unit) -> Unit = { CookieManager.getInstance().removeAllCookies(it) },
+    flushCookies: () -> Unit = { CookieManager.getInstance().flush() },
+    supportsDeleteBrowsingData: () -> Boolean = {
+        WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
+    },
+    deleteBrowsingDataCompat: (Runnable) -> Unit = {
+        WebStorageCompat.deleteBrowsingData(WebStorage.getInstance(), it)
+    },
+    deleteAllDataLegacy: () -> Unit = { WebStorage.getInstance().deleteAllData() },
+    complete: (Result<Unit>) -> Unit,
+) {
+    try {
+        removeAllCookies {
+            try {
+                flushCookies()
+                if (!supportsDeleteBrowsingData()) {
+                    // 旧版系统 WebView 不支持带完成回调的 DELETE_BROWSING_DATA，仍调用旧接口尽力清理。
+                    deleteAllDataLegacy()
+                    throw WebViewCleanupUnsupportedException(
+                        "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
+                    )
+                }
+                deleteBrowsingDataCompat(Runnable { complete(Result.success(Unit)) })
+            } catch (error: Exception) { complete(Result.failure(error)) }
+        }
+    } catch (error: Exception) { complete(Result.failure(error)) }
 }
 
 /** Publish before identity changes. The callback-less framework deletion cannot release this barrier. */
@@ -140,19 +177,7 @@ internal object WebViewAccountStorage {
     @Volatile private var initializationFailure: Exception? = null
     private val barrier = WebViewClearBarrier { complete ->
         Handler(Looper.getMainLooper()).post {
-            try {
-                CookieManager.getInstance().removeAllCookies {
-                    try {
-                        CookieManager.getInstance().flush()
-                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-                            throw WebViewCleanupUnsupportedException(
-                                "当前 Android 系统 WebView 不支持确认存储清理完成，请更新系统 WebView 后重试。",
-                            )
-                        }
-                        WebStorageCompat.deleteBrowsingData(WebStorage.getInstance()) { complete(Result.success(Unit)) }
-                    } catch (error: Exception) { complete(Result.failure(error)) }
-                }
-            } catch (error: Exception) { complete(Result.failure(error)) }
+            clearWebViewBrowsingData(complete = complete)
         }
     }
     val isClearing: Boolean get() = barrier.isClearing

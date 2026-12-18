@@ -1,7 +1,7 @@
 name: 功能建议
 description: 新功能、交互改进、想接进来的学校服务
 title: "[功能] "
-labels: [enhancement]
+labels: ["✨ Type:Feature", "🕒 State:Awaiting Triage"]
 body:
   - type: textarea
     id: idea

@@ -15,6 +15,8 @@ plugins {
     // 消费 :baselineprofile 生成的 profile，并自动建出采集/压测用的
     // nonMinifiedRelease、benchmarkRelease 两个变体
     alias(libs.plugins.baselineprofile)
+    // 构建期给 Compose UI 打补丁，修一镜到底列表的「measure is called on a deactivated node」（#1038）
+    id("toolbox.compose.lookahead-patch")
 }
 
 android {
@@ -32,8 +34,8 @@ android {
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31
         targetSdk = 36
-        versionCode = 109
-        versionName = "6.6.6"
+        versionCode = 110
+        versionName = "6.6.7"
         // 本地 dev.local 包没有序号，检查更新拿最近一次提交的时间和远端 dev 的发布时间比
         // （见 AppUpdater.isNewerUpdate）。取提交时间而不是构建时刻：同一提交反复构建值不变，不打断构建缓存
         val commitSeconds = runCatching {

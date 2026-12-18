@@ -45,7 +45,11 @@ object FeedbackApi {
     val isConfigured: Boolean
         get() = config?.baseUrl?.isNotBlank() ?: false
 
-    /** 提交一条反馈。 */
+    /**
+     * 提交一条反馈。
+     *
+     * [fingerprint] 只有崩溃上报才带：App 从异常对象算出的指纹，后台按它把同一种崩溃归组。
+     */
     suspend fun submit(
         ticket: String,
         category: String,
@@ -53,11 +57,12 @@ object FeedbackApi {
         contact: String,
         anonId: String,
         version: String? = null,
-    ) = send(ticket, category, content, contact, anonId, version, null)
+        fingerprint: String? = null,
+    ) = send(ticket, category, content, contact, anonId, version, null, fingerprint)
 
     internal suspend fun send(
         ticket: String, category: String, content: String, contact: String, anonId: String,
-        version: String?, device: FeedbackDeviceInfo?,
+        version: String?, device: FeedbackDeviceInfo?, fingerprint: String? = null,
     ): Unit = withContext(Dispatchers.IO) {
         val cfg = requireConfig()
         val diag = if (device != null || cfg.osLabel.isBlank()) "" else runCatching { cfg.diagnostics() }.getOrDefault("")
@@ -71,6 +76,7 @@ object FeedbackApi {
             put("version", version ?: cfg.versionLabel)
             (device?.model ?: cfg.deviceLabel).takeIf { it.isNotBlank() }?.let { put("device", it) }
             (device?.system ?: system).takeIf { it.isNotBlank() }?.let { put("system", it) }
+            if (!fingerprint.isNullOrBlank()) put("fingerprint", fingerprint)
         }.toString()
         executeJson("${baseUrl(cfg)}/submit", "提交反馈", body)
     }

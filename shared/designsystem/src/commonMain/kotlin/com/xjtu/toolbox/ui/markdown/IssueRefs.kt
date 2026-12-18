@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.ui.markdown
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.community.GithubRefKind
 
 /** 正文里 `#编号`、`GH-编号` 的类型查询；查到的才换成链接。社区页提供，别处没有就只认完整链接。 */
@@ -10,6 +12,12 @@ interface IssueRefs {
 }
 
 val LocalIssueRefs = staticCompositionLocalOf<IssueRefs?> { null }
+
+/** 社区详情图可注入交互修饰，其他 Markdown 可保持只读。 */
+val LocalMarkdownImageModifier = staticCompositionLocalOf<(@Composable (url: String) -> Modifier)?> { null }
+
+/** 列表缩略图的缓存键也给详情正文做加载占位。 */
+fun markdownThumbCacheKey(url: String) = "thumb:$url"
 
 /** 只改代码块和行内代码以外的文字。 */
 internal fun mapOutsideCode(markdown: String, transform: (String) -> String): String =

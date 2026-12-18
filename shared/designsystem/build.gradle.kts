@@ -29,6 +29,11 @@ kotlin {
             // COUI 底栏（ui.glass.coui）的弹簧与附件收放动画
             implementation(libs.androidx.dynamicanimation)
         }
+        jvmTest.dependencies {
+            // 下拉刷新的手势测试：离屏渲染 + 虚拟时钟推进刷新圈停留时长
+            implementation(compose.desktop.currentOs)
+            implementation(libs.kotlinx.coroutines.test)
+        }
         wasmJsMain.dependencies {
             implementation(libs.kotlinx.browser)
         }

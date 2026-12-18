@@ -89,9 +89,10 @@ object SmartWidgetUpdater {
         val now = LocalDateTime.now(CampusZoneId)
         val facts = factsOf(context, now)
         val card = SmartArbiter.card(facts)
-        com.xjtu.toolbox.dev.DemoOptions.publishIfCurrent(generation) {
+        // 小组件一律锁外发布（#1033）
+        com.xjtu.toolbox.dev.DemoOptions.publishWidgetIfCurrent(generation, onStale = { requestUpdate(context, redrawOnly) }) {
             for (id in ids) render(context, manager, id, card)
-            if (redrawOnly) return@publishIfCurrent
+            if (redrawOnly) return@publishWidgetIfCurrent
             scheduleNext(context, facts, now)
             // 这一屏还欠不欠一次查询（Q1/Q2 没问 / 结论已经放太久）：欠就后台补，但**不打断这一屏**
             if (!com.xjtu.toolbox.dev.DemoOptions.isActive() && SmartArbiter.checkNeeded(facts) != SmartArbiter.CheckKind.NONE) {

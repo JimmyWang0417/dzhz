@@ -54,6 +54,7 @@ fun EulaScreen(onAccept: () -> Unit) {
         scrollBehavior = scrollBehavior,
     ) { page ->
         // 宽屏上一行正文横跨整个平板宽度没法读，限宽居中；手机窄于 720dp，布局不变。
+        // 滚动挂在整个内容区上，限宽放在滚动里面：两侧留白也能滑，双手握平板从边上起滑也读得到底（#1040）
         Box(
             Modifier
                 .fillMaxSize()
@@ -63,10 +64,11 @@ fun EulaScreen(onAccept: () -> Unit) {
         ) {
         Column(
             Modifier
-                .fillMaxHeight()
+                .fillMaxSize()
+                .verticalScroll(scrollState).tabContentBottomPadding()
+                .wrapContentWidth(Alignment.CenterHorizontally)
                 .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .verticalScroll(scrollState).tabContentBottomPadding()
                 .padding(horizontal = 16.dp)
         ) {
             Spacer(Modifier.height(8.dp + page.top))

@@ -56,7 +56,10 @@ data class AppService(
 )
 
 object AppServices {
-    /** 第三方整理的西交常用网站导航（fjinzey-ctrl/xjtu-links，#762）；必须在 [all] 之前初始化。 */
+    /**
+     * 第三方整理的西交常用网站导航（fjinzey-ctrl/xjtu-links，#762）；必须在 [all] 之前初始化。
+     * 内置浏览器进页时先补新统一认证，页里点开的校内站点免密进入（#1020）。
+     */
     val XJTU_LINKS = AppRoute.Browser("https://xjtu-links.com/")
 
     val all: List<AppService> = listOf(

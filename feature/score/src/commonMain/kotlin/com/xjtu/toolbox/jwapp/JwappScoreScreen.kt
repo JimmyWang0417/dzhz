@@ -10,7 +10,6 @@ import com.xjtu.toolbox.ui.components.FullPageState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.ui.adaptive.AdaptiveRowGrid
 import com.xjtu.toolbox.ui.adaptive.fullLineItem
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import com.xjtu.toolbox.ui.components.enterOnce
 import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.util.formatFixed
@@ -194,7 +193,7 @@ fun JwappScoreScreen(
     val pidaiView = androidx.compose.runtime.rememberUpdatedState(Triple(filterTermLabel, filteredScores, displayGpaInfo to selectedGpaInfo))
     com.xjtu.toolbox.ui.components.ReportToPidai(
         "成绩查询",
-        hint = "要我帮你看看绩点和拖后腿的课吗？",
+        hint = "要我帮你看看这学期的成绩吗？",
         orbBottomClearance = { if (gpaSelectMode && !vm.isLoading && vm.errorMessage == null) 88.dp else 0.dp },
     ) {
         val (term, scores, gpa) = pidaiView.value
@@ -222,6 +221,15 @@ fun JwappScoreScreen(
             val (code, name) = termList.getOrNull(selectedTermIndex - 1) ?: ("" to filterTermLabel)
             if (filteredScores.isEmpty()) emptyList()
             else listOf(Triple(code, name, filteredScores))
+        }
+    }
+
+    // 各学期 GPA 走势（按筛选后的课算，时间从早到晚）：只在看全部学期、至少两个学期时画
+    val termTrend = remember(groupedTerms, selectedTermIndex) {
+        if (selectedTermIndex != 0) emptyList()
+        else groupedTerms.sortedBy { it.first }.mapNotNull { (_, name, scores) ->
+            com.xjtu.toolbox.score.ScoreCalculator.calculateGpaForCourses(scores).takeIf { it.totalCredits > 0 }
+                ?.let { shortTermName(name) to it.gpa }
         }
     }
 
@@ -323,16 +331,14 @@ fun JwappScoreScreen(
                     topPadding = page.top,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    // 宽屏：GPA、筛选、学期标题横跨全宽，一门门课分两三列排（见 AdaptiveRowGrid：卡片会竖着展开，按行对齐，展开一张别的卡不挪位置）。
-                    // 以前整页限宽 720 居中，平板横屏两边各空一大块。
+                    // 宽屏按学期分栏：一个学期一块面板，按行对齐（见 AdaptiveRowGrid：展开一门课只撑高它所在的那一行面板）。
+                    // 不用瀑布流：LazyStaggeredGrid 的预取缓存窗在项数变少（切学期）时会拿旧下标取项而崩溃。
                     AdaptiveRowGrid(
                         modifier = Modifier.fillMaxSize().overScrollVertical(),
-                        spacing = 10.dp,
-                        contentPadding = com.xjtu.toolbox.ui.glass.tabContentPadding(
-                            PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 8.dp, bottom = 8.dp)
-                        ),
+                        spacing = 12.dp,
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = page.top + 8.dp, bottom = 8.dp),
                     ) {
-                    // 整页依次登场：GPA 卡 → 筛选 → 成绩列表第一屏
+                    // 整页依次登场：总览卡（成绩单入口收在卡里）→ 筛选 → 各学期面板
                     fullLineItem {
                       Box(Modifier.enterOnce(0)) {
                         GpaCard(
@@ -345,7 +351,9 @@ fun JwappScoreScreen(
                             } else filteredScores.sumOf { it.coursePoint },
                             isSelectMode = gpaSelectMode,
                             precision = gpaPrecision,
-                            onPrecisionToggle = { gpaPrecision = if (gpaPrecision >= 4) 2 else gpaPrecision + 1 }
+                            onPrecisionToggle = { gpaPrecision = if (gpaPrecision >= 4) 2 else gpaPrecision + 1 },
+                            trend = if (gpaSelectMode) emptyList() else termTrend,
+                            onOpenTranscript = onOpenTranscript.takeIf { !gpaSelectMode },
                         ) {
                             if (!gpaSelectMode && filteredScores.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
@@ -360,28 +368,22 @@ fun JwappScoreScreen(
                       }
                     }
 
-                    // 紧跟 GPA 卡：放在长长的成绩列表后面就没人找得到了
-                    onOpenTranscript?.let { open ->
-                        fullLineItem { com.xjtu.toolbox.ui.components.SecondaryEntry(
-                            androidx.compose.material.icons.Icons.Default.Description, com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.Transcript.id),
-                            "电子成绩单", "官方签章 PDF，升学求职可直接提交", onClick = open,
-                        ) }
-                    }
-
                     if (sampleReport) fullLineItem {
-                        com.xjtu.toolbox.ui.components.SecondaryEntry(
-                            Icons.Default.Description,
-                            com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.JwappScore.id),
-                            "样例成绩报表",
-                            "查看本地样例成绩",
-                            onClick = { showReport = true; vm.loadReport() },
-                        )
+                        Box(Modifier.enterOnce(1)) {
+                            com.xjtu.toolbox.ui.components.SecondaryEntry(
+                                Icons.Default.Description,
+                                com.xjtu.toolbox.ui.theme.serviceColor(com.xjtu.toolbox.nav.AppRoute.JwappScore.id),
+                                "样例成绩报表",
+                                "查看本地样例成绩",
+                                onClick = { showReport = true; vm.loadReport() },
+                            )
+                        }
                     }
 
                     fullLineItem {
-                        // 抬一层：分类胶囊在这一列里面，它自己的 zIndex 越不过这一列；不抬的话下一张成绩卡
+                        // 抬一层：分类胶囊在这一列里面，它自己的 zIndex 越不过这一列；不抬的话下面的面板
                         // 会盖住选中胶囊向下伸出的投影
-                        Column(Modifier.enterOnce(1).zIndex(1f)) {
+                        Column(Modifier.enterOnce(2).zIndex(1f)) {
                             // 搜索独占一行；学期和分类合成下面一行横滑，同一种胶囊、同一个高度
                             AppSearchBar(
                                 query = searchQuery,
@@ -446,83 +448,78 @@ fun JwappScoreScreen(
                             }
                         }
                     } else {
-                        // 入场按整页的先后统一编号：学期标题行与各门成绩连续排下去（以前每个学期从头算、
-                        // 标题行又不挂，于是几个学期的前几门同时动、后面的和标题行不动）
-                        var order = 2
-                        groupedTerms.forEach { (termCode, termName, termScores) ->
-                            // 最新学期的标题行一直显示：右侧「报表」是匹配漏掉时的兜底
+                        // 一个学期一块面板：学期名、门数、学分、学期 GPA 在面板上沿，一门门课在面板里用细线分开。
+                        // 只有一个学期时横跨全宽；多个学期在宽屏上分栏
+                        val single = groupedTerms.size == 1
+                        groupedTerms.forEachIndexed { termIndex, (termCode, termName, termScores) ->
+                            // 最新学期的标题行一直带「报表」：匹配漏掉时的兜底
                             val reportEntry = termCode == latestTerm && vm.canOpenReport
-                            if (selectedTermIndex == 0 || groupedTerms.size > 1 || reportEntry) {
-                                val headerOrder = order++
-                                fullLineItem(key = "term_$termCode") {
-                                    Row(Modifier.enterOnce(headerOrder, SCORE_ENTER_MAX).fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "$termName · ${termScores.size} 门",
-                                            style = MiuixTheme.textStyles.body2,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (reportEntry) {
-                                            Text(
-                                                "报表",
-                                                style = MiuixTheme.textStyles.footnote1,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MiuixTheme.colorScheme.primary,
-                                                modifier = Modifier.clip(RoundedCornerShape(50))
-                                                    .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                                    .clickable { showReport = true; vm.loadReport() }
-                                                    .padding(horizontal = 12.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            val rowsOrder = order
-                            order += termScores.size
-                            itemsIndexed(termScores, key = { _, it -> "${termCode}_${it.id}" }) { rowIndex, scoreItem ->
-                                            val isFromReport = scoreItem.source == ScoreSource.REPORT
-                                            val isUnevaluated = ScoreReportFill.isHidden(scoreItem.score)
-                                            val isExpanded = expandedCourseId == scoreItem.id
-                                            val detail = vm.courseDetails[scoreItem.id]
-                                            val isDetailLoading = scoreItem.id in vm.detailLoading
-                                            val isSelected = scoreItem.id in selectedCourseIds
-                                            ScoreRow(
-                                                // 第一屏按整页顺序错峰淡入，后面的直接就位
-                                                modifier = Modifier.enterOnce(rowsOrder + rowIndex, SCORE_ENTER_MAX),
-                                                scoreItem = scoreItem,
-                                                isExpanded = isExpanded && !isFromReport,
-                                                detail = detail,
-                                                isDetailLoading = isDetailLoading,
-                                                showCheckbox = gpaSelectMode,
-                                                isSelected = isSelected,
-                                                isFromReport = isFromReport,
-                                                isUnevaluated = isUnevaluated,
-                                                // 长按只选这一门：多半是想挑几门算，不是从全选里一门门去掉
-                                                onLongPress = if (gpaSelectMode) null else {
+                            val panel: @Composable () -> Unit = {
+                                Box(Modifier.enterOnce(3 + termIndex, SCORE_ENTER_MAX)) {
+                                    TermPanel(
+                                        termName = shortTermName(termName),
+                                        scores = termScores,
+                                        // 只看一个学期时上面的总览就是这学期的 GPA，标题行不再重复
+                                        showGpa = !single,
+                                        precision = gpaPrecision,
+                                        reportEntry = reportEntry,
+                                        onOpenReport = { showReport = true; vm.loadReport() },
+                                        selectMode = gpaSelectMode,
+                                        selectedIds = selectedCourseIds,
+                                        onSelectTerm = { ids, pick ->
+                                            selectedCourseIds = if (pick) selectedCourseIds + ids else selectedCourseIds - ids
+                                        },
+                                        onPrefetch = { if (canExpandDetail) vm.prefetchDetails(it) },
+                                    ) { scoreItem ->
+                                        val isFromReport = scoreItem.source == ScoreSource.REPORT
+                                        val isSelected = scoreItem.id in selectedCourseIds
+                                        val isExpanded = expandedCourseId == scoreItem.id
+                                        val canOpen = isFromReport || canExpandDetail
+                                        ScoreRow(
+                                            scoreItem = scoreItem,
+                                            showCheckbox = gpaSelectMode,
+                                            isSelected = isSelected,
+                                            isFromReport = isFromReport,
+                                            isUnevaluated = ScoreReportFill.isHidden(scoreItem.score),
+                                            expanded = isExpanded,
+                                            detail = vm.courseDetails[scoreItem.id],
+                                            isDetailLoading = scoreItem.id in vm.detailLoading,
+                                            // 手指一按下就去拉分项，松手时多半已经到了，展开一次到位
+                                            onPress = if (!gpaSelectMode && !isFromReport && canExpandDetail) {
+                                                { vm.loadDetail(scoreItem) }
+                                            } else null,
+                                            onRetry = { vm.loadDetail(scoreItem) },
+                                            // 长按只选这一门：多半是想挑几门算，不是从全选里一门门去掉
+                                            onLongPress = if (gpaSelectMode) null else {
+                                                {
+                                                    gpaSelectMode = true
+                                                    selectedCourseIds = setOf(scoreItem.id)
+                                                }
+                                            },
+                                            onClick = when {
+                                                gpaSelectMode -> {
                                                     {
-                                                        gpaSelectMode = true
-                                                        selectedCourseIds = setOf(scoreItem.id)
+                                                        selectedCourseIds = if (isSelected) selectedCourseIds - scoreItem.id
+                                                        else selectedCourseIds + scoreItem.id
                                                     }
-                                                },
-                                                onToggle = {
-                                                    if (gpaSelectMode) {
-                                                        selectedCourseIds = if (isSelected) {
-                                                            selectedCourseIds - scoreItem.id
-                                                        } else {
-                                                            selectedCourseIds + scoreItem.id
-                                                        }
-                                                    } else if (!isFromReport && canExpandDetail) {
-                                                        if (isExpanded) {
-                                                            expandedCourseId = null
-                                                        } else {
+                                                }
+                                                canOpen -> {
+                                                    {
+                                                        if (isExpanded) expandedCourseId = null
+                                                        else {
+                                                            if (!isFromReport) vm.loadDetail(scoreItem)
                                                             expandedCourseId = scoreItem.id
-                                                            vm.loadDetail(scoreItem)
                                                         }
                                                     }
                                                 }
-                                            )
+                                                else -> null
+                                            },
+                                        )
+                                    }
+                                }
                             }
+                            if (single) fullLineItem(key = "term_$termCode") { panel() }
+                            else item(key = "term_$termCode") { panel() }
                         }
                     }
 
@@ -617,6 +614,10 @@ fun GpaCard(
     isSelectMode: Boolean,
     precision: Int = 2,
     onPrecisionToggle: () -> Unit = {},
+    /** 各学期 GPA 走势，按时间从早到晚；少于两个点不画。 */
+    trend: List<Pair<String, Double>> = emptyList(),
+    /** 电子成绩单入口，收在卡片底部；null 不显示。 */
+    onOpenTranscript: (() -> Unit)? = null,
     extraContent: @Composable ColumnScope.() -> Unit = {},
 ) {
     val selectAccent = gpaSelectAccent()
@@ -712,7 +713,9 @@ fun GpaCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+            GpaTrend(trend, precision, textColor)
             extraContent()
+            onOpenTranscript?.let { TranscriptFooter(it, textColor) }
         }
       }
     }
@@ -761,164 +764,6 @@ private fun GpaStatColumn(
     }
 }
 
-@Composable
-private fun ScoreRow(
-    scoreItem: ScoreItem,
-    isExpanded: Boolean,
-    detail: ScoreDetail?,
-    isDetailLoading: Boolean,
-    showCheckbox: Boolean = false,
-    isSelected: Boolean = false,
-    isFromReport: Boolean = false,
-    isUnevaluated: Boolean = false,
-    onToggle: () -> Unit,
-    onLongPress: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val reallyPassed = com.xjtu.toolbox.score.ScoreCalculator.isPassed(scoreItem)
-    // 跨模块取不到 smart cast（ScoreItem 现在住在 :core，public API property 不能自动转非空）⇒ 落成本地 val
-    val scoreValue = scoreItem.scoreValue
-    val scoreColor = when {
-        !reallyPassed -> MiuixTheme.colorScheme.error
-        scoreValue != null && scoreValue >= 90 -> MiuixTheme.colorScheme.primary
-        scoreValue != null && scoreValue >= 80 -> MiuixTheme.colorScheme.primaryVariant
-        scoreValue == null && reallyPassed -> MiuixTheme.colorScheme.primary
-        else -> MiuixTheme.colorScheme.onSurface
-    }
-    val courseGpa = com.xjtu.toolbox.score.ScoreCalculator.courseGpa(scoreItem)
-    val meta = buildList {
-        add("${scoreItem.coursePoint} 学分")
-        scoreItem.courseGroup?.let { add(it.shortLabel) }
-            ?: scoreItem.majorFlag?.takeIf { it.isNotBlank() }?.let { add(it) }
-        if (scoreItem.examProp.isNotEmpty() && scoreItem.examProp != "初修") add(scoreItem.examProp)
-        if (scoreItem.examType.isNotEmpty()) add(scoreItem.examType)
-    }.joinToString(" · ")
-
-    // 报表补上的成绩整张卡片换成主题色淡底，一眼和教务给的分开
-    val primary = MiuixTheme.colorScheme.primary
-    Card(
-        // 展开明细由里面的 AnimatedVisibility 负责长高，卡片外层不再叠尺寸动画（叠了下面的卡会慢半拍）
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = if (isFromReport) androidx.compose.ui.graphics.lerp(AppCardColor, primary, 0.10f) else AppCardColor),
-        onClick = onToggle,
-        onLongPress = onLongPress?.let { enter ->
-            {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                enter()
-            }
-        },
-        pressFeedbackType = PressFeedbackType.Sink,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (showCheckbox) {
-                    Checkbox(
-                        state = if (isSelected) ToggleableState.On else ToggleableState.Off,
-                        onClick = onToggle,
-                        colors = top.yukonga.miuix.kmp.basic.CheckboxDefaults.checkboxColors(
-                            checkedBackgroundColor = gpaSelectAccent(),
-                        ),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            scoreItem.courseName,
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (isFromReport) {
-                            ScoreTag("报表补全", primary, primary.copy(alpha = 0.14f))
-                        }
-                        if (isUnevaluated) {
-                            ScoreTag("看不到成绩", MiuixTheme.colorScheme.error, MiuixTheme.colorScheme.error.copy(alpha = 0.12f))
-                        }
-                    }
-                    if (isFromReport) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("教务暂不显示这门成绩（多为未评教），此处取自成绩报表", style = MiuixTheme.textStyles.footnote2, color = primary)
-                    }
-                    if (meta.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            meta,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                // 分数右对齐成一列，只用字色分档；卡片已经是容器，不再套一块色底
-                Column(
-                    Modifier.widthIn(min = 48.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        scoreItem.score,
-                        style = MiuixTheme.textStyles.title2,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scoreColor,
-                        maxLines = 1,
-                    )
-                    val sub = when {
-                        !reallyPassed -> scoreItem.specificReason ?: "未通过"
-                        courseGpa != null -> "绩点 ${formatFixed(courseGpa, 1)}"
-                        else -> null
-                    }
-                    if (sub != null) {
-                        Text(
-                            sub,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = if (reallyPassed) MiuixTheme.colorScheme.onSurfaceVariantSummary else scoreColor,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = isExpanded && !showCheckbox,
-                enter = expandVertically(animationSpec = tween(320, easing = FastOutSlowInEasing)) + fadeIn(),
-                exit = shrinkVertically(animationSpec = tween(320, easing = FastOutSlowInEasing)) + fadeOut()
-            ) {
-                // 明细从加载圈换成内容时由这一层平滑长高
-                Column(Modifier.padding(top = 12.dp).animateContentSize(tween(320, easing = FastOutSlowInEasing))) {
-                    if (isDetailLoading) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(size = 22.dp)
-                        }
-                    } else if (detail != null) {
-                        if (detail.itemList.isNotEmpty()) {
-                            detail.itemList.forEach { item -> ScoreDetailRow(item) }
-                        } else {
-                            Text(
-                                "该课程暂无分项成绩",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                    } else {
-                        Text("无法加载详细成绩", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
-                    }
-                }
-            }
-        }
-    }
-}
-
 /**
  * 胶囊上的学期简称：自然年 + 季节，「2025-2026学年 第一学期」→「2025 秋」、第二学期 →「2026 春」、
  * 夏季小学期 →「2026 夏」。完整名字留在下拉菜单里。认不出的格式原样返回。
@@ -935,7 +780,7 @@ private fun shortTermName(name: String): String {
 }
 
 @Composable
-private fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, container: androidx.compose.ui.graphics.Color) {
+internal fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, container: androidx.compose.ui.graphics.Color) {
     Text(
         text,
         style = MiuixTheme.textStyles.footnote2,
@@ -947,29 +792,6 @@ private fun ScoreTag(text: String, color: androidx.compose.ui.graphics.Color, co
             .background(container)
             .padding(horizontal = 8.dp, vertical = 2.dp)
     )
-}
-
-@Composable
-fun ScoreDetailRow(item: ScoreDetailItem) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(item.itemName, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-        Text(formatFixed(item.itemPercent * 100, 0) + "%", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.width(48.dp))
-        // 同上：跨模块要落成本地 val
-        val itemScoreValue = item.itemScoreValue
-        if (itemScoreValue != null) {
-            LinearProgressIndicator(
-                progress = (itemScoreValue / 100.0).toFloat().coerceIn(0f, 1f),
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                height = 8.dp,
-                colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                    backgroundColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.28f)
-                ),
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        Text(item.itemScore, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium)
-    }
 }
 
 @Composable
@@ -1211,4 +1033,4 @@ internal fun gpaSelectAccentFor(primary: androidx.compose.ui.graphics.Color): an
 }
 
 @Composable
-private fun gpaSelectAccent(): androidx.compose.ui.graphics.Color = gpaSelectAccentFor(MiuixTheme.colorScheme.primary)
+internal fun gpaSelectAccent(): androidx.compose.ui.graphics.Color = gpaSelectAccentFor(MiuixTheme.colorScheme.primary)

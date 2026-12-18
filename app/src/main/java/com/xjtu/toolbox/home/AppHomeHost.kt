@@ -30,7 +30,6 @@ import com.xjtu.toolbox.card.CampusCardCache
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
-import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
@@ -211,14 +210,14 @@ internal fun rememberAppHome(
 
     // 一行要放在右上角插画旁边，写短：「校外 · 12/14 就绪」。走不走 WebVPN、哪些子系统没连上，点开看明细
     val heroStatus: HomeStatusLine? = if (demo == null && isLoggedIn) {
-        val settings = remember { SettingsStore() }
-        val networkMode = settings.networkMode
+        // 写「怎么连」而不只是「在哪」：手动指定了连接模式的直接写模式；自动检测在校外又开着「全部经 WebVPN」的，
+        // 写成全经网关（这时 App 里所有站点都走网关，和只有部分站点走网关的普通校外不一样）
         val (netLabel, netTone) = when {
             !loginState.hasNetwork -> "无网络连接" to HomeTone.ALERT
-            networkMode == SettingsStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
-            networkMode == SettingsStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
+            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_VPN -> "强制 WebVPN" to HomeTone.ACCENT
+            loginState.networkModeSetting == com.xjtu.toolbox.data.CredentialStore.NETWORK_DIRECT -> "强制直连" to HomeTone.NORMAL
             loginState.isOnCampus == true -> "校园网" to HomeTone.NORMAL
-            loginState.isOnCampus == false && settings.allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
+            loginState.isOnCampus == false && loginState.allSitesViaWebVpn -> "全经 WebVPN" to HomeTone.ACCENT
             loginState.isOnCampus == false -> "非校园网" to HomeTone.ACCENT
             else -> "检测中" to HomeTone.MUTED
         }

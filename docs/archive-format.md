@@ -67,13 +67,13 @@
 | `files/media/download_tasks.json` | 下载任务 |
 | `files/jiaocai/jiaocai1_shelf.json` | 教材书架 |
 | `files/schedule/<key>.json` | 课表族缓存（课表、考试、教材、学期、开学日等），课表族只走这里，不走 `stores/` |
-| `files/cache/empty_room/**` | 空闲教室缓存 |
+| `files/schedule/score_report.json` | 成绩报表缓存，文件名不带学号（账号已由路径区分）；导入时也认旧名 `score_report_<学号>.json` |
 
 数组按固定键排序输出，不依赖数据库返回顺序。
 
 ## 不进存档的内容
 
-凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`）、serve 访问令牌（`serve`）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
+凭据与会话（`xjtu_credentials`、`xjtu_accounts`、`xjtu_cookies`、`cookies_*`、`sites_*`、`agent_config_secure*`、`github_community`、`community_images_*`）、serve 访问令牌（`serve`）、`*_fallback` 迁移残留、`data_cache_meta`（换包判据），以及 Android `data_cache*` 目录本身（换包即清空，不是用户数据）。
 
 ## 导入
 
@@ -87,6 +87,8 @@
 用户可在导入时选「用备份替换本机」：只对存档里出现过的 store 与 `files/` 族生效，删除本机多出的键；行族里内容不同的行按存档改写（保留本机主键），行族不删行；存档没出现的 store（含其他账号）一个字不动。上文的凭据类 store 无论如何都不删。替换前不自动备份。
 
 落地是一步一步的，每一步先记下原来的样子；镜像档中途失败就按记录撤回（行族在 Android 上一族一个 Room 事务，撤回时删掉新插的行、写回被替换的行），撤不回的笔数会写进失败原因。缺 `manifest.json`、`format` 或 `version` 不认识、JSON 截断时在写第一笔之前就报错。
+
+桌面启动时导入数据根下的 `archive/` 目录或 `*.zip`；本机导出写到 `<数据根>/export/`，不在扫描位置，不会被自己导回来。
 
 Android 启动时只认迁移队列 `files/archive/`：处理完的档案挪进 `processed/`，失败的挪进 `failed/`；设置页预览用的副本放在 `files/archive_preview/`，启动时只清理、不导入。导过的档案身份记在 `files/archive_imported.txt`。
 

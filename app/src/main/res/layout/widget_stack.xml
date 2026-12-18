@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_stack_surface"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_schedule_widget"
+    android:clipToOutline="true">
+
+    <StackView
+        android:id="@+id/widget_stack_pages"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:loopViews="true" />
+
+    <!-- Same surface color covers the peek area left by the translated StackView rows. -->
+    <FrameLayout
+        android:id="@+id/widget_stack_cover_top"
+        android:layout_width="match_parent"
+        android:layout_height="19dp"
+        android:background="@color/widget_surface"
+        android:importantForAccessibility="no" />
+
+    <FrameLayout
+        android:id="@+id/widget_stack_cover_right"
+        android:layout_width="40dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="right"
+        android:background="@color/widget_surface"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/widget_stack_empty"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:text="@string/stack_widget_name"
+        android:textColor="@color/widget_on_surface"
+        android:textSize="14sp" />
+
+    <ImageView
+        android:id="@+id/widget_stack_configure"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="28dp"
+        android:layout_marginTop="3dp"
+        android:contentDescription="@string/stack_widget_configure"
+        android:padding="14dp"
+        android:src="@drawable/ic_widget_stack_settings"
+        android:tint="@color/widget_on_surface_secondary" />
+</FrameLayout>

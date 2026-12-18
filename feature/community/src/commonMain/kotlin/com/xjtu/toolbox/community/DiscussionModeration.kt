@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.runtime.Composable
@@ -81,26 +83,57 @@ fun MoreMenu(actions: List<MenuAction>) {
     Box {
         CommunityAction(Icons.Outlined.MoreHoriz, "", onClick = { open = true })
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            actions.forEach { action ->
-                if (action.options.isNotEmpty()) {
-                    com.xjtu.toolbox.ui.components.AppDropdownSubMenu(title = action.label) {
-                        action.options.forEach { (value, label) ->
-                            AppDropdownMenuItem(
-                                text = { Text(label, color = MiuixTheme.colorScheme.onSurface) },
-                                onClick = { open = false; action.onPick(value) },
-                            )
-                        }
-                    }
-                } else AppDropdownMenuItem(
-                    text = {
-                        Text(
-                            action.label,
-                            color = if (action.danger) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
-                        )
-                    },
-                    onClick = { open = false; action.onClick() },
-                )
+            MenuActionItems(actions) { open = false }
+        }
+    }
+}
+
+/** 菜单项本身：「⋯」菜单和长按面板共用。点了先 [close] 再执行。 */
+@Composable
+fun MenuActionItems(actions: List<MenuAction>, close: () -> Unit) {
+    actions.forEach { action ->
+        if (action.options.isNotEmpty()) {
+            com.xjtu.toolbox.ui.components.AppDropdownSubMenu(title = action.label) {
+                action.options.forEach { (value, label) ->
+                    AppDropdownMenuItem(
+                        text = { Text(label, color = MiuixTheme.colorScheme.onSurface) },
+                        onClick = { close(); action.onPick(value) },
+                    )
+                }
             }
+        } else AppDropdownMenuItem(
+            text = {
+                Text(
+                    action.label,
+                    color = if (action.danger) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
+                )
+            },
+            onClick = { close(); action.onClick() },
+        )
+    }
+}
+
+/**
+ * 长按一条回复弹出的面板：上面一排全部表情，下面是这条能做的事（回复、引用、分享、采纳、编辑、折叠、删除）。
+ * 取代每楼底下那一排按钮和右边的「⋯」。
+ */
+@Composable
+fun CommentActionMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    reactions: List<GithubReaction>,
+    canReact: Boolean,
+    onReact: (String) -> Unit,
+    actions: List<MenuAction>,
+) {
+    AppDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        ReactionPanel(reactions, canReact) { onDismiss(); onReact(it) }
+        if (actions.isNotEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(0.5.dp)
+                    .background(MiuixTheme.colorScheme.dividerLine),
+            )
+            MenuActionItems(actions, onDismiss)
         }
     }
 }

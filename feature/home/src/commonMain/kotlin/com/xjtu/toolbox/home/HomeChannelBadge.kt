@@ -9,30 +9,60 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀 `#EAB308` / Dev 紫 `#8B5CF6`，
- * 版本号带渠道后缀（`-dev.N` / `-beta.N`）时只写版本号，本地 debug 包没有后缀才补上频道名；点击由宿主弹短提示。
+ * 首页副标题「第 N 周」后面那颗版本 Badge（#723）：Beta 琥珀、Dev 紫，浅底同色字，不抢头卡。
+ * 文案拆成「渠道 版本 · 序号」：`6.6.6-dev.19` 写成「Dev 6.6.6 · 19」，本地包（`-dev.local`）写「本地」，
+ * 没有渠道后缀的（本地 debug）只写「渠道 版本」。点击由宿主弹短提示。
+ * 高度和 12sp 的日期文字一样（16dp），放进同一行时由调用方垂直居中。
  */
 @Composable
 fun HomeChannelBadgePill(badge: HomeChannelBadge, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val beta = badge.channel == "Beta"
+    val dark = LocalIsDarkTheme.current
+    val tint = when {
+        beta && dark -> Color(0xFFFACC15)
+        beta -> Color(0xFFA16207)
+        dark -> Color(0xFFC4B5FD)
+        else -> Color(0xFF7C3AED)
+    }
+    val (core, build) = splitChannelVersion(badge.version)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(if (beta) Color(0xFFEAB308) else Color(0xFF8B5CF6))
+            .background(tint.copy(alpha = if (dark) 0.20f else 0.13f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 1.dp),
     ) {
         Text(
-            if ('-' in badge.version) "v${badge.version}" else "${badge.channel} - v${badge.version}",
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(badge.channel) }
+                append(" ")
+                append(core)
+                if (build != null) append(" · $build")
+            },
             fontSize = 10.sp,
-            lineHeight = 12.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
-            color = if (beta) Color(0xFF422006) else Color(0xFFFFFFFF),
+            color = tint,
         )
     }
+}
+
+/** `6.6.6-dev.19` → (`6.6.6`, `19`)；`-dev.local` 的序号写「本地」；没有渠道后缀 → (原样, null)。 */
+internal fun splitChannelVersion(version: String): Pair<String, String?> {
+    val dash = version.indexOf('-')
+    if (dash < 0) return version to null
+    val core = version.substring(0, dash)
+    val build = version.substring(dash + 1).substringAfterLast('.', "").ifEmpty { null }
+    return core to if (build == "local") "本地" else build
 }
