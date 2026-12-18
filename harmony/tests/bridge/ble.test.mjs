@@ -130,3 +130,16 @@ test('BLE discards queued opens after hide and forbids reuse of an earlier permi
   assert.deepEqual(events,[[-1,62,''],[-3,62,'']])
   gatt.stop()
 })
+
+test('closing the previous peer cannot invalidate a new foreground permission result', async () => {
+  const {gatt,run,events,profile,ctx,device,stopped} = fixture()
+  profile.lease = await gatt.request(ctx)
+  await run('bleListen')
+  profile.lease = await gatt.request(ctx)
+  await run('bleClose', '', -1)
+  await run('bleConnect', JSON.stringify(profile), -2)
+  assert.deepEqual(events, [[-1,62,'']])
+  assert.equal(device.filters[0].serviceUuid, profile.service)
+  gatt.stop()
+  assert.deepEqual(stopped, [7,'close','scan'])
+})

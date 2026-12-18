@@ -212,7 +212,12 @@ export class ForegroundGatt {
   async run(context: common.UIAbilityContext, op: string, token: number, body: string, emit: EmitBle): Promise<string> {
     if (!Number.isSafeInteger(token) || token >= 0) return ''
     if (op === 'bleClose') {
-      if (this.active?.token === token) this.stop()
+      // A newer foreground request may already hold its own single-use lease.
+      // Only lifecycle stop() invalidates pending requests as well as the peer.
+      if (this.active?.token === token) {
+        this.active.close()
+        this.active = undefined
+      }
       return ''
     }
     if (op === 'bleSend') {
