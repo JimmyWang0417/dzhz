@@ -85,3 +85,8 @@ Skia 渲染与图像处理
 
   kmp-pinyin 与拼音数据采用 MIT 许可。原始版权与许可声明见
   kmp-pinyin-LICENSE.txt 和 kmp-pinyin-NOTICE.txt。
+
+Markdown 解析与语法高亮
+
+  JetBrains Markdown 0.7.9 和 SnipMe Highlights 1.1.0，Apache-2.0。
+  对应源码坐标及 SHA-256 见 harmony/markdown-sources.lock。

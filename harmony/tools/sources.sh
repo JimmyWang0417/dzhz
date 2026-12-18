@@ -45,3 +45,6 @@ done
 python3 tools/icons.py
 shapes=014405aac8faf374a9ee2fcd27aec7540a15562de3a1cc90c7835b6cca728738
 fetch_source io/github/kyant0/shapes/1.2.1/shapes-1.2.1-sources.jar .deps/shapes.jar "$shapes"
+while read -r key group artifact version sha; do
+    fetch_source "$group/$artifact/$version/$artifact-$version-sources.jar" ".deps/$artifact.jar" "$sha"
+done < markdown-sources.lock

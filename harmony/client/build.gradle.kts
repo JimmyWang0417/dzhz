@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     kotlin("multiplatform") version "2.4.21-0.1.0"
     kotlin("plugin.serialization") version "2.4.21-0.1.0"
@@ -87,6 +89,26 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     from(repo.resolve("thirdparty/backdrop/src/skikoMain/kotlin"))
 }
 
+// Compile the original KMP sources until matching OHOS artifacts are available.
+val syntaxSources = tasks.register<Sync>("syntaxSources") {
+    val catalog = repo.resolve("gradle/libs.versions.toml")
+    val lock = rootProject.file("markdown-sources.lock")
+    inputs.files(lock, catalog)
+    into(layout.buildDirectory.dir("syntaxSources"))
+    lock.readLines().forEach { entry ->
+        val (key, _, artifact, version, digest) = entry.split(" ")
+        val archive = rootProject.file(".deps/$artifact.jar")
+        inputs.file(archive)
+        doFirst {
+            check("$key = \"$version\"" in catalog.readLines()) { "Update $artifact source lock" }
+            check(MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).toHexString() == digest) {
+                "Invalid $artifact sources. Run harmony/tools/sources.sh"
+            }
+        }
+        from(zipTree(archive)) { include("commonMain/**/*.kt", "nativeMain/**/*.kt") }
+    }
+}
+
 // Use source roots, never JVM/Android artifacts or the desktop serve implementation.
 kotlin {
     ohosArm64().also { target ->
@@ -106,8 +128,8 @@ kotlin {
             modules.forEach { kotlin.srcDir(repo.resolve("$it/src/commonMain/kotlin")) }
             kotlin.srcDir(repo.resolve("data/src/reportMain/kotlin"))
             kotlin.srcDir(rootProject.file(".deps/icons"))
-            kotlin.exclude("**/ui/markdown/CodeHighlight.kt", "**/ui/markdown/MarkdownSummary.kt",
-                "**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
+            kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("commonMain") })
+            kotlin.exclude("**/ui/markdown/GithubMarkdown.kt", "**/ui/markdown/MarkdownText.kt", "**/archive/**")
             kotlin.srcDir(tasks.named("miuixCommon"))
             kotlin.exclude("**/DemoAccountSettings.kt", "**/DemoAccounts.kt")
             kotlin.srcDir(portableSources)
@@ -127,6 +149,7 @@ kotlin {
             }
         }
         ohosMain {
+            kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("nativeMain") })
             kotlin.srcDir(skikoActuals)
             if (projectArtwork) kotlin.exclude("**/Avatar.ohos.kt")
             kotlin.srcDir(tasks.named("miuixOhos"))

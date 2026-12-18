@@ -82,3 +82,15 @@ c2ea273181ffffe8159a2de62efe52fbdac302b5bbdbc02e17e4ebbb78070673  ktor-client-cu
 1. 对照 [CPF 配套表](https://gitcode.com/CPF-KMP-CMP/docs/blob/main-2.4/en/in-depth-development/third-party-libraries.md)，确认 Maven 上发布 ARM64 的 KLIB。更换 MIUIX 版本时复核生成任务的提取范围和过滤规则，特别是分页手势引用的 Compose 内部 API。
 2. 在仓库根目录运行 `harmony/tools/sources.sh`，然后运行 `harmony/tools/gradle.sh :client:compileKotlinOhosArm64`。本次已在独立 Gradle 工程中编译MIUIX KLIB，并核对项目使用的 76 条不同导入语句。这项检查只覆盖组件编译。
 3. 完整编译及打包使用 `harmony/tools/build.sh all`。分别检查生成的 HAP 内的动态库、资源和声明，使用签名的安装包做设备测试。保留[项目许可证](../LICENSE)、[共享代码与素材声明](../THIRD_PARTY_NOTICES.md)和本目录的 [NOTICE](NOTICE/README.txt)。升级静态链接的组件时同步复核其原生依赖和授权文本。
+
+### Markdown 与语法高亮（H10a）
+
+使用应用版本目录中的 JetBrains Markdown 0.7.9 与 SnipMe Highlights 1.1.0。两者缺少对应的鸿蒙 ARM64 产物。按 [Maven Central 源码锁](markdown-sources.lock) 校验原始归档，完整编译 commonMain 和 nativeMain 的 Kotlin 文件。版本不一致时构建失败。上游提供匹配的鸿蒙产物后改回直接依赖。
+
+CPF Kotlin 2.4.21-0.1.0 编译这版 Markdown 的三个生成词法器时，旧调用 `tagName.toLowerCase()` 均触发 `DEPRECATION_ERROR`。以下各包的 CaseCompatibility.kt 只将无参调用转交给标准库 `lowercase()`，不修改归档。升级后逐包移除别名，确认对应词法器可独立编译后删除。
+
+| 源码包 | 出错位置 |
+| --- | --- |
+| org.intellij.markdown.lexer | _MarkdownLexer.kt 第 132 行 |
+| org.intellij.markdown.flavours.gfm.lexer | _GFMLexer.kt 第 139 行 |
+| org.intellij.markdown.flavours.space.lexer | _SFMLexer.kt 第 142 行 |
