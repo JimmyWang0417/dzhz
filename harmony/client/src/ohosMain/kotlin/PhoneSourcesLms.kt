@@ -1,9 +1,7 @@
 package com.xjtu.toolbox.harmony
 
-import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.lms.*
 import com.xjtu.toolbox.util.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -70,71 +68,24 @@ internal class PhoneLms(
 
     override suspend fun currentUserId() = request("api/profile")["id"].safeIntOrNull()?.takeIf { it > 0 }
 
-    override suspend fun userSubmitCount(activityId: Int): Int =
-        request("api/activities/$activityId")["user_submit_count"].safeIntOrNull()
-            ?: error("无法确认该作业的提交次数")
-
-    private suspend fun submissions(activity: LmsActivity): LmsSubmissionListResponse {
-        val path = if (activity.submitByGroup) {
-            val group = activity.groupId?.takeIf { it > 0 } ?: error("无法确认小组信息，请在思源学堂查看提交记录")
-            "groups/$group"
-        } else {
-            val user = currentUserId() ?: throw Expired()
-            "students/$user"
-        }
-        val data = request("api/activities/${activity.id}/$path/submission_list")
-        val list = data.requireArr("list")
-        return extractSubmissionList(data).also {
-            check(it.list.size == list.size) { "提交记录不完整，请在思源学堂查看" }
-        }.withMarkedAttachments { submissionId ->
-            request("api/submissions/$submissionId/marked_attachments")
-        }
-    }
-
-    override suspend fun activityDetail(activityId: Int, brief: LmsActivity?): LmsActivity {
-        if (brief?.type == LmsActivityType.EXAM) {
-            return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
-        }
-        val version = identity.verify { profileId() }
-        val row = readResponse("api/activities/$activityId", null)
-        identity.checkVersion(version)
-        check(row["id"].safeIntOrNull() == activityId) { "思源学堂未返回对应的活动详情" }
-        val data = row.obj("data")
-        val summary = extractActivityBrief(row)
-        val detail = summary.copy(
-            description = lmsActivityBody(data),
-            topicCategoryId = summary.topicCategoryId ?: data?.get("category_id").safeIntOrNull(),
-            uploads = row.arr("uploads").orEmpty().map {
-                extractUpload(it.jsonObject).copy(activityId = activityId, courseId = summary.courseId)
+    private suspend fun <T> readActivity(block: suspend (LmsActivityReader) -> T): T {
+        var version: Long? = null
+        val reader = LmsActivityReader(
+            read = { path ->
+                val bound = version ?: identity.verify { profileId() }.also { version = it }
+                identity.checkVersion(bound)
+                readResponse(path, null).also { identity.checkVersion(bound) }
             },
-            groupId = row["group_id"].safeIntOrNull(),
-            groupSetName = row["group_set_name"].safeStringOrNull(),
-            userSubmitCount = row["user_submit_count"].safeInt(),
-            averageScore = row["average_score"].safeDoubleOrNull(),
-            highestScore = row["highest_score"].safeDoubleOrNull(),
-            lowestScore = row["lowest_score"].safeDoubleOrNull(),
-            hasScoreCount = row["has_score_count"].safeIntOrNull(),
-            submitTimes = data?.get("submit_times").safeIntOrNull(),
-            nonSubmitTimes = row["non_submit_times"].safeBoolean(),
-            lessonStart = data?.get("lesson_start").safeStringOrNull(),
-            lessonEnd = data?.get("lesson_end").safeStringOrNull(),
-        ).mergeBrief(brief)
-        val result = if (detail.type == LmsActivityType.HOMEWORK) {
-            try {
-                detail.copy(submissionList = submissions(detail))
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (switched: AccountSwitchedException) {
-                throw switched
-            } catch (_: Exception) {
-                detail
-            }
-        } else {
-            withLmsActivityMedia(detail, row) { code, id -> replays(code, id, version) }
-        }
-        identity.checkVersion(version)
-        return result
+            currentUser = { profileId() },
+            replays = { code, id -> replays(code, id, checkNotNull(version)) },
+        )
+        return block(reader).also { version?.let(identity::checkVersion) }
     }
+
+    override suspend fun userSubmitCount(activityId: Int) = readActivity { it.submitCount(activityId) }
+
+    override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) =
+        readActivity { it.detail(activityId, brief) }
 
     override suspend fun courseBulletins(courseId: Int) =
         request("api/courses/$courseId/bulletins").requireArr("bulletins").map { extractBulletin(it.jsonObject, courseId) }

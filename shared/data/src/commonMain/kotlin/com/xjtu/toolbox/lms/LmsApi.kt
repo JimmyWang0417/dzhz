@@ -3,9 +3,6 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeStringOrNull
-import com.xjtu.toolbox.util.safeBoolean
-import com.xjtu.toolbox.util.doubleValue
-import com.xjtu.toolbox.util.isNull
 import com.xjtu.toolbox.util.arr
 import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.platform.Log
@@ -215,36 +212,17 @@ class LmsApi(private val site: SiteSession) {
      * [brief] 传列表里那条（[getCourseActivities] 的返回值）：**详情接口不返回 `deadline`**
      * （实测 79 个键里没有，只有列表有），不传就只能退回 `endTime`。
      */
-    suspend fun getActivityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity {
-        // 测试的详情在 /api/exams/{id}，不是活动详情；没有样本就不猜字段，只用列表里的信息并指路网页
-        if (brief?.type == LmsActivityType.EXAM) {
-            return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
-        }
-        val data = getJson("$baseUrl/api/activities/$activityId")
-            ?: throw RuntimeException("获取活动详情失败")
-        var detail = extractActivityDetail(data)
+    suspend fun getActivityDetail(activityId: Int, brief: LmsActivity? = null): LmsActivity =
+        activities.detail(activityId, brief)
 
-        // homework → 自动注入提交列表及批改附件
-        if (detail.type == LmsActivityType.HOMEWORK) {
-            try {
-                val submissions = getSubmissionList(activityId, activityDetail = data)
-                    .withMarkedAttachments { id -> getJson("$baseUrl/api/submissions/$id/marked_attachments") }
-                detail = detail.copy(submissionList = submissions)
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // submissionList 留 null：界面据此显示「没拉到」，和空列表（真没交）分开
-                Log.w(TAG, "getActivityDetail: failed to get submissions for $activityId", e)
-            }
-        }
+    private val activities = LmsActivityReader(
+        read = { path -> requireJson(authenticatedRequest("$baseUrl/$path").get().build()) },
+        currentUser = { getUserInfo().id },
+        replays = replayApi::videos,
+        baseUrl = baseUrl,
+    )
 
-        return detail.mergeBrief(brief)
-    }
-
-    /** 作业已提交次数。列表接口不给 `user_submit_count`，只有详情有。 */
-    suspend fun getUserSubmitCount(activityId: Int): Int =
-        (getJson("$baseUrl/api/activities/$activityId") ?: throw RuntimeException("获取活动详情失败"))
-            .get("user_submit_count").safeInt()
+    suspend fun getUserSubmitCount(activityId: Int): Int = activities.submitCount(activityId)
 
     /**
      * 获取讨论区分区下的帖子列表
@@ -410,95 +388,6 @@ class LmsApi(private val site: SiteSession) {
             .header("Referer", "$baseUrl/user/courses")
             .header("Accept", "application/json, text/plain, */*")
 
-
-    // ── 作业提交列表 ──────────────────────
-
-    private suspend fun getSubmissionList(
-        activityId: Int,
-        userId: Int? = null,
-        groupId: Int? = null,
-        submitByGroup: Boolean? = null,
-        activityDetail: JsonObject? = null
-    ): LmsSubmissionListResponse {
-        val detail = activityDetail ?: getJson("$baseUrl/api/activities/$activityId")
-            ?: throw RuntimeException("获取活动详情失败")
-
-        val isByGroup = submitByGroup ?: detail.get("submit_by_group").safeBoolean()
-
-        val url = if (isByGroup) {
-            val gid = groupId ?: detail.get("group_id").safeInt()
-            if (gid == 0) throw RuntimeException("小组作业但找不到 group_id")
-            "$baseUrl/api/activities/$activityId/groups/$gid/submission_list"
-        } else {
-            val uid = userId ?: getUserInfo().id
-            if (uid == 0) throw RuntimeException("无法获取 user_id")
-            "$baseUrl/api/activities/$activityId/students/$uid/submission_list"
-        }
-
-        val data = getJson(url) ?: throw RuntimeException("获取提交列表失败")
-        return extractSubmissionList(data, baseUrl)
-    }
-
-    // ── 课堂回放视频 ──────────────────────
-
-    // ── 数据提取 ──────────────────────────
-
-    private suspend fun extractActivityDetail(obj: JsonObject): LmsActivity {
-        val typeStr = obj.get("type").safeStringOrNull() ?: ""
-        val type = LmsActivityType.fromString(typeStr)
-        val dataObj = obj.get("data").safeObject()
-
-        val activityId = obj.get("id").safeInt()
-        val courseId = obj.get("course_id").safeInt()
-        val uploads = obj.get("uploads").safeArray().mapNotNull { elem ->
-            try { extractUpload(elem.jsonObject, baseUrl).copy(activityId = activityId, courseId = courseId) } catch (_: Exception) { null }
-        }
-
-        // 正文：作业/课件在 description，页面型在 content（见 lmsActivityBody）
-        val body = lmsActivityBody(dataObj)
-
-        val common = LmsActivity(
-            id = activityId,
-            courseId = courseId,
-            type = type,
-            title = obj.get("title").safeStringOrNull() ?: "",
-            description = body,
-            moduleId = obj.get("module_id")?.let { if (it.isNull) null else it.safeInt() },
-            startTime = obj.get("start_time").safeStringOrNull(),
-            visibleStartAt = obj.get("visible_start_at").safeStringOrNull(),
-            endTime = obj.get("end_time").safeStringOrNull(),
-            published = obj.get("published").safeBoolean(),
-            createdAt = obj.get("created_at").safeStringOrNull() ?: "",
-            updatedAt = obj.get("updated_at").safeStringOrNull() ?: "",
-            uploads = uploads,
-            isClosed = obj.get("is_closed").safeBoolean(),
-            topicCategoryId = obj.get("topic_category_id")?.safeInt()
-                ?: obj.get("category_id")?.safeInt()
-                ?: dataObj?.get("category_id")?.safeInt(),
-            topicCount = obj.get("topic_count")?.safeInt() ?: obj.get("forum_count")?.safeInt() ?: 0,
-        )
-
-        return when (type) {
-            LmsActivityType.HOMEWORK -> common.copy(
-                submitByGroup = obj.get("submit_by_group").safeBoolean(),
-                groupId = obj.get("group_id")?.let { if (it.isNull) null else it.safeInt() },
-                groupSetName = obj.get("group_set_name").safeStringOrNull(),
-                userSubmitCount = obj.get("user_submit_count").safeInt(),
-                averageScore = obj.get("average_score")?.let { if (it.isNull) null else it.doubleValue },
-                highestScore = obj.get("highest_score")?.let { if (it.isNull) null else it.doubleValue },
-                lowestScore = obj.get("lowest_score")?.let { if (it.isNull) null else it.doubleValue },
-                hasScoreCount = obj.get("has_score_count")?.let { if (it.isNull) null else it.safeInt() },
-                // deadline 不在这里读：详情接口不返回它，由 mergeBrief 从列表并进来（见 LmsModels）
-                submitTimes = dataObj?.get("submit_times")?.let { if (it.isNull) null else it.safeInt() },
-                nonSubmitTimes = obj.get("non_submit_times").safeBoolean(),
-            )
-
-            LmsActivityType.LESSON, LmsActivityType.LECTURE_LIVE ->
-                withLmsActivityMedia(common, obj, replayApi::videos)
-
-            else -> common
-        }
-    }
 
     // ── JavaScript 解析工具 ──────────────
 
