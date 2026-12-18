@@ -268,6 +268,7 @@ internal fun rememberAppHome(
                 }
             },
             onBulletinDismiss = onBulletinDismiss,
+            onBulletinTap = onBulletinTap,
             quickActionsEnabled = showQuickActions,
             quickSuggestions = quickSuggestions,
             demo = demo != null,
@@ -282,7 +283,6 @@ internal fun rememberAppHome(
     val pluginExtrasNow = rememberUpdatedState(rememberPluginServices())
     val navigateNow = rememberUpdatedState(onNavigate)
     val onBarNow = rememberUpdatedState(onBar)
-    val bulletinTapNow = rememberUpdatedState(onBulletinTap)
 
     val host = remember(mobile) { object : HomeHost by mobile {
         override val extraServices: List<AppService> get() = pluginExtrasNow.value
@@ -298,7 +298,6 @@ internal fun rememberAppHome(
         override val nextUp: HomeNextUp?
             get() = if (demo == null) withHomeHints(context, mobile.nextUp, mealHint, freeGap) else mobile.nextUp
 
-        override fun onBulletinTap(bulletin: Bulletin) = bulletinTapNow.value(bulletin)
         // 「查看详情」走站内公告详情页：ROM 支持金标联盟一镜到底时由 KitOneTake 换成独立 Activity，
         // 否则压 AppRoute.NoticeDetail，走同一条 Compose 放大转场（BulletinNoticePanel 已登记起点）。
         override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =

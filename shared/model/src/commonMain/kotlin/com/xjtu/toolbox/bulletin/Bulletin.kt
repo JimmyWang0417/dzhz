@@ -1,6 +1,5 @@
 package com.xjtu.toolbox.bulletin
 
-import com.xjtu.toolbox.util.requireArr
 import com.xjtu.toolbox.util.isNumber
 import kotlinx.serialization.json.JsonElement
 import com.xjtu.toolbox.util.stringValue
@@ -109,15 +108,15 @@ val Bulletin.inboxId: String get() = "bulletin:$id"
 object BulletinRules {
     private val beijing = CampusTimeZone
 
-    fun parsePayload(json: String): List<Bulletin> {
-        val trimmed = json.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        val root = runCatching { AppJson.parseToJsonElement(trimmed) }.getOrNull() ?: return emptyList()
+    fun parsePayload(json: String): List<Bulletin> = parseFeedOrNull(json).orEmpty()
+
+    /** Only an explicit empty list may clear the last successful feed. */
+    fun parseFeedOrNull(json: String): List<Bulletin>? {
+        val root = runCatching { AppJson.parseToJsonElement(json.trim()) }.getOrNull() ?: return null
         val array = when {
             root.isArray -> root.jsonArray
-            root.isObject && root.jsonObject.containsKey("bulletins") ->
-                root.jsonObject.requireArr("bulletins")
-            else -> return emptyList()
+            root.isObject -> root.jsonObject["bulletins"]?.takeIf { it.isArray }?.jsonArray ?: return null
+            else -> return null
         }
         return array.mapNotNull { el ->
             if (!el.isObject) return@mapNotNull null
@@ -161,7 +160,7 @@ object BulletinRules {
                 resultsAt = obj.get("resultsAt")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
                 discussionUrl = obj.get("discussionUrl")?.takeIf { it.isPrimitive }?.stringValue?.trim()?.ifBlank { null },
             )
-        }
+        }.takeIf { array.isEmpty() || it.isNotEmpty() }
     }
 
     fun isActive(

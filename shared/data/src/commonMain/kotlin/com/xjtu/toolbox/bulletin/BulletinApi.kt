@@ -18,7 +18,7 @@ object BulletinApi {
 
     suspend fun fetch(uaVersion: String): FetchResult? = withContext(Dispatchers.IO) {
         val json = fetchFileNow(BulletinFileRequest.BULLETIN_FILE, uaVersion)
-        json?.let { FetchResult(BulletinRules.parsePayload(it), it) }
+        json?.let { raw -> BulletinRules.parseFeedOrNull(raw)?.let { FetchResult(it, raw) } }
     }
 
     /** announce 分支上的一个 JSON 文件；拿不到返回 null。 */

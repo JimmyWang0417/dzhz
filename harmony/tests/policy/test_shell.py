@@ -230,6 +230,22 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('publicRoomSource(', (kotlin / 'MorePages.kt').read_text())
         self.assertNotIn('parseRooms(', (ROOT / 'client/src/commonMain/kotlin/Campus.kt').read_text())
 
+    def test_mobile_bulletins_share_startup_and_detail_without_a_second_http_path(self):
+        kotlin = ROOT / 'client/src/ohosMain/kotlin'
+        android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
+        phone = (kotlin / 'PhoneApp.kt').read_text()
+        shared = (ROOT.parent / 'data/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/MobileBulletins.kt').read_text()
+        for host in (phone, (android / 'main/LaunchNotices.kt').read_text()):
+            self.assertIn('MobileBulletins(', host)
+            self.assertNotIn('BulletinRules.parsePayload(', host)
+        for host in (phone, (android / 'nav/AppNavHost.kt').read_text()):
+            self.assertIn('MobileBulletinDetail(', host)
+            self.assertNotIn('NoticeDetailScreen(', host)
+        for source in kotlin.glob('*.kt'):
+            self.assertNotIn('BulletinFileRequest(', source.read_text(), source.name)
+        self.assertIn('BulletinFeed.absorbInboxClears(', shared)
+        self.assertIn('BulletinLaunchDialog(', shared)
+
     def test_mobile_campus_routes_use_one_shared_screen_dispatcher(self):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
         app = (kotlin / 'PhoneApp.kt').read_text()

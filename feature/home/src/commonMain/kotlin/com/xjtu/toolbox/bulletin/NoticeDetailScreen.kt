@@ -54,6 +54,7 @@ fun NoticeDetailScreen(
     onBack: () -> Unit,
     onOpenUrl: (String) -> Unit,
     resolveBulletin: (suspend (String) -> Bulletin?)? = null,
+    cachedBulletin: (String) -> Bulletin? = { id -> BulletinStore().peekCached().firstOrNull { it.id == id } },
 ) {
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val glass = rememberPageGlass()
@@ -62,7 +63,7 @@ fun NoticeDetailScreen(
         if (hasInlineContent) {
             null
         } else {
-            runCatching { BulletinStore().peekCached().firstOrNull { it.id == notice.noticeId } }.getOrNull()
+            runCatching { cachedBulletin(notice.noticeId) }.getOrNull()
         }
     }
     var resolved by remember(notice) {

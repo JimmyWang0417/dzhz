@@ -35,8 +35,8 @@ import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.browser.BrowserPreferences
 import com.xjtu.toolbox.browser.MobileBrowserToolbar
-import com.xjtu.toolbox.bulletin.Bulletin
-import com.xjtu.toolbox.bulletin.NoticeDetailScreen
+import com.xjtu.toolbox.bulletin.MobileBulletins
+import com.xjtu.toolbox.bulletin.MobileBulletinDetail
 import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
 import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.home.*
@@ -241,8 +241,6 @@ internal fun PhoneApp(rootBack: RootBack) {
             val http = remember(epoch) { campusTransport(epoch, interactive = false) }
             val foreground = remember(epoch) { campusTransport(epoch, interactive = true) }
             val coupon = remember(epoch) { accounts.coupons(epoch, interactive = true) }
-            val announcements = remember { PhoneBulletins() }
-            LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
             fun lmsSource(
                 transport: Transport, files: HarmonyLmsFiles? = null, replays: HarmonyReplayDownloads? = null,
@@ -395,6 +393,18 @@ internal fun PhoneApp(rootBack: RootBack) {
                 navigator.selectBarTab(mainTabs, tab.id)
             }
             fun external(url: String) { scope.action { Host.call("external", url) } }
+            val bulletinScope = key(agent) { rememberCoroutineScope() }
+            val announcements = remember(agent, bulletinScope) {
+                MobileBulletins(PHONE_VERSION, PHONE_CODE, bulletinScope, openUrl = ::external,
+                    commit = { write -> accounts.withIdentityLock { if (agent.isCurrentAccount()) write() } })
+            }
+            LaunchedEffect(announcements, homeReady) {
+                if (!homeReady) return@LaunchedEffect
+                announcements.refresh()
+                if (!agent.isCurrentAccount()) return@LaunchedEffect
+                announcements.finishLaunch()
+                announcements.observeInbox()
+            }
             // Persist only a browser marker in the navigation stack. The URL can hold a one-use ticket.
             val browserPage = AppRoute.Browser()
             var browser by remember(epoch, active?.accountId) { mutableStateOf<PhoneBrowser?>(null) }
@@ -520,6 +530,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                     modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface),
                     predictiveBack = false,
                 ) {
+                    if (homeReady) announcements.Dialog()
                     if (showPaymentCode && homeReady) {
                         val type = requireNotNull(AppRoute.PaymentCode.loginType)
                         val close = { showPaymentCode = false }
@@ -734,7 +745,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 publicStats, homeRefresh.takeIf { homeReady },
                                                 homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
                                                 homeAccount?.nickname,
-                                                schedule.takeIf { homeAccount != null }, campusCard, announcements, ::external, ::open,
+                                                schedule.takeIf { homeAccount != null }, campusCard, announcements, ::open,
                                                 { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
                                                 { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
                                                 { homeSettings.value = true },
@@ -807,8 +818,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 }
                                             }
                                         }
-                                        current is AppRoute.NoticeDetail -> NoticeDetailScreen(
-                                            current, ::back, ::external, resolveBulletin = announcements::resolve,
+                                        current is AppRoute.NoticeDetail -> MobileBulletinDetail(
+                                            current, PHONE_VERSION, PHONE_CODE, hasUpdater = false,
+                                            onBack = ::back, onOpenUrl = ::external,
                                         )
                                         current == AppRoute.Inbox -> {
                                             val version by schedule.cacheRevision.collectAsState()
@@ -1298,8 +1310,7 @@ private fun PhoneHome(
     nickname: String?,
     schedule: PhoneScheduleHost?,
     campusCard: PhoneCard,
-    announcements: PhoneBulletins,
-    external: (String) -> Unit,
+    announcements: MobileBulletins,
     open: (AppRoute) -> Unit,
     courses: () -> Unit,
     profile: () -> Unit,
@@ -1390,7 +1401,7 @@ private fun PhoneHome(
             settings = settings,
             dial = dial,
             onBulletinDismiss = announcements::dismiss,
-            openBulletinUrl = external,
+            onBulletinTap = announcements::onHeroTap,
             showGlances = sessionReady,
         )
     }

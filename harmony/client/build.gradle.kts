@@ -50,7 +50,7 @@ val portableSources = tasks.register<Sync>("portableSources") {
         include("**/feedback/*.kt", "**/community/*.kt", "**/social/MatchScreen.kt")
         exclude("**/community/CommunityCoil.kt")
     }
-    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/lms/LmsDueInbox.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/feedback/MobileFeedbackPolls.kt", "**/community/MobileCommunityScreen.kt") }
+    from(repo.resolve("data/src/commonMain/kotlin")) { include("**/lms/LmsDueInbox.kt", "**/ss/SsActivityScreen.kt", "**/ss/SsActivityViewModel.kt", "**/feedback/MobileFeedbackPolls.kt", "**/bulletin/MobileBulletins.kt", "**/community/MobileCommunityScreen.kt") }
     from(repo.resolve("shared/data/src/ktorMain/kotlin"))
     into(layout.buildDirectory.dir("portable"))
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }

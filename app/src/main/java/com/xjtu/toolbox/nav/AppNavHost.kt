@@ -52,7 +52,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.browser.isXjtuLinksNavigation
-import com.xjtu.toolbox.bulletin.NoticeDetailScreen
+import com.xjtu.toolbox.bulletin.MobileBulletinDetail
 import com.xjtu.toolbox.card.AppCampusCardSource
 import com.xjtu.toolbox.card.appCampusCardStore
 import com.xjtu.toolbox.card.CampusCardScreen
@@ -1028,19 +1028,10 @@ private class PageEnv(
         // sharedview.SeamlessPageActivity 承载同一个屏；其余设备压这条路由，从公告卡放大进来。
         page<AppRoute.NoticeDetail>(transition = expand(AppRoute.NoticeDetail::class)) { route ->
             val context = LocalContext.current
-            NoticeDetailScreen(
-                notice = route,
-                onBack = back,
+            MobileBulletinDetail(
+                route, com.xjtu.toolbox.BuildConfig.VERSION_NAME, com.xjtu.toolbox.BuildConfig.VERSION_CODE,
+                hasUpdater = true, onBack = back,
                 onOpenUrl = { url -> if (demo != null) openPublicUrl(context, url) else router.open(AppRoute.Browser(url)) },
-                resolveBulletin = { noticeId ->
-                    val fetched = com.xjtu.toolbox.bulletin.BulletinApi.fetch(com.xjtu.toolbox.BuildConfig.VERSION_NAME)
-                    if (fetched != null) {
-                        com.xjtu.toolbox.bulletin.BulletinStore().cachedJson = fetched.rawJson
-                        fetched.items.firstOrNull { it.id == noticeId }
-                    } else {
-                        null
-                    }
-                },
             )
         }
     }

@@ -72,7 +72,7 @@ fun rememberMobileHome(
     settings: () -> Unit,
     dial: (String) -> Unit,
     onBulletinDismiss: (Bulletin) -> Unit,
-    openBulletinUrl: (String) -> Unit = { navigate(AppRoute.Browser(it)) },
+    onBulletinTap: (Bulletin) -> Unit,
     showGlances: Boolean = loggedIn,
     quickActionsEnabled: Boolean? = null,
     quickSuggestions: List<String>? = null,
@@ -104,7 +104,7 @@ fun rememberMobileHome(
     val dialNow = rememberUpdatedState(dial)
     val paymentNow = rememberUpdatedState(paymentCode)
     val dismissNow = rememberUpdatedState(onBulletinDismiss)
-    val openBulletinUrlNow = rememberUpdatedState(openBulletinUrl)
+    val tapNow = rememberUpdatedState(onBulletinTap)
 
     return remember(demo, refresh) {
         object : MobileHomeEntry(
@@ -133,10 +133,7 @@ fun rememberMobileHome(
                 get() = if (demo) HomeQuickRoutes.FALLBACK_KEYS
                 else quickSuggestionsNow.value ?: super.suggestedQuickRoutes
 
-            override fun onBulletinTap(bulletin: Bulletin) {
-                val url = bulletin.url
-                if (url.isNullOrBlank()) onBulletinDetail(bulletin, null) else openBulletinUrlNow.value(url)
-            }
+            override fun onBulletinTap(bulletin: Bulletin) = tapNow.value(bulletin)
 
             override fun onBulletinDetail(bulletin: Bulletin, source: SeamlessCardSource?) =
                 onRoute(AppRoute.NoticeDetail.of(bulletin))
