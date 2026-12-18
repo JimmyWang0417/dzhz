@@ -1,6 +1,8 @@
 #include <napi/native_api.h>
 #include <cstdint>
 #include <mutex>
+#include <memory>
+#include <vector>
 #include <new>
 #include <string>
 #include "libkn_api.h"
@@ -208,6 +210,76 @@ napi_value cameraFrame(napi_env env, napi_callback_info info) {
     DzhzCameraFrame(token, width, height, static_cast<int8_t*>(pixels));
     return nullptr;
 }
+// WorkScheduler runs in an extension process with no Compose window. Run Kotlin on
+// an async worker and return only a bounded result to the originating ArkTS environment.
+struct DeferredRun {
+    int32_t token;
+    napi_async_work work = nullptr;
+    napi_deferred promise = nullptr;
+    std::string result;
+};
+
+void executeDeferred(napi_env, void* data) {
+    auto& run = *static_cast<DeferredRun*>(data);
+    std::vector<int8_t> bytes(64 * 1024);
+    auto length = DzhzRunDeferred(run.token, bytes.data(), static_cast<int32_t>(bytes.size()));
+    if (length > 0 && static_cast<size_t>(length) <= bytes.size()) {
+        run.result.assign(reinterpret_cast<const char*>(bytes.data()), length);
+    }
+}
+
+void completeDeferred(napi_env env, napi_status status, void* data) {
+    std::unique_ptr<DeferredRun> run(static_cast<DeferredRun*>(data));
+    DzhzCancelDeferred(run->token);
+    if (!env) return;
+    napi_value response;
+    if (status != napi_ok) run->result.clear();
+    if (napi_create_string_utf8(env, run->result.data(), run->result.size(), &response) == napi_ok) {
+        napi_resolve_deferred(env, run->promise, response);
+    }
+    napi_delete_async_work(env, run->work);
+}
+
+napi_value runDeferred(napi_env env, napi_callback_info info) {
+    napi_value args[3], promise, name;
+    int32_t token = 0, id = 0;
+    size_t count = 3, length = 0;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+        napi_get_value_int32(env, args[0], &token) != napi_ok || token <= 0 ||
+        napi_get_value_int32(env, args[1], &id) != napi_ok || id <= 0 ||
+        napi_get_value_string_utf8(env, args[2], nullptr, 0, &length) != napi_ok || !length || length > 4096) {
+        napi_throw_type_error(env, nullptr, "Invalid task arguments");
+        return nullptr;
+    }
+    auto path = utf8(env, args[2]);
+    auto run = std::make_unique<DeferredRun>();
+    run->token = token;
+    if (path.find('\0') != std::string::npos ||
+        napi_create_string_utf8(env, "DeferredWork", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_promise(env, &run->promise, &promise) != napi_ok ||
+        DzhzPrepareDeferred(token, id, path.data()) == 0) {
+        napi_throw_error(env, nullptr, "Unable to prepare task");
+        return nullptr;
+    }
+    if (napi_create_async_work(env, nullptr, name, executeDeferred, completeDeferred, run.get(), &run->work) != napi_ok ||
+        napi_queue_async_work(env, run->work) != napi_ok) {
+        DzhzCancelDeferred(token);
+        if (run->work) napi_delete_async_work(env, run->work);
+        napi_throw_error(env, nullptr, "Unable to queue task");
+        return nullptr;
+    }
+    run.release();
+    return promise;
+}
+
+napi_value cancelDeferred(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count = 1;
+    int32_t token = 0;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1 &&
+        napi_get_value_int32(env, arg, &token) == napi_ok && token > 0) DzhzCancelDeferred(token);
+    return nullptr;
+}
 napi_value init(napi_env env, napi_value exports) {
     if (napi_add_env_cleanup_hook(env, cleanupWakeup, env) != napi_ok) {
         napi_throw_error(env, nullptr, "Unable to register host wakeup cleanup");
@@ -215,6 +287,8 @@ napi_value init(napi_env env, napi_value exports) {
     }
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
+        {"runDeferred", nullptr, runDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"cancelDeferred", nullptr, cancelDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"webBackSteps", nullptr, webBackSteps, nullptr, nullptr, nullptr, napi_default, nullptr},

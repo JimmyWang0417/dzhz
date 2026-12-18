@@ -441,6 +441,20 @@ object InboxStore {
     fun load(account: String? = AccountContext.activeAccountId): InboxData =
         synchronizedBlock(lock) { loadLocked(account) }
 
+    /** A system worker may have committed while the window was hidden. */
+    fun reloadExternal(account: String) = synchronizedBlock(lock) {
+        val store = prefs(account)
+        if (store is ProcessSnapshotStore) {
+            val previous = store.getString("data")
+            store.withFreshSnapshot {
+                if (previous != store.getString("data")) {
+                    if (cached?.first == AccountContext.suffixFor(account)) cached = null
+                    version++
+                }
+            }
+        }
+    }
+
     private fun loadLocked(account: String?): InboxData {
         val key = AccountContext.suffixFor(account)
         cached?.let { (k, d) -> if (k == key) return d }

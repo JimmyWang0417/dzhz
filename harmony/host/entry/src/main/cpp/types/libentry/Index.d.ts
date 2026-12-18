@@ -7,3 +7,5 @@ export const receive: (id: number, ok: number, value: string) => void
 export const subscribe: (callback: () => void) => number
 export const unsubscribe: (token: number) => void
 export const cameraFrame: (token: number, width: number, height: number, pixels: ArrayBuffer) => void
+export const runDeferred: (token: number, id: number, directory: string) => Promise<string>
+export const cancelDeferred: (token: number) => void

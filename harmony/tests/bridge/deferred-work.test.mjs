@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+
+function load(name, symbol, bindings) {
+  const src = readFileSync(new URL('../../host/entry/src/main/ets/entryability/' + name + '.ets', import.meta.url), 'utf8')
+  return runInNewContext(stripTypeScriptTypes(src.replace(/^import .*$/gm, '').replace(/^export (default )?/gm, '')) +
+    '\n' + symbol, bindings)
+}
+const info = { bundleName: 'demo', moduleName: 'entry', name: 'Main' }
+const plan = { periodic: 1, initial: 2, interval: 14400000, enabled: true, first: true }
+function scheduler() {
+  const works = new Map(), changes = []
+  const workScheduler = {
+    NetworkType: { NETWORK_TYPE_ANY: 3 }, BatteryStatus: { BATTERY_STATUS_OKAY: 5 },
+    StorageRequest: { STORAGE_LEVEL_OKAY: 7 },
+    async obtainAllWorks() { return [...works.values()] },
+    startWork(w) { works.set(w.workId, w); changes.push(w.workId) },
+    stopWork(w, remove) { assert.equal(remove, true); works.delete(w.workId); changes.push(-w.workId) }
+  }
+  const apply = load('DeferredSchedule', 'updateDeferredSchedule', { workScheduler })
+  return { works, changes, update: patch => apply({ abilityInfo: info }, JSON.stringify({ ...plan, ...patch })) }
+}
+test('concurrent starts register one constrained periodic check and one initial check', async () => {
+  const { works, changes, update } = scheduler()
+  await Promise.all([update(), update()])
+  assert.deepEqual(changes, [1, 2])
+  assert.equal(works.get(1).repeatCycleTime, 14400000)
+  assert.equal(works.get(1).isRepeat, true)
+  assert.equal(works.get(2).isRepeat, undefined)
+  for (const w of works.values()) {
+    assert.deepEqual([w.networkType, w.batteryStatus, w.storageRequest, w.isPersisted], [3, 5, 7, true])
+    assert.deepEqual(Object.keys(w.parameters).sort(), ['ability', 'module'])
+  }
+  await update({ first: false })
+  await update({ enabled: false })
+  assert.deepEqual(changes, [1, 2, -2, -1])
+})
+test('invalid plans and foreign work fail closed without poisoning later updates', async () => {
+  const { works, changes, update } = scheduler()
+  for (const patch of [{ interval: 1 }, { periodic: 2 }, { initial: -1 }, { enabled: 1 }]) {
+    await assert.rejects(update(patch))
+  }
+  works.set(1, { workId: 1, abilityName: 'Other', bundleName: 'demo' })
+  await assert.rejects(update({ enabled: false }))
+  assert.deepEqual(changes, [])
+  works.clear()
+  await update({ first: false })
+  assert.deepEqual(changes, [1])
+})
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const result = JSON.stringify({ id: 3101, body: { title: 'test' } })
+function worker() {
+  const pending = [], stopped = [], cancelled = [], sent = []
+  const Worker = load('DeferredWork', 'DeferredWork', {
+    WorkSchedulerExtensionAbility: class {},
+    ScheduleNotice: class { async publishTextFor(dest, id, body, active) { if (active()) sent.push([dest.name, id, body]) } },
+    native: {
+      runDeferred(token, id, path) {
+        assert.equal(path, '/private')
+        const promise = Promise.withResolvers()
+        pending.push({ token, id, ...promise })
+        return promise.promise
+      },
+      cancelDeferred(token) { cancelled.push(token) }
+    },
+    workScheduler: { stopWork(w, remove) { stopped.push([w.workId, remove]) } }
+  })
+  const instance = new Worker()
+  instance.context = { applicationInfo: { name: 'demo' }, filesDir: '/private' }
+  const start = (id, patch) => instance.onWorkStart({ workId: id, bundleName: 'demo',
+    parameters: { module: 'entry', ability: 'Main' }, ...patch })
+  return { pending, stopped, cancelled, sent, start, stop: workId => instance.onWorkStop({ workId }) }
+}
+test('stopping and restarting the same ID discards the late result without stopping its successor', async () => {
+  const w = worker()
+  w.start(1); w.start(1); w.start(2); w.stop(1); w.start(1)
+  assert.deepEqual(w.pending.map(item => item.id), [1, 2, 1])
+  assert.deepEqual(w.cancelled, [w.pending[0].token])
+  w.pending[0].resolve(result)
+  w.pending[1].resolve('')
+  await tick()
+  assert.deepEqual(w.sent, [])
+  assert.deepEqual(w.stopped, [[2, false]])
+  w.pending[2].resolve(result)
+  await tick()
+  assert.deepEqual(w.sent, [['Main', '3101', '{"title":"test"}']])
+  assert.deepEqual(w.stopped, [[2, false], [1, false]])
+})
+test('wrong destination, malformed results and native failure cannot publish or leak running slots', async () => {
+  const w = worker()
+  w.start(1, { parameters: {} }); w.start(1, { bundleName: 'foreign' })
+  assert.equal(w.pending.length, 0)
+  for (const value of ['{', '{}', '{"id":-1,"body":{}}', null]) {
+    w.start(1)
+    if (value === null) w.pending.at(-1).reject(new Error('test'))
+    else w.pending.at(-1).resolve(value)
+    await tick()
+  }
+  assert.equal(w.stopped.length, 6)
+  assert.deepEqual(w.sent, [])
+})

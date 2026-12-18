@@ -267,7 +267,15 @@ internal fun PhoneApp(rootBack: RootBack) {
             val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
                 PhoneAgent(epoch, active?.accountId.orEmpty())
             }
-            val notices = remember(agent) { NoticeDelivery(agent) }
+            val notices = remember(agent, windowScope) { NoticeDelivery(agent, windowScope) }
+            LaunchedEffect(notices, lifecycle) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    notices.schedule(report = false)
+                    if (agent.isCurrentAccount() && agent.accountId.isNotEmpty()) {
+                        withContext(Dispatchers.IO) { runCatching { com.xjtu.toolbox.inbox.InboxStore.reloadExternal(agent.accountId) } }
+                    }
+                }
+            }
             val schedule = key(epoch, active?.accountId, accountType, identity.ready, identity.unavailable) {
                 val scheduleScope = rememberCoroutineScope()
                 remember {
@@ -1446,7 +1454,7 @@ private class PhoneSettings(
             state = NoticeWatchBinding.state,
             configured = { agent.loadConfig().isConfigured },
             labelsUseIdentity = false,
-            onApply = { enabled -> notices.apply(scope, enabled) },
+            onApply = notices::apply,
         ) { result ->
             val request: () -> Unit = { scope.launch { notices.requestPermission(result) } }
             request

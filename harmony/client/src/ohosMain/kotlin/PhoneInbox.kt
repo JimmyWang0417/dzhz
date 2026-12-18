@@ -18,6 +18,8 @@ import com.xjtu.toolbox.lms.collectLmsDeadlines
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
+import com.xjtu.toolbox.notification.NoticeWatchSchedule
+import com.xjtu.toolbox.notification.Notification
 import com.xjtu.toolbox.notification.noticePreferences
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
@@ -31,6 +33,7 @@ import kotlin.time.Clock
 internal fun clearPhoneInbox(account: String?) {
     if (account == null) return
     InboxStore.clearAccount(account)
+    com.xjtu.toolbox.notification.NoticeHandoff.forOwner(account).clear()
     LmsDeadlineCache.clear(account)
     val suffix = AccountContext.suffixFor(account)
     keyValueStore("self_todos$suffix").clear()
@@ -43,22 +46,40 @@ internal object NoticeWatchBinding {
     val state by lazy { NoticeWatchState(prefs) }
     val enabled get() = state.enabled
     fun cached() = state.cachedTitles()
+    private fun lastSync() = prefs.getString("last_sync_at")?.toLongOrNull() ?: 0L
+    fun plan() = prefs.withFreshSnapshot { NoticeWatchSchedule.plan(state, ::lastSync) }
     private val watcher by lazy {
         NoticeWatchRefresh(
-            state, lastSync = { prefs.getString("last_sync_at")?.toLongOrNull() ?: 0L },
+            state, lastSync = ::lastSync,
             saveSync = { prefs.putString("last_sync_at", it.toString()) },
         )
     }
 
-    suspend fun refresh(owner: String?, current: () -> Boolean, notifications: NoticeDelivery, force: Boolean = false): com.xjtu.toolbox.notification.NoticeWatchResult {
+    suspend fun refresh(
+        owner: String?, current: () -> Boolean, notifications: NoticeDelivery?, force: Boolean = false,
+        background: ((List<Notification>) -> Unit)? = null,
+    ): com.xjtu.toolbox.notification.NoticeWatchResult {
         val source = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
-        prefs.withFreshSnapshot { Unit }
+        val selection = prefs.withFreshSnapshot {
+            if (background != null && (!current() || !NoticeWatchSchedule.enabled(state))) null
+            else state.sources() to state.keywords()
+        } ?: return com.xjtu.toolbox.notification.NoticeWatchResult(emptyList(), null, 0, true)
+        fun commit(write: () -> Unit) = prefs.withFreshSnapshot { if (current()) write() }
         return watcher.refresh(
             force = force,
-            publishIfCurrent = { write -> mobileAccounts.withIdentityLock { if (current()) prefs.withFreshSnapshot(write) } },
+            publishIfCurrent = { write ->
+                if (background == null) mobileAccounts.withIdentityLock { commit(write) } else commit(write)
+            },
             post = { fresh -> if (owner != null) InboxStore.post(fresh.map(OwnInbox::notice), owner) },
             published = { poll, _ ->
-                if (current() && enabled) notifications.publish(poll?.toPush.orEmpty())
+                if (current() && enabled && poll != null) {
+                    if (background == null) notifications?.publish(poll.toPush)
+                    else prefs.withFreshSnapshot {
+                        if (current() && NoticeWatchSchedule.enabled(state) &&
+                            state.sources() == selection.first && state.keywords() == selection.second
+                        ) background(poll.toPush)
+                    }
+                }
             },
         ) { source.page(it, 1) }
     }

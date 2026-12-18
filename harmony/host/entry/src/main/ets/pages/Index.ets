@@ -1,3 +1,4 @@
+import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { ScheduleNotice } from './ScheduleNotice'
@@ -510,6 +511,9 @@ struct Index {
         case 'reset':
           this.reset()
           break
+        case 'deferredSchedule':
+          response = await updateDeferredSchedule(this.context(), command.body ?? '')
+          break
         case 'textNoticeStatus':
           response = await this.scheduleNotice.status(false)
           break
@@ -648,7 +652,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
         return
       }
-      if (command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
+      if (command.op === 'deferredSchedule' || command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
         if (command.id !== 0) native.receive(command.id, 0, '系统通知操作未完成')
         return
       }

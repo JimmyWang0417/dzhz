@@ -2,6 +2,12 @@ import { common, WantAgent, wantAgent } from '@kit.AbilityKit'
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { notificationManager } from '@kit.NotificationKit'
 
+export interface NoticeDestination {
+  bundleName: string
+  moduleName: string
+  name: string
+}
+
 interface TextNoticeInput {
   title: string
   detail: string
@@ -63,12 +69,12 @@ export class ScheduleNotice {
     return task
   }
 
-  private launch(context: common.UIAbilityContext, code: number, uri: string): Promise<WantAgent> {
+  private launch(destination: NoticeDestination, code: number, uri: string): Promise<WantAgent> {
     return wantAgent.getWantAgent({
       wants: [{
-        bundleName: context.abilityInfo.bundleName,
-        moduleName: context.abilityInfo.moduleName,
-        abilityName: context.abilityInfo.name,
+        bundleName: destination.bundleName,
+        moduleName: destination.moduleName,
+        abilityName: destination.name,
         action: 'ohos.want.action.viewData',
         uri: uri,
       }],
@@ -79,6 +85,11 @@ export class ScheduleNotice {
   }
 
   async publishText(context: common.UIAbilityContext, value: string, body: string,
+    active: () => boolean): Promise<void> {
+    return this.publishTextFor(context.abilityInfo, value, body, active)
+  }
+
+  async publishTextFor(destination: NoticeDestination, value: string, body: string,
     active: () => boolean): Promise<void> {
     const id = this.readId(value)
     const input = JSON.parse(body) as TextNoticeInput
@@ -91,9 +102,9 @@ export class ScheduleNotice {
     this.ids.add(id)
     await this.run(async () => {
       if (!active() || await this.status(false) !== 'enabled' || !active()) return
-      const launch = await this.launch(context, id, input.clickUri)
+      const launch = await this.launch(destination, id, input.clickUri)
       if (!active()) return
-      const action = await this.launch(context, id ^ 0x40000000, input.actionUri)
+      const action = await this.launch(destination, id ^ 0x40000000, input.actionUri)
       if (!active()) return
       await notificationManager.publish({
         id: id,
@@ -132,7 +143,7 @@ export class ScheduleNotice {
         return
       }
       if (!active()) return
-      const launch = await this.launch(context, id, notice.clickUri)
+      const launch = await this.launch(context.abilityInfo, id, notice.clickUri)
       if (!active()) return
       if (notice.expiresAt <= Date.now()) {
         await this.remove(id)
