@@ -17,6 +17,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.xjtu.toolbox.ui.glass.coui.AccessoryPull
 import com.xjtu.toolbox.ui.glass.coui.MobileBandBlurRadius
+import com.xjtu.toolbox.ui.glass.coui.MobileGlassSources
 import com.xjtu.toolbox.ui.glass.coui.mobileTopBarTint
 import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
 import com.xjtu.toolbox.ui.glass.coui.NavigationMaterial
@@ -58,21 +59,20 @@ private fun rememberSkiaPage(parent: CouiPageBackdrop? = null): SkiaPageBackdrop
 actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? = rememberSkiaPage(parent)
 
 private class SkiaBarBackdrop(private val shell: SkiaPageBackdrop) : CouiGlassBarBackdrop {
-    // SampleForGlassBar registers only visible pages. Fall back to the whole
-    // host during transitions or a home drag, when content spans several layers.
-    private val pages = mutableStateListOf<SkiaPageBackdrop>()
-    val current get() = pages.singleOrNull() ?: shell
+    private val sources = MobileGlassSources(shell)
+    val bodies get() = sources.bodies
+    val base get() = bodies.singleOrNull()?.sampleBase ?: shell.sampleBase
 
     override fun samplePage(page: CouiPageBackdrop) {
-        if (page is SkiaPageBackdrop && page !== shell && page !in pages) pages.add(page)
+        if (page is SkiaPageBackdrop) sources.add(page)
     }
     override fun stopSamplingPage(page: CouiPageBackdrop) {
-        if (page is SkiaPageBackdrop) pages.remove(page)
+        if (page is SkiaPageBackdrop) sources.remove(page)
     }
     override fun setBase(color: Color) = shell.setBase(color)
     override fun recordInto(modifier: Modifier) =
-        if (current === shell) shell.recordInto(modifier) else modifier
-    override fun asPageBackdrop(): CouiPageBackdrop = current
+        if (sources.needsShell) shell.recordInto(modifier) else modifier
+    override fun asPageBackdrop(): SkiaPageBackdrop = bodies.singleOrNull() ?: shell
 }
 
 @Composable
@@ -94,11 +94,16 @@ actual fun CouiGlassBottomBar(
     val dark = LocalIsDarkTheme.current
     // Same two material tints as the Android COUI renderer. Skiko samples
     // the actual scrolling page via the vendored multiplatform Backdrop.
-    val page = (backdrop as SkiaBarBackdrop).current
+    val bar = backdrop as SkiaBarBackdrop
+    val bodies = bar.bodies
+    val source = when (bodies.size) {
+        0, 1 -> bar.asPageBackdrop().source
+        else -> rememberCombinedBackdrop(*bodies.map { it.source }.toTypedArray())
+    }
     val material = remember(dark) { NavigationMaterial(dark) }
     val glass = Modifier.drawBackdrop(
-        backdrop = page.source,
-        onDrawBehind = { drawRect(page.sampleBase) },
+        backdrop = source,
+        onDrawBehind = { drawRect(bar.base) },
         shape = { CircleShape },
         effects = { blur(material.blurRadiusPx, TileMode.Mirror) },
         onDrawSurface = {

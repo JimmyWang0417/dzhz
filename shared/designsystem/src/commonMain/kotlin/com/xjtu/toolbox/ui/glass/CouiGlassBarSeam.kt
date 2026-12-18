@@ -48,18 +48,18 @@ fun SampleForGlassBar(page: CouiPageBackdrop?, active: Boolean = true) {
 }
 
 /**
- * 当前平台能不能跑 COUI 的 AGSL 浮层材质（只有 Android）。
+ * 当前平台是否有玻璃底栏绘制后端。
  *
  * AGSL 管线整包移植在 androidMain/coui：COUI-Kit 0.0.1-alpha10 的浮层材质、边缘光、内发光、
  * 轮廓光、阴影与焦散、融球、弹簧与跟手光，外加 `NavigationBar` 本体（三主体底栏）。
  * 页面采样层由 [rememberCouiGlassBarBackdrop] 挂在内容节点上，底栏按 `CouiFloatingSurface` 的
- * bounds 采样。非 Android 平台时玻璃底栏不画（宿主应改走经典底栏，见 `glassNavStyle`）。
+ * bounds 采样。鸿蒙使用 Skia 采样。没有后端时玻璃底栏不画（宿主应改走经典底栏，见 `glassNavStyle`）。
  */
 val couiGlassBarSupported: Boolean get() = couiGlassBarPlatformSupported()
 
 expect fun couiGlassBarPlatformSupported(): Boolean
 
-/** 页面背后的采样源；非 Android 平台返回 null。 */
+/** 页面背后的采样源；没有绘制后端的平台返回 null。 */
 @Composable
 expect fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop?
 

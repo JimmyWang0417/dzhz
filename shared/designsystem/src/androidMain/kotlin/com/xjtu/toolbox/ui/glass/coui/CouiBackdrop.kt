@@ -169,12 +169,10 @@ class CouiBackdrop internal constructor(
      * 就把这些嵌套的引用全部重走一遍。底栏要的只是页面正文，让可见页面把正文层登记进来顶替。
      * 读它的地方在绘制阶段，增减会让采样者自己重画。
      */
-    private val substitutes = androidx.compose.runtime.mutableStateListOf<CouiBackdrop>()
+    private val substitutes = MobileGlassSources(this, CouiBackdrop::retain, CouiBackdrop::release)
 
     /** 登记一个顶替源；它随登记被留住（没有别的采样者时也照常录制）。 */
     internal fun addSubstitute(source: CouiBackdrop) {
-        if (source === this || source in substitutes) return
-        source.retain()
         substitutes.add(source)
     }
 
@@ -186,7 +184,7 @@ class CouiBackdrop internal constructor(
     internal var base = Color.Transparent
 
     internal fun removeSubstitute(source: CouiBackdrop) {
-        if (substitutes.remove(source)) source.release()
+        substitutes.remove(source)
     }
 
     /** 目标 DrawScope 原点须对应 target; 扩展采样区由调用方平移。 */
@@ -194,8 +192,9 @@ class CouiBackdrop internal constructor(
         if (CouiRenderDiagnostics.enabled) sampleCount++
         // 铺满当前裁剪区：补丁按自身位置平移画布，按 scope 尺寸画的矩形盖不到右端的附件
         if (base.alpha > 0f) scope.drawContext.canvas.nativeCanvas.drawColor(base.toArgb())
-        if (substitutes.isNotEmpty()) {
-            for (i in substitutes.indices) substitutes[i].draw(scope, target)
+        if (!substitutes.needsShell) {
+            val bodies = substitutes.bodies
+            for (i in bodies.indices) bodies[i].draw(scope, target)
             return
         }
         parent?.draw(scope, target)
