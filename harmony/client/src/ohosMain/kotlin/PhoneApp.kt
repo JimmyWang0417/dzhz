@@ -77,7 +77,8 @@ import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.rememberShareLink
-import com.xjtu.toolbox.profile.StudentInfoContent
+import com.xjtu.toolbox.nav.MobileStudent
+import com.xjtu.toolbox.nav.MobileMatch
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
 import com.xjtu.toolbox.shell.*
@@ -727,22 +728,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             onRetryNotice = retryStorage,
                                             onBack = ::back,
                                         )
-                                        current == AppRoute.StudentInfo -> StudentInfoContent(
-                                            accountId = active?.accountId.orEmpty(),
-                                            cachedProfile = { profileData?.value },
-                                            refreshProfile = { accounts.withAccount(epoch) { it.helloProfile() } },
-                                            cache = remember(profileData) {
-                                                homeAccount?.takeIf { profileData != null }?.let {
-                                                    KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(it.accountId))
-                                                }
-                                            },
-                                            fetch = { accounts.withAccount(epoch) { it.studentInfo() } },
-                                            isCurrent = {
-                                                homeAccount != null && accounts.ownsSession(epoch, homeAccount.accountId)
-                                            },
-                                            verify = ::verifyDevice,
-                                            onBack = ::back,
-                                        )
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
@@ -956,16 +941,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                     onOpenCommunity = { open(AppRoute.Community) }, polls = polls,
                                                 )
                                             }
-                                        }
-                                        current == AppRoute.Match -> {
-                                            val profileState = rememberUpdatedState(hello)
-                                            val match = remember(schedule, campusCard) {
-                                                HarmonyMatchHost(schedule, campusCard) { profileState.value }
-                                            }
-                                            com.xjtu.toolbox.social.MobileMatchScreen(
-                                                host = match, camera = phoneQrCamera, onBack = ::back,
-                                                pickCodeFromImage = ::scanMatchImage,
-                                            )
                                         }
                                         current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1 -> {
                                             val accountId = active?.accountId
@@ -1189,6 +1164,35 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 }
                                             },
                                             certificateAccount = { accountType },
+                                            student = {
+                                                MobileStudent(
+                                                    epoch = epoch,
+                                                    accountId = active?.accountId.orEmpty(),
+                                                    cachedProfile = { profileData?.value },
+                                                    refreshProfile = { accounts.withAccount(epoch) { it.helloProfile() } },
+                                                    cache = remember(epoch, homeAccount?.accountId, profileData) {
+                                                        homeAccount?.takeIf { profileData != null }?.let {
+                                                            KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(it.accountId))
+                                                        }
+                                                    },
+                                                    fetch = { accounts.withAccount(epoch) { it.studentInfo() } },
+                                                    isCurrent = {
+                                                        homeAccount != null && accounts.ownsSession(epoch, homeAccount.accountId)
+                                                    },
+                                                    verify = ::verifyDevice,
+                                                )
+                                            },
+                                            match = {
+                                                val profileState = rememberUpdatedState(hello)
+                                                val match = remember(epoch, schedule, campusCard) {
+                                                    HarmonyMatchHost(schedule, campusCard) { profileState.value }
+                                                }
+                                                MobileMatch(
+                                                    host = match, camera = phoneQrCamera, epoch = epoch,
+                                                    isCurrent = agent::isCurrentAccount,
+                                                    pickCodeFromImage = ::scanMatchImage,
+                                                )
+                                            },
                                             inbox = {
                                                 val account = active?.accountId
                                                 val expiry = LocalAuthExpiry.current

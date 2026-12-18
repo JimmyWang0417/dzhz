@@ -113,7 +113,7 @@ import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.settings.SettingsScreen
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.settings.rememberAppSettingsHost
-import com.xjtu.toolbox.social.AppMatchScreen
+import com.xjtu.toolbox.social.rememberAppMatch
 import com.xjtu.toolbox.termreport.TermReportScreen
 import com.xjtu.toolbox.venue.AppVenueSource
 import com.xjtu.toolbox.auth.AccountType
@@ -165,10 +165,10 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.TermReport, AppRoute.Library, AppRoute.StudentInfo,
+    AppRoute.TermReport, AppRoute.Library,
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Fitness, AppRoute.Settings,
     AppRoute.QrScan, AppRoute.Community, AppRoute.Feedback,
-    AppRoute.Accounts, AppRoute.OfficialServices, AppRoute.Match,
+    AppRoute.Accounts, AppRoute.OfficialServices,
 ) + MobileCampusPage.pages.keys + MobileGame.pages.keys
 
 /**
@@ -494,6 +494,8 @@ private class PageEnv(
                     }
                 },
                 savedState = { createSavedStateHandle() },
+                student = { com.xjtu.toolbox.profile.rememberAppStudent(loginState, accountManager, demo?.student) },
+                match = { rememberAppMatch() },
                 inbox = {
                     val manager = loginState.sessionManager
                     val account = loginState.accountId.ifEmpty { null }
@@ -623,9 +625,7 @@ private class PageEnv(
     fun NavEntryBuilder.servicePages() {
         campus(AppRoute.Coupon)
         campus(AppRoute.Transcript)
-        page<AppRoute.StudentInfo>(transition = expand(AppRoute.StudentInfo::class)) {
-            com.xjtu.toolbox.profile.StudentInfoScreen(loginState, accountManager, demo?.student, onBack = back)
-        }
+        campus(AppRoute.StudentInfo)
         campus(AppRoute.Venue)
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
             AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
@@ -1045,9 +1045,7 @@ private class PageEnv(
         page<AppRoute.TermReport>(transition = expand(AppRoute.TermReport::class), swipeDismiss = NavSwipeDirection.None) {
             TermReportScreen(onBack = back, onNavigate = router::openAsPage)
         }
-        page<AppRoute.Match>(transition = expand(AppRoute.Match::class)) {
-            AppMatchScreen(onBack = back)
-        }
+        campus(AppRoute.Match)
         page<AppRoute.Accounts>(transition = expand(AppRoute.Accounts::class)) {
             val context = androidx.compose.ui.platform.LocalContext.current
             val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }

@@ -50,6 +50,14 @@ import com.xjtu.toolbox.faculty.FacultySource
 import com.xjtu.toolbox.notification.NoticeSource
 import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.hello.HelloProfile
+import com.xjtu.toolbox.profile.DeviceVerificationResult
+import com.xjtu.toolbox.profile.StudentInfoDoc
+import com.xjtu.toolbox.profile.StudentInfoContent
+import com.xjtu.toolbox.qrlogin.QrCamera
+import com.xjtu.toolbox.social.MatchHost
+import com.xjtu.toolbox.social.MatchScanOutcome
+import com.xjtu.toolbox.social.MobileMatchScreen
 import com.xjtu.toolbox.profile.CertificatesScreen
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.schedule.SchoolCourseSource
@@ -62,6 +70,25 @@ import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.YellowPageSource
+
+class MobileStudent(
+    val accountId: String,
+    val epoch: Long,
+    val cachedProfile: () -> HelloProfile?,
+    val refreshProfile: suspend () -> HelloProfile?,
+    val cache: ScheduleCacheStore?,
+    val fetch: suspend () -> StudentInfoDoc?,
+    val verify: suspend (String, String) -> DeviceVerificationResult,
+    val isCurrent: () -> Boolean,
+)
+
+class MobileMatch(
+    val host: MatchHost,
+    val epoch: Long,
+    val camera: QrCamera,
+    val isCurrent: () -> Boolean,
+    val pickCodeFromImage: suspend () -> MatchScanOutcome,
+)
 
 class MobileInbox(
     val source: InboxSource,
@@ -100,6 +127,7 @@ enum class MobileCampusPage(val route: AppRoute) {
     ROOMS(AppRoute.EmptyRoom), NOTICES(AppRoute.Notification), BUS(AppRoute.CampusBus),
     DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty),
     COURSES(AppRoute.SchoolCourse), CALENDAR(AppRoute.SchoolCalendar),
+    STUDENT(AppRoute.StudentInfo), MATCH(AppRoute.Match),
     CARD(AppRoute.CampusCard), INBOX(AppRoute.Inbox),
     ATTENDANCE(AppRoute.Attendance), JUDGE(AppRoute.Judge), ACTIVITIES(AppRoute.SsActivity),
     CHECKINS(AppRoute.Iclassface), VENUE(AppRoute.Venue),
@@ -127,6 +155,8 @@ enum class MobileCampusPage(val route: AppRoute) {
         calendarImage: (@Composable (String?) -> Unit)?,
         certificateAccount: () -> AccountType,
         attendance: @Composable () -> AttendanceSource?,
+        student: @Composable () -> MobileStudent,
+        match: @Composable () -> MobileMatch,
         inbox: @Composable () -> MobileInbox,
         card: @Composable (@Composable (MobileCard) -> Unit) -> Unit,
         savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
@@ -150,6 +180,25 @@ enum class MobileCampusPage(val route: AppRoute) {
         legacyRoomTipRead: () -> Boolean = { false },
     ) {
         when (this) {
+            STUDENT -> {
+                val data = student()
+                key(data.accountId, data.epoch) {
+                    StudentInfoContent(
+                        accountId = data.accountId, cachedProfile = data.cachedProfile,
+                        refreshProfile = data.refreshProfile, cache = data.cache, fetch = data.fetch,
+                        verify = data.verify, isCurrent = data.isCurrent, onBack = onBack,
+                    )
+                }
+            }
+            MATCH -> {
+                val data = match()
+                key(data.host, data.epoch) {
+                    MobileMatchScreen(
+                        host = data.host, camera = data.camera, onBack = onBack,
+                        pickCodeFromImage = data.pickCodeFromImage, isCurrent = data.isCurrent,
+                    )
+                }
+            }
             INBOX -> {
                 val data = inbox()
                 key(data.account, data.source) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -25,10 +26,41 @@ import com.xjtu.toolbox.platform.BackHandler
 import com.xjtu.toolbox.qrlogin.QrCamera
 import com.xjtu.toolbox.ui.components.LocalPageVisible
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** Camera and picker results belong to one uninterrupted visit to the page. */
+internal class MobileMatchScanner(
+    private val current: () -> Boolean,
+    private val camera: suspend () -> MatchScanOutcome,
+    private val image: suspend () -> MatchScanOutcome,
+) : MatchScanner {
+    private val busy = Mutex()
+    private var visit = 0L
+
+    fun invalidate() { visit++ }
+
+    override suspend fun scan() = read(camera)
+    override suspend fun fromImage() = read(image)
+
+    private suspend fun read(action: suspend () -> MatchScanOutcome): MatchScanOutcome {
+        currentCoroutineContext().ensureActive()
+        if (!current() || !busy.tryLock()) return MatchScanOutcome()
+        val started = visit
+        try {
+            val result = action()
+            currentCoroutineContext().ensureActive()
+            return if (visit == started && current()) result else MatchScanOutcome()
+        } finally {
+            busy.unlock()
+        }
+    }
+}
 
 @Composable
 fun MobileMatchScreen(
@@ -36,29 +68,33 @@ fun MobileMatchScreen(
     camera: QrCamera,
     onBack: () -> Unit,
     pickCodeFromImage: suspend () -> MatchScanOutcome,
+    isCurrent: () -> Boolean,
 ) {
     var scanning by remember(host) { mutableStateOf<CompletableDeferred<MatchScanOutcome>?>(null) }
     val pickImage by rememberUpdatedState(pickCodeFromImage)
-    val scanner = remember(host) {
-        object : MatchScanner {
-            override suspend fun scan(): MatchScanOutcome {
-                if (scanning != null) return MatchScanOutcome()
+    val owner by rememberUpdatedState(isCurrent)
+    val page = LocalPageVisible.current
+    val visible = page.value
+    val scanner = remember(host, page) {
+        MobileMatchScanner(
+            current = { page.value && owner() },
+            camera = {
                 val waiter = CompletableDeferred<MatchScanOutcome>()
                 scanning = waiter
-                return try {
+                try {
                     waiter.await()
                 } finally {
                     if (scanning === waiter) scanning = null
                 }
-            }
-
-            override suspend fun fromImage(): MatchScanOutcome = pickImage()
-        }
+            },
+            image = { pickImage() },
+        )
     }
-
-    val visible = LocalPageVisible.current.value
-    LaunchedEffect(visible, scanning) {
-        if (!visible) scanning?.complete(MatchScanOutcome())
+    DisposableEffect(scanner, visible) {
+        onDispose {
+            scanner.invalidate()
+            scanning?.complete(MatchScanOutcome())
+        }
     }
     MatchScreen(host = host, onBack = onBack, scanner = scanner)
     scanning?.takeIf { visible }?.let { waiter ->
