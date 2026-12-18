@@ -14,6 +14,7 @@ import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.home.HomeIcons
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.appRouteOf
+import com.xjtu.toolbox.shell.ShellPage
 import com.xjtu.toolbox.shell.ShellTab
 import com.xjtu.toolbox.shell.ShellTabs
 import com.xjtu.toolbox.shell.ShellTarget
@@ -100,3 +101,15 @@ fun androidShellTabs(bar: List<BarTab>): ShellTabs = ShellTabs(bar.map { it.shel
 
 /** 小岱那一格（共享壳只按 id 认；自绘由 `AndroidShellTabArt` 接）。 */
 val PIDAI_TAB: ShellTab = BarTab.of(BottomTab.PIDAI).shellTab()
+
+/** 始终按正在渲染的槽位解析，退场页不能取新选中页的路由。 */
+val ShellPage.mobileTab: BottomTab?
+    get() = BottomTab.of(tab?.takeIf { it.target == target }?.id)
+
+/** 我的没有独立路由。功能页连同参数透传，底栏自定义格回到原始定义取路由。 */
+val ShellPage.mobileRoute: AppRoute?
+    get() = when (val page = target) {
+        is ShellTarget.App -> page.route
+        is ShellTarget.Custom -> mobileTab?.route
+        ShellTarget.AllPages -> null
+    }

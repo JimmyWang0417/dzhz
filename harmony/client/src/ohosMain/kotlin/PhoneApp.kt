@@ -48,6 +48,8 @@ import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
+import com.xjtu.toolbox.jiaocai.MobileTextbookPage
+import com.xjtu.toolbox.jiaocai.importShelfPdf
 import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.account.textbooks
 import com.xjtu.toolbox.account.textbookLibrary
@@ -98,19 +100,8 @@ internal fun CoroutineScope.action(block: suspend () -> Unit) = launch {
     catch (_: Exception) { Host.notify("操作失败，请稍后重试") }
 }
 
-private val signedOutTextbooks = object : com.xjtu.toolbox.jiaocai.JiaocaiSource {
-    override suspend fun search(keyword: String): List<com.xjtu.toolbox.jiaocai.JiaocaiBook> =
-        throw com.xjtu.toolbox.jiaocai1.Jiaocai1SignedOutException()
-    override suspend fun fetchSsno(book: com.xjtu.toolbox.jiaocai.JiaocaiBook): String? = null
-}
-
-private val profile = ShellTarget.Custom("profile")
-private val firstPage = ShellTarget.App(AppRoute.Main)
-private fun ShellTarget.route() = when (this) {
-    is ShellTarget.App -> route
-    is ShellTarget.Custom -> if (id == "zyxf") AppRoute.Zyxf else AppRoute.Accounts
-    ShellTarget.AllPages -> AppRoute.Main
-}
+private val profile = BarTab.of(BottomTab.PROFILE).shellTab().target
+private val firstPage = BarTab.of(BottomTab.HOME).shellTab().target
 
 @Composable
 internal fun PhoneApp(rootBack: RootBack) {
@@ -625,7 +616,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                         },
                         page = { page, insets ->
                             val target = page.target
-                            val current = target.route()
+                            val current = page.mobileRoute
                             val tab = page.tab
                             val scrollBehavior = scrollFor(tab)
                             val top = insets.contentTopPadding
@@ -638,7 +629,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                     LocalTabBottomPadding provides if (routeTab) mobileRouteTabPadding(bottom) else 0.dp,
                                 ) {
                                     when {
-                                        target == profile -> {
+                                        page.mobileTab == BottomTab.PROFILE -> {
                                             val avatarOwner = homeAccount?.accountId?.takeUnless { identity.unavailable }
                                             val storage = remember(epoch, avatarOwner) {
                                                 avatarOwner?.let { ProfileAvatarStorage(epoch, it) }
@@ -911,7 +902,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             )
                                         }
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
-                                        current in MobileGame.pages -> MobileGame.pages.getValue(current).Content(
+                                        current != null && current in MobileGame.pages -> MobileGame.pages.getValue(current).Content(
                                             back = ::back, navigate = ::open,
                                             lobby = {
                                                 val ble = remember { OhosBleGatt() }
@@ -966,53 +957,36 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         }
                                         current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1 -> {
                                             val accountId = active?.accountId
-                                            val source = remember(epoch, accountId) {
-                                                com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(
-                                                    delegate = accountId?.let {
-                                                        accounts.textbookLibrary(epoch, it, textbookDisk(it), vpn::fromVpnUrl, ::decodeCampusText)
-                                                    },
-                                                    localPdf = HarmonyLocalPdfStore(),
-                                                )
-                                            }
-                                            DisposableEffect(source) { onDispose { source.closePages() } }
-                                            val shelf = remember(accountId) {
-                                                if (accountId == null) com.xjtu.toolbox.jiaocai1.LocalOnlyShelf(textbookShelf) else textbookShelf
-                                            }
-                                            val importScope = rememberCoroutineScope()
-                                            val termBooks = remember(schedule) {
-                                                object : com.xjtu.toolbox.jiaocai.JiaocaiTermTextbooks {
-                                                    override suspend fun currentTerm() = schedule.screenCache.currentTermTextbooks()
-                                                }
-                                            }
-                                            com.xjtu.toolbox.jiaocai.TextbookScreen(
-                                                source = remember(epoch, accountId) {
-                                                    if (accountId == null) signedOutTextbooks
-                                                    else accounts.textbooks(epoch, ::decodeCampusText)
+                                            MobileTextbookPage(
+                                                catalog = remember(epoch, accountId) {
+                                                    accountId?.let { accounts.textbooks(epoch, ::decodeCampusText) }
                                                 },
-                                                termTextbooks = termBooks,
-                                                jiaocai1Source = source, jiaocai1Shelf = shelf,
-                                                jiaocai1Cache = remember(schedule) {
-                                                    com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache(schedule.screenCache)
+                                                library = remember(epoch, accountId) {
+                                                    accountId?.let {
+                                                        accounts.textbookLibrary(epoch, it, textbookDisk(it), vpn::fromVpnUrl, ::decodeCampusText)
+                                                    }
+                                                },
+                                                localPdf = remember(epoch, accountId) { HarmonyLocalPdfStore() },
+                                                shelf = textbookShelf,
+                                                cache = schedule.screenCache,
+                                                termTextbooks = remember(schedule) {
+                                                    object : com.xjtu.toolbox.jiaocai.JiaocaiTermTextbooks {
+                                                        override suspend fun currentTerm() = schedule.screenCache.currentTermTextbooks()
+                                                    }
                                                 },
                                                 onBack = ::back,
                                                 onOpenBook = { ssno, title -> open(AppRoute.Jiaocai1Reader(ssno, title)) },
                                                 initialTab = current.mobileTextbookInitialTab(accountId != null),
                                                 authExpiredRoute = current, libraryKey = ":$epoch:${accountId.orEmpty()}",
-                                                onImportPdf = {
+                                            ) { shelf ->
+                                                val importScope = rememberCoroutineScope()
+                                                val launch: () -> Unit = {
                                                     importScope.launch {
-                                                        try {
-                                                            val book = importLocalPdf(shelf)
-                                                            if (book != null) Host.notify("已将「${book.title}」加入书架")
-                                                        } catch (cancelled: CancellationException) {
-                                                            throw cancelled
-                                                        } catch (failure: HostError) {
-                                                            Host.notify(failure.message ?: "导入 PDF 失败")
-                                                        } catch (_: Exception) {
-                                                            Host.notify("导入 PDF 失败")
-                                                        }
+                                                        importShelfPdf(errorMessage = { (it as? HostError)?.message }) { importLocalPdf(shelf) }
                                                     }
-                                                },
-                                            )
+                                                }
+                                                launch
+                                            }
                                         }
                                         current is AppRoute.Jiaocai1Reader -> {
                                             val accountId = active?.accountId
@@ -1173,7 +1147,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 },
                                             )
                                         }
-                                        current in MobileCampusPage.pages -> MobileCampusPage.pages.getValue(current).Content(
+                                        current != null && current in MobileCampusPage.pages -> MobileCampusPage.pages.getValue(current).Content(
                                             onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
                                             accountType = { accountType }, rooms = { publicFeeds.rooms },
                                             notices = { remember { com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient) } }, bus = { publicFeeds.bus },
@@ -1299,7 +1273,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                             }
                             val render: @Composable () -> Unit = {
                                 val type =
-                                    current.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
+                                    current?.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
                                 if (type == null) pageContent() else {
                                     val online = type != LoginType.JIAOCAI || defaultNetworkOnline() != false
                                     SharedLoginGate(

@@ -389,8 +389,8 @@ internal fun MainScreen(
             }) {
                 // 原生五格各一个分支（判据是格 id：BottomTab 是存盘与启动意图按它认的那个名字），
                 // 其余是用户放上来的子页（`else`）。`shellPage.tab` 在 Android 上不会为 null
-                when (shellPage.tab?.id) {
-                    BottomTab.HOME.name -> {
+                when (shellPage.mobileTab) {
+                    BottomTab.HOME -> {
                         val home = rememberAppHome(
                             loginState = loginState,
                             demo = demo,
@@ -437,7 +437,7 @@ internal fun MainScreen(
                         )
                     }
 
-                    BottomTab.PIDAI.name -> AndroidAgentScreen(
+                    BottomTab.PIDAI -> AndroidAgentScreen(
                         demo = demo,
                         loginState = loginState,
                         onNavigate = router::open,
@@ -451,7 +451,7 @@ internal fun MainScreen(
                         overlays = agentOverlays,
                     )
 
-                    BottomTab.COURSES.name -> CoursesTab(
+                    BottomTab.COURSES -> CoursesTab(
                         loginState = loginState,
                         demo = demo,
                         onNavigate = router::open,
@@ -462,14 +462,14 @@ internal fun MainScreen(
                         onBottomContentChange = { headers.courseBottomContent = it },
                     )
 
-                    BottomTab.TOOLS.name -> if (zyxfVm != null) ZyxfTabContent(
+                    BottomTab.TOOLS -> if (zyxfVm != null) ZyxfTabContent(
                         zyxfVm, toolsScrollBehavior, insets.contentTopPadding, insets.bottomBarReserve,
                         onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) },
                     )
 
                     // 扫一扫只从「我的」顶栏打开。仅缩放它下方的正文，首页等其他页的
                     // 玻璃按钮和投影必须留在未缩放的坐标空间内。
-                    BottomTab.PROFILE.name -> Box(Modifier.fillMaxSize().graphicsLayer {
+                    BottomTab.PROFILE -> Box(Modifier.fillMaxSize().graphicsLayer {
                         val scale = androidx.compose.ui.util.lerp(
                             1f, com.xjtu.toolbox.nav.ButtonZoom.RECEDE_SCALE, qr.progress.value,
                         )

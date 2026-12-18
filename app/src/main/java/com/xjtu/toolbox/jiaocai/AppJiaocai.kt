@@ -11,13 +11,8 @@ import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
-import com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
-import com.xjtu.toolbox.jiaocai1.Jiaocai1SignedOutException
-import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
-import com.xjtu.toolbox.jiaocai1.LocalOnlyShelf
 import com.xjtu.toolbox.nav.AppRoute
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,48 +41,29 @@ fun AppJiaocaiScreen(
     }
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val shelfStore = remember(context, site == null) {
-        AppJiaocai1ShelfStore(context).let { if (site == null) LocalOnlyShelf(it) else it }
-    }
-    val source = remember(site, context) {
-        LocalPdfJiaocai1Source(
-            delegate = site?.let { AppJiaocai1Source(it, context.cacheDir) },
-            localPdf = AndroidLocalPdfStore(context),
-        )
-    }
-    val importPdfLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            try {
-                val rec = AndroidLocalPdfStore.importFromUri(context, uri, shelfStore)
-                com.xjtu.toolbox.platform.showBriefMessage("已将「${rec.title}」加入书架")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                com.xjtu.toolbox.platform.showBriefMessage(e.message ?: "导入 PDF 失败")
-            }
-        }
-    }
-    TextbookScreen(
-        source = remember(site) { site?.let { AppJiaocaiSource(it) } ?: SignedOutJiaocaiSource },
+    MobileTextbookPage(
+        catalog = remember(site) { site?.let { AppJiaocaiSource(it) } },
+        library = remember(site, context) { site?.let { AppJiaocai1Source(it, context.cacheDir) } },
+        localPdf = remember(site, context) { AndroidLocalPdfStore(context) },
+        shelf = remember(context) { AppJiaocai1ShelfStore(context) },
+        cache = remember(context, site) { DataCache(context) },
         termTextbooks = remember(context) { AppJiaocaiTermTextbooks(context) },
-        jiaocai1Source = source,
-        jiaocai1Shelf = shelfStore,
-        jiaocai1Cache = remember(context) { StoreJiaocai1Cache(DataCache(context)) },
         onBack = onBack,
         onOpenBook = onOpenBook,
         initialTab = initialTab,
         authExpiredRoute = authExpiredRoute,
-        onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
         libraryKey = site?.let { "-${System.identityHashCode(it)}" } ?: "-signed-out",
-    )
-}
-
-private object SignedOutJiaocaiSource : JiaocaiSource {
-    override suspend fun search(keyword: String): List<JiaocaiBook> = throw Jiaocai1SignedOutException()
-    override suspend fun fetchSsno(book: JiaocaiBook): String? = null
+    ) { shelf ->
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                importShelfPdf(errorMessage = { it.message }) {
+                    AndroidLocalPdfStore.importFromUri(context, uri, shelf)
+                }
+            }
+        }
+        val launch: () -> Unit = { picker.launch(arrayOf("application/pdf")) }
+        launch
+    }
 }
 
 /** `:shared:model` 的 [JiaocaiTermTextbooks] 在 Android 侧的填法。 */
