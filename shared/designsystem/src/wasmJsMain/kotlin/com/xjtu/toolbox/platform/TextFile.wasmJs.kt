@@ -2,39 +2,21 @@
 
 package com.xjtu.toolbox.platform
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
-/**
- * Web 侧的文本文件通道：保存 = 浏览器下载（Blob + 一个隐藏的 `<a download>`），
- * 读取 = `<input type=file>` + `file.text()`。
- *
- * DOM 那半边用 `@JsFun` 直接写：和 `WebArchiveIo` 里下载 zip / 选 zip 是同一套做法
- * （Kotlin/Wasm 的 DOM 绑定拼 Blob、拿文件内容这几步都不如几行 JS 直白）。
- */
-@Composable
-actual fun rememberSaveTextFile(): (fileName: String, text: String) -> Unit = remember {
-    { fileName, text ->
-        downloadText(fileName, text)
-        // 浏览器不告诉我们「存到哪了」，只能报一句「交给下载了」
-        showBriefMessage("已交给浏览器下载：$fileName")
-    }
+internal suspend fun saveSkikoText(name: String, text: String): TextSave {
+    downloadText(name, text)
+    return TextSave.Download(name)
 }
 
-@Composable
-actual fun rememberPickTextFile(onLoaded: (String) -> Unit, onError: (String) -> Unit): () -> Unit {
-    val loaded = rememberUpdatedState(onLoaded)
-    val failed = rememberUpdatedState(onError)
-    return remember {
-        {
-            pickTextFile(
-                { text -> loaded.value(text) },
-                { },
-                { reason -> failed.value(reason.ifEmpty { "读不出这个文件" }) },
-            )
-        }
-    }
+internal suspend fun pickSkikoText(): String? = suspendCancellableCoroutine { pending ->
+    pickTextFile(
+        { pending.resume(it) },
+        { pending.resume(null) },
+        { pending.resumeWithException(IllegalStateException(it.ifEmpty { TEXT_READ_FAILURE })) },
+    )
 }
 
 /** 一段文本 → 浏览器下载（UTF-8）。 */

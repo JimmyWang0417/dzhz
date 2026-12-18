@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import com.xjtu.toolbox.ui.theme.PlatformSystemBars
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.*
 
 class SkikoWindowTest {
@@ -71,5 +72,48 @@ class SkikoWindowTest {
             recomposer.cancel()
         }
         assertTrue(b.leases.isEmpty())
+    }
+
+    @Test fun pickerTracksLatestRecipientAndIgnoresCancelAndDisposedResults() = runBlocking {
+        val recomposer = Recomposer(coroutineContext)
+        val composition = Composition(EmptyTree(), recomposer)
+        val results = mutableListOf<String>()
+        lateinit var open: () -> Unit
+        fun bind(tag: String, request: suspend () -> String?) {
+            composition.setContent {
+                open = rememberFileRequest(request, { results += tag + it }, { results += "error" })
+            }
+        }
+        val pending = CompletableDeferred<String>()
+        val late = CompletableDeferred<String>()
+        try {
+            bind("old") { pending.await() }
+            open()
+            bind("new") { null }
+            pending.complete("!")
+            yield()
+            open()
+            bind("empty") { "" }
+            open()
+            bind("fail") { error("read failure") }
+            open()
+            bind("late") { late.await() }
+            open()
+            assertEquals(listOf("new!", "empty", "error"), results)
+        } finally {
+            composition.dispose()
+            recomposer.cancel()
+        }
+        late.complete("ignored")
+        open()
+        yield()
+        assertEquals(listOf("new!", "empty", "error"), results)
+    }
+
+    @Test fun saveReceiptsDistinguishDeliveryFromDiskWrite() {
+        assertEquals("已交给浏览器下载：x", TextSave.Download("x").message("x"))
+        assertEquals("已保存：/dir/x", TextSave.Saved("/dir/x").message("x"))
+        assertEquals(saveTextMessage("x", false), TextSave.Failed().message("x"))
+        assertEquals("拒绝", TextSave.Failed("拒绝").message("x"))
     }
 }

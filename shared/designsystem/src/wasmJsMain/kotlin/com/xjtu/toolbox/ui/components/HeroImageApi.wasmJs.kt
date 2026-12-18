@@ -1,34 +1,15 @@
 package com.xjtu.toolbox.ui.components
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.browser.document
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.w3c.dom.HTMLInputElement
 import org.w3c.files.FileReader
 import kotlin.coroutines.resume
 
-@Composable
-actual fun rememberHeroImagePicker(onPicked: (ByteArray) -> Unit): () -> Unit {
-    val scope = rememberCoroutineScope()
-    val latest = rememberUpdatedState(onPicked)
-    return remember {
-        {
-            scope.launch {
-                val bytes = pickImageBytes()
-                if (bytes != null) latest.value(bytes)
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalEncodingApi::class)
-private suspend fun pickImageBytes(): ByteArray? = suspendCancellableCoroutine { cont ->
+internal suspend fun pickImageBytes(): ByteArray? = suspendCancellableCoroutine { cont ->
     val input = document.createElement("input") as? HTMLInputElement
     if (input == null) {
         cont.resume(null)
