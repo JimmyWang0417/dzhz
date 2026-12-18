@@ -39,6 +39,7 @@ import com.xjtu.toolbox.widget.smart.SmartFacts
 import com.xjtu.toolbox.widget.smart.SmartKey
 import com.xjtu.toolbox.widget.smart.SmartKeyKind
 import com.xjtu.toolbox.widget.smart.SmartLayout
+import com.xjtu.toolbox.widget.smart.withCachedStatus
 import java.time.Instant
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
@@ -131,7 +132,6 @@ object SmartWidgetUpdater {
         val swipe = if (foreground != null && foreground.startedAt > backgroundAt) foreground.swipe()
             else runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
         val lastCheck = maxOf(backgroundAt, foreground?.checkedAt ?: 0L)
-        val checked = lastCheck.takeIf { it > 0L }
 
         val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()
         val balanceRaw = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
@@ -153,24 +153,19 @@ object SmartWidgetUpdater {
             attendance = runCatching { todayAttendance(context) }.getOrNull(),
             date = today,
             swipe = swipe,
-            checkedAgoMin = checked?.let { ((nowMs - it) / 60_000L).toInt() },
-            lastCheckAtMs = checked,
-            checkedAtClock = checked?.let { clockOf(it) },
-            balance = if (balanceRaw < 0f) null else "¥%.2f".format(balanceRaw),
-            balanceClock = balanceAt.takeIf { it > 0L }?.let { clockOf(it) },
-            todaySpend = if (spend <= 0f) null else "¥%.2f".format(spend),
             todos = runCatching { InboxRules.todos(InboxStore.load(), nowMs) }.getOrDefault(emptyList()),
-            library = runCatching { LibrarySeatStore.load(context)?.takeIf { it.active } }.getOrNull(),
             exam = exams?.let { runCatching { ExamCountdown.next(it) }.getOrNull() },
             holiday = holiday,
             nextClass = schedule?.next,
             scheduleSynced = schedule?.synced == true,
             scheduleDiff = runCatching { ScheduleDiff.pendingForWidget(com.xjtu.toolbox.account.AccountContext.activeAccountId) }.getOrNull(),
-            notice = runCatching {
-                // 通知没标题可说，只能当钩子（§4 的 M12）：有新的就写一句，没有就不写
-                val entries = NoticeWidgetStore.read(context).entries
-                if (entries.isEmpty()) null else "教务 · 新通知"
-            }.getOrNull(),
+        ).withCachedStatus(
+            checkedAt = lastCheck,
+            card = BalanceCard(balanceRaw, spend, cacheTime = balanceAt),
+            seat = runCatching { LibrarySeatStore.load(context) }.getOrNull(),
+            hasNotices = runCatching { NoticeWidgetStore.read(context).entries.isNotEmpty() }.getOrDefault(false),
+            money = { "¥%.2f".format(it) },
+            clock = ::clockOf,
         )
     }
 

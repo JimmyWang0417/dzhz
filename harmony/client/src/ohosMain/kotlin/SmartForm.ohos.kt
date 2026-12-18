@@ -65,17 +65,16 @@ private fun facts(owner: String?, at: Long): SmartFacts {
     return SmartFacts(
         nowMinute = now.hour * 60 + now.minute, nowMs = at, date = now.date.toString(),
         courses = today, attendance = attendance, todos = pendingForLauncher(owner, at),
-        balance = card?.balance?.takeIf { it >= 0f }?.let { BalanceCard.money(it) },
-        balanceClock = card?.takeIf { it.cacheTime > 0 }?.updated,
-        todaySpend = card?.todaySpend?.takeIf { it > 0f }?.let { BalanceCard.money(it) },
-        swipe = reading?.swipe(), lastCheckAtMs = reading?.checkedAt,
-        checkedAgoMin = reading?.checkedAt?.let { ((at - it) / 60_000L).toInt() },
-        checkedAtClock = reading?.checkedAt?.let { com.xjtu.toolbox.util.campusClockText(it) },
-        library = seat?.takeIf { it.active }, exam = term?.let { ExamCountdown.next(it.exams, now) },
+        swipe = reading?.swipe(),
+        exam = term?.let { ExamCountdown.next(it.exams, now) },
         holiday = term?.holidays?.get(now.date), scheduleSynced = term != null,
         scheduleDiff = runCatching { com.xjtu.toolbox.schedule.ScheduleDiff.pendingForWidget(owner) }.getOrNull(),
         nextClass = ScheduleCards.nextForSmartCard(term, now.date, today),
-        notice = if (NoticeWatchBinding.state.card().entries.isNotEmpty()) "教务 · 新通知" else null,
+    ).withCachedStatus(
+        checkedAt = reading?.checkedAt,
+        card = card,
+        seat = seat,
+        hasNotices = NoticeWatchBinding.state.card().entries.isNotEmpty(),
     )
 }
 

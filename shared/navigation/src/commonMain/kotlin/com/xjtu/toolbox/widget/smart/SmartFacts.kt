@@ -4,6 +4,8 @@ import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.schedule.ExamCountdown
 import com.xjtu.toolbox.schedule.SlotAttendanceMarks
+import com.xjtu.toolbox.util.campusClockText
+import com.xjtu.toolbox.widget.BalanceCard
 import com.xjtu.toolbox.widget.LocalSwipe
 import com.xjtu.toolbox.widget.WidgetCourse
 
@@ -66,4 +68,26 @@ data class SmartFacts(
         val raw = (ms / 60_000L + zoneOffsetMinutes) % 1440L
         return ((raw + 1440L) % 1440L).toInt()
     }
+}
+
+/** 两端只传本地快照。没有检查记录时不显示检查时间，不能推断为未刷卡。 */
+fun SmartFacts.withCachedStatus(
+    checkedAt: Long?,
+    card: BalanceCard?,
+    seat: LibrarySeatFact?,
+    hasNotices: Boolean,
+    money: (Float) -> String = { BalanceCard.money(it) },
+    clock: (Long) -> String = ::campusClockText,
+): SmartFacts {
+    val checked = checkedAt?.takeIf { it > 0L }
+    return copy(
+        lastCheckAtMs = checked,
+        checkedAgoMin = checked?.let { ((nowMs - it) / 60_000L).toInt() },
+        checkedAtClock = checked?.let(clock),
+        balance = card?.balance?.takeIf { it >= 0f }?.let(money),
+        balanceClock = card?.cacheTime?.takeIf { it > 0L }?.let(clock),
+        todaySpend = card?.todaySpend?.takeIf { it > 0f }?.let(money),
+        library = seat?.takeIf { it.active },
+        notice = if (hasNotices) "教务 · 新通知" else null,
+    )
 }

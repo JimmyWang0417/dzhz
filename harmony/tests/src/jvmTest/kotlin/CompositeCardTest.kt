@@ -13,6 +13,26 @@ import kotlinx.serialization.json.*
 import kotlin.test.*
 
 class CompositeCardTest {
+    @Test fun missingSnapshotsDoNotInventAttendanceOrBalance() {
+        val empty = SmartFacts(600, 120_000L)
+        assertEquals(empty, empty.withCachedStatus(null, null, null, false))
+        assertEquals(empty, empty.withCachedStatus(0L, BalanceCard(todaySpend = 0f), null, false))
+    }
+
+    @Test fun cachedStatusUsesOnlyTheSuppliedClockAndCurrentAccount() {
+        val facts = SmartFacts(600, 180_001L).withCachedStatus(
+            60_001L, BalanceCard(0f, 2.5f, cacheTime = 1L), null, true,
+        )
+        assertEquals(2, facts.checkedAgoMin)
+        assertEquals(60_001L, facts.lastCheckAtMs)
+        assertEquals("08:01", facts.checkedAtClock)
+        assertEquals("08:00", facts.balanceClock)
+        assertEquals("¥0.00", facts.balance)
+        assertEquals("¥2.50", facts.todaySpend)
+        assertEquals("教务 · 新通知", facts.notice)
+        assertEquals(SmartFacts(600, 180_001L), facts.withCachedStatus(null, null, null, false))
+    }
+
     @Test fun legacyRegistryStoresOnlyInstanceAndType() {
         val id = "18446744073709551615"
         fun records() = launcherRegistry("registry:list").getValue("forms").jsonArray
