@@ -94,8 +94,10 @@ internal class PhoneNotices : NoticeSource {
                 } else {
                     val list = loadSite(source, page)
                     if (keyword == null) list
-                    else list.copy(items = list.items.filter { it.title.contains(keyword, ignoreCase = true) })
+                    else list.copy(items = NoticeResults.filterTitles(list.items, keyword))
                 }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 NotificationPage(emptyList(), false, failed = true)
@@ -104,24 +106,24 @@ internal class PhoneNotices : NoticeSource {
 
     override suspend fun page(source: NotificationSource, page: Int) = fetch(source, page, null)
 
-    private suspend fun collect(sources: List<NotificationSource>, page: Int, keyword: String?) = coroutineScope {
-        val parts = sources.distinct().map { site ->
-            async(Dispatchers.Default) {
-                val first = fetch(site, page, keyword)
-                val result = if (site != NotificationSource.OA && keyword != null && first.hasMore) {
-                    val second = fetch(site, page + 1, keyword)
-                    first.copy(items = first.items + second.items, hasMore = false)
-                } else first
-                site to result
-            }
-        }.awaitAll()
-        MergedNotificationPage(
-            items = parts.flatMap { it.second.items }.distinctBy { it.link }.sortedByDescending { it.date },
-            skipped = parts.filter { it.second.failed }.map { it.first }.toSet(),
-            hasMore = parts.any { it.second.hasMore },
-        )
+    override suspend fun merged(sources: List<NotificationSource>, page: Int) = coroutineScope {
+        NoticeResults.merge(sources.map { site ->
+            async(Dispatchers.Default) { site to Result.success(this@PhoneNotices.page(site, page)) }
+        }.awaitAll())
     }
 
-    override suspend fun merged(sources: List<NotificationSource>, page: Int) = collect(sources, page, null)
-    override suspend fun search(sources: List<NotificationSource>, keyword: String) = collect(sources, 1, keyword.trim())
+    override suspend fun search(sources: List<NotificationSource>, keyword: String) = coroutineScope {
+        val query = keyword.trim()
+        NoticeResults.search(sources.map { site ->
+            async(Dispatchers.Default) {
+                site to NoticeResults.searchSource {
+                    if (query.isEmpty()) return@searchSource emptyList()
+                    val first = fetch(site, 1, query)
+                    check(!first.failed)
+                    if (site == NotificationSource.OA || !first.hasMore) first.items
+                    else first.items + fetch(site, 2, query).also { check(!it.failed) }.items
+                }
+            }
+        }.awaitAll())
+    }
 }

@@ -67,11 +67,9 @@ import com.xjtu.toolbox.dzpz.AppTranscriptSource
 import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomCache
-import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.faculty.FacultyApiSource
 import com.xjtu.toolbox.faculty.FacultyPhoto
-import com.xjtu.toolbox.faculty.FacultyScreen
 import com.xjtu.toolbox.feedback.AppFeedbackSource
 import com.xjtu.toolbox.feedback.FeedbackScreen
 import com.xjtu.toolbox.game.MobileGame
@@ -116,7 +114,6 @@ import com.xjtu.toolbox.main.ZyxfRoutePage
 import com.xjtu.toolbox.media.AndroidVideoPlayerHost
 import com.xjtu.toolbox.media.AppDownloadManagerScreen
 import com.xjtu.toolbox.notification.AppNoticeSource
-import com.xjtu.toolbox.notification.NotificationScreen
 import com.xjtu.toolbox.schedule.AppSchoolCourseSource
 import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.platform.BackHandler
@@ -131,7 +128,6 @@ import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnUtil
-import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.appYellowPageApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -442,7 +438,6 @@ private class PageEnv(
     val expand: (KClass<out AppRoute>) -> NavTransition,
 ) {
     val demo = deps.demo
-    val demoNoticePreferences = if (demo != null) com.xjtu.toolbox.platform.keyValueStore("notification_sources_demo") else null
     fun openPublicUrl(context: Context, url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
@@ -493,30 +488,6 @@ private class PageEnv(
             ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)
         }
 
-        page<AppRoute.EmptyRoom>(transition = expand(AppRoute.EmptyRoom::class)) {
-            val context = LocalContext.current
-            EmptyRoomScreen(
-                source = demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) },
-                accountType = remember { credentialStore.accountType },
-                onBack = back,
-                showCdnTip = demo == null && !credentialStore.hasReadEmptyRoomCdnTip,
-                onCdnTipRead = { credentialStore.hasReadEmptyRoomCdnTip = true },
-            )
-        }
-        page<AppRoute.Notification>(transition = expand(AppRoute.Notification::class)) {
-            val context = LocalContext.current
-            NotificationScreen(
-                source = remember { AppNoticeSource() },
-                onBack = back,
-                onNavigate = { route ->
-                    if (demo != null && route is AppRoute.Browser) {
-                        route.url.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { openPublicUrl(context, it) }
-                    } else router.open(route)
-                },
-                preferences = demoNoticePreferences,
-                onAskAgent = { sendToPidai(it, router::open) },
-            )
-        }
         page<AppRoute.Attendance>(transition = expand(AppRoute.Attendance::class)) {
             val attendanceContext = LocalContext.current
             if (demo != null) {
@@ -575,8 +546,32 @@ private class PageEnv(
         }
     }
 
-    /** 图书馆与校园卡。 */
+    /** 共用校园页面沿用原有转场和登录门禁。 */
+    private inline fun <reified T : AppRoute> NavEntryBuilder.campus(route: T) {
+        val destination = MobileCampusPage.pages.getValue(route)
+        page<T>(transition = expand(T::class)) {
+            val context = LocalContext.current
+            destination.Content(
+                onBack = back, onNavigate = router::open, onAskAgent = { sendToPidai(it, router::open) },
+                accountType = remember { credentialStore.accountType },
+                rooms = { demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) } },
+                notices = { remember { AppNoticeSource() } },
+                bus = { if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi },
+                directory = { remember(loginState.accountId) {
+                    appYellowPageApi(context, loginState.accountId.takeIf { it.isNotEmpty() })
+                } },
+                faculty = { MobileFaculty(remember { FacultyApiSource() }) { member, modifier -> FacultyPhoto(member, modifier) } },
+                demoOpenUrl = if (demo != null) ({ url -> openPublicUrl(context, url) }) else null,
+            )
+        }
+    }
+
     fun NavEntryBuilder.campusLifePages() {
+        campus(AppRoute.EmptyRoom)
+        campus(AppRoute.Notification)
+        campus(AppRoute.CampusBus)
+        campus(AppRoute.YellowPage)
+        campus(AppRoute.Faculty)
         page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
             val libraryContext = LocalContext.current
             if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
@@ -879,16 +874,7 @@ private class PageEnv(
                 } else null,
             )
         }
-        page<AppRoute.YellowPage>(transition = expand(AppRoute.YellowPage::class)) {
-            val yellowPageContext = LocalContext.current
-            val yellowPageApi = remember(loginState.accountId) {
-                appYellowPageApi(yellowPageContext, loginState.accountId.takeIf { it.isNotEmpty() })
-            }
-            YellowPageScreen(
-                api = yellowPageApi,
-                onBack = back,
-            )
-        }
+
         page<AppRoute.DegreeProgress>(transition = expand(AppRoute.DegreeProgress::class)) {
             val degreeContext = LocalContext.current
             val degreeSource = demo?.degree ?: remember(loginState.sessionManager) {
@@ -902,12 +888,7 @@ private class PageEnv(
                 )
             }
         }
-        page<AppRoute.CampusBus>(transition = expand(AppRoute.CampusBus::class)) {
-            com.xjtu.toolbox.bus.BusScreen(
-                source = if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi,
-                onBack = back,
-            )
-        }
+
         page<AppRoute.Fitness>(transition = expand(AppRoute.Fitness::class)) {
             val fitnessContext = LocalContext.current
             val account = loginState.accountId.takeIf { it.isNotEmpty() }
@@ -1150,14 +1131,7 @@ private class PageEnv(
                 )
             }
         }
-        page<AppRoute.Faculty>(transition = expand(AppRoute.Faculty::class)) {
-            FacultyScreen(
-                source = remember { FacultyApiSource() },
-                onBack = back,
-                onOpenUrl = { url -> router.open(AppRoute.Browser(url)) },
-                photo = { member, modifier -> FacultyPhoto(member, modifier) },
-            )
-        }
+
     }
 
     private inline fun <reified T : AppRoute> NavEntryBuilder.game(route: T) {

@@ -907,29 +907,8 @@ class NotificationApi(
                 source to (result ?: Result.failure(java.util.concurrent.TimeoutException("${source.displayName} 超时")))
             }
         }
-        results.let { results ->
-            val skipped = mutableSetOf<NotificationSource>()
-            val merged = mutableListOf<Notification>()
-            var hasMore = false
-            for ((source, result) in results) {
-                result.fold(
-                    onSuccess = { pageResult ->
-                        val srcDomain = try { java.net.URI(source.baseUrl).host } catch (_: Exception) { null }
-                        if (pageResult.failed || pageResult.items.isEmpty() && srcDomain != null && isDomainFailed(srcDomain)) {
-                            skipped.add(source)
-                        } else {
-                            merged.addAll(pageResult.items)
-                            if (pageResult.hasMore) hasMore = true
-                        }
-                    },
-                    onFailure = { skipped.add(source) },
-                )
-            }
-            MergedNotificationPage(
-                items = merged.sortedByDescending { it.date },
-                skipped = skipped,
-                hasMore = hasMore,
-            )
+        NoticeResults.merge(results) { source ->
+            runCatching { URI(source.baseUrl).host }.getOrNull()?.let(::isDomainFailed) == true
         }
     }
 
@@ -959,10 +938,9 @@ class NotificationApi(
             val result = when {
                 vsb != null -> vsb.page
                 else -> {
-                    val terms = kw.split(Regex("\\s+")).filter { it.isNotBlank() }
                     val listPage = getNotificationPage(source, page)
                     NotificationPage(
-                        listPage.items.filter { n -> terms.all { n.title.contains(it, ignoreCase = true) } },
+                        NoticeResults.filterTitles(listPage.items, kw),
                         listPage.hasMore,
                     )
                 }
@@ -990,22 +968,12 @@ class NotificationApi(
                     }
                     return items
                 }
-                var result = runCatching { fetch() }
-                if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
-                if (result.isFailure) {
-                    kotlinx.coroutines.delay(1_200)
-                    if (domain != null) failedDomains.remove(domain)
-                    result = runCatching { fetch() }
-                    if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
-                }
-                source to result
+                source to NoticeResults.searchSource(
+                    beforeRetry = { if (domain != null) failedDomains.remove(domain) },
+                ) { fetch() }
             }
         }.awaitAll()
-        val skipped = results.filter { it.second.isFailure }.map { it.first }.toSet()
-        val items = results.flatMap { it.second.getOrDefault(emptyList()) }
-            .distinctBy { it.link }
-            .sortedByDescending { it.date }
-        MergedNotificationPage(items = items, skipped = skipped, hasMore = false)
+        NoticeResults.search(results)
     }
 
 }

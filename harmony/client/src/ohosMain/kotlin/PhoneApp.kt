@@ -68,6 +68,11 @@ import com.xjtu.toolbox.plugin.MobilePluginsPage
 import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.MobileCampusPage
+import com.xjtu.toolbox.nav.MobileFaculty
+import com.xjtu.toolbox.faculty.FacultyKtor
+import com.xjtu.toolbox.faculty.FacultyDirectSource
+import com.xjtu.toolbox.faculty.FacultyPhotoContent
 import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.mobileTextbookInitialTab
 import com.xjtu.toolbox.nav.showsBeforeLogin
@@ -1245,7 +1250,24 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 },
                                             )
                                         }
-                                        current in moreRoutes -> MorePage(current, ::back, ::open, publicFeeds, accountType, ::forwardToAgent)
+                                        current in MobileCampusPage.pages -> MobileCampusPage.pages.getValue(current).Content(
+                                            onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
+                                            accountType = accountType, rooms = { publicFeeds.rooms },
+                                            notices = { remember { PhoneNotices() } }, bus = { publicFeeds.bus },
+                                            directory = { publicFeeds.yellowPage },
+                                            legacyRoomTipRead = { keyValueStore("campus_hints").getBoolean("rooms", false) },
+                                            faculty = {
+                                                val transport = remember { FacultyKtor(campusPublicClient.engine) }
+                                                DisposableEffect(transport) { onDispose { transport.close() } }
+                                                val photos = remember(transport) { FacultyImages(transport) }
+                                                MobileFaculty(remember(transport) { FacultyDirectSource(transport) }) { member, modifier ->
+                                                    FacultyPhotoContent(
+                                                        member, modifier, FacultyDirectSource.absoluteUrl(member.picUrl),
+                                                        photos::cached, photos::load,
+                                                    )
+                                                }
+                                            },
+                                        )
                                     }
                                 }
                             }

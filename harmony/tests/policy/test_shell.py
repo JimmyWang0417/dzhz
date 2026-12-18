@@ -222,8 +222,15 @@ class ShellChecks(unittest.TestCase):
         app = (kotlin / 'PhoneApp.kt').read_text()
         pages = (kotlin / 'MorePages.kt').read_text()
         self.assertIn('SchoolCourseScreen(', app)
-        self.assertIn('FacultyScreen(', pages)
-        self.assertIn('FacultyPhotoContent(', pages)
+        shared = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt').read_text()
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
+        for host in (android, app):
+            self.assertIn('MobileCampusPage.pages.getValue(', host)
+        for screen in ('FacultyScreen', 'BusScreen', 'YellowPageScreen', 'NotificationScreen', 'EmptyRoomScreen'):
+            self.assertIn(screen + '(', shared)
+            self.assertNotIn(screen + '(', pages + app + android)
+        self.assertNotIn('moreRoutes', app + pages)
+        self.assertIn('FacultyPhotoContent(', app)
         self.assertNotRegex(app + pages, r'AppRoute[.](?:SchoolCourse|Faculty)\s+to\s+"')
         self.assertNotIn('CampusFacultyApi(', app + pages)
         self.assertNotIn('CampusSchoolCourseApi(', app + pages)
