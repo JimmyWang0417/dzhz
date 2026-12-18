@@ -3,7 +3,6 @@ package com.xjtu.toolbox.harmony
 import com.xjtu.toolbox.lms.*
 import com.xjtu.toolbox.util.*
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 
 /** Authenticated requests go only to the mobile host's LMS origin. The parsers
  * are shared with LmsApi in shared/data/LmsParsers.kt. */
@@ -43,12 +42,12 @@ internal class PhoneLms(
     }
 
     private suspend fun profileId(): Int? =
-        readResponse("api/profile", null)["id"].safeIntOrNull()?.takeIf { it > 0 }
+        readResponse(LmsIndexProfile.PROFILE, null)["id"].safeIntOrNull()?.takeIf { it > 0 }
 
     private suspend fun readResponse(path: String, body: String?) = http.lmsResponse(path, body)
 
     override suspend fun myCourses() =
-        request("api/my-courses", "").requireArr("courses").map { extractCourseSummary(it.jsonObject) }
+        parseLmsCourses(request(LMS_MY_COURSES_PATH, "")) { error(it) }
 
     override suspend fun todos() = parseLmsTodos(request(LMS_TODOS_PATH))
 
@@ -67,7 +66,7 @@ internal class PhoneLms(
 
     override suspend fun courseOutline(courseId: Int): LmsCourseOutline = courseCatalog { it.outline(courseId) }
 
-    override suspend fun currentUserId() = request("api/profile")["id"].safeIntOrNull()?.takeIf { it > 0 }
+    override suspend fun currentUserId() = request(LmsIndexProfile.PROFILE)["id"].safeIntOrNull()?.takeIf { it > 0 }
 
     private suspend fun <T> readActivity(block: suspend (LmsActivityReader) -> T): T {
         var version: Long? = null
@@ -95,9 +94,12 @@ internal class PhoneLms(
         user = { currentUserId() },
         organization = {
             val version = identity.verify { profileId() }
-            val index = LmsIndexProfile.parse(http.request("$LMS_SITE_URL/${LmsIndexProfile.PATH}", null))
+            val page = http.request("$LMS_SITE_URL/${LmsIndexProfile.PATH}", null)
             identity.checkVersion(version)
-            index.orgId.takeIf { index.id == profileId() }.also { identity.checkVersion(version) }
+            val profile = readResponse(LmsIndexProfile.PROFILE, null)
+            val index = LmsIndexProfile.resolve(page) { profile }
+            identity.checkVersion(version)
+            index.orgId.takeIf { index.id > 0 && index.id == profile["id"].safeIntOrNull() }.also { identity.checkVersion(version) }
         },
         post = { receipt ->
             val version = identity.verify { profileId() }

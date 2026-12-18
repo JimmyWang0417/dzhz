@@ -1,14 +1,9 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.lms.LMS_API_LOG_TAG as TAG
-import com.xjtu.toolbox.util.safeInt
-import com.xjtu.toolbox.util.safeStringOrNull
-import com.xjtu.toolbox.util.arr
-import kotlinx.serialization.json.jsonObject
 import com.xjtu.toolbox.platform.Log
 import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -43,14 +38,9 @@ class LmsApi(private val site: SiteSession) {
     suspend fun getUserInfo(refresh: Boolean = false): LmsUserInfo {
         if (cachedUserInfo != null && !refresh) return cachedUserInfo!!
 
-        val page = getIndexPage()
-        val info = LmsIndexProfile.parse(page)
-        // 2.0 的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
-        val resolved = if (info.id == 0) {
-            getJson("$baseUrl/api/profile")?.let { p ->
-                info.copy(id = p.get("id").safeInt(), name = p.get("name").safeStringOrNull() ?: info.name)
-            } ?: info
-        } else info
+        val resolved = LmsIndexProfile.resolve(getIndexPage()) {
+            getJson("$baseUrl/${LmsIndexProfile.PROFILE}")
+        }
         cachedUserInfo = resolved
         return resolved
     }
@@ -60,17 +50,8 @@ class LmsApi(private val site: SiteSession) {
      */
     suspend fun getMyCourses(): List<LmsCourseSummary> {
         // 错误页、非 JSON、缺 courses 键都抛：不能显示成「没有课程」（#1008）
-        val data = requireJson(authenticatedRequest("$baseUrl/api/my-courses").post(EMPTY_JSON_BODY).build())
-        val courses = data.arr("courses") ?: throw LmsBadResponse("课程列表响应缺少 courses，顶层键=${data.keys}")
-        return courses.mapNotNull { elem ->
-            try {
-                val obj = elem.jsonObject
-                extractCourseSummary(obj)
-            } catch (e: Exception) {
-                Log.w(TAG, "getMyCourses: skip bad course", e)
-                null
-            }
-        }
+        val data = requireJson(authenticatedRequest("$baseUrl/$LMS_MY_COURSES_PATH").post(EMPTY_JSON_BODY).build())
+        return parseLmsCourses(data) { throw LmsBadResponse(it) }
     }
 
     /**
@@ -221,11 +202,8 @@ class LmsApi(private val site: SiteSession) {
         return resp.use { r ->
             val body = r.body?.string()
             if (!r.isSuccessful) throw LmsBadResponse("思源学堂返回 HTTP ${r.code}")
-            if (body.isNullOrBlank()) throw LmsBadResponse("思源学堂返回了空响应")
-            try {
-                body.safeParseJsonObject()
-            } catch (e: Exception) {
-                throw LmsBadResponse("思源学堂返回了非预期的数据", e)
+            parseLmsResponse(body, expired = { throw LmsBadResponse("思源学堂登录态已失效") }) {
+                throw LmsBadResponse(it)
             }
         }
     }

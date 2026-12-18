@@ -1,8 +1,22 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.util.safeInt
+import com.xjtu.toolbox.util.safeStringOrNull
+import kotlinx.serialization.json.JsonObject
+
 /** 只读学堂首页 globalData 的标量，不执行页面脚本。 */
 internal object LmsIndexProfile {
     const val PATH = "user/index"
+
+    const val PROFILE = "api/profile"
+
+    // 新版首页可能只给组织信息。仅缺少用户 ID 时使用个人资料补齐。
+    suspend fun resolve(page: String, profile: suspend () -> JsonObject?): LmsUserInfo {
+        val info = parse(page)
+        if (info.id != 0) return info
+        val fallback = profile() ?: return info
+        return info.copy(id = fallback["id"].safeInt(), name = fallback["name"].safeStringOrNull() ?: info.name)
+    }
 
     fun parse(page: String): LmsUserInfo {
         val userBlock = extractJsBlock(page, "user", "dept")

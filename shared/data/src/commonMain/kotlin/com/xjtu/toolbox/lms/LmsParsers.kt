@@ -9,6 +9,7 @@ import com.xjtu.toolbox.util.longValue
 import com.xjtu.toolbox.util.safeBoolean
 import com.xjtu.toolbox.util.safeInt
 import com.xjtu.toolbox.util.safeLong
+import com.xjtu.toolbox.util.safeString
 import com.xjtu.toolbox.util.safeStringOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -364,4 +365,29 @@ internal fun parseLmsTodos(data: JsonObject): List<LmsTodo> {
             endTime = o.get("end_time").safeStringOrNull()?.takeIf { it.isNotBlank() },
         )
     }
+}
+
+
+internal const val LMS_MY_COURSES_PATH = "api/my-courses"
+
+/** 区分空列表与无效响应。单个非对象条目不应使整学期课程消失。 */
+internal fun parseLmsCourses(data: JsonObject, invalid: (String) -> Nothing): List<LmsCourseSummary> {
+    val rows = data["courses"] as? JsonArray ?: invalid("课程列表响应缺少 courses")
+    return rows.mapNotNull { (it as? JsonObject)?.let(::extractCourseSummary) }
+}
+
+/** 两端映射到各自会话错误。解析异常可能包含响应原文，不向上层传递。 */
+internal fun parseLmsResponse(body: String?, expired: () -> Nothing, invalid: (String) -> Nothing): JsonObject {
+    if (body.isNullOrBlank()) invalid("思源学堂返回了空响应")
+    if (body.trimStart().startsWith('<')) expired()
+    val root = try {
+        com.xjtu.toolbox.util.AppJson.parseToJsonElement(body) as? JsonObject
+    } catch (_: IllegalArgumentException) {
+        null
+    } ?: invalid("思源学堂返回了非预期的数据")
+    if (root["code"].safeInt() in setOf(401, 403)) expired()
+    if (root["error"].safeString().isNotBlank() || !root["errors"].isNull) {
+        invalid("思源学堂请求失败，请检查登录状态")
+    }
+    return root
 }

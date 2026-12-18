@@ -41,4 +41,28 @@ class LmsMessageApiTest {
         assertEquals(listOf("api/bulletins/8/read?org_id=45", "api/org-bulletin/bulletins/9/read",
             "ntf/users/11/notifications/read?types=alpha&types=a%26b"), writes)
     }
+
+    @Test
+    fun courseRowsRecoverIndividuallyAndInvalidResponsesDoNotExposeContent() {
+        fun courses(body: String) = parseLmsCourses(
+            parseLmsResponse(body, { error("expired") }) { error(it) }
+        ) { error(it) }
+        assertEquals(listOf(4, 6), courses("""{"courses":[{"id":4},null,3,{"id":6}]}""").map { it.id })
+        assertTrue(courses("""{"courses":[]}""").isEmpty())
+        for (body in listOf("{}", """{"courses":{}}""", "secret", """{"error":"secret","courses":[]}""")) {
+            val failure = assertFailsWith<IllegalStateException> { courses(body) }
+            assertFalse("secret" in failure.message.orEmpty())
+            assertNull(failure.cause)
+        }
+    }
+
+    @Test
+    fun profileLookupOnlyFillsMissingIdentityAndPreservesOrganization() = runTest {
+        val page = """user:{orgId:23},dept:{},locale:"zh" """
+        val info = LmsIndexProfile.resolve(page) { """{"id":17,"name":"sample"}""".safeParseJsonObject() }
+        assertEquals(17, info.id)
+        assertEquals(23, info.orgId)
+        assertEquals("sample", info.name)
+        assertEquals(9, LmsIndexProfile.resolve(page.replace("orgId", "id:9,orgId")) { fail("extra lookup") }.id)
+    }
 }
