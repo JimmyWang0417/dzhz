@@ -177,7 +177,6 @@ enum class MobileCampusPage(val route: AppRoute) {
         openVpn: (String) -> Unit,
         tipRoutes: () -> Set<String>? = { null },
         demoOpenUrl: ((String) -> Unit)? = null,
-        legacyRoomTipRead: () -> Boolean = { false },
     ) {
         when (this) {
             STUDENT -> {
@@ -276,10 +275,10 @@ enum class MobileCampusPage(val route: AppRoute) {
             )
             ROOMS -> {
                 val settings = remember { SettingsStore() }
-                val legacyRead = remember { legacyRoomTipRead() }
+                val hints = remember { com.xjtu.toolbox.settings.CampusHints() }
                 EmptyRoomScreen(
                     source = rooms(), accountType = accountType(), onBack = onBack,
-                    showCdnTip = demoOpenUrl == null && !settings.hasReadEmptyRoomCdnTip && !legacyRead,
+                    showCdnTip = hints.showRoomTip(settings, demo = demoOpenUrl != null),
                     onCdnTipRead = { settings.hasReadEmptyRoomCdnTip = true },
                 )
             }

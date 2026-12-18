@@ -586,9 +586,6 @@ private class PageEnv(
             val libraryContext = LocalContext.current
             if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
             else WithSite("library") { site ->
-                val hintPrefs = remember(libraryContext) {
-                    libraryContext.getSharedPreferences("feature_hints", Context.MODE_PRIVATE)
-                }
                 val libraryEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
                 MobileLibraryPage(
                     source = remember(site, libraryEpoch) { AppLibrarySource(site, libraryContext) },
@@ -600,8 +597,6 @@ private class PageEnv(
                             site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
                         }
                     },
-                    showFirstUseHint = !hintPrefs.getBoolean("library_hint_shown", false),
-                    onFirstUseHintRead = { hintPrefs.edit().putBoolean("library_hint_shown", true).apply() },
                     scanner = { dismiss, onSeat ->
                         com.xjtu.toolbox.qrlogin.QrLoginScreen(loginState.sessionManager, dismiss, onSeat)
                     },

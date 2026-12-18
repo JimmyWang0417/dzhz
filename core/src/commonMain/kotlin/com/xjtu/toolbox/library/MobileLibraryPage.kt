@@ -15,21 +15,20 @@ fun MobileLibraryPage(
     onBack: () -> Unit,
     onBookingChanged: (MyBookingInfo?, Boolean) -> Unit,
     reAuthenticate: suspend () -> Unit,
-    showFirstUseHint: Boolean,
-    onFirstUseHintRead: () -> Unit,
     scanner: @Composable (() -> Unit, (LibrarySeatQr) -> Unit) -> Unit,
     scanWindow: @Composable (() -> Unit, @Composable () -> Unit) -> Unit = { dismiss, content ->
         Dialog(dismiss, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
     },
 ) {
+    val hints = remember { com.xjtu.toolbox.settings.CampusHints() }
     var seatHandler by remember(source) { mutableStateOf<((LibraryFocus.Target) -> Unit)?>(null) }
     LibraryScreen(
         source = source,
         onBack = onBack,
         onBookingChanged = onBookingChanged,
         reAuthenticate = reAuthenticate,
-        showFirstUseHint = showFirstUseHint,
-        onFirstUseHintRead = onFirstUseHintRead,
+        showFirstUseHint = hints.showLibraryHint(),
+        onFirstUseHintRead = hints::acknowledgeLibrary,
         onScan = { seatHandler = it },
     )
     seatHandler?.let { openSeat ->

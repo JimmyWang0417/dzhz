@@ -74,7 +74,6 @@ import com.xjtu.toolbox.nav.mobileTextbookInitialTab
 import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
-import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.rememberShareLink
 import com.xjtu.toolbox.nav.MobileStudent
 import com.xjtu.toolbox.nav.MobileMatch
@@ -1133,15 +1132,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             }
                                         }
                                         current == AppRoute.Library -> {
-                                            val hints = remember { keyValueStore("feature_hints") }
-                                            val previousHints = remember { keyValueStore("campus_hints") }
                                             MobileLibraryPage(
                                                 source = library.source, onBack = ::back,
                                                 onBookingChanged = library::publishBooking,
                                                 reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
-                                                showFirstUseHint = !hints.getBoolean("library_hint_shown", false) &&
-                                                    !previousHints.getBoolean("library", false),
-                                                onFirstUseHintRead = { hints.putBoolean("library_hint_shown", true) },
                                                 scanner = { dismiss, onSeat ->
                                                     MobileQrLoginScreen(
                                                         transport = if (active == null) null else remember(epoch, active.accountId) {
@@ -1261,7 +1255,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             couponSummary = { couponPage },
                                             openCertificateLink = { openBrowser(it, staticLink = true) },
                                             vpn = vpn, openVpn = ::web,
-                                            legacyRoomTipRead = { keyValueStore("campus_hints").getBoolean("rooms", false) },
                                             faculty = {
                                                 val transport = remember { FacultyKtor(campusPublicClient.engine) }
                                                 DisposableEffect(transport) { onDispose { transport.close() } }
