@@ -67,8 +67,8 @@ interface PngShare {
   title: string
 }
 
-async function sharePng(context: common.UIAbilityContext, token: string, body: string,
-  active: () => boolean): Promise<string> {
+async function presentPng(context: common.UIAbilityContext, token: string, body: string,
+  active: () => boolean, album: boolean): Promise<string> {
   if (!exportToken.test(token)) throw new Error('图片不可用')
   const input = JSON.parse(body) as PngShare
   if (typeof input.name !== 'string' || typeof input.title !== 'string' ||
@@ -98,6 +98,21 @@ async function sharePng(context: common.UIAbilityContext, token: string, body: s
     await fs.copyFile(source, path)
     if ((await fs.stat(path)).size !== size) throw new Error('图片写入不完整')
     if (!active()) return ''
+    if (album) {
+      const photos = photoAccessHelper.getPhotoAccessHelper(context)
+      const config: photoAccessHelper.PhotoCreationConfig = {
+        title: input.name.slice(0, -4), fileNameExtension: 'png', photoType: photoAccessHelper.PhotoType.IMAGE
+      }
+      let targets: string[]
+      try {
+        targets = await photos.showAssetsCreationDialog([fileUri.getUriFromPath(path)], [config])
+      } finally {
+        try { await photos.release() } catch (_) {}
+      }
+      if (!active() || targets.length === 0) return ''
+      if (targets.length !== 1 || !targets[0].startsWith('file://media/Photo/')) throw new Error('相册保存失败')
+      return await copyExport(path, targets[0], active) ? 'ok' : ''
+    }
     const data = new systemShare.SharedData({ utd: 'general.png', uri: fileUri.getUriFromPath(path), title: input.title })
     await new systemShare.ShareController(data).show(context, {})
     presented = true
@@ -226,7 +241,11 @@ async function exportFile(context: common.UIAbilityContext, token: string, name:
   if (!localExport(uri)) throw new Error('文件位置不可用')
   // If the account changed or the operation was cancelled during the picker, the
   // Kotlin finally block has removed the stage. Open it before touching the destination.
-  const source = await fs.open(context.filesDir + '/export-' + token + '.part', fs.OpenMode.READ_ONLY)
+  return copyExport(context.filesDir + '/export-' + token + '.part', uri, active)
+}
+
+async function copyExport(path: string, uri: string, active: () => boolean): Promise<string> {
+  const source = await fs.open(path, fs.OpenMode.READ_ONLY)
   try {
     const expected = (await fs.stat(source.fd)).size
     if (expected <= 0) throw new Error('文件为空')
@@ -285,8 +304,9 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return pickImages(value, body ?? '', active, ready)
     case 'exportFile':
       return exportFile(context, value, body ?? '', active)
+    case 'savePng':
     case 'sharePng':
-      return sharePng(context, value, body ?? '', active)
+      return presentPng(context, value, body ?? '', active, op === 'savePng')
     case 'fileAvailable':
     case 'openFile':
     case 'shareFile': {

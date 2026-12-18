@@ -605,6 +605,7 @@ struct Index {
             if (!this.exports.delete(command.id)) return
           }
           break
+        case 'savePng':
         case 'sharePng':
         case 'exportFile':
           this.exports.add(command.id)
@@ -641,7 +642,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, '无法读取所选图片')
         return
       }
-      if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile' || command.op === 'sharePng') {
+      if (command.op === 'exportFile' || command.op === 'openFile' || command.op === 'shareFile' || command.op === 'sharePng' || command.op === 'savePng') {
         if (command.id !== 0) native.receive(command.id, 0, '文件操作未完成')
         return
       }

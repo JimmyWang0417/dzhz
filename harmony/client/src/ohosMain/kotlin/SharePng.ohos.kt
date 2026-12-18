@@ -21,15 +21,27 @@ internal suspend fun sharePng(
     title: String,
     isCurrent: () -> Boolean,
 ) {
-    if (!isCurrent()) return
+    presentPng(bitmap, name, title, isCurrent, album = false)
+}
+
+internal suspend fun savePngToAlbum(bitmap: ImageBitmap, name: String, isCurrent: () -> Boolean): Boolean =
+    presentPng(bitmap, name, "", isCurrent, album = true)
+
+private suspend fun presentPng(
+    bitmap: ImageBitmap, name: String, title: String, isCurrent: () -> Boolean, album: Boolean,
+): Boolean {
+    if (!isCurrent()) return false
     val bytes = withContext(Dispatchers.Default) {
         Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
             checkNotNull(image.encodeToData(EncodedImageFormat.PNG)).use { it.bytes }
         }
     }
-    if (!isCurrent()) return
-    withStagedExport(bytes) { token ->
-        if (isCurrent()) Host.call("sharePng", token, AppJson.encodeToString(PngShare(name, title)))
+    if (!isCurrent()) return false
+    return withStagedExport(bytes) { token ->
+        val op = if (album) "savePng" else "sharePng"
+        val result = Host.call(op, token, AppJson.encodeToString(PngShare(name, title)),
+            enqueueWith = { start -> if (isCurrent()) start() })
+        isCurrent() && (!album || result == "ok")
     }
 }
 

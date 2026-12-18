@@ -299,3 +299,63 @@ test('archive picker stages only the selected bounded file and cleans cancelled 
     if (outcome === 'ok') assert.deepEqual(writes, [1, 2, 3, 4])
   }
 })
+
+test('album export accepts only one system-created image and cleans up on every exit', async () => {
+  const asset = 'file://media/Photo/123/IMG_123.png'
+  for (const outcome of ['saved', 'cancel', 'stale', 'denied', 'invalid', 'short', 'full']) {
+    let active = true, released = 0, written = 0, truncated = 0
+    const removed = [], opened = new Set()
+    const ctx = { filesDir: '/private', cacheDir: '/cache' }
+    const dispatch = runInNewContext(script, {
+      fileUri: { getUriFromPath: path => 'file://app' + path },
+      photoAccessHelper: {
+        PhotoType: { IMAGE: 1 },
+        getPhotoAccessHelper(context) {
+          assert.equal(context, ctx)
+          return {
+            async showAssetsCreationDialog(uris, configs) {
+              assert.deepEqual([...uris], ['file://app' + imagePath])
+              assert.deepEqual({...configs[0]}, { title:'meal-report', fileNameExtension:'png', photoType:1 })
+              if (outcome === 'denied') throw Error('denied')
+              if (outcome === 'stale') active = false
+              return outcome === 'cancel' ? [] : [outcome === 'invalid' ? '-2004' : asset]
+            },
+            async release() { released++ },
+          }
+        }
+      },
+      fs: {
+        OpenMode: { READ_ONLY: 0, WRITE_ONLY: 1, TRUNC: 2 },
+        async open(fd, mode) {
+          assert.ok([staged, imagePath, asset].includes(fd))
+          assert.equal(mode, fd === asset ? 3 : 0)
+          opened.add(fd)
+          return {fd}
+        },
+        async close({fd}) { assert.ok(opened.delete(fd)) },
+        async stat(fd) { return {size: fd === asset && outcome === 'short' ? 9 : 24} },
+        async read(fd, data) { new Uint8Array(data).set(pngHeader); return 8 },
+        async mkdtemp() { return imageDir },
+        async copyFile(src, dst) {
+          if (src === staged) { assert.equal(dst, imagePath); return }
+          assert.equal(src, imagePath)
+          assert.equal(dst, asset)
+          written++
+          if (outcome === 'full') throw Error('full')
+        },
+        async fsync(fd) { assert.equal(fd, asset) },
+        async truncate(fd, size) { assert.equal(fd, asset); assert.equal(size, 0); truncated++ },
+        async unlink(path) { removed.push(path) },
+        async rmdir(path) { removed.push(path) },
+      },
+    })
+    const result = dispatch(ctx, 'savePng', token, imageRequest, () => active)
+    if (['denied','invalid','short','full'].includes(outcome)) await assert.rejects(result)
+    else assert.equal(await result, outcome === 'saved' ? 'ok' : '')
+    assert.equal(written, ['saved','short','full'].includes(outcome) ? 1 : 0)
+    assert.equal(truncated, ['short','full'].includes(outcome) ? 1 : 0)
+    assert.equal(opened.size, 0)
+    assert.equal(released, 1)
+    assert.deepEqual(removed, [imagePath, imageDir])
+  }
+})

@@ -819,6 +819,12 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                             contentTopPadding = inset, contentBottomPadding = bottom,
                                                             topAppBarScrollBehavior = scrollBehavior,
                                                             onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
+                                                            wallpaperEditor = { courses, week, dismiss ->
+                                                                val current = remember(schedule) { schedule.captureSession() }
+                                                                ScheduleWallpaperEditor(courses, week, dismiss,
+                                                                    androidx.compose.ui.platform.LocalWindowInfo.current.containerSize,
+                                                                    saveImage = { image, name -> savePngToAlbum(image, name, current) })
+                                                            },
                                                             systemCalendarPanel = { load, dismiss ->
                                                                 SystemCalendarPanel(
                                                                     load, dismiss,
