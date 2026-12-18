@@ -73,6 +73,41 @@ class NoticeWatchRefreshTest {
         assertEquals(setOf(other.name), state.baselinedSources())
     }
 
+    @Test fun twoIndependentRefreshersCannotPublishTheSameDeltaTwice() = runTest {
+        poll { page("baseline") }
+        now++
+        val background = NoticeWatchRefresh(state, { last }, { titles }, { last = it }, { titles = it }, { now })
+        val started = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val late = async {
+            background.refresh(true, { it() }, { fail("duplicate commit") }, { _, _ -> fail("duplicate push") }) {
+                started.complete(Unit)
+                resume.await()
+                page("fresh")
+            }
+        }
+        started.await()
+        assertEquals(1, poll(true) { page("fresh") }.newCount)
+        resume.complete(Unit)
+        assertTrue(late.await().usedCache)
+        assertEquals(listOf("fresh"), posted)
+        assertEquals(listOf("fresh"), titles)
+    }
+
+    @Test fun preferencesChangedAfterFetchDiscardOldBatchAndAllowRetry() = runTest {
+        poll { page("baseline") }
+        now++
+        val stale = watcher.refresh(true, { commit -> state.setKeywords("other"); commit() },
+            { fail("stale notification") }, { _, _ -> fail("stale notification") }) { page("new") }
+        assertTrue(stale.usedCache)
+        assertEquals(42L, last)
+        var pushed = false
+        watcher.refresh(true, { it() }, { items -> posted += items.map { it.title } },
+            { batch, _ -> pushed = !batch?.toPush.isNullOrEmpty() }) { page("new") }
+        assertFalse(pushed)
+        assertEquals(listOf("new"), posted)
+    }
+
     @Test fun overlappingRefreshUsesOneRequest() = runTest {
         var calls = 0
         val results = List(2) { async { poll { calls++; yield(); page("same") } } }.awaitAll()

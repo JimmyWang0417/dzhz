@@ -37,3 +37,12 @@ interface KeyValueStore {
 
 /** 建一个具名存储。同一 [name] 应始终使用相同的损坏文件处理策略。 */
 expect fun keyValueStore(name: String, retainCorruptCopy: Boolean = true): KeyValueStore
+
+/** Optional for backends whose private snapshots can be replaced by another process. */
+interface ProcessSnapshotStore : KeyValueStore {
+    /** A short synchronous read/modify/write. Never perform network or user interaction inside. */
+    fun <T> withFreshSnapshot(block: () -> T): T
+}
+
+fun <T> KeyValueStore.withFreshSnapshot(block: () -> T): T =
+    if (this is ProcessSnapshotStore) withFreshSnapshot(block) else block()

@@ -28,8 +28,7 @@ class NoticeWatchWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        if (!NoticeWatchStore.isEnabled()) return Result.success()
-        if (NoticeWatchStore.sources().isEmpty()) return Result.success()
+        if (!NoticeWatchSchedule.enabled(NoticeWatchStore.state())) return Result.success()
         return try {
             NoticeWatchSync.sync(applicationContext, notify = true, force = false)
             Result.success()
@@ -40,14 +39,14 @@ class NoticeWatchWorker(
 }
 
 object NoticeWatchScheduler {
-    private const val UNIQUE_PERIODIC = "notice_watch"
-    private const val UNIQUE_ONCE = "notice_watch_once"
+    private const val UNIQUE_PERIODIC = NoticeWatchSchedule.PERIODIC
+    private const val UNIQUE_ONCE = NoticeWatchSchedule.INITIAL
 
     fun apply(context: Context) {
         val app = context.applicationContext
         val wm = WorkManager.getInstance(app)
-        val enabled = NoticeWatchStore.isEnabled() && NoticeWatchStore.sources().isNotEmpty()
-        if (!enabled) {
+        val plan = NoticeWatchSchedule.plan(NoticeWatchStore.state()) { NoticeWatchStore.lastSyncAt(app) }
+        if (plan == NoticeWatchSchedule.Plan.OFF) {
             wm.cancelUniqueWork(UNIQUE_PERIODIC)
             wm.cancelUniqueWork(UNIQUE_ONCE)
             return
@@ -60,11 +59,11 @@ object NoticeWatchScheduler {
             .build()
 
         val periodic = PeriodicWorkRequestBuilder<NoticeWatchWorker>(
-            4, TimeUnit.HOURS,
-            1, TimeUnit.HOURS,
+            NoticeWatchSchedule.INTERVAL_MS, TimeUnit.MILLISECONDS,
+            NoticeWatchSchedule.FLEX_MS, TimeUnit.MILLISECONDS,
         )
             .setConstraints(constraints)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, NoticeWatchSchedule.BACKOFF_MS, TimeUnit.MILLISECONDS)
             .build()
         wm.enqueueUniquePeriodicWork(
             UNIQUE_PERIODIC,
@@ -73,7 +72,7 @@ object NoticeWatchScheduler {
         )
 
         // 从未同步过时补一次即时任务。不加速、不精确，等约束满足再跑。
-        if (NoticeWatchStore.lastSyncAt(app) == 0L) {
+        if (plan == NoticeWatchSchedule.Plan.PERIODIC_AND_INITIAL) {
             val once = OneTimeWorkRequestBuilder<NoticeWatchWorker>()
                 .setConstraints(constraints)
                 .build()

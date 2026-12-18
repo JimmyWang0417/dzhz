@@ -36,6 +36,7 @@ class NoticeWatchRefresh(
     ): NoticeWatchResult = lock.withLock {
         val selected = state.sources()
         val enabled = state.enabled
+        val keywords = state.keywords()
         val multi = selected.size > 1
         val time = now()
         val last = lastSync()
@@ -53,7 +54,10 @@ class NoticeWatchRefresh(
         var applied = false
         publishIfCurrent commit@{
             context.ensureActive()
-            if (state.enabled != enabled || state.sources() != selected) return@commit
+            // A job in another process may have committed while this caller was online.
+            // The platform reloads the snapshot under its commit lock before invoking this block.
+            if (lastSync() != last || state.enabled != enabled || state.sources() != selected ||
+                state.keywords() != keywords) return@commit
             if (poll != null) {
                 post(poll.fresh)
                 context.ensureActive()

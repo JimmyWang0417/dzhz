@@ -3,6 +3,8 @@
 package com.xjtu.toolbox.platform
 
 import com.xjtu.toolbox.harmony.Host
+import com.xjtu.toolbox.harmony.SnapshotTransaction
+import com.xjtu.toolbox.harmony.snapshot.acquire_snapshot_lock
 import com.xjtu.toolbox.harmony.isPhoneSessionStore
 import com.xjtu.toolbox.harmony.obsoletePhoneCache
 import com.xjtu.toolbox.platform.qr.QrReader
@@ -106,14 +108,14 @@ internal fun reconciliationStore(name: String): KeyValueStore = synchronized(gua
 
 internal class FileStore(
     private val path: String? = null,
-    retainCorrupt: Boolean = false,
+    private val retainCorrupt: Boolean = false,
     private val requireReadable: Boolean = false,
-) : KeyValueStore {
+) : ProcessSnapshotStore {
     private var readFailed = false
-    private fun read(): Map<String, String> {
+    private fun read(strict: Boolean = requireReadable): Map<String, String> {
         if (path == null) return emptyMap()
         val file = fopen(path, "rb") ?: run {
-            check(!requireReadable || errno == ENOENT)
+            check(!strict || errno == ENOENT)
             return emptyMap()
         }
         try {
@@ -126,17 +128,30 @@ internal class FileStore(
             return Json.decodeFromString(bytes.decodeToString())
         } finally { fclose(file) }
     }
-    private var data = runCatching { read() }.getOrElse {
+    private fun initial(): Map<String, String> = runCatching { read() }.getOrElse {
         readFailed = requireReadable
         if (!readFailed && retainCorrupt && path != null) rename(path, "$path.bad")
         emptyMap()
     }
 
     private fun checkReadable() = check(!readFailed) { "本地办理记录无法读取" }
+    private val transaction = SnapshotTransaction(
+        initial(), reload = { read(strict = true) }, persist = ::persist,
+        acquire = { acquire_snapshot_lock("$path.lock") }, release = { close(it) },
+    )
+
+    override fun <T> withFreshSnapshot(block: () -> T): T = synchronized(guard) {
+        checkReadable()
+        if (path == null) block() else transaction.fresh(block)
+    }
+
     private fun edit(change: MutableMap<String, String>.() -> Unit) = synchronized(guard) {
         checkReadable()
-        val next = data.toMutableMap().apply(change)
-        if (path == null) { data = next; return@synchronized }
+        transaction.edit(change)
+    }
+
+    private fun persist(next: Map<String, String>) {
+        if (path == null) return
         val bytes = Json.encodeToString(next).encodeToByteArray()
         require(bytes.size <= 16_777_216)
         val file = checkNotNull(fopen("$path.new", "wb"))
@@ -145,11 +160,10 @@ internal class FileStore(
             check(fflush(file) == 0 && fsync(fileno(file)) == 0)
         } finally { fclose(file) }
         check(rename("$path.new", path) == 0)
-        data = next
     }
     override fun getString(key: String) = synchronized(guard) {
         checkReadable()
-        data[key]
+        transaction.data[key]
     }
     override fun putString(key: String, value: String?) = edit { if (value == null) remove(key) else put(key, value) }
     override fun getBoolean(key: String, default: Boolean) = getString(key)?.toBooleanStrictOrNull() ?: default
@@ -160,6 +174,6 @@ internal class FileStore(
     override fun putStringSet(key: String, value: Set<String>) = putString(key, Json.encodeToString(value))
     override fun remove(key: String) = putString(key, null)
     override fun contains(key: String) = getString(key) != null
-    override fun keys() = synchronized(guard) { data.keys.toSet() }
+    override fun keys() = synchronized(guard) { transaction.data.keys.toSet() }
     override fun clear() = edit { clear() }
 }

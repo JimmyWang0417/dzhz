@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.notification
 
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -15,12 +16,20 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
 
     var enabled: Boolean
         get() = store.getBoolean(KEY_ENABLED, DEFAULT_ENABLED)
-        set(value) = store.putBoolean(KEY_ENABLED, value)
+        set(value) = store.withFreshSnapshot { store.putBoolean(KEY_ENABLED, value) }
 
     fun sources(): Set<NotificationSource> {
         if (!store.getBoolean(KEY_SOURCES_SET, false)) return DEFAULT_SOURCES
         return store.getStringSet(KEY_SOURCES).orEmpty()
             .mapNotNull { name -> runCatching { NotificationSource.valueOf(name) }.getOrNull() }.toSet()
+    }
+
+    fun configure(sources: Set<NotificationSource>, keywords: String, aiTags: Boolean) {
+        store.withFreshSnapshot {
+            setSources(sources)
+            setKeywords(keywords)
+            aiTagsEnabled = aiTags
+        }
     }
 
     fun setSources(sources: Set<NotificationSource>) {

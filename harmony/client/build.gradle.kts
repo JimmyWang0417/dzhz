@@ -91,6 +91,7 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
 kotlin {
     listOf(ohosArm64(), ohosX64()).forEach { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
+        target.compilations.getByName("main").cinterops.create("snapshotLock")
         target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
             baseName = "kn"
             export("org.jetbrains.compose.export:export:$cmp")

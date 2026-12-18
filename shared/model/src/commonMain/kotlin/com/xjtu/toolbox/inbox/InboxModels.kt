@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.inbox
 
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.ProcessSnapshotStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.synchronizedBlock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -452,10 +454,15 @@ object InboxStore {
 
     private fun update(account: String?, durable: Boolean = false, block: (InboxData) -> InboxData) {
         synchronizedBlock(lock) {
-            val next = block(loadLocked(account))
-            val data = AppJson.encodeToString(next)
             val store = prefs(account)
-            if (durable) store.putStringDurably("data", data) else store.putString("data", data)
+            val next = store.withFreshSnapshot {
+                // A worker may have merged messages since the UI decoded its copy.
+                if (store is ProcessSnapshotStore) cached = null
+                val updated = block(loadLocked(account))
+                val data = AppJson.encodeToString(updated)
+                if (durable) store.putStringDurably("data", data) else store.putString("data", data)
+                updated
+            }
             cached = AccountContext.suffixFor(account) to next
             version++
         }
@@ -465,7 +472,8 @@ object InboxStore {
 
     /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。[account] 为 null 是不分账号的那一份（网页端）。 */
     fun clearAccount(account: String?) = synchronizedBlock(lock) {
-        prefs(account).putStringDurably("data", null)
+        val store = prefs(account)
+        store.withFreshSnapshot { store.putStringDurably("data", null) }
         if (cached?.first == AccountContext.suffixFor(account)) cached = null
         version++
     }

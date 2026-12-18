@@ -20,6 +20,7 @@ import com.xjtu.toolbox.notification.NoticeWatchState
 import com.xjtu.toolbox.notification.NoticeWatchRefresh
 import com.xjtu.toolbox.notification.noticePreferences
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,9 +52,10 @@ internal object NoticeWatchBinding {
 
     suspend fun refresh(owner: String?, current: () -> Boolean, notifications: NoticeDelivery, force: Boolean = false): com.xjtu.toolbox.notification.NoticeWatchResult {
         val source = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
+        prefs.withFreshSnapshot { Unit }
         return watcher.refresh(
             force = force,
-            publishIfCurrent = { write -> mobileAccounts.withIdentityLock { if (current()) write() } },
+            publishIfCurrent = { write -> mobileAccounts.withIdentityLock { if (current()) prefs.withFreshSnapshot(write) } },
             post = { fresh -> if (owner != null) InboxStore.post(fresh.map(OwnInbox::notice), owner) },
             published = { poll, _ ->
                 if (current() && enabled) notifications.publish(poll?.toPush.orEmpty())

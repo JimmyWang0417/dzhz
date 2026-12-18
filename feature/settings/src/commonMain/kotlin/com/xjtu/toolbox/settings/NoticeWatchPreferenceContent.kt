@@ -40,7 +40,12 @@ fun NoticeWatchPreferenceContent(
     var showNoticeSources by remember { mutableStateOf(false) }
 
     fun applyNoticeWatch(enabled: Boolean = noticeWatchEnabled) {
-        state.enabled = enabled
+        try {
+            if (state.enabled != enabled) state.enabled = enabled
+        } catch (_: Exception) {
+            showBriefMessage("通知设置保存失败，请重试")
+            return
+        }
         noticeWatchEnabled = enabled
         onApply(enabled)
     }
@@ -95,9 +100,12 @@ private fun NoticeSourceSheet(
     var aiTags by remember(show) { mutableStateOf(state.aiTagsEnabled) }
     val agentConfigured = remember(show) { configured() }
     fun close() {
-        state.setSources(selected)
-        state.setKeywords(keywords)
-        state.aiTagsEnabled = aiTags
+        try {
+            state.configure(selected, keywords, aiTags)
+        } catch (_: Exception) {
+            showBriefMessage("通知设置保存失败，请重试")
+            return
+        }
         onDismiss()
     }
     BackHandler(enabled = show) { close() }
