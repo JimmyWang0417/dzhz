@@ -15,7 +15,6 @@
 1 client/src/ohosMain/kotlin/LiquidBackground.ohos.kt Compose PlatformLiquidBackground
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose PhoneApp
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose PhoneHome
-1 client/src/ohosMain/kotlin/PhoneApp.kt Compose rememberPageOwner
 1 client/src/ohosMain/kotlin/PlatformSystemBars.ohos.kt Compose PlatformSystemBars
 1 client/src/ohosMain/kotlin/Share.ohos.kt Compose rememberShareLink
 1 client/src/ohosMain/kotlin/SmallestScreenWidth.ohos.kt Compose smallestScreenWidthDp

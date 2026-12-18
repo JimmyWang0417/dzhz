@@ -2,11 +2,8 @@ package com.xjtu.toolbox.demo
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
+import com.xjtu.toolbox.main.rememberMobilePageOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.home.HomeHero
 import com.xjtu.toolbox.home.HomeStat
@@ -79,10 +76,8 @@ suspend fun DemoScheduleHost.nextUp(now: LocalDateTime) = currentSchedule().let 
 /** Keep sample view models and snapshots out of a real account's application scope. */
 @Composable
 fun AccountPageScope(session: Any?, demo: Boolean, content: @Composable () -> Unit) = key(session) {
-    val owner = remember(session) {
-        object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
-    }
-    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    // Keep account models local to this composition. Never restore another account's saved state.
+    val owner = rememberMobilePageOwner()
     if (demo) {
         CompositionLocalProvider(
             LocalViewModelStoreOwner provides owner,

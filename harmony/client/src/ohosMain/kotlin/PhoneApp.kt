@@ -24,8 +24,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
 import com.xjtu.toolbox.agent.*
@@ -113,18 +111,6 @@ private fun ShellTarget.route() = when (this) {
     is ShellTarget.App -> route
     is ShellTarget.Custom -> if (id == "zyxf") AppRoute.Zyxf else AppRoute.Accounts
     ShellTarget.AllPages -> AppRoute.Main
-}
-
-// Give each route its own ViewModel lifetime, including a fresh store on account switches.
-private class PageOwner : ViewModelStoreOwner {
-    override val viewModelStore = ViewModelStore()
-}
-
-@Composable
-private fun rememberPageOwner(): PageOwner {
-    val owner = remember { PageOwner() }
-    DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
-    return owner
 }
 
 @Composable
@@ -368,7 +354,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                 }
             }
             DisposableEffect(voice, target) { onDispose { voice.discard() } }
-            val agentOwner = remember(agent) { PageOwner() }
+            val agentOwner = key(agent) { rememberMobilePageOwner() }
             DisposableEffect(epoch, active?.accountId) { onDispose { LibraryFocus.take() } }
             DisposableEffect(agentOwner) {
                 onDispose {
@@ -376,11 +362,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                     // against cleanup in the credential store's IO dispatcher.
                     AgentShareInbox.consumeOpen()
                     AgentPendingPrompt.consume()?.abandon?.invoke()
-                    agentOwner.viewModelStore.clear()
                 }
             }
-            val studyOwner = remember(epoch, active?.accountId) { PageOwner() }
-            DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
+            val studyOwner = key(epoch, active?.accountId) { rememberMobilePageOwner() }
             val studyScope = key(studyOwner) { rememberCoroutineScope() }
             val studyHost = remember(studyOwner) { HarmonyStudyHost(epoch, active?.accountId, studyScope) }
             val replayScope = key(studyOwner, loggedIn, identity.unavailable) { rememberCoroutineScope() }
@@ -581,9 +565,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                     val campusCard = remember { PhoneCard(accounts, epoch, active?.accountId) }
                     val directory = remember { KtorDirectory(accounts, epoch, active?.accountId) }
                     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                    val owners = tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberPageOwner() } }
+                    val owners = tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberMobilePageOwner() } }
                     val detail = target.takeIf { nav.selected == null }
-                    val detailOwner = key(detail) { rememberPageOwner() }
+                    val detailOwner = key(detail) { rememberMobilePageOwner() }
                     val scrolls = tabs.tabs.associate { tab ->
                         tab.id to key(tab.id) { rememberCouiTopAppBarScrollBehavior() }
                     }
@@ -829,7 +813,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         current == AppRoute.Schedule -> {
                                             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
                                                 Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-                                                    val owner = key(schedule) { rememberPageOwner() }
+                                                    val owner = key(schedule) { rememberMobilePageOwner() }
                                                     CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                                                         ScheduleScreen(
                                                             host = schedule, onBack = ::back, onNavigate = ::open,

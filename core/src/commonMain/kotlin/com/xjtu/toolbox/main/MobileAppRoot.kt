@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.legal.EulaScreen
 import com.xjtu.toolbox.nav.AppNavigator
@@ -21,6 +22,10 @@ import com.xjtu.toolbox.ui.glass.LocalGlassStyle
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
+
+/** The enclosing account or page key owns the models. Never inherit another account's saved state. */
+@Composable
+fun rememberMobilePageOwner() = rememberViewModelStoreOwner(parent = null, savedStateRegistryOwner = null)
 
 /** Account pages, the saved stack and tab history share one lifetime on both mobile hosts. */
 @Composable
