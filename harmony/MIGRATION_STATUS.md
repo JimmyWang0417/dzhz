@@ -121,8 +121,8 @@
 
 | 序号 | 路由与源码 | 当前处理 | 缺口、限制或待验场景 |
 | ---: | --- | --- | --- |
-| 1 | [Main](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L179) | 首页、常用功能、卡片及摘要 | 部分分类统计和插件入口仍缺，核对默认排序和刷新 |
-| 2 | [Schedule](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L835) | 课表、考试、调课、自建课程、考勤关联 | 配色、好友课表、思源截止、相册和系统查看器待验，壁纸由用户手动设置 |
+| 1 | [Main](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L727) | 首页、常用功能、卡片及摘要 | 部分分类统计和插件入口仍缺，核对默认排序和刷新 |
+| 2 | [Schedule](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L835) | 课表、考试、调课、自建课程、考勤关联 | 当前仅从教务取课表。考勤和智慧教室课表源未接入。配色、好友课表、思源截止、相册和系统查看器待验，壁纸由用户手动设置 |
 | 3 | [Agent](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L883) | 小岱会话、图片、语音与分享草稿 | 验证中断、草稿恢复、工具范围及切号 |
 | 4 | [Zyxf](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1104) | 学辅目录、检索、分块另存和历史 | 验证取消、打开失败与重下 |
 | 5 | [PaymentCode](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L535) | 付款码弹层和加餐券选择 | 验证隐私保护、窗口亮度及退后台恢复 |
@@ -158,7 +158,7 @@
 | 35 | [PluginWeb](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L434) | 普通网页插件启动前复验 | 独立认证包不支持，WebVPN 可能要求重新登录 |
 | 36 | [PluginTools](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L433) | 受限 · DEX 插件工具 | 不执行，不增加脚本注入或桥接权限 |
 | 37 | [PluginDetail](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L699) | 插件详情、签名和安装确认 | 验证换签、降级、写入中断及恢复 |
-| 38 | [Settings](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L620) | 访客和登录设置分流、主题、底栏、默认页面与共享更新日志 | 课表源、网络模式、后台提醒与应用升级仍有差异 |
+| 38 | [Settings](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L910) | 访客和登录设置分流、主题、底栏、默认页面与共享更新日志 | 课表源、网络模式、后台提醒与应用升级仍有差异 |
 | 39 | [Tips](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 小贴士、常见问题与路由跳转 | 核对链接、已读和返回 |
 | 40 | [Inbox](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 收纳、消息和待办 | 思源待办与首页共用截止采集，消息补读仍需与上游统一，待验证切号和已读回写 |
 | 41 | [QrScan](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L866) | 扫码与登录确认入口 | 验证相机拒权、取消、切号和释放 |
@@ -169,7 +169,7 @@
 | 46 | [Faculty](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L128) | 教师检索、筛选、主页和照片 | 非规范主页与外站图片可能无法加载 |
 | 47 | [Accounts](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L702) | 账号管理、添加、切换、退出及删除 | 核对锁库回滚、MFA、删除范围与隔离 |
 | 48 | [WebVpnConverter](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | WebVPN 地址转换与申请跳转 | 验证网关拒绝和返回行为 |
-| 49 | [OfficialServices](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1074) | 官方服务目录、检索和详情 | 浏览器预热和校外自动判断仍缺 |
+| 49 | [OfficialServices](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1074) | 官方服务目录、检索和详情 | 未接浏览器预热和校内外自动判断。默认网络可用不代表位于校内 |
 | 50 | [Games](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L28) | 游戏大厅、最近玩过和战绩 | 核对统计恢复、排行榜及返回 |
 | 51 | [Game2048](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L29) | GPA 2048 本地玩法 | 核对存档与音效 |
 | 52 | [GameMerge](https://github.com/JimmyWang0417/dzhz/blob/878c1f162d60545b155e1bc74a52518c5c95bd18/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L30) | 合成西交大原包内页面 | 核对离线隔离、暂停、重开和销毁 |
