@@ -1,5 +1,10 @@
 package com.xjtu.toolbox.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
@@ -11,3 +16,9 @@ import androidx.compose.ui.Modifier
  */
 @Composable
 expect fun JiaoxiaoxiAvatar(modifier: Modifier = Modifier)
+
+/** Use the original missing-artwork treatment when the build omits licensed resources. */
+@Composable
+internal fun MissingAvatar(modifier: Modifier) {
+    Box(modifier.clip(CircleShape).background(Color(0xFFE7D8DC)))
+}

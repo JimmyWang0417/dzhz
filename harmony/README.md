@@ -24,7 +24,7 @@ harmony/tools/download.sh "$RUN_ID" JimmyWang0417/dzhz
 
 ## 图标与授权
 
-获授权构建的桌面和启动窗口共用项目的 [512 像素图标](../web/src/wasmJsMain/resources/icons/icon-512.png)。首页折叠顶栏与致谢页复用共享设计系统的头像组件。使用“交小西”须遵守[素材声明](../THIRD_PARTY_NOTICES.md)。上游仓库自动启用。另获授权的 fork 可以将 Actions 仓库变量 `DZHZ_ARTWORK_AUTHORIZED` 设为 `true`，本地构建可设置同名环境变量。其余构建使用山形图标和印章。构建会核对 HAP 内的图标、头像和入口资源引用，`source.txt` 的 `project_artwork` 记录实际选项。
+获授权构建的桌面和启动窗口共用项目的 [512 像素图标](../web/src/wasmJsMain/resources/icons/icon-512.png)。首页折叠顶栏与致谢页复用共享设计系统的头像组件。使用“交小西”须遵守[素材声明](../THIRD_PARTY_NOTICES.md)。上游仓库自动启用。另获授权的 fork 可以将 Actions 仓库变量 `DZHZ_ARTWORK_AUTHORIZED` 设为 `true`，本地构建可设置同名环境变量。其余构建使用山形图标，缺少授权头像时与上游 Android 共用圆底兜底。构建会核对 HAP 内的图标、头像和入口资源引用，`source.txt` 的 `project_artwork` 记录实际选项。
 
 ## 在 Linux x86_64 构建
 

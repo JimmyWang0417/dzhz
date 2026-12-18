@@ -8,12 +8,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.painterResource
 import xjtutoolbox.shared.designsystem.generated.resources.Res
-import xjtutoolbox.shared.designsystem.generated.resources.daizong_avatar
+import xjtutoolbox.shared.designsystem.generated.resources.allDrawableResources
 
 @Composable
 actual fun JiaoxiaoxiAvatar(modifier: Modifier) {
+    val avatar = Res.allDrawableResources["daizong_avatar"]
+    if (avatar == null) {
+        MissingAvatar(modifier)
+        return
+    }
     Image(
-        painter = painterResource(Res.drawable.daizong_avatar),
+        painter = painterResource(avatar),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(CircleShape),

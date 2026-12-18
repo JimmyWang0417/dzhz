@@ -58,19 +58,25 @@ val portableSources = tasks.register<Sync>("portableSources") {
     from(zipTree(rootProject.file(".deps/shapes.jar"))) { include("commonMain/**/*.kt") }
 }
 
-// Resource names must be identical to the existing shared Skiko actuals.
+// Licensing changes the resources, never the page or its source set.
+val artworkResources = tasks.register<Sync>("artworkResources") {
+    inputs.property("projectArtwork", projectArtwork)
+    from(repo.resolve("shared/designsystem/src/jvmMain/composeResources")) {
+        if (!projectArtwork) exclude("drawable/daizong_avatar.webp")
+    }
+    into(layout.buildDirectory.dir("artworkResources"))
+}
+
 compose.resources {
     packageOfResClass = "xjtutoolbox.shared.designsystem.generated.resources"
     customDirectory(
         sourceSetName = "commonMain",
-        directoryProvider = provider { repo.resolve("shared/designsystem/src/jvmMain/composeResources") }
-            .let { layout.dir(it) },
+        directoryProvider = layout.dir(artworkResources.map { it.destinationDir }),
     )
 }
 
 val skikoActuals = tasks.register<Sync>("skikoActuals") {
     inputs.file(buildFile)
-    inputs.property("projectArtwork", projectArtwork)
     into(layout.buildDirectory.dir("skiko-actuals"))
     from(repo.resolve("data/src/commonMain/kotlin")) {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
@@ -78,7 +84,6 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     }
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {
-        if (!projectArtwork) exclude("**/JiaoxiaoxiAvatar.jvm.kt")
         exclude("**/LiquidBackground.jvm.kt", "**/Share.jvm.kt", "**/TextFile.jvm.kt", "**/ImageDecode.jvm.kt", "**/HeroImageApi.jvm.kt",
             "**/CouiGlassBarSeam.jvm.kt", "**/Dialer.jvm.kt",
             "**/SensitiveContent.jvm.kt")
@@ -175,7 +180,6 @@ kotlin {
             kotlin.srcDir(syntaxSources.map { it.destinationDir.resolve("jvmMain") })
             kotlin.srcDir(skikoActuals)
             kotlin.srcDir(repo.resolve("shared/designsystem/src/skikoMain/kotlin"))
-            if (projectArtwork) kotlin.exclude("**/Avatar.ohos.kt")
             kotlin.srcDir(tasks.named("miuixOhos"))
             dependencies {
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0-0.1.0")
