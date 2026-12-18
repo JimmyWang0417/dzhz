@@ -9,6 +9,10 @@
       "value": "用于读取你勾选的系统日历，只显示当前课表范围内的日程。"
     },
     {
+      "name": "own_calendar_write",
+      "value": "仅用于新增或更新你确认的自建日程。"
+    },
+    {
       "name": "agent_microphone",
       "value": "用于你主动使用小岱语音输入时录音"
     },

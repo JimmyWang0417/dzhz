@@ -32,6 +32,11 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
       },
       {
+        "name": "ohos.permission.WRITE_CALENDAR",
+        "reason": "$string:own_calendar_write",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
         "name": "ohos.permission.MICROPHONE",
         "reason": "$string:agent_microphone",
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }

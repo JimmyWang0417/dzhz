@@ -7,7 +7,7 @@ import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
-import { calendarOperation } from './Calendar'
+import { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } from './Calendar'
 import { calendarReadOperation } from './CalendarRead'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
@@ -81,7 +81,7 @@ struct Index {
   private controllerReady: boolean = false
   private subscription?: HostSubscription
   private exports: Set<number> = new Set()
-  private photoReads: Map<number, (ready: boolean) => void> = new Map()
+  private foregroundWaiters: Map<number, (ready: boolean) => void> = new Map()
   @State private gameArea: GameArea | undefined = undefined
   private gameLoaded: boolean = false
   private gameRestart: number = 0
@@ -262,7 +262,7 @@ struct Index {
       if (this.subscription !== subscription) return
       const text = native.read()
       if (text.length === 0) {
-        this.resumePhotoReads(true)
+        this.resumeForegroundWaiters(true)
         return
       }
       // Start handlers in queue order while letting their asynchronous work overlap.
@@ -277,26 +277,26 @@ struct Index {
     if (this.subscription && hasPendingLaunch()) this.scheduleDrain(this.subscription)
   }
 
-  private waitForPhotoForeground(id: number): Promise<boolean> {
+  private waitForForeground(id: number): Promise<boolean> {
     if (!this.exports.has(id)) return Promise.resolve(false)
     return new Promise<boolean>(resolve => {
-      this.photoReads.set(id, resolve)
-      // Drain any queued cancellation or account reset before opening the selected URI.
+      this.foregroundWaiters.set(id, resolve)
+      // Drain queued cancellations and account resets before resuming the system operation.
       if (this.subscription) this.scheduleDrain(this.subscription)
     })
   }
 
-  private resumePhotoReads(ready: boolean): void {
+  private resumeForegroundWaiters(ready: boolean): void {
     if (ready && !this.pageVisible) return
-    this.photoReads.forEach((resume, id) => {
+    this.foregroundWaiters.forEach((resume, id) => {
       resume(ready && this.exports.has(id))
     })
-    this.photoReads.clear()
+    this.foregroundWaiters.clear()
   }
 
   private reset(): void {
     this.scheduleNotice.reset()
-    this.resumePhotoReads(false)
+    this.resumeForegroundWaiters(false)
     for (const id of this.exports) native.receive(id, 1, '')
     this.exports.clear()
     this.closeWeb(false)
@@ -360,8 +360,8 @@ struct Index {
           this.fix.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
-          this.photoReads.get(id)?.(false)
-          this.photoReads.delete(id)
+          this.foregroundWaiters.get(id)?.(false)
+          this.foregroundWaiters.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
         case 'microphonePermission': {
@@ -483,6 +483,28 @@ struct Index {
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
           break
+        case 'calendarSyncPermission':
+        case 'calendarSyncPreview':
+        case 'calendarSyncWrite': {
+          const owner = this.subscription
+          if (!owner || !this.pageVisible || command.id <= 0) break
+          this.exports.add(command.id)
+          const active = () => this.exports.has(command.id) && this.controllerReady &&
+            owner === this.subscription && this.pageVisible
+          try {
+            if (command.op === 'calendarSyncPermission') {
+              response = await calendarSyncPermission(this.context(), command.value)
+              if (response && !await this.waitForForeground(command.id)) response = ''
+            } else if (command.op === 'calendarSyncPreview') {
+              response = await previewCalendarEvent(this.context(), command.value, active)
+            } else {
+              response = await writeCalendarEvent(this.context(), command.value, active)
+            }
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
+        }
         case 'shareIcs':
         case 'save':
         case 'pickText':
@@ -510,7 +532,7 @@ struct Index {
           try {
             response = await fileOperation(this.context(), command.op, command.value, command.body,
               () => this.exports.has(command.id) && this.pageVisible,
-              () => this.waitForPhotoForeground(command.id))
+              () => this.waitForForeground(command.id))
           } finally {
             if (!this.exports.delete(command.id)) return
           }
@@ -678,7 +700,7 @@ struct Index {
     unregisterVideoSurface(this.video)
     this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
-    this.resumePhotoReads(false)
+    this.resumeForegroundWaiters(false)
     this.exports.clear()
     this.pageVisible = false
     this.controllerReady = false

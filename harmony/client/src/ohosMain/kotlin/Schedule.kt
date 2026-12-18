@@ -47,10 +47,11 @@ internal class PhoneScheduleHost(
     }
 
     override fun captureSession(): () -> Boolean = ::isCurrent
+    override val systemCalendarWriter = if (accountId.isEmpty()) null else PhoneCalendarWriter(::isCurrent)
 
     override suspend fun systemCalendarEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {
         if (!isCurrent()) return emptyList()
-        val events = PhoneCalendar.events(from, to)
+        val events = PhoneCalendar.events(from, to, CalendarSyncIds.knownNamespace(accountId))
         return if (isCurrent()) events else emptyList()
     }
 

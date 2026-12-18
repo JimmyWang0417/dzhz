@@ -1,14 +1,19 @@
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
+import com.xjtu.toolbox.schedule.CalendarSyncChange
+import com.xjtu.toolbox.schedule.CalendarSyncKey
+import com.xjtu.toolbox.schedule.CalendarSyncSnapshot
 import com.xjtu.toolbox.schedule.SystemCalendarPreferences
 import com.xjtu.toolbox.schedule.SystemCalendarRow
 import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.SystemCalendarSource
+import com.xjtu.toolbox.schedule.SystemCalendarWriter
 import com.xjtu.toolbox.settings.CalendarReadPermission
 import com.xjtu.toolbox.settings.IcsPicker
 import com.xjtu.toolbox.settings.CalendarReadHost
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.datetime.TimeZone
@@ -45,10 +50,12 @@ internal object PhoneCalendar : CalendarReadHost {
             SystemCalendarSource(it.id, it.name, it.account)
         }
 
-    suspend fun events(from: Instant, to: Instant): List<SystemCalendarEvent> {
+    suspend fun events(from: Instant, to: Instant, accountNamespace: String?): List<SystemCalendarEvent> {
         if (!preferences.enabled) return emptyList()
         val revision = changes.value
-        val window = CalendarWindow(from.toEpochMilliseconds(), to.toEpochMilliseconds(), preferences.selectedCalendars)
+        val window = CalendarWindow(
+            from.toEpochMilliseconds(), to.toEpochMilliseconds(), preferences.selectedCalendars, accountNamespace,
+        )
         val rows = decode<List<CalendarRow>>(call("calendarReadWindow", Json.encodeToString(window))).orEmpty()
         currentCoroutineContext().ensureActive()
         if (!preferences.enabled || changes.value != revision) return emptyList()
@@ -65,7 +72,9 @@ internal object PhoneCalendar : CalendarReadHost {
         raw?.takeIf(String::isNotBlank)?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
 
     @Serializable private data class CalendarSource(val id: String, val name: String, val account: String)
-    @Serializable private data class CalendarWindow(val from: Long, val to: Long, val selected: Set<String>)
+    @Serializable private data class CalendarWindow(
+        val from: Long, val to: Long, val selected: Set<String>, val accountNamespace: String?,
+    )
     @Serializable private data class CalendarRow(
         val title: String? = null,
         val beginMillis: Long,
@@ -79,5 +88,27 @@ internal object PhoneCalendar : CalendarReadHost {
         fun toScheduleRow() = SystemCalendarRow(
             title, beginMillis, endMillis, allDay, location, calendarName, uid, eventId = eventId,
         )
+    }
+}
+
+internal class PhoneCalendarWriter(private val isCurrent: () -> Boolean) : SystemCalendarWriter {
+    override suspend fun authorize(readOnly: Boolean): Boolean =
+        call("calendarSyncPermission", if (readOnly) "read" else "write") == "1"
+
+    override suspend fun read(key: CalendarSyncKey): List<CalendarSyncSnapshot> =
+        Json.decodeFromString(call("calendarSyncPreview", Json.encodeToString(key)))
+
+    override suspend fun write(change: CalendarSyncChange, isCurrent: () -> Boolean): Long =
+        call("calendarSyncWrite", Json.encodeToString(change), isCurrent).toLongOrNull()
+            ?: throw HostError("系统日历结果无法确认")
+
+    private suspend fun call(op: String, payload: String, validReview: () -> Boolean = { true }): String {
+        val valid = { isCurrent() && validReview() }
+        if (!valid()) throw CancellationException("账号或学期已切换")
+        val value = Host.call(op, payload, enqueueWith = { enqueue ->
+            mobileAccounts.withIdentityLock { if (valid()) enqueue() }
+        })
+        if (!valid()) throw CancellationException("账号或学期已切换")
+        return value
     }
 }

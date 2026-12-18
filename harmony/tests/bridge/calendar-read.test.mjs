@@ -11,6 +11,8 @@ const own = 'ohos.permission.READ_CALENDAR'
 const whole = 'ohos.permission.READ_WHOLE_CALENDAR'
 const from = 1773000000000
 const to = from + 86400000
+const accountNamespace = '827aab30-2cf5-42c8-9b16-27d97d877210'
+const otherNamespace = '827aab30-2cf5-42c8-9b16-27d97d877211'
 
 function setup(...permissions) {
   const granted = new Set(permissions)
@@ -21,9 +23,10 @@ function setup(...permissions) {
     { id: 8, title: '范围外', startTime: to, endTime: to + 1 },
   ]
   const calendars = [
-    { id: 1, name: 'com.xjtu.toolbox.harmony.schedule.v2.827aab30-2cf5-42c8-9b16-27d97d877210', displayName: '应用日历' },
+    { id: 1, name: 'com.xjtu.toolbox.harmony.schedule.v2.' + accountNamespace, displayName: '应用日历' },
     { id: 2, name: 'external', displayName: '已选择' },
     { id: 3, name: 'ignored', displayName: '未选择' },
+    { id: 4, name: 'com.xjtu.toolbox.harmony.schedule.v2.' + otherNamespace, displayName: '另一个账号' },
   ].map(item => ({
     id: item.id,
     getAccount: () => ({ ...item, type: 'local' }),
@@ -53,7 +56,8 @@ function setup(...permissions) {
     operation({ applicationInfo: { accessTokenId: 10 } }, op, value, alive)
   return {
     run, granted, requests, queries, calendars,
-    window: (selected = [], alive) => run('calendarReadWindow', JSON.stringify({ from, to, selected }), alive).then(JSON.parse),
+    window: (selected = [], alive, owner = accountNamespace) =>
+      run('calendarReadWindow', JSON.stringify({ from, to, selected, accountNamespace: owner }), alive).then(JSON.parse),
   }
 }
 
@@ -87,6 +91,18 @@ test('whole access still requires explicit selection and the active schedule win
   }
   assert.ok(!fixture.queries.some(query => query.id === 3))
   await assert.rejects(fixture.run('calendarReadWindow', JSON.stringify({ from, to: from, selected: ['2'] })))
+})
+
+test('whole calendar access cannot select another app account or duplicate an exported occurrence', async () => {
+  const fixture = setup(whole)
+  fixture.calendars[0].queryEventInstances = async () => [{
+    id: 7, title: '自建课程', startTime: from, endTime: from + 2000,
+    identifier: 'dzhz/schedule/v2/self-created/' + accountNamespace + '/2026-2027-1/event',
+  }]
+  const rows = await fixture.window(['2', '4'])
+  assert.deepEqual(rows.map(row => row.calendarName), ['已选择'])
+  assert.deepEqual(fixture.queries.map(query => query.id), [2])
+  assert.deepEqual(await fixture.window(['1'], undefined, null), [])
 })
 
 test('calendar result is discarded on backgrounding or permission revocation before the next read', async () => {

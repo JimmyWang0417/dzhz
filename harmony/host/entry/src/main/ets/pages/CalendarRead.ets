@@ -14,6 +14,7 @@ interface CalendarWindow {
   from: number
   to: number
   selected: string[]
+  accountNamespace?: string
 }
 
 interface CalendarRow {
@@ -57,20 +58,25 @@ async function readRows(context: common.UIAbilityContext, value: string, alive: 
   const window = JSON.parse(value) as CalendarWindow
   if (!Number.isSafeInteger(window.from) || !Number.isSafeInteger(window.to) ||
     window.to <= window.from || window.to - window.from > 370 * 86400000 ||
-    !Array.isArray(window.selected) || window.selected.some((id: string) => typeof id !== 'string' || !/^\d+$/.test(id))) {
+    !Array.isArray(window.selected) || window.selected.some((id: string) => typeof id !== 'string' || !/^\d+$/.test(id)) ||
+    (window.accountNamespace != null && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(window.accountNamespace))) {
     throw new Error('日历查询范围无效')
   }
   const scope = readScope(context)
   if (!alive() || scope === 'none') return '[]'
   const calendars = await cal.getCalendarManager(context).getAllCalendars()
-  const visible = calendars.filter((calendar: cal.Calendar) => ownedCalendar(calendar) ||
-    (scope === 'whole' && window.selected.includes(String(calendar.id))))
+  const ownedName = 'com.xjtu.toolbox.harmony.schedule.v2.' + (window.accountNamespace ?? '')
+  const visible = calendars.filter((calendar: cal.Calendar) => ownedCalendar(calendar)
+    ? calendar.getAccount().name === ownedName
+    : scope === 'whole' && window.selected.includes(String(calendar.id)))
   const rows: CalendarRow[] = []
   for (const calendar of visible) {
     if (!alive() || readScope(context) !== scope) return '[]'
     const events = await calendar.queryEventInstances(window.from, window.to, undefined,
       ['id', 'title', 'startTime', 'endTime', 'instanceStartTime', 'instanceEndTime', 'isAllDay', 'location', 'identifier'])
     for (const event of events) {
+      if (ownedCalendar(calendar) && event.identifier?.startsWith(
+        'dzhz/schedule/v2/self-created/' + window.accountNamespace + '/')) continue
       const beginMillis = event.instanceStartTime ?? event.startTime
       const endMillis = event.instanceEndTime ?? event.endTime
       if (!Number.isSafeInteger(beginMillis) || !Number.isSafeInteger(endMillis) ||

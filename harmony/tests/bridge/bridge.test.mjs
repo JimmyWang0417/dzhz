@@ -74,6 +74,8 @@ function setup({
   wakeOnSubscribe = true,
   failSubscribe = false,
   fileOperation,
+  calendarSyncPermission = async () => '',
+  writeCalendarEvent = async () => '',
   microphone = async () => 'denied',
   scheduleNotice = class { reset() {} },
 } = {}) {
@@ -123,6 +125,8 @@ function setup({
     registerReportSurface() {},
     unregisterVideoSurface() {},
     fileOperation,
+    calendarSyncPermission,
+    writeCalendarEvent,
     native,
     setInterval: clock.setInterval,
     clearInterval: clock.clear,
@@ -845,6 +849,42 @@ if (!baseline) {
     pending.resolve('file://docs/old.pdf')
     await host.flush()
     assert.deepEqual(host.replies, [[43, 1, '']])
+  })
+
+  test('calendar authorization can return after the system dialog but does not start a write', async () => {
+    const authorization = Promise.withResolvers()
+    const host = setup({ calendarSyncPermission: () => authorization.promise })
+    host.show()
+    host.enqueue({ id: 790, op: 'calendarSyncPermission', value: 'write' })
+    await host.flush()
+    host.page.onPageHide()
+    authorization.resolve('1')
+    await host.flush()
+    assert.deepEqual(host.replies, [])
+    host.page.onPageShow()
+    await host.flush()
+    assert.deepEqual(host.replies, [[790, 1, '1']])
+  })
+
+  test('calendar update loses foreground ownership even if the same page becomes visible again', async () => {
+    const lookup = Promise.withResolvers()
+    let writes = 0
+    const host = setup({ writeCalendarEvent: async (_context, _command, active) => {
+      assert.equal(active(), true)
+      await lookup.promise
+      if (!active()) throw new Error('已取消同步')
+      writes++
+      return '420'
+    } })
+    host.show()
+    host.enqueue({ id: 791, op: 'calendarSyncWrite', value: '{}' })
+    await host.flush()
+    host.page.onPageHide()
+    host.page.onPageShow()
+    lookup.resolve()
+    await host.flush()
+    assert.equal(writes, 0)
+    assert.ok(host.replies.some(([id, outcome]) => id === 791 && outcome === 0))
   })
 
   test('photo picker waits for foreground before reading and checks queued account reset first', async () => {

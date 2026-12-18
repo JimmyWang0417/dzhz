@@ -23,6 +23,7 @@ import java.io.File
 internal class AppScheduleHost(
     private val context: Context,
     private val loginState: AppLoginState,
+    override val systemCalendarWriter: SystemCalendarWriter? = null,
 ) : ScheduleHost {
 
     private val app get() = context.applicationContext

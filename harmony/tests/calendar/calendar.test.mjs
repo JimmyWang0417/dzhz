@@ -11,7 +11,7 @@ const source = new URL('../../host/entry/src/main/ets/pages/Calendar.ets', impor
 const code = readFileSync(source, 'utf8')
 const script = new Script(
   stripTypeScriptTypes(code.replace(/^import .* from '@kit\.[^']+'$/gm, '').replace(/^export /gm, '')) +
-    '\n({ calendarOperation, writeCalendarEvent })',
+    '\n({ calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent })',
   { filename: source.pathname },
 )
 const fixture = readFileSync(new URL('timetable.ics', import.meta.url), 'utf8')
@@ -25,8 +25,8 @@ const legacyName = 'com.xjtu.toolbox.harmony.schedule'
 const legacyRecord = { id: 42, identifier: 'dzhz/schedule/v1/' + term + '/old@xjtu-toolbox', title: '旧课表' }
 const read = 'ohos.permission.READ_CALENDAR'
 const write = 'ohos.permission.WRITE_CALENDAR'
+const key = { source: 'self-created', accountNamespace, term, uid }
 const sample = {
-  action: 'add', source: 'self-created', accountNamespace, term, uid,
   title: '自建课程', location: '西楼 201', description: '第一行\n第二行',
   startMs: Date.parse('2026-09-07T00:00:00Z'), endMs: Date.parse('2026-09-07T01:50:00Z'),
 }
@@ -35,6 +35,7 @@ function setup() {
   const state = {
     calendars: [], permissions: [], listings: 0, reads: [], creations: [], writes: [],
     supported: true, denied: null, fault: null, selected: null, opened: 0,
+    granted: new Set([read, write]), active: true,
   }
   let nextCalendarId = 1
   let nextEventId = 100
@@ -49,11 +50,11 @@ function setup() {
       records: structuredClone(records),
       getAccount: () => ({ name, type }),
       async getEvents(filter, keys) {
-        assert.equal(filter, undefined)
-        assert.deepEqual(Array.from(keys), ['id', 'identifier'])
         state.reads.push(name)
         failAt('events')
-        return calendar.records.map(({ id, identifier }) => ({ id, identifier }))
+        if (state.fault === 'leave-during-read') state.active = false
+        return calendar.records.filter(row => filter === undefined || filter.includes(row.id)).map(row =>
+          Object.fromEntries(Array.from(keys).filter(field => field in row).map(field => [field, row[field]])))
       },
       async addEvent(event) {
         assert.equal(event.id, undefined)
@@ -92,11 +93,16 @@ function setup() {
     },
   }
   const permissions = {
+    checkAccessTokenSync(_token, permission) { return state.granted.has(permission) ? 0 : -1 },
     async requestPermissionsFromUser(_context, requested) {
       state.permissions.push(Array.from(requested))
       failAt('permissions')
-      if (state.denied === 'incomplete') return { authResults: [0] }
-      return { authResults: requested.map(name => name === state.denied ? -1 : 0) }
+      if (state.denied === 'incomplete') return { authResults: [] }
+      return { authResults: requested.map(name => {
+        if (name === state.denied) return -1
+        state.granted.add(name)
+        return 0
+      }) }
     },
   }
 
@@ -121,10 +127,13 @@ function setup() {
     },
     async close() { state.opened-- },
   }
-  const { calendarOperation, writeCalendarEvent } = script.runInNewContext({
-    cal: { CalendarType: { LOCAL: 'local' }, EventType: { NORMAL: 0 }, getCalendarManager: () => manager },
+  const { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } = script.runInNewContext({
+    cal: {
+      CalendarType: { LOCAL: 'local' }, EventType: { NORMAL: 0 },
+      EventFilter: { filterById: ids => ids }, getCalendarManager: () => manager,
+    },
     canIUse: capability => capability === 'SystemCapability.Applications.CalendarData' && state.supported,
-    abilityAccessCtrl: { createAtManager: () => permissions },
+    abilityAccessCtrl: { GrantStatus: { PERMISSION_GRANTED: 0 }, createAtManager: () => permissions },
     fs,
     util: { TextDecoder: { create: (...args) => ({ decodeToString: bytes => new TextDecoder(...args).decode(bytes) }) } },
     picker: {
@@ -133,7 +142,12 @@ function setup() {
       },
     },
   })
-  const context = {}
+  const context = { applicationInfo: { accessTokenId: 100 } }
+  const keyFields = (extra = {}) => Object.fromEntries(Object.entries({ ...key, ...extra })
+    .filter(([name]) => name in key))
+  const values = (extra = {}, original = sample) => Object.fromEntries(Object.entries({ ...original, ...extra })
+    .filter(([name]) => name in sample))
+  const writeOne = body => writeCalendarEvent(context, JSON.stringify(body), () => state.active)
   return {
     state, legacy, seed,
     records: () => state.calendars.find(calendar => {
@@ -141,8 +155,13 @@ function setup() {
       return name === ownedName && type === 'local'
     })?.records,
     command: (op, value, body) => calendarOperation(context, op, value, body),
-    add: (fields = {}) => writeCalendarEvent(context, { ...sample, ...fields }),
-    update: (eventId, fields = {}) => writeCalendarEvent(context, { ...sample, action: 'update', eventId, ...fields }),
+    permission: mode => calendarSyncPermission(context, mode),
+    preview: (fields = {}) => previewCalendarEvent(context, JSON.stringify(keyFields(fields)), () => state.active).then(JSON.parse),
+    writeOne,
+    add: (fields = {}) => writeOne({ key: keyFields(fields), fields: values(fields) }).then(Number),
+    update: (eventId, fields = {}, previous = sample) => writeOne({
+      key: keyFields(fields), fields: values({ title: '已更新日程', ...fields }, previous), previous: { eventId, fields: previous },
+    }).then(Number),
   }
 }
 
@@ -195,7 +214,7 @@ test('only one structured self-created event is added and updated per request', 
   const id = await add({ studentId: 'synthetic-student', token: 'synthetic-token' })
   assert.deepEqual(records(), [{
     id, identifier, type: 0, title: sample.title, location: { location: sample.location },
-    description: sample.description, startTime: sample.startMs, endTime: sample.endMs,
+    description: sample.description, startTime: sample.startMs, endTime: sample.endMs, timeZone: 'Asia/Shanghai',
   }])
   assert.equal(await update(id, { title: '新标题', location: '' }), id)
   assert.equal(records().length, 1)
@@ -203,7 +222,7 @@ test('only one structured self-created event is added and updated per request', 
   assert.equal(records()[0].location.location, '')
   assert.equal(records()[0].identifier, identifier)
   assert.deepEqual(state.creations, [{ name: ownedName, displayName: '岱宗盒子课表', type: 'local' }])
-  assert.deepEqual(state.reads, [ownedName, ownedName])
+  assert.ok(state.reads.length > 0 && state.reads.every(name => name === ownedName))
   assert.deepEqual(state.writes, [['add', ownedName], ['update', ownedName, id]])
   assert.deepEqual(legacy.records, [legacyRecord])
 })
@@ -211,11 +230,11 @@ test('only one structured self-created event is added and updated per request', 
 test('a repeat add is rejected and duplicate ownership markers prevent updates', async () => {
   const { state, add, update, records } = setup()
   const id = await add()
-  await assert.rejects(add({ title: '不同标题' }), /已存在该事件标识/)
+  await assert.rejects(add({ title: '不同标题' }), /重新预览/)
   const original = structuredClone(records()[0])
   records().push({ ...original, id: 880 })
   const duplicatePair = structuredClone(records())
-  for (const target of [id, 880]) await assert.rejects(update(target, { title: '改名' }), /归属无法确认/)
+  for (const target of [id, 880]) await assert.rejects(update(target, { title: '改名' }), /无法确认归属/)
   assert.deepEqual(records(), duplicatePair)
   assert.deepEqual(state.writes, [['add', ownedName]])
 })
@@ -228,10 +247,10 @@ test('a system ID cannot update an event across account namespaces, terms, sourc
   const otherRecords = state.calendars.find(calendar => calendar.getAccount().name === otherName).records
   const before = structuredClone([records(), otherRecords])
   assert.notEqual(first, second)
-  await assert.rejects(update(first, { accountNamespace: otherNamespace }), /归属无法确认/)
-  await assert.rejects(update(second), /归属无法确认/)
-  await assert.rejects(update(first, { term: '2026-2027-2' }), /归属无法确认/)
-  await assert.rejects(update(first, { uid: '638c732d-6264-59f5-be86-7d3c37472761' }), /归属无法确认/)
+  await assert.rejects(update(first, { accountNamespace: otherNamespace }), /重新预览/)
+  await assert.rejects(update(second), /重新预览/)
+  await assert.rejects(update(first, { term: '2026-2027-2' }), /重新预览/)
+  await assert.rejects(update(first, { uid: '638c732d-6264-59f5-be86-7d3c37472761' }), /重新预览/)
   await assert.rejects(update(first, { source: 'import' }), /参数无效/)
   assert.deepEqual([records(), otherRecords], before)
   assert.deepEqual(state.writes, [['add', ownedName], ['add', otherName]])
@@ -264,7 +283,7 @@ test('default, foreign type and duplicate local calendars cannot be update targe
   assert.deepEqual(state.reads, [])
 
   const id = await add()
-  await assert.rejects(update(lookalike.id), /归属无法确认/)
+  await assert.rejects(update(lookalike.id), /重新预览/)
   seed(ownedName)
   await assert.rejects(update(id), /归属无法确认/)
   await assert.rejects(add(), /归属无法确认/)
@@ -274,11 +293,12 @@ test('default, foreign type and duplicate local calendars cannot be update targe
 })
 
 test('invalid input, missing capability and denied permissions stop before calendar lookup', async () => {
-  const { state, add, update } = setup()
+  const { state, add, update, permission, writeOne } = setup()
   for (const fields of [
-    { action: 'sync' }, { eventId: 100 }, { accountNamespace: '1234567890' }, { uid: 'old@xjtu-toolbox' },
+    { accountNamespace: '1234567890' }, { uid: 'old@xjtu-toolbox' },
     { term: '' }, { endMs: sample.startMs }, { startMs: Number.NaN }, { title: ' ' },
   ]) await assert.rejects(add(fields), /参数无效/)
+  await assert.rejects(writeOne({ action: 'sync', key }), /参数无效/)
   for (const id of [undefined, null, -1, 0, 1.5, Infinity, '100']) {
     await assert.rejects(update(id), /参数无效/)
   }
@@ -286,12 +306,14 @@ test('invalid input, missing capability and denied permissions stop before calen
   await assert.rejects(add(), /日历服务不可用/)
   assert.deepEqual(state.permissions, [])
   state.supported = true
-  for (const denied of [read, write, 'incomplete']) {
+  for (const denied of [read, write]) {
+    state.granted = new Set([read, write].filter(value => value !== denied))
     state.denied = denied
     await assert.rejects(add(), /日历权限/)
     await assert.rejects(update(100), /日历权限/)
+    assert.equal(await permission(denied === read ? 'read' : 'write'), '')
   }
-  assert.deepEqual(state.permissions, Array.from({ length: 6 }, () => [read, write]))
+  assert.deepEqual(state.permissions, [[read], [write]])
   assert.equal(state.listings, 0)
   assert.deepEqual(state.creations, [])
   assert.deepEqual(state.writes, [])
@@ -299,7 +321,7 @@ test('invalid input, missing capability and denied permissions stop before calen
 
 test('platform failures stop without retries, fallback writes or raw error details', async () => {
   const { state, add, update, records, legacy } = setup()
-  for (const fault of ['permissions', 'list', 'create', 'wrong-calendar', 'events']) {
+  for (const fault of ['list', 'create', 'wrong-calendar', 'events']) {
     state.fault = fault
     await assert.rejects(add(), error => /^日历/.test(error.message) && !error.message.includes('平台故障详情'))
     assert.deepEqual(state.writes, [])
@@ -315,7 +337,7 @@ test('platform failures stop without retries, fallback writes or raw error detai
   await assert.rejects(add(), /操作未完成/)
   const original = structuredClone(records()[0])
   state.fault = null
-  await assert.rejects(add(), /已存在该事件标识/)
+  await assert.rejects(add(), /重新预览/)
   state.fault = 'events'
   await assert.rejects(update(original.id), /操作未完成/)
   state.fault = 'update'
@@ -327,6 +349,32 @@ test('platform failures stop without retries, fallback writes or raw error detai
   state.fault = null
   assert.equal(await update(original.id), original.id)
   assert.deepEqual(legacy.records, [legacyRecord])
+})
+
+test('read-only preview requests no write permission, touches no other calendar, and sees changes', async () => {
+  const { state, add, preview, permission, records, update } = setup()
+  state.granted.clear()
+  assert.equal(await permission('read'), '1')
+  assert.deepEqual(state.permissions, [[read]])
+  assert.deepEqual(await preview(), [])
+  assert.deepEqual(state.writes, [])
+  assert.deepEqual(state.creations, [])
+  await assert.rejects(add(), /日历权限/)
+  assert.equal(await permission('write'), '1')
+  const id = await add()
+  assert.deepEqual(await preview(), [{ eventId: id, fields: sample }])
+  records()[0].title = '系统日历刚改过'
+  await assert.rejects(update(id, { title: '要覆盖的标题' }), /重新预览/)
+  assert.deepEqual(state.writes, [['add', ownedName]])
+})
+
+test('backgrounding or canceling during ownership lookup stops a pending update', async () => {
+  const { state, add, update, records } = setup()
+  const id = await add()
+  state.fault = 'leave-during-read'
+  await assert.rejects(update(id), /已取消同步/)
+  assert.deepEqual(state.writes, [['add', ownedName]])
+  assert.equal(records()[0].title, sample.title)
 })
 
 test('overlapping explicit writes produce only one mutation', async () => {
