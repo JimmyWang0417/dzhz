@@ -12,6 +12,7 @@ internal class PhoneLms(
     private val identity: LmsIdentity,
     private val files: HarmonyLmsFiles? = null,
     private val replayDownloads: HarmonyReplayDownloads? = null,
+    private val postReceipt: suspend (LmsMessageApi.Receipt) -> Int,
     private val rmsRequest: suspend (LmsReplayRequest.Rms) -> JsonObject?,
 ) : LmsSource {
     private var replayVersion: Long? = null
@@ -87,58 +88,33 @@ internal class PhoneLms(
     override suspend fun activityDetail(activityId: Int, brief: LmsActivity?) =
         readActivity { it.detail(activityId, brief) }
 
-    override suspend fun courseBulletins(courseId: Int) =
-        request("api/courses/$courseId/bulletins").requireArr("bulletins").map { extractBulletin(it.jsonObject, courseId) }
-
-    private fun bulletinPath(org: Boolean) = if (org) "api/org-bulletin/bulletins" else "api/course-bulletins"
-
-    private suspend fun bulletins(org: Boolean, page: Int): List<LmsBulletin> {
-        val conditions = encodeUrlComponent("""{"start_date":null,"end_date":null,"keyword":""}""")
-        val path = "${bulletinPath(org)}?page=$page&page_size=$LMS_MESSAGE_PAGE_SIZE&conditions=$conditions"
-        return request(path).requireArr("bulletins").map {
-            val row = it.jsonObject
-            extractBulletin(row, if (org) 0 else row["course_id"].safeInt())
-        }
-    }
-
-    override suspend fun orgBulletins(page: Int) = bulletins(true, page)
-    override suspend fun allCourseBulletins(page: Int) = bulletins(false, page)
-
-    override suspend fun unreadBulletinIds(org: Boolean): Set<Int> {
-        val filter = encodeUrlComponent("""{"unread":true}""")
-        return request("${bulletinPath(org)}?fields=id&conditions=$filter").requireArr("bulletins")
-            .mapNotNullTo(mutableSetOf()) { it.jsonObject["id"].safeIntOrNull() }
-    }
-
     override val supportsMessages = true
 
-    private suspend fun notificationsPath(suffix: String = ""): String {
-        val uid = currentUserId() ?: throw Expired()
-        val filters = LmsNotificationGroups.ALL.flatMap { it.types }.joinToString("&") { "types=" + encodeUrlComponent(it) }
-        return "ntf/users/$uid/notifications$suffix?$filters"
-    }
+    private val messages = LmsMessageApi(
+        read = { request(it) },
+        user = { currentUserId() },
+        organization = {
+            val version = identity.verify { profileId() }
+            val index = LmsIndexProfile.parse(http.request("$LMS_SITE_URL/${LmsIndexProfile.PATH}", null))
+            identity.checkVersion(version)
+            index.orgId.takeIf { index.id == profileId() }.also { identity.checkVersion(version) }
+        },
+        post = { receipt ->
+            val version = identity.verify { profileId() }
+            postReceipt(receipt).also { identity.checkVersion(version) }
+        },
+    )
 
-    override suspend fun notifications(offset: Int): List<LmsNotification> {
-        val path = notificationsPath() + "&limit=$LMS_MESSAGE_PAGE_SIZE&offset=$offset&additionalFields=total_count&removed=only_mobile"
-        return request(path).requireArr("notifications").map { extractNotification(it.jsonObject) }
-    }
-
-    override suspend fun unreadNotificationCount(): Int =
-        request(notificationsPath("/unread-count"))["unread_count"].safeIntOrNull() ?: error("无法获取未读消息数")
-
-    override suspend fun forumCategoryTopics(categoryId: Int, page: Int): LmsForumCategoryResult {
-        val filter = encodeUrlComponent("""{"topic_sort_by":{"predicate":"lastUpdatedDate","reverse":true}}""")
-        val fields = "id,title,created_by(id,name,nickname,comment),group_id,created_at,updated_at,content," +
-            "read_replies(reply_id),reply_count,unread_reply_count,like_count,current_user_read,current_user_liked," +
-            "in_common_category,enrollments(roles,aliases),has_matched_replies,uploads"
-        val data = request("api/forum/categories/$categoryId?conditions=$filter&fields=$fields&page=$page").requireObj("result")
-        val topics = data.requireArr("topics").map { extractForumTopic(it.jsonObject, categoryId) }
-        return LmsForumCategoryResult(data["page"].safeInt(page), data["page_size"].safeInt(10),
-            data["pages"].safeInt(1), data["total"].safeInt(topics.size), topics)
-    }
-
-    override suspend fun forumTopicReplies(topicId: Int) =
-        request("api/forum/topics/$topicId/replies").requireArr("result").map { extractForumReply(it.jsonObject, topicId) }
+    override suspend fun courseBulletins(courseId: Int) = messages.courseBulletins(courseId)
+    override suspend fun orgBulletins(page: Int) = messages.bulletins(true, page)
+    override suspend fun allCourseBulletins(page: Int) = messages.bulletins(false, page)
+    override suspend fun unreadBulletinIds(org: Boolean) = messages.unreadBulletinIds(org)
+    override suspend fun notifications(offset: Int) = messages.notifications(offset)
+    override suspend fun unreadNotificationCount() = messages.unreadNotificationCount()
+    override suspend fun markBulletinRead(bulletin: LmsBulletin) = messages.markBulletinRead(bulletin)
+    override suspend fun markNotificationsRead() = messages.markNotificationsRead()
+    override suspend fun forumCategoryTopics(categoryId: Int, page: Int) = messages.forumCategoryTopics(categoryId, page)
+    override suspend fun forumTopicReplies(topicId: Int) = messages.forumTopicReplies(topicId)
 
     override suspend fun htmlToPlainText(html: String) = com.xjtu.toolbox.lms.htmlToPlainText(html)
 

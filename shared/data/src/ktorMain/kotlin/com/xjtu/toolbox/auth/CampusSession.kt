@@ -34,6 +34,7 @@ import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.card.CampusCardReply
 import com.xjtu.toolbox.coupon.CouponProtocol
 import com.xjtu.toolbox.lms.LmsLogin
+import com.xjtu.toolbox.lms.LmsMessageApi
 import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.webvpn.WebVpnUrl
@@ -759,6 +760,12 @@ internal class CampusSession(
             LoginType.CAMPUS_CARD, CasRequest(endpoint.url, endpoint.headers, json = json),
             interactive, sameOriginOnly = true, payment = endpoint,
         ).casText()
+    }
+
+    internal suspend fun markLmsRead(receipt: LmsMessageApi.Receipt): Int = inSession {
+        val headers = mapOf("Referer" to "${LmsLogin.BASE_URL}/user/courses", "Accept" to "application/json, text/plain, */*")
+        val request = CasRequest("${LmsLogin.BASE_URL}/${receipt.path}", headers, form = emptyList())
+        requestSite(LoginType.LMS, request, interactive = false, sameOriginOnly = true).code
     }
 
     internal suspend fun readCard(url: String): CampusCardReply = inSession {

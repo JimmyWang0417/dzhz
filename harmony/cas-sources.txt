@@ -74,6 +74,8 @@
 **/lms/LmsHtml.kt
 **/lms/LmsActivityMedia.kt
 **/lms/LmsActivityReader.kt
+**/lms/LmsIndexProfile.kt
+**/lms/LmsMessageApi.kt
 **/lms/LmsAttachments.kt
 **/lms/LmsCourseCatalog.kt
 **/lms/LmsParsers.kt

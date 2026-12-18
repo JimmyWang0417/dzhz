@@ -10,15 +10,8 @@ import kotlinx.serialization.json.JsonObject
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.util.safeParseJsonObject
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-
-/** 公告列表的查询条件，照新站公告页。 */
-private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"keyword":""}"""
-
-/** 学生能收到的学堂消息类型（消息接口要客户端点名），分组见 [LmsNotificationGroups]。 */
-private val NOTIFICATION_TYPES = LmsNotificationGroups.ALL.flatMap { it.types }
 
 // ════════════════════════════════════════
 //  LmsApi — 思源学堂 API 封装
@@ -51,25 +44,7 @@ class LmsApi(private val site: SiteSession) {
         if (cachedUserInfo != null && !refresh) return cachedUserInfo!!
 
         val page = getIndexPage()
-        val userBlock = extractJsBlock(page, "user", "dept")
-        val deptBlock = extractJsBlock(page, "dept", "locale")
-
-        val info = LmsUserInfo(
-            id = extractJsKeyValue(userBlock, "id")?.toIntOrNull() ?: 0,
-            name = extractJsKeyValue(userBlock, "name") ?: "",
-            userNo = extractJsKeyValue(userBlock, "userNo") ?: "",
-            orgId = extractJsKeyValue(userBlock, "orgId")?.toIntOrNull() ?: 0,
-            mobile = extractJsKeyValue(userBlock, "mobile") ?: "",
-            orgName = extractJsKeyValue(userBlock, "orgName") ?: "",
-            orgCode = extractJsKeyValue(userBlock, "orgCode") ?: "",
-            role = extractJsKeyValue(userBlock, "role") ?: "",
-            hasAiAbility = extractJsKeyValue(userBlock, "hasAiAbility") == "true",
-            dept = LmsDepartment(
-                id = extractJsKeyValue(deptBlock, "id")?.toIntOrNull() ?: 0,
-                name = extractJsKeyValue(deptBlock, "name") ?: "",
-                code = extractJsKeyValue(deptBlock, "code") ?: ""
-            )
-        )
+        val info = LmsIndexProfile.parse(page)
         // 2.0 的 /user/index 不一定还是旧版服务端页面，取不到 id 就退到 /api/profile（#826 记的 uid 来源）
         val resolved = if (info.id == 0) {
             getJson("$baseUrl/api/profile")?.let { p ->
@@ -115,71 +90,22 @@ class LmsApi(private val site: SiteSession) {
 
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
 
-    /** 全校公告第 [page] 页（新到旧）；不属于哪门课，courseId 记 0。 */
-    suspend fun getOrgBulletins(page: Int = 1): List<LmsBulletin> =
-        pageOf("$baseUrl/api/org-bulletin/bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
-            .map { extractBulletin(it, 0, baseUrl) }
+    private val messages = LmsMessageApi(
+        read = { path -> requireJson(authenticatedRequest("$baseUrl/$path").get().build()) },
+        user = { getUserInfo().id },
+        organization = { getUserInfo().orgId },
+        post = { receipt -> postStatus("$baseUrl/${receipt.path}") },
+    )
 
-    /** 所有课程公告的汇总第 [page] 页，每条带自己的课程 id。 */
-    suspend fun getAllCourseBulletins(page: Int = 1): List<LmsBulletin> =
-        pageOf("$baseUrl/api/course-bulletins", "bulletins", page, "conditions" to BULLETIN_CONDITIONS)
-            .map { extractBulletin(it, it.get("course_id").safeInt(), baseUrl) }
-
-    /** 未读公告的 id：[org] = 全校公告，否则课程公告。 */
-    suspend fun unreadBulletinIds(org: Boolean): Set<Int> {
-        val url = (if (org) "$baseUrl/api/org-bulletin/bulletins" else "$baseUrl/api/course-bulletins").toHttpUrl().newBuilder()
-            .addQueryParameter("fields", "id")
-            .addQueryParameter("conditions", """{"unread":true}""")
-            .build().toString()
-        return getJson(url)?.arr("bulletins").orEmpty().mapNotNullTo(HashSet()) { it.safeObject()?.get("id")?.safeInt() }
-    }
-
-    /**
-     * 用户打开公告时标记已读（新站同一时机）：课程公告 `POST /api/bulletins/{id}/read?org_id=`，
-     * 全校公告 `POST /api/org-bulletin/bulletins/{id}/read`，成功都回 201。后台拉取一律不标。
-     */
-    suspend fun markBulletinRead(bulletin: LmsBulletin): Boolean {
-        val url = if (bulletin.courseId == 0) "$baseUrl/api/org-bulletin/bulletins/${bulletin.id}/read"
-        else "$baseUrl/api/bulletins/${bulletin.id}/read".toHttpUrl().newBuilder()
-            .addQueryParameter("org_id", getUserInfo().orgId.toString()).build().toString()
-        return postStatus(url) in 200..299
-    }
-
-    /** 学堂消息第 [offset] 条起的 [limit] 条（新到旧），类型照新站学生能看到的那几组。 */
-    suspend fun getNotifications(offset: Int = 0, limit: Int = LMS_MESSAGE_PAGE_SIZE): List<LmsNotification> {
-        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications".toHttpUrl().newBuilder()
-            .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("offset", offset.toString())
-            .addQueryParameter("additionalFields", "total_count")
-            .addQueryParameter("removed", "only_mobile")
-        NOTIFICATION_TYPES.forEach { builder.addQueryParameter("types", it) }
-        val data = getJson(builder.build().toString()) ?: throw RuntimeException("获取学堂消息失败")
-        return data.arr("notifications").orEmpty().mapNotNull { it.safeObject()?.let(::extractNotification) }
-    }
-
-    /** 学堂消息的未读数。 */
-    suspend fun unreadNotificationCount(): Int {
-        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/unread-count".toHttpUrl().newBuilder()
-        NOTIFICATION_TYPES.forEach { builder.addQueryParameter("types", it) }
-        return getJson(builder.build().toString())?.get("unread_count").safeInt()
-    }
-
-    /** 把这些类型的消息全部标成已读（新站按类型批量标，没有按条的接口）。 */
-    suspend fun markNotificationsRead(types: Collection<String> = NOTIFICATION_TYPES): Boolean {
-        val builder = "$baseUrl/ntf/users/${getUserInfo().id}/notifications/read".toHttpUrl().newBuilder()
-        types.forEach { builder.addQueryParameter("types", it) }
-        return postStatus(builder.build().toString()) in 200..299
-    }
-
-    /** 新站分页接口的一页。 */
-    private suspend fun pageOf(url: String, key: String, page: Int, vararg query: Pair<String, String>): List<JsonObject> {
-        val builder = url.toHttpUrl().newBuilder()
-            .addQueryParameter("page", page.toString())
-            .addQueryParameter("page_size", LMS_MESSAGE_PAGE_SIZE.toString())
-        query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
-        val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
-        return data.arr(key).orEmpty().mapNotNull { it.safeObject() }
-    }
+    suspend fun getOrgBulletins(page: Int = 1) = messages.bulletins(true, page)
+    suspend fun getAllCourseBulletins(page: Int = 1) = messages.bulletins(false, page)
+    suspend fun unreadBulletinIds(org: Boolean) = messages.unreadBulletinIds(org)
+    suspend fun markBulletinRead(bulletin: LmsBulletin) = messages.markBulletinRead(bulletin)
+    suspend fun getNotifications(offset: Int = 0, limit: Int = LMS_MESSAGE_PAGE_SIZE) =
+        messages.notifications(offset, limit)
+    suspend fun unreadNotificationCount() = messages.unreadNotificationCount()
+    suspend fun markNotificationsRead(types: Collection<String> = LMS_NOTIFICATION_TYPES) =
+        messages.markNotificationsRead(types)
 
     /** 无请求体的 POST，只要状态码。 */
     private suspend fun postStatus(url: String): Int {
@@ -187,22 +113,7 @@ class LmsApi(private val site: SiteSession) {
         return site.executeWithReAuth(req).use { it.code }
     }
 
-    /**
-     * 获取课程公告列表
-     */
-    suspend fun getCourseBulletins(courseId: Int): List<LmsBulletin> {
-        val data = requireJson(authenticatedRequest("$baseUrl/api/courses/$courseId/bulletins").get().build())
-        val bulletins = data.arr("bulletins") ?: throw LmsBadResponse("课程公告响应缺少 bulletins，顶层键=${data.keys}")
-        return bulletins.mapNotNull { elem ->
-            try {
-                val obj = elem.jsonObject
-                extractBulletin(obj, courseId, baseUrl)
-            } catch (e: Exception) {
-                Log.w(TAG, "getCourseBulletins: skip bad bulletin", e)
-                null
-            }
-        }
-    }
+    suspend fun getCourseBulletins(courseId: Int) = messages.courseBulletins(courseId)
 
     /**
      * 获取活动详细信息
@@ -224,54 +135,8 @@ class LmsApi(private val site: SiteSession) {
 
     suspend fun getUserSubmitCount(activityId: Int): Int = activities.submitCount(activityId)
 
-    /**
-     * 获取讨论区分区下的帖子列表
-     * URL 参照 HAR 抓包：/api/forum/categories/{categoryId}
-     */
-    suspend fun getForumCategoryTopics(categoryId: Int, page: Int = 1): LmsForumCategoryResult {
-        val conditions = """{"topic_sort_by":{"predicate":"lastUpdatedDate","reverse":true}}"""
-        val encodedConditions = java.net.URLEncoder.encode(conditions, "UTF-8")
-        val fields = "id,title,created_by(id,name,nickname,comment),group_id,created_at,updated_at,content,read_replies(reply_id),reply_count,unread_reply_count,like_count,current_user_read,current_user_liked,in_common_category,enrollments(roles,aliases),has_matched_replies,uploads"
-        val url = "$baseUrl/api/forum/categories/$categoryId?conditions=$encodedConditions&fields=$fields&page=$page"
-        val data = requireJson(authenticatedRequest(url).get().build())
-        val result = data.get("result").safeObject() ?: throw LmsBadResponse("讨论区响应缺少 result，顶层键=${data.keys}")
-
-        val topics = result.arr("topics")?.mapNotNull { elem ->
-            try {
-                val obj = elem.jsonObject
-                extractForumTopic(obj, categoryId)
-            } catch (e: Exception) {
-                Log.w(TAG, "getForumCategoryTopics: skip bad topic", e)
-                null
-            }
-        }.orEmpty()
-
-        return LmsForumCategoryResult(
-            page = result.get("page").safeInt(page),
-            pageSize = result.get("page_size").safeInt(10),
-            pages = result.get("pages").safeInt(1),
-            total = result.get("total").safeInt(topics.size),
-            topics = topics
-        )
-    }
-
-    /**
-     * 获取帖子的回复列表
-     * URL: /api/forum/topics/{topicId}/replies
-     */
-    suspend fun getTopicReplies(topicId: Int): List<LmsForumReply> {
-        val data = requireJson(authenticatedRequest("$baseUrl/api/forum/topics/$topicId/replies").get().build())
-        val result = data.arr("result") ?: throw LmsBadResponse("回复列表响应缺少 result，顶层键=${data.keys}")
-        return result.mapNotNull { elem ->
-            try {
-                val obj = elem.jsonObject
-                extractForumReply(obj, topicId)
-            } catch (e: Exception) {
-                Log.w(TAG, "getTopicReplies: skip bad reply", e)
-                null
-            }
-        }
-    }
+    suspend fun getForumCategoryTopics(categoryId: Int, page: Int = 1) = messages.forumCategoryTopics(categoryId, page)
+    suspend fun getTopicReplies(topicId: Int) = messages.forumTopicReplies(topicId)
 
     // ── 内部方法 ──────────────────────
 
@@ -339,7 +204,7 @@ class LmsApi(private val site: SiteSession) {
     }
 
     private suspend fun getIndexPage(): String {
-        val req = authenticatedRequest("$baseUrl/user/index").get().build()
+        val req = authenticatedRequest("$baseUrl/${LmsIndexProfile.PATH}").get().build()
         val resp = site.executeWithReAuth(req)
         return resp.body?.use { it.string() } ?: ""
     }
@@ -387,42 +252,4 @@ class LmsApi(private val site: SiteSession) {
             .url(url)
             .header("Referer", "$baseUrl/user/courses")
             .header("Accept", "application/json, text/plain, */*")
-
-
-    // ── JavaScript 解析工具 ──────────────
-
-    /**
-     * 从 HTML 页面中提取 globalData 的 JS 对象块
-     * 例如: user: { id: 123, name: "张三" }, dept: { ... }
-     */
-    private fun extractJsBlock(page: String, key: String, nextKey: String): String {
-        val pattern = Regex(
-            """${Regex.escape(key)}\s*:\s*\{(?<body>.*?)\}\s*,\s*${Regex.escape(nextKey)}\s*:""",
-            RegexOption.DOT_MATCHES_ALL
-        )
-        return pattern.find(page)?.groups?.get("body")?.value ?: ""
-    }
-
-    /**
-     * 从 JS 对象块中提取键值对
-     */
-    private fun extractJsKeyValue(block: String, key: String): String? {
-        if (block.isEmpty()) return null
-        val pattern = Regex(
-            """${Regex.escape(key)}\s*:\s*(?<value>"(?:\\.|[^"])*"|true|false|null|None|-?\d+(?:\.\d+)?)"""
-        )
-        val match = pattern.find(block) ?: return null
-        return parseJsScalar(match.groups["value"]!!.value)
-    }
-
-    private fun parseJsScalar(raw: String): String? {
-        val value = raw.trim()
-        if (value.startsWith("\"") && value.endsWith("\"")) {
-            return value.substring(1, value.length - 1)
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\")
-        }
-        if (value == "null" || value == "None") return null
-        return value  // true/false/numbers as string
-    }
 }

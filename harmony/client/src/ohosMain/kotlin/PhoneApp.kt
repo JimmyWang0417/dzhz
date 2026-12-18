@@ -249,7 +249,9 @@ internal fun PhoneApp(rootBack: RootBack) {
             val lmsIdentity = remember(epoch) { LmsIdentity() }
             fun lmsSource(
                 transport: Transport, files: HarmonyLmsFiles? = null, replays: HarmonyReplayDownloads? = null,
-            ) = PhoneLms(transport, lmsIdentity, files, replays) { request ->
+            ) = PhoneLms(transport, lmsIdentity, files, replays, postReceipt = { receipt ->
+                accounts.withAccount(epoch) { it.markLmsRead(receipt) }
+            }) { request ->
                 accounts.withAccount(epoch) { campusPublicClient.readLmsReplay(request) }
             }
             val lms = remember(epoch) { lmsSource(http) }

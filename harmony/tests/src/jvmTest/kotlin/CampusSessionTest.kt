@@ -330,6 +330,46 @@ class CampusSessionTest {
     }
 
     @Test
+    fun lmsReadReceiptsNeverReplayOnExpiryOrRedirect() = runBlocking {
+        var signIns = 0
+        var writes = 0
+        withSession(handler = { request ->
+            when {
+                request.url.toString().substringBefore('?') == LmsLogin.AUTH_URL -> {
+                    signIns++
+                    val state = assertNotNull(request.url.parameters["state"])
+                    redirect(LmsLogin.REDIRECT_URI + "?code=synthetic&state=$state")
+                }
+                request.url.encodedPath == "/auth/callback" -> respond("synthetic LMS callback")
+                request.url == Url(LmsLogin.TOKEN_URL) -> respond("""{"access_token":"synthetic"}""")
+                request.url.encodedPath == "/next/api/login" ->
+                    respond("", headers = headersOf(LmsLogin.SESSION_HEADER, "synthetic-session"))
+                request.url.encodedPath == "/api/org-bulletin/bulletins/9/read" -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("", request.bodyText())
+                    when (++writes) {
+                        1 -> respond("", HttpStatusCode.Created)
+                        2 -> redirect("https://example.invalid/")
+                        else -> respond("", HttpStatusCode.Unauthorized)
+                    }
+                }
+                else -> error("Unexpected fixture request")
+            }
+        }) { session ->
+            val messages = com.xjtu.toolbox.lms.LmsMessageApi(
+                read = { error("unexpected read") }, user = { 123 }, organization = { null },
+                post = session::markLmsRead,
+            )
+            val bulletin = com.xjtu.toolbox.lms.LmsBulletin(id = 9)
+            assertTrue(messages.markBulletinRead(bulletin))
+            assertFailsWith<IOException> { messages.markBulletinRead(bulletin) }
+            assertFailsWith<AuthExpiredException> { messages.markBulletinRead(bulletin) }
+            assertEquals(3, writes)
+            assertEquals(1, signIns)
+        }
+    }
+
+    @Test
     fun emptyLmsPostSendsValidJsonAndBusinessForbiddenKeepsTheSite() = runBlocking {
         var signIns = 0
         val query = LmsLogin.BASE_URL + "/api/fixture"
