@@ -1,3 +1,5 @@
+// Parse Kotlin enum names before the SDK headers define EOF and HUGE as macros.
+#include "libkn_api.h"
 #include <napi/native_api.h>
 #include <cstdint>
 #include <mutex>
@@ -5,7 +7,6 @@
 #include <vector>
 #include <new>
 #include <string>
-#include "libkn_api.h"
 
 namespace {
 struct Subscription {
