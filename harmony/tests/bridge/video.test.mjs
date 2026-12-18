@@ -86,7 +86,7 @@ function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
       BufferingInfoType: { BUFFERING_START: 1, BUFFERING_END: 2 },
     },
     audio: {
-      StreamUsage: { STREAM_USAGE_MOVIE: 1 },
+      StreamUsage: { STREAM_USAGE_MOVIE: 1, STREAM_USAGE_MUSIC: 2 },
       InterruptMode: { SHARE_MODE: 0 },
       InterruptHint: { INTERRUPT_HINT_PAUSE: 1, INTERRUPT_HINT_STOP: 2 },
     },
@@ -251,4 +251,50 @@ test('an earlier window token cannot restore orientation while a newer player ow
   await nextTurn()
   assert.deepEqual(f.windowChanges.at(-2), ['orientation', 3])
   assert.deepEqual(f.windowChanges.at(-1), ['bars', ['status', 'navigation']])
+})
+
+const audioSource = { revision: 1, audioOnly: true, loop: true, url: 'https://fixture.invalid/track.mp3',
+  live: false, hls: false, headers: {} }
+const playAudio = { volume: 0.6, focus: true, play: true }
+
+test('audio only loops without a surface and rejects late fade after interruption', async () => {
+  const f = fixture()
+  f.video.visibility(true)
+  f.post('videoPrepare', -1, audioSource)
+  f.post('videoOutput', -1, playAudio)
+  await nextTurn()
+  const p = f.players[0]
+  assert.equal(p.state, 'playing')
+  assert.equal(p.loop, true)
+  assert.equal(p.audioRendererInfo.usage, 2)
+  assert.equal(p.surfaceId, undefined)
+  f.video.visibility(false)
+  f.post('videoOutput', -1, playAudio)
+  await nextTurn()
+  f.video.visibility(true)
+  await nextTurn()
+  assert.equal(p.state, 'paused')
+  f.post('videoOutput', -1, playAudio)
+  await nextTurn()
+  p.emit('audioInterrupt', { hintType: 1 })
+  f.post('videoOutput', -1, playAudio)
+  await nextTurn()
+  assert.equal(p.state, 'paused')
+  assert.equal(p.playCalls, 2)
+  assert.deepEqual(f.replies, [[-1, 32, '1:'], [-1, 34, '1:']])
+  f.post('videoRelease', -1)
+  await nextTurn()
+  assert.equal(p.state, 'released')
+})
+
+test('audio only rejects private files, credentials, plaintext and streaming modes', async () => {
+  const f = fixture()
+  f.video.visibility(true)
+  for (const bad of [{ localReplay: replay }, { headers: { Cookie: 'test' } },
+    { url: 'http://fixture.invalid/a.mp3' }, { hls: true }, { live: true }]) {
+    f.post('videoPrepare', -1, { ...audioSource, ...bad })
+  }
+  await nextTurn()
+  assert.equal(f.players.length, 0)
+  assert.equal(f.replies.filter(r => r[1] === 36).length, 5)
 })

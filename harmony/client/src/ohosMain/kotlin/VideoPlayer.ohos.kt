@@ -73,6 +73,8 @@ internal class HarmonyVideoLane(
     private val live: Boolean,
     private val ownsAccount: () -> Boolean,
     private val allowLocalReplay: (String) -> Boolean = { false },
+    private val audioOnly: Boolean = false,
+    private val loop: Boolean = false,
 ) : VideoLane {
     private val id = Host.newSignalId()
     private var revision = 0
@@ -103,12 +105,16 @@ internal class HarmonyVideoLane(
         this.positionMs = positionMs ?: 0L
         durationMs = 0
         revision++
-        val permitted = if (local == null) lmsVideoRequestHeaders(url) else emptyMap()
+        val permitted = if (local == null && !audioOnly) lmsVideoRequestHeaders(url) else emptyMap()
         post("videoPrepare") {
             put("revision", revision)
             put("url", if (local == null) url else "")
             local?.let { put("localReplay", it) }
             put("live", live)
+            if (audioOnly) {
+                put("audioOnly", true)
+                put("loop", loop)
+            }
             val mime = mimeType?.lowercase()
             put("hls", mime == "application/x-mpegurl" || mime == "application/vnd.apple.mpegurl")
             positionMs?.let { put("position", it) }

@@ -10,6 +10,8 @@ import native from 'libentry.so'
 interface Source {
   revision: number
   url: string
+  audioOnly?: boolean
+  loop?: boolean
   localReplay?: string
   live: boolean
   hls: boolean
@@ -72,6 +74,7 @@ class Lane {
   private rate: media.PlaybackSpeed = media.PlaybackSpeed.SPEED_FORWARD_1_00_X
   private appliedRate?: media.PlaybackSpeed
   private seek?: number
+  private interrupted: boolean = false
   private visible: boolean = false
   private failed?: Source
   private running: boolean = false
@@ -85,17 +88,20 @@ class Lane {
 
   load(source: Source): void {
     this.finishFileInitialization(false)
+    this.interrupted = false
     this.source = source
     this.seek = source.position
     this.schedule()
   }
 
   setOutput(output: Output): void {
+    if (this.source?.audioOnly && (this.interrupted || !this.visible) && output.play) return
     this.output = output
     this.schedule()
   }
 
   visibility(visible: boolean): void {
+    if (!visible && this.source?.audioOnly) this.output = { volume: 0, focus: false, play: false }
     this.visible = visible
     this.schedule()
   }
@@ -136,6 +142,7 @@ class Lane {
   }
 
   private clock(player: media.AVPlayer, source: Source): void {
+    if (source.audioOnly) return
     this.emit(source, 30, player.currentTime.toString() + ':' + player.duration.toString())
   }
 
@@ -196,7 +203,7 @@ class Lane {
   private async prepare(source: Source): Promise<void> {
     const player = await media.createAVPlayer()
     this.player = player
-    if (source !== this.source || !this.surface) return
+    if (source !== this.source || (!source.audioOnly && !this.surface)) return
     player.on('error', (error: BusinessError) => {
       if (this.player === player) this.fail(source, error.code)
     })
@@ -224,6 +231,7 @@ class Lane {
       if (event.hintType === audio.InterruptHint.INTERRUPT_HINT_PAUSE ||
         event.hintType === audio.InterruptHint.INTERRUPT_HINT_STOP) {
         this.output = { volume: this.output.volume, focus: this.output.focus, play: false }
+        if (source.audioOnly) this.interrupted = true
         this.emit(source, 34)
         this.schedule()
       }
@@ -233,7 +241,7 @@ class Lane {
       this.file = file
       const info = await fs.stat(file.fd)
       if (!info.isFile() || info.size <= 0) throw new Error('回放文件不可用')
-      if (source !== this.source || !this.surface || this.failed === source) return
+      if (source !== this.source || (!source.audioOnly && !this.surface) || this.failed === source) return
       try {
         const ready = await new Promise<boolean>((resolve) => {
           this.fileInitialized = resolve
@@ -248,13 +256,17 @@ class Lane {
       if (source.hls) mediaSource.setMimeType(media.AVMimeTypes.APPLICATION_M3U8)
       await player.setMediaSource(mediaSource)
     }
-    if (source !== this.source || !this.surface || this.failed === source) return
-    player.surfaceId = this.surface
-    this.appliedSurface = this.surface
-    player.audioRendererInfo = { usage: audio.StreamUsage.STREAM_USAGE_MOVIE, rendererFlags: 0 }
+    if (source !== this.source || (!source.audioOnly && !this.surface) || this.failed === source) return
+    if (!source.audioOnly && this.surface) {
+      player.surfaceId = this.surface
+      this.appliedSurface = this.surface
+    }
+    const usage = source.audioOnly ? audio.StreamUsage.STREAM_USAGE_MUSIC : audio.StreamUsage.STREAM_USAGE_MOVIE
+    player.audioRendererInfo = { usage: usage, rendererFlags: 0 }
     await player.prepare()
     if (source !== this.source || this.failed === source) return
-    player.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_FIT
+    if (source.audioOnly) player.loop = source.loop === true
+    else player.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_FIT
     // Players in the same app share the interrupt unit. Only the designated lane reports interruption.
     player.audioInterruptMode = audio.InterruptMode.SHARE_MODE
     this.loaded = source
@@ -267,22 +279,22 @@ class Lane {
       await this.releasePlayer()
       return
     }
-    if (!this.surface || !this.visible) {
+    if ((!source.audioOnly && !this.surface) || !this.visible) {
       if (this.player?.state === 'playing') await this.player.pause()
       return
     }
     if (this.loaded !== source) {
       await this.releasePlayer()
-      if (this.source !== source || !this.surface || !this.visible) return
+      if (this.source !== source || (!source.audioOnly && !this.surface) || !this.visible) return
       await this.prepare(source)
     }
     const player = this.player
     if (!player || this.source !== source || this.loaded !== source || this.failed === source) return
-    if (!this.visible || !this.surface) {
+    if (!this.visible || (!source.audioOnly && !this.surface)) {
       if (player.state === 'playing') await player.pause()
       return
     }
-    if (this.appliedSurface !== this.surface) {
+    if (!source.audioOnly && this.surface && this.appliedSurface !== this.surface) {
       player.surfaceId = this.surface
       this.appliedSurface = this.surface
     }
@@ -291,7 +303,7 @@ class Lane {
       player.setVolume(this.output.volume)
       this.appliedOutput = this.output
     }
-    if (!source.live && this.appliedRate !== this.rate) {
+    if (!source.audioOnly && !source.live && this.appliedRate !== this.rate) {
       player.setSpeed(this.rate)
       this.appliedRate = this.rate
     }
@@ -343,6 +355,11 @@ export class VideoSurfaces {
     switch (name) {
       case 'videoPrepare':
         const source = JSON.parse(payload) as Source
+        if (source.audioOnly && (source.localReplay || source.live || source.hls ||
+          !source.url.startsWith('https://') || Object.keys(source.headers).length !== 0)) {
+          native.receive(token, 36, source.revision.toString() + ':')
+          return
+        }
         if (source.localReplay && (!localReplayPath(privateFiles, source.localReplay) || source.live || source.hls)) {
           native.receive(token, 36, source.revision.toString() + ':')
           return

@@ -1084,7 +1084,11 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 val viewer = remember(viewerScope, report.html) {
                                                     HarmonyReportViewer(viewerScope, schedule.captureSession())
                                                 }
-                                                SharedReportViewer(report, busy, refresh, load, viewer, music = null)
+                                                val ownsReport = remember(schedule) { schedule.captureSession() }
+                                                SharedReportViewer(report, busy, refresh, load, viewer) { id, playing, state, failed ->
+                                                    com.xjtu.toolbox.termreport.ReportMusic(id, playing, state, failed,
+                                                        ::publicRedirect) { HarmonyMusicOutput(ownsReport) }
+                                                }
                                             }
                                         }
                                         current == AppRoute.Fitness && active != null -> {
