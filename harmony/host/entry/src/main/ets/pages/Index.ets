@@ -613,7 +613,8 @@ struct Index {
           this.exports.add(command.id)
           try {
             response = await fileOperation(this.context(), command.op, command.value, command.body,
-              () => this.exports.has(command.id))
+              () => this.exports.has(command.id),
+              () => this.waitForForeground(command.id))
           } finally {
             if (!this.exports.delete(command.id)) return
           }

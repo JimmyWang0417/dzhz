@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.schedule
 
+import com.xjtu.toolbox.platform.AlbumHandoff
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +76,7 @@ fun ScheduleWallpaperEditor(
     screen: IntSize,
     saveImage: suspend (ImageBitmap, String) -> Boolean,
     setWallpaper: (suspend (ImageBitmap, Boolean) -> Boolean)? = null,
+    saveAndViewImage: (suspend (ImageBitmap, String) -> AlbumHandoff)? = null,
 ) {
     val measurer = rememberTextMeasurer()
     // Export may overlap a preview redraw. Never share a mutable text layout cache across threads.
@@ -93,7 +95,9 @@ fun ScheduleWallpaperEditor(
     val screenW = screen.width.coerceAtLeast(1)
     val screenH = screen.height.coerceAtLeast(1)
 
-    fun export(action: suspend (ImageBitmap) -> Boolean, done: String) {
+    fun imageName() = "课表壁纸_${Clock.System.now().toEpochMilliseconds()}.png"
+
+    fun export(action: suspend (ImageBitmap) -> String?) {
         if (busy || screen.width <= 0 || screen.height <= 0) return
         busy = true
         scope.launch {
@@ -106,7 +110,7 @@ fun ScheduleWallpaperEditor(
                     }
                     image
                 }
-                if (action(bitmap)) showBriefMessage(done)
+                action(bitmap)?.let { showBriefMessage(it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -118,11 +122,20 @@ fun ScheduleWallpaperEditor(
     }
 
     fun applyTo(lock: Boolean) {
-        if (setWallpaper == null) {
-            showBriefMessage("暂不能直接设置，请存到相册后在系统中设置")
-            return
+        val target = if (lock) "锁屏" else "桌面"
+        when {
+            setWallpaper != null -> export { image ->
+                if (setWallpaper(image, lock)) "已设为${target}壁纸" else null
+            }
+            saveAndViewImage != null -> export { image ->
+                when (saveAndViewImage(image, imageName())) {
+                    AlbumHandoff.VIEWER_OPENED -> "图片已保存，请在查看器中设为${target}壁纸"
+                    AlbumHandoff.SAVED -> "图片已保存，请到图库手动设为${target}壁纸"
+                    AlbumHandoff.CANCELLED -> null
+                }
+            }
+            else -> showBriefMessage("暂不能直接设置，请存到相册后在系统中设置")
         }
-        export({ setWallpaper(it, lock) }, if (lock) "已设为锁屏壁纸" else "已设为桌面壁纸")
     }
 
     ImmersiveDialog(onDismissRequest = onDismiss, lightSystemBars = MiuixTheme.colorScheme.surface.luminance() > 0.5f) {
@@ -182,7 +195,7 @@ fun ScheduleWallpaperEditor(
                 TextButton(
                     text = "存相册",
                     enabled = !busy,
-                    onClick = { export({ saveImage(it, "课表壁纸_${Clock.System.now().toEpochMilliseconds()}.png") }, "已保存到相册") },
+                    onClick = { export { if (saveImage(it, imageName())) "已保存到相册" else null } },
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(

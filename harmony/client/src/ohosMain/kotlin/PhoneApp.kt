@@ -828,7 +828,8 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                                 val current = remember(schedule) { schedule.captureSession() }
                                                                 ScheduleWallpaperEditor(courses, week, dismiss,
                                                                     androidx.compose.ui.platform.LocalWindowInfo.current.containerSize,
-                                                                    saveImage = { image, name -> savePngToAlbum(image, name, current) })
+                                                                    saveImage = { image, name -> savePngToAlbum(image, name, current) },
+                                                                    saveAndViewImage = { image, name -> saveAndViewPng(image, name, current) })
                                                             },
                                                             systemCalendarPanel = { load, dismiss ->
                                                                 SystemCalendarPanel(

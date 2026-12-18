@@ -857,6 +857,35 @@ if (!baseline) {
     assert.deepEqual(host.replies, [[42, 1, 'file://docs/fixture.pdf']])
   })
 
+  test('saved photo waits for foreground and drains a queued account reset before opening', async () => {
+    for (const reset of [false, true]) {
+      const saved = Promise.withResolvers()
+      const views = []
+      const host = setup({
+        fileOperation: async (_ctx, op, token, _body, active, ready) => {
+          assert.equal(op, 'savePng')
+          await saved.promise
+          if (!await ready() || !active()) return ''
+          views.push(token)
+          return 'opened'
+        },
+      })
+      host.show()
+      host.enqueue({ id: 420, op: 'savePng', value: 'one', body: '{"viewAfterSave":true}' })
+      await host.flush()
+      host.page.onPageHide()
+      saved.resolve()
+      await host.flush()
+      assert.deepEqual(views, [])
+      assert.deepEqual(host.replies, [])
+      if (reset) host.enqueue({ id: 0, op: 'reset', value: '' })
+      host.page.onPageShow()
+      await host.flush()
+      assert.deepEqual(views, reset ? [] : ['one'])
+      assert.deepEqual(host.replies, [[420, 1, reset ? '' : 'opened']])
+    }
+  })
+
   test('account reset cancels an outstanding file picker before its old result returns', async () => {
     const pending = Promise.withResolvers()
     const gates = []

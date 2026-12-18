@@ -63,12 +63,13 @@ async function shareIcs(context: common.UIAbilityContext, text: string, name: st
 }
 
 interface PngShare {
+  viewAfterSave?: boolean
   name: string
   title: string
 }
 
 async function presentPng(context: common.UIAbilityContext, token: string, body: string,
-  active: () => boolean, album: boolean): Promise<string> {
+  active: () => boolean, album: boolean, ready: () => Promise<boolean>): Promise<string> {
   if (!exportToken.test(token)) throw new Error('图片不可用')
   const input = JSON.parse(body) as PngShare
   if (typeof input.name !== 'string' || typeof input.title !== 'string' ||
@@ -110,8 +111,23 @@ async function presentPng(context: common.UIAbilityContext, token: string, body:
         try { await photos.release() } catch (_) {}
       }
       if (!active() || targets.length === 0) return ''
-      if (targets.length !== 1 || !targets[0].startsWith('file://media/Photo/')) throw new Error('相册保存失败')
-      return await copyExport(path, targets[0], active) ? 'ok' : ''
+      if (targets.length !== 1 || !/^file:\/\/media\/Photo\/[^/]/.test(targets[0]) ||
+        /[?#\\]|%(2e|2f|5c)|\/\.\.?($|\/)/i.test(targets[0])) throw new Error('相册保存失败')
+      const saved = await copyExport(path, targets[0], active)
+      if (!saved || !active()) return ''
+      if (input.viewAfterSave !== true) return 'ok'
+      // Only the URI returned for this save can cross the application boundary.
+      try {
+        if (!await ready() || !active()) return ''
+        await context.startAbility({
+          action: 'ohos.want.action.viewData', type: 'image/png', uri: saved,
+          flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+        })
+        return 'opened'
+      } catch (_) {
+        // The PNG is already durable. A missing viewer must not cause a second export.
+        return 'ok'
+      }
     }
     const data = new systemShare.SharedData({ utd: 'general.png', uri: fileUri.getUriFromPath(path), title: input.title })
     await new systemShare.ShareController(data).show(context, {})
@@ -306,7 +322,7 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
       return exportFile(context, value, body ?? '', active)
     case 'savePng':
     case 'sharePng':
-      return presentPng(context, value, body ?? '', active, op === 'savePng')
+      return presentPng(context, value, body ?? '', active, op === 'savePng', ready)
     case 'fileAvailable':
     case 'openFile':
     case 'shareFile': {

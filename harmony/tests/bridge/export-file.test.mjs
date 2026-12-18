@@ -302,11 +302,16 @@ test('archive picker stages only the selected bounded file and cleans cancelled 
 
 test('album export accepts only one system-created image and cleans up on every exit', async () => {
   const asset = 'file://media/Photo/123/IMG_123.png'
-  for (const outcome of ['saved', 'cancel', 'stale', 'denied', 'invalid', 'short', 'full']) {
+  for (const outcome of ['saved', 'cancel', 'stale', 'denied', 'invalid', 'short', 'full', 'view', 'noViewer', 'late', 'hidden', 'multiple', 'traversal']) {
     let active = true, released = 0, written = 0, truncated = 0
     const removed = [], opened = new Set()
-    const ctx = { filesDir: '/private', cacheDir: '/cache' }
+    const views = []
+    const ctx = { filesDir: '/private', cacheDir: '/cache', async startAbility(want) {
+      views.push({ ...want, closed: opened.size === 0, written })
+      if (outcome === 'noViewer') throw Error('no handler')
+    } }
     const dispatch = runInNewContext(script, {
+      wantConstant: { Flags: { FLAG_AUTH_READ_URI_PERMISSION: 41 } },
       fileUri: { getUriFromPath: path => 'file://app' + path },
       photoAccessHelper: {
         PhotoType: { IMAGE: 1 },
@@ -316,6 +321,8 @@ test('album export accepts only one system-created image and cleans up on every 
             async showAssetsCreationDialog(uris, configs) {
               assert.deepEqual([...uris], ['file://app' + imagePath])
               assert.deepEqual({...configs[0]}, { title:'meal-report', fileNameExtension:'png', photoType:1 })
+              if (outcome === 'multiple') return [asset, asset]
+              if (outcome === 'traversal') return ['file://media/Photo/123/../bad.png']
               if (outcome === 'denied') throw Error('denied')
               if (outcome === 'stale') active = false
               return outcome === 'cancel' ? [] : [outcome === 'invalid' ? '-2004' : asset]
@@ -349,10 +356,18 @@ test('album export accepts only one system-created image and cleans up on every 
         async rmdir(path) { removed.push(path) },
       },
     })
-    const result = dispatch(ctx, 'savePng', token, imageRequest, () => active)
-    if (['denied','invalid','short','full'].includes(outcome)) await assert.rejects(result)
-    else assert.equal(await result, outcome === 'saved' ? 'ok' : '')
-    assert.equal(written, ['saved','short','full'].includes(outcome) ? 1 : 0)
+    const request = JSON.stringify({ ...JSON.parse(imageRequest), viewAfterSave: outcome !== 'saved',
+      uri: 'file://docs/untrusted.png' })
+    const result = dispatch(ctx, 'savePng', token, request, () => active, async () => {
+      if (outcome === 'late') active = false
+      return outcome !== 'hidden'
+    })
+    if (['denied','invalid','short','full','multiple','traversal'].includes(outcome)) await assert.rejects(result)
+    else assert.equal(await result, outcome === 'view' ? 'opened' : ['saved','noViewer'].includes(outcome) ? 'ok' : '')
+    assert.deepEqual(views, ['view','noViewer'].includes(outcome) ? [{
+      action: 'ohos.want.action.viewData', type: 'image/png', uri: asset, flags: 41, closed: true, written: 1,
+    }] : [], outcome)
+    assert.equal(written, ['saved','short','full','view','noViewer','late','hidden'].includes(outcome) ? 1 : 0)
     assert.equal(truncated, ['short','full'].includes(outcome) ? 1 : 0)
     assert.equal(opened.size, 0)
     assert.equal(released, 1)
