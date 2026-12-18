@@ -34,7 +34,8 @@ object Host {
     private val outgoingLock = SynchronizedObject()
     private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
     private var wakeup: CPointer<CFunction<() -> Unit>>? = null
-    private val waiting = mutableMapOf<Int, CompletableDeferred<String>>()
+    private data class Pending(val result: CompletableDeferred<String>, val browser: PhoneBrowser?)
+    private val waiting = mutableMapOf<Int, Pending>()
     private var nextId = 0
 
     private fun enqueue(id: Int, op: String, value: String, body: String? = null) {
@@ -66,34 +67,37 @@ object Host {
     // The old controller can still have requests in flight when an Ability is recreated.
     // Its responses cannot be delivered to a new owner. Never recycle request IDs.
     fun detach() {
-        val pending = waiting.values.toList()
+        val pending = waiting.values.map { it.result }
         waiting.clear()
         synchronized(outgoingLock) { outgoing.clear() }
         while (intents.tryReceive().isSuccess) { /* discard unconsumed drafts */ }
         pending.forEach { it.cancel() }
     }
-    fun post(op: String, value: String) = enqueue(0, op, value)
+    fun post(op: String, value: String, body: String? = null) = enqueue(0, op, value, body)
     fun notify(message: String) = enqueue(0, "toast", message)
 
     // enqueueWith may synchronously omit the request under the session owner's lock.
-    suspend fun call(
+    internal suspend fun call(
         op: String,
         value: String,
         body: String? = null,
         enqueueWith: ((() -> Unit) -> Unit)? = null,
+        browser: PhoneBrowser? = null,
     ) = withContext(Dispatchers.Main) {
         val id = ++nextId
         val result = CompletableDeferred<String>()
         var queued = false
         val start = {
             queued = true
-            waiting[id] = result
+            waiting[id] = Pending(result, browser)
+            browser?.registered(id)
             enqueue(id, op, value, body)
         }
         if (enqueueWith == null) start() else enqueueWith(start)
         if (!queued) return@withContext ""
         try {
-            withTimeout(600_000L) { result.await() }
+            // The browser lives until its Compose page closes. A long visit is not a timed system action.
+            if (browser != null) result.await() else withTimeout(600_000L) { result.await() }
         } finally {
             if (waiting.remove(id) != null) {
                 synchronized(outgoingLock) { outgoing.removeAll { it.first == id } }
@@ -125,7 +129,11 @@ object Host {
             }
             return
         }
-        val job = waiting.remove(id) ?: return
+        if (success >= 10) {
+            waiting[id]?.browser?.event(id, success, value)
+            return
+        }
+        val job = waiting.remove(id)?.result ?: return
         when (success) {
             1 -> job.complete(value)
             3 -> job.completeExceptionally(Expired())

@@ -53,6 +53,7 @@ fun MobileBrowserToolbar(
     onAskAgent: (() -> Unit)?,
     onUseWebVpn: (() -> Unit)?,
     onExternal: () -> Unit,
+    onMenuExpandedChange: (Boolean) -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Surface(color = MiuixTheme.colorScheme.surface) {
@@ -106,7 +107,7 @@ fun MobileBrowserToolbar(
                 Box {
                     CouiIconMenu(
                         expanded = menuOpen,
-                        onExpandedChange = { menuOpen = it },
+                        onExpandedChange = { menuOpen = it; onMenuExpandedChange(it) },
                         icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
                     ) {
                         option("刷新", icon = Icons.Default.Refresh, onClick = onRefresh)

@@ -21,6 +21,33 @@ interface Command {
   body?: string
 }
 
+interface BrowserArea {
+  x: number
+  y: number
+  width: number
+  height: number
+  hidden: boolean
+  staticLink: boolean
+  desktop: boolean
+  dark: boolean
+}
+
+function browserArea(body: string): BrowserArea {
+  const area = JSON.parse(body) as BrowserArea
+  if (!Number.isFinite(area.x) || !Number.isFinite(area.y) ||
+    !Number.isFinite(area.width) || !Number.isFinite(area.height) ||
+    area.width < 0 || area.height < 0 ||
+    typeof area.hidden !== 'boolean' || typeof area.staticLink !== 'boolean' ||
+    typeof area.desktop !== 'boolean' || typeof area.dark !== 'boolean') {
+    throw new Error('网页显示区域无效')
+  }
+  return area
+}
+
+const DESKTOP_VIEWPORT = "(function(){var m=document.querySelector('meta[name=viewport]');" +
+  "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+  "m.content='width=1280';})()"
+
 interface HostSubscription {
   token: number
   timer: number
@@ -39,7 +66,7 @@ function campus(url: string): boolean {
 struct Index {
   private controller?: ArkUIViewController
   private web: webview.WebviewController = new webview.WebviewController()
-  private pageVisible: boolean = false
+  @State private pageVisible: boolean = false
   private cameraPreview: CameraPreview = new CameraPreview()
   private fix: ForegroundFix = new ForegroundFix()
   private verification: DeviceVerification = new DeviceVerification()
@@ -52,9 +79,7 @@ struct Index {
   private gameLoaded: boolean = false
   private gameRestart: number = 0
   @State private webRequests: Command[] = []
-  @State private webError: string = ''
-  @State private loading: boolean = false
-  @State private origin: string = ''
+  @State private browser: BrowserArea | undefined = undefined
   @State private error: string = ''
 
   private displayGame(area: GameArea): void {
@@ -107,10 +132,50 @@ struct Index {
     }
   }
 
-  private allowsNavigation(request: Command, url: string): boolean {
+  private browserEvent(command: Command, event: number, text: string): void {
+    if (command.op === 'web' && this.webRequests[0]?.id === command.id && this.controllerReady) {
+      native.receive(command.id, event, text)
+    }
+  }
+
+  private applyDesktop(command: Command): void {
+    if (!this.browser?.desktop || this.webRequests[0]?.id !== command.id) return
+    try {
+      this.web.runJavaScript(DESKTOP_VIEWPORT).catch(() => {})
+    } catch (_) {}
+  }
+
+  private setBrowserArea(command: Command): void {
+    const current = this.webRequests[0]
+    const browser = this.browser
+    if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
+    const next = browserArea(command.body ?? '')
+    if (next.staticLink !== browser.staticLink) return
+    this.browser = next
+    if (browser.desktop === next.desktop) return
+    if (next.desktop) this.applyDesktop(current)
+    else try { this.web.refresh() } catch (_) {}
+  }
+
+  private reloadBrowser(command: Command, url?: string): void {
+    const current = this.webRequests[0]
+    if (current?.op !== 'web' || current.id !== Number(command.value) || !this.pageVisible) return
+    if (url !== undefined && !this.allowsNavigation(current, url)) {
+      this.browserEvent(current, 15, '')
+      return
+    }
+    try {
+      if (url === undefined) this.web.refresh()
+      else this.web.loadUrl(url)
+    } catch (_) {
+      this.browserEvent(current, 13, 'load')
+    }
+  }
+
+  private allowsNavigation(request: Command, url: string, currentArea?: BrowserArea): boolean {
     if (campus(request.value)) return campus(url)
     // Static public links have no school session. Restrict main-frame navigation to the initial HTTPS origin.
-    if (request.body !== 'static-link' || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
+    if (!(currentArea ?? this.browser)?.staticLink || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
     return url.startsWith('https://' + request.value.split('/')[2] + '/') && !/[\s\\]/.test(url)
   }
 
@@ -233,6 +298,7 @@ struct Index {
     const command = this.webRequests[0]
     if (!command) return
     this.webRequests = []
+    this.browser = undefined
     if (command.op === 'gameSurface') {
       this.gameArea = undefined
       this.gameLoaded = false
@@ -317,13 +383,26 @@ struct Index {
         case 'gameClose':
           if (this.gameArea?.token === Number(command.value)) this.closeWeb(false)
           return
-        case 'web':
-          if (!this.allowsNavigation(command, command.value)) throw new Error('无法打开')
-          if (this.webRequests.length !== 0) throw new Error('请先关闭已经打开的页面')
-          this.origin = command.value.split('/')[2]
-          this.loading = true
-          this.webError = ''
+        case 'web': {
+          const area = browserArea(command.body ?? '')
+          if (!this.allowsNavigation(command, command.value, area)) throw new Error('无法打开')
+          const active = this.webRequests[0]
+          if (active) {
+            if (active.op !== 'web' || command.id <= active.id) throw new Error('请先关闭已经打开的页面')
+            this.closeWeb(false)
+          }
+          this.browser = area
           this.webRequests = [command]
+          return
+        }
+        case 'webBounds':
+          this.setBrowserArea(command)
+          return
+        case 'webRefresh':
+          this.reloadBrowser(command)
+          return
+        case 'webLoad':
+          if (command.body) this.reloadBrowser(command, command.body)
           return
         case 'reset':
           this.reset()
@@ -448,27 +527,6 @@ struct Index {
       // Each command gets its own Web component, even if close and open share a frame.
       ForEach(this.webRequests, (command: Command) => {
         Column() {
-          if (command.op !== 'gameSurface') {
-            Row({ space: 8 }) {
-              Button('关闭').onClick(() => {
-                if (this.webRequests[0]?.id === command.id) this.closeWeb(true)
-              })
-              Text(this.origin).layoutWeight(1).maxLines(2).fontSize(14)
-            }.width('100%').padding(8)
-            if (this.loading) {
-              LoadingProgress().width(24).height(24)
-            }
-            if (this.webError.length > 0) {
-              Row({ space: 8 }) {
-                Text(this.webError).fontSize(14).layoutWeight(1)
-                Button('重试').onClick(() => {
-                  if (this.webRequests[0]?.id !== command.id) return
-                  this.webError = ''
-                  this.web.loadUrl(command.value)
-                })
-              }.padding(12)
-            }
-          }
           Web({ src: command.value, controller: this.web, incognitoMode: true })
             .layoutWeight(1).width('100%')
             .javaScriptAccess(true).domStorageAccess(command.op !== 'gameSurface').fileAccess(false)
@@ -487,24 +545,35 @@ struct Index {
               return denied
             })
             .mixedMode(MixedMode.None)
-            .onRenderExited(() => this.failGame(command.id))
+            .darkMode(command.op === 'web' && this.browser?.dark ? WebDarkMode.On : WebDarkMode.Off)
+            .forceDarkAccess(command.op === 'web' && this.browser?.dark === true)
+            .onRenderExited(() => {
+              if (command.op === 'gameSurface') this.failGame(command.id)
+              else if (this.webRequests[0]?.id === command.id) this.closeWeb(false)
+            })
+            .onTitleReceive((event) => {
+              if (event) this.browserEvent(command, 10, event.title)
+            })
+            .onProgressChange((event) => {
+              if (event) this.browserEvent(command, 12, event.newProgress.toString())
+            })
             .onErrorReceive((event) => {
               if (command.op === 'gameSurface') {
                 if (event.request.isMainFrame()) this.failGame(command.id)
                 return
               }
-              if (this.webRequests[0]?.id === command.id && event.request.isMainFrame()) {
-                this.loading = false
-                this.webError = '加载失败，请检查网络连接'
-              }
+              if (event.request.isMainFrame()) this.browserEvent(command, 13, 'load')
             })
-            .onPageEnd(() => {
+            .onPageEnd((event) => {
               if (this.gameArea?.token === command.id) {
                 this.gameLoaded = true
                 this.syncGame()
                 return
               }
-              if (this.webRequests[0]?.id === command.id) this.loading = false
+              if (event && this.allowsNavigation(command, event.url)) {
+                this.applyDesktop(command)
+                this.browserEvent(command, 14, event.url)
+              }
             })
             .onLoadIntercept((event) => {
               const url = event.data.getRequestUrl()
@@ -513,29 +582,22 @@ struct Index {
               }
               if (url === 'about:blank' || !event.data.isMainFrame()) return false
               if (this.allowsNavigation(command, url)) return false
-              this.getUIContext().getPromptAction().showToast({ message: '已阻止跳转到未允许的网址' })
+              this.browserEvent(command, 15, '')
               return true
             })
             .onPageBegin((event) => {
-              if (this.webRequests[0]?.id === command.id && event && this.allowsNavigation(command, event.url)) {
-                this.origin = event.url.split('/')[2]
-                this.loading = true
-                this.webError = ''
-              }
+              if (event && this.allowsNavigation(command, event.url)) this.browserEvent(command, 11, event.url)
             })
             .onSslErrorEventReceive((event) => {
               event.handler.handleCancel()
-              if (this.webRequests[0]?.id === command.id) {
-                this.loading = false
-                this.webError = '学校网站的证书验证未通过'
-              }
+              this.browserEvent(command, 13, 'tls')
             })
         }
-        .width(this.gameArea ? this.getUIContext().px2vp(this.gameArea.width) : '100%')
-        .height(this.gameArea ? this.getUIContext().px2vp(this.gameArea.height) : '100%')
-        .position({ x: this.gameArea ? this.getUIContext().px2vp(this.gameArea.x) : 0,
-          y: this.gameArea ? this.getUIContext().px2vp(this.gameArea.y) : 0 })
-        .visibility(this.gameArea?.paused ? Visibility.Hidden : Visibility.Visible)
+        .width(this.getUIContext().px2vp((this.gameArea ?? this.browser)?.width ?? 0))
+        .height(this.getUIContext().px2vp((this.gameArea ?? this.browser)?.height ?? 0))
+        .position({ x: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.x ?? 0),
+          y: this.getUIContext().px2vp((this.gameArea ?? this.browser)?.y ?? 0) })
+        .visibility(!this.pageVisible || this.gameArea?.paused || this.browser?.hidden ? Visibility.Hidden : Visibility.Visible)
         .backgroundColor($r('sys.color.ohos_id_color_background'))
       }, (command: Command) => command.id.toString())
     }.width('100%').height('100%')
@@ -567,7 +629,7 @@ struct Index {
     if (this.gameArea) this.closeWeb(false)
   }
   onBackPress(): boolean {
-    if (this.gameArea || this.webRequests.length === 0) {
+    if (this.gameArea || this.webRequests.length === 0 || this.browser?.hidden) {
       if (!this.controller) return false
       return this.controller.onBackPress()
     }

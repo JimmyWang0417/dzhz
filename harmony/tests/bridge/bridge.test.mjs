@@ -480,11 +480,11 @@ if (baseline) {
   test('static directory links open in private Web without extending ordinary web destinations', async () => {
     const host = setup()
     host.show()
-    const ordinary = { id: 1, op: 'web', value: 'https://directory.example.org/start' }
+    const ordinary = { ...web(1), value: 'https://directory.example.org/start' }
     host.enqueue(ordinary)
     await host.flush()
     assert.equal(host.page.webRequests.length, 0)
-    const item = { ...ordinary, id: 2, body: 'static-link' }
+    const item = { ...ordinary, id: 2, body: webArea({ staticLink: true }) }
     host.enqueue(item)
     await host.flush()
     assert.equal(host.page.webRequests[0]?.id, 2)
@@ -591,6 +591,68 @@ if (baseline) {
     assert.deepEqual(host.replies, [])
   })
 
+  test('the Web surface tracks Compose bounds and isolates its renderer actions', async () => {
+    const host = setup()
+    host.show()
+    const composeBack = []
+    host.page.controller.onBackPress = () => { composeBack.push(true); return true }
+    host.enqueue(web(1))
+    await host.flush()
+    assert.equal(host.page.browser.y, 56)
+    assert.equal(host.page.browser.width, 360)
+    const controller = host.page.web
+    let refreshed = 0
+    const loaded = []
+    controller.refresh = () => { refreshed++ }
+    controller.loadUrl = url => loaded.push(url)
+    host.enqueue(
+      { id: 0, op: 'webBounds', value: '2', body: webArea({ y: 80 }) },
+      { id: 0, op: 'webBounds', value: '1', body: webArea({ staticLink: true, y: 90 }) },
+    )
+    await host.flush()
+    assert.equal(host.page.browser.y, 56)
+
+    host.enqueue({ id: 0, op: 'webBounds', value: '1', body: webArea({ y: 80, hidden: true }) })
+    await host.flush()
+    assert.equal(host.page.browser.y, 80)
+    assert.equal(host.page.onBackPress(), true)
+    assert.equal(composeBack.length, 1)
+    assert.equal(host.page.webRequests[0]?.id, 1)
+    host.enqueue(
+      { id: 0, op: 'webRefresh', value: '2' },
+      { id: 0, op: 'webRefresh', value: '1' },
+      { id: 0, op: 'webLoad', value: '1', body: 'https://fixture.xjtu.edu.cn/course' },
+      { id: 0, op: 'webLoad', value: '1', body: 'https://example.org/' },
+    )
+    await host.flush()
+    assert.equal(refreshed, 1)
+    assert.deepEqual(loaded, ['https://fixture.xjtu.edu.cn/course'])
+    assert.deepEqual(host.replies, [[1, 15, '']])
+    const active = host.page.webRequests[0]
+    host.page.closeWeb(true)
+    host.page.browserEvent(active, 10, 'late title')
+    assert.deepEqual(host.replies, [[1, 15, ''], [1, 1, '']])
+    assert.equal(host.page.browser, undefined)
+  })
+
+  test('a newer browser request replaces the old renderer while late events stay isolated', async () => {
+    const host = setup()
+    host.show()
+    host.enqueue(web(1))
+    await host.flush()
+    const first = host.page.webRequests[0]
+    const controller = host.page.web
+    host.enqueue(web(2))
+    await host.flush()
+    assert.equal(controller.stopped, true)
+    assert.equal(host.page.webRequests[0]?.id, 2)
+    host.page.browserEvent(first, 10, 'late title')
+    assert.deepEqual(host.replies, [[1, 0, '已取消']])
+    host.enqueue(cancel(1))
+    await host.flush()
+    assert.equal(host.page.webRequests[0]?.id, 2)
+  })
+
   test('Back closes Web before its controller attaches', async () => {
     const host = setup()
     host.show()
@@ -656,8 +718,13 @@ function haptic(id) {
   return { id, op: 'deviceHaptic', value: 'TICK' }
 }
 
+function webArea(overrides = {}) {
+  return JSON.stringify({ x: 0, y: 56, width: 360, height: 640, hidden: false,
+    staticLink: false, desktop: false, dark: false, ...overrides })
+}
+
 function web(id) {
-  return { id, op: 'web', value: 'https://fixture.xjtu.edu.cn/notice' }
+  return { id, op: 'web', value: 'https://fixture.xjtu.edu.cn/notice', body: webArea() }
 }
 
 function cancel(id) {

@@ -26,6 +26,21 @@ class BrowserBackTest {
     }
 
     @Test
+    fun browserKeepsAuthenticationAndCaptchasOutOfDarkModeAndExternalActions() {
+        assertTrue(BrowserPreferences.shouldSkip("https://IDENTITY1.xjtu.edu.cn/authorize"))
+        assertTrue(BrowserPreferences.shouldSkip("https://example.org/image?name=GeeTest"))
+        assertFalse(BrowserPreferences.shouldSkip("https://example.org/reading"))
+        assertNull(browserPublicActionUrl("https://example.org/resource?Token=synthetic"))
+        assertNull(browserPublicActionUrl("https://guest:synthetic@example.org/reading"))
+        assertNull(browserPublicActionUrl("https://login.xjtu.edu.cn/cas/login"))
+        assertNull(browserPublicActionUrl("https://identity1.xjtu.edu.cn/authorize"))
+        assertNull(browserPublicActionUrl("https://example.org/#access_token=synthetic"))
+        assertNull(browserPublicActionUrl("https://example.org/#/callback?state=synthetic"))
+        assertEquals("https://example.org/reading#part", browserPublicActionUrl("https://example.org/reading#part"))
+        assertEquals("https://example.org/reading?id=9", browserPublicActionUrl("https://example.org/reading?id=9"))
+    }
+
+    @Test
     fun browserBackPrefersUsablePageAndClosesAtHistoryStart() {
         val history = listOf(
             "https://lms-h5.xjtu.edu.cn/home",

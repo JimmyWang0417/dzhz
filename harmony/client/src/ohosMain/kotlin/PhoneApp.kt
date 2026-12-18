@@ -30,6 +30,8 @@ import com.xjtu.toolbox.account.*
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.browser.BrowserPreferences
+import com.xjtu.toolbox.browser.MobileBrowserToolbar
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
@@ -58,6 +60,7 @@ import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.rememberShareLink
 import com.xjtu.toolbox.profile.StudentInfoContent
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.*
@@ -317,11 +320,18 @@ internal fun PhoneApp(rootBack: RootBack) {
                 navigator.selectBarTab(mainTabs, tab.id)
             }
             fun external(url: String) { scope.action { Host.call("external", url) } }
-            suspend fun browse(op: String, url: String) {
-                lmsIdentity.beginWeb()
-                try { Host.call(op, url) } finally { lmsIdentity.endWeb() }
+            // Persist only a browser marker in the navigation stack. The URL can hold a one-use ticket.
+            val browserPage = AppRoute.Browser()
+            var browser by remember(epoch, active?.accountId) { mutableStateOf<PhoneBrowser?>(null) }
+            LaunchedEffect(navigator.current, navigator.backStack.size, browser) {
+                if (navigator.current == browserPage && browser == null) navigator.popBackStack()
+                if (browserPage !in navigator.backStack) browser = null
             }
-            fun web(url: String) { scope.action { browse("web", url) } }
+            fun openBrowser(route: AppRoute.Browser, staticLink: Boolean = false) {
+                if (route.url.isBlank()) return
+                browser = PhoneBrowser(route.url, route.then, staticLink, epoch, active?.accountId)
+                navigator.land(mainTabs, browserPage, asPage = true) { }
+            }
             fun navigate(route: AppRoute, onLanding: () -> Unit) {
                 search.keyboard?.hide()
                 mobileRoutePolicy.open(
@@ -343,15 +353,15 @@ internal fun PhoneApp(rootBack: RootBack) {
                             onLanding()
                             navigator.land(mainTabs, destination) { showPaymentCode = true }
                         }
-                        destination == AppServices.XJTU_LINKS -> scope.action {
-                            Host.call("web", AppServices.XJTU_LINKS.url, "static-link")
-                        }
-                        destination is AppRoute.Browser -> web(destination.url)
+                        destination is AppRoute.Browser -> openBrowser(
+                            destination, staticLink = destination == AppServices.XJTU_LINKS,
+                        )
                         else -> Host.notify("此功能暂未适配鸿蒙")
                     }
                 }
             }
             fun open(route: AppRoute) = navigate(route) {}
+            fun web(url: String) = open(AppRoute.Browser(url))
             fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
             FirstRunLogin(onboarding, identity.ready && !identity.unavailable, { loggedIn }, ::open)
             fun locateDownload(uri: String) = open(AppRoute.DownloadManager(focusFileUri = uri))
@@ -617,9 +627,8 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             accountType = accountType, onBack = ::back,
                                             onNavigate = { item ->
                                                 // Only static destinations selected in the shared directory get this capability.
-                                                if (item is AppRoute.Browser) scope.action {
-                                                    Host.call("web", item.url, "static-link")
-                                                } else open(item)
+                                                if (item is AppRoute.Browser) openBrowser(item, staticLink = true)
+                                                else open(item)
                                             },
                                         )
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
@@ -655,6 +664,54 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 open(AppRoute.Agent)
                                             },
                                         )
+                                        current == browserPage -> browser?.let { page ->
+                                            val visible = navigator.current == browserPage && identity.ready && !identity.unavailable
+                                            val darkTheme = LocalIsDarkTheme.current
+                                            LaunchedEffect(page, visible, page.attempt) {
+                                                if (!visible) return@LaunchedEffect
+                                                snapshotFlow { page.bounds }.first { !it.isEmpty }
+                                                if (page.show(lmsIdentity) && browser === page && navigator.current == browserPage) back()
+                                            }
+                                            SideEffect { page.updateArea(darkTheme) }
+                                            val share = rememberShareLink()
+                                            val link = page.actionUrl(vpn)
+                                            fun useLink(action: (String) -> Unit) {
+                                                if (link != null) action(link)
+                                                else showBriefMessage("当前网页地址无法转发")
+                                            }
+                                            Column(Modifier.fillMaxSize()) {
+                                                val inVpn = vpn.fromVpnUrl(page.url) != null
+                                                MobileBrowserToolbar(
+                                                    currentUrl = page.url,
+                                                    title = page.title,
+                                                    host = page.displayHost(vpn),
+                                                    isWebVpn = inVpn,
+                                                    progress = page.progress,
+                                                    desktop = page.desktop,
+                                                    siteDark = page.siteDark.takeIf { darkTheme && !BrowserPreferences.shouldSkip(page.url) },
+                                                    onClose = ::back,
+                                                    onRefresh = page::retry,
+                                                    onToggleDesktop = page::toggleDesktop,
+                                                    onToggleSiteDark = page::toggleDark,
+                                                    onShare = { useLink { share(page.title.takeUnless { it == "浏览器" }.orEmpty(), it) } },
+                                                    onAskAgent = {
+                                                        useLink { forwardToAgent(AgentForward.webPage(page.title, it, "", inVpn)) }
+                                                    },
+                                                    onUseWebVpn = if (page.canUseVpn && !inVpn) {
+                                                        { useLink { url -> scope.action { page.load(vpn.toVpnUrl(url)) } } }
+                                                    } else null,
+                                                    onExternal = { useLink(::external) },
+                                                    onMenuExpandedChange = { page.menuOpen = it },
+                                                )
+                                                Box(Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
+                                                    page.bounds = it.boundsInWindow()
+                                                }) {
+                                                    page.failure?.let { message ->
+                                                        ErrorState(message, page::retry, modifier = Modifier.fillMaxSize())
+                                                    }
+                                                }
+                                            }
+                                        }
                                         current is AppRoute.NoticeDetail -> NoticeDetailScreen(
                                             current, ::back, ::external, resolveBulletin = announcements::resolve,
                                         )
@@ -1147,7 +1204,7 @@ private class PhoneSettings(
     private val refresh: () -> Unit,
 ) : SettingsHost {
     override val versionText = "$PHONE_VERSION · HarmonyOS"
-    override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
+    override val honoredRows = setOf(SettingsRow.DARK_MODE, SettingsRow.BROWSER_DARK, SettingsRow.HOME_HERO, SettingsRow.HOME_SETTINGS,
         SettingsRow.HOME_TIPS, SettingsRow.QUICK_ACTIONS, SettingsRow.NAV_STYLE, SettingsRow.HAPTICS, SettingsRow.DEFAULT_TAB, SettingsRow.BOTTOM_TABS)
     override val bottomBarRules = rules
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }

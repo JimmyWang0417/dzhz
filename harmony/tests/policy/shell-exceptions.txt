@@ -29,5 +29,4 @@
 1 client/src/ohosMain/kotlin/TextFile.ohos.kt Compose rememberSaveTextFile
 1 host/entry/src/main/ets/pages/Index.ets ArkUI @Component
 1 host/entry/src/main/ets/pages/Index.ets ArkUI @Entry
-2 host/entry/src/main/ets/pages/Index.ets ArkUI Button
 1 host/entry/src/main/ets/pages/Index.ets ArkUI Web
