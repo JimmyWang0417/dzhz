@@ -16,12 +16,15 @@ trap 'rm -rf -- "$out"' EXIT
 tools/gradle.sh ":client:linkDebugShared${target^}" | sed -u '/^\[CAdapterGenerator\] No module filtering configured/d'
 # The static manifest is rendered from the same compiled catalog as the mobile settings row.
 ../gradlew -p tests launcherProfile
-stage="$PWD/build/host-$abi"
+# Hvigor writes unquoted absolute paths in summary.cmake. Keep the host build
+# in a fresh private directory even when the checkout path contains spaces.
+project="$PWD"
+stageRoot="$project/build"
+if [[ "$stageRoot" =~ [[:space:]] ]]; then stageRoot=/tmp; fi
+stage="$(mktemp -d "$stageRoot/host-$abi.XXXXXXXX")"
+trap 'rm -rf -- "$stage" "$out"' EXIT
 entry="$stage/entry"
 native="$PWD/client/build/bin/$target/debugShared"
-# This is a disposable build tree. Do not retain files removed from the host.
-rm -rf -- "$stage"
-mkdir -p "$stage"
 python3 - "$abi" "$stage" <<'PY'
 import json, pathlib, shutil, sys
 abi, stage = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -69,7 +72,7 @@ ohpm install --all
 hvigorw --mode module -p product=default -p module=entry@default -p buildMode=debug clean assembleHap --no-daemon
 hap="$out/dzhz-$abi-unsigned.hap"
 cp entry/build/default/outputs/default/entry-default-unsigned.hap "$hap"
-python3 ../../tools/verify.py "$hap" "$abi" "$native/libkn.so" --metadata ../../client/build/phoneVersion/version.properties > "$out/verified.txt"
+python3 "$project/tools/verify.py" "$hap" "$abi" "$native/libkn.so" --metadata "$project/client/build/phoneVersion/version.properties" > "$out/verified.txt"
 cat "$out/verified.txt"
 cd "$out"
 sha256sum *.hap > SHA256SUMS.sha256
