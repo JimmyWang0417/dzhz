@@ -102,3 +102,9 @@ CPF Kotlin 2.4.21-0.1.0 编译这版 Markdown 的三个生成词法器时，旧�
 - 原版 multiplatform-markdown-renderer 0.45.0 需要 kotlinx-collections-immutable 0.5.1，否则 ImmutableMap 和 toPersistentMap 无法解析。原集合源码使用 IgnorableReturnValue，按编译器提示启用返回值检查。匹配的鸿蒙二进制可用后移除源码导入与此选项。
 - huarangmeng/latex 1.6.3 完整使用 base、parser、renderer 的公共源码。桌面字形缓存使用 JVM 的 Synchronized 和有序映射构造器，Native 编译失败。改用该版本已有的 Native Skia 实现（appleMain），字体缓存仅在一处调用 NSLock 的 lock、unlock。NativeLock.ohos.kt 对应到 CPF 已提供的 atomicfu 锁，不访问 Apple 框架。库提供通用 Native 源集后移除映射。
 - 该版资源收集器取自同版 JVM 源码包。库的 PlatformType 枚举尚无鸿蒙值，未被渲染流程调用的平台查询函数也取自该包，其返回值 JVM 不能用于平台判断。若上游开始依赖此函数，必须先取得正确的鸿蒙实现。只从字体归档取出 20 份原始 TTF，验包复核文件路径与逐份摘要，不打入 JVM 字节码。
+
+### 玻璃导航和并发适配
+
+Android 使用 COUI NavigationBar 0.0.1-alpha10。鸿蒙通过 Backdrop 2.0.1 的 Skia 接口采样。两端从同一份 NavigationMaterial 获取镜像模糊半径、两层混合模式和颜色。Android 的 RenderEffect 与 AGSL 无法在鸿蒙直接运行，边缘高光、融合及阴影仍需设备对照。共享组件提供等效的 Skiko 后端后移除这部分绑定。
+
+H08c 的同步接口要求按传入对象的身份加锁。原鸿蒙实现让无关对象共用同一把锁。现在仅在登记和释放锁时访问公共表，临界区使用各自的可重入锁。文件事务继续使用跨进程文件锁。若 CPF 提供等价的对象监视器，可在并发、嵌套和异常释放用例通过后移除本地实现。
