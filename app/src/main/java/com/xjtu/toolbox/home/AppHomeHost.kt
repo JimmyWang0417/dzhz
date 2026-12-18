@@ -32,7 +32,6 @@ import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.toCustomCourse
 import com.xjtu.toolbox.util.toJavaTime
 import kotlinx.coroutines.Dispatchers
@@ -106,33 +105,16 @@ internal fun rememberAppHome(
                 val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
                     ?: return@withContext MobileHomeSchedule(loaded = true, missing = true)
                 val termCode = schedule.code
-                val apiCourses = schedule.courses
                 val savedCourses = try {
                     com.xjtu.toolbox.data.AppDatabase.getInstance(context)
                         .customCourseDao().getByTerm(AccountContext.activeAccountId ?: "", termCode)
                         .map { it.toCustomCourse() }
                 } catch (_: Exception) { emptyList() }
-                val customCourses = savedCourses.map { it.toCourseItem() }
-                val allSchedules = apiCourses + customCourses
-                val startDate = schedule.start
-                val today = com.xjtu.toolbox.util.todayOnCampus()
-                if (startDate == null) {
-                    return@withContext MobileHomeSchedule(loaded = true, missing = true)
-                }
-                // 只读缓存：首页不该为了节假日去发网络请求，日程页会负责拉取
-                val holidayDates = HolidayApi.peekCached(dataCache).keys
-                // 系统日历（设置里打开才有）只参与「下一项」，空堂建议仍按课表算
-                val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
-                val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
-                val calendar = HomeHero.calendarSlots(calendarEvents, savedCourses, startDate, today)
-                HomeHero.mobileSchedule(
-                    courses = allSchedules,
-                    calendar = calendar,
-                    startOfTerm = startDate,
-                    today = today,
-                    holidayDates = holidayDates,
-                    now = campusNow,
-                )
+                val calendarEvents = if (schedule.start != null) {
+                    val (from, to) = HomeHero.calendarWindow(campusNow.date)
+                    com.xjtu.toolbox.calendar.SystemCalendar.events(context, from, to)
+                } else emptyList()
+                HomeHero.mobileFocus(schedule, savedCourses, calendarEvents, HolidayApi.peekCached(dataCache).keys, campusNow)
             } catch (_: Exception) {
                 MobileHomeSchedule(loaded = true, missing = true)
             }

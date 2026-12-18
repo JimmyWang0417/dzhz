@@ -1361,7 +1361,7 @@ private fun PhoneHome(
             if (visible && schedule != null && term?.start != null) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     try {
-                        val (from, to) = SystemCalendarRules.queryWindow(now.date, 14)
+                        val (from, to) = HomeHero.calendarWindow(now.date)
                         value = schedule.systemCalendarEvents(from, to)
                         awaitCancellation()
                     } finally {
@@ -1372,13 +1372,8 @@ private fun PhoneHome(
         }.value
     }
     val focus = remember(now, schedule, term, custom, calendarEvents, visible, cacheRevision) {
-        val calendar = term?.start?.let { HomeHero.calendarSlots(calendarEvents, custom, it, now.date) }.orEmpty()
-
-        HomeHero.mobileSchedule(
-            courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() },
-            calendar = calendar,
-            startOfTerm = term?.start,
-            today = now.date,
+        HomeHero.mobileFocus(
+            term, custom, calendarEvents,
             holidayDates = schedule?.takeIf { term?.start != null }?.let {
                 runCatching { it.holidays.peekCached(it.screenCache).keys }.getOrDefault(emptySet())
             }.orEmpty(),

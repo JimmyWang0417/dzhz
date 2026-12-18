@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.schedule.ScheduleCache
+import com.xjtu.toolbox.schedule.SystemCalendarRules
 import com.xjtu.toolbox.schedule.CourseItem
 import com.xjtu.toolbox.schedule.CustomCourse
 import com.xjtu.toolbox.schedule.SystemCalendarEvent
@@ -130,6 +132,27 @@ object HomeHero {
     fun weekNumber(startOfTerm: LocalDate?, today: LocalDate = todayOnCampus()): Int {
         val start = startOfTerm ?: return 0
         return TermWeeks.weekOf(start, today).takeIf { it in WEEK_MIN..WEEK_MAX } ?: 0
+    }
+
+    fun calendarWindow(today: LocalDate) = SystemCalendarRules.queryWindow(today, 14)
+
+    /** 平台提供本地数据。当前学期、自建课程、系统日历的合并和去重在此统一。 */
+    fun mobileFocus(
+        term: ScheduleCache.TermSchedule?,
+        custom: List<CustomCourse>,
+        events: List<SystemCalendarEvent>,
+        holidayDates: Set<LocalDate>,
+        now: LocalDateTime,
+    ): MobileHomeSchedule {
+        val start = term?.start ?: return MobileHomeSchedule(loaded = true, missing = true)
+        return mobileSchedule(
+            courses = term.courses + custom.map { it.toCourseItem() },
+            startOfTerm = start,
+            today = now.date,
+            holidayDates = holidayDates,
+            now = now,
+            calendar = calendarSlots(events, custom, start, now.date),
+        )
     }
 
     /** 课表缓存读完后，用同一套周次和下一项判据组装手机头卡。 */

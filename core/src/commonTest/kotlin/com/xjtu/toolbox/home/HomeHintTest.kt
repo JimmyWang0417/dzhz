@@ -3,6 +3,7 @@ package com.xjtu.toolbox.home
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.CUSTOM_COURSE_CODE_PREFIX
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleCache
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.*
 
@@ -16,6 +17,16 @@ class HomeHintTest {
 
     private fun focus(minute: Int, calendar: List<CourseItem> = emptyList()) =
         HomeHero.mobileSchedule(listOf(course(minute)), now.date, now.date, now = now, calendar = calendar)
+
+    @Test fun bothHostsUseTheCurrentTermAndDoNotGuessMissingDates() {
+        val term = ScheduleCache.TermSchedule("2026-2027-1", listOf(course(690)), now.date)
+        fun read(value: ScheduleCache.TermSchedule?) =
+            HomeHero.mobileFocus(value, emptyList(), emptyList(), emptySet(), now)
+        assertEquals(focus(690), read(term))
+        assertTrue(read(null).missing)
+        assertTrue(read(term.copy(start = null)).missing)
+        assertNull(read(term.copy(start = null)).next)
+    }
 
     @Test fun gapUsesCourseTimeOnly() {
         assertNull(focus(689).freeGap)
