@@ -95,3 +95,6 @@
 **/auth/VenueLogin.kt
 **/venue/VenueApiCore.kt
 **/venue/AppVenueSourceCore.kt
+**/plugin/MarketIndex.kt
+**/plugin/PluginPackageContract.kt
+**/plugin/PluginToolSchema.kt

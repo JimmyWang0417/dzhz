@@ -6,8 +6,6 @@ import java.net.URI
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal const val WEB_UI_SPORTS_RUN = "sports-run"
-internal const val MAX_WEB_UI_SCRIPT_BYTES = 512L * 1024
 
 /** A page keeps this verified snapshot until it closes; toggles never reload an active run. */
 internal data class PluginWebUi(val id: String, val source: String) {

@@ -34,6 +34,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
     from("../../feature/lms/src/commonTest/kotlin") {
         include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
     }
+    from("../../app/src/test/java") { include("**/plugin/MarketIndexParserTest.kt") }
     from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
     from("../../shared/model/src/commonTest/kotlin") { include("**/schedule/SystemCalendarSyncTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {

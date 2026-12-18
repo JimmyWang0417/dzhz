@@ -9,14 +9,6 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.zip.ZipFile
 
-/** 包里的清单固定叫这个名字，签名是清单**原始字节**的 `SHA256withECDSA`。 */
-internal const val PACKAGE_MANIFEST_NAME = "dzhz.plugin.json"
-internal const val PACKAGE_SIGNATURE_NAME = "dzhz.plugin.sig"
-
-/** 防御上限：基本够用就好，不追求把每种 zip 炸弹都挡住。 */
-internal const val MAX_PACKAGE_ENTRIES = 64
-internal const val MAX_PACKAGE_BYTES = 32L * 1024 * 1024
-
 /** 一次检查完的插件包：清单、运行时形态、签名者指纹、声明过的文件。 */
 internal class InspectedPackage(
     val manifest: PluginPackageManifest,
@@ -36,23 +28,14 @@ internal class InspectedPackage(
 internal object PluginPackages {
 
     /** 包内相对路径的安全检查：不许绝对路径、不许 `..`、不许反斜杠。 */
-    fun isSafePath(path: String): Boolean {
-        if (path.isBlank() || path.length > 200) return false
-        if (path.startsWith("/") || path.contains('\\') || path.contains('\u0000')) return false
-        return path.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
-    }
+    fun isSafePath(path: String) = isSafePluginPath(path)
 
     /** 打开包、验签、核对文件；返回检查结果。任何一步失败都抛 [IllegalArgumentException]。 */
     fun inspect(packageFile: File): InspectedPackage {
         ZipFile(packageFile).use { zip ->
             val entries = zip.entries().asSequence().toList()
             require(entries.isNotEmpty()) { "插件包是空的" }
-            require(entries.size <= MAX_PACKAGE_ENTRIES) { "插件包条目过多（上限 $MAX_PACKAGE_ENTRIES）" }
-            entries.forEach { entry ->
-                val name = entry.name
-                val check = if (name.endsWith("/")) name.dropLast(1) else name
-                require(isSafePath(check)) { "包内路径不合法：$name" }
-            }
+            validatePluginEntries(entries.map { it.name })
 
             val manifestEntry = zip.getEntry(PACKAGE_MANIFEST_NAME)
                 ?: throw IllegalArgumentException("插件包根目录缺少 $PACKAGE_MANIFEST_NAME")

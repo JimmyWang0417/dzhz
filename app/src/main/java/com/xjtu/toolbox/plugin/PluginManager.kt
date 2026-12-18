@@ -152,19 +152,8 @@ internal class PluginManager private constructor(private val appContext: Context
 
             val inspected = PluginPackages.inspect(temp)
             val manifest = inspected.runtime
-            require(manifest.minAppVersionCode <= BuildConfig.VERSION_CODE) {
-                "这个插件要求 App 版本 ${manifest.minAppVersionCode}+，当前 ${BuildConfig.VERSION_CODE}"
-            }
-
             val existing = currentRecords().firstOrNull { it.id == manifest.id }
-            if (existing != null) {
-                require(existing.signerSha256.isNotBlank() && existing.signerSha256 == inspected.signerSha256) {
-                    "更新必须使用与已安装版本相同的签名密钥"
-                }
-                require(manifest.versionCode > existing.versionCode) {
-                    "新版本 versionCode 必须大于已装的 ${existing.versionCode}"
-                }
-            }
+            manifest.requireInstallable(BuildConfig.VERSION_CODE, inspected.signerSha256, existing)
 
             // dex 插件才需要检查入口类；web 插件不加载代码
             if (manifest.type == "dex") {

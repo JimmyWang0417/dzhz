@@ -144,3 +144,5 @@ H16c 已拒绝，禁止增加系统日历事件删除和清理。H16a 的按需�
 ## 如何解读旧截图
 
 早期模拟器曾显示通知列表、学辅目录和校方认证页，空教室查询也曾遇到公开快照缺失。这些结果仅适用于当时的安装包与数据源。当前版本需按[模拟器验收](README.md#模拟器验收)重新核对来源、安装、冷启动和截图。可从[鸿蒙页面入口](client/src/ohosMain/kotlin/PhoneApp.kt)、[其他校园页面](client/src/ohosMain/kotlin/MorePages.kt)、[收纳数据源](client/src/ohosMain/kotlin/PhoneInbox.kt)、[学校网页与系统跳转](host/entry/src/main/ets/pages/Index.ets)和[日历操作](host/entry/src/main/ets/pages/Calendar.ets)复核源码。
+
+[插件构建、发布包核对与兼容性方案](PLUGIN_COMPATIBILITY.md)
