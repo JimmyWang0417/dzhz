@@ -40,6 +40,7 @@ internal fun casPlainUrl(url: CasUrl): CasUrl =
     com.xjtu.toolbox.webvpn.WebVpnUtil.getOriginalUrl(url.toString())?.toHttpUrlOrNull() ?: url
 internal fun casAtSite(url: String, host: String) = com.xjtu.toolbox.webvpn.WebVpnUtil.isAtTargetSite(url, host)
 internal val CasResponse.casUrl: CasUrl get() = request.url
+internal fun CasResponse.casResponseUrl(): CasUrl = casUrl
 internal fun CasResponse.casText(): String = body.string()
 internal fun CasResponse.casHeader(name: String): String? = header(name)
 internal fun CasResponse.casHeaders(name: String): List<String> = headers.values(name)

@@ -75,7 +75,7 @@ internal class Jiaocai1ApiCore(
             add("searchField" to field.key)
             if (cls.isNotBlank()) add("cls" to cls)
         }
-        return parseSearchHtml(textbookPage(request, "$BASE/front/book/search/index", mapOf(
+        return parseSearchHtml(textbookPage(request, SEARCH_URL, mapOf(
             "Referer" to "$BASE/front/book/search/page",
             "X-Requested-With" to "XMLHttpRequest",
         ), form))
@@ -177,7 +177,10 @@ internal class Jiaocai1ApiCore(
         private val opening = mutableMapOf<Pair<Any, String>, CompletableDeferred<Jiaocai1BookHandle?>>()
 
 
-        const val BASE = "https://jiaocai1.lib.xjtu.edu.cn"
+        const val HOST = "jiaocai1.lib.xjtu.edu.cn"
+        const val BASE = "https://$HOST"
+        const val SEARCH_URL = "$BASE/front/book/search/index"
+        const val LEGACY_BASE = "http://$HOST:9088"
 
         /** 图书频道 */
         const val CHANNEL = "100"

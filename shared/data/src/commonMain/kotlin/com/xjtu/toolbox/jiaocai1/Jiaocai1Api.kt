@@ -15,7 +15,7 @@ class Jiaocai1Api(site: SiteSession) {
             }.build())
         }.build()
         site.executeWithReAuth(request).use { it.body?.bytes()?.decodeSmart().orEmpty() }
-    }, legacyReaderBase = "http://jiaocai1.lib.xjtu.edu.cn:9088", session = site)
+    }, legacyReaderBase = Jiaocai1ApiCore.LEGACY_BASE, session = site)
 
     suspend fun classifyTree(): List<Jiaocai1Category> = core.classifyTree()
 

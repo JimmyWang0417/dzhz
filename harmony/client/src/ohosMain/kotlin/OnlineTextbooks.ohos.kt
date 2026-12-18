@@ -1,0 +1,36 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package com.xjtu.toolbox.harmony
+
+import com.xjtu.toolbox.auth.casSha256
+import com.xjtu.toolbox.harmony.charset.decode_textbook_gb18030
+import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
+import kotlinx.cinterop.*
+import kotlinx.io.IOException
+import kotlinx.io.files.Path
+import platform.posix.stat
+
+internal fun textbookDisk(accountId: String): Jiaocai1PageDisk {
+    val partition = casSha256(accountId.encodeToByteArray()).toHexString()
+    return Jiaocai1PageDisk({ Path(textbookPageCacheDirectory(), "online", partition) }) { path ->
+        memScoped {
+            val info = alloc<stat>()
+            if (stat(path.toString(), info.ptr) == 0) info.st_mtim.tv_sec else 0L
+        }
+    }
+}
+
+/** The textbook server sends GB18030 on direct connections and UTF-8 through WebVPN. */
+internal fun decodeTextbook(bytes: ByteArray): String {
+    val utf8 = bytes.decodeToString()
+    if ('\uFFFD' !in utf8) return utf8
+    val output = ByteArray(bytes.size * 3)
+    val length = bytes.usePinned { input ->
+        output.usePinned { destination ->
+            decode_textbook_gb18030(input.addressOf(0), bytes.size.toULong(),
+                destination.addressOf(0), output.size.toULong())
+        }
+    }
+    if (length < 0) throw IOException("无法解码教材响应")
+    return output.decodeToString(endIndex = length.toInt())
+}

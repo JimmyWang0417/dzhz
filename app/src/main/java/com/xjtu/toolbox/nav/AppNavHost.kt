@@ -765,7 +765,7 @@ private class PageEnv(
                 demo = demo,
                 onBack = back,
                 onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                initialTab = if (demo != null || loginState.hasCredentials) 0 else 1,
+                initialTab = AppRoute.Jiaocai.mobileTextbookInitialTab(loginState.hasCredentials, demo != null),
                 authExpiredRoute = AppRoute.Jiaocai,
             )
         }
@@ -774,7 +774,7 @@ private class PageEnv(
                 site = jiaocaiSite(loginState),
                 onBack = back,
                 onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                initialTab = if (loginState.hasCredentials) 2 else 1,
+                initialTab = AppRoute.Jiaocai1.mobileTextbookInitialTab(loginState.hasCredentials),
                 authExpiredRoute = AppRoute.Jiaocai1,
             )
         }

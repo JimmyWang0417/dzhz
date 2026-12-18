@@ -74,19 +74,20 @@ internal suspend fun importLocalPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRec
     }
 }
 
+private val textbookPageCache = CompletableDeferred<String>()
+
+internal suspend fun textbookPageCacheDirectory(): String =
+    if (textbookPageCache.isCompleted) textbookPageCache.await()
+    else Host.call("pdfPageCache", "").also { path ->
+        require(path.startsWith('/') && path.endsWith("/textbook-pages"))
+        textbookPageCache.complete(path)
+    }
+
 internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     private val pages = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val renders = Mutex()
     private val pending = mutableMapOf<Int, Job>()
-    private val cacheRoot = CompletableDeferred<String>()
-
-    private suspend fun cacheDirectory(): String = if (cacheRoot.isCompleted) cacheRoot.await()
-    else Host.call("pdfPageCache", "").also { path ->
-        require(path.startsWith('/') && path.endsWith("/textbook-pages"))
-        cacheRoot.complete(path)
-    }
-
-    private suspend fun pageDirectory(id: String): String = "${cacheDirectory()}/$id"
+    private suspend fun pageDirectory(id: String): String = "${textbookPageCacheDirectory()}/$id"
 
     override suspend fun openBook(ssno: String): Jiaocai1BookHandle? {
         val id = LocalPdfPolicy.idOf(ssno) ?: return null
@@ -196,7 +197,7 @@ internal class HarmonyLocalPdfStore : LocalPdfBookStore {
         val saved = withContext(Dispatchers.Default) { readPage(cache) }
         if (saved != null) return saved
         val token = Uuid.random().toString()
-        val result = "${cacheDirectory()}/pdf-page-$token.jpg"
+        val result = "${textbookPageCacheDirectory()}/pdf-page-$token.jpg"
         try {
             val ok = Host.call("renderPdfPage", token, AppJson.encodeToString(PdfPageRequest(id, index, width)))
             if (ok != "1") return null

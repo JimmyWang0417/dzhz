@@ -1,0 +1,295 @@
+package com.xjtu.toolbox.auth
+
+import com.xjtu.toolbox.account.Account
+import com.xjtu.toolbox.jiaocai.JiaocaiLogin
+import com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore
+import com.xjtu.toolbox.jiaocai1.Jiaocai1BookHandle
+import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
+import com.xjtu.toolbox.jiaocai1.Jiaocai1PageLoaderCore
+import com.xjtu.toolbox.jiaocai1.TextbookImage
+import com.xjtu.toolbox.jiaocai1.TextbookImages
+import com.xjtu.toolbox.jiaocai1.resolveTextbookCoverRedirect
+import com.xjtu.toolbox.settings.SettingsStore
+import com.xjtu.toolbox.webvpn.CampusWebVpnCodec
+import com.xjtu.toolbox.webvpn.WebVpnUrl
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
+import io.ktor.http.headersOf
+import java.nio.file.Files
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
+import kotlinx.io.files.Path
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class TextbookTransportTest {
+    private val keyUrl = "https://login.xjtu.edu.cn/cas/jwt/publicKey"
+    private val publicKey by lazy {
+        val key = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val der = java.util.Base64.getEncoder().encodeToString(key.public.encoded)
+        "-----BEGIN PUBLIC KEY-----\n$der\n-----END PUBLIC KEY-----"
+    }
+    private val loginUrl = "https://login.xjtu.edu.cn/cas/login?service=fake"
+    private val portal = "https://portal.chaoxing.com/sso?nonce=test"
+    private val callback = "${JiaocaiLogin.BASE}/entry/sso-login/cookie/sync"
+    private val search = "${Jiaocai1ApiCore.BASE}/front/book/search/index"
+    private val form = listOf("username" to "test-account", "password" to "synthetic-credential")
+
+    @Test
+    fun casRedirectsToTheApprovedPortalAsAGetWithoutSchoolHeadersOrCookies() = runTest {
+        val origins = TextbookOrigins()
+        val client = CasClient.create(textbookOrigins = origins, engine = MockEngine { request ->
+            when (request.url.toString()) {
+                loginUrl -> {
+                    assertEquals(HttpMethod.Post, request.method)
+                    respond("", HttpStatusCode.Found,
+                        headersOf(
+                            HttpHeaders.Location to listOf(portal),
+                            HttpHeaders.SetCookie to listOf("TGC=fake; Domain=xjtu.edu.cn; Path=/; Secure"),
+                        ))
+                }
+                portal -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertNull(request.headers[HttpHeaders.Referrer])
+                    assertNull(request.headers[HttpHeaders.Authorization])
+                    assertNull(request.headers[HttpHeaders.Cookie])
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, callback))
+                }
+                callback -> {
+                    assertEquals(HttpMethod.Get, request.method)
+                    assertFalse("nonce" in request.url.parameters)
+                    respond("ok")
+                }
+                else -> error("unexpected request")
+            }
+        })
+        try {
+            val request = CasRequest(loginUrl, mapOf("Authorization" to "test-value", "Referer" to loginUrl), form)
+            assertEquals("ok", client.exchange(request).casText())
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun redirectsCannotReplayCredentialFormsOrEscapeTheTextbookSession() = runTest {
+        for ((status, destination) in listOf(
+            HttpStatusCode.TemporaryRedirect to portal,
+            HttpStatusCode.PermanentRedirect to portal,
+            HttpStatusCode.Found to "https://elsewhere.xjtu.edu.cn/",
+            HttpStatusCode.Found to "https://portal.chaoxing.com.example.test/",
+            HttpStatusCode.Found to "http://portal.chaoxing.com/",
+        )) {
+            var requests = 0
+            val client = CasClient.create(textbookOrigins = TextbookOrigins(), engine = MockEngine {
+                requests++
+                respond("", status, headersOf(HttpHeaders.Location, destination))
+            })
+            try {
+                assertFailsWith<IOException> { client.exchange(CasRequest(loginUrl, form = form)) }
+                assertFailsWith<IOException> { client.exchange(CasRequest(portal, form = form)) }
+                assertEquals(1, requests)
+            } finally {
+                client.close()
+            }
+        }
+        val ordinary = CasClient.create(engine = MockEngine { error("An ordinary account client cannot visit the portal") })
+        try {
+            assertFailsWith<CasOriginRejected> { ordinary.exchange(CasRequest(portal)) }
+        } finally {
+            ordinary.close()
+        }
+    }
+
+    @Test
+    fun vpnKeepsTheLegacyReaderOnHttpsAndComparesRedirectOriginsBeforeReplaying() = runTest {
+        val codec = vpnCodec()
+        val origins = TextbookOrigins(codec)
+        val legacy = "${Jiaocai1ApiCore.LEGACY_BASE}/guajie/common?ssno=42"
+        val wrapped = assertNotNull(origins.wire(Url(legacy)))
+        assertEquals(WebVpnUrl.INSTITUTION, wrapped.host)
+        assertTrue(wrapped.isHttps)
+        assertEquals(legacy, origins.logical(wrapped).toString())
+        assertNull(TextbookOrigins().wire(Url(legacy)))
+        assertNull(origins.wire(Url(legacy.replace("guajie/common", "wrong"))))
+        assertNull(origins.wire(Url(codec.toVpnUrl("https://outside.test/"))))
+        assertNull(origins.wire(Url("https://${Jiaocai1ApiCore.HOST}/front/%2e%2e/search")))
+
+        var requests = 0
+        val client = CasClient.create(textbookOrigins = origins, engine = MockEngine { request ->
+            requests++
+            assertEquals(codec.toVpnUrl(loginUrl), request.url.toString())
+            assertEquals(codec.toVpnUrl(loginUrl), request.headers[HttpHeaders.Referrer])
+            respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, codec.toVpnUrl(portal)))
+        })
+        try {
+            assertFailsWith<IOException> {
+                client.exchange(CasRequest(loginUrl, headers = mapOf("Referer" to loginUrl), form = form))
+            }
+            assertEquals(1, requests)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun textbookSessionReauthenticatesAReadOnceAndDoesNotUseTheOrdinaryCookieJar() = runTest {
+        var logins = 0
+        var searches = 0
+        val ordinary = CasClient.create(engine = MockEngine { error("Ordinary transport must stay separate") })
+        val owner = CampusSession(
+            Account(accountId = "test-only", password = "test-only"), MfaCoordinator(), ordinary,
+            textbookClientFactory = { viaVpn ->
+                assertFalse(viaVpn)
+                CasClient.create(textbookOrigins = TextbookOrigins(), engine = MockEngine { request ->
+                    when (request.url.toString()) {
+                        keyUrl -> respond(publicKey)
+                        JiaocaiLogin.ENTRY -> {
+                            logins++
+                            respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, portal))
+                        }
+                        portal -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, callback))
+                        callback -> respond("Signed in")
+                        search -> {
+                            assertEquals(HttpMethod.Post, request.method)
+                            if (++searches == 1) respond("", HttpStatusCode.Unauthorized) else respond("Results")
+                        }
+                        else -> error("Unexpected request")
+                    }
+                })
+            },
+            textbookMode = { SettingsStore.NETWORK_DIRECT },
+        )
+        try {
+            assertFailsWith<IllegalArgumentException> { owner.textbookRequest(CasRequest(loginUrl, form = form)) }
+            assertEquals(0, logins)
+            assertEquals("Results", owner.textbookRequest(CasRequest(search, form = listOf("sw" to "C++"))).casText())
+            assertEquals(2, searches)
+            assertEquals(2, logins)
+            assertTrue(owner.isSiteReady(LoginType.JIAOCAI))
+        } finally {
+            owner.close()
+        }
+    }
+
+    @Test
+    fun cancellingTheAccountCancelsATextbookRequestAlreadyInFlight() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val owner = CampusSession(
+            Account(accountId = "test-only", password = "test-only"), MfaCoordinator(),
+            CasClient.create(engine = MockEngine { error("Ordinary transport must stay separate") }),
+            textbookClientFactory = {
+                CasClient.create(textbookOrigins = TextbookOrigins(), engine = MockEngine { request ->
+                    when (request.url.toString()) {
+                        keyUrl -> respond(publicKey)
+                        JiaocaiLogin.ENTRY -> respond("Signed in")
+                        search -> {
+                            entered.complete(Unit)
+                            awaitCancellation()
+                        }
+                        else -> error("Unexpected request")
+                    }
+                })
+            },
+            textbookMode = { SettingsStore.NETWORK_DIRECT },
+        )
+        try {
+            val call = async { owner.textbookRequest(CasRequest(search, form = emptyList())) }
+            entered.await()
+            owner.close()
+            assertFailsWith<kotlinx.coroutines.CancellationException> { call.await() }
+        } finally {
+            owner.close()
+        }
+    }
+
+    @Test
+    fun removingAnAccountClearsOnlyItsOnlineBooksAndPropagatesCancellation() = runTest {
+        val home = Files.createTempDirectory("textbook-partitions").toFile()
+        try {
+            fun disk(id: String) = Jiaocai1PageDisk({ Path(home.absolutePath, id) }) { 0 }
+            val first = disk("a")
+            val second = disk("b")
+            first.write("42", "cover", byteArrayOf(1), true)
+            second.write("42", "cover", byteArrayOf(2), true)
+            assertEquals("cover", first.firstPageName("42"))
+            first.clearPartition()
+            first.clearPartition()
+            assertFalse(home.resolve("a").exists())
+            assertContentEquals(byteArrayOf(2), second.read("42", "cover"))
+            val cancelled = Jiaocai1PageDisk({ throw kotlinx.coroutines.CancellationException() }) { 0 }
+            assertFailsWith<kotlinx.coroutines.CancellationException> { cancelled.read("42", "cover") }
+        } finally {
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun readerSharesItsPrimeRequestAndPersistsTheFirstPageWithoutStoringTheSignedUrl() = runTest {
+        val home = Files.createTempDirectory("textbook-pages-test").toFile()
+        val root = Path(home.absolutePath, "jiaocai1")
+        val seen = mutableListOf<String>()
+        val bytes = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 1, 2, 3, 4, 5, 6)
+        val pages = Jiaocai1PageLoaderCore(
+            TextbookImages { url, headers, cover ->
+                assertFalse(cover)
+                assertEquals("${Jiaocai1ApiCore.BASE}/jpath/reader/reader.shtml", headers["Referer"])
+                seen += url
+                TextbookImage(200, url, bytes)
+            },
+            Jiaocai1PageDisk({ root }) { 0 },
+        ) { null }
+        try {
+            val book = Jiaocai1BookHandle("42", "Test", "test-signed-path/",
+                listOf(1..1, 1..0, 1..0, 1..0, 1..0, 1..2, 1..0, 1..0), 2)
+            assertContentEquals(bytes, pages.pageBytes(book, book.pages.first()))
+            assertContentEquals(bytes, pages.cachedFirstPageBytes(book.ssno))
+            assertContentEquals(bytes, pages.pageBytes(book, book.pages.first()))
+            assertEquals(2, seen.size)
+            assertTrue(seen.first().endsWith("?pi=2&zoom=0"))
+            assertEquals(setOf("cov001.img", "first-page"), home.resolve("jiaocai1/42").list()!!.toSet())
+            pages.evictBook(book.ssno)
+            assertNull(pages.cachedFirstPageBytes(book.ssno))
+        } finally {
+            pages.closePages()
+            home.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun coverRedirectsCannotLeaveTheReaderOriginEvenWithAGatewayUrl() {
+        val codec = vpnCodec()
+        val original = "${Jiaocai1ApiCore.BASE}/cover/a.jpg?token=test"
+        val gateway = codec.toVpnUrl(original)
+        val next = codec.toVpnUrl("${Jiaocai1ApiCore.BASE}/cover/b.jpg")
+        val relative = Url(next).encodedPath
+        assertEquals(next, resolveTextbookCoverRedirect(gateway, relative, codec::fromVpnUrl))
+        assertEquals("${Jiaocai1ApiCore.BASE}/cover/b.jpg", resolveTextbookCoverRedirect(original, "b.jpg") { null })
+        assertNull(resolveTextbookCoverRedirect(gateway, codec.toVpnUrl(portal), codec::fromVpnUrl))
+        assertNull(resolveTextbookCoverRedirect(original, "https://outside.test/#@${Jiaocai1ApiCore.HOST}") { null })
+    }
+
+    private fun vpnCodec() = CampusWebVpnCodec { key, bytes, decrypt ->
+        Cipher.getInstance("AES/CFB/NoPadding").apply {
+            init(if (decrypt) Cipher.DECRYPT_MODE else Cipher.ENCRYPT_MODE,
+                SecretKeySpec(key, "AES"), IvParameterSpec(key))
+        }.doFinal(bytes)
+    }
+}

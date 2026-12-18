@@ -31,6 +31,7 @@ internal class KtorAccounts(
     private val clearBrowser: () -> Unit,
     private val clearMemory: () -> Unit,
     private val deleteData: suspend (String) -> Unit,
+    private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
     private val clientFactory: () -> CasClient = { CasClient.create() },
 ) : AccountsController {
     val mfa = MfaCoordinator()
@@ -112,7 +113,7 @@ internal class KtorAccounts(
         clearMemory()
     }
 
-    private fun newSession(account: Account) = CampusSession(account, mfa, clientFactory())
+    private fun newSession(account: Account) = CampusSession(account, mfa, clientFactory(), textbookClientFactory)
 
     private val host = object : IsolatedAccountVerificationHost {
         private var pending: CampusSession? = null

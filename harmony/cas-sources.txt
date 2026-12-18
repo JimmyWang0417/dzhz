@@ -84,3 +84,11 @@
 **/fitness/CampusFitnessApi.kt
 **/sports/SportsScheduleCalendar.kt
 **/fitness/FitnessScoreSource.kt
+**/auth/PortalRedirect.kt
+**/auth/TextbookRequest.kt
+**/jiaocai/JiaocaiLogin.kt
+**/jiaocai/JiaocaiApiCore.kt
+**/jiaocai1/Jiaocai1ApiCore.kt
+**/webvpn/WebVpnDeniedException.kt
+**/jiaocai1/Jiaocai1PageLoaderCore.kt
+**/jiaocai1/Jiaocai1PageDisk.kt

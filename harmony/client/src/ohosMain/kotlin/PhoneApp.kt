@@ -57,12 +57,15 @@ import com.xjtu.toolbox.lms.LmsScreen
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
+import com.xjtu.toolbox.account.textbooks
+import com.xjtu.toolbox.account.textbookLibrary
 import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobileGateType
+import com.xjtu.toolbox.nav.mobileTextbookInitialTab
 import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
@@ -408,7 +411,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                     when {
                         destination in nativePages || destination is AppRoute.Lms ||
                             destination is AppRoute.CommunityPost || destination is AppRoute.NoticeDetail || destination is AppRoute.DownloadManager ||
-                            (destination is AppRoute.Jiaocai1Reader && com.xjtu.toolbox.jiaocai1.isLocalPdfSsno(destination.ssno)) -> {
+                            destination is AppRoute.Jiaocai1Reader -> {
                             if (destination != AppRoute.Main && mainTabs.bar.any { it.route == destination }) {
                                 search.expanded = false
                             }
@@ -952,8 +955,19 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             )
                                         }
                                         current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1 -> {
-                                            val source = remember { com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(null, HarmonyLocalPdfStore()) }
-                                            val shelf = remember { com.xjtu.toolbox.jiaocai1.LocalOnlyShelf(textbookShelf) }
+                                            val accountId = active?.accountId
+                                            val source = remember(epoch, accountId) {
+                                                com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(
+                                                    delegate = accountId?.let {
+                                                        accounts.textbookLibrary(epoch, it, textbookDisk(it), vpn::fromVpnUrl, ::decodeTextbook)
+                                                    },
+                                                    localPdf = HarmonyLocalPdfStore(),
+                                                )
+                                            }
+                                            DisposableEffect(source) { onDispose { source.closePages() } }
+                                            val shelf = remember(accountId) {
+                                                if (accountId == null) com.xjtu.toolbox.jiaocai1.LocalOnlyShelf(textbookShelf) else textbookShelf
+                                            }
                                             val importScope = rememberCoroutineScope()
                                             val termBooks = remember(schedule) {
                                                 object : com.xjtu.toolbox.jiaocai.JiaocaiTermTextbooks {
@@ -961,14 +975,19 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 }
                                             }
                                             com.xjtu.toolbox.jiaocai.TextbookScreen(
-                                                source = signedOutTextbooks, termTextbooks = termBooks,
+                                                source = remember(epoch, accountId) {
+                                                    if (accountId == null) signedOutTextbooks
+                                                    else accounts.textbooks(epoch, ::decodeTextbook)
+                                                },
+                                                termTextbooks = termBooks,
                                                 jiaocai1Source = source, jiaocai1Shelf = shelf,
                                                 jiaocai1Cache = remember(schedule) {
                                                     com.xjtu.toolbox.jiaocai1.StoreJiaocai1Cache(schedule.screenCache)
                                                 },
                                                 onBack = ::back,
                                                 onOpenBook = { ssno, title -> open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                                                initialTab = 1, authExpiredRoute = current, libraryKey = "local",
+                                                initialTab = current.mobileTextbookInitialTab(accountId != null),
+                                                authExpiredRoute = current, libraryKey = ":$epoch:${accountId.orEmpty()}",
                                                 onImportPdf = {
                                                     importScope.launch {
                                                         try {
@@ -985,9 +1004,15 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 },
                                             )
                                         }
-                                        current is AppRoute.Jiaocai1Reader && com.xjtu.toolbox.jiaocai1.isLocalPdfSsno(current.ssno) -> {
-                                            val source = remember(current.ssno) {
-                                                com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(null, HarmonyLocalPdfStore())
+                                        current is AppRoute.Jiaocai1Reader -> {
+                                            val accountId = active?.accountId
+                                            val local = com.xjtu.toolbox.jiaocai1.isLocalPdfSsno(current.ssno)
+                                            val source = remember(current.ssno, epoch, accountId) {
+                                                com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(
+                                                    delegate = if (local || accountId == null) null
+                                                    else accounts.textbookLibrary(epoch, accountId, textbookDisk(accountId), vpn::fromVpnUrl, ::decodeTextbook),
+                                                    localPdf = HarmonyLocalPdfStore(),
+                                                )
                                             }
                                             com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen(
                                                 source = source, shelfStore = textbookShelf, ssno = current.ssno,
@@ -1205,8 +1230,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                 }
                             }
                             val render: @Composable () -> Unit = {
-                                val textbookShelfOnly = current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1
-                                val type = if (textbookShelfOnly) null else
+                                val type =
                                     current.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
                                 if (type == null) pageContent() else {
                                     val online = type != LoginType.JIAOCAI || defaultNetworkOnline() != false

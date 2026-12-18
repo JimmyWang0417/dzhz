@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
 
 internal class JiaocaiApiCore(private val request: TextbookRequest) {
-    private val BASE get() = "https://jiaocai.lib.xjtu.edu.cn"
+    private val BASE get() = JiaocaiLogin.BASE
     private val FID get() = "17071"
     private val PAGE_ID get() = "13858"
     private val SEARCH_ID get() = "10700"

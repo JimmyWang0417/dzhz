@@ -90,6 +90,7 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
 // Use source roots, never JVM/Android artifacts or the desktop serve implementation.
 kotlin {
     listOf(ohosArm64(), ohosX64()).forEach { target ->
+        target.compilations.getByName("main").cinterops.create("textbookCharset")
         target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
             baseName = "kn"
             export("org.jetbrains.compose.export:export:$cmp")

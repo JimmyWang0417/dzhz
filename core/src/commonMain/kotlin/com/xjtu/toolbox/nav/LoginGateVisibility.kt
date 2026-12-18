@@ -17,3 +17,10 @@ fun AppRoute.showsBeforeLogin(hasCredentials: Boolean, online: Boolean): Boolean
 /** 底栏原生标签自行加载，固定到栏上的业务页由底栏承接门禁，详情里的思源首次取数时登录。 */
 fun AppRoute.mobileGateType(demo: Boolean, nativeTab: Boolean, pinnedTab: Boolean): LoginType? =
     if (demo || nativeTab || (this is AppRoute.Lms && !pinnedTab)) null else loginType
+
+/** The two textbook launchers share one screen and open the local shelf for guests. */
+fun AppRoute.mobileTextbookInitialTab(hasCredentials: Boolean, demo: Boolean = false): Int = when {
+    this == AppRoute.Jiaocai && (hasCredentials || demo) -> 0
+    this == AppRoute.Jiaocai1 && hasCredentials -> 2
+    else -> 1
+}

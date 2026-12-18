@@ -1,7 +1,7 @@
 package com.xjtu.toolbox.webvpn
 
 import com.xjtu.toolbox.error.UserFacingFailure
-import java.io.IOException
+import kotlinx.io.IOException
 
 /**
  * [WebVpnInterceptor] 认出网关拒绝页时抛（见 [WebVpnDenied]）。消息是给用户看的整句，

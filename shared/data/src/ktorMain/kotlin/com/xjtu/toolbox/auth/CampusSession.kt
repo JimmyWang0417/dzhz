@@ -36,6 +36,10 @@ import com.xjtu.toolbox.lms.LmsLogin
 import com.xjtu.toolbox.ywtb.YwtbProfile
 import com.xjtu.toolbox.officialservices.OfficialServicesQuery
 import com.xjtu.toolbox.webvpn.WebVpnUrl
+import com.xjtu.toolbox.jiaocai.JiaocaiLogin
+import com.xjtu.toolbox.platform.NetworkFailure
+import com.xjtu.toolbox.platform.classifyNetworkFailure
+import com.xjtu.toolbox.settings.SettingsStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.xjtu.toolbox.platform.secureRandomInt
@@ -52,11 +56,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlin.time.Clock
 
-/** A session has one owner, one cookie jar and a serial CAS login gate. */
+/** Campus services and the isolated textbook jars belong to one committed account. */
 internal class CampusSession(
     val account: Account,
     private val mfa: MfaCoordinator,
     private val client: CasClient,
+    private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
+    private val textbookMode: () -> String = { SettingsStore().networkMode },
 ) {
     private val lock = Mutex()
     private val identityType = MutableStateFlow(account.accountType)
@@ -81,6 +87,21 @@ internal class CampusSession(
     private var key = account.freshRsaPublicKey(Clock.System.now().toEpochMilliseconds())
     private var webVpnExpired = false
     private val lifetime = Job()
+
+    private class TextbookSession(val client: CasClient) {
+        var login: JiaocaiLogin? = null
+    }
+
+    private val textbookSessions = mutableMapOf<Boolean, TextbookSession>()
+    private var automaticTextbookVpn: Boolean? = null
+    private var activeTextbookMode: String? = null
+
+    private fun textbookSession(vpn: Boolean): TextbookSession = textbookSessions.getOrPut(vpn) {
+        val isolated = checkNotNull(textbookClientFactory) { "教材会话未配置" }(vpn)
+        check(isolated.textbookOrigins?.throughVpn == vpn)
+        lifetime.invokeOnCompletion { isolated.close() }
+        TextbookSession(isolated)
+    }
 
     fun close() {
         lifetime.cancel()
@@ -108,16 +129,28 @@ internal class CampusSession(
 
     fun isSiteReady(type: LoginType): Boolean {
         if (!lock.tryLock()) return false
-        return try { lifetime.isActive && sites.containsKey(type) } finally { lock.unlock() }
+        return try {
+            lifetime.isActive && if (type == LoginType.JIAOCAI) {
+                val mode = textbookMode()
+                val vpn = when (mode) {
+                    SettingsStore.NETWORK_DIRECT -> false
+                    SettingsStore.NETWORK_VPN -> true
+                    else -> automaticTextbookVpn
+                }
+                mode == activeTextbookMode && vpn != null && textbookSessions[vpn]?.login != null
+            } else {
+                sites.containsKey(type)
+            }
+        } finally { lock.unlock() }
     }
 
     suspend fun loginSite(type: LoginType, interactive: Boolean = true) = inSession {
-        ensure(type, interactive)
+        if (type == LoginType.JIAOCAI) ensureTextbook(interactive) else ensure(type, interactive)
         Unit
     }
 
     private suspend fun authenticate(auth: XJTULogin, siteKey: String, siteLabel: String, interactive: Boolean) {
-        client.withCasCaller {
+        auth.client.withCasCaller {
             auth.authenticateSite(account.accountId, account.password, siteKey, siteLabel,
                 identityType.value.toXjtuLoginAccountType(), !interactive, mfa) {
                 currentCoroutineContext().ensureActive()
@@ -171,6 +204,99 @@ internal class CampusSession(
                 auth
             }
         }
+
+    private suspend fun ensureTextbook(
+        interactive: Boolean,
+        legacy: Boolean = false,
+    ): Pair<CasClient, JiaocaiLogin> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            lifetime.ensureActive()
+            val mode = textbookMode()
+            if (mode != activeTextbookMode) {
+                automaticTextbookVpn = null
+                activeTextbookMode = mode
+            }
+            val vpn = when {
+                legacy || mode == SettingsStore.NETWORK_VPN -> true
+                mode == SettingsStore.NETWORK_DIRECT -> false
+                else -> automaticTextbookVpn ?: textbookNeedsVpn().also { automaticTextbookVpn = it }
+            }
+            val session = textbookSession(vpn)
+            session.login?.let { return@withLock session.client to it }
+            if (vpn) {
+                val landing = session.client.exchange(CasRequest(WEBVPN_LOGIN_URL))
+                if (needsWebVpnLogin(landing.casUrl)) {
+                    val gateway = object : XJTULogin(WEBVPN_LOGIN_URL, session.client, visitor, key,
+                        requireHttpsCredentials = true) {
+                        override fun postLogin(response: CasResponse) {
+                            if (needsWebVpnLogin(response.casUrl)) throw AuthExpiredException("WebVPN")
+                        }
+                    }
+                    authenticate(gateway, "webvpn", "WebVPN", interactive)
+                }
+            }
+            val login = JiaocaiLogin(session.client, visitor, key)
+            authenticate(login, LoginType.JIAOCAI.name, LoginType.JIAOCAI.label, interactive)
+            session.login = login
+            session.client to login
+        }
+    }
+
+    // The anonymous reachability check never resubmits an authentication form.
+    private suspend fun textbookNeedsVpn(): Boolean = try {
+        withTimeoutOrNull(4500) {
+            textbookSession(false).client.exchange(CasRequest(JiaocaiLogin.ENTRY), followRedirects = false).code >= 500
+        } ?: true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        when (classifyNetworkFailure(failure)) {
+            NetworkFailure.NO_HOST, NetworkFailure.TIMEOUT, NetworkFailure.REFUSED, NetworkFailure.IO ->
+                if (failure is CasOriginRejected) throw failure else true
+            else -> throw failure
+        }
+    }
+
+    internal suspend fun textbookRequest(
+        request: CasRequest,
+        followRedirects: Boolean = true,
+        sameOriginOnly: Boolean = false,
+    ): CasResponse = inSession {
+        // Only the read-only search form may be replayed after reauthentication.
+        require(request.json == null && (request.form == null ||
+            request.url == com.xjtu.toolbox.jiaocai1.Jiaocai1ApiCore.SEARCH_URL))
+        val legacy = casUrlOrNull(request.url)?.protocol == URLProtocol.HTTP
+        repeat(2) {
+            val (isolated, login) = ensureTextbook(interactive = true, legacy = legacy)
+            val response = try {
+                isolated.exchange(request, followRedirects = followRedirects, sameOriginOnly = sameOriginOnly)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (failure !is CasOriginRejected && classifyNetworkFailure(failure) in listOf(
+                        NetworkFailure.NO_HOST, NetworkFailure.TIMEOUT, NetworkFailure.REFUSED, NetworkFailure.IO,
+                    )
+                ) lock.withLock { automaticTextbookVpn = null }
+                throw failure
+            }
+            currentCoroutineContext().ensureActive()
+            val redirect = if ((!followRedirects || sameOriginOnly) && response.code in 300..399) {
+                response.casHeader(HttpHeaders.Location)?.let(response.requestUrl::casResolve)
+                    ?.let { isolated.textbookOrigins?.wire(it) }
+                    ?.let { isolated.textbookOrigins?.logical(it) }
+            } else null
+            val body = response.casBytes()
+            val html = body.decodeToString(endIndex = minOf(body.size, 64 * 1024))
+            val expired = response.code == 401 || needsWebVpnLogin(response.casUrl) ||
+                redirect?.let(::needsWebVpnLogin) == true ||
+                (html.trimStart().startsWith('<') && CasLoginPages.isAuthFailureResponse(html))
+            if (!expired) return@inSession response
+            lock.withLock {
+                textbookSessions.values.firstOrNull { it.client === isolated && it.login === login }?.login = null
+            }
+        }
+        throw AuthExpiredException(LoginType.JIAOCAI.label)
+    }
 
     // Only these read-only API calls may repeat their POST after a confirmed
     // expiry. Rebuild every identity header from the new session on each attempt.
