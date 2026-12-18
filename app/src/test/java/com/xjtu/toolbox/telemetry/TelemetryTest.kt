@@ -88,6 +88,21 @@ class TelemetryTest {
     }
 
     @Test
+    fun buildChannelsKeepLocalDebugOutAndTagDevPreviewPackagesSeparately() {
+        val url = "https://api.dzhz.top/telemetry"
+        assertFalse(telemetryAvailableFor(debug = true, preview = false, baseUrl = url))
+        assertFalse(telemetryAvailableFor(debug = false, preview = false, baseUrl = ""))
+        assertTrue(telemetryAvailableFor(debug = false, preview = false, baseUrl = url))
+        assertTrue(telemetryAvailableFor(debug = false, preview = true, baseUrl = url))
+        assertTrue(telemetryAvailableFor(debug = true, preview = true, baseUrl = url))
+
+        assertEquals("release", telemetryChannelFor(debug = false, preview = false, devApp = false))
+        assertEquals("beta", telemetryChannelFor(debug = false, preview = true, devApp = false))
+        assertEquals("dev", telemetryChannelFor(debug = true, preview = true, devApp = true))
+        assertEquals("dev", telemetryChannelFor(debug = true, preview = true, devApp = false))
+    }
+
+    @Test
     fun successfulBatchIsRemovedAndSameDayForegroundDoesNotRepeatIt() = runBlocking {
         val prefs = freshPrefs()
         var nowMs = dayOne

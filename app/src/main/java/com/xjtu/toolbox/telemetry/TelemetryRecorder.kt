@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
  *
  * - 默认未选择：不生成安装 ID、不排事件、不发请求。
  * - 用户明确允许后才启用，可在设置 → 数据与隐私里随时关闭。
- * - debug 构建永不上报；预览版标 beta，正式版标 release。
+ * - 普通本地 debug 构建不上报；CI 发布的 Dev 预览包（debug + 预览后缀）标 dev，
+ *   release 变体的预览包标 beta，正式版标 release。每种渠道都必须用户明确同意后才启用。
  * - 所有网络失败都被吞掉并留在本机队列，绝不影响启动、公告或反馈。
  */
 object TelemetryRecorder {
@@ -27,9 +28,13 @@ object TelemetryRecorder {
     private var store: TelemetryStore? = null
     private var retryJob: Job? = null
 
-    /** 当前构建是否允许把数据发到正式遥测后端。debug 包不参与统计。 */
+    /** 当前构建是否允许把数据发到遥测后端。只有普通本地 debug 包被排除。 */
     val isAvailable: Boolean
-        get() = !BuildConfig.DEBUG && BuildConfig.TELEMETRY_BASE_URL.isNotBlank()
+        get() = telemetryAvailableFor(
+            debug = BuildConfig.DEBUG,
+            preview = BuildConfig.IS_PREVIEW,
+            baseUrl = BuildConfig.TELEMETRY_BASE_URL,
+        )
 
     val isEnabled: Boolean
         get() = isAvailable && store?.isEnabled() == true
@@ -49,7 +54,11 @@ object TelemetryRecorder {
         val info = TelemetryVersionInfo(
             versionName = BuildConfig.VERSION_NAME,
             versionCode = BuildConfig.VERSION_CODE,
-            channel = if (BuildConfig.IS_PREVIEW) "beta" else "release",
+            channel = telemetryChannelFor(
+                debug = BuildConfig.DEBUG,
+                preview = BuildConfig.IS_PREVIEW,
+                devApp = BuildConfig.IS_DEV_APP,
+            ),
         )
         store = state
         scope = applicationScope

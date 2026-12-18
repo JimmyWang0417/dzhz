@@ -62,7 +62,7 @@ android {
 
             // 第一方匿名遥测（dzhz-server services/telemetry）。地址是公开的只写入口，不是密钥；
             // 默认指向正式环境，本地联调可用环境变量 TELEMETRY_BASE_URL 覆盖。
-            // 正式版与预览版在用户明确同意后才上报；debug 构建永不上报。
+            // 正式版、预览版与 CI 的 Dev 预览包在用户明确同意后才上报；普通本地 debug 不上报。
             val telemetryUrl = System.getenv("TELEMETRY_BASE_URL")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: "https://api.dzhz.top/telemetry"
             buildConfigField("String", "TELEMETRY_BASE_URL", "\"$telemetryUrl\"")
