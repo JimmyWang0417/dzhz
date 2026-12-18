@@ -17,11 +17,11 @@ val campusSources = tasks.register<Sync>("campusSources") {
     }
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
-        include("**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt")
+        include("**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
     }
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../data/src/commonMain/kotlin") {
-        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt", "**/media/KtorDownloadChunks.kt")
+        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
     }
     into(layout.buildDirectory.dir("campusSources"))
 }

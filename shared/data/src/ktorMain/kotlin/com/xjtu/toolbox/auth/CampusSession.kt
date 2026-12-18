@@ -4,6 +4,9 @@ import com.xjtu.toolbox.lms.LmsAttachment
 import com.xjtu.toolbox.lms.lmsMediaLocation
 import com.xjtu.toolbox.lms.readLmsAttachment
 import com.xjtu.toolbox.lms.readLmsMedia
+import com.xjtu.toolbox.lms.LmsDownloadBody
+import com.xjtu.toolbox.lms.LmsSavedAttachment
+import com.xjtu.toolbox.lms.streamLmsAttachment
 import com.xjtu.toolbox.account.Account
 import com.xjtu.toolbox.fitness.*
 import kotlinx.serialization.json.JsonElement
@@ -530,6 +533,19 @@ internal class CampusSession(
         }, readMedia = { url -> anonymous.readLmsMedia(url) })
     }
 
+    internal suspend fun saveLmsAttachment(
+        raw: String, name: String, mime: String, anonymous: HttpClient, write: (ByteArray) -> Unit,
+    ): LmsSavedAttachment = inSession {
+        val body = LmsDownloadBody(name, mime, write)
+        streamLmsAttachment(raw, body, readLms = { url ->
+            requestSite(
+                LoginType.LMS,
+                CasRequest(url, mapOf("Referer" to "${LmsLogin.BASE_URL}/user/courses", "Accept" to "*/*")),
+                interactive = true, sameOriginOnly = true, lmsAttachment = true, lmsDownload = body,
+            )
+        }, anonymous = anonymous)
+    }
+
     private val hello = MutableStateFlow<HelloProfile?>(null)
     val cachedHello = hello.asStateFlow()
 
@@ -598,6 +614,7 @@ internal class CampusSession(
         sameOriginOnly: Boolean = false,
         payment: PaymentEndpoint? = null,
         lmsAttachment: Boolean = false,
+        lmsDownload: LmsDownloadBody? = null,
     ): CasResponse {
         val target = Url(original.url)
         val site = ensure(type, interactive)
@@ -613,6 +630,7 @@ internal class CampusSession(
         lifetime.ensureActive()
         val response = client.exchange(
             request, followRedirects = !sameOriginOnly || isGet, sameOriginOnly = sameOriginOnly,
+            lmsDownload = lmsDownload,
         )
         currentCoroutineContext().ensureActive()
         lifetime.ensureActive()
@@ -647,7 +665,7 @@ internal class CampusSession(
             // A non-null body is a POST, including the empty-body convention.
             if (isGet && !retried) {
                 return requestSite(type, original, interactive, retried = true,
-                    sameOriginOnly = sameOriginOnly, payment = payment, lmsAttachment = lmsAttachment)
+                    sameOriginOnly = sameOriginOnly, payment = payment, lmsAttachment = lmsAttachment, lmsDownload = lmsDownload)
             }
             throw AuthExpiredException(type.label)
         }

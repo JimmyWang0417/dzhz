@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.lms
 
 import com.xjtu.toolbox.auth.CAS_RESPONSE_LIMIT
+import com.xjtu.toolbox.auth.CasClient
+import com.xjtu.toolbox.auth.CasRequest
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CasResponse
 import io.ktor.client.HttpClient
@@ -20,6 +22,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LmsAttachmentWireTest {
     @Test
@@ -93,4 +96,64 @@ class LmsAttachmentWireTest {
         }
         Unit
     }
+
+    @Test
+    fun userSavingCanStreamPastThePreviewLimitWithoutSendingCookiesToTheMediaHost() = runBlocking {
+        val bytes = ByteArray((CAS_RESPONSE_LIMIT + 1).toInt()) { (it % 127).toByte() }
+        val headers = headersOf(HttpHeaders.ContentLength, bytes.size.toString())
+        val url = "$LMS_SITE_URL/api/uploads/8/blob"
+        for (redirect in listOf(false, true)) {
+            val media = "https://media.xjtu.edu.cn/fixture"
+            val client = CasClient.create(engine = MockEngine { request ->
+                assertEquals(url, request.url.toString())
+                if (redirect) respond("", io.ktor.http.HttpStatusCode.Found, headersOf(HttpHeaders.Location, media))
+                else respond(bytes, headers = headers)
+            })
+            val anonymous = HttpClient(MockEngine { request ->
+                assertTrue(redirect)
+                assertEquals(media, request.url.toString())
+                assertNull(request.headers[HttpHeaders.Cookie])
+                respond(bytes, headers = headers)
+            }) { followRedirects = false }
+            try {
+                var consumed = 0
+                val download = LmsDownloadBody("a.pdf", "application/pdf") { chunk ->
+                    assertTrue(chunk.size <= 64 * 1024)
+                    assertEquals(bytes[consumed], chunk.first())
+                    assertEquals(bytes[consumed + chunk.size - 1], chunk.last())
+                    consumed += chunk.size
+                }
+                val saved = streamLmsAttachment(url, download, readLms = {
+                    client.exchange(CasRequest(it), sameOriginOnly = true, lmsDownload = download)
+                }, anonymous = anonymous)
+                assertEquals(bytes.size, consumed)
+                assertEquals(LmsSavedAttachment(bytes.size.toLong(), "application/pdf"), saved)
+            } finally {
+                anonymous.close()
+                client.close()
+            }
+        }
+    }
+
+    @Test
+    fun cancelledOrTruncatedStreamNeverBecomesASavedAttachment() = runBlocking {
+        val media = "https://media.xjtu.edu.cn/fixture"
+        val bytes = ByteArray(90_000)
+        for (cancel in listOf(false, true)) {
+            val declared = if (cancel) bytes.size else bytes.size + 1
+            val client = HttpClient(MockEngine {
+                respond(bytes, headers = headersOf(HttpHeaders.ContentLength, declared.toString()))
+            }) { followRedirects = false }
+            try {
+                val body = LmsDownloadBody("a.pdf", "application/pdf") { if (cancel) throw CancellationException() }
+                suspend fun save() = streamLmsAttachment(media, body, { error("unexpected CAS request") }, client)
+                if (cancel) assertFailsWith<CancellationException> { save() }
+                else assertFailsWith<IllegalStateException> { save() }
+                assertFailsWith<IOException> { body.result() }
+            } finally {
+                client.close()
+            }
+        }
+    }
+
 }

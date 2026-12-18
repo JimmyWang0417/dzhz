@@ -61,24 +61,28 @@ internal class HarmonyLmsFiles(
         if (url.isNullOrBlank()) return LmsDownloadResult.Failed
         return try {
             val name = safeDocumentName(job.name)
-            val attachment = fetch(url, job.name, job.mimeType)
-            val uri = withStagedExport(attachment.bytes) { token ->
-                Host.call("exportFile", token, name, enqueueWith = { enqueue ->
+            withStagedExport(write = { sink ->
+                requireCurrent()
+                accounts.withAccount(epoch) {
+                    it.saveLmsAttachment(url, job.name, job.mimeType, campusPublicClient, sink)
+                }.also { requireCurrent() }
+            }) { token, attachment ->
+                val uri = Host.call("exportFile", token, name, enqueueWith = { enqueue ->
                     accounts.withIdentityLock { if (current()) enqueue() }
                 })
-            }
-            requireCurrent()
-            if (uri.isEmpty()) throw CancellationException("保存已取消")
-            withContext(Dispatchers.IO) {
-                files.record(DownloadedFile(
-                    name = name,
-                    mimeType = attachment.mime,
-                    uri = uri,
-                    savedAt = Clock.System.now().toEpochMilliseconds(),
-                    category = DownloadedFile.CATEGORY_LMS,
-                    size = attachment.bytes.size.toLong(),
-                    lmsUploadName = job.name.takeIf { it != name },
-                ), ::current)
+                requireCurrent()
+                if (uri.isEmpty()) throw CancellationException("保存已取消")
+                withContext(Dispatchers.IO) {
+                    files.record(DownloadedFile(
+                        name = name,
+                        mimeType = attachment.mime,
+                        uri = uri,
+                        savedAt = Clock.System.now().toEpochMilliseconds(),
+                        category = DownloadedFile.CATEGORY_LMS,
+                        size = attachment.size,
+                        lmsUploadName = job.name.takeIf { it != name },
+                    ), ::current)
+                }
             }
             requireCurrent()
             LmsDownloadResult.Ok

@@ -3,12 +3,18 @@ package com.xjtu.toolbox.lms
 import com.xjtu.toolbox.auth.CAS_RESPONSE_LIMIT
 import com.xjtu.toolbox.auth.CampusHttpError
 import com.xjtu.toolbox.auth.CasResponse
+import com.xjtu.toolbox.auth.CasLoginPages
 import com.xjtu.toolbox.auth.casAtSite
 import com.xjtu.toolbox.auth.casBytes
+import com.xjtu.toolbox.media.copyDownloadChunks
+import com.xjtu.toolbox.media.downloadTimeout
+import com.xjtu.toolbox.media.readDownloadBlock
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
@@ -43,8 +49,7 @@ internal suspend fun readLmsAttachment(
     readLms: suspend (String) -> CasResponse,
     readMedia: suspend (Url) -> CasResponse,
 ): LmsAttachment {
-    val url = if (raw.startsWith("/") && !raw.startsWith("//")) LMS_SITE_URL + raw else raw
-    if (url.any { it <= ' ' || it.isISOControl() || it == '\\' }) throw IOException("附件地址无效")
+    val url = attachmentUrl(raw)
     val response = when {
         casAtSite(url, lmsHost) -> readLms(url).let { response ->
             val media = lmsMediaLocation(response)
@@ -62,15 +67,79 @@ internal suspend fun readLmsAttachment(
         throw IOException("附件下载不完整")
     }
 
+    return LmsAttachment(bytes, attachmentMime(name, expectedMime, response.headers, bytes))
+}
+
+private fun attachmentUrl(raw: String): String {
+    val url = if (raw.startsWith("/") && !raw.startsWith("//")) LMS_SITE_URL + raw else raw
+    if (url.any { it <= ' ' || it.isISOControl() || it == '\\' }) throw IOException("附件地址无效")
+    return url
+}
+
+private fun attachmentMime(name: String, expectedMime: String, headers: Headers, bytes: ByteArray): String {
     val requested = expectedMime.substringBefore(';').trim().lowercase().takeIf(mimePattern::matches)
-    val received = response.casHeader(HttpHeaders.ContentType)?.substringBefore(';')?.trim()?.lowercase()
+    val received = headers[HttpHeaders.ContentType]?.substringBefore(';')?.trim()?.lowercase()
         ?.takeIf(mimePattern::matches)
     val html = requested == "text/html" || name.substringAfterLast('.').lowercase() in setOf("html", "htm")
     val preview = bytes.decodeToString(endIndex = minOf(256, bytes.size)).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
     if (!html && (received == "text/html" || preview.startsWith("<!doctype html", true) || preview.startsWith("<html", true))) {
         throw IOException("学堂未返回附件")
     }
-    return LmsAttachment(bytes, requested ?: received ?: "application/octet-stream")
+    return requested ?: received ?: "application/octet-stream"
+}
+
+internal data class LmsSavedAttachment(val size: Long, val mime: String)
+
+/** Same private output for a direct attachment or the approved anonymous media hop. */
+internal class LmsDownloadBody(
+    private val name: String,
+    private val mime: String,
+    private val sink: (ByteArray) -> Unit,
+) {
+    private var published: LmsSavedAttachment? = null
+
+    suspend fun receive(response: HttpResponse, mayBeLogin: Boolean): ByteArray {
+        check(published == null)
+        if (response.status.value != 200) throw CampusHttpError(response.status.value)
+        val channel = response.bodyAsChannel()
+        val prefix = channel.readDownloadBlock(8192L)
+        val text = prefix.decodeToString().trimStart()
+        // Give the session controller its normal evidence before a re-authentication.
+        if (mayBeLogin && text.startsWith('<') && CasLoginPages.isAuthFailureResponse(text)) return prefix
+        if (prefix.isEmpty()) throw IOException("附件为空")
+        val contentType = attachmentMime(name, mime, response.headers, prefix)
+        val encoding = response.headers[HttpHeaders.ContentEncoding]
+        val expected = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            ?.takeIf { encoding == null || encoding.equals("identity", ignoreCase = true) }
+        if (expected != null && expected < prefix.size) throw IOException("附件下载不完整")
+        sink(prefix)
+        val rest = channel.copyDownloadChunks(expected?.minus(prefix.size)) { bytes, _ -> sink(bytes) }
+        published = LmsSavedAttachment(prefix.size + rest, contentType)
+        return prefix
+    }
+
+    fun result(): LmsSavedAttachment = published ?: throw IOException("附件未完整下载")
+}
+
+internal suspend fun streamLmsAttachment(
+    raw: String,
+    body: LmsDownloadBody,
+    readLms: suspend (String) -> CasResponse,
+    anonymous: HttpClient,
+): LmsSavedAttachment {
+    val url = attachmentUrl(raw)
+    val media = when {
+        casAtSite(url, lmsHost) -> lmsMediaLocation(readLms(url))
+        casAtSite(url, MEDIA_HOST) -> Url(url)
+        else -> throw IOException("附件地址无效")
+    }
+    if (media != null) {
+        anonymous.prepareGet(media) {
+            downloadTimeout()
+            header(HttpHeaders.Referrer, "$LMS_SITE_URL/user/courses")
+        }.execute { body.receive(it, mayBeLogin = false) }
+    }
+    return body.result()
 }
 
 /** This caller supplies the app's anonymous client with HTTP redirects disabled. */

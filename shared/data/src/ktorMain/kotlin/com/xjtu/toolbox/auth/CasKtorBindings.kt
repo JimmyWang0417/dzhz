@@ -1,5 +1,8 @@
 package com.xjtu.toolbox.auth
 
+import com.xjtu.toolbox.lms.LMS_SITE_URL
+import com.xjtu.toolbox.lms.LmsDownloadBody
+import com.xjtu.toolbox.media.downloadTimeout
 import com.xjtu.toolbox.core.net.toolboxEngine
 import com.xjtu.toolbox.network.APP_UA
 import io.ktor.client.HttpClient
@@ -177,6 +180,7 @@ class CasClient internal constructor(
         followRedirects: Boolean = true,
         sameOriginOnly: Boolean = false,
         bodyMethod: HttpMethod = HttpMethod.Post,
+        lmsDownload: LmsDownloadBody? = null,
     ): CasResponse {
         if (bodyMethod != HttpMethod.Post) {
             require(!followRedirects && request.json != null && request.form == null &&
@@ -191,6 +195,7 @@ class CasClient internal constructor(
             if (!current.isCasOrigin()) throw IOException("认证跳转地址无效")
             if (landing(current)) return CasResponse(current, 200, byteArrayOf(), Headers.Empty, route)
             val response = http.prepareRequest(current) {
+                if (lmsDownload != null) downloadTimeout()
                 if (!forwardHeaders || request.headers.keys.none { it.equals(HttpHeaders.UserAgent, true) }) {
                     headers.append(HttpHeaders.UserAgent, APP_UA)
                 }
@@ -207,6 +212,12 @@ class CasClient internal constructor(
                     }
                 }
             }.execute { raw ->
+                if (lmsDownload != null && !forwardBody && raw.status == HttpStatusCode.OK &&
+                    current.host.equals(Url(LMS_SITE_URL).host, ignoreCase = true)) {
+                    return@execute CasResponse(
+                        current, raw.status.value, lmsDownload.receive(raw, mayBeLogin = true), raw.headers, route,
+                    )
+                }
                 val channel = raw.bodyAsChannel()
                 // Login pages, errors and redirects stay within the normal CAS budget.
                 val prefix = if (request.transcriptPdf && raw.status == HttpStatusCode.OK &&

@@ -32,15 +32,39 @@ internal fun stagedExportPath(token: String) = "${Host.directory}/export-$token.
 
 internal suspend fun <T> withStagedExport(bytes: ByteArray, use: suspend (String) -> T): T {
     require(bytes.isNotEmpty())
+    return withStagedExport(write = { sink -> sink(bytes) }) { token, _ -> use(token) }
+}
+
+internal suspend fun <M, T> withStagedExport(
+    write: suspend ((ByteArray) -> Unit) -> M,
+    use: suspend (String, M) -> T,
+): T {
     val token = Uuid.random().toString()
     val path = stagedExportPath(token)
     var ownsStage = false
     try {
-        withContext(Dispatchers.Default) {
-            writeStage(path, bytes) { ownsStage = true }
+        val metadata = withContext(Dispatchers.Default) {
+            val file = checkNotNull(fopen(path, "wbx"))
+            ownsStage = true
+            var complete = false
+            try {
+                write { bytes ->
+                    if (bytes.isNotEmpty()) {
+                        bytes.usePinned {
+                            check(fwrite(it.addressOf(0), 1uL, bytes.size.toULong(), file) == bytes.size.toULong())
+                        }
+                    }
+                }.also {
+                    check(fflush(file) == 0 && fsync(fileno(file)) == 0)
+                    complete = true
+                }
+            } finally {
+                val closed = fclose(file)
+                if (complete) check(closed == 0)
+            }
         }
         currentCoroutineContext().ensureActive()
-        return use(token)
+        return use(token, metadata)
     } finally {
         if (ownsStage) unlink(path)
     }
