@@ -137,6 +137,7 @@ interface SettingsHost {
 
 /** Phone settings follow the shared defaults. Only platform-dependent rows need capabilities. */
 interface MobileSettingsHost : SettingsHost {
+    override val changelog: List<ChangelogEntry> get() = ChangelogSource.entries
     val hasChannelBanner: Boolean
     val hasSystemPalette: Boolean
 

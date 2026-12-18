@@ -69,7 +69,6 @@ import com.xjtu.toolbox.notification.ScheduleWatchScheduler
 import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.SwitchPreference
-import com.xjtu.toolbox.update.AppChangelog
 import com.xjtu.toolbox.update.AppUpdateInfo
 import com.xjtu.toolbox.update.AppUpdater
 import com.xjtu.toolbox.update.AutoUpdateDialog
@@ -150,10 +149,6 @@ private class AppSettingsHost(
 
     override val hasChannelBanner = appChannel != null
     override val hasSystemPalette = true
-
-    override val changelog: List<ChangelogEntry> = AppChangelog.ENTRIES.map { (version, log) ->
-        ChangelogSource.entry(version, log.items, log.issues)
-    }
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =
         ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }

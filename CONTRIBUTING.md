@@ -91,7 +91,7 @@
 | `app/build.gradle.kts` 的 `defaultConfig.versionName` | 只写本次迭代的目标正式版核心号，例如 `5.2.2`。不得手写 `-beta.N`、`-dev.N`；预发布后缀由 CI 统一生成。 |
 | `app/build.gradle.kts` 的 `defaultConfig.versionCode` | 按发布节奏递增；发布前确认不低于线上任何可覆盖版本。 |
 | `desktop/build.gradle.kts` 的 `desktopPackageVersion` | 必须与 `app` 的 `versionName` 逐字相同，且只能是 `x.y.z`（jpackage 限制）。`DesktopPackageVersionJvmTest` 会校验。 |
-| `app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt` | 在 `ENTRIES` 顶部为核心版本 `X.Y.Z` 增加条目。beta 与正式版共用该条目；匹配逻辑会忽略 `-beta.N` 后缀。 |
+| `feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt` | 在 `ENTRIES` 顶部为核心版本 `X.Y.Z` 增加条目。beta 与正式版共用该条目；匹配逻辑会忽略 `-beta.N` 后缀。 |
 | `README.md` 的版本徽章 | 发版后如有必要更新。 |
 | CI 与发布脚本 | 不得硬编码版本号；必须从 `app/build.gradle.kts` 读取核心版本号，并据此生成 beta 后缀、tag 与更新清单。 |
 

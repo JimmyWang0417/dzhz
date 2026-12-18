@@ -33,9 +33,12 @@ class ChangelogSourceTest {
     }
 
     @Test
-    fun `随包资源能解析出真实日志`() {
+    fun `共享条目与发布格式匹配`() {
         val bundled = bundledChangelog()
-        assertTrue(bundled.isNotEmpty(), "资源 AppChangelog.kt.txt 没带进来或解析不出")
+        val source = java.io.File("src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt")
+        assertEquals(ChangelogSource.parse(source.readText()), bundled)
+        assertTrue(bundled === ChangelogSource.entries)
+        assertTrue(bundled.isNotEmpty(), "缺少共享更新日志")
         assertTrue(bundled.all { it.items.isNotEmpty() }, "有条目解析成空：${bundled.filter { it.items.isEmpty() }.map { it.version }}")
     }
 }

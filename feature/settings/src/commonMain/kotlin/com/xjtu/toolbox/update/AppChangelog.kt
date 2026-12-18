@@ -1,8 +1,5 @@
 package com.xjtu.toolbox.update
 
-import com.xjtu.toolbox.BuildConfig
-import com.xjtu.toolbox.bulletin.BulletinRules
-
 /**
  * 全应用更新日志的唯一数据源。
  *
@@ -12,7 +9,7 @@ import com.xjtu.toolbox.bulletin.BulletinRules
  *   3) CI 工作流解析此文件，将当前版本条目渲染为 markdown 注入 GitHub Release 与更新清单的说明
  *      —— 解析依赖固定文本格式，请勿改动条目缩进或字段写法。
  *
- * ⚠️ 发版前必须为新 versionName 在最前面追加条目；编译期会校验。
+ * ⚠️ 发版前必须为新 versionName 在最前面追加条目；预发布脚本和 Android 启动时会校验。
  */
 data class VersionChangelog(
     val items: List<Pair<String, String>>,
@@ -27,7 +24,7 @@ data class VersionChangelog(
     val issues: List<String> = emptyList()
 )
 
-object AppChangelog {
+object ReleaseHistory {
 
     /**
      * 倒序排列：第一个元素是最新版本。
@@ -764,37 +761,4 @@ object AppChangelog {
             )
         )
     )
-
-    /** 当前版本对应的 changelog（找不到时返回 null）。 */
-    val current: VersionChangelog?
-        get() = ENTRIES.firstOrNull { it.first == core(BuildConfig.VERSION_NAME) }?.second
-
-    /** 上次看过 [lastSeen] 之后、到当前版本为止的新条目（最新在前）。 */
-    fun since(lastSeen: String?): List<Pair<String, VersionChangelog>> =
-        since(lastSeen, BuildConfig.VERSION_NAME, ENTRIES)
-
-    /**
-     * `(lastSeen, current]` 区间内的条目，按完整版本号比较。开发版不单独写条目，它的那一条往往要到发正式版才写全，
-     * 所以 `5.2.0-beta.N` 算在 `5.2.0` 之前：升到 beta 不弹，等升到正式版再弹完整的一条。
-     * [lastSeen] 为 null（全新安装）只给当前那一条。
-     */
-    internal fun since(
-        lastSeen: String?,
-        current: String,
-        entries: List<Pair<String, VersionChangelog>>,
-    ): List<Pair<String, VersionChangelog>> {
-        if (lastSeen == null) return entries.filter { it.first == core(current) }
-        return entries.filter { (ver, _) ->
-            BulletinRules.compareVersions(ver, current) <= 0 && BulletinRules.compareVersions(ver, lastSeen) > 0
-        }
-    }
-
-    private fun core(version: String) = version.substringBefore('-')
-
-    /** 启动校验：当前 versionName 必须有条目（预览版匹配核心版本号）。 */
-    init {
-        require(current != null) {
-            "⚠️ 版本 ${BuildConfig.VERSION_NAME} 没有对应的更新日志！请在 AppChangelog.ENTRIES 顶部追加条目。"
-        }
-    }
 }

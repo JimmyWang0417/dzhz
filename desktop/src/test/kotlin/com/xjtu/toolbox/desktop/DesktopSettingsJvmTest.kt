@@ -49,7 +49,7 @@ class DesktopSettingsJvmTest {
             host.scheduleSourceOptions.map { it.key },
             "课表来源与手机同一份候选（取数走 ScheduleSourceRouter，读同一个键）",
         )
-        assertTrue(host.changelog.isNotEmpty(), "更新日志随包带上 AppChangelog.kt 解析而来")
+        assertTrue(host.changelog.isNotEmpty(), "更新日志来自共享发布条目")
         assertTrue(host.changelog.first().version.startsWith("v"))
         assertTrue(host.bottomBarRules.agentTab, "桌面没有悬浮球，小岱固定占一格")
         assertTrue(host.versionText.startsWith("v"), "版本号那一行照旧画（桌面包的版本）")

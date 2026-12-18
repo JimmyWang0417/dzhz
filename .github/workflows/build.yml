@@ -245,7 +245,7 @@ jobs:
           python3 - <<'PY' > /tmp/release_body.md
           import re, sys, os
           ver = os.environ["VERSION"]
-          src = open('app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt', encoding='utf-8').read()
+          src = open('feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt', encoding='utf-8').read()
           # 匹配 "X.Y.Z" to VersionChangelog( ... ),
           pattern = rf'"{re.escape(ver)}"\s*to\s*VersionChangelog\((.*?)\n\s*\)\s*,?\s*(?:"|//|$)'
           m = re.search(pattern, src, re.S)

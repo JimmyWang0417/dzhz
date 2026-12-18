@@ -90,7 +90,7 @@ internal class DesktopSettingsHost(
     /** 触感与内置浏览器深色这两类桌面没有载体，设置页里没有对应的行。 */
     override val gapNote: String = "触感反馈和内置浏览器的设置请在手机上调整。"
 
-    /** 数据源是 `:app` 的 AppChangelog.kt，随包带上后按同一格式解析（见 `ChangelogSource`）。 */
+    /** 与手机端共用发布条目。 */
     override val changelog: List<ChangelogEntry> = bundledChangelog()
 
     override val scheduleSourceOptions: List<ScheduleSourceOption> =

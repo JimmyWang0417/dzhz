@@ -24,7 +24,7 @@ fi
 
 # 防呆：AppChangelog 启动时 require 当前版本（预发布版按 X.Y.Z 匹配）有条目，
 # 缺了的话构建照样成功，但每个装上的人一打开就崩。
-if ! grep -qE "\"${BASE//./\\.}\"[[:space:]]*to[[:space:]]*VersionChangelog" app/src/main/java/com/xjtu/toolbox/update/AppChangelog.kt; then
+if ! grep -qE "\"${BASE//./\\.}\"[[:space:]]*to[[:space:]]*VersionChangelog" feature/settings/src/commonMain/kotlin/com/xjtu/toolbox/update/AppChangelog.kt; then
   echo "::error::AppChangelog.kt 缺少 \"$BASE\" 条目，${LABEL}会启动即崩。升版本号时请同时在 ENTRIES 顶部加一个条目（可先占位）"
   exit 1
 fi

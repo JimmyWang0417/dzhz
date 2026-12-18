@@ -1,11 +1,12 @@
 package com.xjtu.toolbox.settings
 
-/**
- * 更新日志的唯一数据源是 `:app` 的 `AppChangelog.kt`（CI 也按固定文本格式解析它）。
- * 这里把设置页要的 [ChangelogEntry] 从两种来源统一造出来：`:app` 直接拿结构化数据，
- * 桌面把那份源文件当资源带上，用同一套格式解析。
- */
+import com.xjtu.toolbox.update.ReleaseHistory
+
+/** 设置直接使用发布条目。parse 仅用于校验既有发布格式。 */
 object ChangelogSource {
+    val entries: List<ChangelogEntry> by lazy {
+        ReleaseHistory.ENTRIES.map { (version, log) -> entry(version, log.items, log.issues) }
+    }
 
     /** 一条日志在设置页里的样子：条目前缀 emoji，「已知问题」前缀警示符。 */
     fun entry(version: String, items: List<Pair<String, String>>, issues: List<String>): ChangelogEntry =
