@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -19,8 +20,14 @@ internal val AccessoryGap = 12.dp
 internal val AccessoryPull = 9.dp
 internal val GlassMenuHeight = 56.dp
 
-internal fun navigationFirstColor(dark: Boolean) = if (dark) Color(0x80666666) else Color(0xA3666666)
-internal fun navigationSecondColor(dark: Boolean) = if (dark) Color(0xB3262626) else Color(0x80F0F0F0)
+/** COUI NavigationBar 以像素指定模糊半径。采样镜像延伸，先混底色，再混亮度。 */
+internal class NavigationMaterial(dark: Boolean) {
+    val blurRadiusPx = 25f
+    val firstColor = if (dark) Color(0x80666666) else Color(0xA3666666)
+    val firstMode = if (dark) BlendMode.Overlay else BlendMode.ColorDodge
+    val secondColor = if (dark) Color(0xB3262626) else Color(0x80F0F0F0)
+    val secondMode = BlendMode.Luminosity
+}
 
 internal fun PointerEvent.isSyntheticRelease(): Boolean =
     changes.any { it.previousPressed } && changes.all {

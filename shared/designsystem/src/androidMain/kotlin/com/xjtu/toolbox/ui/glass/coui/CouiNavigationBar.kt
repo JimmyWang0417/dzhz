@@ -14,6 +14,7 @@
 package com.xjtu.toolbox.ui.glass.coui
 
 import android.graphics.BlendMode
+import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -150,18 +151,30 @@ fun CouiGlassOrb(backdrop: CouiBackdrop, body: GlassBarAccessory, modifier: Modi
     }
 }
 
+private fun ComposeBlendMode.navigationBlend(): BlendMode = when (this) {
+    ComposeBlendMode.Overlay -> BlendMode.OVERLAY
+    ComposeBlendMode.ColorDodge -> BlendMode.COLOR_DODGE
+    ComposeBlendMode.Luminosity -> BlendMode.LUMINOSITY
+    else -> error("Unsupported navigation blend mode: $this")
+}
+
 /** 底栏那块玻璃的材质；圆形主体再套一层 [round]。 */
-private fun navigationMaterial(dark: Boolean, lightColor: Color, themeTint: Color, density: Density) = CouiFloatingMaterial(
-    firstColor = navigationFirstColor(dark),
-    firstBlendMode = if (dark) BlendMode.OVERLAY else BlendMode.COLOR_DODGE,
-    secondColor = navigationSecondColor(dark),
-    edgeAlpha = if (dark) 0.8f else 0.25f,
-    innerGlowAlpha = if (dark) 0.03f else 0.1f,
-    lightColor = lightColor,
-    themeTint = themeTint,
-    index = 1,
-    extension = with(density) { 4.dp.roundToPx() },
-)
+private fun navigationMaterial(dark: Boolean, lightColor: Color, themeTint: Color, density: Density): CouiFloatingMaterial {
+    val material = NavigationMaterial(dark)
+    return CouiFloatingMaterial(
+        blurRadius = material.blurRadiusPx,
+        firstColor = material.firstColor,
+        firstBlendMode = material.firstMode.navigationBlend(),
+        secondColor = material.secondColor,
+        secondBlendMode = material.secondMode.navigationBlend(),
+        edgeAlpha = if (dark) 0.8f else 0.25f,
+        innerGlowAlpha = if (dark) 0.03f else 0.1f,
+        lightColor = lightColor,
+        themeTint = themeTint,
+        index = 1,
+        extension = with(density) { 4.dp.roundToPx() },
+    )
+}
 
 /** 同一种材质用在圆上：边缘光按圆形算，融球里排第二个。 */
 private fun CouiFloatingMaterial.round() = copy(index = 2, strokeType = 2, edgeWidthDp = 1.9f)

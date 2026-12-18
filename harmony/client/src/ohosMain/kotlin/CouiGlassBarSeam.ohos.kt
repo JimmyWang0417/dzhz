@@ -5,10 +5,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -16,13 +15,11 @@ import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
 import com.xjtu.toolbox.ui.glass.coui.AccessoryPull
 import com.xjtu.toolbox.ui.glass.coui.MobileBandBlurRadius
 import com.xjtu.toolbox.ui.glass.coui.mobileTopBarTint
 import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
-import com.xjtu.toolbox.ui.glass.coui.navigationFirstColor
-import com.xjtu.toolbox.ui.glass.coui.navigationSecondColor
+import com.xjtu.toolbox.ui.glass.coui.NavigationMaterial
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 actual fun couiGlassBarPlatformSupported(): Boolean = true
@@ -98,20 +95,15 @@ actual fun CouiGlassBottomBar(
     // Same two material tints as the Android COUI renderer. Skiko samples
     // the actual scrolling page via the vendored multiplatform Backdrop.
     val page = (backdrop as SkiaBarBackdrop).current
+    val material = remember(dark) { NavigationMaterial(dark) }
     val glass = Modifier.drawBackdrop(
         backdrop = page.source,
         onDrawBehind = { drawRect(page.sampleBase) },
         shape = { CircleShape },
-        effects = {
-            blur(13.dp.toPx())
-            lens(6.dp.toPx(), 9.dp.toPx(), saturation = 1.3f)
-        },
+        effects = { blur(material.blurRadiusPx, TileMode.Mirror) },
         onDrawSurface = {
-            drawRect(
-                navigationFirstColor(dark),
-                blendMode = if (dark) BlendMode.Overlay else BlendMode.ColorDodge,
-            )
-            drawRect(navigationSecondColor(dark))
+            drawRect(material.firstColor, blendMode = material.firstMode)
+            drawRect(material.secondColor, blendMode = material.secondMode)
         },
     )
     val orb = remember { GlassBarAccessory() }

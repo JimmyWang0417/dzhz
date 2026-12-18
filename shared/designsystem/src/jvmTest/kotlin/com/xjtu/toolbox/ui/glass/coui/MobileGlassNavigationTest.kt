@@ -6,6 +6,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
@@ -17,6 +19,21 @@ import kotlin.test.assertSame
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MobileGlassNavigationTest {
+    @Test fun mobileMaterialUsesTheOriginalPixelRadiusAndOrderedBlends() {
+        val light = NavigationMaterial(false)
+        val dark = NavigationMaterial(true)
+        for (material in listOf(light, dark)) {
+            assertEquals(25f, material.blurRadiusPx)
+            assertEquals(BlendMode.Luminosity, material.secondMode)
+        }
+        assertEquals(Color(0xA3666666), light.firstColor)
+        assertEquals(BlendMode.ColorDodge, light.firstMode)
+        assertEquals(Color(0x80F0F0F0), light.secondColor)
+        assertEquals(Color(0x80666666), dark.firstColor)
+        assertEquals(BlendMode.Overlay, dark.firstMode)
+        assertEquals(Color(0xB3262626), dark.secondColor)
+    }
+
     @Test fun pairedMenuReservesTheOrbAndSharesItsOwner() = measure(true, 0)
     @Test fun standaloneMenuFillsTheRowAboveTheSystemBar() = measure(false, 32)
 
