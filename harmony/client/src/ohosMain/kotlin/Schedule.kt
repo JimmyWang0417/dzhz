@@ -11,6 +11,7 @@ internal class PhoneScheduleHost(
     override val source: JwxtScheduleSource?, transport: Transport, private val scope: CoroutineScope,
     private val epoch: Long, override val accountId: String,
     accountType: com.xjtu.toolbox.auth.AccountType, lms: com.xjtu.toolbox.lms.LmsSource,
+    private val notifications: NoticeDelivery,
 ) : MobileScheduleHost, ScheduleSession, ScheduleLogin {
     override val studentId = accountId
     override val hasCredentials get() = isLoggedIn
@@ -20,7 +21,7 @@ internal class PhoneScheduleHost(
     override val holidays = HolidayCalendar { url -> transport.request(url, null) }
     internal val publicFeeds by lazy { publicHomeFeeds(screenCache) { cards ->
         cards.notices(NoticeWatchBinding.enabled, NoticeWatchBinding::cached) {
-            NoticeWatchBinding.refresh(accountId.ifEmpty { null }, ::isCurrent)
+            NoticeWatchBinding.refresh(accountId.ifEmpty { null }, ::isCurrent, notifications)
         }
     } }
     override suspend fun roomSeatCount(location: String) = publicFeeds.rooms.seatCount(location)

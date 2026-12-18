@@ -20,9 +20,9 @@ import com.xjtu.toolbox.util.RequestCodes
  * 多条合成一条 Inbox，避免一次检查刷出一排。
  */
 internal object NoticeNotifier {
-    const val NOTIFICATION_ID = 3101
+    const val NOTIFICATION_ID = NoticePresentation.ID
     /** 一条通知里最多列几条，打标签也只打这几条。 */
-    const val MAX_SHOWN = 5
+    const val MAX_SHOWN = NoticePresentation.MAX_SHOWN
     const val EXTRA_ASK_TEXT = "extra_ask_pidai_text"
     const val EXTRA_ASK_SNAPSHOT = "extra_ask_pidai_snapshot"
     const val EXTRA_ASK_INBOX_IDS = "extra_ask_pidai_inbox_ids"
@@ -36,18 +36,12 @@ internal object NoticeNotifier {
     fun notifyNew(context: Context, items: List<Notification>, tags: Map<String, String> = emptyMap()) {
         if (items.isEmpty() || !canPost(context)) return
 
-        val shown = items.take(MAX_SHOWN)
-        fun label(n: Notification) = NoticeAiTags.decorate(n.title, tags[n.link])
-        val title = if (items.size == 1) shown[0].source.displayName else "教务通知"
-        val text = if (items.size == 1) label(shown[0]) else "${items.size} 条新通知"
-        val inbox = NotificationCompat.InboxStyle().setSummaryText(text)
-        shown.forEach { inbox.addLine("${it.source.displayName}  ${label(it)}") }
-
-        // 只有一条时直接打开正文（#138），多条才进通知列表
-        val single = shown.singleOrNull()?.link?.takeIf { it.startsWith("http") }
+        val batch = NoticePresentation.from(items, tags) ?: return
+        val inbox = NotificationCompat.InboxStyle().setSummaryText(batch.text)
+        batch.lines.forEach { inbox.addLine(it) }
         val launch = MainActivity.internalLaunchIntent(
             context,
-            single?.let { AppRoute.Browser(it).id } ?: AppRoute.Notification.id,
+            batch.singleLink?.let { AppRoute.Browser(it).id } ?: AppRoute.Notification.id,
         )
         val pending = PendingIntent.getActivity(
             context,
@@ -58,27 +52,27 @@ internal object NoticeNotifier {
 
         val notification = NotificationCompat.Builder(context, AppNotificationChannels.CHANNEL_APP)
             .setSmallIcon(R.drawable.ic_notification_app)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(batch.title)
+            .setContentText(batch.text)
             .setStyle(inbox)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .setNumber(items.size)
             .setContentIntent(pending)
-            .addAction(R.drawable.ic_notification_notice, "问小岱", askPidaiIntent(context, shown))
+            .addAction(R.drawable.ic_notification_notice, NoticePresentation.ASK, askPidaiIntent(context, batch))
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
     }
 
     /** 走不导出的别名（[DeepLinkRouter.PIDAI_NOTICE_ALIAS]）：只有本应用能发这个 Intent，到了填进小岱输入框。 */
-    private fun askPidaiIntent(context: Context, shown: List<Notification>): PendingIntent {
-        val forward = com.xjtu.toolbox.agent.AgentForward.notices(shown)
+    private fun askPidaiIntent(context: Context, batch: NoticePresentation): PendingIntent {
+        val forward = com.xjtu.toolbox.agent.AgentForward.notices(batch.shown)
         val intent = Intent().apply {
             setClassName(context, com.xjtu.toolbox.nav.DeepLinkRouter.PIDAI_NOTICE_ALIAS)
             putExtra(EXTRA_ASK_TEXT, forward.text)
             putExtra(EXTRA_ASK_SNAPSHOT, forward.snapshot)
-            putExtra(EXTRA_ASK_INBOX_IDS, shown.map { "notice:${it.link}" }.toTypedArray())
+            putExtra(EXTRA_ASK_INBOX_IDS, batch.inboxIds.toTypedArray())
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return PendingIntent.getActivity(

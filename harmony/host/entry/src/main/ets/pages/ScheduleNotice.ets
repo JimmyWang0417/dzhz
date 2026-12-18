@@ -1,6 +1,15 @@
-import { common, wantAgent } from '@kit.AbilityKit'
+import { common, WantAgent, wantAgent } from '@kit.AbilityKit'
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { notificationManager } from '@kit.NotificationKit'
+
+interface TextNoticeInput {
+  title: string
+  detail: string
+  expandedText: string
+  clickUri: string
+  actionUri: string
+  actionLabel: string
+}
 
 interface ScheduleNoticeInput {
   title: string
@@ -17,15 +26,15 @@ const CLOSE_FLAG = 2
 
 export class ScheduleNotice {
   private work: Promise<void> = Promise.resolve()
-  private lastId?: number
+  private ids: Set<number> = new Set<number>()
 
   private supported(): boolean {
     // Setting lock-screen, banner and alert flags first becomes supported on API 23.
     return deviceInfo.sdkApiVersion >= 23
   }
 
-  async status(): Promise<string> {
-    if (!this.supported()) return 'unsupported'
+  async status(countdown: boolean = true): Promise<string> {
+    if (countdown && !this.supported()) return 'unsupported'
     try {
       return await notificationManager.isNotificationEnabled() ? 'enabled' : 'disabled'
     } catch (_) {
@@ -33,13 +42,13 @@ export class ScheduleNotice {
     }
   }
 
-  async request(context: common.UIAbilityContext): Promise<string> {
-    const current = await this.status()
+  async request(context: common.UIAbilityContext, countdown: boolean = true): Promise<string> {
+    const current = await this.status(countdown)
     if (current !== 'disabled') return current
     try {
       await notificationManager.requestEnableNotification(context)
     } catch (_) {}
-    return this.status()
+    return this.status(countdown)
   }
 
   async settings(context: common.UIAbilityContext): Promise<string> {
@@ -54,6 +63,56 @@ export class ScheduleNotice {
     return task
   }
 
+  private launch(context: common.UIAbilityContext, code: number, uri: string): Promise<WantAgent> {
+    return wantAgent.getWantAgent({
+      wants: [{
+        bundleName: context.abilityInfo.bundleName,
+        moduleName: context.abilityInfo.moduleName,
+        abilityName: context.abilityInfo.name,
+        action: 'ohos.want.action.viewData',
+        uri: uri,
+      }],
+      actionType: wantAgent.OperationType.START_ABILITY,
+      requestCode: code,
+      actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+    })
+  }
+
+  async publishText(context: common.UIAbilityContext, value: string, body: string,
+    active: () => boolean): Promise<void> {
+    const id = this.readId(value)
+    const input = JSON.parse(body) as TextNoticeInput
+    if (typeof input.title !== 'string' || !input.title || typeof input.detail !== 'string' ||
+      typeof input.expandedText !== 'string' || typeof input.actionLabel !== 'string' || !input.actionLabel ||
+      typeof input.clickUri !== 'string' || !input.clickUri.startsWith('xjtu://') ||
+      typeof input.actionUri !== 'string' || !input.actionUri.startsWith('xjtu://') || !active()) {
+      throw new Error('无效的通知')
+    }
+    this.ids.add(id)
+    await this.run(async () => {
+      if (!active() || await this.status(false) !== 'enabled' || !active()) return
+      const launch = await this.launch(context, id, input.clickUri)
+      if (!active()) return
+      const action = await this.launch(context, id ^ 0x40000000, input.actionUri)
+      if (!active()) return
+      await notificationManager.publish({
+        id: id,
+        notificationSlotType: notificationManager.SlotType.OTHER_TYPES,
+        content: {
+          notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_LONG_TEXT,
+          longText: {
+            title: input.title, text: input.detail, longText: input.expandedText,
+            briefText: input.detail, expandedTitle: input.title
+          }
+        },
+        wantAgent: launch,
+        actionButtons: [{ title: input.actionLabel, wantAgent: action }],
+        tapDismissed: true,
+        isAlertOnce: true
+      })
+    })
+  }
+
   async publish(context: common.UIAbilityContext, value: string, body: string,
     active: () => boolean): Promise<void> {
     if (!this.supported() || !active()) return
@@ -65,7 +124,7 @@ export class ScheduleNotice {
       typeof notice.clickUri !== 'string' || !notice.clickUri.startsWith('xjtu://')) {
       throw new Error('无效的日程通知')
     }
-    this.lastId = id
+    this.ids.add(id)
     await this.run(async () => {
       if (!active()) return
       if (notice.expiresAt <= Date.now() || await this.status() !== 'enabled') {
@@ -73,18 +132,7 @@ export class ScheduleNotice {
         return
       }
       if (!active()) return
-      const launch = await wantAgent.getWantAgent({
-        wants: [{
-          bundleName: context.abilityInfo.bundleName,
-          moduleName: context.abilityInfo.moduleName,
-          abilityName: context.abilityInfo.name,
-          action: 'ohos.want.action.viewData',
-          uri: notice.clickUri,
-        }],
-        actionType: wantAgent.OperationType.START_ABILITY,
-        requestCode: id,
-        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
-      })
+      const launch = await this.launch(context, id, notice.clickUri)
       if (!active()) return
       if (notice.expiresAt <= Date.now()) {
         await this.remove(id)
@@ -127,9 +175,10 @@ export class ScheduleNotice {
   }
 
   reset(): void {
-    const id = this.lastId
-    this.lastId = undefined
-    if (id !== undefined) this.run(() => this.remove(id)).catch(() => {})
+    this.ids.forEach((id: number) => {
+      this.run(() => this.remove(id)).catch(() => {})
+    })
+    this.ids.clear()
   }
 
   private readId(value: string): number {

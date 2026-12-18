@@ -264,12 +264,16 @@ internal fun PhoneApp(rootBack: RootBack) {
             }
             val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
             val teaching = remember(epoch, active?.accountId) { accounts.timetable(epoch, interactive = false) }
+            val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
+                PhoneAgent(epoch, active?.accountId.orEmpty())
+            }
+            val notices = remember(agent) { NoticeDelivery(agent) }
             val schedule = key(epoch, active?.accountId, accountType, identity.ready, identity.unavailable) {
                 val scheduleScope = rememberCoroutineScope()
                 remember {
                     PhoneScheduleHost(
                         teaching.takeIf { loggedIn }, Transport(::publicRequest),
-                        scheduleScope, epoch, active?.accountId.orEmpty(), accountType, lms,
+                        scheduleScope, epoch, active?.accountId.orEmpty(), accountType, lms, notices,
                     )
                 }
             }
@@ -320,9 +324,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                 isOnline = ::defaultNetworkOnline,
                 currentRoute = { navigator.current },
             )
-            val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
-                PhoneAgent(epoch, active?.accountId.orEmpty())
-            }
             val voice = remember(agent, lifecycle) {
                 MobileAgentVoice(
                     scope, ::microphonePermission, systemSpeechCapture, ::transcribeSpeech,
@@ -457,7 +458,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                 if (agent.isCurrentAccount() && (intent.epoch == null || intent.epoch == epoch)) {
                     if (intent.shared) {
                         if (agent.receiveSharedText(intent.text)) open(AppRoute.Agent)
-                    } else {
+                    } else if (!notices.handle(intent.text, ::open, ::forwardToAgent)) {
                         val link = com.xjtu.toolbox.nav.XjtuDeepLink.parse(intent.text)
                         if (link == null) Host.notify("无法识别该链接")
                         else {
@@ -494,7 +495,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                     } finally { busy = false }
                 }
             }
-            val host = remember(agent) { PhoneSettings(agent, ::web, scheduleNotifications, plugins) { appearance++ } }
+            val host = remember(agent) { PhoneSettings(agent, notices, ::web, scheduleNotifications, plugins) { appearance++ } }
             val nav = ShellNavState(tabs, { target }, ::select,
                 accountBadge = ShellAccountBadge.of(identity.accounts.size, loggedIn),
                 returningOf = { mainTabs.returning })
@@ -1416,6 +1417,7 @@ private fun PhoneHome(
 
 private class PhoneSettings(
     private val agent: AgentHost,
+    private val notices: NoticeDelivery,
     override val onOpenUrl: (String) -> Unit,
     private val scheduleNotifications: ScheduleNotifications,
     private val plugins: OhosPluginHost,
@@ -1440,6 +1442,15 @@ private class PhoneSettings(
     override val noticeSection: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()
         val supported = scheduleNotifications.access != "unsupported"
+        NoticeWatchPreferenceContent(
+            state = NoticeWatchBinding.state,
+            configured = { agent.loadConfig().isConfigured },
+            labelsUseIdentity = false,
+            onApply = { enabled -> notices.apply(scope, enabled) },
+        ) { result ->
+            val request: () -> Unit = { scope.launch { notices.requestPermission(result) } }
+            request
+        }
         DynamicSchedulePreferenceContent(
             enabled = scheduleNotifications.enabled,
             canPost = scheduleNotifications.access == "enabled",

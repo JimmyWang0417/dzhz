@@ -985,13 +985,15 @@ if (!baseline) {
     }
   })
 
-  test('account reset revokes the pending ordinary notification without acknowledging its old result', async () => {
+  for (const [op, method, notificationId] of [
+    ['scheduleNoticePublish', 'publish', '3206'], ['textNoticePublish', 'publishText', '3101']
+  ]) test(`account reset revokes pending ${op} without acknowledging its old result`, async () => {
     const pending = Promise.withResolvers()
     const calls = []
     let gate
     const host = setup({
       scheduleNotice: class {
-        async publish(_context, id, _body, active) {
+        async [method](_context, id, _body, active) {
           gate = active
           calls.push(['publish', id])
           await pending.promise
@@ -1000,7 +1002,7 @@ if (!baseline) {
       },
     })
     host.show()
-    host.enqueue({ id: 47, op: 'scheduleNoticePublish', value: '3206', body: '{"fixture":true}' })
+    host.enqueue({ id: 47, op, value: notificationId, body: '{"fixture":true}' })
     await host.flush()
     assert.equal(gate(), true)
     host.enqueue({ id: 0, op: 'reset', value: '' })
@@ -1008,7 +1010,7 @@ if (!baseline) {
     assert.equal(gate(), false)
     pending.resolve()
     await host.flush()
-    assert.deepEqual(calls, [['publish', '3206'], ['reset']])
+    assert.deepEqual(calls, [['publish', notificationId], ['reset']])
     assert.deepEqual(host.replies, [[47, 1, '']])
   })
 

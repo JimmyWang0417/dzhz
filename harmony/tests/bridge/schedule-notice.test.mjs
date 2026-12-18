@@ -151,3 +151,43 @@ test('a completed in-flight publication is removed before a later publication', 
   await host.publish({ ...notice, title: '新账号' })
   assert.equal(host.messages.at(-1).content.longText.title, '新账号')
 })
+
+const textNotice = {
+  title: '消息', detail: '两条', expandedText: '第一条\n第二条',
+  clickUri: 'xjtu://notification?ref=one', actionUri: 'xjtu://notification?ref=two', actionLabel: '草稿'
+}
+test('ordinary notices use separate app-only actions and coexist with countdowns', async () => {
+  const host = setup()
+  await host.publish()
+  await host.binder.publishText(context, '3101', JSON.stringify(textNotice), () => true)
+  assert.equal(host.messages[1].tapDismissed, true)
+  assert.equal(host.messages[1].actionButtons[0].title, '草稿')
+  assert.notEqual(host.wants[1].requestCode, host.wants[2].requestCode)
+  assert.deepEqual(host.wants.slice(1).map(w => w.wants[0].uri), [textNotice.clickUri, textNotice.actionUri])
+  assert.ok(host.wants.every(w => w.wants[0].bundleName === 'fixture.app'))
+  host.binder.reset()
+  await new Promise(setImmediate)
+  assert.deepEqual(host.cancels, [id, 3101])
+})
+
+test('text-only permission is independent of private countdown flags and never requested by publishing', async () => {
+  const host = setup({ version: 22, allowed: false })
+  await host.binder.publishText(context, '3101', JSON.stringify(textNotice), () => true)
+  assert.equal(host.asks(), 0)
+  assert.equal(host.messages.length, 0)
+  assert.equal(await host.binder.request(context, false), 'enabled')
+  assert.equal(host.asks(), 1)
+  assert.equal(await host.binder.status(), 'unsupported')
+})
+
+test('text action rejects external URLs and stops after account teardown', async () => {
+  let active = true
+  const host = setup({ getAgent: async () => { active = false; return 'old' } })
+  for (const key of ['clickUri', 'actionUri']) {
+    await assert.rejects(host.binder.publishText(context, '3101',
+      JSON.stringify({ ...textNotice, [key]: 'https://example.invalid' }), () => active))
+  }
+  await host.binder.publishText(context, '3101', JSON.stringify(textNotice), () => active)
+  assert.equal(host.wants.length, 1)
+  assert.equal(host.messages.length, 0)
+})

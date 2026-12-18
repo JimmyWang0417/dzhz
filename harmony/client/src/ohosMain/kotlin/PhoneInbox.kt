@@ -39,7 +39,7 @@ internal fun clearPhoneInbox(account: String?) {
 /** The shared watcher owns refresh intervals, source selection and deduplication. */
 internal object NoticeWatchBinding {
     private val prefs by lazy { keyValueStore(NoticeWatchState.PREFS) }
-    private val state by lazy { NoticeWatchState(prefs) }
+    val state by lazy { NoticeWatchState(prefs) }
     val enabled get() = state.enabled
     fun cached() = state.cachedTitles()
     private val watcher by lazy {
@@ -49,12 +49,15 @@ internal object NoticeWatchBinding {
         )
     }
 
-    suspend fun refresh(owner: String?, current: () -> Boolean): com.xjtu.toolbox.notification.NoticeWatchResult {
+    suspend fun refresh(owner: String?, current: () -> Boolean, notifications: NoticeDelivery, force: Boolean = false): com.xjtu.toolbox.notification.NoticeWatchResult {
         val source = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
         return watcher.refresh(
-            force = false,
+            force = force,
             publishIfCurrent = { write -> mobileAccounts.withIdentityLock { if (current()) write() } },
             post = { fresh -> if (owner != null) InboxStore.post(fresh.map(OwnInbox::notice), owner) },
+            published = { poll, _ ->
+                if (current() && enabled) notifications.publish(poll?.toPush.orEmpty())
+            },
         ) { source.page(it, 1) }
     }
 }

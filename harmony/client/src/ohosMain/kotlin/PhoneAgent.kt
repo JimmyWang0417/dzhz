@@ -70,6 +70,15 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
     override fun memory() = memory
+
+    suspend fun noticeLabels(items: List<com.xjtu.toolbox.notification.Notification>, enabled: () -> Boolean): Map<String, String> {
+        val selected = config
+        fun allowed() = isCurrentAccount() && enabled() && selected.isConfigured && selected == config
+        return com.xjtu.toolbox.notification.NoticeLabelRequest.labels(items, selected.effectiveModel, ::allowed) { body ->
+            if (!allowed()) "" else chat.streamBody(selected, body, onDelta = {}).content
+        }
+    }
+
     override fun loadConfig() = config
     override fun saveConfig(config: AgentConfig) {
         this.config = config.copy(
@@ -148,7 +157,6 @@ private class PhoneChatTransport(
         onDelta: suspend (String) -> Unit,
         onReasoningDelta: suspend (String) -> Unit,
     ): AgentStreamResult {
-        val endpoint = config.endpoint("chat/completions")
         requireCurrent()
         // Only visible chat bubbles qualify. The runner's request may contain hidden campus context.
         val history = withContext(Dispatchers.Main) {
@@ -164,11 +172,18 @@ private class PhoneChatTransport(
             put("messages", JsonArray(wire))
         }
         requireCurrent()
+        return streamBody(config, payload.toString(), onDelta)
+    }
+
+    // The caller supplies either visible chat bubbles or the restricted notification payload.
+    suspend fun streamBody(config: AgentConfig, body: String, onDelta: suspend (String) -> Unit): AgentStreamResult {
+        val endpoint = config.endpoint("chat/completions")
+        requireCurrent()
         return chatClient.preparePost(endpoint) {
             bearerAuth(config.apiKey.trim())
             contentType(ContentType.Application.Json)
             accept(ContentType.Text.EventStream)
-            setBody(payload.toString())
+            setBody(body)
         }.execute { response ->
             response.requireSuccess()
             val output = StringBuilder()

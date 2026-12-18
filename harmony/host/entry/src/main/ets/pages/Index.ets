@@ -510,6 +510,12 @@ struct Index {
         case 'reset':
           this.reset()
           break
+        case 'textNoticeStatus':
+          response = await this.scheduleNotice.status(false)
+          break
+        case 'textNoticePermission':
+          if (this.pageVisible) response = await this.scheduleNotice.request(this.context(), false)
+          break
         case 'scheduleNoticeStatus':
           response = await this.scheduleNotice.status()
           break
@@ -522,11 +528,16 @@ struct Index {
         case 'scheduleNoticeCancel':
           await this.scheduleNotice.cancel(command.value)
           break
+        case 'textNoticePublish':
         case 'scheduleNoticePublish':
           this.exports.add(command.id)
           try {
-            await this.scheduleNotice.publish(this.context(), command.value, command.body ?? '',
-              () => this.exports.has(command.id) && this.pageVisible)
+            const active = (): boolean => this.exports.has(command.id) && this.pageVisible
+            if (command.op === 'textNoticePublish') {
+              await this.scheduleNotice.publishText(this.context(), command.value, command.body ?? '', active)
+            } else {
+              await this.scheduleNotice.publish(this.context(), command.value, command.body ?? '', active)
+            }
           } finally {
             if (!this.exports.delete(command.id)) return
           }
@@ -637,7 +648,7 @@ struct Index {
         if (command.id !== 0) native.receive(command.id, 0, 'PDF 文件无法处理，可能已损坏或设备不支持')
         return
       }
-      if (command.op.startsWith('scheduleNotice')) {
+      if (command.op.startsWith('scheduleNotice') || command.op.startsWith('textNotice')) {
         if (command.id !== 0) native.receive(command.id, 0, '系统通知操作未完成')
         return
       }
