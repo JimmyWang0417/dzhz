@@ -121,6 +121,7 @@ function setup({
       if (value === 'invalid') throw new Error('no resource')
       return value
     } },
+    ForegroundGatt: class { stop() {} },
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     MicrophonePermission: class { ensure = microphone },

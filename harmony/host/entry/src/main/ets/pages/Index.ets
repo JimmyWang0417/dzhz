@@ -10,6 +10,7 @@ import native from 'libentry.so'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } from './Calendar'
 import { calendarReadOperation } from './CalendarRead'
+import { ForegroundGatt } from './BleGatt'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
@@ -280,7 +281,10 @@ struct Index {
     notify()
   }
 
+  private gatt: ForegroundGatt = new ForegroundGatt()
+
   private stop(): void {
+    this.gatt.stop()
     this.cameraPreview.cancel()
     this.fix.cancel()
     this.verification.cancel()
@@ -382,6 +386,20 @@ struct Index {
         return
       }
       switch (command.op) {
+        case 'blePermission':
+          if (this.pageVisible && this.controllerReady) response = await this.gatt.request(this.context())
+          break
+        case 'bleConnect':
+        case 'bleListen':
+        case 'bleSend':
+        case 'bleClose':
+          if (this.pageVisible && this.controllerReady) {
+            response = await this.gatt.run(this.context(), command.op, Number(command.value), command.body ?? '',
+              (token: number, event: number, data: string) => native.receive(token, event, data))
+          } else if (command.op === 'bleConnect' || command.op === 'bleListen') {
+            native.receive(Number(command.value), 62, '')
+          }
+          break
         case 'reportInstalled':
           response = String(bundleManager.getBundleInfoForSelfSync(
             bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).installTime)

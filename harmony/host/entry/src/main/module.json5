@@ -11,6 +11,11 @@
     "pages": "$profile:main_pages",
     "requestPermissions": [
       {
+        "name": "ohos.permission.ACCESS_BLUETOOTH",
+        "reason": "$string:nearby_ble",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
         "name": "ohos.permission.INTERNET"
       },
       {

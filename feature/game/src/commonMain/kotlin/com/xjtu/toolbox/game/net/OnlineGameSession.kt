@@ -95,7 +95,11 @@ class OnlineGameSession(
                 transport.send(NetCodec.encode(NetCodec.hello(token, gameKind, ruleParam, hostFirst)))
             }
             launch { heartbeatLoop() }
-            readLoop()
+            try {
+                readLoop()
+            } finally {
+                if (!closed) failAndClose("已断开连接")
+            }
         }
     }
 
@@ -114,7 +118,7 @@ class OnlineGameSession(
     /**
      * 等握手结束：成功返回 true；超时、口令不对、对方断开都返回 false（此时会话已关闭）。
      *
-     * 连接编排层（[OnlineController]）必须等到这里返回 true 才把会话交给 UI——
+     * 连接编排层（[MobileBleLobbyHost]）必须等到这里返回 true 才把会话交给 UI——
      * 加入方的先后手、规则参数都在房主的 hello 里，握手前读 [resolvedHostFirst] 拿到的只是占位值，
      * UI 据此分配棋子颜色就会两边对不上。
      */

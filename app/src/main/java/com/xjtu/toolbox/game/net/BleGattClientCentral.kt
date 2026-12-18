@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.game.net
 
 import android.annotation.SuppressLint
@@ -21,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import com.xjtu.toolbox.platform.*
 
 /**
  * BLE 兜底通道，加入方(中心设备)侧：按服务 UUID 过滤扫描 → 连接 → 发现服务 → 协商 MTU →
@@ -29,15 +32,17 @@ import java.util.UUID
  * 发现服务→操作特征值"的主线），具体代码是照协程写法重写的，不是照抄。
  */
 @SuppressLint("MissingPermission")
-class BleGattClientCentral(private val context: Context) {
+internal class BleGattClientCentral(private val context: Context, profile: BleProfile) {
+    private val writeId = UUID.fromString(profile.write.toString())
+    private val notifyId = UUID.fromString(profile.notify.toString())
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
 
     /** 扫描 + 连接 + 订阅全流程；[serviceUuid] 来自二维码。整个过程受 [timeoutMs] 总控。 */
-    suspend fun connect(serviceUuid: UUID, timeoutMs: Long = 10_000): OnlineTransport? =
+    suspend fun connect(serviceUuid: UUID, timeoutMs: Long = 10_000): BleLink? =
         withTimeoutOrNull(timeoutMs) { doConnect(serviceUuid) }
 
-    private suspend fun doConnect(serviceUuid: UUID): OnlineTransport? {
+    private suspend fun doConnect(serviceUuid: UUID): BleLink? {
         val device = scanForDevice(serviceUuid) ?: return null
         return connectGatt(device, serviceUuid)
     }
@@ -64,10 +69,9 @@ class BleGattClientCentral(private val context: Context) {
         return device
     }
 
-    private suspend fun connectGatt(device: BluetoothDevice, serviceUuid: UUID): OnlineTransport? {
+    private suspend fun connectGatt(device: BluetoothDevice, serviceUuid: UUID): BleLink? {
         val readyDeferred = CompletableDeferred<Boolean>()
-        val incomingChannel = Channel<String>(Channel.BUFFERED)
-        val reassembler = BleReassembler()
+        val incomingChannel = Channel<ByteArray>(512)
         val writeLock = Mutex()
         var pendingWriteAck: CompletableDeferred<Boolean>? = null
         var writeChar: BluetoothGattCharacteristic? = null
@@ -96,8 +100,8 @@ class BleGattClientCentral(private val context: Context) {
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
                 val service = gatt.getService(serviceUuid) ?: gatt.services?.firstOrNull()
-                val notify = service?.getCharacteristic(BleGattIds.CHAR_TO_GUEST)
-                val write = service?.getCharacteristic(BleGattIds.CHAR_TO_HOST)
+                val notify = service?.getCharacteristic(notifyId)
+                val write = service?.getCharacteristic(writeId)
                 writeChar = write
                 if (notify == null || write == null) {
                     if (!readyDeferred.isCompleted) readyDeferred.complete(false)
@@ -130,11 +134,10 @@ class BleGattClientCentral(private val context: Context) {
 
             @Deprecated("Deprecated in Java")
             override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-                if (characteristic.uuid != BleGattIds.CHAR_TO_GUEST) return
+                if (characteristic.uuid != notifyId) return
                 @Suppress("DEPRECATION")
                 val value = characteristic.value ?: return
-                val full = reassembler.feed(value)
-                if (full != null) incomingChannel.trySend(String(full, Charsets.UTF_8))
+                if (!incomingChannel.trySend(value.copyOf()).isSuccess) incomingChannel.close()
             }
         }
 
@@ -155,31 +158,27 @@ class BleGattClientCentral(private val context: Context) {
             return null
         }
 
-        return object : OnlineTransport {
-            override val channelLabel: String = "蓝牙"
-            override val incoming: Flow<String> = incomingChannel.receiveAsFlow()
+        return object : BleLink {
+            override val maxPayload get() = negotiatedMtu - 3
+            override val incoming: Flow<ByteArray> = incomingChannel.receiveAsFlow()
 
-            override suspend fun send(line: String) = writeLock.withLock {
+            override suspend fun send(fragment: ByteArray) = writeLock.withLock {
                 val char = writeChar ?: return@withLock
-                val bytes = line.toByteArray(Charsets.UTF_8)
-                val fragments = BleFraming.fragment(0, bytes, negotiatedMtu)
-                for (fragment in fragments) {
-                    val ack = CompletableDeferred<Boolean>()
-                    pendingWriteAck = ack
-                    val ok2 = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        gattRef?.writeCharacteristic(
-                            char, fragment, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
-                        ) == android.bluetooth.BluetoothStatusCodes.SUCCESS
-                    } else {
-                        char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                        @Suppress("DEPRECATION")
-                        char.value = fragment
-                        @Suppress("DEPRECATION")
-                        gattRef?.writeCharacteristic(char) == true
-                    }
-                    if (!ok2) break
-                    withTimeoutOrNull(2_000) { ack.await() }
+                val ack = CompletableDeferred<Boolean>()
+                pendingWriteAck = ack
+                val ok2 = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    gattRef?.writeCharacteristic(
+                        char, fragment, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                    ) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+                } else {
+                    char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    @Suppress("DEPRECATION")
+                    char.value = fragment
+                    @Suppress("DEPRECATION")
+                    gattRef?.writeCharacteristic(char) == true
                 }
+                check(ok2)
+                check(withTimeoutOrNull(2_000) { ack.await() } == true)
             }
 
             override fun close() {

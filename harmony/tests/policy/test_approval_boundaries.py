@@ -32,7 +32,20 @@ class ApprovalBoundaries(unittest.TestCase):
                  host/'entry/build-profile.json5']
         for path in paths:
             with self.subTest(file=path.relative_to(host)):
-                self.assertEqual(violations(path.read_text()), set())
+                expected = {'H19b'} if path in (main/'ets/pages/BleGatt.ets', main/'module.json5') else set()
+                self.assertEqual(violations(path.read_text()), expected)
+
+    def test_ble_is_a_foreground_transport_only(self):
+        import json
+        main = ROOT / 'host/entry/src/main'
+        permissions = json.loads((main/'module.json5').read_text())['module']['requestPermissions']
+        bt = [p for p in permissions if 'BLUETOOTH' in p['name']]
+        self.assertEqual([p['name'] for p in bt], ['ohos.permission.ACCESS_BLUETOOTH'])
+        self.assertEqual(bt[0]['usedScene'], {'abilities': ['EntryAbility'], 'when': 'inuse'})
+        binding = (main/'ets/pages/BleGatt.ets').read_text()
+        native = (ROOT/'client/src/ohosMain/kotlin/BleGatt.ohos.kt').read_text()
+        self.assertNotRegex(binding + native, r'GameKind|OnlineQrPayload|gomoku|xiangqi|6e6f740[12]|BleFraming')
+        self.assertIn('this.gatt.stop()', (main/'ets/pages/Index.ets').read_text())
 
     def test_each_boundary_fails_independently(self):
         samples = {

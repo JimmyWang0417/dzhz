@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.game.net
 
 import android.annotation.SuppressLint
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.UUID
+import com.xjtu.toolbox.platform.*
 
 /**
  * BLE 兜底通道，房主(外围设备)侧：广播 + GATT Server。
@@ -35,7 +38,9 @@ import java.util.UUID
  * 会被直接拒绝（断开），不支持多人围观。
  */
 @SuppressLint("MissingPermission") // 调用方必须先确认 OnlinePermissions.hasAllBlePermissions() 为 true
-class BleGattHostServer(private val context: Context) {
+internal class BleGattHostServer(private val context: Context, profile: BleProfile) : BleListener {
+    private val writeId = UUID.fromString(profile.write.toString())
+    private val notifyId = UUID.fromString(profile.notify.toString())
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private var gattServer: BluetoothGattServer? = null
@@ -45,9 +50,7 @@ class BleGattHostServer(private val context: Context) {
     private var connectedDevice: BluetoothDevice? = null
     private var negotiatedMtu: Int = BleGattIds.DEFAULT_ATT_MTU
 
-    private val reassembler = BleReassembler()
-    private val incomingChannel = Channel<String>(Channel.BUFFERED)
-    private var nextOutMsgId = 0
+    private val incomingChannel = Channel<ByteArray>(512)
     private val writeLock = Mutex() // GATT 一次只能有一个未完成的写/通知操作在途，必须串行
     private var pendingNotifyAck: CompletableDeferred<Boolean>? = null
 
@@ -57,12 +60,12 @@ class BleGattHostServer(private val context: Context) {
     fun start(serviceUuid: UUID) {
         val service = BluetoothGattService(serviceUuid, BluetoothGattService.SERVICE_TYPE_PRIMARY)
         val writeChar = BluetoothGattCharacteristic(
-            BleGattIds.CHAR_TO_HOST,
+            writeId,
             BluetoothGattCharacteristic.PROPERTY_WRITE,
             BluetoothGattCharacteristic.PERMISSION_WRITE,
         )
         val notify = BluetoothGattCharacteristic(
-            BleGattIds.CHAR_TO_GUEST,
+            notifyId,
             BluetoothGattCharacteristic.PROPERTY_NOTIFY,
             BluetoothGattCharacteristic.PERMISSION_READ,
         )
@@ -77,7 +80,7 @@ class BleGattHostServer(private val context: Context) {
 
         val server = bluetoothManager.openGattServer(context, gattServerCallback)
         gattServer = server
-        server?.addService(service)
+        check(server != null && server.addService(service))
 
         val adv = bluetoothManager.adapter?.bluetoothLeAdvertiser
         advertiser = adv
@@ -91,23 +94,29 @@ class BleGattHostServer(private val context: Context) {
             .setIncludeDeviceName(false) // 设备名可能带个人信息，联机码只需要服务 UUID 能匹配上
             .addServiceUuid(ParcelUuid(serviceUuid))
             .build()
-        adv?.startAdvertising(settings, data, advertiseCallback)
+        checkNotNull(adv).startAdvertising(settings, data, advertiseCallback)
     }
 
     /**
-     * 等第一个加入方连上并订阅通知；[timeoutMs] 内没人来、广播起不来、或者被 [stop] 了都返回 null。
+     * 等第一个加入方连上并订阅通知；[timeoutMs] 内没人来、广播起不来、或者被 [close] 了都返回 null。
      *
      * 等待时长由调用方给，和房间的候人时长一致。以前这里写死 10 秒：二维码亮出来 10 秒后
      * 蓝牙这条路就没人在等了，对方晚一点扫码、局域网又被校园网隔离，就只能干等到超时。
      */
-    suspend fun waitForReady(timeoutMs: Long): OnlineTransport? = try {
+    override suspend fun accept(timeoutMs: Long): BleLink? = try {
         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { readyDeferred.await() }
-        if (readyDeferred.isCompleted && connectedDevice != null) HostTransport() else null
+        if (readyDeferred.isCompleted && connectedDevice != null) {
+            advertiser?.stopAdvertising(advertiseCallback)
+            advertiser = null
+            HostTransport()
+        } else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (_: Exception) {
         null
     }
 
-    fun stop() {
+    override fun close() {
         runCatching { advertiser?.stopAdvertising(advertiseCallback) }
         runCatching { connectedDevice?.let { gattServer?.cancelConnection(it) } }
         runCatching { gattServer?.close() }
@@ -155,16 +164,11 @@ class BleGattHostServer(private val context: Context) {
             offset: Int,
             value: ByteArray,
         ) {
-            if (characteristic.uuid == BleGattIds.CHAR_TO_HOST) {
-                val full = reassembler.feed(value)
-                if (full != null) {
-                    incomingChannel.trySend(String(full, Charsets.UTF_8))
-                }
-                if (!readyDeferred.isCompleted) readyDeferred.complete(Unit)
-            }
+            val accepted = characteristic.uuid == writeId && device.address == connectedDevice?.address &&
+                !preparedWrite && offset == 0 && readyDeferred.isCompleted && incomingChannel.trySend(value.copyOf()).isSuccess
             if (responseNeeded) {
                 runCatching {
-                    gattServer?.sendResponse(device, requestId, android.bluetooth.BluetoothGatt.GATT_SUCCESS, offset, null)
+                    gattServer?.sendResponse(device, requestId, if (accepted) 0 else 6, offset, null)
                 }
             }
         }
@@ -179,14 +183,15 @@ class BleGattHostServer(private val context: Context) {
             value: ByteArray,
         ) {
             // 加入方写 CCCD 订阅通知——一旦订阅上，就算"连接就绪"（不用等它先发第一条业务消息）。
-            if (descriptor.uuid == BleGattIds.CCCD && connectedDevice?.address == device.address) {
-                if (!readyDeferred.isCompleted) readyDeferred.complete(Unit)
-            }
+            val subscribed = descriptor.uuid == BleGattIds.CCCD && descriptor.characteristic.uuid == notifyId &&
+                connectedDevice?.address == device.address && !preparedWrite && offset == 0 &&
+                value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
             if (responseNeeded) {
                 runCatching {
-                    gattServer?.sendResponse(device, requestId, android.bluetooth.BluetoothGatt.GATT_SUCCESS, offset, value)
+                    gattServer?.sendResponse(device, requestId, if (subscribed) 0 else 6, offset, value)
                 }
             }
+            if (subscribed) readyDeferred.complete(Unit)
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
@@ -194,39 +199,33 @@ class BleGattHostServer(private val context: Context) {
         }
     }
 
-    /** 暴露给上层协议状态机使用的 [OnlineTransport]，内部把分片/串行化都封装掉。 */
-    private inner class HostTransport : OnlineTransport {
-        override val channelLabel: String = "蓝牙"
+    /** 暴露给上层协议状态机使用的 [BleLink]，传递原始特征值。 */
+    private inner class HostTransport : BleLink {
+        override val maxPayload get() = negotiatedMtu - 3
 
-        override val incoming: Flow<String> = incomingChannel.receiveAsFlow()
+        override val incoming: Flow<ByteArray> = incomingChannel.receiveAsFlow()
 
-        override suspend fun send(line: String) = writeLock.withLock {
+        override suspend fun send(fragment: ByteArray) = writeLock.withLock {
             val device = connectedDevice ?: return@withLock
             val char = notifyChar ?: return@withLock
-            val bytes = line.toByteArray(Charsets.UTF_8)
-            val msgId = nextOutMsgId
-            nextOutMsgId = (nextOutMsgId + 1) and 0xFF
-            val fragments = BleFraming.fragment(msgId, bytes, negotiatedMtu)
-            for (fragment in fragments) {
-                val ack = CompletableDeferred<Boolean>()
-                pendingNotifyAck = ack
-                val sent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    gattServer?.notifyCharacteristicChanged(device, char, false, fragment) ==
-                        android.bluetooth.BluetoothStatusCodes.SUCCESS
-                } else {
-                    @Suppress("DEPRECATION")
-                    char.value = fragment
-                    @Suppress("DEPRECATION")
-                    gattServer?.notifyCharacteristicChanged(device, char, false) == true
-                }
-                if (!sent) break
-                // 等这一片真正发出去（onNotificationSent）再发下一片：GATT 同一时刻只能有一个
-                // 未完成的操作，不排队会互相踩踏、丢片。
-                kotlinx.coroutines.withTimeoutOrNull(2_000) { ack.await() }
+            val ack = CompletableDeferred<Boolean>()
+            pendingNotifyAck = ack
+            val sent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                gattServer?.notifyCharacteristicChanged(device, char, false, fragment) ==
+                    android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                char.value = fragment
+                @Suppress("DEPRECATION")
+                gattServer?.notifyCharacteristicChanged(device, char, false) == true
             }
+            check(sent)
+            // 等这一片真正发出去（onNotificationSent）再发下一片：GATT 同一时刻只能有一个
+            // 未完成的操作，不排队会互相踩踏、丢片。
+            check(kotlinx.coroutines.withTimeoutOrNull(2_000) { ack.await() } == true)
         }
 
-        override fun close() = this@BleGattHostServer.stop()
+        override fun close() = this@BleGattHostServer.close()
     }
 
 }

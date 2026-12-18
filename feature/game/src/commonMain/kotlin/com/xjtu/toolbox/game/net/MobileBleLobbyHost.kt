@@ -1,43 +1,66 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.game.net
 
-import android.content.Context
+import com.xjtu.toolbox.platform.*
 import kotlinx.coroutines.CoroutineScope
-import java.util.UUID
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.concurrent.Volatile
+import kotlin.uuid.Uuid
 
-/**
- * 联机对局的入口编排：房主「开房候人」、加入方「扫码连接」两条流程。
- * 把 BLE 传输和 [OnlineGameSession] 的握手串起来，**握手完成后**才把会话交给 UI。
- *
- * 只走蓝牙：以前是局域网 TCP 优先、蓝牙兜底，可校园网开了 AP 隔离，手机之间根本连不上，
- * 实测只有蓝牙可用；局域网那条路只会让加入方先白等一轮超时，房主还多开一个端口和 NSD 广播。
- *
- * 从 `OnlineLobby.kt` 拆出来的一部分：**协议流程**（[OnlineLobbyState]）与**界面**都进了 :core，
- * 这里只剩「蓝牙怎么开、怎么连」，并实现 :feature:game 的 [OnlineLobbyHost]（见 [BleOnlineLobbyHost]）。
- */
-object OnlineController {
+/** Wire identifiers and framing belong to this protocol, never to platform Bluetooth code. */
+private fun profile(service: Uuid) = BleProfile(
+    service, Uuid.parse("6e6f7401-0000-1000-8000-00805f9b34fb"), Uuid.parse("6e6f7402-0000-1000-8000-00805f9b34fb"),
+)
 
-    /** 房主最多等多久；超过还没人连上就关房间，不能无限等下去。 */
-    private const val HOST_WAIT_TIMEOUT_MS = 180_000L
+internal class FramedTransport(private val link: BleLink) : OnlineTransport {
+    private val assembler = BleReassembler()
+    private val writes = Mutex()
+    private var sequence = 0
+    override val channelLabel = "蓝牙"
+    override val incoming = link.incoming.mapNotNull { assembler.feed(it)?.decodeToString() }
 
-    /** 加入方蓝牙连接的超时（含扫描、连接、服务发现、订阅）。 */
-    private const val JOIN_BLE_TIMEOUT_MS = 15_000L
+    override suspend fun send(line: String) = writes.withLock {
+        val bytes = line.encodeToByteArray()
+        val size = link.maxPayload
+        require(size > BleFraming.HEADER_SIZE && bytes.size <= (size - BleFraming.HEADER_SIZE) * 255)
+        try {
+            for (part in BleFraming.fragment(sequence, bytes, size)) link.send(part)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            link.close()
+            throw e
+        } catch (_: Exception) {
+            link.close()
+            return@withLock
+        }
+        sequence = (sequence + 1) and 255
+    }
+    override fun close() = link.close()
+}
 
-    /** 通道连上之后，hello / hello_ack 往返的超时。 */
-    private const val HANDSHAKE_TIMEOUT_MS = 8_000L
+/** 房主最多等多久；超过还没人连上就关房间，不能无限等下去。 */
+private const val HOST_WAIT_TIMEOUT_MS = 180_000L
 
-    /** 本机蓝牙能不能用来联机：三项权限都给了、蓝牙开着。 */
-    fun bluetoothReady(context: Context): Boolean =
-        OnlinePermissions.hasAllBlePermissions(context) &&
-            (context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)
-                ?.adapter?.isEnabled == true
+/** 加入方蓝牙连接的超时（含扫描、连接、服务发现、订阅）。 */
+private const val JOIN_BLE_TIMEOUT_MS = 15_000L
+
+/** 通道连上之后，hello / hello_ack 往返的超时。 */
+private const val HANDSHAKE_TIMEOUT_MS = 8_000L
+
+class MobileBleLobbyHost(private val ble: BleGatt) : OnlineLobbyHost {
+    override fun canHost() = ble.permitted() && ble.enabled()
+    override fun hostFailureReason() = if (!ble.permitted()) "联机走蓝牙，需要「附近设备」权限"
+        else "蓝牙没开。打开蓝牙后再创建房间。"
 
     /**
      * 一个开着的房间。二维码 [qrText] 一创建就有，UI 立刻能显示；
      * 真正等人是 [awaitGuest]；用户取消或离开页面必须调 [close]，把蓝牙广播收回来。
      */
-    class HostRoom internal constructor(
+    private class HostRoom(
         override val qrText: String,
-        private val bleServer: BleGattHostServer,
+        private val bleServer: BleListener,
         private val token: String,
         private val kind: GameKind,
         private val ruleParam: String?,
@@ -45,10 +68,12 @@ object OnlineController {
         private val scope: CoroutineScope,
     ) : HostedRoom {
         @Volatile private var closed = false
+        private var transferred = false
 
         /** 等对方连上并完成握手；超时、握手失败、房间被关都返回 null。 */
         override suspend fun awaitGuest(): OnlineGameSession? {
-            val transport = bleServer.waitForReady(HOST_WAIT_TIMEOUT_MS)
+            val transport = try { bleServer.accept(HOST_WAIT_TIMEOUT_MS)?.let(::FramedTransport) }
+            catch (e: Throwable) { close(); throw e }
             if (transport == null || closed) {
                 transport?.close()
                 close()
@@ -63,31 +88,36 @@ object OnlineController {
                 transport = transport,
                 scope = scope,
             )
-            session.start()
-            return if (session.awaitHandshake(HANDSHAKE_TIMEOUT_MS)) session else null
+            try {
+                session.start()
+                if (!session.awaitHandshake(HANDSHAKE_TIMEOUT_MS) || closed) return null
+                transferred = true
+                return session
+            } finally {
+                if (!transferred) session.close()
+            }
         }
 
         /** 关房间：停掉蓝牙广播。可重复调用；已经交出去的会话不受影响。 */
         override fun close() {
             closed = true
-            bleServer.stop()
+            if (!transferred) bleServer.close()
         }
     }
 
     /**
      * 房主开房：起 BLE 广播，立即拼好二维码。蓝牙没开或没授权时返回 null，UI 提示用户处理。
      */
-    fun hostGame(
-        context: Context,
+    override fun host(
         kind: GameKind,
         ruleParam: String?,
         hostFirst: Boolean,
         scope: CoroutineScope,
-    ): HostRoom? {
-        if (!bluetoothReady(context)) return null
+    ): HostedRoom? {
+        if (!canHost()) return null
         val token = OneTimeToken.generate()
-        val serviceUuid = UUID.randomUUID()
-        val bleServer = BleGattHostServer(context).also { it.start(serviceUuid) }
+        val serviceUuid = Uuid.random()
+        val bleServer = ble.advertise(profile(serviceUuid)) ?: return null
         val qrText = OnlineQrPayload.encode(
             OnlineQrPayload(game = kind.wireId, ble = OnlineQrPayload.BleInfo(serviceUuid.toString()), token = token)
         )
@@ -106,8 +136,7 @@ object OnlineController {
      * 加入方扫到二维码后的连接流程：蓝牙连上房主，再等握手。
      * 每一步失败都给出能照着做的提示，不允许无限转圈。
      */
-    suspend fun joinGame(
-        context: Context,
+    override suspend fun join(
         payload: OnlineQrPayload,
         kind: GameKind,
         scope: CoroutineScope,
@@ -117,17 +146,17 @@ object OnlineController {
             onAttempt(JoinAttempt.Failed("这个二维码是「${payload.game}」的联机码，跟当前棋类对不上"))
             return
         }
-        if (!OnlinePermissions.hasAllBlePermissions(context)) {
+        if (!ble.permitted()) {
             onAttempt(JoinAttempt.Failed("联机走蓝牙，需要「附近设备」权限"))
             return
         }
-        if (!bluetoothReady(context)) {
+        if (!canHost()) {
             onAttempt(JoinAttempt.Failed("本机蓝牙没开。打开蓝牙后再扫一次码。"))
             return
         }
         onAttempt(JoinAttempt.Connecting)
-        val uuid = payload.ble?.serviceUuid?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-        val transport = uuid?.let { BleGattClientCentral(context).connect(it, JOIN_BLE_TIMEOUT_MS) }
+        val uuid = payload.ble?.serviceUuid?.let { runCatching { Uuid.parse(it) }.getOrNull() }
+        val transport = uuid?.let { ble.connect(profile(it), JOIN_BLE_TIMEOUT_MS)?.let(::FramedTransport) }
         if (transport == null) {
             onAttempt(JoinAttempt.Failed("蓝牙没连上。两台手机靠近一点、都打开蓝牙，让房主重新开房后再扫。"))
             return
@@ -144,35 +173,18 @@ object OnlineController {
             transport = transport,
             scope = scope,
         )
-        session.start()
-        if (session.awaitHandshake(HANDSHAKE_TIMEOUT_MS)) {
-            onAttempt(JoinAttempt.Success(session))
-        } else {
+        var transferred = false
+        try {
+            session.start()
+            if (session.awaitHandshake(HANDSHAKE_TIMEOUT_MS)) {
+                onAttempt(JoinAttempt.Success(session))
+                transferred = true
+                return
+            }
             val reason = (session.state.value as? OnlineConnState.Disconnected)?.reason
             onAttempt(JoinAttempt.Failed(reason ?: "连上了对方，但握手没有完成，请让房主重新开一次房间"))
+        } finally {
+            if (!transferred) session.close()
         }
     }
-}
-
-/** :feature:game 的 [OnlineLobbyHost] 的 Android 实现 —— 就是上面那个 BLE 编排。 */
-class BleOnlineLobbyHost(private val context: Context) : OnlineLobbyHost {
-
-    override fun canHost(): Boolean = OnlineController.bluetoothReady(context)
-
-    override fun hostFailureReason(): String =
-        if (!OnlinePermissions.hasAllBlePermissions(context)) {
-            "联机走蓝牙，需要「附近设备」权限"
-        } else {
-            "蓝牙没开。打开蓝牙后再创建房间。"
-        }
-
-    override fun host(kind: GameKind, ruleParam: String?, hostFirst: Boolean, scope: CoroutineScope): HostedRoom? =
-        OnlineController.hostGame(context, kind, ruleParam, hostFirst, scope)
-
-    override suspend fun join(
-        payload: OnlineQrPayload,
-        kind: GameKind,
-        scope: CoroutineScope,
-        onAttempt: (JoinAttempt) -> Unit,
-    ) = OnlineController.joinGame(context, payload, kind, scope, onAttempt)
 }

@@ -880,6 +880,16 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         current == AppRoute.Settings -> SettingsScreen(settings, host, onBack = ::back)
                                         current in MobileGame.pages -> MobileGame.pages.getValue(current).Content(
                                             back = ::back, navigate = ::open,
+                                            lobby = {
+                                                val ble = remember { OhosBleGatt() }
+                                                val foreground = LocalPageVisible.current.value
+                                                DisposableEffect(ble, foreground) { onDispose { ble.close() } }
+                                                remember(ble) {
+                                                    com.xjtu.toolbox.game.net.MobileOnlineLobby(ble, phoneQrCamera) { result ->
+                                                        LaunchedEffect(ble) { result(ble.requestPermission()) }
+                                                    }
+                                                }
+                                            },
                                             landmarks = {
                                                 produceState<List<androidx.compose.ui.graphics.ImageBitmap>>(emptyList()) {
                                                     value = hopLandmarks()
