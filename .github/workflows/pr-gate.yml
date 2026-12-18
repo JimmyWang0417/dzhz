@@ -28,7 +28,6 @@ on:
       - '.github/DISCUSSION_TEMPLATE/**'
       - '.github/scripts/**'
       - '!.github/scripts/pr_gate_changes.py'
-      - '.github/workflows/announce.yml'
       - '.github/workflows/discussion-commands.yml'
       - '.github/workflows/vote-tally.yml'
       - '.github/workflows/beta-sync.yml'

@@ -10,10 +10,12 @@ import java.util.concurrent.TimeUnit
 /**
  * announce 分支上的文件（公告 `bulletin.json`、大家在问 `feedback-qa.json`）的取数。
  *
- * 都从 GitHub 上的 announce 分支取；分支由 announce.yml 从讨论区「通知公告」生成。
+ * 公告优先从 dzhz-server 的 D1 公共只读接口取，失败再回退到旧版 GitHub announce 分支
+ * （旧版客户端仍直接读该分支，服务端发布时会导出兼容文件）。「大家在问」兜底文件仍读 announce 分支。
  */
 object BulletinApi {
     private const val TAG = "BulletinApi"
+    private const val PRIMARY_BULLETIN_URL = "https://api.dzhz.top/announcements/bulletin.json"
     private const val GITHUB_BASE = "https://raw.githubusercontent.com/xjtu-dzhz/dzhz/announce/"
 
     private val client = HttpClients.base.newBuilder()
@@ -29,7 +31,7 @@ object BulletinApi {
     )
 
     suspend fun fetch(uaVersion: String): FetchResult? = withContext(Dispatchers.IO) {
-        val json = fetchUrl(GITHUB_BASE + BULLETIN_FILE, uaVersion)
+        val json = fetchUrl(PRIMARY_BULLETIN_URL, uaVersion) ?: fetchFileNow(BULLETIN_FILE, uaVersion)
         json?.let { FetchResult(BulletinRules.parsePayload(it), it) }
     }
 

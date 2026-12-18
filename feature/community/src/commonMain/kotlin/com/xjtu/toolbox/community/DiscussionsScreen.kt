@@ -743,7 +743,7 @@ fun DiscussionComposer(
     LaunchedEffect(postable) {
         if (state.categories.isNotEmpty() && postable.none { it.id == state.categoryId }) {
             val first = postable.firstOrNull()
-            onEdit(state.title, bodyForCategory(first, state.body), first?.id)
+            onEdit(state.title, state.body, first?.id)
         }
     }
     // 发新帖时能 @ 的人：列表里出现过的作者
@@ -825,7 +825,7 @@ fun DiscussionComposer(
                     failed = state.categoriesError,
                     enabled = !state.submitting,
                     onRetry = onRetryCategories,
-                    onPick = { id -> onEdit(state.title, bodyForCategory(postable.firstOrNull { it.id == id }, state.body), id) },
+                    onPick = { id -> onEdit(state.title, state.body, id) },
                 )
                 TextField(
                     value = state.title,
