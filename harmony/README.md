@@ -100,13 +100,19 @@ python3 harmony/tools/smoke.py --extended
 
 脚本不代为接受协议或授权，不提交草稿，不录入学校账号。截图不上传 Actions。真实账号验收需由本人在共享表单中输入账号和密码，并按校方要求完成二次验证，再核对课表、考试、成绩、思源消息、会话过期和退出。不要将 Cookie、网页转储或个人账号截图附到日志里。
 
+### 手账音乐设备验收（待执行）
+
+使用不含个人信息的学期和年度样例，分别确认默认开启、两首曲目切换、循环和音量渐入。关掉音乐后重新打开，应从暂停位置继续。加载期间离页、切号或退后台，确认迟到回调不会启动播放。播放期间退后台应暂停，回前台仅在开关仍开启时恢复。用系统音频中断覆盖渐入过程，确认不会自行抢回播放。
+
+断网或歌曲不可用时，自动加载失败应静默关闭，手动重试失败才提示。检查报告正文和打码仍可离线使用。只记录请求域名、响应状态和播放状态，不保存签名链接、报告内容或账号资料。
+
 ## 维护与持续集成
 
 [薄壳检查](tests/policy/check_shell.py)核对平台 Composable、ArkUI 控件、站点地址和登录入口，并禁止在应用构建脚本里截取或改写共享源码。[现存清单](tests/policy/shell-exceptions.txt)同时记录平台接口和仍待移除的旧实现，计数不代表验收通过。迁回共享层时同步删减对应行。GitHub Actions 对照上一次清单变更，PR 和推送还会对照目标提交或推送前的清单。新增条目、更换路径及增加次数均会失败。仅修改例外文件不能放行新实现。
 
 ### 共享页面与平台边界
 
-- [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 把路由、会话、数据源和系统操作交给 [AppShell](../core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt) 与共享页面。[MobileCampusPage.kt](../core/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt) 由两端共用，负责空闲教室、通知公告、黄页、校车和教师主页的页面组装。[MorePages.kt](client/src/ohosMain/kotlin/MorePages.kt) 提供公开数据源和教师照片缓存。新增通用布局或交互应先改 Android 实际调用的共享实现，再由两端宿主提供能力。仅把源码列入 Gradle 不会产生可用入口。
+- [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 把路由、会话、数据源和系统操作交给 [AppShell](../core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt) 与共享页面。[MobileCampusPage.kt](../data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt) 由两端共用，负责考勤、评教、第二课堂等 19 个校园页面的组装。[MorePages.kt](client/src/ohosMain/kotlin/MorePages.kt) 提供公开数据源和教师照片缓存。新增通用布局或交互应先改 Android 实际调用的共享实现，再由两端宿主提供能力。仅把源码列入 Gradle 不会产生可用入口。
 - [底栏定义](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/BottomTab.kt)、[手机顶栏](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileTopBars.kt)、[独立页容器](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt) 和 [登录提示](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/SiteLoginGate.kt) 位于 `core/commonMain`。两端使用已访问标签保留模式。两端共用手机窗口边距计算。鸿蒙仍自行管理路由栈和页面生命周期，系统返回通过平台适配传入，未接预测式返回进度。
 - 首页速览和校园卡摘要由 [MobileHomeSummary](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileHomeSummary.kt) 生成。周次、考试与课程数量复用 [HomeScheduleStats](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeScheduleStats.kt)。列表只展示当前账号已缓存的内容。
 - 首页共用 [MobileHomeHost](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/HomeHost.kt)、[搜索结果](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/ServiceSearchContent.kt) 与[搜索目录](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/home/GlobalSearchIndex.kt)。搜索按[原文、全拼、首字母](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/util/SearchRank.kt)排序。铃铛由 [PhoneInbox](client/src/ohosMain/kotlin/PhoneInbox.kt) 接入共享收纳页，学校通知公告保留独立入口。应用公告另用共享[首页条幅](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/BulletinUi.kt)和[公告详情](../feature/home/src/commonMain/kotlin/com/xjtu/toolbox/bulletin/NoticeDetailScreen.kt)，[鸿蒙公告适配](client/src/ohosMain/kotlin/PhoneBulletins.kt)请求公开数据时不附带校园会话，按版本和有效期筛选，过滤 Android 升级和投票。公告内容仅驻留内存，外链由系统打开。底栏候选只允许实际能渲染的页面，首页与搜索可另列网页。
