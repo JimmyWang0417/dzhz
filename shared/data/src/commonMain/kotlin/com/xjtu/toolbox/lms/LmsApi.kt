@@ -17,10 +17,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** 新站分页接口一页取多少条、最多取几页（防接口异常时死循环）。 */
-private const val PAGE_SIZE = 100
-private const val MAX_PAGES = 50
-
 /** 公告列表的查询条件，照新站公告页。 */
 private const val BULLETIN_CONDITIONS = """{"start_date":null,"end_date":null,"keyword":""}"""
 
@@ -34,6 +30,7 @@ private val NOTIFICATION_TYPES = LmsNotificationGroups.ALL.flatMap { it.types }
 class LmsApi(private val site: SiteSession) {
 
     private val baseUrl = LmsLogin.BASE_URL
+    private val catalog = LmsCourseCatalog { path -> getJson("$baseUrl/$path") }
 
     // 缓存
     private var cachedUserInfo: LmsUserInfo? = null
@@ -124,103 +121,11 @@ class LmsApi(private val site: SiteSession) {
         }
     }
 
-    /**
-     * 获取课程活动列表
-     */
+    /** 获取课程活动列表，区分失败与合法空列表。 */
     suspend fun getCourseActivities(courseId: Int): List<LmsActivity> =
-        fetchCourseActivities(courseId) ?: throw LmsBadResponse("课程活动响应不对")
+        catalog.activities(courseId) ?: throw LmsBadResponse("课程活动响应不对")
 
-    /** 同 [getCourseActivities]，但响应不对（空、不是对象、没有 activities 键）时返回 null，和「这门课确实没活动」分开。 */
-    private suspend fun fetchCourseActivities(courseId: Int): List<LmsActivity>? {
-        val data = getJson("$baseUrl/api/courses/$courseId/activities")
-        if (data == null) {
-            Log.w(TAG, "getCourseActivities($courseId): 响应为空或非 JSON 对象")
-            return null
-        }
-        val activities = data.arr("activities")
-        if (activities == null) {
-            // 首页统计发现某些课程恒返回 0 条活动，这里把顶层键打出来，
-            // 便于确认是响应结构变了（不再是 {activities:[...]}）还是课程本身没内容。
-            Log.w(TAG, "getCourseActivities($courseId): 无 activities 键，顶层键=${data.keys}")
-            return null
-        }
-        Log.d(TAG, "getCourseActivities($courseId): ${activities.size} 条")
-        return activities.mapNotNull { elem ->
-            try {
-                val obj = elem.jsonObject
-                extractActivityBrief(obj)
-            } catch (e: Exception) {
-                Log.w(TAG, "getCourseActivities: skip bad activity", e)
-                null
-            }
-        }
-    }
-
-    /**
-     * 一门课的全部活动加分栏，照新站课程页（前端 `getCategoryAvailability` 与各分栏页）：
-     * 活动 = `/activities` + `/exams`（测试不在活动列表里）；分栏以学校各分栏接口为准——
-     * 课件 `/coursewares`、作业 `/homework-activities`、测试 `/exams`、直播 `/live-activities`；
-     * 讨论区、问卷与类型一一对应；都没认领的进「其他」。某个分栏接口失败，那一栏按类型归，不让整页空掉。
-     */
-    suspend fun getCourseOutline(courseId: Int): LmsCourseOutline {
-        val fetched = fetchCourseActivities(courseId)
-        val base = fetched.orEmpty()
-        /** 某一栏拉不到就退回按类型归栏；取消照常往上抛。 */
-        suspend fun tab(name: String, fetch: suspend () -> List<JsonObject>): List<JsonObject>? = try {
-            fetch()
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "getCourseOutline($courseId): $name 失败 ${e.message}")
-            null
-        }
-        val exams = tab("exams") { pagedItems("$baseUrl/api/courses/$courseId/exams", "exams") }
-        val coursewares = tab("coursewares") {
-            pagedItems("$baseUrl/api/course/$courseId/coursewares", "activities",
-                "conditions" to """{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
-        }
-        val homeworks = tab("homework-activities") { pagedItems("$baseUrl/api/courses/$courseId/homework-activities", "homework_activities") }
-
-        val baseIds = base.mapTo(HashSet()) { it.id }
-        val examActivities = exams.orEmpty().map { o ->
-            extractActivityBrief(o).let { a ->
-                a.copy(id = lmsExamActivityId(a.id), type = LmsActivityType.EXAM, typeValue = a.typeValue.ifEmpty { LmsActivityType.EXAM.value })
-            }
-        }
-        // 分栏接口里有、活动列表里没有的也收进来
-        val extra = (coursewares.orEmpty() + homeworks.orEmpty()).map(::extractActivityBrief)
-            .filter { it.id !in baseIds }.distinctBy { it.id }
-        val all = base + examActivities + extra
-        val byType = lmsCategoriesByType(all).associate { it.key to it.activityIds }
-
-        val claimed = HashMap<String, List<Int>>()
-        claimed[LmsCategoryKeys.COURSEWARE] = coursewares?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.COURSEWARE].orEmpty()
-        claimed[LmsCategoryKeys.HOMEWORK] = homeworks?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.HOMEWORK].orEmpty()
-        claimed[LmsCategoryKeys.EXAM] = if (exams != null) examActivities.map { it.id } else byType[LmsCategoryKeys.EXAM].orEmpty()
-        claimed[LmsCategoryKeys.FORUM] = byType[LmsCategoryKeys.FORUM].orEmpty()
-        claimed[LmsCategoryKeys.QUESTIONNAIRE] = byType[LmsCategoryKeys.QUESTIONNAIRE].orEmpty()
-
-        // 直播栏要客户端给类型：把还没认领的那些类型交给学校，它认的就是直播
-        val taken = claimed.values.flatten().toHashSet()
-        val rest = all.filter { it.id !in taken }
-        val restTypes = rest.map { it.typeValue }.filter { it.isNotEmpty() }.distinct()
-        claimed[LmsCategoryKeys.LIVE] = if (restTypes.isEmpty()) emptyList() else tab("live-activities") {
-            pagedItems("$baseUrl/api/courses/$courseId/live-activities", "items", *restTypes.map { "types[]" to it }.toTypedArray())
-        }?.map { it.get("id").safeInt() } ?: byType[LmsCategoryKeys.LIVE].orEmpty()
-        val liveTaken = claimed.getValue(LmsCategoryKeys.LIVE).toHashSet()
-        claimed[LmsCategoryKeys.OTHER] = rest.map { it.id }.filter { it !in liveTaken }
-
-        val ids = all.mapTo(HashSet()) { it.id }
-        val categories = LmsCategoryKeys.ORDER.mapNotNull { key ->
-            claimed[key]?.filter { it in ids }?.distinct()?.takeIf { it.isNotEmpty() }?.let { LmsCategory(key, it) }
-        }
-        val submitted = homeworks.orEmpty().associate { o ->
-            o.get("id").safeInt() to (o.get("submitted").safeBoolean() || o.get("user_submit_count").safeInt() > 0)
-        }
-        Log.d(TAG, "getCourseOutline($courseId): ${all.size} 条，分栏 ${categories.map { "${it.key}=${it.activityIds.size}" }}")
-        // 活动列表和作业栏都没拿到：作业可能一条都没收进来，标出来，别让上面当成「都交了」
-        return LmsCourseOutline(all, categories, submitted, homeworkComplete = fetched != null || homeworks != null)
-    }
+    suspend fun getCourseOutline(courseId: Int): LmsCourseOutline = catalog.outline(courseId)
 
     // ── 公告与学堂消息（新站；接口与已读规则见 #826）──────────────
 
@@ -294,25 +199,6 @@ class LmsApi(private val site: SiteSession) {
     private suspend fun postStatus(url: String): Int {
         val req = authenticatedRequest(url).post("".toRequestBody(null)).build()
         return site.executeWithReAuth(req).use { it.code }
-    }
-
-    /** 新站分页列表接口逐页取完（`page` / `page_size` / `pages`），[key] 是条目所在的键。 */
-    private suspend fun pagedItems(url: String, key: String, vararg query: Pair<String, String>): List<JsonObject> {
-        val out = ArrayList<JsonObject>()
-        var page = 1
-        while (page <= MAX_PAGES) {
-            val builder = url.toHttpUrl().newBuilder()
-                .addQueryParameter("page", page.toString())
-                .addQueryParameter("page_size", PAGE_SIZE.toString())
-            query.forEach { (k, v) -> builder.addQueryParameter(k, v) }
-            val data = getJson(builder.build().toString()) ?: throw RuntimeException("$url 无响应")
-            val items = data.arr(key) ?: throw RuntimeException("$url 缺少 $key，顶层键=${data.keys}")
-            items.forEach { it.safeObject()?.let(out::add) }
-            val pages = data.get("pages").safeInt(1)
-            if (items.isEmpty() || page >= pages) break
-            page++
-        }
-        return out
     }
 
     /**

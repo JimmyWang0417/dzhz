@@ -70,6 +70,7 @@
 **/lms/LmsHtml.kt
 **/lms/LmsActivityMedia.kt
 **/lms/LmsAttachments.kt
+**/lms/LmsCourseCatalog.kt
 **/lms/LmsParsers.kt
 **/lms/LmsReplayApi.kt
 **/library/LibraryPages.kt

@@ -34,7 +34,7 @@ val sharedTests = tasks.register<Sync>("sharedTests") {
         include("**/library/LibraryPagesTest.kt", "**/library/LibraryPortableTest.kt")
         include("**/degree/AppDegreeSourceCoreTest.kt", "**/jwapp/ScoreApiCoreTest.kt")
         include("**/auth/CasFormTest.kt", "**/account/AccountTransactionsJvmTest.kt")
-        include("**/lms/LmsActivityMediaTest.kt", "**/lms/LmsReplayApiTest.kt")
+        include("**/lms/LmsActivityMediaTest.kt", "**/lms/LmsReplayApiTest.kt", "**/lms/LmsCourseCatalogTest.kt")
     }
     into(layout.buildDirectory.dir("sharedTests"))
 }

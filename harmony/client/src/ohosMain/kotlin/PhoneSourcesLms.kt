@@ -65,40 +65,20 @@ internal class PhoneLms(
         )
     }
 
-    override suspend fun courseActivities(courseId: Int) =
-        request("api/courses/$courseId/activities").requireArr("activities").map { extractActivityBrief(it.jsonObject) }
-
-    private suspend fun pages(path: String, key: String): List<JsonObject> {
-        val rows = mutableListOf<JsonObject>()
-        val separator = if ('?' in path) '&' else '?'
-        for (page in 1..50) {
-            val data = request("$path${separator}page=$page&page_size=100")
-            val items = data.requireArr(key)
-            rows.addAll(items.map { it.jsonObject })
-            if (page >= data["pages"].safeInt(1)) return rows
-            check(items.isNotEmpty()) { "思源学堂分页数据不完整" }
+    private suspend fun <T> courseCatalog(read: suspend (LmsCourseCatalog) -> T): T {
+        val version = identity.verify { profileId() }
+        val catalog = LmsCourseCatalog { path ->
+            identity.checkVersion(version)
+            readResponse(path, null).also { identity.checkVersion(version) }
         }
-        error("课程活动数量超过可加载上限")
+        return read(catalog).also { identity.checkVersion(version) }
     }
 
-    override suspend fun courseOutline(courseId: Int): LmsCourseOutline {
-        val base = courseActivities(courseId)
-        val exams = pages("api/courses/$courseId/exams", "exams").map {
-            val exam = extractActivityBrief(it)
-            exam.copy(id = lmsExamActivityId(exam.id), type = LmsActivityType.EXAM)
-        }
-        val homeworks = pages("api/courses/$courseId/homework-activities", "homework_activities")
-        val filter = encodeUrlComponent("""{"category":"all","itemsSortBy":{"predicate":"chapter","reverse":false}}""")
-        val materials = pages("api/course/$courseId/coursewares?conditions=$filter", "activities")
-        val extra = (materials + homeworks).map(::extractActivityBrief)
-        val activities = (base + exams + extra).distinctBy { it.id }
-        val submitted = homeworks.mapNotNull { item ->
-            val count = item["user_submit_count"].safeIntOrNull()
-            if (count == null && item["submitted"].isNull) return@mapNotNull null
-            item["id"].safeInt() to (item["submitted"].safeBoolean() || (count ?: 0) > 0)
-        }.toMap()
-        return LmsCourseOutline(activities, lmsCategoriesByType(activities), submitted)
+    override suspend fun courseActivities(courseId: Int): List<LmsActivity> = courseCatalog {
+        it.activities(courseId) ?: error("课程活动响应不对")
     }
+
+    override suspend fun courseOutline(courseId: Int): LmsCourseOutline = courseCatalog { it.outline(courseId) }
 
     override suspend fun currentUserId() = request("api/profile")["id"].safeIntOrNull()?.takeIf { it > 0 }
 
