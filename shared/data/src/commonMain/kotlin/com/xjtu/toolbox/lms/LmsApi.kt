@@ -737,8 +737,6 @@ class LmsApi(private val site: SiteSession) {
         val typeStr = obj.get("type").safeStringOrNull() ?: ""
         val type = LmsActivityType.fromString(typeStr)
         val dataObj = obj.get("data").safeObject()
-        val lessonResource = obj.get("lesson_resource").safeObject()
-        val lessonProperties = lessonResource?.get("properties").safeObject()
 
         val activityId = obj.get("id").safeInt()
         val courseId = obj.get("course_id").safeInt()
@@ -785,128 +783,8 @@ class LmsApi(private val site: SiteSession) {
                 nonSubmitTimes = obj.get("non_submit_times").safeBoolean(),
             )
 
-            // 正文已经在 common 里取好（description ?: content）
-            LmsActivityType.MATERIAL -> common
-
-            LmsActivityType.LESSON -> {
-                // 提取 replay_code（多处备选）
-                var replayCode: String? = obj.get("replay_code").safeStringOrNull()?.takeIf { it.isNotEmpty() }
-                if (replayCode == null) {
-                    replayCode = lessonProperties?.get("replay_code").safeStringOrNull()?.takeIf { it.isNotEmpty() }
-                }
-                if (replayCode == null) {
-                    replayCode = dataObj?.get("external_live_detail").safeObject()
-                        ?.get("replay_id").safeStringOrNull()?.takeIf { it.isNotEmpty() }
-                }
-
-                // 获取回放视频
-                val lessonActivityId = obj.get("id").safeInt()
-                var replayVideos = emptyList<LmsReplayVideo>()
-                var replayDownloadUrls = emptyList<String>()
-
-                if (replayCode != null) {
-                    try {
-                        replayVideos = getReplayVideos(replayCode, lessonActivityId)
-                        replayDownloadUrls = replayVideos.mapNotNull { it.downloadUrl.takeIf { url -> url.isNotEmpty() } }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "extractActivityDetail: failed to get replay videos for $lessonActivityId", e)
-                    }
-                }
-
-                common.copy(
-                    replayCode = replayCode,
-                    lessonStart = dataObj?.get("lesson_start").safeStringOrNull(),
-                    lessonEnd = dataObj?.get("lesson_end").safeStringOrNull(),
-                    replayVideos = replayVideos,
-                    replayDownloadUrls = replayDownloadUrls,
-                    replayVideoCount = replayVideos.size
-                )
-            }
-
-            LmsActivityType.LECTURE_LIVE -> {
-                val external = dataObj?.get("external_live_detail").safeObject()
-
-                // 解析教室信息（room 是 JSON 对象）
-                val roomObj = external?.get("room").safeObject()
-                val roomName = roomObj?.get("room_name").safeStringOrNull()
-                val roomCode = roomObj?.get("room_code").safeStringOrNull()
-
-                // 解析教师名单
-                val instructorNames = external?.get("instructor_names").safeArray()
-                    ?.mapNotNull { it.safeStringOrNull() } ?: emptyList()
-
-                // 解析 HLS 直播流（多机位）
-                val streams = external?.get("streams").safeArray()?.mapNotNull { elem ->
-                    try {
-                        val s = elem.jsonObject
-                        LmsLiveStream(
-                            label = s.get("label").safeStringOrNull() ?: "",
-                            src = s.get("src").safeStringOrNull()
-                                ?: s.get("stream_url").safeStringOrNull() ?: "",
-                            mute = s.get("mute").safeBoolean() || s.get("muted").safeBoolean(),
-                            type = s.get("type").safeStringOrNull() ?: "application/x-mpegURL"
-                        )
-                    } catch (e: Exception) {
-                        Log.w(TAG, "extractActivityDetail: skip bad stream", e)
-                        null
-                    }
-                }?.filter { it.src.isNotEmpty() } ?: emptyList()
-
-                // 解析录播回放视频。新站的条目只有 camera_id / camera_type / url / media_protocol / mute：
-                // url 是 rms 的 preview 地址（自带 previewToken，302 到 mp4），网页就拿它直接播
-                val replayVideosArr = external?.get("replay_videos").safeArray()
-                val liveReplayVideos = replayVideosArr?.mapNotNull { elem ->
-                    try {
-                        val v = elem.jsonObject
-                        val url = v.get("url").safeStringOrNull()
-                        LmsReplayVideo(
-                            id = v.get("id").safeInt().takeIf { it > 0 } ?: v.get("camera_id").safeInt(),
-                            label = v.get("label").safeStringOrNull()
-                                ?: v.get("camera_type").safeStringOrNull() ?: "",
-                            mute = v.get("mute").safeBoolean() || v.get("mute").safeInt() == 1,
-                            isBestAudio = v.get("is_best_audio").safeBoolean(),
-                            playType = v.get("play_type").safeStringOrNull() ?: v.get("media_protocol").safeStringOrNull() ?: "",
-                            // 新站只给预览 url（302 到 mp4）：它就是单文件，下载器带上学堂的 Origin / Referer 就能下
-                            //（见 lmsVideoRequestHeaders）。是 m3u8 时由 fileDownloadUrl 排除
-                            downloadUrl = v.get("download_url").safeStringOrNull()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
-                            playUrl = v.get("play_url").safeStringOrNull()?.takeIf { it.isNotBlank() } ?: url.orEmpty(),
-                            fileKey = v.get("file_key").safeStringOrNull() ?: "",
-                            size = v.get("size").safeLong()
-                        )
-                    } catch (e: Exception) {
-                        Log.w(TAG, "extractActivityDetail: skip bad live replay video", e)
-                        null
-                    }
-                } ?: emptyList()
-
-                // 如果有 replay_id 且 replay_videos 为空，尝试通过 RMS 获取回放
-                val replayId = external?.get("replay_id")?.let {
-                    if (it.isNull) null
-                    else it.safeStringOrNull()?.takeIf { s -> s.isNotEmpty() }
-                        ?: it.safeInt().takeIf { i -> i > 0 }?.toString()
-                }
-                val finalReplayVideos = if (liveReplayVideos.isEmpty() && replayId != null) {
-                    try {
-                        getReplayVideos(replayId, common.id)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "extractActivityDetail: failed to get RMS replay videos for LECTURE_LIVE", e)
-                        emptyList()
-                    }
-                } else liveReplayVideos
-
-                common.copy(
-                    replayCode = replayId,
-                    liveRoomName = roomName,
-                    liveRoomCode = roomCode,
-                    liveStatus = external?.get("status").safeStringOrNull(),
-                    liveInstructorNames = instructorNames,
-                    liveStreams = streams,
-                    liveReplayVideos = finalReplayVideos,
-                    externalLiveId = external?.get("id").safeInt(),
-                    viewLive = external?.get("view_live").safeBoolean(),
-                    viewRecord = external?.get("view_record").safeBoolean()
-                )
-            }
+            LmsActivityType.LESSON, LmsActivityType.LECTURE_LIVE ->
+                withLmsActivityMedia(common, obj, ::getReplayVideos)
 
             else -> common
         }
