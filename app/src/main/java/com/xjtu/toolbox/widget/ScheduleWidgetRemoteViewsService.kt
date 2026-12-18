@@ -8,7 +8,6 @@ import android.text.style.StrikethroughSpan
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.xjtu.toolbox.R
-import com.xjtu.toolbox.util.minuteOfDayText
 
 class ScheduleWidgetRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -97,13 +96,7 @@ internal fun buildScheduleWidgetRow(
     }
     val views = RemoteViews(context.packageName, itemLayout)
     WidgetScale.apply(context, views, itemLayout, scale)
-    val timeRange = course.timeText.ifBlank {
-        "${minuteOfDayText(course.startMinute)}-${minuteOfDayText(course.endMinute)}"
-    }
-    val displayName = if (course.isExam) "[考试] ${course.name}" else course.name
-    val place = course.location.ifBlank {
-        if (course.isExam) "考场待定" else if (course.isCalendar) "日历" else "地点待定"
-    }
+    val (headline, detail) = course.labels(compact = widgetSize == WidgetSize.SMALL)
     // 2x2 着整块浅底，4x2 着左侧色条
     val colorTarget = when (widgetSize) {
         WidgetSize.SMALL -> R.id.widget_course_tone
@@ -123,17 +116,7 @@ internal fun buildScheduleWidgetRow(
         R.id.widget_course_desc, "setTextColor",
         if (course.done) R.color.widget_on_surface_secondary else R.color.widget_on_surface,
     )
-    when (widgetSize) {
-        // 2x2：一行放得下「课名 · 地点」，时间单独一行。
-        WidgetSize.SMALL -> {
-            views.setTextViewText(R.id.widget_course_desc, title("$displayName · $place"))
-            views.setTextViewText(R.id.widget_course_time, timeRange)
-        }
-        // 4x2：每栏只有半个部件宽，课名独占一行，时间和地点合并到第二行。
-        WidgetSize.LARGE -> {
-            views.setTextViewText(R.id.widget_course_desc, title(displayName))
-            views.setTextViewText(R.id.widget_course_time, "$timeRange $place")
-        }
-    }
+    views.setTextViewText(R.id.widget_course_desc, title(headline))
+    views.setTextViewText(R.id.widget_course_time, detail)
     return views
 }

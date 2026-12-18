@@ -500,11 +500,11 @@ if (baseline) {
     host.show()
     await host.flush()
     for (const parameters of [{ dzhzTodo: 'xjtu://agent' }, { dzhzTodo: ref + '0' }, { dzhzTodo: '' },
-      { dzhzBalance: 'https://example.invalid' }, { dzhzBalance: 'open' }]) {
+      { dzhzBalance: 'https://example.invalid' }, { dzhzBalance: 'open' }, { dzhzSchedule: 'open' }]) {
       await host.acceptWant({ parameters })
       await host.flush()
     }
-    assert.deepEqual(host.replies, [[0, 1, 'form:todo:' + ref], [0, 1, 'form:todo:'], [0, 1, 'form:balance']])
+    assert.deepEqual(host.replies, [[0, 1, 'form:todo:' + ref], [0, 1, 'form:todo:'], [0, 1, 'form:balance'], [0, 1, 'form:schedule']])
   })
 
   test('launcher shortcuts match APK defaults and arrive on cold and warm launch', async () => {

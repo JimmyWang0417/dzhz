@@ -25,6 +25,7 @@ internal val mobileAccounts by lazy {
             clearPhoneInbox(account)
             com.xjtu.toolbox.social.FriendTimetables.clearAccount(account)
             com.xjtu.toolbox.schedule.PrivateScheduleStorage.clearAccount(account)
+            clearScheduleBrowse(account)
             com.xjtu.toolbox.schedule.CalendarSyncIds.clearAccount(account)
             clearProfileAvatarFiles(account)
             deleteAgentAccountFiles(account)

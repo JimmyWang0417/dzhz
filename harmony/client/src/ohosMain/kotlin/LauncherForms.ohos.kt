@@ -74,6 +74,7 @@ private fun pending(owner: String?, now: Long) = InboxRules.todos(InboxStore.rea
 
 internal fun launcherTarget(key: String, owner: String?): AppRoute = when {
     key == "balance" -> AppRoute.CampusCard
+    key == "schedule" -> AppRoute.Schedule
     key.startsWith("todo:") -> runCatching {
         val ref = key.removePrefix("todo:")
         val item = if (ref.isEmpty()) null else pending(owner, Clock.System.now().toEpochMilliseconds())
@@ -89,6 +90,7 @@ private fun snapshot(name: String): JsonObject {
     val owner = store.activeAccountId()
     val now = Clock.System.now().toEpochMilliseconds()
     val data = when (name) {
+        "ScheduleCard", "ScheduleCard:prev", "ScheduleCard:next", "TwoDayCard" -> scheduleForm(name, owner, now)
         "TodoCard" -> todos(owner, InboxStore.readForWidget(owner), now)
         "BalanceCard" -> balance(owner?.let { com.xjtu.toolbox.widget.BalanceCardStore(it).current() } ?: BalanceCard())
         else -> error("Unknown form")

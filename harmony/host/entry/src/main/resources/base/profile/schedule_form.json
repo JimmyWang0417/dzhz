@@ -1,0 +1,18 @@
+{
+  "forms": [
+    {
+      "name": "ScheduleCard",
+      "displayName": "$string:schedule_form_name",
+      "description": "$string:schedule_form_description",
+      "src": "./ets/forms/ScheduleCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": true,
+      "isDynamic": true,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "00:00",
+      "updateDuration": 0,
+      "defaultDimension": "2*2",
+      "supportDimensions": ["2*2"]
+    }
+  ]
+}

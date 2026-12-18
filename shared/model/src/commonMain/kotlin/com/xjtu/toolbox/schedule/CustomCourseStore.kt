@@ -170,6 +170,7 @@ class KeyValueCustomCourseStore(
         // 同一份课程表可能被多个 Store 实例访问。
         private val lock = Mutex()
         private val version = MutableStateFlow(0L)
+        val revisions: kotlinx.coroutines.flow.StateFlow<Long> get() = version
 
         /** 落盘键。桌面端这份文件里只有这一个键。 */
         const val KEY = "custom_courses"

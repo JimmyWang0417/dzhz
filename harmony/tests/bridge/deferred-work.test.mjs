@@ -186,3 +186,23 @@ test('form deadlines use one system refresh and skip changes beyond the daily up
   snapshot()
   assert.deepEqual(planned, [['active', 5], ['active', 11]])
 })
+
+test('schedule refresh updates only added schedule forms, leaving both private columns empty on failure', async () => {
+  const seen = []
+  const update = load('../forms/LauncherUpdates', 'updateForms', {
+    native: { launcherForm() { return '' } },
+    formBindingData: { createFormBindingData: JSON.parse },
+    formProvider: {
+      getPublishedRunningFormInfos: async () => ['ScheduleCard', 'TwoDayCard', 'BalanceCard', 'TodoCard'].map(formName => ({ formName, formId: formName })),
+      async updateForm(id, data) {
+        seen.push(id)
+        assert.deepEqual(data.firstRows, [])
+        assert.deepEqual(data.secondRows, [])
+        assert.equal(data.firstDetail, '')
+        assert.equal(data.secondDetail, '')
+      }
+    }
+  })
+  await update('/private', 'schedule')
+  assert.deepEqual(seen, ['ScheduleCard', 'TwoDayCard'])
+})

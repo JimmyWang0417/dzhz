@@ -201,6 +201,9 @@ def without_approved_report_slots(path, text):
 
 # H18a. Pin each launcher-only template. Controls and bindings are reviewed with the layout.
 FORM_TEMPLATES = {
+    'host/entry/src/main/ets/forms/DayColumn.ets': '7e7bb9a17f73c5bb9a8b977d0c7378144673be4fe24a580fa2a5652b55c52eb2',
+    'host/entry/src/main/ets/forms/ScheduleCard.ets': '346a53578587d055e45c8b54a0a539fd7ed5d77380f8e5e3575a93d22aaad64a',
+    'host/entry/src/main/ets/forms/TwoDayCard.ets': 'e58fe068b7ff254fb44bacf2dcfb0258c4455d27e5c922319b5a0a5b0948384a',
     'host/entry/src/main/ets/forms/BalanceCard.ets': '43b5e7b62810bb088dcbb23bcc69b6a2bdacab8aa8eaf62e93f597e237b793e0',
     'host/entry/src/main/ets/forms/NoticeCard.ets': 'e5a8c50d3cf533bb3f2b1bc584da60d1b4fbd7430979d6ad806a12f73d65b327',
     'host/entry/src/main/ets/forms/TodoCard.ets': '07821e7747b2a0f964ca3ab9b8a4a8a2b3a1e62b525d377eb2d181c69a6d811d',
@@ -211,6 +214,8 @@ def findings(path, text):
     if path in FORM_TEMPLATES and hashlib.sha256(text.encode()).hexdigest() == FORM_TEMPLATES[path]:
         name = Path(path).stem
         text = text.replace('@Entry\n@Component\nstruct ' + name, 'struct ' + name, 1)
+        if name == 'DayColumn':
+            text = text.replace('@Component\nexport struct DayColumn', 'export struct DayColumn', 1)
         if name == 'BalanceCard':
             text = text.replace('@Builder\n  meal(', 'meal(', 1)
     if path.endswith('.sh'):

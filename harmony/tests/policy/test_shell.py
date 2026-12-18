@@ -8,12 +8,15 @@ from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_A
 
 class ShellChecks(unittest.TestCase):
     def test_only_approved_launcher_template_is_a_system_form(self):
-        for name in ('NoticeCard', 'TodoCard', 'BalanceCard'):
+        for name in ('NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'DayColumn'):
             path = f'host/entry/src/main/ets/forms/{name}.ets'
             template = (ROOT / path).read_text()
             self.assertFalse(list(findings(path, template)))
-            self.assertIn('ArkUI @Entry', list(findings(path, template + 'Button("extra")')))
-            self.assertIn('ArkUI @Entry', list(findings(path.replace('forms/', 'pages/'), template)))
+            if name != 'DayColumn':
+                self.assertIn('ArkUI @Entry', list(findings(path, template + 'Button("extra")')))
+                self.assertIn('ArkUI @Entry', list(findings(path.replace('forms/', 'pages/'), template)))
+            self.assertIn('ArkUI @Component', list(findings(path, template + 'Button("extra")')))
+            self.assertIn('ArkUI @Component', list(findings(path.replace('forms/', 'pages/'), template)))
             pages = (ROOT / 'host/entry/src/main/resources/base/profile/main_pages.json').read_text()
             self.assertNotIn(name, pages)
 

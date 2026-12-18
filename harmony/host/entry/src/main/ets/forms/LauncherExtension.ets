@@ -12,6 +12,18 @@ export default class LauncherExtension extends FormExtensionAbility {
       typeof id === 'string' ? id : undefined)
   }
 
+  onFormEvent(formId: string, message: string): void {
+    if (this.formName !== 'ScheduleCard') return
+    try {
+      const step = (JSON.parse(message) as Record<string, Object>)['step']
+      if (step !== 'prev' && step !== 'next') return
+      const data = launcherData(this.context.filesDir, this.formName + ':' + step, undefined, formId)
+      formProvider.updateForm(formId, data).catch(() => {})
+    } catch (_) {
+      // Ignore malformed form actions.
+    }
+  }
+
   onSizeChanged(formId: string, newDimension: formInfo.FormDimension, newRect: formInfo.Rect): void {
     formProvider.updateForm(formId, launcherData(this.context.filesDir, this.formName, newRect.height, formId)).catch(() => {})
   }

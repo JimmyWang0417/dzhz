@@ -2,6 +2,7 @@ package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.base64UrlEncode
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.synchronizedBlock
@@ -30,6 +31,11 @@ class PrivateScheduleStorage(
         override fun keys() = withFile { keys() }.orEmpty()
         override fun clear() = mutateFile { clear() }
     }, ownerAccountId = accountId.orEmpty())
+
+    /** Refresh the process-local view before a launcher reads a different process's edits. */
+    fun reloadExternal() = synchronizedBlock(lock) {
+        if (isCurrent()) file.withFreshSnapshot { Unit }
+    }
 
     internal fun readCachedEntry(key: String): String? {
         require(storesCacheKey(key))

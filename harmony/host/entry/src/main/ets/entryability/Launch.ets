@@ -51,6 +51,10 @@ export async function acceptLaunch(want: Want): Promise<void> {
     uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {
     publishLaunch({ shared: false, text: uri })
   } else if (!want.action || want.action === 'ohos.want.action.home') {
+    if (want.parameters?.['dzhzSchedule'] === 'open') {
+      publishLaunch({ shared: false, text: 'form:schedule' })
+      return
+    }
     if (want.parameters?.['dzhzBalance'] === 'open') {
       publishLaunch({ shared: false, text: 'form:balance' })
       return

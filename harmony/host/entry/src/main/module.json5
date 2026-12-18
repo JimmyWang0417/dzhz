@@ -77,6 +77,24 @@
         ]
       },
       {
+        "name": "TwoDayExtension",
+        "srcEntry": "./ets/forms/TwoDayExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:two_day_form" }
+        ]
+      },
+      {
+        "name": "ScheduleExtension",
+        "srcEntry": "./ets/forms/ScheduleExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:schedule_form" }
+        ]
+      },
+      {
         "name": "BalanceExtension",
         "srcEntry": "./ets/forms/BalanceExtension.ets",
         "type": "form",

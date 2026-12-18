@@ -290,6 +290,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                     )
                 }
             }
+            LaunchedEffect(schedule) {
+                combine(schedule.cacheRevision, com.xjtu.toolbox.schedule.KeyValueCustomCourseStore.revisions) { a, b -> a to b }
+                    .collect { if (it.first != 0L || it.second != 0L) Host.post("updateForms", "schedule") }
+            }
             val lmsCache = remember(schedule, loggedIn) {
                 if (loggedIn) StoreLmsCache(schedule.screenCache, Dispatchers.IO) else null
             }
