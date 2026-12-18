@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.account
 
 import com.xjtu.toolbox.auth.*
+import com.xjtu.toolbox.inbox.*
 import com.xjtu.toolbox.qrlogin.CasQrLogin
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.ss.SsActivityApi
@@ -432,6 +433,24 @@ class KtorAccountsTest {
             CasGate.forgetRejected(first.first)
             CasGate.forgetRejected(second.first)
         }
+    }
+
+    @Test fun onlyManualRefreshWithSeatTodosCanRequeryTheCurrentLibraryAccount() = runBlocking {
+        val seat = InboxItem(id = "library:seat", category = InboxCategories.LIBRARY, source = "图书馆", title = "待签到")
+        val data = InboxData(todos = mapOf(InboxCategories.LIBRARY to listOf(seat)))
+        var checks = 0
+        accounts.schoolInbox(AccountContext.switchEpoch, null, false) { checks++ }.afterRefresh(data)
+        loginFirst()
+        val epoch = accounts.state.value.epoch
+        val source = accounts.schoolInbox(epoch, firstId, false) { checks++ }
+        source.afterRefresh(InboxData())
+        accounts.schoolInbox(epoch, firstId, true) { checks++ }.afterRefresh(data)
+        assertEquals(0, checks)
+        source.afterRefresh(data)
+        assertEquals(1, checks)
+        accounts.logout()
+        assertFailsWith<AccountSwitchedException> { source.afterRefresh(data) }
+        assertEquals(1, checks)
     }
 
     @Test fun inboxCannotUseGuestOrAnotherAccountsSession() = runBlocking {

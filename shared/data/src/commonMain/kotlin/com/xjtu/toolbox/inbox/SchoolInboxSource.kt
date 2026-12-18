@@ -1,6 +1,11 @@
 package com.xjtu.toolbox.inbox
 
+import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.library.MyBookingInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** 手动下拉允许交互，首页和从事务网页返回时只静默刷新。 */
@@ -30,4 +35,25 @@ internal class SchoolInboxSource(
         if (data.todos[InboxCategories.LIBRARY].isNullOrEmpty()) return
         requeryLibraryBooking?.invoke()
     }
+}
+
+
+/** Only a successful, recognized empty page can clear an existing seat task. */
+suspend fun refreshInboxBooking(
+    query: suspend () -> Result<MyBookingInfo?>,
+    publish: (MyBookingInfo?) -> Unit,
+) {
+    currentCoroutineContext().ensureActive()
+    val booking = try {
+        query().getOrThrow()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (switched: AccountSwitchedException) {
+        throw switched
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        return
+    }
+    currentCoroutineContext().ensureActive()
+    publish(booking)
 }

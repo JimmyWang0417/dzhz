@@ -580,7 +580,9 @@ struct Index {
         case 'shareFile':
           response = await fileOperation(this.context(), command.op, command.value, command.body)
           break
-        case 'pdfPageCache':
+        case 'cacheDirectory':
+          response = this.context().cacheDir
+          break
         case 'pdfPageCount':
           response = await pdfOperation(this.context(), command.op, command.value, command.body ?? '', () => true)
           break

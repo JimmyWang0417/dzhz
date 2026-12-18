@@ -33,7 +33,7 @@ class LibraryService(
     companion object {
         private const val BASE_URL = LibraryPages.BASE_URL
         private const val TAG = "LibraryApi"
-        private val IMAGE_NAME = Regex("[A-Za-z0-9_-]{1,65}\\.(?:jpg|jpeg|png)")
+        internal val IMAGE_NAME = Regex("[A-Za-z0-9_-]{1,65}\\.(?:jpg|jpeg|png)")
         private val IDENTIFIER = Regex("[A-Za-z0-9_-]{1,64}")
         private val ACTION_QUERY = Regex("(cancel|firstruguan|midleave|midreturn)=1&ri=[0-9]{1,32}")
 

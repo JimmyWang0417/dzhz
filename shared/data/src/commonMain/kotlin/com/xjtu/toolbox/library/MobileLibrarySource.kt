@@ -1,0 +1,70 @@
+package com.xjtu.toolbox.library
+
+import com.xjtu.toolbox.auth.AccountSwitchedException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Mobile seat operations use one service so area metadata and campus changes stay together. */
+class MobileLibrarySource(
+    private val service: LibraryService,
+    private val restoreScope: CoroutineScope,
+    private val io: CoroutineDispatcher,
+    private val images: LibraryPlanCache,
+    private val current: () -> Boolean,
+) : LibrarySource {
+    override val canBook = true
+    override val hasSeatPlan = true
+
+    private suspend fun <T> withSession(block: suspend LibraryService.() -> T): T = withContext(io) {
+        if (!current()) throw AccountSwitchedException("图书馆")
+        val result = service.block()
+        if (!current()) throw AccountSwitchedException("图书馆")
+        result
+    }
+
+    override suspend fun campus() = withSession { getCurrentCampus() }
+    override suspend fun areas(floorCode: String) = withSession { getFloorAreas(floorCode) }
+    override suspend fun seats(areaCode: String) = withSession { getSeats(areaCode) }
+    override suspend fun seatLayout(areaCode: String) = withSession { getSeatLayout(areaCode) }
+    override suspend fun myBooking() = withSession { fetchMyBooking() }
+    override suspend fun seatAvailability(qr: LibrarySeatQr) = withSession { service.seatAvailability(qr) }
+    override fun areaStats() = service.cachedAreaStats
+    override fun areaNameOf(areaCode: String) = service.areaNameOf(areaCode)
+    override fun floorOfArea(areaCode: String) = service.floorOfArea(areaCode)
+    override fun isForeignArea(areaName: String?) = service.isForeignArea(areaName)
+    override suspend fun warmCampusAreas(campus: LibraryCampus) = withSession { service.warmCampusAreas(campus) }
+    override suspend fun switchCampus(campus: LibraryCampus) = withSession { service.switchCampus(campus) }
+    override suspend fun bookSeat(seatId: String, areaCode: String, autoSwap: Boolean) =
+        withSession { service.bookSeat(seatId, areaCode, autoSwap) }
+    override suspend fun swapSeat(seatId: String, areaCode: String) = withSession { service.swapSeat(seatId, areaCode) }
+    override suspend fun action(actionUrl: String) = withSession { executeAction(actionUrl) }
+
+    override suspend fun planBase(areaCode: String) = withSession {
+        images.get(LibraryPages.planImageNames(areaCode).getValue(null), service::getPlanImage)
+    }
+
+    override suspend fun planTiles(areaCode: String): Map<Int, ByteArray> = withSession {
+        buildMap {
+            for ((status, name) in LibraryPages.planImageNames(areaCode)) {
+                if (status != null) images.get(name, service::getPlanImage)?.let { put(status, it) }
+            }
+        }
+    }
+
+    override fun restoreCampus(campus: LibraryCampus, onRestored: () -> Unit) {
+        restoreScope.launch {
+            if (!current()) return@launch
+            val restored = try {
+                withSession { service.switchCampus(campus, interactive = false) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                false // The shared page keeps its pending restore marker.
+            }
+            if (restored && current()) onRestored()
+        }
+    }
+}

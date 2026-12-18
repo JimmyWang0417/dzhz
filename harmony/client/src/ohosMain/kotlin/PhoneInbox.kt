@@ -17,7 +17,8 @@ import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.collectLmsDeadlines
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NoticeRuleStore
-import com.xjtu.toolbox.notification.NotificationSource
+import com.xjtu.toolbox.notification.noticePreferences
+import com.xjtu.toolbox.notification.passesNoticeRules
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -32,7 +33,7 @@ internal fun clearPhoneInbox(account: String?) {
     LmsDeadlineCache.clear(account)
     val suffix = AccountContext.suffixFor(account)
     keyValueStore("self_todos$suffix").clear()
-    keyValueStore("notification_sources$suffix").clear()
+    noticePreferences(account).clear()
 }
 
 private class InboxRefreshFailure(sources: List<String>) :
@@ -50,6 +51,7 @@ internal class InboxFeedState {
 internal fun PhoneInbox(
     lms: PhoneLms?,
     feeds: InboxFeedState,
+    library: PhoneLibrary,
     onBack: () -> Unit,
     onNavigate: (AppRoute) -> Unit,
     account: String?,
@@ -59,8 +61,11 @@ internal fun PhoneInbox(
 ) {
     val expiry = LocalAuthExpiry.current
     val expired = rememberUpdatedState { expiry.onAuthExpired(AppRoute.Lms(), onBack) }
-    val source = remember(account, epoch, lms, feeds) {
-        PhoneInboxSource(account, epoch, lms, feeds, mobileAccounts.schoolInbox(epoch, account, silent = false)) { expired.value() }
+    val source = remember(account, epoch, lms, feeds, library) {
+        val school = mobileAccounts.schoolInbox(epoch, account, silent = false) {
+            refreshInboxBooking(library.source::myBooking) { library.publishBooking(it, desk = false) }
+        }
+        PhoneInboxSource(account, epoch, lms, feeds, school) { expired.value() }
     }
     LaunchedEffect(source) {
         try {
@@ -148,14 +153,12 @@ private class PhoneInboxSource(
     }
 
     private suspend fun refreshNotices() {
-        // Mirror NotificationViewModel's selected feeds and per-site title rules.
-        val prefs = keyValueStore("notification_sources" + AccountContext.suffixFor(owner))
-        val names = prefs.getStringSet("sources").orEmpty()
-        val feeds = NotificationSource.entries.filter { it.name in names }.ifEmpty { listOf(NotificationSource.JWC) }
-        val rules = NoticeRuleStore(prefs).load()
+        val store = NoticeRuleStore(noticePreferences(owner))
+        val feeds = store.sources().toList()
+        val rules = store.load()
         val page = notices.merged(feeds, 1)
         if (!current()) return
-        val items = page.items.filter { rules[it.source]?.accepts(it.title) != false }.map(OwnInbox::notice)
+        val items = page.items.filter { rules.passesNoticeRules(it) }.map(OwnInbox::notice)
         publish { InboxStore.post(items, owner) }
         check(page.skipped.isEmpty())
     }

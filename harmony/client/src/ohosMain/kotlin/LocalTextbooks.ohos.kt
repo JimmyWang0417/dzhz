@@ -74,14 +74,7 @@ internal suspend fun importLocalPdf(shelf: Jiaocai1ShelfStore): Jiaocai1ShelfRec
     }
 }
 
-private val textbookPageCache = CompletableDeferred<String>()
-
-internal suspend fun textbookPageCacheDirectory(): String =
-    if (textbookPageCache.isCompleted) textbookPageCache.await()
-    else Host.call("pdfPageCache", "").also { path ->
-        require(path.startsWith('/') && path.endsWith("/textbook-pages"))
-        textbookPageCache.complete(path)
-    }
+internal suspend fun textbookPageCacheDirectory(): String = "${appCacheDirectory()}/textbook-pages"
 
 internal class HarmonyLocalPdfStore : LocalPdfBookStore {
     private val pages = CoroutineScope(SupervisorJob() + Dispatchers.Main)

@@ -307,7 +307,10 @@ internal class KtorAccounts(
     fun timetable(epoch: Long, interactive: Boolean) =
         JwxtScheduleCore(teachingTransport(epoch, interactive))
 
-    fun schoolInbox(epoch: Long, accountId: String?, silent: Boolean): InboxSource {
+    fun schoolInbox(
+        epoch: Long, accountId: String?, silent: Boolean,
+        requeryLibraryBooking: (suspend () -> Unit)? = null,
+    ): InboxSource {
         fun checkOwner() {
             if (visibleEpoch.value != epoch || AccountContext.switchEpoch != epoch ||
                 AccountContext.activeAccountId != accountId || committed.value?.account?.accountId != accountId
@@ -328,6 +331,9 @@ internal class KtorAccounts(
                 }
             },
             dispatcher = Dispatchers.IO,
+            requeryLibraryBooking = requeryLibraryBooking?.takeIf { !silent && accountId != null }?.let { query ->
+                suspend { checkOwner(); query() }
+            },
             silent = silent,
             publishIfCurrent = { publish ->
                 withIdentityLock {

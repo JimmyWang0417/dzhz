@@ -24,6 +24,16 @@ class NoticeRulesTest {
         keyValueStoreRootOverride = previousRoot
     }
 
+    @Test fun selectedFeedsHaveOneAccountScopedDefaultAndPreserveStoredOrder() {
+        val first = NoticeRuleStore(noticePreferences("notice-a"))
+        val second = NoticeRuleStore(noticePreferences("notice-b"))
+        first.saveSources(linkedSetOf(NotificationSource.OA, NotificationSource.JWC))
+        assertEquals(listOf(NotificationSource.OA, NotificationSource.JWC), first.sources().toList())
+        assertEquals(setOf(NotificationSource.JWC), second.sources())
+        noticePreferences("notice-a").putStringSet("sources", setOf("unknown"))
+        assertEquals(setOf(NotificationSource.JWC), first.sources())
+    }
+
     @Test fun wordsSplitOnCommonSeparators() {
         assertEquals(listOf("考试", "选课", "缓考", "讲座"), noticeRuleWords(" 考试，选课、缓考  讲座,考试 "))
     }

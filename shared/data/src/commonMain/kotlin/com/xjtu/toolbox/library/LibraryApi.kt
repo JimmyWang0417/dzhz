@@ -8,7 +8,7 @@ import okhttp3.Response
 
 /** Adapts the existing OkHttp session to the library service shared with Harmony. */
 class LibraryApi(private val session: LibrarySession) {
-    private val service = LibraryService(::exchange, session::onMyPage) { session.authExpired("图书馆") }
+    val service = LibraryService(::exchange, session::onMyPage) { session.authExpired("图书馆") }
 
     private suspend fun exchange(call: LibraryRequest): LibraryResponse {
         val request = Request.Builder().url(call.url).apply {

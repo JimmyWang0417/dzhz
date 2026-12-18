@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
-import com.xjtu.toolbox.platform.keyValueStore
 
 /**
  * 通知：来源多选、合并分页与站内搜索。
@@ -27,18 +26,15 @@ import com.xjtu.toolbox.platform.keyValueStore
  */
 internal class NotificationViewModel(
     private val api: NoticeSource,
-    private val preferences: KeyValueStore = keyValueStore("notification_sources" + AccountContext.safeSuffix()),
+    preferences: KeyValueStore = noticePreferences(AccountContext.activeAccountId),
 ) : ViewModel() {
 
-    var selectedSources by mutableStateOf(
-        preferences.getStringSet("sources").orEmpty().mapNotNull { name -> NotificationSource.entries.firstOrNull { it.name == name } }
-            .toSet().ifEmpty { setOf(NotificationSource.JWC) }
-    ); private set
+    private val ruleStore = NoticeRuleStore(preferences)
+    var selectedSources by mutableStateOf(ruleStore.sources()); private set
     var searchQuery by mutableStateOf("")
 
     /** 通知自带的分类（教务、OA 那行灰字）筛选，只筛列表（#357）。 */
     var selectedTag by mutableStateOf<String?>(null); private set
-    private val ruleStore = NoticeRuleStore(preferences)
     /** 各来源的标题规则（只看 / 屏蔽），列表和站内搜索都按它过滤。 */
     var rules by mutableStateOf(ruleStore.load()); private set
     val rulesActive: Boolean get() = selectedSources.any { it in rules }
@@ -79,7 +75,7 @@ internal class NotificationViewModel(
         tagPagesLoaded = 0
     }
 
-    fun passesRules(n: Notification): Boolean = rules[n.source]?.accepts(n.title) ?: true
+    fun passesRules(n: Notification): Boolean = rules.passesNoticeRules(n)
     fun inFocus(n: Notification): Boolean = focusedSource.let { it == null || n.source == it }
     fun visibleInList(n: Notification): Boolean = passesRules(n) && inFocus(n) && selectedTag.let { it == null || it in n.tags }
 
@@ -141,7 +137,7 @@ internal class NotificationViewModel(
 
     fun selectSources(sources: Set<NotificationSource>) {
         if (sources.isNotEmpty()) {
-            preferences.putStringSet("sources", sources.map { it.name }.toSet())
+            ruleStore.saveSources(sources)
             selectedSources = sources.toSet()
             if (focusedSource !in selectedSources) focusedSource = null
             // 分类是各来源自己的，换来源后旧分类大概率没有了

@@ -259,6 +259,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                 val owner = active?.accountId
                 HarmonyVideoPlayer { owner != null && accounts.ownsSession(epoch, owner) }
             }
+            val library = remember(epoch, active?.accountId, windowScope) {
+                PhoneLibrary(accounts, epoch, active?.accountId, windowScope)
+            }
             val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
             val teaching = remember(epoch, active?.accountId) { accounts.timetable(epoch, interactive = false) }
             val schedule = key(epoch, active?.accountId, accountType, identity.ready, identity.unavailable) {
@@ -807,7 +810,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 if (homeAccount != null && schedule.captureSession()()) schedule.screenCache else null
                                             }
                                             PhoneInbox(
-                                                lms.takeIf { loggedIn }, inboxFeeds, ::back, ::open,
+                                                lms.takeIf { loggedIn }, inboxFeeds, library, ::back, ::open,
                                                 active?.accountId, epoch, termStart, agent::isCurrentAccount,
                                             )
                                         }
@@ -1219,13 +1222,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             }
                                         }
                                         current == AppRoute.Library -> {
-                                            val library = remember(epoch, active?.accountId) {
-                                                PhoneLibrary(accounts, epoch, active?.accountId, windowScope)
-                                            }
                                             val hints = remember { keyValueStore("feature_hints") }
                                             val previousHints = remember { keyValueStore("campus_hints") }
                                             MobileLibraryPage(
-                                                source = library, onBack = ::back,
+                                                source = library.source, onBack = ::back,
                                                 onBookingChanged = library::publishBooking,
                                                 reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
                                                 showFirstUseHint = !hints.getBoolean("library_hint_shown", false) &&

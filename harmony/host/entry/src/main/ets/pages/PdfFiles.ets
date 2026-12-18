@@ -182,8 +182,6 @@ export async function pdfOperation(
       return stagePickedPdf(context, value, active)
     case 'renderPdfPage':
       return renderPdf(context, value, body, active)
-    case 'pdfPageCache':
-      return cacheDirectory(context)
     case 'pdfPageCount': {
       const source = originalPath(context, value)
       return fs.accessSync(source) ? pageCount(source).toString() : ''

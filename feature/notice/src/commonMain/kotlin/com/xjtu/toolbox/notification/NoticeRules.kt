@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.notification
 
+import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.keyValueStore
 
 /**
  * 一个来源的通知规则，按标题过滤，列表和站内搜索都生效。
@@ -42,8 +44,21 @@ internal fun NoticeRule.addBlockedWords(source: NotificationSource, words: List<
     return NoticeBlockAddition(source, block, updated, added)
 }
 
+internal fun noticePreferences(account: String?) = keyValueStore("notification_sources" + AccountContext.suffixFor(account))
+
+internal fun Map<NotificationSource, NoticeRule>.passesNoticeRules(item: Notification): Boolean =
+    this[item.source]?.accepts(item.title) ?: true
+
 /** 规则和来源选择存在同一个按账号分开的偏好里，每个来源两个键。 */
 internal class NoticeRuleStore(private val preferences: KeyValueStore) {
+    fun sources(): Set<NotificationSource> = preferences.getStringSet("sources").orEmpty()
+        .mapNotNull { name -> NotificationSource.entries.firstOrNull { it.name == name } }
+        .toSet().ifEmpty { setOf(NotificationSource.JWC) }
+
+    fun saveSources(sources: Set<NotificationSource>) {
+        preferences.putStringSet("sources", sources.map { it.name }.toSet())
+    }
+
     fun load(): Map<NotificationSource, NoticeRule> = NotificationSource.entries.mapNotNull { source ->
         NoticeRule(
             preferences.getString(onlyKey(source)).orEmpty(),

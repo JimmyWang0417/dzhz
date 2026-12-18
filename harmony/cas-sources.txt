@@ -82,6 +82,8 @@
 **/lms/LmsReplayApi.kt
 **/library/LibraryPages.kt
 **/library/LibraryService.kt
+**/library/MobileLibrarySource.kt
+**/library/LibraryPlanCache.kt
 **/library/LibraryTransport.kt
 **/library/LibraryBookingQuery.kt
 **/library/LibrarySeatPage.kt

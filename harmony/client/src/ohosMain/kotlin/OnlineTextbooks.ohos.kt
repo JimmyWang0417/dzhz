@@ -8,15 +8,11 @@ import com.xjtu.toolbox.jiaocai1.Jiaocai1PageDisk
 import kotlinx.cinterop.*
 import kotlinx.io.IOException
 import kotlinx.io.files.Path
-import platform.posix.stat
 
 internal fun textbookDisk(accountId: String): Jiaocai1PageDisk {
     val partition = casSha256(accountId.encodeToByteArray()).toHexString()
     return Jiaocai1PageDisk({ Path(textbookPageCacheDirectory(), "online", partition) }) { path ->
-        memScoped {
-            val info = alloc<stat>()
-            if (stat(path.toString(), info.ptr) == 0) info.st_mtim.tv_sec else 0L
-        }
+        lastModifiedMillis(path.toString()) / 1000L
     }
 }
 
