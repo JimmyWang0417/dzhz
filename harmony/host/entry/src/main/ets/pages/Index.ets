@@ -3,6 +3,7 @@ import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurfac
 import { ScheduleNotice } from './ScheduleNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { bundleManager, common } from '@kit.AbilityKit'
+import { ColorMetrics, Theme } from '@kit.ArkUI'
 import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
@@ -215,7 +216,29 @@ struct Index {
     return this.getUIContext().getHostContext() as common.UIAbilityContext
   }
 
+  private brandResource?: ResourceColor
+  private lastBrand?: string
+
+  onWillApplyTheme(theme: Theme): void {
+    this.brandResource = theme.colors.brand
+    this.publishBrand()
+  }
+
+  private publishBrand(): void {
+    if (!this.controllerReady || !this.pageVisible) return
+    let rgb = ''
+    try {
+      const color = ColorMetrics.resourceColor(this.brandResource ?? $r('sys.color.brand'))
+      if (color.alpha > 0) rgb = String((color.red << 16) | (color.green << 8) | color.blue)
+    } catch (_) {}
+    if (rgb !== this.lastBrand) {
+      native.receive(0, 50, rgb)
+      this.lastBrand = rgb
+    }
+  }
+
   aboutToAppear(): void {
+    this.lastBrand = undefined
     try {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
@@ -237,6 +260,7 @@ struct Index {
     const notify = (): void => this.scheduleDrain(subscription)
     try {
       this.controller?.onPageShow()
+      this.publishBrand()
       if (this.subscription !== subscription) return
       subscription.stopLaunch = observeLaunch(() => {
         if (this.webRequests.length === 0) notify()

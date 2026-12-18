@@ -140,7 +140,8 @@ internal fun PhoneApp(rootBack: RootBack) {
     val revision = appearance
     val onboarding = remember { com.xjtu.toolbox.onboarding.FirstRunOnboarding(settings) }
     XJTUToolBoxTheme(settings.darkMode, settings.dynamicColor, settings.themeSeedHex(false),
-        settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper) {
+        settings.themeSeedHex(true), useHomeWallpaperSeed = settings.colorFromHomeWallpaper,
+        systemPaletteSeed = { Host.brandColor.value }) {
         if (!mobileAgreementAccepted({ settings.eulaAccepted }, onboarding::acceptEula)) return@XJTUToolBoxTheme
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         DisposableEffect(lifecycle) {
@@ -1423,7 +1424,7 @@ private class PhoneSettings(
     }
     override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val hasChannelBanner = false
-    override val hasSystemPalette = false
+    override val hasSystemPalette = true
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
     override val changelog = emptyList<ChangelogEntry>()
     override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()

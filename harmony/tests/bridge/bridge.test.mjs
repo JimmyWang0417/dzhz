@@ -86,6 +86,7 @@ function setup({
   const deviceRequests = []
   const privacyResets = []
   const replies = []
+  const palette = []
   const toasts = []
   let subscribeCalls = 0
   let reads = 0
@@ -101,7 +102,7 @@ function setup({
       reads++
       return queue.shift() ?? ''
     },
-    receive: (...reply) => replies.push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 50 ? palette : replies).push(reply),
     subscribe(callback) {
       if (failSubscribe) throw new Error('subscription failed')
       subscriptions.set(++subscribeCalls, callback)
@@ -114,6 +115,12 @@ function setup({
     },
   }
   const context = createContext({
+    $r: name => name,
+    ColorMetrics: { resourceColor(value) {
+      if (value === 'sys.color.brand') return { alpha: 255, red: 10, green: 20, blue: 30 }
+      if (value === 'invalid') throw new Error('no resource')
+      return value
+    } },
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
     MicrophonePermission: class { ensure = microphone },
@@ -172,7 +179,7 @@ function setup({
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {
-    page, clock, replies, toasts, deviceRequests, privacyResets, subscriptions, native,
+    page, clock, replies, palette, toasts, deviceRequests, privacyResets, subscriptions, native,
     get subscribeCalls() { return subscribeCalls },
     get reads() { return reads },
     get wakeups() { return wakeups },
@@ -1100,4 +1107,23 @@ test('H22d the Web node uses the same allowlist for navigation and subresource i
   assert.match(code, /\.domStorageAccess\(command\.op !== 'gameSurface'\)\.fileAccess\(false\)/)
   assert.match(code, /\.onInterceptRequest\([\s\S]*?localAsset\(command\.value, event\.request\.getRequestUrl\(\), event\.request\.isMainFrame\(\)\)[\s\S]*?denied\.setResponseCode\(403\)/)
   assert.match(code, /\.onLoadIntercept\([\s\S]*?!localAsset\(command\.value, url, event\.data\.isMainFrame\(\)\)/)
+})
+
+test('system brand follows theme and foreground without polling or opening a deep link', () => {
+  const host = setup()
+  const apply = brand => host.page.onWillApplyTheme({ colors: { brand } })
+  host.show()
+  assert.deepEqual(host.palette, [[0, 50, String(0x0a141e)]])
+  const black = { alpha: 255, red: 0, green: 0, blue: 0 }
+  apply(black)
+  apply(black)
+  assert.deepEqual(host.palette.slice(1), [[0, 50, '0']])
+  host.page.onPageHide()
+  apply({ ...black, red: 255 })
+  assert.equal(host.palette.length, 2)
+  host.page.onPageShow()
+  assert.deepEqual(host.palette.at(-1), [0, 50, String(0xff0000)])
+  apply('invalid')
+  assert.deepEqual(host.palette.at(-1), [0, 50, ''])
+  assert.deepEqual(host.replies, [])
 })

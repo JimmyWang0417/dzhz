@@ -31,6 +31,7 @@ import platform.posix.memcpy
 // ArkTS owns Web, the picker and all system prompts. Responses are delivered on the UI thread.
 object Host {
     lateinit var directory: String
+    val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
     private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
     private var wakeup: CPointer<CFunction<() -> Unit>>? = null
@@ -125,6 +126,11 @@ object Host {
                 40, 41 -> HarmonyReportViewer.receive(id, success, value)
                 else -> GameSurface.receive(id, success, value)
             }
+            return
+        }
+        if (id == 0 && success == 50) {
+            brandColor.value = value.toIntOrNull()?.takeIf { it in 0..0xFFFFFF }
+                ?.let { androidx.compose.ui.graphics.Color(0xFF000000.toInt() or it) }
             return
         }
         if (id == 0) {

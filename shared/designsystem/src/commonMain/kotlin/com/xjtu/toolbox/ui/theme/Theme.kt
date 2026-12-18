@@ -30,6 +30,7 @@ fun XJTUToolBoxTheme(
     customDarkColorHex: String = "",
     applySystemBars: Boolean = true,
     useHomeWallpaperSeed: Boolean = false,
+    systemPaletteSeed: (() -> Color?)? = null,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -47,14 +48,18 @@ fun XJTUToolBoxTheme(
         hex.takeIf { it.isNotEmpty() }?.removePrefix("#")?.toLong(16)?.let { Color(0xFF000000 or it) }
     }
     val wallpaperSeed = rememberHomeWallpaperSeed(useHomeWallpaperSeed && seed == null)
-    val monet = dynamicColor || seed != null || wallpaperSeed != null
+    // A host with no provider uses MIUIX's own system palette. A failed provider
+    // falls back to the shared light/dark theme, not the Skiko sample palette.
+    val useSystem = dynamicColor && seed == null && !useHomeWallpaperSeed
+    val keyColor = seed ?: wallpaperSeed ?: if (useSystem) systemPaletteSeed?.invoke() else null
+    val monet = keyColor != null || (dynamicColor && systemPaletteSeed == null)
     val mode = when {
         monet && darkTheme -> ColorSchemeMode.MonetDark
         monet -> ColorSchemeMode.MonetLight
         darkTheme -> ColorSchemeMode.Dark
         else -> ColorSchemeMode.Light
     }
-    val controller = remember(mode, seed, wallpaperSeed) { ThemeController(colorSchemeMode = mode, keyColor = seed ?: wallpaperSeed) }
+    val controller = remember(mode, keyColor) { ThemeController(colorSchemeMode = mode, keyColor = keyColor) }
     if (applySystemBars) PlatformSystemBars(darkTheme)
     val platformHaptics = LocalHapticFeedback.current
     val gatedHaptics = remember(platformHaptics) { GatedHapticFeedback(platformHaptics) }
