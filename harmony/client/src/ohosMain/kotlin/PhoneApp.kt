@@ -39,12 +39,8 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.NoticeDetailScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarImageSlot
 import com.xjtu.toolbox.card.CampusCardScreen
-import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.home.*
-import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
-import com.xjtu.toolbox.degree.DegreeScreen
-import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
 import com.xjtu.toolbox.library.LibraryFocus
@@ -68,6 +64,7 @@ import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobileCampusPage
+import com.xjtu.toolbox.nav.MobileScores
 import com.xjtu.toolbox.nav.MobileFaculty
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyDirectSource
@@ -1116,38 +1113,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 },
                                             )
                                         }
-                                        current == AppRoute.Iclassface -> com.xjtu.toolbox.iclassface.IclassfaceScreen(
-                                            source = remember(epoch) { accounts.checkins(epoch, interactive = true) },
-                                            onBack = ::back,
-                                        )
-                                        current == AppRoute.JwappScore -> {
-                                            val scores = remember { KtorScores(accounts, epoch) }
-                                            JwappScoreScreen(
-                                                source = scores, onBack = ::back, jwxt = scores,
-                                                onOpenTranscript = if (accountType == AccountType.UNDERGRADUATE) {
-                                                    { open(AppRoute.Transcript) }
-                                                } else null,
-                                                cache = remember(schedule) { StoreJwappScoreCache(schedule.screenCache) },
-                                            )
-                                        }
-                                        current == AppRoute.Transcript -> {
-                                            val saveScope = rememberCoroutineScope()
-                                            val saver = remember(epoch, active?.accountId, saveScope) {
-                                                HarmonyTranscriptSaver(epoch, active?.accountId, saveScope, studyHost.files)
-                                            }
-                                            TranscriptScreen(
-                                                source = remember(epoch) { accounts.transcript(epoch) },
-                                                onBack = ::back,
-                                                saveSink = saver,
-                                            )
-                                        }
-                                        current == AppRoute.DegreeProgress -> DegreeScreen(
-                                            source = remember(schedule) {
-                                                accounts.degree(epoch, teaching, schedule.screenCache)
-                                            },
-                                            onBack = ::back,
-                                            onAskAgent = ::forwardToAgent,
-                                        )
                                         current == AppRoute.OfficialServices -> OfficialServicesDirectoryScreen(
                                             vm = androidx.lifecycle.viewmodel.compose.viewModel {
                                                 OfficialServicesDirectoryViewModel(directory)
@@ -1172,11 +1137,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             },
                                             onOpenCoupon = { open(AppRoute.Coupon) },
                                             couponStat = { couponPage.entry() },
-                                        )
-                                        current == AppRoute.Coupon -> CouponScreen(
-                                            source = coupon,
-                                            onBack = ::back,
-                                            onSummary = couponPage::publish,
                                         )
                                         current is AppRoute.Lms -> CompositionLocalProvider(
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
@@ -1223,14 +1183,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 )
                                             }
                                         }
-                                        current == AppRoute.Venue -> {
-                                            val source = remember(epoch, active?.accountId) {
-                                                accounts.venues(epoch, ::decodeCampusText)
-                                            }
-                                            com.xjtu.toolbox.venue.MobileVenuePage(source, ::back) { url, then ->
-                                                open(AppRoute.Browser(vpn.toVpnUrl(url), vpn.toVpnUrl(then)))
-                                            }
-                                        }
                                         current == AppRoute.Library -> {
                                             val hints = remember { keyValueStore("feature_hints") }
                                             val previousHints = remember { keyValueStore("campus_hints") }
@@ -1265,6 +1217,27 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 }
                                             },
                                             certificateAccount = { accountType },
+                                            checkins = { remember(epoch) { accounts.checkins(epoch, interactive = true) } },
+                                            venue = {
+                                                remember(epoch, active?.accountId) { accounts.venues(epoch, ::decodeCampusText) }
+                                            },
+                                            venueUrl = vpn::toVpnUrl,
+                                            scores = {
+                                                val source = remember(accounts, epoch) { KtorScores(accounts, epoch) }
+                                                MobileScores(source, source, remember(schedule) {
+                                                    StoreJwappScoreCache(schedule.screenCache)
+                                                })
+                                            },
+                                            transcript = { remember(epoch) { accounts.transcript(epoch) } },
+                                            saveTranscript = {
+                                                val saveScope = rememberCoroutineScope()
+                                                remember(epoch, active?.accountId, saveScope, studyHost.files) {
+                                                    HarmonyTranscriptSaver(epoch, active?.accountId, saveScope, studyHost.files)
+                                                }
+                                            },
+                                            degree = { remember(schedule) { accounts.degree(epoch, teaching, schedule.screenCache) } },
+                                            coupon = { coupon },
+                                            couponSummary = { couponPage },
                                             openCertificateLink = { openBrowser(it, staticLink = true) },
                                             vpn = vpn, openVpn = ::web,
                                             legacyRoomTipRead = { keyValueStore("campus_hints").getBoolean("rooms", false) },

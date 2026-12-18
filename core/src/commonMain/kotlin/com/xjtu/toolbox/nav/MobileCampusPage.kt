@@ -10,6 +10,20 @@ import com.xjtu.toolbox.bus.BusScreen
 import com.xjtu.toolbox.bus.BusSource
 import com.xjtu.toolbox.calendar.SchoolCalendarScreen
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.coupon.CouponPageSummary
+import com.xjtu.toolbox.coupon.CouponScreen
+import com.xjtu.toolbox.coupon.CouponSource
+import com.xjtu.toolbox.degree.DegreeScreen
+import com.xjtu.toolbox.degree.DegreeSource
+import com.xjtu.toolbox.dzpz.TranscriptSaveSink
+import com.xjtu.toolbox.dzpz.TranscriptScreen
+import com.xjtu.toolbox.dzpz.TranscriptSource
+import com.xjtu.toolbox.iclassface.IclassfaceScreen
+import com.xjtu.toolbox.iclassface.IclassfaceSource
+import com.xjtu.toolbox.jwapp.JwappScoreCache
+import com.xjtu.toolbox.jwapp.JwappScoreScreen
+import com.xjtu.toolbox.jwapp.JwappScoreSource
+import com.xjtu.toolbox.jwapp.JwxtPreciseScores
 import com.xjtu.toolbox.emptyroom.EmptyRoomScreen
 import com.xjtu.toolbox.emptyroom.EmptyRoomSource
 import com.xjtu.toolbox.faculty.FacultyMember
@@ -23,11 +37,20 @@ import com.xjtu.toolbox.schedule.SchoolCourseScreen
 import com.xjtu.toolbox.schedule.SchoolCourseSource
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.tips.TipsScreen
+import com.xjtu.toolbox.venue.MobileVenuePage
+import com.xjtu.toolbox.venue.VenueSource
 import com.xjtu.toolbox.webvpn.WebVpnCodec
 import com.xjtu.toolbox.webvpn.WebVpnConverterScreen
 import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.YellowPageSource
+
+class MobileScores(
+    val source: JwappScoreSource?,
+    val precise: JwxtPreciseScores?,
+    val cache: JwappScoreCache?,
+    val demo: Boolean = false,
+)
 
 class MobileFaculty(val source: FacultySource, val photo: @Composable (FacultyMember, Modifier) -> Unit)
 
@@ -36,6 +59,9 @@ enum class MobileCampusPage(val route: AppRoute) {
     ROOMS(AppRoute.EmptyRoom), NOTICES(AppRoute.Notification), BUS(AppRoute.CampusBus),
     DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty),
     COURSES(AppRoute.SchoolCourse), CALENDAR(AppRoute.SchoolCalendar),
+    CHECKINS(AppRoute.Iclassface), VENUE(AppRoute.Venue),
+    SCORES(AppRoute.JwappScore), TRANSCRIPT(AppRoute.Transcript),
+    DEGREE(AppRoute.DegreeProgress), COUPON(AppRoute.Coupon),
     CERTIFICATES(AppRoute.Certificates), TIPS(AppRoute.Tips), VPN(AppRoute.WebVpnConverter);
 
     companion object {
@@ -57,6 +83,15 @@ enum class MobileCampusPage(val route: AppRoute) {
         calendar: @Composable () -> SchoolCalendarSource,
         calendarImage: (@Composable (String?) -> Unit)?,
         certificateAccount: () -> AccountType,
+        checkins: @Composable () -> IclassfaceSource?,
+        venue: @Composable () -> VenueSource?,
+        venueUrl: (String) -> String,
+        scores: @Composable () -> MobileScores,
+        transcript: @Composable () -> TranscriptSource?,
+        saveTranscript: @Composable () -> TranscriptSaveSink,
+        degree: @Composable () -> DegreeSource?,
+        coupon: @Composable () -> CouponSource?,
+        couponSummary: @Composable () -> CouponPageSummary,
         openCertificateLink: (AppRoute.Browser) -> Unit,
         vpn: WebVpnCodec,
         openVpn: (String) -> Unit,
@@ -65,10 +100,34 @@ enum class MobileCampusPage(val route: AppRoute) {
         legacyRoomTipRead: () -> Boolean = { false },
     ) {
         when (this) {
-            COURSES -> {
-                val source = courses()
-                if (source == null) LaunchedEffect(Unit) { onBack() }
-                else SchoolCourseScreen(source, onBack)
+            CHECKINS -> WithSource(checkins(), onBack) { IclassfaceScreen(it, onBack) }
+            VENUE -> WithSource(venue(), onBack) { source ->
+                MobileVenuePage(source, onBack) { url, then ->
+                    onNavigate(AppRoute.Browser(venueUrl(url), venueUrl(then)))
+                }
+            }
+            SCORES -> {
+                val data = scores()
+                JwappScoreScreen(
+                    source = data.source, onBack = onBack, jwxt = data.precise,
+                    cache = data.cache, sampleReport = data.demo,
+                    onOpenTranscript = if (data.demo || certificateAccount() == AccountType.UNDERGRADUATE) {
+                        { onNavigate(AppRoute.Transcript) }
+                    } else null,
+                )
+            }
+            TRANSCRIPT -> WithSource(transcript(), onBack) { source ->
+                TranscriptScreen(source, onBack, saveSink = saveTranscript())
+            }
+            COUPON -> WithSource(coupon(), onBack) { source ->
+                CouponScreen(source, onBack, onSummary = couponSummary()::publish)
+            }
+            DEGREE -> {
+                val source = degree()
+                if (source != null) DegreeScreen(source, onBack, onAskAgent)
+            }
+            COURSES -> WithSource(courses(), onBack) { source ->
+                SchoolCourseScreen(source, onBack)
             }
             CALENDAR -> SchoolCalendarScreen(calendar(), onBack, calendarImage)
             CERTIFICATES -> CertificatesScreen(certificateAccount(), onBack) { target ->
@@ -112,4 +171,10 @@ enum class MobileCampusPage(val route: AppRoute) {
             }
         }
     }
+}
+
+/** The account can disappear after the login gate opens but before the page is composed. */
+@Composable
+private fun <T : Any> WithSource(source: T?, onBack: () -> Unit, content: @Composable (T) -> Unit) {
+    if (source == null) LaunchedEffect(Unit) { onBack() } else content(source)
 }

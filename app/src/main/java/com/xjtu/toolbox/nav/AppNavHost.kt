@@ -59,11 +59,9 @@ import com.xjtu.toolbox.card.CampusCardScreen
 import com.xjtu.toolbox.community.MobileCommunityScreen
 import com.xjtu.toolbox.community.GithubNetwork
 import com.xjtu.toolbox.coupon.AppCouponSource
-import com.xjtu.toolbox.coupon.CouponScreen
 import com.xjtu.toolbox.data.CredentialStore
 import com.xjtu.toolbox.dzpz.AppTranscriptSaver
 import com.xjtu.toolbox.dzpz.AppTranscriptSource
-import com.xjtu.toolbox.dzpz.TranscriptScreen
 import com.xjtu.toolbox.emptyroom.AppEmptyRoomSource
 import com.xjtu.toolbox.emptyroom.EmptyRoomCache
 import com.xjtu.toolbox.error.FriendlyError
@@ -76,7 +74,6 @@ import com.xjtu.toolbox.game.merge.AndroidMergeSurface
 import com.xjtu.toolbox.game.net.rememberAppOnlineLobby
 import com.xjtu.toolbox.game.hop.rememberHopLandmarkImages
 import com.xjtu.toolbox.iclassface.AppIclassfaceSource
-import com.xjtu.toolbox.iclassface.IclassfaceScreen
 import com.xjtu.toolbox.home.HomeStats
 import com.xjtu.toolbox.jiaocai.AppJiaocaiScreen
 import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
@@ -95,7 +92,6 @@ import com.xjtu.toolbox.plugin.hostVersionError
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.JudgeScreen
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
-import com.xjtu.toolbox.jwapp.JwappScoreScreen
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
 import com.xjtu.toolbox.library.AppLibrarySource
 import com.xjtu.toolbox.library.LibraryScreen
@@ -122,7 +118,6 @@ import com.xjtu.toolbox.settings.rememberAppSettingsHost
 import com.xjtu.toolbox.social.AppMatchScreen
 import com.xjtu.toolbox.termreport.TermReportScreen
 import com.xjtu.toolbox.venue.AppVenueSource
-import com.xjtu.toolbox.venue.MobileVenuePage
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.webvpn.WebVpnUtil
 import com.xjtu.toolbox.yellowpage.appYellowPageApi
@@ -510,23 +505,7 @@ private class PageEnv(
                 )
             }
         }
-        page<AppRoute.JwappScore>(transition = expand(AppRoute.JwappScore::class)) {
-            val scoreContext = LocalContext.current
-            val scoreSource = if (demo == null) remember(loginState.sessionManager) {
-                loginState.sessionManager?.let { AppJwappScoreSource(it) { loginState.activeUsername } }
-            } else null
-            JwappScoreScreen(
-                source = demo?.student?.scores ?: scoreSource,
-                onBack = back,
-                // 成绩单只有本科生的流程，研究生不显示入口
-                onOpenTranscript = if (demo != null || loginState.accountType == AccountType.UNDERGRADUATE) { { router.open(AppRoute.Transcript) } } else null,
-                jwxt = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else scoreSource,
-                sampleReport = demo != null,
-                cache = if (demo == null) remember(scoreContext, loginState.accountId) {
-                    appJwappScoreCache(scoreContext, loginState.accountId)
-                } else null,
-            )
-        }
+        campus(AppRoute.JwappScore)
         page<AppRoute.Judge>(transition = expand(AppRoute.Judge::class)) {
             WithSite("qms") { JudgeScreen(site = it, onBack = back) }
         }
@@ -565,6 +544,48 @@ private class PageEnv(
                 calendar = { demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() } },
                 calendarImage = if (demo == null) ({ year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }) else null,
                 certificateAccount = { loginState.accountType },
+                checkins = {
+                    val site = loginState.sessionManager?.getSiteOrNull("iclassface")
+                    remember(site) { site?.let { AppIclassfaceSource(it) } }
+                },
+                venue = {
+                    val site = loginState.sessionManager?.getSiteOrNull("venue")
+                    remember(site) { site?.let { AppVenueSource(it) } }
+                },
+                venueUrl = { it },
+                scores = {
+                    val source = if (demo == null) remember(loginState.sessionManager) {
+                        loginState.sessionManager?.let { AppJwappScoreSource(it) { loginState.activeUsername } }
+                    } else null
+                    MobileScores(
+                        source = demo?.student?.scores ?: source,
+                        precise = if (demo != null) remember(demo) { DemoScoreSupplement(demo.student) } else source,
+                        cache = if (demo == null) remember(context, loginState.accountId) {
+                            appJwappScoreCache(context, loginState.accountId)
+                        } else null,
+                        demo = demo != null,
+                    )
+                },
+                transcript = {
+                    val site = loginState.sessionManager?.getSiteOrNull("dzpz")
+                    val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+                    remember(site, epoch) { site?.let { AppTranscriptSource(it, epoch) } }
+                },
+                saveTranscript = { remember(context) { AppTranscriptSaver(context) } },
+                degree = {
+                    demo?.degree ?: remember(context, loginState.sessionManager) {
+                        loginState.sessionManager?.let { com.xjtu.toolbox.degree.appDegreeSource(context, it) }
+                    }
+                },
+                coupon = {
+                    val site = loginState.sessionManager?.getSiteOrNull("coupon")
+                    remember(site) { site?.let { AppCouponSource(it) } }
+                },
+                couponSummary = {
+                    remember(context, loginState.accountId) {
+                        androidCouponSummary(context, loginState.accountId.takeIf { it.isNotBlank() })
+                    }
+                },
                 openCertificateLink = router::open,
                 tipRoutes = { demo?.let { com.xjtu.toolbox.demo.demoTipRouteIds() } },
                 vpn = WebVpnUtil, openVpn = onOpenWithWebVpn,
@@ -652,40 +673,12 @@ private class PageEnv(
 
     /** 餐券、成绩单、证明材料、学籍、场馆、下载管理。 */
     fun NavEntryBuilder.servicePages() {
-        page<AppRoute.Coupon>(transition = expand(AppRoute.Coupon::class)) {
-            val couponContext = LocalContext.current
-            val couponPage = remember(couponContext, loginState.accountId) {
-                androidCouponSummary(couponContext, loginState.accountId.takeIf { it.isNotBlank() })
-            }
-            WithSite("coupon") { site ->
-                CouponScreen(
-                    source = remember(site) { AppCouponSource(site) },
-                    onBack = back,
-                    onSummary = couponPage::publish,
-                )
-            }
-        }
-        page<AppRoute.Transcript>(transition = expand(AppRoute.Transcript::class)) {
-            val transcriptContext = LocalContext.current
-            val epoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-            WithSite("dzpz") { site ->
-                TranscriptScreen(
-                    source = remember(site, epoch) { AppTranscriptSource(site, epoch) },
-                    onBack = back,
-                    saveSink = remember(transcriptContext) { AppTranscriptSaver(transcriptContext) },
-                )
-            }
-        }
+        campus(AppRoute.Coupon)
+        campus(AppRoute.Transcript)
         page<AppRoute.StudentInfo>(transition = expand(AppRoute.StudentInfo::class)) {
             com.xjtu.toolbox.profile.StudentInfoScreen(loginState, accountManager, demo?.student, onBack = back)
         }
-        page<AppRoute.Venue>(transition = expand(AppRoute.Venue::class)) {
-            WithSite("venue") { site ->
-                MobileVenuePage(remember(site) { AppVenueSource(site) }, back) { url, then ->
-                    router.open(AppRoute.Browser(url, then))
-                }
-            }
-        }
+        campus(AppRoute.Venue)
         page<AppRoute.DownloadManager>(transition = expand(AppRoute.DownloadManager::class)) { route ->
             AppDownloadManagerScreen(onBack = back, focusFileUri = route.focusFileUri)
         }
@@ -859,20 +852,7 @@ private class PageEnv(
     /** 全校课程、校历、黄页、学业进度、校车、体测、快速考勤流水。 */
     fun NavEntryBuilder.schoolInfoPages() {
 
-        page<AppRoute.DegreeProgress>(transition = expand(AppRoute.DegreeProgress::class)) {
-            val degreeContext = LocalContext.current
-            val degreeSource = demo?.degree ?: remember(loginState.sessionManager) {
-                loginState.sessionManager?.let { com.xjtu.toolbox.degree.appDegreeSource(degreeContext, it) }
-            }
-            if (degreeSource != null) {
-                com.xjtu.toolbox.degree.DegreeScreen(
-                    source = degreeSource,
-                    onBack = back,
-                    onAskAgent = { sendToPidai(it, router::open) },
-                )
-            }
-        }
-
+        campus(AppRoute.DegreeProgress)
         page<AppRoute.Fitness>(transition = expand(AppRoute.Fitness::class)) {
             val fitnessContext = LocalContext.current
             val account = loginState.accountId.takeIf { it.isNotEmpty() }
@@ -907,14 +887,7 @@ private class PageEnv(
                 )
             }
         }
-        page<AppRoute.Iclassface>(transition = expand(AppRoute.Iclassface::class)) {
-            WithSite("iclassface") { site ->
-                IclassfaceScreen(
-                    source = remember(site) { AppIclassfaceSource(site) },
-                    onBack = back,
-                )
-            }
-        }
+        campus(AppRoute.Iclassface)
     }
 
     /** 插件、内置浏览器、设置、消息收纳、扫一扫、小贴士、公告详情。 */
