@@ -7,6 +7,8 @@
 package com.xjtu.toolbox.harmony
 
 import androidx.compose.runtime.CompositionLocalProvider
+import com.xjtu.toolbox.platform.LocalSkikoWindow
+import com.xjtu.toolbox.platform.SkikoWindow
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
@@ -221,6 +223,24 @@ private class PhoneWindowInfo(
         }
 }
 
+// Lease identifiers stay unique across controller replacement, including delayed disposal.
+private var nextScreenOwner = 0L
+
+private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
+    override val useShortEdge = true
+
+    override fun setSystemBars(darkTheme: Boolean) {
+        if (currentBack === owner) Host.post("deviceBars", if (darkTheme) "dark" else "light")
+    }
+
+    override fun acquireScreenOn(): () -> Unit {
+        if (currentBack !== owner) return {}
+        val token = (++nextScreenOwner).toString()
+        Host.post("deviceAwakeOn", token)
+        return { if (currentBack === owner) Host.post("deviceAwakeOff", token) }
+    }
+}
+
 @CName("MainArkUIViewController")
 fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
     if (currentBack != null) detachController()
@@ -244,7 +264,10 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
         val window = LocalWindowInfo.current
         val density = LocalDensity.current
         val phoneWindow = remember(window, density) { PhoneWindowInfo(window, density) }
-        CompositionLocalProvider(LocalWindowInfo provides phoneWindow) { PhoneApp(rootBack) }
+        CompositionLocalProvider(
+            LocalWindowInfo provides phoneWindow,
+            LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) },
+        ) { PhoneApp(rootBack) }
     }
 }
 
