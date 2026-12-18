@@ -143,3 +143,32 @@ test('closing the previous peer cannot invalidate a new foreground permission re
   gatt.stop()
   assert.deepEqual(stopped, [7,'close','scan'])
 })
+
+test('duplicate connection events subscribe once and stale callbacks cannot reach another profile', async () => {
+  const {gatt,run,profile,ctx,device,callbacks,events} = fixture()
+  let subscriptions = 0
+  device.setCharacteristicChangeNotification = async c => {
+    subscriptions++
+    assert.equal(c.characteristicUuid, profile.notify)
+  }
+  for (const token of [-1,-2]) {
+    Object.assign(profile, {service:randomUUID(),write:randomUUID(),notify:randomUUID(),lease:await gatt.request(ctx)})
+    await run('bleConnect',JSON.stringify(profile),token)
+    assert.deepEqual(device.filters.map(f => f.serviceUuid).join(),profile.service)
+    callbacks.BLEDeviceFind({scanResult:[{deviceId:'peer'}]})
+    const connected = () => callbacks.BLEConnectionStateChange({deviceId:'peer',state:2})
+    connected()
+    connected()
+    await tick()
+    connected()
+    await tick()
+    assert.equal(subscriptions,-token)
+    const notify = callbacks.BLECharacteristicChange
+    const value = {serviceUuid:profile.service,characteristicUuid:profile.notify,
+      characteristicValue:Uint8Array.of(0,254,1).buffer}
+    notify(value)
+    await run('bleClose','',token)
+    notify(value)
+  }
+  assert.deepEqual(events,[-1,-2].flatMap(id => [[id,60,''],[id,61,'AP4B'],[id,62,'']]))
+})

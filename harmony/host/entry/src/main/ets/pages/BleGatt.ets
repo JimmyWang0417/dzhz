@@ -143,9 +143,14 @@ class Operation {
   private connect(): void {
     const client = ble.createGattClientDevice(this.peer)
     this.client = client
+    let subscriptionStarted = false
     client.on('BLEConnectionStateChange', (e: ble.BLEConnectionChangeState) => {
       if (this.closed || e.deviceId !== this.peer) return
       if (e.state === constant.ProfileConnectionState.STATE_CONNECTED) {
+        // A reconnect uses a fresh operation. Duplicate CONNECTED events must
+        // not issue overlapping discovery or notification requests on this one.
+        if (subscriptionStarted) return
+        subscriptionStarted = true
         this.subscribe(client).catch(() => this.close())
       } else if (e.state === constant.ProfileConnectionState.STATE_DISCONNECTED) this.close()
     })
