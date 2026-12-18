@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.platform.showBriefMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -60,7 +61,7 @@ const val TERM_SONG_ID = 3332739305L
 /** 年度手账的背景音乐：欧阳娜娜、Wing《我们终将在音乐里相遇》（纯音乐）。 */
 const val YEAR_SONG_ID = 2107579370L
 
-data class ReportImageExport(val savedCount: Int, val failedPages: List<Int>, val share: (String) -> Unit)
+data class ReportImageExport(val savedCount: Int, val failedPages: List<Int>, val namedAlbum: Boolean = true, val share: suspend (String) -> Unit)
 
 interface ReportViewerSurface {
     val isAttached: Boolean
@@ -115,7 +116,8 @@ fun SharedReportViewer(
     val introKey = "intro:" + (v.year?.let { "year-$it" } ?: v.termCode ?: "demo")
     val introSeen = remember(introKey) { keyValueStore("term_report_ui").getString(introKey) != null }
     /** 分享时把 GPA、消费额这类数字打码。 */
-    var hideNumbers by remember { mutableStateOf(false) }
+    var hideNumbers by remember(surface) { mutableStateOf(false) }
+    var changingPrivacy by remember(surface) { mutableStateOf(false) }
     /**
      * 这份页面支不支持打码和逐页导出：升级前存的旧总结没有这两个接口。null = 还没加载完。
      * 不支持的不让打码开关显示「开」、不让导出，免得以为打了码其实是明文。
@@ -202,15 +204,18 @@ fun SharedReportViewer(
                             modern = pageModern != false,
                             supportsExport = surface.supportsExport,
                             onToggleHide = {
+                                if (changingPrivacy || sharing) return@ShareMenu
+                                changingPrivacy = true
                                 val want = !privacyOn
                                 // 先让网页真的打上（或取消）码，确认成功了才改开关
                                 surface.setPrivate(want) { ok ->
+                                    changingPrivacy = false
                                     if (ok) hideNumbers = want else showBriefMessage("这份是旧版总结，不支持打码，刷新一下就能用")
                                 }
                             },
                             onShareCurrent = {
                                 shareMenu = false
-                                if (!surface.isAttached) return@ShareMenu
+                                if (!surface.isAttached || sharing || changingPrivacy) return@ShareMenu
                                 if (hideNumbers && pageModern != true) {
                                     showBriefMessage("这份是旧版总结，打不了码，刷新一下再分享")
                                     return@ShareMenu
@@ -219,6 +224,10 @@ fun SharedReportViewer(
                                 scope.launch {
                                     try {
                                         surface.shareCurrent("分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        showBriefMessage("图片分享失败，请重试")
                                     } finally {
                                         sharing = false
                                     }
@@ -226,7 +235,7 @@ fun SharedReportViewer(
                             },
                             onExportAll = {
                                 shareMenu = false
-                                if (!surface.isAttached) return@ShareMenu
+                                if (!surface.isAttached || sharing || changingPrivacy) return@ShareMenu
                                 if (pageModern != true) {
                                     showBriefMessage("这份是旧版总结，不支持一键导出，刷新一下就能用")
                                     return@ShareMenu
@@ -241,9 +250,14 @@ fun SharedReportViewer(
                                             r.failedPages.isNotEmpty() -> showBriefMessage(
                                                 "已保存 ${r.savedCount} 张，第 ${r.failedPages.joinToString("、")} 页没存下来，可以再导出一次",
                                             )
+                                            !r.namedAlbum -> showBriefMessage("已保存 ${r.savedCount} 张到相册")
                                             else -> showBriefMessage("已保存 ${r.savedCount} 张到相册「岱宗盒子 / $album」")
                                         }
                                         if (r.savedCount > 0) r.share("分享${if (v.year != null) "年度总结" else "学期总结"}")
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        showBriefMessage("图片导出或分享失败，请重试")
                                     } finally {
                                         exportProgress = null
                                         sharing = false

@@ -121,6 +121,8 @@ class ShellChecks(unittest.TestCase):
         self.assertEqual(list(findings(REPORT_KOTLIN, kotlin)), [])
         for approved, tampered in [('blockNetwork(true)', 'blockNetwork(false)'),
                                     ('fileAccess(false)', 'fileAccess(true)'),
+                                    ("get(component)", "get('other-component')"),
+                                    ("'local-document-' + this.token", "'entire-window'"),
                                     ("incognitoMode: true", "incognitoMode: false")]:
             self.assertIn('ArkUI Web', findings(REPORT_ARKTS, arkts.replace(approved, tampered)))
         self.assertIn('Compose Mount', findings(REPORT_KOTLIN, kotlin.replace(

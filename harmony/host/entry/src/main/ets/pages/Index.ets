@@ -1,5 +1,5 @@
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
-import { registerReportSurface, reportCommand } from './LocalReport'
+import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { ScheduleNotice } from './ScheduleNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
@@ -405,9 +405,28 @@ struct Index {
           response = String(bundleManager.getBundleInfoForSelfSync(
             bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).installTime)
           break
+        case 'reportCapture':
+        case 'reportSave':
+        case 'reportShareOne':
+        case 'reportShareSaved':
+          if (!this.pageVisible) break
+          this.exports.add(command.id)
+          try {
+            response = await reportOutput(this.context(), Number(command.value), command.op, command.body ?? '',
+              () => this.exports.has(command.id) && (command.op !== 'reportCapture' || this.pageVisible),
+              () => this.waitForForeground(command.id))
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
+        case 'reportRelease':
+        case 'reportFrame':
         case 'reportToc':
         case 'reportPrivacy':
-          if (this.pageVisible) response = await reportCommand(Number(command.value), command.op, command.body ?? '')
+          if (this.pageVisible || command.op === 'reportRelease' ||
+            (command.op === 'reportFrame' && (command.body === 'restore' || command.body === 'end'))) {
+            response = await reportCommand(Number(command.value), command.op, command.body ?? '')
+          }
           break
         case 'videoWindow':
           this.videoWindow.update(this.context(), command.value, command.body ?? 'restore')

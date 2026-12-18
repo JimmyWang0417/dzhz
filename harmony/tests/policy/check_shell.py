@@ -95,7 +95,7 @@ REPORT_ARKTS = 'host/entry/src/main/ets/pages/LocalReport.ets'
 REPORT_MOUNT = """@Composable
     override fun Mount(html: String, annual: Boolean, modifier: Modifier, onLoad: () -> Unit) {
         val listener by rememberUpdatedState(onLoad)
-        val parameters = remember(token, html) { js { "token"(token); "html"(html) } }
+        val parameters = remember(token, html) { js { "token"(token); "html"(ReportExportFrames.brandedDocument(html)) } }
         DisposableEffect(token) {
             mounted[token] = this@HarmonyReportViewer
             this@HarmonyReportViewer.onLoad = { listener() }
@@ -120,6 +120,7 @@ struct ReportSurface {
 
   aboutToDisappear(): void {
     if (documents.get(this.token) === this.document) documents.delete(this.token)
+    this.document.dispose()
     try { this.document.controller.stop() } catch (_) {}
   }
 
@@ -137,6 +138,7 @@ struct ReportSurface {
 
   build() {
     Web({ src: 'about:blank', controller: this.document.controller, incognitoMode: true })
+      .id('local-document-' + this.token)
       .javaScriptAccess(true)
       .multiWindowAccess(false)
       .fileAccess(false)
@@ -148,7 +150,9 @@ struct ReportSurface {
       .mixedMode(MixedMode.None)
       .onControllerAttached(() => {
         try {
-          const html = localReportDocument(this.html)
+          const html = reportWithIcon(this.html, this.getUIContext().getHostContext())
+          const component = 'local-document-' + this.token
+          this.document.capture = () => this.getUIContext().getComponentSnapshot().get(component)
           documents.set(this.token, this.document)
           this.document.controller.loadData(html, 'text/html', 'UTF-8', REPORT_DOCUMENT, REPORT_DOCUMENT)
         } catch (_) {
@@ -160,6 +164,7 @@ struct ReportSurface {
       .onRenderExited(() => {
         if (documents.get(this.token) === this.document) {
           documents.delete(this.token)
+          this.document.dispose()
           native.receive(this.token, 41, '')
         }
       })

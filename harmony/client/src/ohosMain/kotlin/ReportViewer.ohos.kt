@@ -14,6 +14,12 @@ import androidx.compose.ui.interop.ArkUIView
 import androidx.compose.ui.napi.js
 import com.xjtu.toolbox.termreport.ReportImageExport
 import com.xjtu.toolbox.termreport.ReportViewerSurface
+import com.xjtu.toolbox.termreport.ReportExportFrames
+import com.xjtu.toolbox.termreport.ReportFrameSurface
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -28,12 +34,12 @@ internal class HarmonyReportViewer(
 
     override val modern get() = loaded
     override val isAttached get() = loaded != null && current()
-    override val supportsExport = false
+    private var masked = false
 
     @Composable
     override fun Mount(html: String, annual: Boolean, modifier: Modifier, onLoad: () -> Unit) {
         val listener by rememberUpdatedState(onLoad)
-        val parameters = remember(token, html) { js { "token"(token); "html"(html) } }
+        val parameters = remember(token, html) { js { "token"(token); "html"(ReportExportFrames.brandedDocument(html)) } }
         DisposableEffect(token) {
             mounted[token] = this@HarmonyReportViewer
             this@HarmonyReportViewer.onLoad = { listener() }
@@ -56,16 +62,84 @@ internal class HarmonyReportViewer(
     }
 
     override fun setPrivate(value: Boolean, result: (Boolean) -> Unit) {
-        if (!isAttached) return
+        if (!isAttached) return result(false)
         scope.launch {
-            val applied = Host.call("reportPrivacy", token.toString(), value.toString()) == "true"
-            if (isAttached) result(applied)
+            val applied = try {
+                command("reportPrivacy", value.toString()) == "true"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (applied) masked = value
+            result(applied)
         }
     }
 
-    override suspend fun shareCurrent(title: String) = error("当前仅支持本机查看")
-    override suspend fun exportAll(album: String, onProgress: (Int, Int) -> Unit): ReportImageExport =
-        error("当前仅支持本机查看")
+    private suspend fun command(op: String, body: String = ""): String {
+        currentCoroutineContext().ensureActive()
+        if (!isAttached) throw CancellationException()
+        val reply = Host.call(op, token.toString(), body, enqueueWith = { start -> if (isAttached) start() })
+        currentCoroutineContext().ensureActive()
+        if (!isAttached) throw CancellationException()
+        return reply
+    }
+
+    private val frames = object : ReportFrameSurface {
+        override suspend fun pageCount() = command("reportFrame", "count").toInt()
+        override suspend fun start() {
+            check(command("reportFrame", "begin:$masked") == "true")
+        }
+        override suspend fun parts(page: Int, overlap: Int) =
+            command("reportFrame", "parts:$page:$overlap").toInt()
+        override suspend fun show(page: Int, part: Int, overlap: Int) =
+            command("reportFrame", "show:$page:$part:$overlap") == "true"
+        override fun finish(all: Boolean) {
+            Host.post("reportFrame", token.toString(), if (all) "restore" else "end")
+        }
+    }
+
+    private fun release() = Host.post("reportRelease", token.toString())
+
+    override suspend fun shareCurrent(title: String) {
+        try {
+            ReportExportFrames.current(frames) { check(command("reportCapture", masked.toString()) == "true") }
+            check(command("reportShareOne", title) == "ok")
+        } finally {
+            release()
+        }
+    }
+
+    override suspend fun exportAll(album: String, onProgress: (Int, Int) -> Unit): ReportImageExport {
+        val pages = mutableListOf<Int>()
+        val names = mutableListOf<String>()
+        var retained = false
+        try {
+            val failures = ReportExportFrames.all(frames, onProgress) { page, name ->
+                val captured = command("reportCapture", masked.toString()) == "true"
+                if (captured) {
+                    pages += page
+                    names += "${album}_$name"
+                }
+                captured
+            }.toMutableSet()
+            val saved = if (names.isEmpty()) "" else command("reportSave",
+                kotlinx.serialization.json.Json.encodeToString(names))
+            if (names.isNotEmpty() && saved.isEmpty()) throw CancellationException()
+            check(saved.length == pages.size && saved.all { it == '0' || it == '1' })
+            pages.forEachIndexed { i, page -> if (saved[i] == '0') failures += page }
+            retained = '1' in saved
+            return ReportImageExport(saved.count { it == '1' }, failures.sorted(), namedAlbum = false) { title ->
+                try {
+                    check(command("reportShareSaved", title) == "ok")
+                } finally {
+                    release()
+                }
+            }
+        } finally {
+            if (!retained) release()
+        }
+    }
 
     companion object {
         private val mounted = mutableMapOf<Int, HarmonyReportViewer>()

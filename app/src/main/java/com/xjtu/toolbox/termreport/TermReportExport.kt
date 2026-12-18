@@ -17,7 +17,6 @@ import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.drawToBitmap
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -33,7 +32,7 @@ internal object TermReportExport {
     const val SITE = "dzhz.top"
 
     /** 截图底部品牌条的高度（dp）。 */
-    private const val BRAND_HEIGHT_DP = 64
+    private const val BRAND_HEIGHT_DP = ReportExportFrames.BRAND_HEIGHT_DP
 
     /** 在截图底部压品牌条（不改尺寸）：从下往上一段渐暗，图标和网址居中。 */
     fun brand(context: Context, src: Bitmap): Bitmap {
@@ -46,7 +45,7 @@ internal object TermReportExport {
                 shader = LinearGradient(0f, top, 0f, height.toFloat(), 0x00000000, 0x99000000.toInt(), Shader.TileMode.CLAMP)
             }
             drawRect(0f, top, width.toFloat(), height.toFloat(), shade)
-            val text = "岱宗盒子 · $SITE"
+            val text = ReportExportFrames.BRAND_LABEL
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xE6FFFFFF.toInt()
                 textSize = 13 * d
@@ -80,12 +79,22 @@ internal object TermReportExport {
 
     /** 截当前这一页（进分享模式隐藏进度条等，截完恢复），压上品牌条。 */
     suspend fun captureCurrent(context: Context, web: WebView): Bitmap {
-        web.js("window.__setShareMode && window.__setShareMode(true)")
-        try {
-            delay(120)
-            return brand(context, web.drawToBitmap())
-        } finally {
-            web.js("window.__setShareMode && window.__setShareMode(false)")
+        return ReportExportFrames.current(Frames(web)) { brand(context, web.drawToBitmap()) }
+    }
+
+    private class Frames(private val web: WebView) : ReportFrameSurface {
+        override suspend fun pageCount() =
+            web.jsResult("window.__slideCount ? window.__slideCount() : 0").toIntOrNull() ?: 0
+        override suspend fun start() {
+            web.js("window.__setShareMode && window.__setShareMode(true)")
+        }
+        override suspend fun parts(page: Int, overlap: Int) =
+            web.jsResult("window.__slideParts ? window.__slideParts($page,$overlap) : 1").toIntOrNull() ?: 1
+        override suspend fun show(page: Int, part: Int, overlap: Int) =
+            web.jsResult("window.__showSlidePart($page,$part,$overlap)") == "true"
+        override fun finish(all: Boolean) {
+            val end = if (all) "window.__endExport && window.__endExport();" else ""
+            web.js(end + "window.__setShareMode && window.__setShareMode(false)")
         }
     }
 
@@ -103,31 +112,11 @@ internal object TermReportExport {
         album: String,
         onProgress: (Int, Int) -> Unit,
     ): ExportResult {
-        val total = web.jsResult("window.__slideCount ? window.__slideCount() : 0").toIntOrNull() ?: 0
-        if (total <= 0) return ExportResult(emptyList(), emptyList())
-        val saved = ArrayList<Uri>(total)
-        val failed = ArrayList<Int>()
-        // 品牌条在网页里占多高（CSS 像素 ≈ dp）：分屏时相邻两张至少重叠这么多，交界处的字不会被品牌条盖掉
-        val cover = BRAND_HEIGHT_DP + 8
-        web.js("window.__setShareMode && window.__setShareMode(true)")
-        try {
-            for (i in 0 until total) {
-                val parts = web.jsResult("window.__slideParts ? window.__slideParts($i,$cover) : 1").toIntOrNull()?.coerceIn(1, 8) ?: 1
-                var pageOk = true
-                for (k in 0 until parts) {
-                    web.jsResult("window.__showSlidePart($i,$k,$cover)")
-                    // 滚过去、重排、定格后的那一帧画出来再截
-                    delay(320)
-                    val shot = brand(context, web.drawToBitmap())
-                    val name = if (parts == 1) "%02d.png".format(i + 1) else "%02d-%d.png".format(i + 1, k + 1)
-                    val uri = save(context, shot, album, name)
-                    if (uri != null) saved += uri else pageOk = false
-                }
-                if (!pageOk) failed += i + 1
-                onProgress(i + 1, total)
-            }
-        } finally {
-            web.js("window.__endExport && window.__endExport(); window.__setShareMode && window.__setShareMode(false)")
+        val saved = ArrayList<Uri>()
+        val failed = ReportExportFrames.all(Frames(web), onProgress) { _, name ->
+            val uri = save(context, brand(context, web.drawToBitmap()), album, name)
+            if (uri != null) saved += uri
+            uri != null
         }
         return ExportResult(saved, failed)
     }

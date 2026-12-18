@@ -100,19 +100,8 @@ async function presentPng(context: common.UIAbilityContext, token: string, body:
     if ((await fs.stat(path)).size !== size) throw new Error('图片写入不完整')
     if (!active()) return ''
     if (album) {
-      const photos = photoAccessHelper.getPhotoAccessHelper(context)
-      const config: photoAccessHelper.PhotoCreationConfig = {
-        title: input.name.slice(0, -4), fileNameExtension: 'png', photoType: photoAccessHelper.PhotoType.IMAGE
-      }
-      let targets: string[]
-      try {
-        targets = await photos.showAssetsCreationDialog([fileUri.getUriFromPath(path)], [config])
-      } finally {
-        try { await photos.release() } catch (_) {}
-      }
+      const targets = await choosePngTargets(context, [path], [input.name])
       if (!active() || targets.length === 0) return ''
-      if (targets.length !== 1 || !/^file:\/\/media\/Photo\/[^/]/.test(targets[0]) ||
-        /[?#\\]|%(2e|2f|5c)|\/\.\.?($|\/)/i.test(targets[0])) throw new Error('相册保存失败')
       const saved = await copyExport(path, targets[0], active)
       if (!saved || !active()) return ''
       if (input.viewAfterSave !== true) return 'ok'
@@ -338,4 +327,46 @@ export async function fileOperation(context: common.UIAbilityContext, op: string
     default:
       throw new Error('未知文件操作')
   }
+}
+
+function validAlbumTarget(uri: string): boolean {
+  return /^file:\/\/media\/Photo\/[^/]/.test(uri) && !/[?#\\]|%(2e|2f|5c)|\/\.\.?($|\/)/i.test(uri)
+}
+
+async function choosePngTargets(context: common.UIAbilityContext, paths: string[], names: string[]): Promise<string[]> {
+  const configs: photoAccessHelper.PhotoCreationConfig[] = names.map((name: string) => {
+    const config: photoAccessHelper.PhotoCreationConfig = {
+      title: documentName(name).slice(0, -4), fileNameExtension: 'png', photoType: photoAccessHelper.PhotoType.IMAGE
+    }
+    return config
+  })
+  const photos = photoAccessHelper.getPhotoAccessHelper(context)
+  let targets: string[]
+  try {
+    targets = await photos.showAssetsCreationDialog(paths.map((path: string) => fileUri.getUriFromPath(path)), configs)
+  } finally {
+    try { await photos.release() } catch (_) {}
+  }
+  if (!targets.length) return []
+  if (targets.length !== paths.length || new Set(targets).size !== paths.length ||
+    targets.some((uri: string) => !validAlbumTarget(uri))) throw new Error('相册保存失败')
+  return targets
+}
+
+// Inputs are local images created by this process. Never accept target URIs from a page.
+export async function savePngBatch(context: common.UIAbilityContext, paths: string[], names: string[],
+  active: () => boolean, ready: () => Promise<boolean>): Promise<string[]> {
+  if (!active() || paths.length === 0 || paths.length > 100 || names.length !== paths.length) return []
+  const targets = await choosePngTargets(context, paths, names)
+  if (!active() || !targets.length || !await ready() || !active()) return []
+  const saved: string[] = []
+  for (let i = 0; i < paths.length; i++) {
+    if (!active()) return []
+    try {
+      saved.push(await copyExport(paths[i], targets[i], active))
+    } catch (_) {
+      saved.push('')
+    }
+  }
+  return saved
 }
