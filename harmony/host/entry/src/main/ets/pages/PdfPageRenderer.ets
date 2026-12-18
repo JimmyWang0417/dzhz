@@ -19,7 +19,7 @@ function openImportedDocument(filesDirectory: string, id: string): pdfService.Pd
     return document
   } catch (failure) {
     document.releaseDocument()
-    throw failure
+    throw (failure as Error)
   }
 }
 

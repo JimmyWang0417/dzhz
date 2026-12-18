@@ -27,7 +27,7 @@ function folder(context: common.UIAbilityContext): string {
     try {
       fs.mkdirSync(path)
     } catch (failure) {
-      if (!fs.accessSync(path)) throw failure
+      if (!fs.accessSync(path)) throw (failure as Error)
     }
   }
   return path
@@ -46,7 +46,7 @@ function resultPath(context: common.UIAbilityContext, token: string): string {
 function cacheDirectory(context: common.UIAbilityContext): string {
   const path = context.cacheDir + '/textbook-pages'
   if (!fs.accessSync(path)) {
-    try { fs.mkdirSync(path) } catch (failure) { if (!fs.accessSync(path)) throw failure }
+    try { fs.mkdirSync(path) } catch (failure) { if (!fs.accessSync(path)) throw (failure as Error) }
   }
   return path
 }

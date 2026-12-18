@@ -143,7 +143,7 @@ export class ScheduleNotice {
       await notificationManager.cancel(id)
     } catch (failure) {
       // An absent notification is already cancelled.
-      if ((failure as BusinessError).code !== 1600007) throw failure
+      if ((failure as BusinessError).code !== 1600007) throw (failure as Error)
     }
   }
 }
