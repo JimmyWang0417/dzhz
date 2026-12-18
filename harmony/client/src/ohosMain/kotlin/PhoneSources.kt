@@ -11,15 +11,6 @@ import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** Avoid echoing HTML login pages or snippets of the user's data in errors. */
-internal fun String.phoneResponse(service: String): JsonObject {
-    if (trimStart().startsWith('<')) throw Expired()
-    val root = runCatching { AppJson.parseToJsonElement(this).jsonObject }.getOrNull()
-        ?: error("${service}返回的数据格式异常，请稍后重试")
-    if (root["code"].safeInt() in setOf(401, 403)) throw Expired()
-    return root
-}
-
 internal class PhoneCard(
     private val http: Transport,
     private val epoch: Long,

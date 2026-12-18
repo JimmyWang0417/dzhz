@@ -348,3 +348,20 @@ internal fun extractForumReply(obj: JsonObject, topicId: Int, baseUrl: String = 
         comments = comments
     )
 }
+
+internal const val LMS_TODOS_PATH = "api/todos?no-intercept=true"
+
+internal fun parseLmsTodos(data: JsonObject): List<LmsTodo> {
+    val list = data.arr("todo_list") ?: throw RuntimeException("待办响应缺少 todo_list，顶层键=${data.keys}")
+    return list.mapNotNull { elem ->
+        val o = elem.safeObject() ?: return@mapNotNull null
+        LmsTodo(
+            type = o.get("type").safeStringOrNull().orEmpty(),
+            id = o.get("id").safeInt(),
+            courseId = o.get("course_id").safeInt(),
+            courseName = o.get("course_name").safeStringOrNull().orEmpty(),
+            title = o.get("title").safeStringOrNull().orEmpty(),
+            endTime = o.get("end_time").safeStringOrNull()?.takeIf { it.isNotBlank() },
+        )
+    }
+}

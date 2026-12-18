@@ -2,13 +2,13 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.card.CampusCardContract
 import com.xjtu.toolbox.core.net.TermStartData
+import com.xjtu.toolbox.lms.LMS_SITE_URL
 import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.util.*
 import com.xjtu.toolbox.platform.synchronizedBlock
 import kotlinx.serialization.json.*
 
 const val JW = "https://jwxt.xjtu.edu.cn/jwapp/sys"
-const val LMS = "https://lms-new.xjtu.edu.cn"
 const val CARD = "https://ncard.xjtu.edu.cn"
 
 fun interface Transport {
@@ -122,8 +122,19 @@ suspend fun cardInfo(http: Transport): List<Line> {
     }
 }
 
-suspend fun todos(http: Transport) =
-    http.request("$LMS/api/todos?no-intercept=true", null).asObject().getValue("todo_list").jsonArray.map {
-        val row = it.jsonObject
-        Line(row.str("title"), row.str("course_name") + "  " + row.str("end_time"))
+/** Avoid echoing HTML login pages or snippets of the user's data in errors. */
+internal fun String.phoneResponse(service: String): JsonObject {
+    if (trimStart().startsWith('<')) throw Expired()
+    val root = runCatching { AppJson.parseToJsonElement(this).jsonObject }.getOrNull()
+        ?: error("${service}返回的数据格式异常，请稍后重试")
+    if (root["code"].safeInt() in setOf(401, 403)) throw Expired()
+    return root
+}
+
+internal suspend fun Transport.lmsResponse(path: String, body: String?): JsonObject {
+    val root = request("$LMS_SITE_URL/$path", body).phoneResponse("思源学堂")
+    check(root["error"].safeString().isBlank() && root["errors"].isNull) {
+        "思源学堂请求失败，请检查登录状态"
     }
+    return root
+}

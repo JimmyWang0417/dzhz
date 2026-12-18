@@ -6,9 +6,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
-import java.time.ZonedDateTime
+import kotlin.time.toKotlinInstant
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -23,9 +22,6 @@ object LmsDueCollector {
     /** 桌面、serve 两次采集的最短间隔：一轮只一个请求，可以勤一些。 */
     val REFRESH_TTL: Duration = 15.minutes
 
-    /** 交过或已截止的旧记录留多久（周报要看最近一周截止的作业）。 */
-    private val HISTORY_KEEP: Duration = 30.days
-
     private val refreshLock = Mutex()
     private val lastRefresh = HashMap<String, Long>()
 
@@ -33,7 +29,7 @@ object LmsDueCollector {
      * 拉一次学校待办并落盘，返回其中的作业（不含测试）。
      *
      * 待办只列没交的：之前记过、这次不在了、截止还没到的就是交了，标成已交；截止已过的不在待办里很正常，原样留着
-     * （[HISTORY_KEEP] 之后清掉）。[isCurrent] 仍为真才落盘（拉取途中切了账号就作废）。待办拉不到时抛出，旧记录不动。
+     * （超过保留期后清掉）。[isCurrent] 仍为真才落盘（拉取途中切了账号就作废）。待办拉不到时抛出，旧记录不动。
      */
     suspend fun collect(
         api: LmsApi,
@@ -41,45 +37,11 @@ object LmsDueCollector {
         publish: (() -> Unit) -> Unit = { it() },
         isCurrent: () -> Boolean,
     ): List<LmsDue> {
-        if (!isCurrent()) return emptyList()
-        val todos = api.getTodos()
-        val now = Instant.now()
-        val items = merge(todos, LmsDueStore.load(account), now)
-        Log.d(TAG, "学校待办 ${todos.size} 条，合并后 ${items.size} 条")
-        if (!isCurrent()) return emptyList()
-        publish { if (isCurrent()) LmsDueStore.save(items, account) }
-        return items.filter { !it.exam }
+        return collectLmsDeadlines(account, api::getTodos, publish, isCurrent)
     }
 
-    /**
-     * 学校待办与盘上旧记录合并。身份与 [LmsDueStore] 一致：（课、编号、是否测试），同一门课里作业和测试可以同号。
-     *
-     * 在待办里的一律算没交；截止解析不了就沿用旧记录的截止，没有旧记录就留原文（解析不了的截止各处都当「没到」）。
-     * 不在待办里的旧记录：截止没到就是交了；截止已过的原样留着，[HISTORY_KEEP] 之后清掉。
-     */
-    internal fun merge(todos: List<LmsTodo>, stored: List<LmsDue>, now: Instant): List<LmsDue> {
-        val fetchedAt = now.toEpochMilli()
-        val storedByKey = stored.associateBy { it.key }
-        val pending = todos.filter { it.type == HOMEWORK || it.type == EXAM }.map { t ->
-            val exam = t.type == EXAM
-            val parsed = t.endTime?.let { runCatching { ZonedDateTime.parse(it).toInstant().toString() }.getOrNull() }
-            LmsDue(
-                courseId = t.courseId, courseName = t.courseName, activityId = t.id, title = t.title,
-                deadline = parsed ?: storedByKey[Triple(t.courseId, t.id, exam)]?.deadline ?: t.endTime.orEmpty(),
-                fetchedAt = fetchedAt, exam = exam,
-            )
-        }
-        val pendingKeys = pending.mapTo(HashSet()) { it.key }
-        val keepAfter = now.minusMillis(HISTORY_KEEP.inWholeMilliseconds)
-        val history = stored.filter { it.key !in pendingKeys }.mapNotNull { d ->
-            when {
-                !isPast(d, now) -> d.copy(submitted = true, fetchedAt = fetchedAt)
-                runCatching { Instant.parse(d.deadline) }.getOrNull()?.isBefore(keepAfter) == true -> null
-                else -> d
-            }
-        }
-        return pending + history
-    }
+    internal fun merge(todos: List<LmsTodo>, stored: List<LmsDue>, now: Instant): List<LmsDue> =
+        LmsDeadlineCache.merge(todos, stored, now.toKotlinInstant())
 
     /**
      * 距上次采集超过 [ttl] 才跑一轮，返回这次是否真的跑了。
@@ -117,11 +79,7 @@ object LmsDueCollector {
 
     /** 截止已过（解析不了不算过）。 */
     internal fun isPast(d: LmsDue, now: Instant) =
-        runCatching { Instant.parse(d.deadline) }.getOrNull()?.isAfter(now) == false
-
-    /** 学校待办里的类型串（新站 `LearningActivityEnum`）。 */
-    private const val HOMEWORK = "homework"
-    private const val EXAM = "exam"
+        LmsDeadlineCache.isPast(d, now.toKotlinInstant())
 }
 
 /**
@@ -151,5 +109,3 @@ fun lmsTermOrder(semesterCode: String?, academicYearCode: String?): Int? {
     val term = semesterCode?.substringAfter('-', "")?.trim()?.toIntOrNull() ?: 0
     return year * 100 + term
 }
-
-private val LmsDue.key get() = Triple(courseId, activityId, exam)

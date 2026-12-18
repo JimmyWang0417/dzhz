@@ -24,7 +24,7 @@ internal class PhoneLms(
         val api = replayApi?.takeIf { replayVersion == version } ?: LmsReplayApi { request ->
             identity.checkVersion(version)
             val result = when (request) {
-                is LmsReplayRequest.Player -> readResponse(request.url.removePrefix("$LMS/"), null)
+                is LmsReplayRequest.Player -> readResponse(request.url.removePrefix("$LMS_SITE_URL/"), null)
                 is LmsReplayRequest.Rms -> rmsRequest(request)
             }
             identity.checkVersion(version)
@@ -46,25 +46,12 @@ internal class PhoneLms(
     private suspend fun profileId(): Int? =
         readResponse("api/profile", null)["id"].safeIntOrNull()?.takeIf { it > 0 }
 
-    private suspend fun readResponse(path: String, body: String?): JsonObject {
-        val root = http.request("$LMS/$path", body).phoneResponse("思源学堂")
-        check(root["error"].safeString().isBlank() && root["errors"].isNull) {
-            "思源学堂请求失败，请检查登录状态"
-        }
-        return root
-    }
+    private suspend fun readResponse(path: String, body: String?) = http.lmsResponse(path, body)
 
     override suspend fun myCourses() =
         request("api/my-courses", "").requireArr("courses").map { extractCourseSummary(it.jsonObject) }
 
-    override suspend fun todos() = request("api/todos?no-intercept=true").requireArr("todo_list").map {
-        val row = it.jsonObject
-        LmsTodo(
-            type = row["type"].safeString(), id = row["id"].safeInt(), courseId = row["course_id"].safeInt(),
-            courseName = row["course_name"].safeString(), title = row["title"].safeString(),
-            endTime = row["end_time"].safeStringOrNull()?.takeIf(String::isNotBlank),
-        )
-    }
+    override suspend fun todos() = parseLmsTodos(request(LMS_TODOS_PATH))
 
     private suspend fun <T> courseCatalog(read: suspend (LmsCourseCatalog) -> T): T {
         val version = identity.verify { profileId() }

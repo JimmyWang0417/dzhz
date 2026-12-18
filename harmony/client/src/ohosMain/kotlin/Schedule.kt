@@ -25,7 +25,7 @@ internal class PhoneScheduleHost(
         else mobileAccounts.courseLinks(epoch, accountId, accountType, lms, ::isCurrent)
     override val honored = setOf(
         ScheduleCapability.SHARE_FILE, ScheduleCapability.CUSTOM_COURSE_EDIT, ScheduleCapability.ONLINE_CHECK,
-        ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK, ScheduleCapability.SEAT_COUNT,
+        ScheduleCapability.DUE_HOMEWORK, ScheduleCapability.ATTENDANCE, ScheduleCapability.LMS_LINK, ScheduleCapability.SEAT_COUNT,
     )
     override fun shareFile(content: String, fileName: String, mimeType: String): Boolean {
         if (mimeType != "text/calendar" || !captureSession()() || !scope.isActive) return false
@@ -49,6 +49,11 @@ internal class PhoneScheduleHost(
     }
 
     override fun captureSession(): () -> Boolean = ::isCurrent
+    override suspend fun dueHomeworks(accountId: String): List<com.xjtu.toolbox.lms.LmsDue> {
+        if (accountId != this.accountId || !isLoggedIn) return emptyList()
+        return com.xjtu.toolbox.lms.LmsDeadlineCache.load(accountId).takeIf { isCurrent() }.orEmpty()
+    }
+
     override val systemCalendarWriter = if (accountId.isEmpty()) null else PhoneCalendarWriter(::isCurrent)
 
     override suspend fun systemCalendarEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {

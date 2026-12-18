@@ -12,9 +12,9 @@ import com.xjtu.toolbox.error.SessionExpiredFailure
 import com.xjtu.toolbox.error.UserFacingFailure
 import com.xjtu.toolbox.home.HomeRefreshPolicy
 import com.xjtu.toolbox.inbox.*
-import com.xjtu.toolbox.lms.LmsDue
+import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsNotificationGroups
-import com.xjtu.toolbox.lms.lmsInstant
+import com.xjtu.toolbox.lms.collectLmsDeadlines
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.NoticeRuleStore
 import com.xjtu.toolbox.notification.NotificationSource
@@ -29,6 +29,7 @@ import kotlin.time.Clock
 internal fun clearPhoneInbox(account: String?) {
     if (account == null) return
     InboxStore.clearAccount(account)
+    LmsDeadlineCache.clear(account)
     val suffix = AccountContext.suffixFor(account)
     keyValueStore("self_todos$suffix").clear()
     keyValueStore("notification_sources$suffix").clear()
@@ -160,21 +161,8 @@ private class PhoneInboxSource(
     }
 
     private suspend fun refreshTodos(api: PhoneLms) {
-        val todos = api.todos()
-        val now = Clock.System.now().toEpochMilliseconds()
-        val due = todos.filter { it.type == "homework" || it.type == "exam" }.map { todo ->
-            require(todo.id > 0 && todo.courseId > 0 && todo.title.isNotBlank())
-            LmsDue(
-                courseId = todo.courseId,
-                courseName = todo.courseName,
-                activityId = todo.id,
-                title = todo.title,
-                deadline = todo.endTime?.let(::lmsInstant)?.toString().orEmpty(),
-                fetchedAt = now,
-                exam = todo.type == "exam",
-            )
-        }
-        publish { InboxStore.setTodos(InboxCategories.LMS, OwnInbox.lmsTodos(due), owner) }
+        val account = owner ?: return
+        collectLmsDeadlines(account, api::todos, ::publish) { mobileAccounts.ownsSession(epoch, account) }
     }
 
     private suspend fun refreshMessages(api: PhoneLms) {

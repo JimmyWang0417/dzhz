@@ -2,6 +2,8 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.calendar.SchoolCalendarSourceCore
 import com.xjtu.toolbox.emptyroom.*
+import com.xjtu.toolbox.lms.LMS_TODOS_PATH
+import com.xjtu.toolbox.lms.parseLmsTodos
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.datetime.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -105,15 +107,19 @@ class CampusServicesTest {
 
     @Test
     fun todoContractDistinguishesEmptyFromMissingAndHandlesNoDeadline() = runTest {
+        suspend fun todos(http: Transport) = parseLmsTodos(http.lmsResponse(LMS_TODOS_PATH, null))
         val result = todos { url, form ->
             assertEquals("https://lms-new.xjtu.edu.cn/api/todos?no-intercept=true", url)
             assertNull(form)
             """{"todo_list":[{"title":"作业","course_name":"课程甲","end_time":null}]}"""
         }
         assertEquals("作业", result.single().title)
-        assertEquals("课程甲", result.single().detail.trim())
+        assertEquals("课程甲", result.single().courseName)
+        assertNull(result.single().endTime)
         assertTrue(todos { _, _ -> """{"todo_list":[]}""" }.isEmpty())
-        assertFailsWith<NoSuchElementException> { todos { _, _ -> "{}" } }
+        val missing = assertFailsWith<RuntimeException> { todos { _, _ -> "{}" } }
+        assertTrue("todo_list" in missing.message.orEmpty())
+        assertFailsWith<Expired> { todos { _, _ -> """{"code":401}""" } }
         assertFailsWith<Expired> { todos { _, _ -> "<!DOCTYPE html>" } }
     }
 

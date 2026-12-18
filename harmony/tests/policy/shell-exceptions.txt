@@ -2,7 +2,6 @@
 # Remove entries as the shared implementation replaces them. New exceptions require explicit review.
 # Legacy URLs and fallback pages remain migration work.
 1 client/src/commonMain/kotlin/Campus.kt URL https://jwxt.xjtu.edu.cn
-1 client/src/commonMain/kotlin/Campus.kt URL https://lms-new.xjtu.edu.cn
 1 client/src/commonMain/kotlin/Campus.kt URL https://ncard.xjtu.edu.cn
 1 client/src/commonMain/kotlin/MarkdownFallback.kt Compose GithubMarkdown
 1 client/src/commonMain/kotlin/MarkdownFallback.kt Compose MarkdownText

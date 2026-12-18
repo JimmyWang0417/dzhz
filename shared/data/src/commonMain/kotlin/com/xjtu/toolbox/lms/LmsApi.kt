@@ -106,19 +106,8 @@ class LmsApi(private val site: SiteSession) {
      * 响应不是 `{todo_list:[…]}` 时抛错，调用方别把它当成「没有待办」。
      */
     suspend fun getTodos(): List<LmsTodo> {
-        val data = getJson("$baseUrl/api/todos?no-intercept=true") ?: throw RuntimeException("获取待办失败")
-        val list = data.arr("todo_list") ?: throw RuntimeException("待办响应缺少 todo_list，顶层键=${data.keys}")
-        return list.mapNotNull { elem ->
-            val o = elem.safeObject() ?: return@mapNotNull null
-            LmsTodo(
-                type = o.get("type").safeStringOrNull().orEmpty(),
-                id = o.get("id").safeInt(),
-                courseId = o.get("course_id").safeInt(),
-                courseName = o.get("course_name").safeStringOrNull().orEmpty(),
-                title = o.get("title").safeStringOrNull().orEmpty(),
-                endTime = o.get("end_time").safeStringOrNull()?.takeIf { it.isNotBlank() },
-            )
-        }
+        val data = getJson("$baseUrl/$LMS_TODOS_PATH") ?: throw RuntimeException("获取待办失败")
+        return parseLmsTodos(data)
     }
 
     /** 获取课程活动列表，区分失败与合法空列表。 */
