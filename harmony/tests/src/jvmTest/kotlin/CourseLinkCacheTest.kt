@@ -36,8 +36,75 @@ class CourseLinkCacheTest {
         override suspend fun getTermBh() = error("unexpected")
         override suspend fun getKqtjCurrentWeek() = error("unexpected")
         override suspend fun getKqtjByTime(startDate: String, endDate: String) = error("unexpected")
-        override suspend fun getStreams(startDate: String, endDate: String) = error("unexpected")
+        var streams: suspend () -> List<AttendanceStream> = { error("unexpected") }
+        override suspend fun getStreams(startDate: String, endDate: String) = streams()
         override suspend fun computeCourseStatsFromRecords(records: List<AttendanceWaterRecord>) = error("unexpected")
+    }
+
+    @Test fun streamPublicationRejectsSwitchCancellationAndFailure() = runTest {
+        val day = todayOnCampus().toString()
+        var active = AttendanceOwner(owner, false)
+        val expected = active
+        val stream = AttendanceStream("a", "room", "$day 08:30:00", true)
+        val api = Source()
+        var refreshed = 0
+        val source = RecordingAttendanceSource(api, { active }, { refreshed++ })
+        try {
+            api.streams = { active = AttendanceOwner("another", false); listOf(stream) }
+            assertEquals(listOf(stream), source.getStreams(day, day))
+            active = expected
+            api.streams = { throw CancellationException("left page") }
+            assertFailsWith<CancellationException> { source.getStreams(day, day) }
+            api.streams = { error("offline") }
+            assertFailsWith<IllegalStateException> { source.getStreams(day, day) }
+            assertEquals(0, refreshed)
+            assertNull(AttendanceRecordStore.swipeForWidget(active, Clock.System.now().toEpochMilliseconds()))
+            api.streams = { listOf(stream) }
+            assertEquals(listOf(stream), source.getStreams("", ""))
+            assertEquals(1, refreshed)
+            assertEquals("08:30", AttendanceRecordStore.swipeForWidget(active, Clock.System.now().toEpochMilliseconds())?.swipe()?.clock)
+        } finally {
+            clearSwipe(expected)
+        }
+    }
+
+    private fun clearSwipe(who: AttendanceOwner) {
+        val name = if (who.postgraduate) "attendance_records_pg" else "attendance_records_ug"
+        val key = com.xjtu.toolbox.account.AccountPreferences.stores(name, who.accountId!!).single()
+        com.xjtu.toolbox.platform.keyValueStore(key).clear()
+    }
+
+    @Test fun dailySwipeIsScopedByDateAccountAndIdentityAndOnlyCompleteReadsCanClear() {
+        val who = AttendanceOwner(owner, false)
+        val collision = who.copy(accountId = owner.replace('-', '_'))
+        val day = "2026-12-18"
+        val at = com.xjtu.toolbox.util.beijingEpochMs("$day 10:00:00")
+        fun read(clock: Long = at, id: AttendanceOwner = who) = AttendanceRecordStore.swipeForWidget(id, clock)
+        fun save(time: Long, entries: List<AttendanceStream>, start: String = day, end: String = day) =
+            AttendanceRecordStore.recordSwipe(who, start, end, time, entries)
+        val row = AttendanceStream("s", "room", "$day 09:10:00", true)
+        try {
+            assertTrue(save(at, listOf(row, row.copy(collectTime = "$day 07:05:00"),
+                row.copy(collectTime = "$day 09:50:00", effective = false),
+                row.copy(collectTime = "$day 27:99:00"), row.copy(collectTime = "2026-12-19 09:45:00")), "", ""))
+            assertNull(read(id = collision))
+            assertNull(read(id = who.copy(postgraduate = true)))
+            assertNull(read(id = who.copy(accountId = null)))
+            assertNull(read(at + 86_400_000))
+            assertFalse(save(at - 1, emptyList()))
+            assertFalse(save(at + 1, emptyList(), "", ""))
+            assertFalse(save(at + 2, listOf(row), "2026-01-01", "2026-06-01"))
+            assertFalse(save(at + 3, listOf(row.copy(collectTime = "bad"))))
+            assertNull(read()?.checkedAt)
+            assertFalse(save(at + 3, listOf(row.copy(collectTime = "$day 08:20:00")), "", ""))
+            assertEquals("09:10", read()?.swipe()?.clock)
+            assertTrue(save(at + 4, emptyList()))
+            assertNull(read(at + 5)?.swipe())
+            assertEquals(at + 4, read(at + 5)?.startedAt)
+        } finally {
+            clearSwipe(who)
+        }
+        assertNull(read(at + 5))
     }
 
     @Test fun concurrentBadgeAndDetailUseOneMatchedTermAndSealedCache() = runTest {

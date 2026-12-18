@@ -1232,7 +1232,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             },
                                             attendance = {
                                                 remember(epoch, active?.accountId) {
-                                                    accounts.attendance(epoch, active?.accountId.orEmpty())
+                                                    accounts.attendance(epoch, active?.accountId.orEmpty()) { Host.post("updateForms", "SmartCard") }
                                                 }
                                             },
                                             judge = {

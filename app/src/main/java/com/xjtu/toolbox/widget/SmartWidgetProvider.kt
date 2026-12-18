@@ -119,8 +119,18 @@ object SmartWidgetUpdater {
                 balance = "¥%.2f".format(demo.student.cardInfo.balance), exam = ExamCountdown.next(demo.currentSchedule().exams))
         }
         // 后台自查问到的那条刷卡 + 上次问的时刻：卡片据此说「已刷卡 · 待结算」「08:05 查过」
-        val swipe = runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
-        val lastCheck = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
+        val foreground = runCatching {
+            val active = com.xjtu.toolbox.account.AccountStore().activeAccount()
+            if (active == null || active.accountId != com.xjtu.toolbox.account.AccountContext.activeAccountId) null
+            else com.xjtu.toolbox.attendance.AttendanceRecordStore.swipeForWidget(
+                com.xjtu.toolbox.attendance.AttendanceOwner(active.accountId, active.accountType == com.xjtu.toolbox.auth.AccountType.POSTGRADUATE),
+                nowMs,
+            )
+        }.getOrNull()
+        val backgroundAt = runCatching { AttendanceWidgetSync.lastCheckAt(context) }.getOrDefault(0L)
+        val swipe = if (foreground != null && foreground.startedAt > backgroundAt) foreground.swipe()
+            else runCatching { AttendanceWidgetSync.todaySwipe(context, today) }.getOrNull()
+        val lastCheck = maxOf(backgroundAt, foreground?.checkedAt ?: 0L)
         val checked = lastCheck.takeIf { it > 0L }
 
         val cardPrefs = runCatching { CampusCardCache.cardPrefs(context) }.getOrNull()

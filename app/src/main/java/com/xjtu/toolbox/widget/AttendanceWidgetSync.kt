@@ -294,13 +294,13 @@ class AttendanceSyncWorker(context: Context, params: WorkerParameters) :
         streams: List<com.xjtu.toolbox.attendance.AttendanceStream>,
         current: () -> Boolean,
     ): Boolean {
-        val effective = streams.filter { it.effective }
-        val latest = effective.maxByOrNull { it.collectTime }
+        val latest = LocalSwipe.latest(streams, day, singleDay = true)
+        if (latest == null && streams.any { it.effective }) return false
 
         val editor = syncPrefs(applicationContext).edit()
         if (latest != null) {
             editor.putString(KEY_SWIPE_DAY, day)
-            editor.putInt(KEY_SWIPE_MINUTE, minuteOfDay(latest.collectTime) ?: 0)
+            editor.putInt(KEY_SWIPE_MINUTE, latest.minuteOfDay)
             editor.putString(KEY_SWIPE_LOCATION, latest.location)
         } else {
             // 今天还没刷上：清掉上一次的（跨天 / 补刷失败留下的旧结论不能拿来显示）
@@ -367,11 +367,4 @@ internal fun checkSatisfied(lastAccount: String?, lastStartedAt: Long, account: 
     lastAccount == account && lastStartedAt >= requestTime
 
 /** `2026-11-18 14:14:37` → 距 00:00 的分钟；解析不出返回 null。 */
-internal fun minuteOfDay(collectTime: String): Int? {
-    val time = collectTime.substringAfter(' ', "").ifBlank { collectTime.substringBefore(' ') }
-    val parts = time.split(':')
-    val hour = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return null
-    val minute = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: return null
-    if (hour !in 0..23 || minute !in 0..59) return null
-    return hour * 60 + minute
-}
+internal fun minuteOfDay(collectTime: String): Int? = LocalSwipe.minuteOfDay(collectTime)

@@ -44,14 +44,18 @@ private fun facts(owner: String?, at: Long): SmartFacts {
     val (termCode, term) = launcherTerm(owner, at)
     val today = term?.coursesOn(now.date, includeExams = false).orEmpty()
     val card = owner?.let { BalanceCardStore(it).current(now.date) }
-    val attendance = if (owner != null && termCode != null) {
+    val identity = if (owner != null) {
         val prefs = smartPrefs(owner)
         val type = prefs.withFreshSnapshot { prefs.getString("type") }
         AccountType.entries.firstOrNull { it.name == type }?.let {
-            AttendanceRecordStore.loadForWidget(it == AccountType.POSTGRADUATE, termCode, owner)
-                ?.let { shard -> attendanceMarksOf(shard.records) }
+            com.xjtu.toolbox.attendance.AttendanceOwner(owner, it == AccountType.POSTGRADUATE)
         }
     } else null
+    val attendance = if (owner != null && termCode != null && identity != null) runCatching {
+        AttendanceRecordStore.loadForWidget(identity.postgraduate, termCode, owner)
+            ?.let { shard -> attendanceMarksOf(shard.records) }
+    }.getOrNull() else null
+    val reading = identity?.let { runCatching { AttendanceRecordStore.swipeForWidget(it, at) }.getOrNull() }
     val seat = owner?.let {
         val prefs = smartPrefs(it)
         prefs.withFreshSnapshot { prefs.getString("seat") }?.let { raw ->
@@ -64,6 +68,9 @@ private fun facts(owner: String?, at: Long): SmartFacts {
         balance = card?.balance?.takeIf { it >= 0f }?.let { BalanceCard.money(it) },
         balanceClock = card?.takeIf { it.cacheTime > 0 }?.updated,
         todaySpend = card?.todaySpend?.takeIf { it > 0f }?.let { BalanceCard.money(it) },
+        swipe = reading?.swipe(), lastCheckAtMs = reading?.checkedAt,
+        checkedAgoMin = reading?.checkedAt?.let { ((at - it) / 60_000L).toInt() },
+        checkedAtClock = reading?.checkedAt?.let { com.xjtu.toolbox.util.campusClockText(it) },
         library = seat?.takeIf { it.active }, exam = term?.let { ExamCountdown.next(it.exams, now) },
         holiday = term?.holidays?.get(now.date), scheduleSynced = term != null,
         scheduleDiff = runCatching { com.xjtu.toolbox.schedule.ScheduleDiff.pendingForWidget(owner) }.getOrNull(),

@@ -252,9 +252,10 @@ class AccountManager(
         for (name in accountFileNames(suffix)) {
             if ("files:$name" !in keep) runCatching { File(app.filesDir, name).deleteRecursively() }
         }
+        val savedIds = runCatching { accountStore.list().map { it.accountId } }.getOrNull()
         for (name in AccountPreferences.names) {
             if ("prefs:$name" !in keep) {
-                for (key in AccountPreferences.stores(name, accountId)) {
+                for (key in AccountPreferences.cleanupStores(name, accountId, savedIds)) {
                     runCatching { app.getSharedPreferences(key, Context.MODE_PRIVATE).edit().clear().commit() }
                 }
             }

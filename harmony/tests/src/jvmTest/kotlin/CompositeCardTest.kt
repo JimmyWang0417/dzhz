@@ -72,6 +72,18 @@ class CompositeCardTest {
         assertFails { show("../other") }
     }
 
+    @Test fun ambiguousLegacyKeysAreNeverReadOrDeletedWhileAnotherOwnerIsPossible() {
+        for (name in listOf("attendance_records_ug", "attendance_records_pg", "schedule_diff")) {
+            val current = AccountPreferences.stores(name, "a-b")
+            val legacy = name + "_a_b"
+            assertFalse(legacy in current)
+            assertEquals(current, AccountPreferences.cleanupStores(name, "a-b", null))
+            assertEquals(current, AccountPreferences.cleanupStores(name, "a-b", listOf("a_b")))
+            assertEquals(current + legacy, AccountPreferences.cleanupStores(name, "a-b", listOf("other")))
+            assertEquals(listOf(name + "_abc"), AccountPreferences.cleanupStores(name, "abc", emptyList()))
+        }
+    }
+
     @Test fun changedRoomPublishesOnlyToItsOwnerAndUsesAccountCleanupKeys() {
         val a = "card-owner"
         val b = "card_owner"

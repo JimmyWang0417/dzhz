@@ -15,20 +15,31 @@ object AccountPreferences {
 
     /** Course names and chosen colours share one retention choice. */
     fun stores(name: String, accountId: String): List<String> {
-        if (name == "schedule_diff") return listOf(name + AccountContext.scheduleSuffix(accountId))
+        if (name == "schedule_diff" || name == "attendance_records_ug" || name == "attendance_records_pg") return listOf(name + AccountContext.scheduleSuffix(accountId))
         if (name != "course_colors") return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
         return listOf("course_colors$suffix", "course_colors_seen$suffix")
     }
 
-    fun clearSavedData(accountId: String, keep: Set<String> = emptySet()) {
+    // Never load old lossy keys. On explicit deletion, also erase the obsolete cache unless
+    // another saved account could own it. A locked account table cannot prove sole ownership.
+    fun cleanupStores(name: String, accountId: String, savedIds: Collection<String>?): List<String> {
+        val current = stores(name, accountId)
+        if (name !in setOf("schedule_diff", "attendance_records_ug", "attendance_records_pg")) return current
+        val legacy = AccountContext.suffixFor(accountId)
+        if (name + legacy in current || savedIds == null ||
+            savedIds.any { it != accountId && AccountContext.suffixFor(it) == legacy }) return current
+        return current + (name + legacy)
+    }
+
+    fun clearSavedData(accountId: String, keep: Set<String> = emptySet(), savedIds: Collection<String>? = null) {
         for (name in names) {
             if ("prefs:$name" in keep) continue
             if (name == "course_colors") {
                 com.xjtu.toolbox.schedule.CourseColorOwner.clearAccount(accountId)
                 continue
             }
-            for (key in stores(name, accountId)) {
+            for (key in cleanupStores(name, accountId, savedIds)) {
                 val store = keyValueStore(key)
                 if (store.keys().isNotEmpty()) store.clear()
             }

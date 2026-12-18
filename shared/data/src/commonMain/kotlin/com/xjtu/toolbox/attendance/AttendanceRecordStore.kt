@@ -5,6 +5,8 @@ import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
+import com.xjtu.toolbox.util.campusDateTimeOf
+import com.xjtu.toolbox.widget.LocalSwipe
 
 private const val TAG = "AttendanceStore"
 
@@ -48,8 +50,47 @@ object AttendanceRecordStore {
     /** [accountId] 由调用方在发起拉取时定下，避免结果回来时已切账号而写错命名空间。 */
     private fun store(postgraduate: Boolean, accountId: String?) = keyValueStore(
         (if (postgraduate) "attendance_records_pg" else "attendance_records_ug") +
-            AccountContext.suffixFor(accountId),
+            AccountContext.scheduleSuffix(accountId),
     )
+
+    @kotlinx.serialization.Serializable
+    data class SwipeSnapshot(val startedAt: Long, val minute: Int?, val location: String, val completeDay: Boolean) {
+        val checkedAt: Long? get() = startedAt.takeIf { completeDay }
+        fun swipe(): LocalSwipe? = minute?.takeIf { it in 0..1439 }?.let { LocalSwipe(it, location) }
+    }
+
+    private const val LAST_SWIPE = "widget_last_swipe"
+
+    fun swipeForWidget(owner: AttendanceOwner, now: Long): SwipeSnapshot? {
+        val id = owner.accountId?.takeIf(String::isNotEmpty) ?: return null
+        val prefs = store(owner.postgraduate, id)
+        return prefs.withFreshSnapshot {
+            prefs.getString(LAST_SWIPE)?.let { AppJson.decodeFromString<SwipeSnapshot>(it) }
+                ?.takeIf { it.startedAt in 1..now && campusDateTimeOf(it.startedAt).date == campusDateTimeOf(now).date }
+        }
+    }
+
+    /** A paginated term query proves presence, never absence. Only a single-day read can clear today's swipe. */
+    fun recordSwipe(owner: AttendanceOwner, from: String, to: String, startedAt: Long, streams: List<AttendanceStream>): Boolean {
+        val id = owner.accountId?.takeIf(String::isNotEmpty) ?: return false
+        val day = campusDateTimeOf(startedAt).date.toString()
+        if ((from.isNotBlank() && from > day) || (to.isNotBlank() && to < day)) return false
+        val singleDay = from == day && to == day
+        val latest = LocalSwipe.latest(streams, day, singleDay)
+        if (latest == null && (!singleDay || streams.any { it.effective })) return false
+        val prefs = store(owner.postgraduate, id)
+        return prefs.withFreshSnapshot {
+            val old = prefs.getString(LAST_SWIPE)?.let { raw ->
+                runCatching { AppJson.decodeFromString<SwipeSnapshot>(raw) }.getOrNull()
+            }
+            if (old != null && old.startedAt >= startedAt) return@withFreshSnapshot false
+            if (!singleDay && old?.minute != null && campusDateTimeOf(old.startedAt).date.toString() == day &&
+                old.minute > (latest?.minuteOfDay ?: -1)) return@withFreshSnapshot false
+            val next = SwipeSnapshot(startedAt, latest?.minuteOfDay, latest?.location.orEmpty(), singleDay)
+            prefs.putString(LAST_SWIPE, AppJson.encodeToString(next))
+            true
+        }
+    }
 
     fun load(
         postgraduate: Boolean,

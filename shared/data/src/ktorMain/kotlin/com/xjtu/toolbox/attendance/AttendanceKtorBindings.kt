@@ -13,13 +13,14 @@ class AttendanceSite internal constructor(
         accounts.withAccount(epoch) { it.attendanceRead(endpoint, body, interactive) }
 }
 
-internal fun KtorAccounts.attendance(epoch: Long, accountId: String): AttendanceSource =
+internal fun KtorAccounts.attendance(epoch: Long, accountId: String, onChanged: () -> Unit = {}): AttendanceSource =
     RecordingAttendanceSource(
         AppAttendanceSource(AttendanceSite(this, epoch)),
         identity = {
             if (!ownsSession(epoch, accountId)) throw CancellationException("账号已切换")
             AttendanceOwner(accountId, state.value.active?.accountType == AccountType.POSTGRADUATE)
         },
+        onChanged = onChanged,
         publishIfCurrent = { publish ->
             withIdentityLock { if (ownsSession(epoch, accountId)) publish() }
         },
