@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import com.xjtu.toolbox.media.replayDownloadStates
+import com.xjtu.toolbox.media.toDownloadItem
 import java.io.OutputStream
 
 /** 思源学堂落盘/回放队列在 Android 侧的填法 —— `:data` 的 [LmsDownloadSink] 在 `:app` 的实现。 */
@@ -85,21 +87,11 @@ class AppLmsSink(context: Context) : LmsDownloadSink {
                 courseName = courseName,
                 activityTitle = activityTitle,
                 activityId = activityId,
-                videos = videos.mapNotNull {
-                    val url = it.fileDownloadUrl ?: return@mapNotNull null
-                    com.xjtu.toolbox.media.DownloadItem(
-                        cameraType = if (it.label.contains("instructor", true)) "instructor" else "encoder",
-                        url = url,
-                    )
-                },
+                videos = videos.mapNotNull { it.toDownloadItem() },
             )
         return tasks.size
     }
 
     override suspend fun replayDownloadStates(activityId: Int): Map<String, String> =
-        com.xjtu.toolbox.media.AppDownloadManager.getInstance(appContext).getAllTasks()
-            .filter { it.activityId == activityId }
-            // 同一个文件排过多次时取最新那条
-            .sortedBy { it.createTime }
-            .associate { com.xjtu.toolbox.lms.replayDownloadKey(it.videoUrl) to it.status }
+        com.xjtu.toolbox.media.AppDownloadManager.getInstance(appContext).getAllTasks().replayDownloadStates(activityId)
 }

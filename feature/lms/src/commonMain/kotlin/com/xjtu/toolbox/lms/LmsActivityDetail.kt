@@ -46,6 +46,9 @@ import com.xjtu.toolbox.ui.components.rememberRetainedLazyListState
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import com.xjtu.toolbox.ui.glass.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -136,21 +139,13 @@ internal fun ActivityDetailPage(
         }
     }
 
-    // 回放在下载队列里的状态（卡片据此画「下载 / 下载中 / 已下载」）。进页面读一次，
-    // 排进新任务后重读；还有没下完的就隔一会儿再读，直到都停下来。
     var replayStates by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var replayStatesTick by remember { mutableStateOf(0) }
-    LaunchedEffect(activity.id, replayStatesTick) {
-        do {
-            replayStates = runCatching { source.replayDownloadStates(activity.id) }.getOrDefault(emptyMap())
-            kotlinx.coroutines.delay(1500)
-        } while (replayStates.values.any { it in ReplayActiveStates })
-    }
 
     // 思源学堂回放下载：走 media.DownloadManager 队列。
     // download_url 本身就是直链，不必再解析。
     // 直播流（HLS/m3u8）不提供下载——它不是单文件，按分片下载另属一套实现。
-    fun enqueueDownload(video: LmsReplayVideo, title: String) {
+    fun enqueueDownload(replayActivityId: Int, video: LmsReplayVideo, title: String) {
         if (video.fileDownloadUrl == null) {
             showBriefMessage("该视频不支持下载")
             return
@@ -160,7 +155,7 @@ internal fun ActivityDetailPage(
                 source.queueReplayVideos(
                     courseName = course.name,
                     activityTitle = title,
-                    activityId = activity.id,
+                    activityId = replayActivityId,
                     videos = listOf(video),
                 )
             }.onSuccess { n ->
@@ -232,6 +227,33 @@ internal fun ActivityDetailPage(
         }
         lessonReplay = siblings.firstOrNull { it.type == LmsActivityType.LESSON }
     }
+    val hasOwnReplay = detail?.liveReplayVideos?.any(LmsReplayPlayback::playable) == true
+    val replayActivityId = if (hasOwnReplay) activity.id else siblingReplay?.id ?: activity.id
+    LaunchedEffect(source, replayActivityId, replayStatesTick) {
+        if (!source.supportsVideoQueue) return@LaunchedEffect
+        suspend fun loadStates() {
+            try {
+                replayStates = source.replayDownloadStates(replayActivityId)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                replayStates = emptyMap()
+            }
+        }
+        val changes = source.replayQueueChanges
+        if (changes != null) {
+            val refreshes = Channel<Unit>(Channel.CONFLATED)
+            launch(start = CoroutineStart.UNDISPATCHED) { changes.collect { refreshes.trySend(Unit) } }
+            refreshes.trySend(Unit)
+            for (event in refreshes) loadStates()
+        } else {
+            loadStates()
+            while (replayStates.values.any { it == "pending" || it == "downloading" }) {
+                kotlinx.coroutines.delay(1500)
+                loadStates()
+            }
+        }
+    }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 玻璃顶栏（经典风格下为 null，一切照旧），用法见 ui/glass/GlassTopBar.kt；
@@ -286,7 +308,10 @@ internal fun ActivityDetailPage(
                         "Origin" to source.siteUrl,
                         "Referer" to "${source.siteUrl}/",
                     )
-                    val enqueueReplay = if (source.supportsVideoQueue) ::enqueueDownload else null
+                    val enqueueReplay: ((LmsReplayVideo, String) -> Unit)? =
+                        if (source.supportsVideoQueue) { video, title -> enqueueDownload(replayActivityId, video, title) }
+                        else null
+                    val replayKey: (LmsReplayVideo) -> String? = { source.replayQueueKey(replayActivityId, it) }
                     com.xjtu.toolbox.ui.glass.ReportScrollPosition(listState, scrollBehavior)
                     LazyColumn(
                         state = listState,
@@ -389,7 +414,7 @@ internal fun ActivityDetailPage(
 
                         // 课堂回放 (LESSON 类型)
                         if (d.type == LmsActivityType.LESSON && d.replayVideos.isNotEmpty()) {
-                            replayItems("replay", "课堂回放", d.title, d.replayVideos, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
+                            replayItems("replay", "课堂回放", d.title, d.replayVideos, lmsVideoHeaders, replayStates, replayKey, enqueueReplay, onPlayVideo)
                         }
 
                         // 直播/录播信息 (LECTURE_LIVE 类型)
@@ -438,7 +463,7 @@ internal fun ActivityDetailPage(
                             val replays = d.liveReplayVideos.filter(LmsReplayPlayback::playable)
                                 .ifEmpty { siblingReplay?.liveReplayVideos?.filter(LmsReplayPlayback::playable).orEmpty() }
                             if (replays.isNotEmpty()) {
-                                replayItems("live_replay", "课堂录播", d.title, replays, lmsVideoHeaders, replayStates, enqueueReplay, onPlayVideo)
+                                replayItems("live_replay", "课堂录播", d.title, replays, lmsVideoHeaders, replayStates, replayKey, enqueueReplay, onPlayVideo)
                             } else {
                                 val lesson = lessonReplay
                                 if (lesson != null && onOpenActivity != null) {
@@ -1047,6 +1072,7 @@ private fun LazyListScope.replayItems(
     videos: List<LmsReplayVideo>,
     headers: Map<String, String>,
     downloadStates: Map<String, String>,
+    downloadKey: (LmsReplayVideo) -> String?,
     enqueueDownload: ((LmsReplayVideo, String) -> Unit)?,
     onPlayVideo: (VideoPlayRequest) -> Unit,
 ) {
@@ -1075,11 +1101,11 @@ private fun LazyListScope.replayItems(
             }
             videos.forEachIndexed { index, video ->
                 if (index > 0) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(0.5.dp).background(cs.onSurface.copy(alpha = 0.08f)))
-                val downloadUrl = video.fileDownloadUrl
+                val key = downloadKey(video)
                 ReplayVideoRow(
                     video,
-                    downloadState = downloadUrl?.let { downloadStates[replayDownloadKey(it)] },
-                    onDownload = enqueueDownload?.takeIf { downloadUrl != null }?.let { enqueue ->
+                    downloadState = key?.let { downloadStates[it] },
+                    onDownload = enqueueDownload?.takeIf { key != null }?.let { enqueue ->
                         { enqueue(video, title) }
                     },
                 ) {

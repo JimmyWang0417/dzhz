@@ -7,7 +7,11 @@ plugins {
 val campusSources = tasks.register<Sync>("campusSources") {
     from("../client/src/commonMain/kotlin") { include("AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
-        include("**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt")
+        include(
+            "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
+            "**/media/DownloadManager.kt", "**/media/DownloadTaskStore.kt", "**/media/DownloadsHost.kt",
+            "**/media/JsonDownloadTaskStore.kt",
+        )
     }
     from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
@@ -27,7 +31,10 @@ val campusSources = tasks.register<Sync>("campusSources") {
 }
 
 val sharedTests = tasks.register<Sync>("sharedTests") {
-    from("../../feature/lms/src/commonTest/kotlin") { include("**/media/ExportedFileHistoryTest.kt") }
+    from("../../feature/lms/src/commonTest/kotlin") {
+        include("**/media/ExportedFileHistoryTest.kt", "**/media/DownloadManagerTest.kt")
+    }
+    from("../../shared/model/src/jvmTest/kotlin") { include("**/media/DownloadByteRangeTest.kt") }
     from("../../shared/data/src/jvmTest/kotlin") {
         include("**/bulletin/BulletinFileRequestTest.kt", "**/inbox/SchoolInboxCoreTest.kt")
         include("**/schedule/JwxtScheduleParserTest.kt", "**/schedule/SchoolCourseApiCoreTest.kt", "**/faculty/FacultyDirectSourceTest.kt")

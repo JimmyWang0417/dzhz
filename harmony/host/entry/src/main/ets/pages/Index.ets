@@ -349,7 +349,7 @@ struct Index {
         case 'videoSeek':
         case 'videoSpeed':
         case 'videoRelease':
-          this.video.command(command.op, command.value, command.body)
+          this.video.command(command.op, command.value, command.body, this.context().filesDir)
           return
         case 'toast':
           this.getUIContext().getPromptAction().showToast({ message: command.value })

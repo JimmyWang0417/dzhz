@@ -22,7 +22,12 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal class HarmonyVideoPlayer(private val ownsAccount: () -> Boolean) : VideoPlayerHost {
+internal class HarmonyVideoPlayer(
+    allowLocalReplay: (String) -> Boolean = { false },
+    ownsAccount: () -> Boolean,
+) : VideoPlayerHost {
+    private val ownsAccount = VideoAccess(ownsAccount, allowLocalReplay)
+
     @Composable
     override fun Play(request: VideoPlayRequest, onClose: () -> Unit) {
         val backend = remember(request.isLive) { HarmonyVideoBackend(request.isLive, ownsAccount) }
@@ -30,11 +35,19 @@ internal class HarmonyVideoPlayer(private val ownsAccount: () -> Boolean) : Vide
     }
 }
 
+private class VideoAccess(
+    private val isCurrent: () -> Boolean,
+    val allowLocalReplay: (String) -> Boolean,
+) : () -> Boolean {
+    override fun invoke() = isCurrent()
+}
+
 private class HarmonyVideoBackend(
     private val live: Boolean,
-    private val ownsAccount: () -> Boolean,
+    private val ownsAccount: VideoAccess,
 ) : MobileVideoBackend {
-    override fun create(headers: Map<String, String>) = HarmonyVideoLane(headers, live, ownsAccount)
+    override fun create(headers: Map<String, String>) =
+        HarmonyVideoLane(headers, live, ownsAccount, ownsAccount.allowLocalReplay)
 
     @Composable
     override fun Fullscreen(showControls: Boolean, wantsLandscape: Boolean, content: @Composable (Boolean) -> Unit) {
@@ -59,6 +72,7 @@ internal class HarmonyVideoLane(
     private val headers: Map<String, String>,
     private val live: Boolean,
     private val ownsAccount: () -> Boolean,
+    private val allowLocalReplay: (String) -> Boolean = { false },
 ) : VideoLane {
     private val id = Host.newSignalId()
     private var revision = 0
@@ -76,20 +90,24 @@ internal class HarmonyVideoLane(
 
     override fun prepare(url: String, mimeType: String?, positionMs: Long?) {
         if (!ownsAccount()) return
-        val target = runCatching { Url(url) }.getOrNull()
-        if (target == null || target.protocol != URLProtocol.HTTPS || target.host.isBlank() ||
-            target.user != null || target.password != null || url.any { it.isISOControl() || it == '\\' }
-        ) {
+        val local = url.takeIf { !live && it.startsWith(LOCAL_REPLAY_PREFIX) }?.removePrefix(LOCAL_REPLAY_PREFIX)
+        val permittedSource = if (local != null) allowLocalReplay(local) else {
+            val target = runCatching { Url(url) }.getOrNull()
+            target != null && target.protocol == URLProtocol.HTTPS && target.host.isNotBlank() &&
+                target.user == null && target.password == null && url.none { it.isISOControl() || it == '\\' }
+        }
+        if (!permittedSource) {
             listener?.invoke(VideoLaneEvent.UNAVAILABLE)
             return
         }
         this.positionMs = positionMs ?: 0L
         durationMs = 0
         revision++
-        val permitted = lmsVideoRequestHeaders(url)
+        val permitted = if (local == null) lmsVideoRequestHeaders(url) else emptyMap()
         post("videoPrepare") {
             put("revision", revision)
-            put("url", url)
+            put("url", if (local == null) url else "")
+            local?.let { put("localReplay", it) }
             put("live", live)
             val mime = mimeType?.lowercase()
             put("hls", mime == "application/x-mpegurl" || mime == "application/vnd.apple.mpegurl")

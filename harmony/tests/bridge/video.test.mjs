@@ -12,11 +12,14 @@ const source = readFileSync(new URL('../../host/entry/src/main/ets/pages/VideoSu
   .replace(/^export /gm, '')
 const script = new Script(stripTypeScriptTypes(source) + '\n({ VideoSurfaces, VideoWindow })')
 const origin = 'https://fixture.invalid/recording.m3u8'
+const privateFiles = '/sandbox/files'
+const replay = privateFiles + '/replays_' + 'a'.repeat(64) + '/学堂/回放.mp4'
 
 function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
   const players = []
   const replies = []
   const windowChanges = []
+  const fileChanges = []
   let orientation = 3
   const win = {
     getPreferredOrientation: () => orientation,
@@ -37,6 +40,7 @@ function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
     on(name, cb) { this.callbacks.set(name, cb) }
     emit(name, ...values) { this.callbacks.get(name)?.(...values) }
     async setMediaSource(item) { this.source = item; this.state = 'initialized' }
+    set fdSrc(item) { this.file = item; this.state = 'initialized'; this.emit('stateChange', 'initialized') }
     async prepare() { await waitBeforePrepare; this.state = 'prepared' }
     async play() { this.state = 'playing'; this.playCalls++ }
     async pause() { this.state = 'paused'; this.pauseCalls++ }
@@ -49,6 +53,12 @@ function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
   const ctx = createContext({
     XComponentController: class {},
     native: { receive: (...reply) => replies.push(reply) },
+    fs: {
+      OpenMode: { READ_ONLY: 0 },
+      async open(path, mode) { fileChanges.push(['open', path, mode]); return { fd: 12 } },
+      async stat() { return { isFile: () => true, size: 300 } },
+      async close(file) { fileChanges.push(['close', file.fd]) },
+    },
     window: {
       getLastWindow: async () => win,
       Orientation: { AUTO_ROTATION_LANDSCAPE: 7, AUTO_ROTATION_PORTRAIT: 8 },
@@ -84,13 +94,42 @@ function fixture({ waitBeforePrepare = Promise.resolve() } = {}) {
   const { VideoSurfaces, VideoWindow } = script.runInContext(ctx)
   const video = new VideoSurfaces()
   return {
-    video, players, replies, windowChanges, fullscreen: new VideoWindow(),
-    post: (op, token, json) => video.command(op, String(token), json === undefined ? undefined : JSON.stringify(json)),
+    video, players, replies, windowChanges, fileChanges, fullscreen: new VideoWindow(),
+    post: (op, token, json) => video.command(op, String(token), json === undefined ? undefined : JSON.stringify(json), privateFiles),
     prepare: (token, revision, live = false) => video.command('videoPrepare', String(token), JSON.stringify({
       url: origin, revision, live, hls: true, headers: { Origin: 'https://fixture.invalid' },
-    })),
+    }), privateFiles),
   }
 }
+
+test('completed replay uses a read-only file descriptor until its decoder is released', async () => {
+  const f = fixture()
+  f.video.visibility(true)
+  f.video.attach(-1, 'surface-1')
+  f.post('videoPrepare', -1, { revision: 1, url: '', localReplay: replay, live: false, hls: false, headers: {} })
+  await nextTurn()
+  assert.equal(f.players[0].file.fd, 12)
+  assert.equal(f.players[0].source, undefined)
+  assert.deepEqual(f.fileChanges, [['open', replay, 0]])
+  f.post('videoRelease', -1)
+  await nextTurn()
+  assert.equal(f.players[0].state, 'released')
+  assert.deepEqual(f.fileChanges, [['open', replay, 0], ['close', 12]])
+})
+
+test('replay file scope rejects arbitrary paths, traversal and streaming', async () => {
+  const f = fixture()
+  f.video.visibility(true)
+  f.video.attach(-1, 'surface-1')
+  const bad = ['/etc/passwd.mp4', replay.replace('/学堂/', '/../'), replay + '.part', replay]
+  for (const [i, path] of bad.entries()) {
+    f.post('videoPrepare', -1, { revision: i + 1, url: '', localReplay: path, live: i === 3, hls: false, headers: {} })
+  }
+  await nextTurn()
+  assert.deepEqual(f.fileChanges, [])
+  assert.equal(f.players.length, 0)
+  assert.deepEqual(f.replies, bad.map((_, i) => [-1, 36, `${i + 1}:`]))
+})
 
 test('video waits on a foreground surface, then uses AVPlayer events for its clock', async () => {
   const f = fixture()

@@ -88,7 +88,7 @@ internal class CampusSession(
         client.close()
     }
 
-    private suspend fun <T> inSession(block: suspend () -> T): T = coroutineScope {
+    internal suspend fun <T> inSession(block: suspend () -> T): T = coroutineScope {
         // Keep the caller as parent and let closing the session cancel this operation as well.
         val operation = coroutineContext.job
         val registration = lifetime.invokeOnCompletion { operation.cancel() }

@@ -17,6 +17,7 @@ internal val mobileAccounts by lazy {
             deleteAgentAccountFiles(account)
             clearReportArchives(account)
             com.xjtu.toolbox.zyxf.clearDownloadHistory(account)
+            clearReplayDownloads(account)
         },
     )
 }

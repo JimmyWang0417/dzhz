@@ -1,5 +1,7 @@
 package com.xjtu.toolbox.media
 
+import com.xjtu.toolbox.lms.LmsReplayVideo
+import com.xjtu.toolbox.lms.replayDownloadKey
 import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.serialization.Serializable
@@ -82,6 +84,13 @@ data class DownloadItem(
     /** 可直接 GET 的视频地址；HLS(m3u8) 不受支持，调用方需自行排除 */
     val url: String,
 )
+
+fun LmsReplayVideo.toDownloadItem(key: String? = fileDownloadUrl): DownloadItem? =
+    key?.let { DownloadItem(if (label.contains("instructor", true)) "instructor" else "encoder", it) }
+
+fun List<DownloadTask>.replayDownloadStates(activityId: Int): Map<String, String> =
+    filter { it.activityId == activityId }.sortedBy(DownloadTask::createTime)
+        .associate { replayDownloadKey(it.videoUrl) to it.status }
 
 /** 下载统计信息。 */
 data class DownloadStats(

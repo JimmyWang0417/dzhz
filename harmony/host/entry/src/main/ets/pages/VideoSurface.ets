@@ -1,6 +1,7 @@
 import { audio } from '@kit.AudioKit'
 import { common } from '@kit.AbilityKit'
 import { BusinessError } from '@kit.BasicServicesKit'
+import { fileIo as fs } from '@kit.CoreFileKit'
 import { media } from '@kit.MediaKit'
 import { window } from '@kit.ArkUI'
 import { registerComposeInteropBuilder } from '@cpf-kmp-cmp/compose/src/main/ets/compose/ArkUIView'
@@ -9,6 +10,7 @@ import native from 'libentry.so'
 interface Source {
   revision: number
   url: string
+  localReplay?: string
   live: boolean
   hls: boolean
   position?: number
@@ -60,6 +62,8 @@ function playbackError(code: number): number {
 class Lane {
   private source?: Source
   private player?: media.AVPlayer
+  private file?: fs.File
+  private fileInitialized?: (ready: boolean) => void
   private loaded?: Source
   private surface?: string
   private appliedSurface?: string
@@ -80,6 +84,7 @@ class Lane {
   }
 
   load(source: Source): void {
+    this.finishFileInitialization(false)
     this.source = source
     this.seek = source.position
     this.schedule()
@@ -120,6 +125,7 @@ class Lane {
   }
 
   close(): void {
+    this.finishFileInitialization(false)
     this.source = undefined
     this.surface = undefined
     this.schedule()
@@ -136,8 +142,15 @@ class Lane {
   private fail(source: Source, code: number): void {
     if (this.source !== source || this.failed === source) return
     this.failed = source
+    this.finishFileInitialization(false)
     this.emit(source, playbackError(code))
     this.schedule()
+  }
+
+  private finishFileInitialization(ready: boolean): void {
+    const resume = this.fileInitialized
+    this.fileInitialized = undefined
+    if (resume) resume(ready)
   }
 
   private schedule(): void {
@@ -165,13 +178,18 @@ class Lane {
 
   private async releasePlayer(): Promise<void> {
     const player = this.player
+    const file = this.file
     this.player = undefined
+    this.file = undefined
     this.loaded = undefined
     this.appliedSurface = undefined
     this.appliedOutput = undefined
     this.appliedRate = undefined
     if (player) {
       try { await player.release() } catch (_) {}
+    }
+    if (file) {
+      try { await fs.close(file) } catch (_) {}
     }
   }
 
@@ -183,6 +201,7 @@ class Lane {
       if (this.player === player) this.fail(source, error.code)
     })
     player.on('stateChange', (state: media.AVPlayerState) => {
+      if (this.player === player && state === 'initialized') this.finishFileInitialization(true)
       if (this.player !== player || this.loaded !== source) return
       if (state === 'completed') {
         this.clock(player, source)
@@ -209,9 +228,26 @@ class Lane {
         this.schedule()
       }
     })
-    const mediaSource = media.createMediaSourceWithUrl(source.url, source.headers)
-    if (source.hls) mediaSource.setMimeType(media.AVMimeTypes.APPLICATION_M3U8)
-    await player.setMediaSource(mediaSource)
+    if (source.localReplay) {
+      const file = await fs.open(source.localReplay, fs.OpenMode.READ_ONLY)
+      this.file = file
+      const info = await fs.stat(file.fd)
+      if (!info.isFile() || info.size <= 0) throw new Error('回放文件不可用')
+      if (source !== this.source || !this.surface || this.failed === source) return
+      try {
+        const ready = await new Promise<boolean>((resolve) => {
+          this.fileInitialized = resolve
+          player.fdSrc = { fd: file.fd, offset: 0, length: info.size }
+        })
+        if (!ready) return
+      } finally {
+        this.finishFileInitialization(false)
+      }
+    } else {
+      const mediaSource = media.createMediaSourceWithUrl(source.url, source.headers)
+      if (source.hls) mediaSource.setMimeType(media.AVMimeTypes.APPLICATION_M3U8)
+      await player.setMediaSource(mediaSource)
+    }
     if (source !== this.source || !this.surface || this.failed === source) return
     player.surfaceId = this.surface
     this.appliedSurface = this.surface
@@ -294,7 +330,7 @@ export class VideoSurfaces {
     this.lanes.get(token)?.detach(surface)
   }
 
-  command(name: string, value: string, payload?: string): void {
+  command(name: string, value: string, payload: string | undefined, privateFiles: string): void {
     const token = Number(value)
     if (this.destroyed || !Number.isInteger(token) || token >= 0) return
     if (name === 'videoRelease') {
@@ -307,6 +343,10 @@ export class VideoSurfaces {
     switch (name) {
       case 'videoPrepare':
         const source = JSON.parse(payload) as Source
+        if (source.localReplay && (!localReplayPath(privateFiles, source.localReplay) || source.live || source.hls)) {
+          native.receive(token, 36, source.revision.toString() + ':')
+          return
+        }
         lane.load(source)
         break
       case 'videoOutput':
@@ -331,6 +371,14 @@ export class VideoSurfaces {
     this.lanes.forEach((lane: Lane) => lane.close())
     this.lanes.clear()
   }
+}
+
+function localReplayPath(files: string, path: string): boolean {
+  if (!path.startsWith(files + '/') || /[\\\x00-\x1f\x7f]/.test(path)) return false
+  const parts = path.substring(files.length + 1).split('/')
+  return (parts.length === 2 || parts.length === 3) && /^replays_[0-9a-f]{64}$/.test(parts[0]) &&
+    parts.slice(1).every((part: string) => part.length > 0 && part !== '.' && part !== '..') &&
+    parts[parts.length - 1].endsWith('.mp4')
 }
 
 let currentSurfaces: VideoSurfaces | undefined

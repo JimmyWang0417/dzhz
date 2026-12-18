@@ -13,6 +13,7 @@ internal class PhoneLms(
     private val http: Transport,
     private val identity: LmsIdentity,
     private val files: HarmonyLmsFiles? = null,
+    private val replayDownloads: HarmonyReplayDownloads? = null,
     private val rmsRequest: suspend (LmsReplayRequest.Rms) -> JsonObject?,
 ) : LmsSource {
     private var replayVersion: Long? = null
@@ -204,14 +205,21 @@ internal class PhoneLms(
     override suspend fun htmlToPlainText(html: String) = com.xjtu.toolbox.lms.htmlToPlainText(html)
 
     override val supportsDownload get() = files != null
-    override val supportsVideoQueue = false
+    override val supportsVideoQueue get() = replayDownloads != null
+    override val replayQueueChanges get() = replayDownloads?.manager?.changes
     override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = files?.preview(upload)
     override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult =
         files?.save(job) ?: LmsDownloadResult.Failed
 
     override suspend fun queueReplayVideos(
         courseName: String, activityTitle: String, activityId: Int, videos: List<LmsReplayVideo>,
-    ): Int = throw UnsupportedOperationException("请在思源学堂网页中查看回放")
+    ): Int = replayDownloads?.enqueue(courseName, activityTitle, activityId, videos) ?: 0
 
-    override fun publicPathLabel() = "系统文件选择器中指定的位置"
+    override fun replayQueueKey(activityId: Int, video: LmsReplayVideo): String? = lmsReplayTaskKey(activityId, video)
+
+    override suspend fun replayDownloadStates(activityId: Int): Map<String, String> =
+        replayDownloads?.states(activityId).orEmpty()
+
+    override fun publicPathLabel() = if (replayDownloads == null) "系统文件选择器中指定的位置"
+        else "回放保存在应用内，附件另存到所选位置"
 }

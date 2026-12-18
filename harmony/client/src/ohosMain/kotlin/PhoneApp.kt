@@ -60,6 +60,7 @@ import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
+import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.mobileGateType
 import com.xjtu.toolbox.nav.showsBeforeLogin
@@ -244,7 +245,9 @@ internal fun PhoneApp(rootBack: RootBack) {
             val announcements = remember { PhoneBulletins() }
             LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
-            fun lmsSource(transport: Transport, files: HarmonyLmsFiles? = null) = PhoneLms(transport, lmsIdentity, files) { request ->
+            fun lmsSource(
+                transport: Transport, files: HarmonyLmsFiles? = null, replays: HarmonyReplayDownloads? = null,
+            ) = PhoneLms(transport, lmsIdentity, files, replays) { request ->
                 accounts.withAccount(epoch) { campusPublicClient.readLmsReplay(request) }
             }
             val lms = remember(epoch) { lmsSource(http) }
@@ -349,9 +352,18 @@ internal fun PhoneApp(rootBack: RootBack) {
             DisposableEffect(studyOwner) { onDispose { studyOwner.viewModelStore.clear() } }
             val studyScope = key(studyOwner) { rememberCoroutineScope() }
             val studyHost = remember(studyOwner) { HarmonyStudyHost(epoch, active?.accountId, studyScope) }
-            val foregroundLms = remember(studyHost, foreground) {
+            val replayScope = key(studyOwner, loggedIn, identity.unavailable) { rememberCoroutineScope() }
+            val replayDownloads = remember(replayScope) {
+                val owner = active?.accountId
+                if (owner == null || !loggedIn || identity.unavailable) null else {
+                    HarmonyReplayDownloads(accounts, epoch, owner, replayScope) { activity ->
+                        withContext(Dispatchers.Main.immediate) { lmsSource(foreground).activityDetail(activity) }
+                    }
+                }
+            }
+            val foregroundLms = remember(studyHost, foreground, replayDownloads) {
                 val files = active?.accountId?.let { HarmonyLmsFiles(accounts, epoch, it, studyHost.files) }
-                lmsSource(foreground, files)
+                lmsSource(foreground, files, replayDownloads)
             }
             val study: ZyxfBrowseViewModel = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = studyOwner) {
                 ZyxfBrowseViewModel(studyHost)
@@ -1137,11 +1149,33 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         current == AppRoute.Zyxf && tab != null ->
                                             ZyxfTabContent(study, scrollBehavior, top, bottom, ::locateDownload)
                                         current == AppRoute.Zyxf -> ZyxfStandalonePage(study, ::back, ::locateDownload)
-                                        current is AppRoute.DownloadManager -> DownloadManagerScreen(
-                                            host = null, files = studyHost.files, onBack = ::back,
-                                            focusFileUri = current.focusFileUri,
-                                            dirInfo = DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
-                                        )
+                                        current is AppRoute.DownloadManager -> {
+                                            var playing by remember(replayDownloads) { mutableStateOf<VideoPlayRequest?>(null) }
+                                            val localPlayer = remember(replayDownloads) {
+                                                HarmonyVideoPlayer(
+                                                    allowLocalReplay = { replayDownloads?.canPlayLocal(it) == true },
+                                                    ownsAccount = { replayDownloads != null &&
+                                                        active?.accountId?.let { accounts.ownsSession(epoch, it) } == true },
+                                                )
+                                            }
+                                            val playback = playing
+                                            if (playback != null) {
+                                                localPlayer.Play(playback) { playing = null }
+                                            } else {
+                                                DownloadManagerScreen(
+                                                    host = replayDownloads?.manager, files = studyHost.files, onBack = ::back,
+                                                    focusFileUri = current.focusFileUri,
+                                                    dirInfo = replayDownloads?.directoryInfo
+                                                        ?: DownloadDirInfo("在系统文件选择器中指定的位置", emptyList()),
+                                                    onPlayTask = replayDownloads?.let { downloads -> { task ->
+                                                        scope.action {
+                                                            val request = downloads.playback(task)
+                                                            if (request != null) playing = request else Host.notify("本机没有这个回放文件")
+                                                        }
+                                                    } },
+                                                )
+                                            }
+                                        }
                                         current == AppRoute.Library -> {
                                             val library = remember(epoch, active?.accountId) {
                                                 PhoneLibrary(accounts, epoch, active?.accountId, windowScope)

@@ -114,6 +114,13 @@ interface LmsSource {
      */
     suspend fun replayDownloadStates(activityId: Int): Map<String, String> = emptyMap()
 
+    /** Key used by this queue for the same replay across signed URL changes. */
+    fun replayQueueKey(activityId: Int, video: LmsReplayVideo): String? =
+        video.fileDownloadUrl?.let(::replayDownloadKey)
+
+    /** Local queues can publish changes without polling the task store. */
+    val replayQueueChanges: kotlinx.coroutines.flow.Flow<Unit>? get() = null
+
     /** 「下载到哪儿」的展示用前缀（批下对话框与结果卡上那句话要它），各端给各自的真实位置。 */
     fun publicPathLabel(): String
 }
