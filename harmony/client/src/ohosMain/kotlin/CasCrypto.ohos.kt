@@ -120,7 +120,7 @@ private fun requireSpkiEnvelope(spki: ByteArray) {
     require(length == (spki.size - headerSize).toLong() && spki[headerSize] == 0x30.toByte()) { error }
 }
 
-private inline fun <T> MemScope.withCryptoInput(
+internal inline fun <T> MemScope.withCryptoInput(
     bytes: ByteArray,
     block: (CPointer<Crypto_DataBlob>) -> T,
 ): T {
@@ -136,7 +136,7 @@ private inline fun <T> MemScope.withCryptoInput(
     }
 }
 
-private inline fun MemScope.cryptoOutput(
+internal inline fun MemScope.cryptoOutput(
     operation: String,
     block: (CPointer<Crypto_DataBlob>) -> OH_Crypto_ErrCode,
 ): ByteArray {
@@ -153,7 +153,7 @@ private inline fun MemScope.cryptoOutput(
     }
 }
 
-private fun checkCrypto(operation: String, status: OH_Crypto_ErrCode) {
+internal fun checkCrypto(operation: String, status: OH_Crypto_ErrCode) {
     check(status == CRYPTO_SUCCESS) { "$operation failed (Crypto Framework error $status)" }
 }
 

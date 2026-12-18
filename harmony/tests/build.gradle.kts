@@ -17,11 +17,11 @@ val campusSources = tasks.register<Sync>("campusSources") {
     from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         include(file("../cas-sources.txt").readLines())
-        include("**/auth/CasJvmCrypto.kt")
+        include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
     from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
-        include("**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
+        include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
     }
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../data/src/commonMain/kotlin") {

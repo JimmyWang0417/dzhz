@@ -2,21 +2,9 @@ package com.xjtu.toolbox.plugin
 
 import com.xjtu.toolbox.util.toHex
 import java.io.File
-import java.security.KeyFactory
+import com.xjtu.toolbox.plugin.api.PluginApi
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
 import java.util.zip.ZipFile
-
-/** 一次检查完的插件包：清单、运行时形态、签名者指纹、声明过的文件。 */
-internal class InspectedPackage(
-    val manifest: PluginPackageManifest,
-    val runtime: PluginManifest,
-    /** 公钥 SPKI 的 sha256，TOFU 用它认「同一个作者」。 */
-    val signerSha256: String,
-    val files: Map<String, PluginFileEntry>,
-)
 
 /**
  * 插件 zip 包的读写：验签、核对 [PluginPackageManifest.files]、解压。
@@ -31,78 +19,21 @@ internal object PluginPackages {
     fun isSafePath(path: String) = isSafePluginPath(path)
 
     /** 打开包、验签、核对文件；返回检查结果。任何一步失败都抛 [IllegalArgumentException]。 */
-    fun inspect(packageFile: File): InspectedPackage {
-        ZipFile(packageFile).use { zip ->
-            val entries = zip.entries().asSequence().toList()
-            require(entries.isNotEmpty()) { "插件包是空的" }
-            validatePluginEntries(entries.map { it.name })
-
-            val manifestEntry = zip.getEntry(PACKAGE_MANIFEST_NAME)
-                ?: throw IllegalArgumentException("插件包根目录缺少 $PACKAGE_MANIFEST_NAME")
-            val signatureEntry = zip.getEntry(PACKAGE_SIGNATURE_NAME)
-                ?: throw IllegalArgumentException("插件包根目录缺少 $PACKAGE_SIGNATURE_NAME")
-            val manifestBytes = zip.getInputStream(manifestEntry).use { it.readBytes() }
-            val signatureText = zip.getInputStream(signatureEntry).use { it.readBytes().toString(Charsets.UTF_8) }
-
-            val manifest = parsePackageManifest(manifestBytes)
-            validatePackageManifest(manifest)
-
-            val signerSha256 = verifySignature(manifestBytes, signatureText, manifest.pubkey)
-            verifyFiles(zip, manifest)
-
-            return InspectedPackage(
-                manifest = manifest,
-                runtime = manifest.toRuntimeManifest(),
-                signerSha256 = signerSha256,
-                files = manifest.files.associateBy { it.path },
-            )
-        }
+    fun inspect(packageFile: File): InspectedPackage = ZipFile(packageFile).use { zip ->
+        inspectPluginPackage(zip.entries().asSequence().take(MAX_PACKAGE_ENTRIES + 1).map { it.name }.toList(),
+            PluginApi.VERSION, zip.reader())
     }
 
-    /** 验签，返回公钥 SPKI 的 sha256（十六进制）。 */
-    fun verifySignature(manifestBytes: ByteArray, signatureText: String, pubkeyBase64: String): String {
-        val keyBytes = decodeBase64(pubkeyBase64, "pubkey")
-        val signatureBytes = decodeBase64(signatureText.filterNot { it.isWhitespace() }, PACKAGE_SIGNATURE_NAME)
-        val publicKey = runCatching {
-            KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(keyBytes))
-        }.getOrElse { throw IllegalArgumentException("pubkey 不是有效的 ECDSA 公钥：${it.message}") }
-        val verifier = Signature.getInstance("SHA256withECDSA").apply {
-            initVerify(publicKey)
-            update(manifestBytes)
-        }
-        require(runCatching { verifier.verify(signatureBytes) }.getOrDefault(false)) {
-            "签名校验失败：清单被改过，或者不是这把公钥签的"
-        }
-        return sha256Hex(keyBytes)
-    }
-
-    /** 逐条核对 files：存在、大小对、sha256 对。 */
-    fun verifyFiles(zip: ZipFile, manifest: PluginPackageManifest) {
-        var total = 0L
-        manifest.files.forEach { declared ->
-            val entry = zip.getEntry(declared.path)
-                ?: throw IllegalArgumentException("插件包缺少 ${declared.path}")
-            require(!entry.isDirectory) { "${declared.path} 是目录，不是文件" }
-            var size = 0L
-            val digest = MessageDigest.getInstance("SHA-256")
-            zip.getInputStream(entry).use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    size += read
-                    require(size <= MAX_PACKAGE_BYTES) { "插件包解压后超过 32 MB" }
-                    digest.update(buffer, 0, read)
-                }
+    private fun ZipFile.reader() = PluginEntryReader { name, consume ->
+        val entry = requireNotNull(getEntry(name)) { "插件包缺少 $name" }
+        require(!entry.isDirectory) { "$name 是目录，不是文件" }
+        getInputStream(entry).use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                consume(buffer, count)
             }
-            require(size == declared.size) {
-                "${declared.path} 大小不符（清单写 ${declared.size}，实际 $size）"
-            }
-            require(toHex(digest.digest()) == declared.sha256) {
-                "${declared.path} 的 sha256 不符，包内容被改过"
-            }
-            total += size
-            require(total <= MAX_PACKAGE_BYTES) { "插件包解压后超过 32 MB" }
         }
     }
 
@@ -122,27 +53,10 @@ internal object PluginPackages {
     }
 
     private fun copyEntry(zip: ZipFile, declared: PluginFileEntry, out: File) {
-        val entry = zip.getEntry(declared.path)
-            ?: throw IllegalArgumentException("插件包缺少 ${declared.path}")
         out.parentFile?.mkdirs()
-        var size = 0L
-        val digest = MessageDigest.getInstance("SHA-256")
         try {
-            zip.getInputStream(entry).use { input ->
-                out.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        size += read
-                        require(size <= MAX_PACKAGE_BYTES) { "插件包解压后超过 32 MB" }
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                    }
-                }
-            }
-            require(size == declared.size && toHex(digest.digest()) == declared.sha256) {
-                "${declared.path} 解压后校验失败"
+            out.outputStream().use { output ->
+                verifyPluginEntry(zip.reader(), declared) { bytes, count -> output.write(bytes, 0, count) }
             }
             out.setReadOnly()
         } catch (t: Throwable) {
@@ -156,10 +70,4 @@ internal object PluginPackages {
 
     /** 单纯把字节转十六进制（别再 hash 一遍——[MessageDigest.digest] 返回的已经是摘要）。 */
     fun toHex(bytes: ByteArray): String = bytes.toHex()
-
-    private fun decodeBase64(text: String, what: String): ByteArray = try {
-        Base64.getDecoder().decode(text.trim())
-    } catch (e: IllegalArgumentException) {
-        throw IllegalArgumentException("$what 不是合法的 Base64")
-    }
 }

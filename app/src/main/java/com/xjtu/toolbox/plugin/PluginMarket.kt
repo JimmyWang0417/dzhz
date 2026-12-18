@@ -21,7 +21,7 @@ internal object PluginMarket {
     private const val CACHE_FILE = "plugin_market_index.json"
 
     @Volatile
-    private var memory: Pair<String, MarketIndex>? = null
+    private var catalog: PluginCatalog? = null
 
     private val client by lazy {
         HttpClients.base.newBuilder()
@@ -32,33 +32,22 @@ internal object PluginMarket {
             .build()
     }
 
-    /** 拉到的目录；[staleReason] 非空表示这次请求失败、用的是上次缓存，内容是失败原因。 */
-    class Loaded(val index: MarketIndex, val staleReason: String? = null)
+    fun cached(url: String): MarketIndex? = catalog?.cached(url)
 
-    /** 内存里已有的那份，进页面时先拿它垫上，不闪空态。 */
-    fun cached(url: String): MarketIndex? = memory?.takeIf { it.first == url }?.second
-
-    suspend fun load(context: Context, force: Boolean): Loaded = withContext(Dispatchers.IO) {
-        val url = PluginSettings.indexUrl(context)
-        if (!force) cached(url)?.let { return@withContext Loaded(it) }
-        val disk = File(context.cacheDir, CACHE_FILE)
-        val diskIndex = runCatching {
-            disk.readText().takeIf { it.startsWith("$url\n") }?.substringAfter('\n')?.let(MarketIndexParser::parse)
-        }.getOrNull()
-        // 解析也在回退范围内：返回 200 却是登录页 / HTML 时同样退回上次的目录
-        val (text, index) = try {
-            val body = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
-                if (!r.isSuccessful) throw IOException("目录加载失败（HTTP ${r.code}）")
-                r.body?.string().orEmpty()
-            }
-            body to MarketIndexParser.parse(body)
-        } catch (e: IOException) {
-            diskIndex?.let { return@withContext Loaded(it, failureReason(e) + "，显示的是上次的目录") }
-            throw IOException(failureReason(e), e)
+    private fun catalog(context: Context): PluginCatalog = catalog ?: synchronized(this) {
+        catalog ?: run {
+            val disk = File(context.cacheDir, CACHE_FILE)
+            PluginCatalog({ disk.readText() }, { disk.writeText(it) }, ::failureReason) { url, accept ->
+                client.newCall(Request.Builder().url(url).header("Accept", accept).build()).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("目录加载失败（HTTP ${r.code}）")
+                    r.body?.string().orEmpty()
+                }
+            }.also { catalog = it }
         }
-        memory = url to index
-        runCatching { disk.writeText("$url\n$text") }
-        Loaded(index)
+    }
+
+    suspend fun load(context: Context, force: Boolean): PluginCatalog.Loaded = withContext(Dispatchers.IO) {
+        catalog(context).load(PluginCatalogSettings.url, force)
     }
 
     /** 下载插件包并核对整包 sha256；主地址失败依次试镜像。返回临时文件，交给 [PluginManager.inspectFile]。 */
