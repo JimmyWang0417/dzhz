@@ -99,9 +99,10 @@ internal class ScheduleCalendarSync(
                 }
                 val id = writer.write(change, expected.isCurrent)
                 if (!expected.isCurrent()) return@run
-                check(id > 0 && (change.previous == null || change.previous.eventId == id))
+                val previous = change.previous
+                check(id > 0 && (previous == null || previous.eventId == id))
                 host.onSystemCalendarChanged()
-                showBriefMessage(if (change.previous == null) "已新增到系统日历" else "已更新系统日历")
+                showBriefMessage(if (previous == null) "已新增到系统日历" else "已更新系统日历")
             } finally {
                 review = null
             }
