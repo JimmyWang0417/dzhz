@@ -286,7 +286,11 @@ fun BrowserScreen(
                     "当前系统 WebView 不支持独立网页会话，请更新后重试。"
                 }
             } else if (!WebViewAccountStorage.awaitReady(context, requireConfirmed = requireConfirmedStorage)) {
-                storageWarning = "网页存储清理未确认，当前网页可能保留旧登录状态。校园业务请从应用对应入口重新打开。"
+                storageWarning = if (requireConfirmedStorage) {
+                    "当前系统 WebView 无法确认本地存储已清空，如遇登录状态异常请重新进入。（点击关闭）"
+                } else {
+                    "网页存储清理未确认，当前网页可能保留旧登录状态。（点击关闭）"
+                }
             }
             check(epoch == com.xjtu.toolbox.account.AccountContext.switchEpoch) { "账号已切换，请重新打开网页。" }
             if (policy != null) {
@@ -933,7 +937,11 @@ fun BrowserScreen(
             )
             storageWarning?.let { message ->
                 Surface(
-                    modifier = Modifier.align(Alignment.TopCenter).padding(padding).padding(12.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(padding)
+                        .padding(12.dp)
+                        .clickable { storageWarning = null },
                     shape = RoundedCornerShape(14.dp),
                     color = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
                 ) {

@@ -34,6 +34,11 @@ object AppChangelog {
      * 新增版本只在最前面追加即可。
      */
     val ENTRIES: List<Pair<String, VersionChangelog>> = listOf(
+        "6.6.7" to VersionChangelog(
+            items = listOf(
+                "🛠️" to "修复旧版 Android 系统 WebView 无法打开校内内置网页的问题",
+            ),
+        ),
         "6.6.6" to VersionChangelog(
             items = listOf(
                 "🪶" to "终则有始，天行也。",
