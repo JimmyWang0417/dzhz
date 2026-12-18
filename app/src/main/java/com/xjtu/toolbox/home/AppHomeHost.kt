@@ -31,8 +31,7 @@ import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.SeamlessCardSource
 import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
-import com.xjtu.toolbox.schedule.ScheduleCache
-import com.xjtu.toolbox.schedule.toCustomCourse
+import com.xjtu.toolbox.schedule.RoomCustomCourseStore
 import com.xjtu.toolbox.util.toJavaTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -65,100 +64,56 @@ internal fun rememberAppHome(
 ): AppHome {
     val context = LocalContext.current
     val campusNow = com.xjtu.toolbox.ui.rememberCampusNow()
-    var reminderAccount by remember { mutableStateOf<String?>(null) }
-    // ── 仪表盘数据：下一节日程 + 校园卡余额缓存（供 Hero 重点信息区使用）──
-    var scheduleFocus by remember { mutableStateOf(MobileHomeSchedule()) }
-    var mealHint by remember { mutableStateOf<String?>(null) }
-    val cardPrefs = if (demo == null) remember(AccountContext.activeAccountId) { CampusCardCache.cardPrefs(context) } else null
-    var cachedBalance by remember { mutableStateOf(cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f) }
-    var cachedDailyRate by remember { mutableStateOf(cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f) }
-
-    if (cardPrefs != null) LaunchedEffect(loginState.campusCardCacheVersion) {
-        cachedBalance = cardPrefs.getFloat("card_balance_cache", -1f)
-        cachedDailyRate = cardPrefs.getFloat("card_daily_rate_cache", -1f)
+    val account = AccountContext.activeAccountId
+    val epoch = AccountContext.switchEpoch
+    val cardPrefs = if (demo == null) remember(account) { CampusCardCache.cardPrefs(context, account) } else null
+    val revision = Triple(HomeSignals.scheduleVersion, HomeSignals.statsVersion, loginState.campusCardCacheVersion)
+    val card = remember(cardPrefs, demo, revision, campusNow) {
+        MobileHomeCardCache(
+            cardPrefs?.getFloat("card_balance_cache", -1f) ?: demo?.student?.cardInfo?.balance?.toFloat() ?: -1f,
+            cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f,
+        )
     }
-
-    // key 上 HomeSignals.scheduleVersion：日程页同步/下拉刷新落了新课后会 bump 它，
-    // 这里跟着重读课表缓存，Hero 的「下一项安排」不用退出重登才更新。
-    LaunchedEffect(loginState.accountId, demo?.scheduleRevision ?: HomeSignals.scheduleVersion, campusNow) {
-        if (demo != null) {
-            scheduleFocus = scheduleFocus.copy(
-                weekNumber = demo.schoolCalendar.currentTerm.currentWeek(campusNow.date),
-                next = demo.nextUp(campusNow),
-                loaded = true,
+    val dashboard = if (demo != null) {
+        val booking = demo.library.currentBooking.collectAsState(initial = demo.library.bookingInfo()).value
+        var next by remember(demo) { mutableStateOf<HomeNextUp?>(null) }
+        LaunchedEffect(demo, demo.scheduleRevision, campusNow) { next = demo.nextUp(campusNow) }
+        remember(demo, booking, demo.scheduleRevision, campusNow, next, com.xjtu.toolbox.game.GameStore.version) {
+            MobileDashboard(
+                schedule = MobileHomeSchedule(
+                    weekNumber = demo.schoolCalendar.currentTerm.currentWeek(campusNow.date),
+                    next = next, loaded = true,
+                ),
+                stats = demo.homeStats(),
             )
-            return@LaunchedEffect
         }
-        if (reminderAccount != loginState.accountId) {
-            reminderAccount = loginState.accountId
-            scheduleFocus = MobileHomeSchedule()
-            mealHint = null
+    } else {
+        val first = remember(account, epoch) { HomeStats.snapshot(context, account) }
+        val data = rememberMobileDashboard(
+            owner = epoch, accountId = account, now = campusNow,
+            revision = revision, calendarRevision = campusNow, io = Dispatchers.IO,
+            cache = { DataCache(context, account) },
+            custom = { RoomCustomCourseStore(com.xjtu.toolbox.data.AppDatabase.getInstance(context).customCourseDao()) },
+            calendar = { from, to -> com.xjtu.toolbox.calendar.SystemCalendar.events(context, from, to) },
+            holidays = { HolidayApi.peekCached(it) },
+            snapshot = { CampusCardCache.load(context, account) },
+            notices = { com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries },
+            shelf = { com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll() },
+            initialStats = { first },
+            current = { AccountContext.activeAccountId == account && AccountContext.switchEpoch == epoch },
+        )
+        LaunchedEffect(epoch, account, data.schedule.next) {
+            val focus = data.schedule.next
+            HomeSignals.scheduleReminder = focus?.startAt?.let { HomeSignals.ScheduleFocus(focus.title, it.toJavaTime()) }
         }
-        if (loginState.accountId.isEmpty()) return@LaunchedEffect
-        // 账号切换：先清旧账号的提醒与校园卡缓存内存态，再从新账号命名空间重读
-        cachedBalance = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
-        cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
-        val loadedFocus = withContext(Dispatchers.IO) {
-            try {
-                val dataCache = DataCache(context)
-                // 本学期统一认 readCurrentTerm：学期列表第一个可能是教务已挂出的下学期
-                val schedule = ScheduleCache.readCurrentTermSchedule(dataCache)
-                    ?: return@withContext MobileHomeSchedule(loaded = true, missing = true)
-                val termCode = schedule.code
-                val savedCourses = try {
-                    com.xjtu.toolbox.data.AppDatabase.getInstance(context)
-                        .customCourseDao().getByTerm(AccountContext.activeAccountId ?: "", termCode)
-                        .map { it.toCustomCourse() }
-                } catch (_: Exception) { emptyList() }
-                val calendarEvents = if (schedule.start != null) {
-                    val (from, to) = HomeHero.calendarWindow(campusNow.date)
-                    com.xjtu.toolbox.calendar.SystemCalendar.events(context, from, to)
-                } else emptyList()
-                HomeHero.mobileFocus(schedule, savedCourses, calendarEvents, HolidayApi.peekCached(dataCache).keys, campusNow)
-            } catch (_: Exception) {
-                MobileHomeSchedule(loaded = true, missing = true)
+        var saved by remember(account, epoch) { mutableStateOf(first) }
+        LaunchedEffect(epoch, account, data.stats) {
+            if (saved != data.stats && AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == account) {
+                withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, data.stats, account) }
+                saved = data.stats
             }
         }
-        scheduleFocus = loadedFocus
-        // 饭点推荐只读本地校园卡流水，在 IO 线程算好，首页读的是结果
-        mealHint = withContext(Dispatchers.IO) {
-            runCatching {
-                mobileMealHint(CampusCardCache.load(context), campusNow)
-            }.getOrNull()
-        }
-        // 提醒评估在 MainScreen 层跑，够不到这里的状态，用共享信号带过去。
-        val focus = loadedFocus.next
-        HomeSignals.scheduleReminder = focus?.startAt?.let { HomeSignals.ScheduleFocus(focus.title, it.toJavaTime()) }
-    }
-
-    // 首帧就显示上次的内容，不从空白跳过来；冷启动时已在后台读进内存（见 HomeStats.preloadSnapshot）
-    val demoBooking = demo?.library?.currentBooking?.collectAsState(initial = demo.library.bookingInfo())?.value
-    var homeStats by remember(loginState.accountId) { mutableStateOf(demo?.homeStats() ?: HomeStats.snapshot(context)) }
-    LaunchedEffect(
-        loginState.accountId,
-        loginState.campusCardCacheVersion,
-        HomeSignals.statsVersion,
-        demoBooking,
-        com.xjtu.toolbox.game.GameStore.version,
-        campusNow.date,
-        campusNow.hour,
-        campusNow.minute,
-    ) {
-        if (demo != null) {
-            homeStats = demo.homeStats()
-            return@LaunchedEffect
-        }
-        val term = withContext(Dispatchers.IO) {
-            runCatching { ScheduleCache.readCurrentTerm(DataCache(context)) }.getOrNull()
-        }
-        val fresh = HomeStats.collect(context, term)
-        if (fresh != homeStats) {
-            homeStats = fresh
-            withContext(Dispatchers.IO) { HomeStats.saveSnapshot(context, fresh) }
-        }
-        // 校园卡由 refresher 写进 CampusCardCache 的 prefs，不经过 homeStats，单独重读一次。
-        cachedBalance = cardPrefs?.getFloat("card_balance_cache", -1f) ?: -1f
-        cachedDailyRate = cardPrefs?.getFloat("card_daily_rate_cache", -1f) ?: -1f
+        data
     }
 
     val audience = if (demo != null) AccountType.UNDERGRADUATE else loginState.accountType
@@ -209,11 +164,11 @@ internal fun rememberAppHome(
             fallbackName = loginState.activeUsername,
             inboxAccountId = AccountContext.activeAccountId,
             loggedIn = isLoggedIn,
-            schedule = scheduleFocus,
-            mealHint = mealHint,
+            schedule = dashboard.schedule,
+            mealHint = dashboard.mealHint,
             classDndEnabled = { AutoDndScheduler.isEnabled(context) },
-            stats = homeStats,
-            card = MobileHomeCardCache(cachedBalance, cachedDailyRate),
+            stats = dashboard.stats,
+            card = card,
             bulletins = bulletinItems,
             navigate = onNavigate,
             courses = onNavigateToCourses,

@@ -14,7 +14,6 @@ import com.xjtu.toolbox.feedback.*
 import com.xjtu.toolbox.nav.MobileJudge
 import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.game.MobileGame
-import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.OhosGameAudio
 import com.xjtu.toolbox.game.board.LeaderboardApi
 import com.xjtu.toolbox.game.board.LeaderboardHost
@@ -728,36 +727,62 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         // HomeTopBar collapses from HomeScreen's own scroll state.
                                         // Without a measured MIUIX TopAppBar its nested connection
                                         // has no collapse limit and consumes every upward drag.
-                                        current == AppRoute.Main -> MobileHomePage(
-                                            host = PhoneHome(
-                                                publicStats, homeRefresh.takeIf { homeReady },
-                                                homeAccount?.accountType ?: AccountType.UNDERGRADUATE,
-                                                homeAccount?.nickname,
-                                                schedule.takeIf { homeAccount != null }, campusCard, announcements, ::open,
-                                                { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
-                                                { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
-                                                { homeSettings.value = true },
-                                                paymentCode = {
-                                                    homeAccount?.takeIf { homeReady && accounts.canRefreshSilently(epoch, it.accountId) }
-                                                        ?.let { accounts.paymentCode(epoch, interactive = false).getBarCode() }
+                                        current == AppRoute.Main -> {
+                                            val now = com.xjtu.toolbox.ui.rememberCampusNow()
+                                            val owner = homeAccount?.accountId?.takeIf { homeReady && schedule.isLoggedIn }
+                                            val snapshot = owner?.let { campusCard.homeSnapshot(it) }
+                                            val dashboard = rememberMobileDashboard(
+                                                owner = schedule, accountId = owner, now = now,
+                                                revision = schedule.cacheRevision.collectAsState().value to snapshot,
+                                                calendarRevision = PhoneCalendar.changes.collectAsState().value,
+                                                io = Dispatchers.Default,
+                                                cache = { owner?.let { schedule.screenCache } },
+                                                custom = { schedule.customCourses },
+                                                calendar = schedule::systemCalendarEvents,
+                                                holidays = schedule.holidays::peekCached,
+                                                snapshot = { snapshot },
+                                                notices = { NoticeWatchBinding.state.card().entries },
+                                                shelf = { textbookShelf.observeAll() },
+                                                publicStats = publicStats,
+                                                current = schedule.captureSession(),
+                                            )
+                                            MobileHomePage(
+                                                host = rememberMobileHome(
+                                                    refresh = homeRefresh.takeIf { homeReady },
+                                                    today = now.date, audience = accountType,
+                                                    nickname = homeAccount?.nickname, fullName = null,
+                                                    fallbackName = owner, inboxAccountId = owner, loggedIn = owner != null,
+                                                    schedule = dashboard.schedule, mealHint = dashboard.mealHint,
+                                                    stats = dashboard.stats, card = MobileHomeCardCache.fromSnapshot(snapshot, now.date),
+                                                    bulletins = announcements.visible, navigate = ::open,
+                                                    courses = { navigator.selectTab(mainTabs, BottomTab.COURSES, ::open) },
+                                                    profile = { navigator.selectTab(mainTabs, BottomTab.PROFILE, ::open) },
+                                                    settings = { homeSettings.value = true },
+                                                    dial = com.xjtu.toolbox.platform.rememberPhoneDialer(),
+                                                    onBulletinDismiss = announcements::dismiss,
+                                                    onBulletinTap = announcements::onHeroTap,
+                                                    paymentCode = {
+                                                        homeAccount?.takeIf { homeReady && accounts.canRefreshSilently(epoch, it.accountId) }
+                                                            ?.let { accounts.paymentCode(epoch, interactive = false).getBarCode() }
+                                                    },
+                                                ),
+                                                extraBottomPadding = bottom, contentTopPadding = top,
+                                                contentTopShift = insets.contentTopShift,
+                                                settings = homeSettings,
+                                                search = search,
+                                                accountType = accountType,
+                                                onRoute = ::open,
+                                                onInbox = { open(AppRoute.Inbox) },
+                                                onOpenUrl = ::external,
+                                                onOpenWithWebVpn = { url ->
+                                                    scope.action { web(vpn.toVpnUrl(url)) }
                                                 },
-                                            ),
-                                            extraBottomPadding = bottom, contentTopPadding = top,
-                                            contentTopShift = insets.contentTopShift,
-                                            settings = homeSettings,
-                                            search = search,
-                                            accountType = accountType,
-                                            onRoute = ::open,
-                                            onInbox = { open(AppRoute.Inbox) },
-                                            onOpenUrl = ::external,
-                                            onOpenWithWebVpn = { url ->
-                                                scope.action { web(vpn.toVpnUrl(url)) }
-                                            },
-                                            onAskAgent = {
-                                                AgentPendingPrompt.set(it, draftOnly = true)
-                                                open(AppRoute.Agent)
-                                            },
-                                        )
+                                                onAskAgent = {
+                                                    AgentPendingPrompt.set(it, draftOnly = true)
+                                                    open(AppRoute.Agent)
+                                                },
+                                            )
+                                        }
                                         current == browserPage -> browser?.let { page ->
                                             val visible = navigator.current == browserPage && identity.ready && !identity.unavailable
                                             val darkTheme = LocalIsDarkTheme.current
@@ -1303,110 +1328,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PhoneHome(
-    publicStats: Map<String, HomeStat>,
-    refresh: MobileHomeRefresh?,
-    audience: AccountType,
-    nickname: String?,
-    schedule: PhoneScheduleHost?,
-    campusCard: PhoneCard,
-    announcements: MobileBulletins,
-    open: (AppRoute) -> Unit,
-    courses: () -> Unit,
-    profile: () -> Unit,
-    settings: () -> Unit,
-    paymentCode: suspend () -> String?,
-): HomeHost {
-    val now = com.xjtu.toolbox.ui.rememberCampusNow()
-    val visible = LocalPageVisible.current.value
-    // 只读当前教务会话的内存缓存。回到首页时重读，不为首页额外请求教务。
-    val cacheRevision = schedule?.cacheRevision?.collectAsState()?.value
-    val sessionReady = schedule?.isLoggedIn == true
-    val term = remember(schedule, sessionReady, visible, now, cacheRevision) {
-        schedule?.takeIf { sessionReady }?.let {
-            ScheduleCache.readCurrentTermSchedule(it.screenCache)
-        }
-    }
-    val custom = if (schedule != null && term != null) {
-        remember(schedule, term.code) {
-            schedule.customCourses.observeByTerm(schedule.accountId, term.code)
-        }.collectAsState(initial = emptyList()).value
-    } else emptyList()
-    val calendarRevision by PhoneCalendar.changes.collectAsState()
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val calendarEvents = key(schedule, visible, now.date, calendarRevision) {
-        produceState(emptyList<SystemCalendarEvent>(), lifecycle, term?.start) {
-            if (visible && schedule != null && term?.start != null) {
-                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    try {
-                        val (from, to) = HomeHero.calendarWindow(now.date)
-                        value = schedule.systemCalendarEvents(from, to)
-                        awaitCancellation()
-                    } finally {
-                        value = emptyList()
-                    }
-                }
-            }
-        }.value
-    }
-    val focus = remember(now, schedule, term, custom, calendarEvents, visible, cacheRevision) {
-        HomeHero.mobileFocus(
-            term, custom, calendarEvents,
-            holidayDates = schedule?.takeIf { term?.start != null }?.let {
-                runCatching { it.holidays.peekCached(it.screenCache).keys }.getOrDefault(emptySet())
-            }.orEmpty(),
-            now = now,
-        )
-    }
-    val snapshot = schedule?.takeIf { sessionReady }?.let { campusCard.homeSnapshot(it.accountId) }
-    val games = remember(GameStore.version) { MobileHomeSummaries.recentGames() }
-    val stats = remember(schedule, sessionReady, snapshot, now, visible, cacheRevision, publicStats, games) {
-        buildMap {
-            games?.let { put(AppRoute.Games.id, it) }
-            if (schedule == null || !sessionReady) {
-                putAll(publicStats)
-                return@buildMap
-            }
-            val cache = schedule.screenCache
-            putAll(MobileHomeSummaries.collect(cache))
-            putAll(publicStats)
-            putAll(HomeScheduleStats.of(cache, ScheduleCache.readCurrentTerm(cache), now.date))
-            if (snapshot != null) put(AppRoute.CampusCard.id, MobileHomeSummary.cardStat(snapshot))
-        }
-    }
-    val card = remember(snapshot, now.date) { MobileHomeCardCache.fromSnapshot(snapshot, now.date) }
-    val dial = com.xjtu.toolbox.platform.rememberPhoneDialer()
-    return key(schedule, dial) {
-        rememberMobileHome(
-            refresh = refresh,
-            paymentCode = paymentCode,
-            today = now.date,
-            audience = audience,
-            nickname = nickname,
-            fullName = null,
-            fallbackName = schedule?.accountId,
-            inboxAccountId = schedule?.accountId,
-            loggedIn = schedule != null,
-            schedule = focus,
-            mealHint = remember(snapshot, now.date, now.hour) {
-                mobileMealHint(snapshot, now)
-            },
-            stats = stats,
-            card = card,
-            bulletins = announcements.visible,
-            navigate = open,
-            courses = courses,
-            profile = profile,
-            settings = settings,
-            dial = dial,
-            onBulletinDismiss = announcements::dismiss,
-            onBulletinTap = announcements::onHeroTap,
-            showGlances = sessionReady,
-        )
     }
 }
 

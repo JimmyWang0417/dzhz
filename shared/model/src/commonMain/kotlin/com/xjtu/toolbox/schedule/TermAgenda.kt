@@ -68,6 +68,17 @@ class TermAgenda(
             } catch (_: Exception) {
                 emptyList()
             }
+            return fromCache(cache, term, own, holidays, rememberCourseNames)
+        }
+
+        /** 已订阅自建课程的页面可直接传入当前快照，避免再查询一次。 */
+        fun fromCache(
+            cache: ScheduleCacheStore,
+            term: String,
+            own: List<CourseItem>,
+            holidays: Map<LocalDate, String>,
+            rememberCourseNames: Boolean = true,
+        ): TermAgenda {
             val school = ScheduleCache.readCourses(cache, term, rememberCourseNames)
             val courses = school.orEmpty() + own
             val start = ScheduleCache.readStartDate(cache, term)

@@ -5,13 +5,10 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.data.DataCache
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.notification.GradeCursorStore
-import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.home.HomeLine
 import kotlinx.coroutines.flow.first
-import kotlinx.datetime.isoDayNumber
-import kotlinx.datetime.minus
 
 /**
  * 首页各功能的「当前状态」采集器（`:app` 这一端：读本机缓存）。
@@ -118,8 +115,7 @@ object HomeStats {
     private var held: Held? = null
 
     /** 上次 [collect] 的完整结果，冷启动首帧直接显示。内存里有当前账号的就不读盘。 */
-    fun snapshot(context: Context): Map<String, HomeStat> {
-        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+    fun snapshot(context: Context, account: String? = AccountContext.activeAccountId): Map<String, HomeStat> {
         held?.takeIf { it.accountId == account }?.let { return it.stats }
         val stats = runCatching { DataCache(context, account).read<Map<String, HomeStat>>(SNAPSHOT_KEY, MobileHomeSummaries.PUSHED_TTL_MS) }
             .getOrNull().orEmpty()
@@ -132,8 +128,7 @@ object HomeStats {
         snapshot(context)
     }
 
-    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>) {
-        val account = com.xjtu.toolbox.account.AccountContext.activeAccountId
+    fun saveSnapshot(context: Context, stats: Map<String, HomeStat>, account: String? = AccountContext.activeAccountId) {
         runCatching { DataCache(context, account).write(SNAPSHOT_KEY, stats) }
         held = Held(account, stats)
     }
@@ -218,103 +213,22 @@ object HomeStats {
     suspend fun collect(context: Context, termCode: String?): Map<String, HomeStat> =
         withContext(Dispatchers.IO) {
             val cache = DataCache(context)
-            val out = LinkedHashMap<String, HomeStat>()
-
-            // 各功能页推送的摘要（主要来源）
-            out.putAll(MobileHomeSummaries.collect(cache))
-
-            // ── 校园卡：余额 + 最近一笔消费 ──
-            runCatching {
-                com.xjtu.toolbox.card.CampusCardCache.load(context)
-            }.getOrNull()?.let { snap ->
-                out[AppRoute.CampusCard.id] = MobileHomeSummary.cardStat(snap)
+            val shelf = try {
+                com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                emptyList()
             }
-
-            if (!termCode.isNullOrBlank()) out.putAll(HomeScheduleStats.of(cache, termCode))
-            withDetailLines(context, cache, out)
-
-            out
-        }
-
-    /** 已有状态就补上明细，没有就新建一条（[value] 当大字，空串时小组件只列明细）。 */
-    private fun MutableMap<String, HomeStat>.lines(key: String, value: String, detail: String?, lines: List<HomeLine>) {
-        if (lines.isEmpty()) return
-        this[key] = (this[key] ?: HomeStat(value, detail)).copy(lines = lines)
-    }
-
-    /**
-     * 给小组件补明细，全部只读缓存：校历列最近的假期，日程列今天还没上的课，
-     * 通知列最近几条（带原文链接），教材列书架上最近读的书，黄页列常用电话。
-     */
-    private suspend fun withDetailLines(context: Context, cache: DataCache, out: MutableMap<String, HomeStat>) {
-        runCatching {
-            val notices = com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries
-            out.lines(AppRoute.Notification.id, notices.firstOrNull()?.title.orEmpty(), null,
-                notices.take(4).map { HomeLine(it.title, it.link) })
-        }
-        runCatching {
-            val books = com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
-                .sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }
-            out.lines(AppRoute.Jiaocai.id, "${books.size} 本", "书架",
-                books.take(4).map { b ->
-                    HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) "  ${b.lastReadIndex + 1}/${b.totalPages} 页" else "")
-                })
-        }
-        runCatching {
-            val data = cache.readStale<com.xjtu.toolbox.yellowpage.YellowPageData>(com.xjtu.toolbox.yellowpage.YellowPageApi.CACHE_KEY)
-                ?: return@runCatching
-            val common = listOf("保卫处", "校医院", "教务处", "学生处", "后勤")
-            val picks = common.mapNotNull { name ->
-                data.departments.firstOrNull { name in it.name && it.phoneItems.isNotEmpty() }
-            }.distinct().ifEmpty { data.departments.filter { it.phoneItems.isNotEmpty() }.take(4) }
-            out.lines(AppRoute.YellowPage.id, "", null,
-                picks.map { d -> HomeLine(d.name, "tel:" + d.dialNumber(d.phoneItems.first()), d.phoneItems.first().withXianAreaCode()) })
-        }
-        MobileHomeSummaries.recentGames()?.let { out[AppRoute.Games.id] = it }
-        withScheduleLines(context, cache, out)
-    }
-
-    private fun withScheduleLines(context: Context, cache: DataCache, out: MutableMap<String, HomeStat>) {
-        val today = com.xjtu.toolbox.util.todayOnCampus()
-        // 和桌面小组件同一口径：教务课 + 自建日程，周次只在学期内给数字
-        val agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(context)
-        val week = agenda?.weekOf(today)
-        val calendarKey = AppRoute.SchoolCalendar.id
-        val calendar = out[calendarKey]
-        out[calendarKey] = calendar?.let {
-            if (week != null && week > 0) it.copy(value = "第 $week 周") else it
-        } ?: HomeStat(
-            week?.takeIf { it > 0 }?.let { "第 $it 周" } ?: "${today.monthNumber}月${today.dayOfMonth}日",
-            "${today.monthNumber}月${today.dayOfMonth}日 · ${com.xjtu.toolbox.util.weekdayXingqiZh(today.dayOfWeek.isoDayNumber)}",
-        )
-        runCatching {
-            val holidays = com.xjtu.toolbox.schedule.HolidayApi.peekCached(DataCache(context))
-            // 假期表逐日展开，只取每段的第一天
-            val starts = holidays.keys.sorted().filter { d ->
-                d > today && holidays[d.minus(1, kotlinx.datetime.DateTimeUnit.DAY)] != holidays[d]
-            }.take(3)
-            val lines = starts.map { d ->
-                val days = (d.toEpochDays() - today.toEpochDays()).toInt()
-                "${holidays[d]}  ${d.monthNumber}-${d.dayOfMonth} · ${days} 天后"
-            }
-            if (calendar?.lines.isNullOrEmpty()) out.lines(calendarKey, "", "下一个假期", lines.map { HomeLine(it) })
-        }
-        runCatching {
-            val agenda = agenda ?: return@runCatching
-            agenda.start ?: return@runCatching
-            val nowMin = com.xjtu.toolbox.util.nowOnCampus().let { it.hour * 60 + it.minute }
-            val summer = com.xjtu.toolbox.schedule.XjtuTime.isSummerTime(today.monthNumber)
-            val left = agenda.coursesOn(today)
-                .mapNotNull { c ->
-                    val (start, end) = c.clockMinutes(summer)
-                    if (end <= nowMin) null
-                    else "${com.xjtu.toolbox.util.minuteOfDayText(start)}  ${c.courseName}"
-                }
-                .sorted()
-            val key = AppRoute.Schedule.id
-            out[key] = (out[key] ?: HomeStat("今天", null)).copy(
-                lines = left.ifEmpty { listOf("今天的课都上完了") }.map { HomeLine(it) },
+            MobileHomeSummaries.dashboard(
+                cache = cache,
+                termCode = termCode,
+                snapshot = runCatching { com.xjtu.toolbox.card.CampusCardCache.load(context) }.getOrNull(),
+                notices = runCatching { com.xjtu.toolbox.widget.NoticeWidgetStore.read(context).entries }.getOrNull().orEmpty(),
+                shelf = shelf,
+                agenda = com.xjtu.toolbox.schedule.LocalAgenda.load(context),
+                holidays = runCatching { com.xjtu.toolbox.schedule.HolidayApi.peekCached(cache) }.getOrDefault(emptyMap()),
+                now = com.xjtu.toolbox.util.nowOnCampus(),
             )
         }
-    }
 }

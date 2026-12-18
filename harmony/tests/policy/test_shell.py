@@ -185,6 +185,8 @@ class ShellChecks(unittest.TestCase):
         self.assertNotIn('ProfileMenuColors', shared)
         for source in (app, (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/home/AppHomeHost.kt').read_text()):
             self.assertIn('rememberMobileHome(', source)
+            self.assertIn('rememberMobileDashboard(', source)
+            self.assertNotIn('PhoneHome(', source)
             self.assertNotIn('object : MobileHomeEntry(', source)
             self.assertNotIn('override fun onOpenLink(', source)
         mobile_home = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/home/MobileHomeEntry.kt').read_text()
