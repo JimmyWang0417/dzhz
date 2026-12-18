@@ -547,6 +547,7 @@ internal class CampusSession(
                 currentCoroutineContext().ensureActive()
                 lifetime.ensureActive()
                 if (profile.sno.isNotBlank() && profile.sno != account.accountId) throw AuthExpiredException()
+                runCatching { com.xjtu.toolbox.hello.MajorHistoryStore.observe(account.accountId, hello.value, profile) }
                 hello.value = profile
                 profile
             }

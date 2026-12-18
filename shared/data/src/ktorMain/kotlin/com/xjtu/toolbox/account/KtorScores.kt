@@ -10,6 +10,7 @@ internal class KtorScores(
     private val accounts: KtorAccounts,
     private val epoch: Long,
     private val interactive: Boolean = true,
+    private val preciseInteractive: Boolean = true,
 ) : JwappScoreSource, JwxtPreciseScores {
     private val mobile = JwappApiCore { url, json, _ ->
         accounts.withAccount(epoch) { it.readScores(url, requireNotNull(json), interactive) }
@@ -17,7 +18,7 @@ internal class KtorScores(
     private val precise = CjcxApiCore { url, form, headers ->
         // FormDataContent sets the content type from the form, including empty POSTs.
         val request = CasRequest(url, headers - "Content-Type", form?.toList())
-        accounts.withAccount(epoch) { it.requestJwxt(request, interactive = interactive) }
+        accounts.withAccount(epoch) { it.requestJwxt(request, interactive = preciseInteractive) }
     }
 
     override suspend fun getGrade(termCode: String?) = mobile.getGrade(termCode)

@@ -6,6 +6,7 @@ import com.xjtu.toolbox.account.KtorScores
 import com.xjtu.toolbox.attendance.attendance
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.calendar.SchoolCalendarSource
+import com.xjtu.toolbox.hello.MajorHistoryStore
 import com.xjtu.toolbox.home.HomeStat
 import com.xjtu.toolbox.home.MobileHomeSummaries
 import com.xjtu.toolbox.jwapp.withPreciseScores
@@ -39,7 +40,7 @@ internal class HarmonyReportEnvironment(
     private val installedAt: () -> Instant?,
 ) : ReportPageEnv {
     private val current = schedule.captureSession()
-    private val scores = KtorScores(accounts, epoch, interactive = false)
+    private val scores = KtorScores(accounts, epoch, interactive = false, preciseInteractive = false)
     private val sports = HarmonySports(accounts, epoch)
     override val calendar = TermReportCalendar(keyValueStore("term_calendar"), schoolCalendar::terms)
 
@@ -61,7 +62,10 @@ internal class HarmonyReportEnvironment(
     }
 
     override fun installDate() = installedAt()?.toLocalDateTime(CampusTimeZone)?.date
-    override fun majorHistory(account: String?) = emptyList<TermMajorRecord>()
+    override fun majorHistory(account: String?): List<TermMajorRecord> =
+        if (!owns(account)) emptyList() else MajorHistoryStore.read(account).map {
+            TermMajorRecord(it.at, it.profession, it.department)
+        }
     override suspend fun cardSnapshot(account: String?) =
         account?.takeIf(::owns)?.let { card.homeSnapshot(it) }
 
@@ -130,6 +134,7 @@ private fun reportStore(prefix: String, account: String?) = keyValueStore(prefix
 internal fun clearReportArchives(account: String) {
     reportStore("term_reports", account).clear()
     reportStore("year_reports", account).clear()
+    MajorHistoryStore.clear(account)
 }
 
 private class PhoneReportDocuments(
