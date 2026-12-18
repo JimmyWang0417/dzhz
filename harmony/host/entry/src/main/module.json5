@@ -22,6 +22,16 @@
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
       },
       {
+        "name": "ohos.permission.READ_CALENDAR",
+        "reason": "$string:own_calendar_read",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
+        "name": "ohos.permission.READ_WHOLE_CALENDAR",
+        "reason": "$string:whole_calendar_read",
+        "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
+      },
+      {
         "name": "ohos.permission.MICROPHONE",
         "reason": "$string:agent_microphone",
         "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
@@ -56,6 +66,12 @@
         "startWindowBackground": "$color:launch",
         "orientation": "auto_rotation",
         "exported": true,
+        "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
+          }
+        ],
         "skills": [
           {
             "entities": [

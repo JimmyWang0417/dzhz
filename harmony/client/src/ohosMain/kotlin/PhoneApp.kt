@@ -21,6 +21,7 @@ import com.xjtu.toolbox.game.board.LeaderboardHost
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -791,7 +792,11 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                             topAppBarScrollBehavior = scrollBehavior,
                                                             onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
                                                             systemCalendarPanel = { load, dismiss ->
-                                                                SystemCalendarPanel(load, dismiss, rememberPicker = { phoneIcsPicker(it) })
+                                                                SystemCalendarPanel(
+                                                                    load, dismiss,
+                                                                    rememberPicker = { phoneIcsPicker(it) },
+                                                                    preferences = { SystemCalendarReadPreferences(PhoneCalendar) },
+                                                                )
                                                             },
                                                         )
                                                     }
@@ -1205,9 +1210,28 @@ private fun PhoneHome(
             schedule.customCourses.observeByTerm(schedule.accountId, term.code)
         }.collectAsState(initial = emptyList()).value
     } else emptyList()
-    val focus = remember(now, schedule, term, custom, visible, cacheRevision) {
+    val calendarRevision by PhoneCalendar.changes.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val calendarEvents = key(schedule, visible, now.date, calendarRevision) {
+        produceState(emptyList<SystemCalendarEvent>(), lifecycle, term?.start) {
+            if (visible && schedule != null && term?.start != null) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    try {
+                        val (from, to) = SystemCalendarRules.queryWindow(now.date, 14)
+                        value = schedule.systemCalendarEvents(from, to)
+                        awaitCancellation()
+                    } finally {
+                        value = emptyList()
+                    }
+                }
+            }
+        }.value
+    }
+    val focus = remember(now, schedule, term, custom, calendarEvents, visible, cacheRevision) {
+        val calendar = term?.start?.let { HomeHero.calendarSlots(calendarEvents, custom, it, now.date) }.orEmpty()
+
         HomeHero.mobileSchedule(
-            courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() },
+            courses = term?.courses.orEmpty() + custom.map { it.toCourseItem() } + calendar,
             startOfTerm = term?.start,
             today = now.date,
             holidayDates = schedule?.takeIf { term?.start != null }?.let {
@@ -1289,6 +1313,7 @@ private class PhoneSettings(
             available = supported,
             unavailableSummary = if (supported) null else "当前系统无法隐藏锁屏课程详情，暂无法启用",
         )
+        SystemCalendarReadPreferences(PhoneCalendar)
     }
     override val dataPrivacySection = null
     override val updateSection = null

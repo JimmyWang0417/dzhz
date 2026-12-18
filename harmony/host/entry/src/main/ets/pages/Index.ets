@@ -7,6 +7,7 @@ import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation } from './Calendar'
+import { calendarReadOperation } from './CalendarRead'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
 import { MicrophonePermission } from './MicrophonePermission'
@@ -453,6 +454,22 @@ struct Index {
             if (!this.exports.delete(command.id)) return
           }
           break
+        case 'calendarReadStatus':
+        case 'calendarReadRequest':
+        case 'calendarReadSources':
+        case 'calendarReadWindow': {
+          const owner = this.subscription
+          if (!owner || !this.pageVisible || command.id <= 0) break
+          this.exports.add(command.id)
+          try {
+            response = await calendarReadOperation(this.context(), command.op, command.value,
+              () => this.exports.has(command.id) && this.controllerReady &&
+                (command.op === 'calendarReadRequest' || (owner === this.subscription && this.pageVisible)))
+          } finally {
+            if (!this.exports.delete(command.id)) return
+          }
+          break
+        }
         case 'calendarPick':
           response = await calendarOperation(this.context(), command.op, command.value, command.body)
           break

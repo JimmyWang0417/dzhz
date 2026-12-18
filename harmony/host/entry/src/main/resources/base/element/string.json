@@ -1,6 +1,14 @@
 {
   "string": [
     {
+      "name": "own_calendar_read",
+      "value": "在课表中显示本应用创建的系统日程。"
+    },
+    {
+      "name": "whole_calendar_read",
+      "value": "用于读取你勾选的系统日历，只显示当前课表范围内的日程。"
+    },
+    {
       "name": "agent_microphone",
       "value": "用于你主动使用小岱语音输入时录音"
     },

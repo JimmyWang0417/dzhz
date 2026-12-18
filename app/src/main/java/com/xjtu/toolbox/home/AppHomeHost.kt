@@ -35,10 +35,7 @@ import com.xjtu.toolbox.sharedview.seamlessOpener
 import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.SystemCalendarRules
-import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.schedule.toCustomCourse
-import com.xjtu.toolbox.schedule.weekCalendar
-import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.util.toJavaTime
 import com.xjtu.toolbox.notification.freeGapHint
 import com.xjtu.toolbox.notification.todayScheduleItems
@@ -145,11 +142,7 @@ internal fun rememberAppHome(
                 // 系统日历（设置里打开才有）只参与「下一项」，空堂建议仍按课表算
                 val (calendarFrom, calendarTo) = SystemCalendarRules.queryWindow(today, 14)
                 val calendarEvents = com.xjtu.toolbox.calendar.SystemCalendar.events(context, calendarFrom, calendarTo)
-                    .withoutSaved(savedCourses, startDate)
-                val thisWeek = TermWeeks.weekOf(startDate, today)
-                val calendar = if (calendarEvents.isEmpty()) emptyList() else (thisWeek..thisWeek + 2).flatMap { week ->
-                    weekCalendar((1..7).map { TermWeeks.dateOf(startDate, week, it) }, week, calendarEvents).slots
-                }
+                val calendar = HomeHero.calendarSlots(calendarEvents, savedCourses, startDate, today)
                 val focus = HomeHero.mobileSchedule(
                     courses = allSchedules + calendar,
                     startOfTerm = startDate,

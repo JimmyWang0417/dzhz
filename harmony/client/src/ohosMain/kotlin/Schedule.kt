@@ -6,8 +6,10 @@ import com.xjtu.toolbox.schedule.*
 import com.xjtu.toolbox.settings.SettingsStore
 import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.map
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.*
+import kotlin.time.Instant
 
 internal class PhoneScheduleHost(
     override val source: Teaching?, private val transport: Transport, private val scope: CoroutineScope,
@@ -45,6 +47,14 @@ internal class PhoneScheduleHost(
     }
 
     override fun captureSession(): () -> Boolean = ::isCurrent
+
+    override suspend fun systemCalendarEvents(from: Instant, to: Instant): List<SystemCalendarEvent> {
+        if (!isCurrent()) return emptyList()
+        val events = PhoneCalendar.events(from, to)
+        return if (isCurrent()) events else emptyList()
+    }
+
+    override fun systemCalendarChanges() = PhoneCalendar.changes.map { Unit }
     internal val cacheRevision get() = store.revision
     override val isLoggedIn get() = source != null && accountId.isNotEmpty() && captureSession()()
     // A composition can still be retiring when the worker advances the account epoch.

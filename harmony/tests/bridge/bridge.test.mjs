@@ -467,6 +467,44 @@ if (baseline) {
     assert.deepEqual(host.replies, [])
   })
 
+  test('launcher shortcuts match APK defaults and arrive on cold and warm launch', async () => {
+    const manifest = JSON.parse(readSource('../module.json5')).module
+    const ability = manifest.abilities.find(item => item.name === 'EntryAbility')
+    assert.deepEqual(ability.metadata.find(item => item.name === 'ohos.ability.shortcuts'), {
+      name: 'ohos.ability.shortcuts', resource: '$profile:shortcuts_config',
+    })
+    const profile = JSON.parse(readSource('../resources/base/profile/shortcuts_config.json'))
+    const appFile = new URL('../../../app/src/main/java/com/xjtu/toolbox/shortcuts/LauncherShortcuts.kt', import.meta.url)
+    const appDefaults = readFileSync(appFile, 'utf8').match(/private val defaults = listOf\(([^)]+)\)/)[1]
+    const expected = [...appDefaults.matchAll(/"([a-z_]+)"/g)].map(match => 'xjtu://' + match[1])
+    assert.deepEqual(profile.shortcuts.map(shortcut => shortcut.wants[0].parameters.dzhzShortcut), expected)
+
+    const host = setup()
+    for (const [index, shortcut] of profile.shortcuts.entries()) {
+      const [{ parameters, abilityName, moduleName, bundleName }] = shortcut.wants
+      assert.equal(abilityName, ability.name)
+      assert.equal(moduleName, manifest.name)
+      assert.equal(bundleName, 'com.xjtu.toolbox.harmony')
+      await host.acceptWant(index === 0 ? { parameters } : { action: 'ohos.want.action.home', parameters })
+      if (index === 0) host.show()
+      await host.flush()
+    }
+    assert.deepEqual(host.replies, expected.map(uri => [0, 1, uri]))
+  })
+
+  test('launcher shortcuts cannot preload model prompts or hijack a view or share intent', async () => {
+    const host = setup()
+    host.show()
+    await host.acceptWant({ parameters: { dzhzShortcut: 'xjtu://agent?q=fixture' } })
+    await host.acceptWant({ parameters: { dzhzShortcut: 'https://fixture.invalid' } })
+    const parameters = { dzhzShortcut: 'xjtu://payment_code' }
+    await host.acceptWant({ action: 'ohos.want.action.viewData', uri: 'xjtu://schedule', parameters })
+    await host.flush()
+    await host.acceptWant({ action: 'ohos.want.action.sendData', data: sharedData('material'), parameters })
+    await host.flush()
+    assert.deepEqual(host.replies, [[0, 1, 'xjtu://schedule'], [0, 2, 'material']])
+  })
+
   test('a newer foreground view intent wakes the host and supersedes a slow share', async () => {
     const host = setup()
     host.show()

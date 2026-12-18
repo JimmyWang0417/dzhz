@@ -32,6 +32,13 @@ class SystemCalendarPreferences(
             onChanged()
         }
 
+    var selectedCalendars: Set<String>
+        get() = store.getStringSet("selected_calendars").orEmpty()
+        set(value) {
+            store.putStringSet("selected_calendars", value)
+            onChanged()
+        }
+
     var hiddenCalendars: Set<String>
         get() = store.getStringSet("hidden_calendars").orEmpty()
         set(value) {

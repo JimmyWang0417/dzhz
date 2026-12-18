@@ -12,6 +12,10 @@ import com.xjtu.toolbox.bulletin.Bulletin
 import com.xjtu.toolbox.bulletin.BulletinLevel
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.CustomCourse
+import com.xjtu.toolbox.schedule.SystemCalendarEvent
+import com.xjtu.toolbox.schedule.weekCalendar
+import com.xjtu.toolbox.schedule.withoutSaved
 import com.xjtu.toolbox.schedule.TermWeeks
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.schedule.XjtuTime
@@ -137,6 +141,21 @@ object HomeHero {
         loaded = true,
         missing = startOfTerm == null,
     )
+
+    /** 系统日历仅参加首页下一项，已另存的自建日程沿用一份。 */
+    fun calendarSlots(
+        events: List<SystemCalendarEvent>,
+        saved: List<CustomCourse>,
+        start: LocalDate,
+        today: LocalDate,
+    ): List<CourseItem> {
+        val remaining = events.withoutSaved(saved, start)
+        if (remaining.isEmpty()) return emptyList()
+        val week = TermWeeks.weekOf(start, today)
+        return (week..week + 2).flatMap { index ->
+            weekCalendar((1..7).map { TermWeeks.dateOf(start, index, it) }, index, remaining).slots
+        }
+    }
 
     /** 从 [courses] 里挑出「从现在起还没开始」的那一节。 */
     fun find(

@@ -1,0 +1,111 @@
+import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit'
+import { calendarManager as cal } from '@kit.CalendarKit'
+
+const OWN_PERMISSION: Permissions = 'ohos.permission.READ_CALENDAR'
+const WHOLE_PERMISSION: Permissions = 'ohos.permission.READ_WHOLE_CALENDAR'
+
+interface CalendarSource {
+  id: string
+  name: string
+  account: string
+}
+
+interface CalendarWindow {
+  from: number
+  to: number
+  selected: string[]
+}
+
+interface CalendarRow {
+  title?: string
+  beginMillis: number
+  endMillis: number
+  allDay: boolean
+  location?: string
+  calendarName: string
+  uid?: string
+  eventId: number
+}
+
+function granted(context: common.UIAbilityContext, permission: Permissions): boolean {
+  try {
+    return abilityAccessCtrl.createAtManager().checkAccessTokenSync(context.applicationInfo.accessTokenId, permission)
+      === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
+  } catch (_) {
+    return false
+  }
+}
+
+function readScope(context: common.UIAbilityContext): string {
+  if (granted(context, WHOLE_PERMISSION)) return 'whole'
+  return granted(context, OWN_PERMISSION) ? 'own' : 'none'
+}
+
+function ownedCalendar(calendar: cal.Calendar): boolean {
+  const account = calendar.getAccount()
+  // CalendarKit may also return the system default. This name belongs to the app's local calendar writer.
+  return account.type === cal.CalendarType.LOCAL &&
+    /^com\.xjtu\.toolbox\.harmony\.schedule\.v2\.[0-9a-f-]{36}$/.test(account.name)
+}
+
+function source(calendar: cal.Calendar): CalendarSource {
+  const account = calendar.getAccount()
+  return { id: String(calendar.id), name: account.displayName || '未命名日历', account: '' }
+}
+
+async function readRows(context: common.UIAbilityContext, value: string, alive: () => boolean): Promise<string> {
+  const window = JSON.parse(value) as CalendarWindow
+  if (!Number.isSafeInteger(window.from) || !Number.isSafeInteger(window.to) ||
+    window.to <= window.from || window.to - window.from > 370 * 86400000 ||
+    !Array.isArray(window.selected) || window.selected.some((id: string) => typeof id !== 'string' || !/^\d+$/.test(id))) {
+    throw new Error('日历查询范围无效')
+  }
+  const scope = readScope(context)
+  if (!alive() || scope === 'none') return '[]'
+  const calendars = await cal.getCalendarManager(context).getAllCalendars()
+  const visible = calendars.filter((calendar: cal.Calendar) => ownedCalendar(calendar) ||
+    (scope === 'whole' && window.selected.includes(String(calendar.id))))
+  const rows: CalendarRow[] = []
+  for (const calendar of visible) {
+    if (!alive() || readScope(context) !== scope) return '[]'
+    const events = await calendar.queryEventInstances(window.from, window.to, undefined,
+      ['id', 'title', 'startTime', 'endTime', 'instanceStartTime', 'instanceEndTime', 'isAllDay', 'location', 'identifier'])
+    for (const event of events) {
+      const beginMillis = event.instanceStartTime ?? event.startTime
+      const endMillis = event.instanceEndTime ?? event.endTime
+      if (!Number.isSafeInteger(beginMillis) || !Number.isSafeInteger(endMillis) ||
+        endMillis < beginMillis || beginMillis >= window.to || endMillis < window.from) continue
+      rows.push({ title: event.title, beginMillis, endMillis, allDay: event.isAllDay ?? false,
+        location: event.location?.location, calendarName: source(calendar).name,
+        uid: event.identifier?.endsWith("@xjtu-toolbox") ? "@xjtu-toolbox" : undefined, eventId: event.id ?? 0 })
+    }
+  }
+  return alive() && readScope(context) === scope ? JSON.stringify(rows) : '[]'
+}
+
+export async function calendarReadOperation(context: common.UIAbilityContext, op: string, value: string,
+  alive: () => boolean): Promise<string> {
+  if (!alive() || !canIUse('SystemCapability.Applications.CalendarData')) return ''
+  switch (op) {
+    case 'calendarReadStatus':
+      return readScope(context)
+    case 'calendarReadRequest': {
+      if (value !== 'own' && value !== 'whole') throw new Error('日历权限参数无效')
+      const permission = value === 'whole' ? WHOLE_PERMISSION : OWN_PERMISSION
+      if (readScope(context) !== 'whole' && !granted(context, permission)) {
+        await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, [permission])
+      }
+      return alive() ? readScope(context) : ''
+    }
+    case 'calendarReadSources': {
+      if (readScope(context) !== 'whole') return '[]'
+      const calendars = await cal.getCalendarManager(context).getAllCalendars()
+      return alive() && readScope(context) === 'whole'
+        ? JSON.stringify(calendars.filter((calendar: cal.Calendar) => !ownedCalendar(calendar)).map(source)) : '[]'
+    }
+    case 'calendarReadWindow':
+      return readRows(context, value, alive)
+    default:
+      throw new Error('日历读取操作参数无效')
+  }
+}
