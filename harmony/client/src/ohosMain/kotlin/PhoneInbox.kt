@@ -97,7 +97,7 @@ private class PhoneInboxSource(
     private val school: InboxSource,
     private val expired: () -> Unit,
 ) : InboxSource by school {
-    private val notices = PhoneNotices()
+    private val notices = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
 
     private fun current() = owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
 

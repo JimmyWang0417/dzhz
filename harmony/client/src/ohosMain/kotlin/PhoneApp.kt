@@ -1245,7 +1245,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         current in MobileCampusPage.pages -> MobileCampusPage.pages.getValue(current).Content(
                                             onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
                                             accountType = { accountType }, rooms = { publicFeeds.rooms },
-                                            notices = { remember { PhoneNotices() } }, bus = { publicFeeds.bus },
+                                            notices = { remember { com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient) } }, bus = { publicFeeds.bus },
                                             directory = { publicFeeds.yellowPage },
                                             courses = { remember(epoch) { accounts.schoolCourses(epoch) } },
                                             calendar = { publicFeeds.calendar },
