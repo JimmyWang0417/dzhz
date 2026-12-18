@@ -30,7 +30,11 @@ internal val campusPublicClient by lazy {
 
 private val busApi by lazy { BusApi(campusPublicClient) }
 
-internal fun publicHomeFeeds(cache: ScheduleCacheStore) = PublicHomeFeeds(
+internal fun publicHomeFeeds(
+    cache: ScheduleCacheStore,
+    notices: suspend (com.xjtu.toolbox.home.PublicHomeCards) -> com.xjtu.toolbox.home.HomeStat?,
+) = PublicHomeFeeds(
+    notices = notices,
     bus = busApi,
     calendar = SchoolCalendarSourceCore(
         legacyBody = { keyValueStore("phone").getString("calendar") },

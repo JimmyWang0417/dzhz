@@ -27,6 +27,20 @@ class PublicHomeCards(
         const val YELLOW_PAGE_MS = 7 * CALENDAR_MS
     }
 
+    suspend fun notices(
+        enabled: Boolean,
+        cached: () -> List<String>,
+        refresh: suspend () -> com.xjtu.toolbox.notification.NoticeWatchResult,
+    ): HomeStat? {
+        if (!enabled) {
+            val titles = cached()
+            return HomeStat(titles.firstOrNull()?.take(16) ?: return null, titles.getOrNull(1)?.take(16))
+        }
+        val result = refresh()
+        val top = result.newestTitle ?: result.titles.firstOrNull() ?: return null
+        return HomeStat(top.take(16), result.titles.getOrNull(1)?.take(16) ?: "所选来源最新通知")
+    }
+
     suspend fun bus(source: BusSource): HomeStat? {
         val runs = source.runs(now().date)
         val time = now()

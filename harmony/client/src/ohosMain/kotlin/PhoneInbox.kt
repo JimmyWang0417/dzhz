@@ -16,9 +16,9 @@ import com.xjtu.toolbox.lms.LmsDeadlineCache
 import com.xjtu.toolbox.lms.LmsNotificationGroups
 import com.xjtu.toolbox.lms.collectLmsDeadlines
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.notification.NoticeRuleStore
+import com.xjtu.toolbox.notification.NoticeWatchState
+import com.xjtu.toolbox.notification.NoticeWatchRefresh
 import com.xjtu.toolbox.notification.noticePreferences
-import com.xjtu.toolbox.notification.passesNoticeRules
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -36,13 +36,35 @@ internal fun clearPhoneInbox(account: String?) {
     noticePreferences(account).clear()
 }
 
+/** The shared watcher owns refresh intervals, source selection and deduplication. */
+internal object NoticeWatchBinding {
+    private val prefs by lazy { keyValueStore(NoticeWatchState.PREFS) }
+    private val state by lazy { NoticeWatchState(prefs) }
+    val enabled get() = state.enabled
+    fun cached() = state.cachedTitles()
+    private val watcher by lazy {
+        NoticeWatchRefresh(
+            state, lastSync = { prefs.getString("last_sync_at")?.toLongOrNull() ?: 0L },
+            saveSync = { prefs.putString("last_sync_at", it.toString()) },
+        )
+    }
+
+    suspend fun refresh(owner: String?, current: () -> Boolean): com.xjtu.toolbox.notification.NoticeWatchResult {
+        val source = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
+        return watcher.refresh(
+            force = false,
+            publishIfCurrent = { write -> mobileAccounts.withIdentityLock { if (current()) write() } },
+            post = { fresh -> if (owner != null) InboxStore.post(fresh.map(OwnInbox::notice), owner) },
+        ) { source.page(it, 1) }
+    }
+}
+
 private class InboxRefreshFailure(sources: List<String>) :
     Exception("${sources.joinToString("、")}刷新失败，请下拉重试"), UserFacingFailure
 
 /** Owned by the signed-in composition, never used as a school refresh timestamp. */
 internal class InboxFeedState {
     val lock = Mutex()
-    var noticesAt: Long? = null
     var lmsAt: Long? = null
 }
 
@@ -97,7 +119,6 @@ private class PhoneInboxSource(
     private val school: InboxSource,
     private val expired: () -> Unit,
 ) : InboxSource by school {
-    private val notices = com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient)
 
     private fun current() = owner == AccountContext.activeAccountId && epoch == AccountContext.switchEpoch
 
@@ -125,23 +146,17 @@ private class PhoneInboxSource(
         val failed = try {
             coroutineScope {
                 val now = Clock.System.now().toEpochMilliseconds()
-                val noticeTtl = HomeRefreshPolicy.interval(HomeRefreshPolicy.NOTICES_MS, manual)
                 val earlyLms = manual && mobileAccounts.isSiteReady(epoch, com.xjtu.toolbox.auth.LoginType.LMS)
                 val lmsTtl = HomeRefreshPolicy.interval(HomeRefreshPolicy.LMS_MS, earlyLms)
-                val notices = if (HomeRefreshPolicy.due(now, feeds.noticesAt, noticeTtl)) {
-                    async { attempt("校园通知") { refreshNotices() } }
-                } else null
                 val learning = if (lms != null && HomeRefreshPolicy.due(now, feeds.lmsAt, lmsTtl)) {
                     listOf(
                         async { attempt("思源待办") { refreshTodos(lms) } },
                         async { attempt("思源消息") { refreshMessages(lms) } },
                     )
                 } else emptyList()
-                val noticeFailure = notices?.await()
                 val lmsFailures = learning.awaitAll().filterNotNull()
-                if (notices != null && noticeFailure == null) feeds.noticesAt = now
                 if (learning.isNotEmpty() && lmsFailures.isEmpty()) feeds.lmsAt = now
-                listOfNotNull(noticeFailure) + lmsFailures
+                lmsFailures
             }
         } catch (e: Exception) {
             if (e !is SessionExpiredFailure) throw e
@@ -150,17 +165,6 @@ private class PhoneInboxSource(
         }
         if (!current()) return@withLock
         if (failed.isNotEmpty()) throw InboxRefreshFailure(failed)
-    }
-
-    private suspend fun refreshNotices() {
-        val store = NoticeRuleStore(noticePreferences(owner))
-        val feeds = store.sources().toList()
-        val rules = store.load()
-        val page = notices.merged(feeds, 1)
-        if (!current()) return
-        val items = page.items.filter { rules.passesNoticeRules(it) }.map(OwnInbox::notice)
-        publish { InboxStore.post(items, owner) }
-        check(page.skipped.isEmpty())
     }
 
     private suspend fun refreshTodos(api: PhoneLms) {

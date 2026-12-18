@@ -18,7 +18,11 @@ internal class PhoneScheduleHost(
     override val session get() = this
     override val login get() = this
     override val holidays = HolidayCalendar { url -> transport.request(url, null) }
-    internal val publicFeeds by lazy { publicHomeFeeds(screenCache) }
+    internal val publicFeeds by lazy { publicHomeFeeds(screenCache) { cards ->
+        cards.notices(NoticeWatchBinding.enabled, NoticeWatchBinding::cached) {
+            NoticeWatchBinding.refresh(accountId.ifEmpty { null }, ::isCurrent)
+        }
+    } }
     override suspend fun roomSeatCount(location: String) = publicFeeds.rooms.seatCount(location)
     override val courseLinks = if (source == null || accountId.isEmpty()) null
         else mobileAccounts.courseLinks(epoch, accountId, accountType, lms, ::isCurrent)

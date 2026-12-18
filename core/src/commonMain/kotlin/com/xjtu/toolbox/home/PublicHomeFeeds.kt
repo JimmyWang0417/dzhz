@@ -24,8 +24,10 @@ class PublicHomeFeeds(
     val calendar: SchoolCalendarSource,
     val yellowPage: YellowPageSource,
     val rooms: EmptyRoomSource,
+    val notices: suspend (PublicHomeCards) -> HomeStat?,
 ) {
     internal fun entries(cards: PublicHomeCards) = listOf(
+        HomeFeed(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS) { notices(cards) },
         HomeFeed(AppRoute.EmptyRoom, PublicHomeCards.ROOM_MS) { cards.emptyRoom(rooms) },
         HomeFeed(AppRoute.CampusBus, PublicHomeCards.BUS_MS) { cards.bus(bus) },
         HomeFeed(AppRoute.YellowPage, PublicHomeCards.YELLOW_PAGE_MS) { cards.yellowPage(yellowPage) },

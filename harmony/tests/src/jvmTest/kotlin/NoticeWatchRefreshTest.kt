@@ -1,0 +1,82 @@
+package com.xjtu.toolbox.notification
+
+import com.xjtu.toolbox.home.HomeRefreshPolicy
+import com.xjtu.toolbox.platform.keyValueStore
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDate
+import kotlin.test.*
+
+class NoticeWatchRefreshTest {
+    private val jwc = NotificationSource.JWC
+    private val other = NotificationSource.OA
+    private val date = LocalDate(2026, 10, 1)
+    private val state = NoticeWatchState(keyValueStore("test_notice_watch_mobile").also { it.clear() })
+    private var now = 42L
+    private var last = 0L
+    private var titles = emptyList<String>()
+    private val posted = mutableListOf<String>()
+    private val watcher = NoticeWatchRefresh(state, { last }, { titles }, { last = it }, { titles = it }, { now })
+    private fun page(id: String, source: NotificationSource = jwc) =
+        NotificationPage(listOf(Notification(id, "https://example.invalid/$id", source, date = date)), false)
+    private suspend fun poll(force: Boolean = false, current: Boolean = true, read: suspend (NotificationSource) -> NotificationPage) =
+        watcher.refresh(force, { if (current) it() }, { items -> posted += items.map { it.title } }, read = read)
+
+    @Test fun firstPageIsBaselineThenOnlyFreshNoticesArePosted() = runTest {
+        assertEquals("old", poll { page("old") }.newestTitle)
+        assertTrue(posted.isEmpty())
+        now += HomeRefreshPolicy.NOTICES_MS - 1
+        assertTrue(poll { fail("too early") }.usedCache)
+        now++
+        assertEquals(1, poll { page("new") }.newCount)
+        assertEquals(0, poll(true) { page("new") }.newCount)
+        assertEquals(listOf("new"), posted)
+    }
+
+    @Test fun failedSourcesKeepTheirOwnCursorAndAllFailedPreservesCache() = runTest {
+        state.setSources(setOf(jwc, other))
+        val failed = NotificationPage(emptyList(), false, failed = true)
+        poll { if (it == jwc) page("one") else failed }
+        assertEquals(setOf(jwc.name), state.baselinedSources())
+        assertEquals(listOf("${jwc.displayName} · one"), titles)
+        now++
+        assertTrue(poll(true) { failed }.usedCache)
+        assertEquals(42L, last)
+        poll(true) { if (it == jwc) page("two") else page("old", other) }
+        assertEquals(listOf("two"), posted)
+        state.setSources(emptySet())
+        poll { fail("no selected source") }
+        assertTrue(titles.isEmpty())
+    }
+
+    @Test fun cancelledOrStaleWorkNeverAdvancesTheCursor() = runTest {
+        poll { page("one") }
+        now++
+        poll(true, current = false) { page("two") }
+        assertFailsWith<CancellationException> { poll(true) { throw CancellationException() } }
+        assertFailsWith<IllegalStateException> {
+            watcher.refresh(true, { it() }, { error("storage") }) { page("two") }
+        }
+        assertEquals(listOf("one"), titles)
+        assertEquals(42L, last)
+        assertTrue(posted.isEmpty())
+        poll(true) { page("two") }
+        assertEquals(listOf("two"), posted)
+    }
+
+    @Test fun changedSourcesInvalidateInFlightPage() = runTest {
+        poll { state.setSources(setOf(other)); page("stale") }
+        assertEquals(0L, last)
+        assertTrue(state.baselinedSources().isEmpty())
+        assertTrue(titles.isEmpty())
+        poll { page("selected", it) }
+        assertEquals(setOf(other.name), state.baselinedSources())
+    }
+
+    @Test fun overlappingRefreshUsesOneRequest() = runTest {
+        var calls = 0
+        val results = List(2) { async { poll { calls++; yield(); page("same") } } }.awaitAll()
+        assertEquals(1, calls)
+        assertEquals(1, results.count { it.usedCache })
+    }
+}

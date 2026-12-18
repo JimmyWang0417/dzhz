@@ -9,7 +9,6 @@ import android.content.Context
 internal object NoticeWatchStore {
     private const val PREFS = NoticeWatchState.PREFS
     private const val KEY_LAST_SYNC = "last_sync_at"
-    private const val KEY_LAST_TITLES = "last_titles"
 
     const val DEFAULT_ENABLED = NoticeWatchState.DEFAULT_ENABLED
     val DEFAULT_SOURCES: Set<NotificationSource> = NoticeWatchState.DEFAULT_SOURCES
@@ -47,10 +46,5 @@ internal object NoticeWatchStore {
         prefs(context).edit().putLong(KEY_LAST_SYNC, time).apply()
     }
 
-    fun lastTitles(context: Context): List<String> =
-        prefs(context).getString(KEY_LAST_TITLES, "").orEmpty().split('\n').filter { it.isNotBlank() }
-
-    fun setLastTitles(context: Context, titles: List<String>) {
-        prefs(context).edit().putString(KEY_LAST_TITLES, titles.joinToString("\n")).apply()
-    }
+    fun lastTitles(): List<String> = state.cachedTitles()
 }

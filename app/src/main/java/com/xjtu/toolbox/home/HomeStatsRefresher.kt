@@ -325,22 +325,12 @@ object HomeStatsRefresher {
         // 教务通知：来源跟用户在设置里勾的一致，小组件和系统通知共用。
         // 不需要登录，4 小时一次；真正抓取和去重交给 NoticeWatchSync。
         Source(AppRoute.Notification, HomeRefreshPolicy.NOTICES_MS, null) { ctx, _ ->
-            if (!com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled()) {
-                val cached = com.xjtu.toolbox.notification.NoticeWatchStore.lastTitles(ctx)
-                val top = cached.firstOrNull() ?: return@Source null
-                return@Source HomeStat(top.take(16), cached.getOrNull(1)?.take(16))
+            publicCards.notices(
+                com.xjtu.toolbox.notification.NoticeWatchStore.isEnabled(),
+                { com.xjtu.toolbox.notification.NoticeWatchStore.lastTitles() },
+            ) {
+                com.xjtu.toolbox.notification.NoticeWatchSync.sync(ctx, notify = true, force = false)
             }
-            val result = com.xjtu.toolbox.notification.NoticeWatchSync.sync(
-                ctx,
-                notify = true,
-                force = false,
-            )
-            Log.d(TAG, "notice: titles=${result.titles.size} new=${result.newCount} cache=${result.usedCache}")
-            val top = result.newestTitle ?: result.titles.firstOrNull() ?: return@Source null
-            HomeStat(
-                top.take(16),
-                result.titles.getOrNull(1)?.take(16) ?: "所选来源最新通知",
-            )
         },
     )
 
