@@ -120,7 +120,8 @@ class ShellChecks(unittest.TestCase):
             self.assertEqual(list(findings('tools/build.sh', snippet)), ['shell source transformation'])
         source = (ROOT / 'tools/sources.sh').read_text()
         self.assertFalse(list(findings('tools/sources.sh', source)))
-        self.assertTrue(list(findings('tools/sources.sh', source.replace('miuix-squircle/build.gradle.kts', 'feature/login.kt'))))
+        previous = 'sed -n \'1,2p;5,6p;23,171p\' "$dir/miuix-squircle/build.gradle.kts" > .deps/bake.gradle.kts'
+        self.assertEqual(list(findings('tools/sources.sh', previous)), ['shell source transformation'])
         self.assertEqual(list(findings('tools/log.sh', "compile | sed -u '/debug/d'")), [])
 
     def test_platform_callbacks_and_shared_source_roots_are_allowed(self):

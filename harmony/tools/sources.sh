@@ -8,8 +8,6 @@ if ! test -d "$dir/.git"; then
 fi
 test "$(git -C "$dir" rev-parse HEAD)" = "$rev"
 git -C "$dir" diff --exit-code HEAD
-# Reuse the exact upstream generator, including the control points, without applying its AGP plugins.
-sed -n '1,2p;5,6p;23,171p' "$dir/miuix-squircle/build.gradle.kts" > .deps/bake.gradle.kts
 # Only promote a verified source archive. A throttled runner may need another
 # Maven Central mirror. Never feed a mirror error page or partial ZIP to Gradle.
 fetch_source() (
@@ -33,6 +31,9 @@ fetch_source() (
     done
     return 1
 )
+# The published source set includes the upstream baked SDF.
+fetch_source top/yukonga/miuix/kmp/miuix-squircle/0.9.5-rc03/miuix-squircle-0.9.5-rc03-sources.jar \
+    .deps/miuix-squircle.jar ab1bcfa3b2010d94f536adcacc613fc4a112102d433b765db6210f779962a663
 for group in core extended; do
     jar=material-icons-$group-1.7.3-sources.jar
     if [[ "$group" == core ]]; then

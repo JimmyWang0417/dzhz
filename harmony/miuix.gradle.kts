@@ -2,9 +2,16 @@ import java.security.MessageDigest
 
 // The upstream Gradle convention plugins also configure AGP. Consume their portable
 // sources (pinned in tools/sources.sh) and use the project's OHOS compiler instead.
-apply(from = rootProject.file(".deps/bake.gradle.kts"))
+val squircleSources = provider {
+    val archive = rootProject.file(".deps/miuix-squircle.jar")
+    val digest = MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).joinToString("") { "%02x".format(it) }
+    check(digest == "ab1bcfa3b2010d94f536adcacc613fc4a112102d433b765db6210f779962a663") {
+        "Unexpected miuix-squircle 0.9.5-rc03 source archive"
+    }
+    zipTree(archive)
+}
 val miuixRoot = rootProject.file(".deps/miuix")
-val miuixModules = listOf("core", "material", "squircle", "icons-symbol", "ui", "preference", "nav", "blur", "glass")
+val miuixModules = listOf("core", "material", "icons-symbol", "ui", "preference", "nav", "blur", "glass")
 val kolor = configurations.create("miuixKolor") {
     isCanBeConsumed = false
     isTransitive = false
@@ -18,7 +25,7 @@ dependencies {
 tasks.register<Sync>("miuixCommon") {
     inputs.file(rootProject.file("miuix.gradle.kts"))
     into(layout.buildDirectory.dir("generated/miuix/common"))
-    from(tasks.named("bakeSquircleSdf"))
+    from(squircleSources) { include("commonMain/**/*.kt") }
     // Dialogs, popups and sheets are in miuix-ui/window. The separate miuix-window
     // module styles desktop title bars through JNA and has no common source set.
     for (module in miuixModules) {
@@ -70,6 +77,7 @@ tasks.register<Sync>("miuixCommon") {
 tasks.register<Sync>("miuixOhos") {
     inputs.file(rootProject.file("miuix.gradle.kts"))
     into(layout.buildDirectory.dir("generated/miuix/ohos"))
+    from(squircleSources) { include("skikoMain/**/*.kt") }
     for (module in miuixModules) {
         from(miuixRoot.resolve("miuix-$module/src/skikoMain/kotlin")) {
             filesMatching("**/Utils.skiko.kt") {

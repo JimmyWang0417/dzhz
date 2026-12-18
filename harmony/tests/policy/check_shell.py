@@ -228,8 +228,6 @@ def findings(path, text):
         # is permitted here, including files read through a separate pipeline stage.
         commands = re.sub(r'\\\n', ' ', text)
         for line in commands.splitlines():
-            if path == 'tools/sources.sh' and line == 'sed -n \'1,2p;5,6p;23,171p\' "$dir/miuix-squircle/build.gradle.kts" > .deps/bake.gradle.kts':
-                continue
             if line.lstrip().startswith('#'):
                 continue
             if re.search(r'\b(?:sed|awk|gawk|perl|cut|head|tail)\b', line) and re.search(r'\.kts?\b', line):
