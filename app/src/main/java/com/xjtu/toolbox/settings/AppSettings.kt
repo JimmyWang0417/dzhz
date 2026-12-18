@@ -360,7 +360,6 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     var cacheSizeText by remember { mutableStateOf("计算中…") }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var crashReportEnabled by remember { mutableStateOf(com.xjtu.toolbox.error.CrashReporter.isEnabled(context)) }
-    var widgetExamPlace by remember { mutableStateOf(com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context)) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -417,58 +416,53 @@ private fun DataPrivacySection(context: Context, scope: CoroutineScope) {
     }
 
 
-    SmallTitle("数据与隐私")
-    SettingsCard {
-        ArrowPreference(
-            title = "清除缓存",
-            summary = cacheSizeText,
-            startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
-            onClick = { showClearCacheDialog = true }
-        )
-        SwitchPreference(
-            title = "自动上报崩溃日志",
-            summary = "匿名，已去除学号等个人信息",
-            checked = crashReportEnabled,
-            startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
-            onCheckedChange = {
-                crashReportEnabled = it
-                com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
-            }
-        )
-        SwitchPreference(
-            title = "桌面小组件显示考场与座位号",
-            summary = "关闭时小组件仅显示考试名称与时间",
-            checked = widgetExamPlace,
-            startAction = { SettingsIcon(Icons.Default.EventSeat, SettingsColors.Teal) },
-            onCheckedChange = {
-                widgetExamPlace = it
-                com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it)
-            }
-        )
-        ArrowPreference(
-            title = "导出数据存档",
-            summary = "导出为 ZIP 压缩包（不含登录密码）",
-            startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
-            onClick = {
-                scope.launch {
-                    val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchive(context) }.getOrNull() }
-                    if (archive == null) {
-                        com.xjtu.toolbox.platform.showBriefMessage("导出失败")
-                    } else {
-                        // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
-                        pendingExportArchive = archive
-                        exportLauncher.launch("xjtu-toolbox-archive.zip")
-                    }
+    MobileDataPrivacySection(
+        readExamPlace = { com.xjtu.toolbox.widget.ScheduleWidgetUpdater.showExamPlace(context) },
+        writeExamPlace = { com.xjtu.toolbox.widget.ScheduleWidgetUpdater.setShowExamPlace(context, it) },
+        cacheAndDiagnostics = {
+            ArrowPreference(
+                title = "清除缓存",
+                summary = cacheSizeText,
+                startAction = { SettingsIcon(Icons.Default.Refresh, SettingsColors.BlueGray) },
+                onClick = { showClearCacheDialog = true }
+            )
+            SwitchPreference(
+                title = "自动上报崩溃日志",
+                summary = "匿名，已去除学号等个人信息",
+                checked = crashReportEnabled,
+                startAction = { SettingsIcon(Icons.Default.BugReport, SettingsColors.Pink) },
+                onCheckedChange = {
+                    crashReportEnabled = it
+                    com.xjtu.toolbox.error.CrashReporter.setEnabled(context, it)
                 }
-            },
-        )
-        ArrowPreference(
-            title = "导入数据存档",
-            summary = "从 zip 档案导入（默认不覆盖本机数据）",
-            startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
-            onClick = { importLauncher.launch(arrayOf("*/*")) },
-        )
-    }
+            )
+        },
+        archive = {
+            ArrowPreference(
+                title = "导出数据存档",
+                summary = "导出为 ZIP 压缩包（不含登录密码）",
+                startAction = { SettingsIcon(Icons.Default.Upload, SettingsColors.Teal) },
+                onClick = {
+                    scope.launch {
+                        val archive = withContext(Dispatchers.IO) { runCatching { AppArchiveUx.exportArchive(context) }.getOrNull() }
+                        if (archive == null) {
+                            com.xjtu.toolbox.platform.showBriefMessage("导出失败")
+                        } else {
+                            // 内存里先握一份完整档案：用户选完目录就把同一份数据写成 zip + 目录副本
+                            pendingExportArchive = archive
+                            exportLauncher.launch("xjtu-toolbox-archive.zip")
+                        }
+                    }
+                },
+            )
+            ArrowPreference(
+                title = "导入数据存档",
+                summary = "从 zip 档案导入（默认不覆盖本机数据）",
+                startAction = { SettingsIcon(Icons.Default.Download, SettingsColors.Blue) },
+                onClick = { importLauncher.launch(arrayOf("*/*")) },
+            )
+        },
+    )
 
     val importFile = pendingImportFile
     if (importFile != null) {

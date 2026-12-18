@@ -43,7 +43,7 @@ internal fun launcherTerm(owner: String?, at: Long): Pair<String?, ScheduleCards
         val colors = CourseColors.forWidget(owner, termCourseColorNames(it.courses))
         ScheduleCards.TermSchedule(now, { key -> colors.colorOf(key).toArgb() }, it.courses, it.start,
             HolidayCalendar { null }.peekCached(cache), ScheduleCache.readExams(cache, it.termCode).orEmpty(),
-            totalWeeks = it.totalWeeks)
+            showExamPlace = ScheduleCards.showExamPlace(), totalWeeks = it.totalWeeks)
     }
     return agenda?.termCode to term
 }

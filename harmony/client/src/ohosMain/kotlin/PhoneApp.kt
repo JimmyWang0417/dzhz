@@ -1479,7 +1479,15 @@ private class PhoneSettings(
         )
         SystemCalendarReadPreferences(PhoneCalendar)
     }
-    override val dataPrivacySection = null
+    override val dataPrivacySection: @Composable () -> Unit = {
+        MobileDataPrivacySection(
+            readExamPlace = { com.xjtu.toolbox.widget.ScheduleCards.showExamPlace() },
+            writeExamPlace = {
+                com.xjtu.toolbox.widget.ScheduleCards.setShowExamPlace(it)
+                Host.post("updateForms", "schedule")
+            },
+        )
+    }
     override val updateSection = null
     override val onNetworkModeChanged = null
     override val agentPage: @Composable (() -> Unit) -> Unit = { AgentSettingsStandalone(agent, it) }

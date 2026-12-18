@@ -51,16 +51,16 @@ object ScheduleWidgetUpdater {
     /** 适配器要取哪一天：0=今天，1=明天。只有 4x2 用。 */
     const val EXTRA_DAY_OFFSET = "widget_day_offset"
 
-    private const val PREFS_NAME = "schedule_widget_prefs"
+    private const val PREFS_NAME = ScheduleCards.PREFERENCES
     private const val KEY_WEEK_OFFSET = "week_offset"
     /** 小组件上是否显示考场与座位号。默认不显示：桌面谁都看得到，考场座位属于个人信息。 */
-    private const val KEY_SHOW_EXAM_PLACE = "show_exam_place"
+    private const val KEY_SHOW_EXAM_PLACE = ScheduleCards.SHOW_EXAM_PLACE
 
     /** 考场被隐藏时小组件上显示的占位文案。 */
     internal const val EXAM_PLACE_HIDDEN = ScheduleCards.EXAM_PLACE_HIDDEN
 
     fun showExamPlace(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_EXAM_PLACE, false)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_EXAM_PLACE, ScheduleCards.DEFAULT_SHOW_EXAM_PLACE)
 
     fun setShowExamPlace(context: Context, show: Boolean) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHOW_EXAM_PLACE, show).apply()

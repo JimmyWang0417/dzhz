@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.widget
 
 import com.xjtu.toolbox.schedule.*
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.WEEKDAY_CHARS_ZH
 import com.xjtu.toolbox.util.minuteOfDayText
 import kotlinx.datetime.*
@@ -79,6 +81,18 @@ data class EmptyState(val title: String, val detail: String = "")
 private val NO_CACHE = EmptyState("还没有课表", "打开 App 就会同步")
 
 object ScheduleCards {
+    const val PREFERENCES = "schedule_widget_prefs"
+    const val SHOW_EXAM_PLACE = "show_exam_place"
+    const val DEFAULT_SHOW_EXAM_PLACE = false
+
+    fun showExamPlace(): Boolean = keyValueStore(PREFERENCES).let { prefs ->
+        prefs.withFreshSnapshot { prefs.getBoolean(SHOW_EXAM_PLACE, DEFAULT_SHOW_EXAM_PLACE) }
+    }
+
+    fun setShowExamPlace(show: Boolean) = keyValueStore(PREFERENCES).let { prefs ->
+        prefs.withFreshSnapshot { prefs.putBoolean(SHOW_EXAM_PLACE, show) }
+    }
+
     const val MIN_WEEK_OFFSET = -30
     const val MAX_WEEK_OFFSET = 30
     const val EXAM_PLACE_HIDDEN = "考场在 App 内查看"
@@ -248,7 +262,7 @@ object ScheduleCards {
         val startDate: LocalDate?,
         val holidays: Map<LocalDate, String>,
         val exams: List<ExamItem> = emptyList(),
-        val showExamPlace: Boolean = false,
+        val showExamPlace: Boolean = DEFAULT_SHOW_EXAM_PLACE,
         val calendar: List<SystemCalendarEvent> = emptyList(),
         val demoWeeks: Int? = null,
         val totalWeeks: Int = com.xjtu.toolbox.schedule.TermWeeks.DEFAULT_TOTAL_WEEKS,

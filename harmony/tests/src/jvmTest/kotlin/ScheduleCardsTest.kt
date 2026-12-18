@@ -47,6 +47,25 @@ class ScheduleCardsTest {
         assertEquals(ScheduleCards.EXAM_PLACE_HIDDEN, result.courses.single().location)
     }
 
+    @Test fun examLocationOptInIsReversibleAcrossBothSizes() {
+        val exam = ExamItem(courseName = "E", examDate = monday.toString(), examTime = "10:00-12:00", location = "room")
+        val store = com.xjtu.toolbox.platform.keyValueStore(ScheduleCards.PREFERENCES)
+        store.remove(ScheduleCards.SHOW_EXAM_PLACE)
+        try {
+            assertFalse(ScheduleCards.showExamPlace())
+            for (show in listOf(true, false)) {
+                ScheduleCards.setShowExamPlace(show)
+                val data = term.copy(all = emptyList(), exams = listOf(exam), showExamPlace = ScheduleCards.showExamPlace())
+                val small = ScheduleCards.selectedDay(data, now, 0, 1).courses.single().location
+                val large = ScheduleCards.twoDayData(monday, data).today.single().location
+                assertEquals(show, "room" in small)
+                assertEquals(small, large)
+            }
+        } finally {
+            store.remove(ScheduleCards.SHOW_EXAM_PLACE)
+        }
+    }
+
     @Test fun noCacheAndRolloverAreDistinctFromEmptyDay() {
         assertEquals("还没有课表", ScheduleCards.twoDayData(monday, null).todayEmpty.title)
         assertEquals("假期中", ScheduleCards.selectedDay(term, LocalDateTime(2027, 1, 18, 9, 0), 0, 1).weekText)
