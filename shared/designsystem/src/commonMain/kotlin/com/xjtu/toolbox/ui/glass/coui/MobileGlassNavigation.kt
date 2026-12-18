@@ -1,0 +1,81 @@
+package com.xjtu.toolbox.ui.glass.coui
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.xjtu.toolbox.ui.glass.GlassBarAccessory
+import com.xjtu.toolbox.ui.glass.LocalGlassBarAccessory
+
+internal val AccessoryGap = 12.dp
+internal val AccessoryPull = 9.dp
+internal val GlassMenuHeight = 56.dp
+
+internal fun navigationFirstColor(dark: Boolean) = if (dark) Color(0x80666666) else Color(0xA3666666)
+internal fun navigationSecondColor(dark: Boolean) = if (dark) Color(0xB3262626) else Color(0x80F0F0F0)
+
+internal fun PointerEvent.isSyntheticRelease(): Boolean =
+    changes.any { it.previousPressed } && changes.all {
+        !it.pressed && (!it.previousPressed ||
+            (it.isConsumed && it.uptimeMillis == it.previousUptimeMillis && it.position == it.previousPosition))
+    }
+
+/** Both renderers decorate the same menu and accessory. Only the surface passes differ. */
+@Composable
+internal fun MobileGlassNavigation(
+    modifier: Modifier,
+    insets: WindowInsets,
+    itemCount: Int,
+    selectedIndex: Int,
+    dark: Boolean,
+    orb: GlassBarAccessory,
+    accessory: (@Composable () -> Unit)?,
+    itemContent: @Composable RowScope.(Int, Boolean) -> Unit,
+    onSelection: (Int) -> Unit,
+    rowSurface: Modifier = Modifier,
+    recordedOrb: Modifier = Modifier,
+    isCancelled: (PointerEvent) -> Boolean = { it.isSyntheticRelease() },
+    feedback: @Composable Modifier.(MutableInteractionSource) -> Modifier = { this },
+    menu: @Composable (width: Dp, content: @Composable () -> Unit) -> Unit,
+) {
+    require(itemCount > 0 && selectedIndex in -1 until itemCount)
+    val bottomMargin = if (insets.getBottom(LocalDensity.current) > 0) 0.dp else 8.dp
+    Box(
+        modifier.fillMaxWidth()
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp + bottomMargin),
+        contentAlignment = Alignment.Center,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val width = if (accessory == null) maxWidth else (maxWidth - GlassMenuHeight - AccessoryGap).coerceAtLeast(0.dp)
+            Row(
+                Modifier.fillMaxWidth().height(GlassMenuHeight).then(rowSurface),
+                horizontalArrangement = Arrangement.spacedBy(AccessoryGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                menu(width) {
+                    NavigationItems(itemCount, selectedIndex, dark, itemContent, onSelection, isCancelled, feedback)
+                }
+                if (accessory != null) Spacer(Modifier.size(GlassMenuHeight).then(recordedOrb))
+            }
+            if (accessory != null) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd).size(GlassMenuHeight).graphicsLayer {
+                        translationX = -orb.pull() * AccessoryPull.toPx()
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CompositionLocalProvider(LocalGlassBarAccessory provides orb) { accessory() }
+                }
+            }
+        }
+    }
+}
