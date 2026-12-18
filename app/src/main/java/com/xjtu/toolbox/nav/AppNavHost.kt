@@ -43,7 +43,6 @@ import androidx.lifecycle.createSavedStateHandle
 import com.xjtu.toolbox.account.AccountManager
 import com.xjtu.toolbox.account.AccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
-import com.xjtu.toolbox.attendance.AttendanceScreen
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.auth.SiteSession
@@ -90,7 +89,7 @@ import com.xjtu.toolbox.plugin.PluginReaderAssistant
 import com.xjtu.toolbox.plugin.apiVersionError
 import com.xjtu.toolbox.plugin.hostVersionError
 import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
-import com.xjtu.toolbox.judge.JudgeScreen
+import com.xjtu.toolbox.judge.rememberAppJudge
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
 import com.xjtu.toolbox.library.AppLibrarySource
@@ -167,16 +166,11 @@ fun isStandaloneHostable(route: AppRoute): Boolean = when (route) {
 
 /** [appPageEntries] 里以 data object 形式注册过的页面（带参数的上面单独判断）。 */
 private val standaloneHostedRoutes: Set<AppRoute> = setOf(
-    AppRoute.EmptyRoom, AppRoute.Notification, AppRoute.Attendance, AppRoute.Judge, AppRoute.SsActivity, AppRoute.TermReport,
-    AppRoute.JwappScore, AppRoute.Library, AppRoute.CampusCard, AppRoute.Coupon,
-    AppRoute.Transcript, AppRoute.Certificates, AppRoute.StudentInfo, AppRoute.Venue, AppRoute.Jiaocai,
-    AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar, AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress,
-    AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
-    AppRoute.Community, AppRoute.Feedback, AppRoute.Faculty, AppRoute.Accounts, AppRoute.WebVpnConverter,
-    AppRoute.OfficialServices,
-    AppRoute.Match,
-    AppRoute.Tips,
-) + MobileGame.pages.keys
+    AppRoute.TermReport, AppRoute.Library, AppRoute.CampusCard, AppRoute.StudentInfo,
+    AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.Fitness, AppRoute.Settings,
+    AppRoute.Inbox, AppRoute.QrScan, AppRoute.Community, AppRoute.Feedback,
+    AppRoute.Accounts, AppRoute.OfficialServices, AppRoute.Match,
+) + MobileCampusPage.pages.keys + MobileGame.pages.keys
 
 /**
  * 返回栈：栈底是主界面，其余子页见 [appPageEntries]。转场用 miuix-nav 默认，首页格子进来的页面从那一格放大。
@@ -480,46 +474,10 @@ private class PageEnv(
             ZyxfRoutePage(onBack = back, onLocateDownload = { router.open(AppRoute.DownloadManager(focusFileUri = it)) }, demo = demo != null)
         }
 
-        page<AppRoute.Attendance>(transition = expand(AppRoute.Attendance::class)) {
-            val attendanceContext = LocalContext.current
-            if (demo != null) {
-                AttendanceScreen(
-                    source = demo.student.attendance,
-                    onBack = back,
-                    onOpenIclassface = { router.open(AppRoute.Iclassface) },
-                    savedState = { createSavedStateHandle() },
-                )
-            } else WithSite("new_attendance") { site ->
-                AttendanceScreen(
-                    // 包一层：这一页每次现拉的流水要顺手落盘、并重画智能卡片。
-                    // 不包的话卡片只能等日程页的考勤角标去写缓存，页面对了卡片还错（见那个类的注释）。
-                    source = remember(site) {
-                        com.xjtu.toolbox.attendance.AppAttendanceRecordingSource(
-                            AppAttendanceSource(site),
-                            attendanceContext.applicationContext,
-                        )
-                    },
-                    onBack = back,
-                    onOpenIclassface = { router.open(AppRoute.Iclassface) },
-                    savedState = { createSavedStateHandle() },
-                )
-            }
-        }
+        campus(AppRoute.Attendance)
         campus(AppRoute.JwappScore)
-        page<AppRoute.Judge>(transition = expand(AppRoute.Judge::class)) {
-            WithSite("qms") { JudgeScreen(site = it, onBack = back) }
-        }
-        page<AppRoute.SsActivity>(transition = expand(AppRoute.SsActivity::class)) {
-            WithSite(com.xjtu.toolbox.auth.SsSession.SITE_KEY) {
-                val locationContext = androidx.compose.ui.platform.LocalContext.current
-                com.xjtu.toolbox.ss.SsActivityScreen(
-                    site = it,
-                    onBack = back,
-                    onOpenWeb = { url -> router.open(AppRoute.Browser(url)) },
-                    locate = { com.xjtu.toolbox.agent.AgentLocation.current(locationContext) },
-                )
-            }
-        }
+        campus(AppRoute.Judge)
+        campus(AppRoute.SsActivity)
     }
 
     /** 共用校园页面沿用原有转场和登录门禁。 */
@@ -544,6 +502,20 @@ private class PageEnv(
                 calendar = { demo?.schoolCalendar ?: remember { com.xjtu.toolbox.calendar.SchoolCalendarApi() } },
                 calendarImage = if (demo == null) ({ year -> com.xjtu.toolbox.calendar.AppSchoolCalendarImage(year) }) else null,
                 certificateAccount = { loginState.accountType },
+                attendance = {
+                    demo?.student?.attendance ?: run {
+                        val site = loginState.sessionManager?.getSiteOrNull("new_attendance")
+                        remember(site) {
+                            site?.let { com.xjtu.toolbox.attendance.AppAttendanceRecordingSource(
+                                AppAttendanceSource(it), context.applicationContext,
+                            ) }
+                        }
+                    }
+                },
+                attendanceState = { createSavedStateHandle() },
+                judge = { loginState.sessionManager?.getSiteOrNull("qms")?.let { rememberAppJudge(it) } },
+                activitySite = { loginState.sessionManager?.getSiteOrNull(com.xjtu.toolbox.auth.SsSession.SITE_KEY) },
+                locate = { com.xjtu.toolbox.agent.AgentLocation.current(context) },
                 checkins = {
                     val site = loginState.sessionManager?.getSiteOrNull("iclassface")
                     remember(site) { site?.let { AppIclassfaceSource(it) } }

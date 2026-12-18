@@ -4,6 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewmodel.CreationExtras
+import com.xjtu.toolbox.attendance.AttendanceScreen
+import com.xjtu.toolbox.attendance.AttendanceSource
+import com.xjtu.toolbox.judge.MobileJudgeScreen
+import com.xjtu.toolbox.judge.QmsJudgeSource
+import com.xjtu.toolbox.schedule.ScheduleCacheStore
+import com.xjtu.toolbox.ss.SsActivityScreen
+import com.xjtu.toolbox.ss.SsActivitySite
 import com.xjtu.toolbox.agent.AgentForward
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.bus.BusScreen
@@ -45,6 +54,13 @@ import com.xjtu.toolbox.webvpn.WebVpnDenied
 import com.xjtu.toolbox.yellowpage.YellowPageScreen
 import com.xjtu.toolbox.yellowpage.YellowPageSource
 
+class MobileJudge(
+    val source: QmsJudgeSource,
+    val account: String?,
+    val cache: ScheduleCacheStore,
+    val publishIfCurrent: (() -> Unit) -> Unit,
+)
+
 class MobileScores(
     val source: JwappScoreSource?,
     val precise: JwxtPreciseScores?,
@@ -59,6 +75,7 @@ enum class MobileCampusPage(val route: AppRoute) {
     ROOMS(AppRoute.EmptyRoom), NOTICES(AppRoute.Notification), BUS(AppRoute.CampusBus),
     DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty),
     COURSES(AppRoute.SchoolCourse), CALENDAR(AppRoute.SchoolCalendar),
+    ATTENDANCE(AppRoute.Attendance), JUDGE(AppRoute.Judge), ACTIVITIES(AppRoute.SsActivity),
     CHECKINS(AppRoute.Iclassface), VENUE(AppRoute.Venue),
     SCORES(AppRoute.JwappScore), TRANSCRIPT(AppRoute.Transcript),
     DEGREE(AppRoute.DegreeProgress), COUPON(AppRoute.Coupon),
@@ -83,6 +100,11 @@ enum class MobileCampusPage(val route: AppRoute) {
         calendar: @Composable () -> SchoolCalendarSource,
         calendarImage: (@Composable (String?) -> Unit)?,
         certificateAccount: () -> AccountType,
+        attendance: @Composable () -> AttendanceSource?,
+        attendanceState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
+        judge: @Composable () -> MobileJudge?,
+        activitySite: @Composable () -> SsActivitySite?,
+        locate: suspend (Int) -> Pair<Double, Double>?,
         checkins: @Composable () -> IclassfaceSource?,
         venue: @Composable () -> VenueSource?,
         venueUrl: (String) -> String,
@@ -100,6 +122,16 @@ enum class MobileCampusPage(val route: AppRoute) {
         legacyRoomTipRead: () -> Boolean = { false },
     ) {
         when (this) {
+            ATTENDANCE -> WithSource(attendance(), onBack) { source ->
+                AttendanceScreen(source, onBack, onOpenIclassface = { onNavigate(AppRoute.Iclassface) },
+                    savedState = attendanceState)
+            }
+            JUDGE -> WithSource(judge(), onBack) { data ->
+                MobileJudgeScreen(data.source, data.account, data.cache, onBack, data.publishIfCurrent)
+            }
+            ACTIVITIES -> WithSource(activitySite(), onBack) { site ->
+                SsActivityScreen(site, onBack, onOpenWeb = { onNavigate(AppRoute.Browser(it)) }, locate = locate)
+            }
             CHECKINS -> WithSource(checkins(), onBack) { IclassfaceScreen(it, onBack) }
             VENUE -> WithSource(venue(), onBack) { source ->
                 MobileVenuePage(source, onBack) { url, then ->

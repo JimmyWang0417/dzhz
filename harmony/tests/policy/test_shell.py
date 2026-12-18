@@ -252,16 +252,16 @@ class ShellChecks(unittest.TestCase):
         kotlin = ROOT / 'client/src/ohosMain/kotlin'
         app = (kotlin / 'PhoneApp.kt').read_text()
         pages = (kotlin / 'MorePages.kt').read_text()
-        shared = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt').read_text()
+        shared = (ROOT.parent / 'data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt').read_text()
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
         for host in (android, app):
             self.assertIn('MobileCampusPage.pages.getValue(', host)
         routes = re.findall(r'\b[A-Z_]+\(AppRoute\.(\w+)\)', shared)
-        self.assertGreaterEqual(len(routes), 16)
+        self.assertGreaterEqual(len(routes), 19)
         self.assertCountEqual(routes, re.findall(r'campus\(AppRoute\.(\w+)\)', android))
         for route in routes:
             self.assertNotIn(f'current == AppRoute.{route} ->', app)
-        for screen in ('IclassfaceScreen', 'MobileVenuePage', 'JwappScoreScreen', 'TranscriptScreen', 'DegreeScreen', 'CouponScreen',
+        for screen in ('AttendanceScreen', 'MobileJudgeScreen', 'SsActivityScreen', 'IclassfaceScreen', 'MobileVenuePage', 'JwappScoreScreen', 'TranscriptScreen', 'DegreeScreen', 'CouponScreen',
                        'SchoolCourseScreen', 'SchoolCalendarScreen', 'CertificatesScreen',
                        'TipsScreen', 'WebVpnConverterScreen', 'FacultyScreen', 'BusScreen', 'YellowPageScreen', 'NotificationScreen', 'EmptyRoomScreen'):
             self.assertIn(screen + '(', shared)

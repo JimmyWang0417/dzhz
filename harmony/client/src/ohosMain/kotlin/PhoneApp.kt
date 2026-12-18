@@ -13,7 +13,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.xjtu.toolbox.feedback.*
-import com.xjtu.toolbox.judge.MobileJudgeScreen
+import com.xjtu.toolbox.nav.MobileJudge
 import com.xjtu.toolbox.judge.judge
 import com.xjtu.toolbox.game.MobileGame
 import com.xjtu.toolbox.game.GameStore
@@ -961,36 +961,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 )
                                             }
                                         }
-                                        current == AppRoute.SsActivity -> com.xjtu.toolbox.ss.SsActivityScreen(
-                                            site = remember(epoch, active?.accountId) {
-                                                com.xjtu.toolbox.ss.SsActivitySite(accounts, epoch)
-                                            },
-                                            onBack = ::back,
-                                            onOpenWeb = { open(AppRoute.Browser(it)) },
-                                            locate = { radius ->
-                                                val account = active?.accountId
-                                                if (account == null || !accounts.ownsSession(epoch, account)) null
-                                                else foregroundFix(radius)?.takeIf { accounts.ownsSession(epoch, account) }
-                                            },
-                                        )
-                                        current == AppRoute.Judge -> MobileJudgeScreen(
-                                            source = remember(epoch, active?.accountId) { accounts.judge(epoch, interactive = true) },
-                                            account = active?.accountId,
-                                            cache = schedule.screenCache,
-                                            onBack = ::back,
-                                            publishIfCurrent = { publish ->
-                                                accounts.withIdentityLock {
-                                                    if (homeAccount != null && accounts.ownsSession(epoch, homeAccount.accountId)) publish()
-                                                }
-                                            },
-                                        )
-                                        current == AppRoute.Attendance -> com.xjtu.toolbox.attendance.AttendanceScreen(
-                                            source = remember(epoch, active?.accountId) {
-                                                accounts.attendance(epoch, active?.accountId.orEmpty())
-                                            },
-                                            onBack = ::back,
-                                            onOpenIclassface = { open(AppRoute.Iclassface) },
-                                        )
                                         current == AppRoute.Match -> {
                                             val profileState = rememberUpdatedState(hello)
                                             val match = remember(schedule, campusCard) {
@@ -1233,6 +1203,27 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 }
                                             },
                                             certificateAccount = { accountType },
+                                            attendance = {
+                                                remember(epoch, active?.accountId) {
+                                                    accounts.attendance(epoch, active?.accountId.orEmpty())
+                                                }
+                                            },
+                                            judge = {
+                                                val source = remember(epoch, active?.accountId) { accounts.judge(epoch, interactive = true) }
+                                                MobileJudge(source, active?.accountId, schedule.screenCache) { publish ->
+                                                    accounts.withIdentityLock {
+                                                        if (homeAccount != null && accounts.ownsSession(epoch, homeAccount.accountId)) publish()
+                                                    }
+                                                }
+                                            },
+                                            activitySite = {
+                                                remember(epoch, active?.accountId) { com.xjtu.toolbox.ss.SsActivitySite(accounts, epoch) }
+                                            },
+                                            locate = { radius ->
+                                                val account = active?.accountId
+                                                if (account == null || !accounts.ownsSession(epoch, account)) null
+                                                else foregroundFix(radius)?.takeIf { accounts.ownsSession(epoch, account) }
+                                            },
                                             checkins = { remember(epoch) { accounts.checkins(epoch, interactive = true) } },
                                             venue = {
                                                 remember(epoch, active?.accountId) { accounts.venues(epoch, ::decodeCampusText) }
