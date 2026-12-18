@@ -9,11 +9,11 @@
 | 同文件 · rememberCouiGlassBarBackdrop | H10b，为底栏持有取样源 | 上游 JVM 绑定返回 null。需验证切页或拖动时取样源切换和释放 |
 | 同文件 · rememberCouiPageBackdrop | H10b，向共享页面提供取样源 | 只承担原有页面背景接口，检查父子页面叠加 |
 | 同文件 · rememberSkiaPage | H10b，创建并组合 Backdrop 图层 | 上游 Android 使用 RenderEffect 和 AGSL。待共享 Skiko 后端可用后合并，不能只内联函数减数 |
-| [Dialer.ohos.kt](client/src/ohosMain/kotlin/Dialer.ohos.kt) · rememberPhoneDialer | H14b，向拨号盘交接号码 | 不自动拨出，待测无处理器及格式处理。拨号失败提示仍需统一 |
+| [Dialer.ohos.kt](client/src/ohosMain/kotlin/Dialer.ohos.kt) · rememberPhoneDialer | H14b，向拨号盘交接号码 | 不自动拨出，待测无处理器及格式处理。失败提示已共用，宿主只返回结果 |
 | [Haptics.ohos.kt](client/src/ohosMain/kotlin/Haptics.ohos.kt) · rememberHaptics | H14a，映射触感类别 | 共用开关，待验证静音和无振动器 |
-| [HeroImageApi.ohos.kt](client/src/ohosMain/kotlin/HeroImageApi.ohos.kt) · rememberHeroImagePicker | H11b，背景图选择 | 仅此入口请求一张，底层接收数量。待测选图取消和授权撤销 |
+| [HeroImageApi.ohos.kt](client/src/ohosMain/kotlin/HeroImageApi.ohos.kt) · rememberHeroImagePicker | H11b，背景图选择 | 仅此入口请求一张，底层接收数量。背景图编码与其他 Skia 端共用。待测选图取消和授权撤销 |
 | [KeepScreenOn.ohos.kt](client/src/ohosMain/kotlin/KeepScreenOn.ohos.kt) · KeepScreenOn | H14d，窗口常亮 | 随组合释放，待测多请求重叠、退后台和窗口销毁 |
-| [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) · PhoneApp | H01，根组件仍有重复装配 | **未通过**。入口仍分发部分路由，设置仍传空更新日志与课表源列表。需要继续共享根导航和能力接线，不能以测试通过代替 |
+| [PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) · PhoneApp | H01，根组件仍有重复装配 | **未通过**。入口仍分发部分路由，设置已共用更新日志，课表源列表仍为空。需要继续共享根导航和能力接线，不能以测试通过代替 |
 | [PlatformSystemBars.ohos.kt](client/src/ohosMain/kotlin/PlatformSystemBars.ohos.kt) · PlatformSystemBars | H04a，系统栏颜色 | 随主题转发明暗值，待测前台恢复和动态换色 |
 | [Share.ohos.kt](client/src/ohosMain/kotlin/Share.ohos.kt) · rememberShareLink | H13d，系统分享面板 | 正文拼接已共用，待测取消和无目标应用 |
 | [SmallestScreenWidth.ohos.kt](client/src/ohosMain/kotlin/SmallestScreenWidth.ohos.kt) · smallestScreenWidthDp | H04a，按窗口短边折算 dp | 窗口短边与设备配置可能不同，待测旋转、分屏、键盘变化。若框架提供等价配置则替换 |

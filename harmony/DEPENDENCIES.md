@@ -23,9 +23,11 @@
 
 ## 界面源码与构建时改动
 
-[源码准备脚本](tools/sources.sh)固定 [MIUIX v0.9.5-rc03](https://github.com/compose-miuix-ui/miuix/tree/9620ddbad3d8d23e25eb3bfc314545ba7bad595e) 的 Git 提交 `9620ddbad3d8d23e25eb3bfc314545ba7bad595e`，检查受版本控制文件的差异，提取上游圆角距离场生成任务。该版本许可为 Apache-2.0。[oh-tpc 的 0.9.4 适配](https://gitcode.com/oh-tpc/miuix/blob/main/README.OpenHarmony_CN.md)仅作为迁移参考。应用所需的控件、弹窗、设置和导航均来自同一份上游源码。
+[源码准备脚本](tools/sources.sh)固定 [MIUIX v0.9.5-rc03](https://github.com/compose-miuix-ui/miuix/tree/9620ddbad3d8d23e25eb3bfc314545ba7bad595e) 的 Git 提交 `9620ddbad3d8d23e25eb3bfc314545ba7bad595e`，检查受版本控制文件的差异。该版本许可为 Apache-2.0。[oh-tpc 的 0.9.4 适配](https://gitcode.com/oh-tpc/miuix/blob/main/README.OpenHarmony_CN.md)仅作为迁移参考。应用所需的控件、弹窗、设置和导航均来自同一份上游源码。
 
 [miuix.gradle.kts](miuix.gradle.kts) 的 `miuixCommon`、`miuixOhos` 把改动限制在生成目录，不修改上游检出。生成范围为 `core`、`material`、`squircle`、`icons-symbol`、`ui`、`preference`、`nav`、`blur` 和 `glass` 九个模块的通用源码及适用的 Skiko 实现。手机的 WindowDialog、WindowBottomSheet 等在 `miuix-ui/window`。独立的 `miuix-window` 依赖桌面 JVM 和 JNA，未纳入手机构建。
+
+圆角组件直接使用同版 `miuix-squircle-0.9.5-rc03-sources.jar`（SHA-256 为 `ab1bcfa3b2010d94f536adcacc613fc4a112102d433b765db6210f779962a663`）。包内 6 份手写源码与固定提交逐字节一致，另 1 份 BakedSquircleSdf.kt 与原始生成结果的 SHA-256 均为 `df9b9c6099fc43adc0676bf037649dd5a59109fa6d972af24cedc1d7a6b6a153`。旧版按行截取 Gradle 脚本的操作已删除，策略检查也不再放行此命令。升级 MIUIX 时同时核对版本、源码和生成结果。
 
 - Compose 兼容层将 `computedStateOf` 映射到 `derivedStateOf`，搜索栏复用 `AnimatedVisibility` 的进入与退出动画，未使用新版的捕获动画。
 - [鸿蒙平台实现](client/src/ohosMain/kotlin/Miuix.ohos.kt)返回新加的 `Platform.HarmonyOS`。保留触屏手势，复用移动端无 UIKit 依赖的分页滚轮和触控板逻辑。Skiko 使用共享宿主窗口。系统返回、边缘手势和软键盘仍需设备回归。
