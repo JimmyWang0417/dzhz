@@ -74,6 +74,7 @@ function setup({
   wakeOnSubscribe = true,
   failSubscribe = false,
   fileOperation,
+  microphone = async () => 'denied',
   scheduleNotice = class { reset() {} },
 } = {}) {
   const clock = fakeClock()
@@ -113,6 +114,7 @@ function setup({
   const context = createContext({
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
+    MicrophonePermission: class { ensure = microphone },
     DeviceVerification: class { cancel() {} },
     ScheduleNotice: scheduleNotice,
     fileOperation,
@@ -663,6 +665,26 @@ if (baseline) {
     assert.equal(host.page.onBackPress(), true)
     assert.deepEqual(host.replies, [[1, 1, '']])
     assert.equal(host.page.webRequests.length, 0)
+  })
+
+  test('microphone only asks on the active foreground request and rejects a stale reply', async () => {
+    const first = Promise.withResolvers()
+    let requested = 0
+    const host = setup({ microphone: () => { requested++; return first.promise } })
+    await host.page.handle({ id: 1, op: 'microphonePermission', value: '' })
+    assert.equal(requested, 0)
+    host.show()
+    host.enqueue({ id: 2, op: 'microphonePermission', value: '' })
+    await host.flush()
+    assert.equal(requested, 1)
+    host.page.onPageHide()
+    host.page.onPageShow()
+    first.resolve('grantedNow')
+    await host.flush()
+    assert.deepEqual(host.replies, [[1, 1, ''], [2, 1, '']])
+    host.enqueue({ id: 3, op: 'microphonePermission', value: '' })
+    await host.flush()
+    assert.deepEqual(host.replies.at(-1), [3, 1, 'grantedNow'])
   })
 
   test('account reset posted without a reply does not inject a launch intent', async () => {

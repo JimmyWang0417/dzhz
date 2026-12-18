@@ -10,171 +10,100 @@ import android.media.MediaRecorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import java.io.ByteArrayOutputStream
-import kotlinx.coroutines.CoroutineScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.xjtu.toolbox.platform.showBriefMessage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 语音输入在这一端的实现：AudioRecord 录 16k 单声道 PCM，停下后整段交给 [DeepSeekAsr]。 */
 @Composable
 internal fun rememberAndroidAgentVoiceInput(): AgentVoiceInput {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    val voice = remember { AndroidAgentVoice(context.applicationContext, scope) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) voice.resumePending() else voice.dropPending("没有麦克风权限，无法语音输入")
+    val permission = remember(context) { AndroidSpeechPermission(context) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), permission::complete)
+    permission.request = { launcher.launch(Manifest.permission.RECORD_AUDIO) }
+    val voice = remember(permission, lifecycle) {
+        MobileAgentVoice(scope, permission::ensure, SpeechCapture(::recordSpeech),
+            { apiKey, wav -> DeepSeekAsr(apiKey).transcribe(wav) },
+            available = { lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) },
+            notify = ::showBriefMessage,
+        )
     }
-    voice.requestPermission = { permission.launch(Manifest.permission.RECORD_AUDIO) }
+    DisposableEffect(voice, lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) voice.discard() }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            voice.discard()
+        }
+    }
     return voice
 }
 
-private class AndroidAgentVoice(private val context: Context, private val scope: CoroutineScope) : AgentVoiceInput {
-    override var phase by mutableStateOf(VoicePhase.IDLE)
-        private set
+private class AndroidSpeechPermission(private val context: Context) {
+    var request: () -> Unit = {}
+    private var pending: CompletableDeferred<SpeechPermission>? = null
 
-    override var level by mutableFloatStateOf(0f)
-        private set
-
-    var requestPermission: () -> Unit = {}
-    private var pending: Pair<String, (String) -> Unit>? = null
-    /** 按住说时没权限：申请回来不自动开录，只提示再按一次。 */
-    private var holdAsked = false
-    private var recording: Job? = null
-    @Volatile private var stopRequested = false
-    @Volatile private var cancelRequested = false
-
-    override fun begin(apiKey: String, onText: (String) -> Unit) {
-        if (phase != VoicePhase.IDLE) return
+    suspend fun ensure(): SpeechPermission {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            start(apiKey, onText)
-        } else {
-            holdAsked = true
-            requestPermission()
+            return SpeechPermission.GRANTED
         }
-    }
-
-    override fun end(cancel: Boolean) {
-        if (phase != VoicePhase.RECORDING) return
-        cancelRequested = cancel
-        stopRequested = true
-    }
-
-    override fun toggle(apiKey: String, onText: (String) -> Unit) {
-        when (phase) {
-            VoicePhase.RECORDING -> stopRequested = true
-            VoicePhase.TRANSCRIBING -> Unit
-            VoicePhase.IDLE -> {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    start(apiKey, onText)
-                } else {
-                    pending = apiKey to onText
-                    requestPermission()
-                }
-            }
-        }
-    }
-
-    fun resumePending() {
-        if (holdAsked) {
-            holdAsked = false
-            toast("可以了，按住小岱说话")
-            return
-        }
-        pending?.let { (key, onText) -> start(key, onText) }
-        pending = null
-    }
-
-    fun dropPending(message: String) {
-        holdAsked = false
-        pending = null
-        toast(message)
-    }
-
-    @SuppressLint("MissingPermission") // 调用前已查过权限
-    private fun start(apiKey: String, onText: (String) -> Unit) {
-        if (recording?.isActive == true) return
-        stopRequested = false
-        cancelRequested = false
-        phase = VoicePhase.RECORDING
-        recording = scope.launch {
-            val pcm = record()
-            level = 0f
-            if (pcm == null) {
-                phase = VoicePhase.IDLE
-                toast("麦克风被占用或不可用")
-                return@launch
-            }
-            if (cancelRequested) {
-                phase = VoicePhase.IDLE
-                return@launch
-            }
-            // 不到半秒多半是误触
-            if (pcm.size < DeepSeekAsr.SAMPLE_RATE) {
-                phase = VoicePhase.IDLE
-                toast("说话时间太短")
-                return@launch
-            }
-            phase = VoicePhase.TRANSCRIBING
-            DeepSeekAsr(apiKey).transcribe(DeepSeekAsr.wav(pcm))
-                .onSuccess { text -> if (text.isBlank()) toast("没听清，再说一次") else onText(text) }
-                .onFailure { toast(it.message ?: "识别失败") }
-            phase = VoicePhase.IDLE
-        }
-    }
-
-    /** 录到再点一下或到时长上限；打不开麦克风返回 null。 */
-    @SuppressLint("MissingPermission")
-    private suspend fun record(): ByteArray? = withContext(Dispatchers.IO) {
-        val minBuffer = AudioRecord.getMinBufferSize(DeepSeekAsr.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minBuffer <= 0) return@withContext null
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, DeepSeekAsr.SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2,
-            )
-        }.getOrNull()?.takeIf { it.state == AudioRecord.STATE_INITIALIZED } ?: return@withContext null
-        val out = ByteArrayOutputStream()
-        val maxBytes = DeepSeekAsr.SAMPLE_RATE * 2 * DeepSeekAsr.MAX_SECONDS
-        val buffer = ByteArray(minBuffer)
+        if (pending != null) return SpeechPermission.CANCELLED
+        val result = CompletableDeferred<SpeechPermission>()
+        pending = result
         try {
+            request()
+        } catch (failure: Exception) {
+            pending = null
+            throw failure
+        }
+        return result.await()
+    }
+
+    fun complete(granted: Boolean) {
+        val result = pending
+        pending = null
+        result?.complete(if (granted) SpeechPermission.GRANTED_NOW else SpeechPermission.DENIED)
+    }
+}
+
+@SuppressLint("MissingPermission")
+private suspend fun recordSpeech(stop: Deferred<Unit>, receive: (ByteArray, Int) -> Boolean): Boolean =
+    withContext(Dispatchers.IO) {
+        val rate = SpeechPcm.SAMPLE_RATE
+        val channel = AudioFormat.CHANNEL_IN_MONO
+        val format = AudioFormat.ENCODING_PCM_16BIT
+        val minBuffer = AudioRecord.getMinBufferSize(rate, channel, format)
+        if (minBuffer <= 0) return@withContext false
+        val recorder = runCatching {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, channel, format, minBuffer * 2)
+        }.getOrNull() ?: return@withContext false
+        val chunk = ByteArray(minBuffer)
+        try {
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) return@withContext false
+            if (stop.isCompleted) return@withContext true
             recorder.startRecording()
-            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) return@withContext null
-            var smooth = 0f
-            while (isActive && !stopRequested && out.size() < maxBytes) {
-                val n = recorder.read(buffer, 0, buffer.size)
-                if (n < 0) break
-                out.write(buffer, 0, n)
-                // 音量：这一块 16 位样本的均方根，按对数压到 0..1（底噪约 150 为 0，大声约 6000 为 1，
-                // 平常说话落在中间），再做一点平滑免得一跳一跳
-                var sum = 0.0
-                var i = 0
-                while (i + 1 < n) {
-                    val s = ((buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 0xFF)).toShort().toDouble()
-                    sum += s * s
-                    i += 2
-                }
-                val rms = if (n >= 2) kotlin.math.sqrt(sum / (n / 2)) else 0.0
-                val target = (kotlin.math.ln(rms.coerceAtLeast(1.0) / 150.0) / kotlin.math.ln(40.0)).coerceIn(0.0, 1.0).toFloat()
-                smooth += (target - smooth) * (if (target > smooth) 0.6f else 0.25f)
-                level = smooth
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) return@withContext false
+            while (isActive && !stop.isCompleted) {
+                val count = recorder.read(chunk, 0, chunk.size)
+                if (count < 0) return@withContext false
+                if (!receive(chunk, count)) break
             }
+            true
         } finally {
             runCatching { recorder.stop() }
             recorder.release()
+            chunk.fill(0)
         }
-        out.toByteArray()
     }
-
-    private fun toast(message: String) = com.xjtu.toolbox.platform.showBriefMessage(message)
-}

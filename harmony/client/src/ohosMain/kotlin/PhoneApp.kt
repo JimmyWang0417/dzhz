@@ -288,6 +288,27 @@ internal fun PhoneApp(rootBack: RootBack) {
             val agent = remember(epoch, active?.accountId, identity.ready && !identity.unavailable) {
                 PhoneAgent(epoch, active?.accountId.orEmpty())
             }
+            val voice = remember(agent, lifecycle) {
+                MobileAgentVoice(
+                    scope, ::microphonePermission, systemSpeechCapture, ::transcribeSpeech,
+                    available = {
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && agent.isCurrentAccount()
+                    },
+                    notify = ::showBriefMessage,
+                    autoSendTranscript = false,
+                )
+            }
+            DisposableEffect(voice, lifecycle) {
+                val observer = LifecycleEventObserver { _, _ ->
+                    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) voice.discard()
+                }
+                lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycle.removeObserver(observer)
+                    voice.discard()
+                }
+            }
+            DisposableEffect(voice, target) { onDispose { voice.discard() } }
             val agentOwner = remember(agent) { PageOwner() }
             DisposableEffect(epoch, active?.accountId) { onDispose { LibraryFocus.take() } }
             DisposableEffect(agentOwner) {
@@ -361,6 +382,14 @@ internal fun PhoneApp(rootBack: RootBack) {
                 }
             }
             fun open(route: AppRoute) = navigate(route) {}
+            fun beginAgentVoice() {
+                voice.begin(agent.loadConfig().voiceKey) { text ->
+                    AgentPendingPrompt.offer(AgentPendingPrompt.Pending(
+                        text, draftOnly = true, isCurrent = agent::isCurrentAccount,
+                    ))
+                    open(AppRoute.Agent)
+                }
+            }
             fun web(url: String) = open(AppRoute.Browser(url))
             fun forwardToAgent(forward: AgentForward) = sendToPidai(forward, ::open, agent::isCurrentAccount)
             FirstRunLogin(onboarding, identity.ready && !identity.unavailable, { loggedIn }, ::open)
@@ -495,6 +524,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                             if (searchingHome) Spacer(slot.clearAndSetSemantics {})
                             else MobilePidaiNavButton(
                                 onClick = { open(AppRoute.Agent) }, modifier = slot, diameter = diameter,
+                                voicePhase = voice.phase, voiceLevel = { voice.level },
+                                onHoldStart = (::beginAgentVoice).takeIf { agent.loadConfig().voiceKey.isNotBlank() },
+                                onHoldEnd = voice::end,
                             )
                         },
                         topBar = if (nav.selected == null) null else { selected, _ ->
@@ -780,7 +812,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             }
                                             AgentScreen(
                                                 host = agent, onNavigate = ::open, extraBottomPadding = bottom,
-                                                imagePicker = picker,
+                                                imagePicker = picker, voiceInput = voice,
                                                 onTitleChange = { agentTitle = it }, scrollBehavior = scrollBehavior,
                                                 session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
                                                 contentTopPadding = inset, onActionsChange = { agentActions = it }, onNavIconChange = { leading = it },

@@ -2,6 +2,9 @@
 
 package com.xjtu.toolbox.harmony
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.agent.*
 import com.xjtu.toolbox.core.net.toolboxEngine
@@ -24,12 +27,11 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     private val preferences = FileStore() // A null backing path is memory-only.
     private val shareStore = AgentShareStore(FileStore())
     private val memory = AgentMemory({ preferences }, null)
-    private var config = AgentConfig(
+    private var config by mutableStateOf(AgentConfig(
         provider = AgentConfig.PROVIDER_OPENAI,
         apiFormat = AgentConfig.API_CHAT,
         searchEngine = AgentConfig.SEARCH_OFF,
-        voiceInputEnabled = false,
-    )
+    ))
     private lateinit var session: AgentViewModel
     private val chat = PhoneChatTransport(::isCurrentAccount, files::imageDataUri) {
         check(::session.isInitialized)
@@ -48,7 +50,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
         if (selected.isNotEmpty() && isCurrentAccount()) files.savePhotos(selected, onPicked)
     }
 
-    override val honored get() = if (isCurrentAccount()) setOf(AgentCapability.IMAGE_INPUT) else emptySet()
+    override val honored get() = if (isCurrentAccount()) setOf(AgentCapability.IMAGE_INPUT, AgentCapability.VOICE_INPUT) else emptySet()
     override fun imageFileExists(path: String) = files.imageExists(path)
     override fun readImageBytes(path: String) = files.imageBytes(path)
     override fun deleteImageFiles(paths: List<String>) = paths.forEach(files::removeImage)
@@ -64,7 +66,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
 
     override fun sharedMaterials(): AgentShareStore = shareStore
     override val configHint = "请配置支持 HTTPS 的 Chat Completions 地址、模型和 API Key。密钥仅在本次运行中有效。"
-    override val gapNote = "对话和照片保存在本机。发送时只向所选服务传递对话中可见的文字和你选择的图片。模型配置只在本次运行有效，工具和语音尚未接入。"
+    override val gapNote = "对话和照片保存在本机。发送时只向所选服务传递对话中可见的文字和你选择的图片。模型配置只在本次运行有效，语音仅在你松手确认后交给原 DeepSeek 服务，识别文字留在草稿里。工具尚未接入。"
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
     override fun memory() = memory
@@ -72,8 +74,8 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     override fun saveConfig(config: AgentConfig) {
         this.config = config.copy(
             apiFormat = AgentConfig.API_CHAT, searchEngine = AgentConfig.SEARCH_OFF,
-            searchApiKey = "", mcpEnabled = false, mcpToken = "", mcpEndpoint = "",
-            voiceInputEnabled = false, keyConfigured = false, searchKeyConfigured = false,
+            mcpEnabled = false, mcpToken = "", mcpEndpoint = "",
+            keyConfigured = false, searchKeyConfigured = false,
         )
     }
     override fun transport(): AgentTransport = chat
@@ -90,6 +92,9 @@ private val chatClient by lazy {
         }
     }
 }
+
+internal suspend fun transcribeSpeech(apiKey: String, wav: ByteArray): Result<String> =
+    chatClient.requestSpeechTranscript(apiKey, wav)
 
 private fun AgentConfig.endpoint(suffix: String): String {
     if (provider == AgentConfig.PROVIDER_CUSTOM) require(baseUrl.isNotBlank()) { "请填写自定义服务地址" }

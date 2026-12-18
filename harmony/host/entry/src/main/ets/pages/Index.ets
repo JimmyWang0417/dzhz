@@ -8,6 +8,7 @@ import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation } from './Calendar'
 import { CameraPreview } from './CameraPreview'
 import { ForegroundFix } from './ForegroundFix'
+import { MicrophonePermission } from './MicrophonePermission'
 import { DeviceVerification } from './DeviceVerification'
 import { deviceOperation } from './Device'
 import { hasPendingLaunch, observeLaunch, takeLaunch } from '../entryability/Launch'
@@ -69,6 +70,7 @@ struct Index {
   @State private pageVisible: boolean = false
   private cameraPreview: CameraPreview = new CameraPreview()
   private fix: ForegroundFix = new ForegroundFix()
+  private microphone: MicrophonePermission = new MicrophonePermission()
   private verification: DeviceVerification = new DeviceVerification()
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
   private controllerReady: boolean = false
@@ -336,6 +338,14 @@ struct Index {
           this.photoReads.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
+        case 'microphonePermission': {
+          const owner = this.subscription
+          if (owner && this.pageVisible && this.controllerReady && command.id > 0) {
+            const granted = await this.microphone.ensure(this.context())
+            if (owner === this.subscription && this.pageVisible && this.controllerReady) response = granted
+          }
+          break
+        }
         case 'cameraPermission': {
           const owner = this.subscription
           if (owner && this.pageVisible && this.controllerReady && command.id > 0) {

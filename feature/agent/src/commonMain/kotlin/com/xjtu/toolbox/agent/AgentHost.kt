@@ -183,6 +183,9 @@ enum class VoicePhase { IDLE, RECORDING, TRANSCRIBING }
 
 /** 语音输入（[AgentCapability.VOICE_INPUT]）：点一下开始录，再点一下停下转成文字。 */
 interface AgentVoiceInput {
+    /** Some hosts require a separate send action for the recognized draft. */
+    val autoSendTranscript: Boolean get() = true
+
     /** 输入栏按它画麦克风；实现方要用 Compose 状态，变了才重画。 */
     val phase: VoicePhase
 

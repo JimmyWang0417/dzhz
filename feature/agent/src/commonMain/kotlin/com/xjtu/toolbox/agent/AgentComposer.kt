@@ -275,8 +275,8 @@ internal fun AgentComposer(
                         onVoiceStart()
                     },
                     onMove = { voiceArmed = it },
-                    onEnd = {
-                        onVoiceEnd(voiceArmed)
+                    onEnd = { cancel ->
+                        onVoiceEnd(cancel)
                         voiceArmed = false
                     },
                 )
@@ -395,7 +395,7 @@ private fun HoldToTalkMic(
     onTap: () -> Unit,
     onStart: () -> Unit,
     onMove: (armed: Boolean) -> Unit,
-    onEnd: () -> Unit,
+    onEnd: (cancel: Boolean) -> Unit,
 ) {
     val recording = phase == VoicePhase.RECORDING
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -431,22 +431,28 @@ private fun HoldToTalkMic(
                     haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                     start()
                     var nowArmed = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
+                    var cancelled = true
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
+                            val armedHere = down.position.y - change.position.y > cancelPx
+                            if (!change.pressed) {
+                                cancelled = armedHere
+                                change.consume()
+                                break
+                            }
+                            if (armedHere != nowArmed) {
+                                nowArmed = armedHere
+                                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                move(armedHere)
+                            }
                             change.consume()
-                            break
                         }
-                        val armedHere = down.position.y - change.position.y > cancelPx
-                        if (armedHere != nowArmed) {
-                            nowArmed = armedHere
-                            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            move(armedHere)
-                        }
-                        change.consume()
+                    } finally {
+                        end(cancelled)
                     }
-                    end()
                 }
             },
         contentAlignment = Alignment.Center,

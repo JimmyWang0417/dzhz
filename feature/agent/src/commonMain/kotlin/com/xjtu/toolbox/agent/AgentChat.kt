@@ -519,7 +519,7 @@ internal fun ChatPanel(
                 // 松手识别完直接发出去；输入框里已经打了字的，接在后面一起发
                 voice?.begin(config.voiceKey) { text ->
                     input = if (input.isBlank()) text else "${input.trimEnd()} $text"
-                    if (vm.draftImages.isEmpty()) send()
+                    if (voice.autoSendTranscript && vm.draftImages.isEmpty()) send()
                 }
             },
             onVoiceEnd = { cancel -> voice?.end(cancel) },

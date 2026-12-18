@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick as semanticsClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -219,7 +221,13 @@ fun MobilePidaiNavButton(
 
     Box(
         modifier = modifier
-            .semantics { contentDescription = if (onHoldStart != null) "小岱助手，长按说话" else "小岱助手" }
+            .semantics {
+                contentDescription = if (onHoldStart != null) "小岱助手，长按说话" else "小岱助手"
+                if (onHoldStart != null) {
+                    role = Role.Button
+                    semanticsClick { currentTap(); true }
+                }
+            }
             .then(
                 if (onHoldStart == null) {
                     Modifier.selectable(
@@ -252,21 +260,27 @@ fun MobilePidaiNavButton(
                             // 之后一直跟着这根手指，松手结束；往上滑过 64dp 进入「松手取消」
                             holdStart?.invoke()
                             var armed = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
+                            var cancelled = true
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.isConsumed) break
+                                    val nowArmed = down.position.y - change.position.y > cancelPx
+                                    if (!change.pressed) {
+                                        cancelled = nowArmed
+                                        change.consume()
+                                        break
+                                    }
+                                    if (nowArmed != armed) {
+                                        armed = nowArmed
+                                        holdMove(armed)
+                                    }
                                     change.consume()
-                                    break
                                 }
-                                val nowArmed = down.position.y - change.position.y > cancelPx
-                                if (nowArmed != armed) {
-                                    armed = nowArmed
-                                    holdMove(armed)
-                                }
-                                change.consume()
+                            } finally {
+                                holdEnd(cancelled)
                             }
-                            holdEnd(armed)
                         }
                     }
                 },

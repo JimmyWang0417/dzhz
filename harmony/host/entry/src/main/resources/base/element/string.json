@@ -1,6 +1,10 @@
 {
   "string": [
     {
+      "name": "agent_microphone",
+      "value": "用于你主动使用小岱语音输入时录音"
+    },
+    {
       "name": "scan_camera",
       "value": "仅在你打开扫码时使用相机识别登录码或图书馆座位码。"
     },
