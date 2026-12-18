@@ -179,6 +179,24 @@ class PluginInspectionTest {
         assertFails { restarted.prepare(bytes) }
     }
 
+    @Test fun missingOrNullRegistryListCannotDeleteInstalledPackages() = runTest {
+        val disk = MemoryFiles()
+        val manager = storage(disk)
+        val bytes = testZip(archive())
+        manager.commit(manager.prepare(bytes))
+        val valid = disk.values.getValue("registry.json")
+        for (invalid in listOf("{}", """{"plugins":null}""", """{"other":[]}""", """{"plugins":{}}""")) {
+            disk.values["registry.json"] = invalid.encodeToByteArray()
+            val restarted = storage(disk)
+            assertFails { restarted.refresh() }
+            assertFails { restarted.prepare(bytes) }
+            assertContentEquals(bytes, disk.values["test.web-1.zip"])
+            disk.values["registry.json"] = valid
+            restarted.refresh()
+            assertEquals("test.web", restarted.records.value.single().id)
+        }
+    }
+
     @Test fun signedWebNavigationUsesManifestAndUserVpnChoice() {
         val signed = inspect(archive())
         val item = PluginRecord(id = signed.runtime.id, versionCode = 1, versionName = "1",

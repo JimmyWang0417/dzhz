@@ -176,6 +176,8 @@ data class PluginToolManifest(
 
 @Serializable
 data class PluginRegistryFile(
+    // An explicitly empty list is valid. Missing data must not authorize archive cleanup.
+    @kotlinx.serialization.Required
     val plugins: List<PluginRecord> = emptyList(),
 )
 
