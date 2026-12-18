@@ -7,7 +7,31 @@ import kotlinx.serialization.json.jsonObject
 
 /** Authenticated requests go only to the mobile host's LMS origin. The parsers
  * are shared with LmsApi in shared/data/LmsParsers.kt. */
-internal class PhoneLms(private val http: Transport, private val identity: LmsIdentity) : LmsSource {
+internal class PhoneLms(
+    private val http: Transport,
+    private val identity: LmsIdentity,
+    private val rmsRequest: suspend (LmsReplayRequest.Rms) -> JsonObject?,
+) : LmsSource {
+    private var replayVersion: Long? = null
+    private var replayApi: LmsReplayApi? = null
+
+    private suspend fun replays(code: String, activityId: Int, version: Long): List<LmsReplayVideo> {
+        identity.checkVersion(version)
+        val api = replayApi?.takeIf { replayVersion == version } ?: LmsReplayApi { request ->
+            identity.checkVersion(version)
+            val result = when (request) {
+                is LmsReplayRequest.Player -> readResponse(request.url.removePrefix("$LMS/"), null)
+                is LmsReplayRequest.Rms -> rmsRequest(request)
+            }
+            identity.checkVersion(version)
+            result
+        }.also {
+            replayVersion = version
+            replayApi = it
+        }
+        return api.videos(code, activityId).also { identity.checkVersion(version) }
+    }
+
     private suspend fun request(path: String, body: String? = null): JsonObject {
         val version = identity.verify { profileId() }
         val result = readResponse(path, body)
@@ -98,7 +122,9 @@ internal class PhoneLms(private val http: Transport, private val identity: LmsId
         if (brief?.type == LmsActivityType.EXAM) {
             return brief.copy(description = "测试需要在思源学堂网页端作答，这里只显示时间安排。")
         }
-        val row = request("api/activities/$activityId")
+        val version = identity.verify { profileId() }
+        val row = readResponse("api/activities/$activityId", null)
+        identity.checkVersion(version)
         check(row["id"].safeIntOrNull() == activityId) { "思源学堂未返回对应的活动详情" }
         val data = row.obj("data")
         val summary = extractActivityBrief(row)
@@ -122,7 +148,10 @@ internal class PhoneLms(private val http: Transport, private val identity: LmsId
         ).mergeBrief(brief)
         return if (detail.type == LmsActivityType.HOMEWORK) {
             detail.copy(submissionList = submissions(detail))
-        } else detail
+        } else {
+            withLmsActivityMedia(detail, row) { code, id -> replays(code, id, version) }
+                .also { identity.checkVersion(version) }
+        }
     }
 
     override suspend fun courseBulletins(courseId: Int) =

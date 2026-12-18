@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.lms
 
+import com.xjtu.toolbox.auth.AccountSwitchedException
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
 import com.xjtu.toolbox.util.safeBoolean
@@ -95,6 +96,8 @@ private suspend fun loadLmsReplays(
         load(code, id)
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (switched: AccountSwitchedException) {
+        throw switched
     } catch (_: Exception) {
         emptyList()
     }

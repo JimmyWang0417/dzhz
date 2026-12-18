@@ -2,7 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from check_shell import ROOT, findings, allowances, event_base, history_limit
+from check_shell import ROOT, VIDEO_KOTLIN, VIDEO_ARKTS, findings, allowances, event_base, history_limit
 
 
 class ShellChecks(unittest.TestCase):
@@ -70,6 +70,20 @@ class ShellChecks(unittest.TestCase):
         source = ROOT.parent / 'feature/schedule/src/commonMain/kotlin/com/xjtu/toolbox/schedule/ScheduleScreen.kt'
         for label in ('"登录教务"', '"登录教务后同步课程与考试"', '"还没有课表"'):
             self.assertNotIn(label, source.read_text())
+
+    def test_h12e_surface_binding_does_not_authorize_controls_or_a_second_page(self):
+        kotlin = (ROOT / VIDEO_KOTLIN).read_text()
+        self.assertFalse(list(findings(VIDEO_KOTLIN, kotlin)))
+        alternate = kotlin.replace('MobileVideoPlayer(request, backend, onClose)', 'AlternativePage()')
+        self.assertIn('Compose Play', list(findings(VIDEO_KOTLIN, alternate)))
+        added_control = kotlin.replace('val parameters = remember(id)', 'Button {}\n        val parameters = remember(id)')
+        self.assertIn('Compose Surface', list(findings(VIDEO_KOTLIN, added_control)))
+
+        arkts = (ROOT / VIDEO_ARKTS).read_text()
+        self.assertFalse(list(findings(VIDEO_ARKTS, arkts)))
+        added_title = arkts.replace("  build() {", "  build() {\n    Text('另一个页面')")
+        self.assertIn('ArkUI @Component', list(findings(VIDEO_ARKTS, added_title)))
+        self.assertIn('ArkUI @Builder', list(findings('Other.ets', arkts)))
 
     def test_new_login_is_flagged_even_inside_existing_host(self):
         self.assertEqual(list(findings('PhoneApp.kt', '@Composable\nprivate fun LoginPage() {}')),

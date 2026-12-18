@@ -50,6 +50,7 @@ import com.xjtu.toolbox.library.MobileLibraryPage
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
 import com.xjtu.toolbox.lms.LmsScreen
+import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
@@ -235,7 +236,15 @@ internal fun PhoneApp(rootBack: RootBack) {
             val announcements = remember { PhoneBulletins() }
             LaunchedEffect(announcements) { announcements.load() }
             val lmsIdentity = remember(epoch) { LmsIdentity() }
-            val lms = remember(epoch) { PhoneLms(http, lmsIdentity) }
+            fun lmsSource(transport: Transport) = PhoneLms(transport, lmsIdentity) { request ->
+                accounts.withAccount(epoch) { campusPublicClient.readLmsReplay(request) }
+            }
+            val lms = remember(epoch) { lmsSource(http) }
+            val foregroundLms = remember(epoch) { lmsSource(foreground) }
+            val lmsPlayer = remember(epoch, active?.accountId) {
+                val owner = active?.accountId
+                HarmonyVideoPlayer { owner != null && accounts.ownsSession(epoch, owner) }
+            }
             val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
             val teaching = remember(epoch) { Teaching(http) }
             val schedule = key(epoch, active?.accountId, identity.ready, identity.unavailable) {
@@ -1075,9 +1084,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             com.xjtu.toolbox.lms.LocalLmsRoute provides current,
                                         ) {
                                             LmsScreen(
-                                                remember(epoch) { PhoneLms(foreground, lmsIdentity) }, ::back, onOpenUrl = ::web,
+                                                foregroundLms, ::back, onOpenUrl = ::web,
                                                 initialCourseId = current.courseId, initialActivityId = current.activityId,
                                                 onAskAgent = ::forwardToAgent,
+                                                videoPlayer = lmsPlayer,
                                             )
                                         }
                                         current == AppRoute.Zyxf && tab != null ->

@@ -16,6 +16,78 @@ ARK_UI = re.compile(r'@(?:Entry|ComponentV2?|Component|Builder)\b|\b(?:TextInput
 ORIGIN = re.compile(r'https?://[a-zA-Z0-9.-]+')
 REWRITE = re.compile(r'\b(?:substring(?:After|Before)?|replace(?:First)?|filter|filesMatching)\s*[({]')
 
+# H12e approves a decoder surface. Recognize its complete declarative slots, so
+# adding a control or alternate screen invalidates the match. The legacy exception
+# inventory does not grant permission to any additional Compose or ArkUI code.
+VIDEO_KOTLIN = 'client/src/ohosMain/kotlin/VideoPlayer.ohos.kt'
+VIDEO_ARKTS = 'host/entry/src/main/ets/pages/VideoSurface.ets'
+VIDEO_SLOTS = (
+    """@Composable
+    override fun Play(request: VideoPlayRequest, onClose: () -> Unit) {
+        val backend = remember(request.isLive) { HarmonyVideoBackend(request.isLive, ownsAccount) }
+        MobileVideoPlayer(request, backend, onClose)
+    }""",
+    """@Composable
+    override fun Fullscreen(showControls: Boolean, wantsLandscape: Boolean, content: @Composable (Boolean) -> Unit) {
+        val size = LocalWindowInfo.current.containerSize
+        val landscape = size.width > size.height
+        val token = remember { Host.newSignalId().toString() }
+        LaunchedEffect(token, wantsLandscape, showControls) {
+            if (ownsAccount()) Host.post("videoWindow", token, buildJsonObject {
+                put("landscape", wantsLandscape)
+                put("controls", showControls)
+            }.toString())
+        }
+        DisposableEffect(token) {
+            onDispose { Host.post("videoWindow", token, "restore") }
+        }
+        content(landscape)
+    }""",
+    """@Composable
+    override fun Surface(modifier: Modifier) {
+        val parameters = remember(id) { js { "lane"(id) } }
+        ArkUIView(
+            name = "DzhzVideoSurface",
+            modifier = modifier,
+            parameter = parameters,
+            background = Color.Transparent,
+            interactive = false,
+            stopPropagation = false,
+        )
+    }""",
+)
+
+NATIVE_VIDEO_SLOT = """@Component
+struct VideoSurface {
+  @Require token: number
+  private slot: Slot = new Slot(0)
+
+  aboutToAppear(): void {
+    this.slot = new Slot(this.token)
+  }
+
+  build() {
+    XComponent({ id: 'video-lane-' + this.token.toString(), type: XComponentType.TEXTURE, controller: this.slot })
+      .width('100%')
+      .height('100%')
+      .hitTestBehavior(HitTestMode.None)
+  }
+}
+
+@Builder
+function videoSurface(args: SurfaceArgs) {
+  VideoSurface({ token: args.lane })
+}"""
+
+
+def without_approved_video_slots(path, text):
+    if path == VIDEO_KOTLIN:
+        for slot in VIDEO_SLOTS:
+            text = text.replace(slot, '', 1)
+    elif path == VIDEO_ARKTS:
+        text = text.replace(NATIVE_VIDEO_SLOT, '', 1)
+    return text
+
 
 def findings(path, text):
     if path.endswith('.sh'):
@@ -41,15 +113,16 @@ def findings(path, text):
             yield 'build-time source transformation'
         return
     text = re.sub(r'/\*.*?\*/|^\s*//[^\n]*', '', text, flags=re.S | re.M)
+    ui_text = without_approved_video_slots(path, text)
     if path.endswith('.kt'):
         if re.search(r'AppRoute\.\w+\s+to\s+"https?://|\b(?:showStudentInfo|showPlugins)\s*=\s*false', text):
             yield 'route substitute or hidden profile entry'
         if re.search(r'override\s+val\s+openableRouteIds\b', text):
             yield 'independent home route filter'
-        for name in COMPOSABLE.findall(text):
+        for name in COMPOSABLE.findall(ui_text):
             yield 'Compose ' + name
     else:
-        for item in ARK_UI.findall(text):
+        for item in ARK_UI.findall(ui_text):
             yield 'ArkUI ' + item.rstrip(' (')
     for host in ORIGIN.findall(text):
         yield 'URL ' + host

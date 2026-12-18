@@ -68,6 +68,8 @@
 **/judge/QmsJudgeSource.kt
 **/ss/SsActivityApi.kt
 **/lms/LmsHtml.kt
+**/lms/LmsActivityMedia.kt
+**/lms/LmsReplayApi.kt
 **/library/LibraryPages.kt
 **/library/LibraryService.kt
 **/library/LibraryTransport.kt

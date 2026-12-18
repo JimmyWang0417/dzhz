@@ -15,9 +15,9 @@ internal suspend fun hopLandmarks() = withContext(Dispatchers.Default) {
     }
 }
 
-/** Negative bridge ids are reserved for this local surface. No page can supply a URL or script. */
+/** A bridge signal ID identifies this local surface. No page can supply a URL or script. */
 internal class GameSurface(private val session: MergeGameSession, private val lost: () -> Unit) {
-    private val token = --next
+    private val token = Host.newSignalId()
     private var last: String? = null
 
     fun display(bounds: Rect, state: MergeDisplay) {
@@ -47,7 +47,6 @@ internal class GameSurface(private val session: MergeGameSession, private val lo
     }
 
     companion object {
-        private var next = 0
         private var owner: GameSurface? = null
         fun detach() { owner = null }
 

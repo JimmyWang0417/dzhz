@@ -37,6 +37,8 @@ object Host {
     private data class Pending(val result: CompletableDeferred<String>, val browser: PhoneBrowser?)
     private val waiting = mutableMapOf<Int, Pending>()
     private var nextId = 0
+    private var nextSignal = 0
+    fun newSignalId(): Int = --nextSignal
 
     private fun enqueue(id: Int, op: String, value: String, body: String? = null) {
         val bytes = buildJsonObject {
@@ -118,7 +120,8 @@ object Host {
     }
     fun receive(id: Int, success: Int, value: String) {
         if (id < 0) {
-            GameSurface.receive(id, success, value)
+            if (success in 30..39) HarmonyVideoLane.receive(id, success, value)
+            else GameSurface.receive(id, success, value)
             return
         }
         if (id == 0) {
@@ -169,6 +172,7 @@ private fun detachController() {
     com.xjtu.toolbox.community.communityClient = null
     com.xjtu.toolbox.feedback.publicFeedbackClient = null
     GameSurface.detach()
+    HarmonyVideoLane.detach()
     com.xjtu.toolbox.game.OhosGameAudio.foreground(false)
     Host.detach()
 }

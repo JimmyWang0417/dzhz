@@ -1,3 +1,4 @@
+import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
 import { ScheduleNotice } from './ScheduleNotice'
 import { ArkUIViewController, Compose } from '@cpf-kmp-cmp/compose'
 import { common } from '@kit.AbilityKit'
@@ -69,6 +70,8 @@ struct Index {
   private web: webview.WebviewController = new webview.WebviewController()
   @State private pageVisible: boolean = false
   private cameraPreview: CameraPreview = new CameraPreview()
+  private video: VideoSurfaces = new VideoSurfaces()
+  private videoWindow: VideoWindow = new VideoWindow()
   private fix: ForegroundFix = new ForegroundFix()
   private microphone: MicrophonePermission = new MicrophonePermission()
   private verification: DeviceVerification = new DeviceVerification()
@@ -187,6 +190,8 @@ struct Index {
 
   aboutToAppear(): void {
     try {
+      this.video = new VideoSurfaces()
+      registerVideoSurface(this.video)
       this.controller = native.create(this.context().filesDir)
     } catch (_) {
       this.error = '无法启动界面，请检查应用安装是否完整'
@@ -325,6 +330,16 @@ struct Index {
         return
       }
       switch (command.op) {
+        case 'videoWindow':
+          this.videoWindow.update(this.context(), command.value, command.body ?? 'restore')
+          return
+        case 'videoPrepare':
+        case 'videoOutput':
+        case 'videoSeek':
+        case 'videoSpeed':
+        case 'videoRelease':
+          this.video.command(command.op, command.value, command.body)
+          return
         case 'toast':
           this.getUIContext().getPromptAction().showToast({ message: command.value })
           return
@@ -616,6 +631,7 @@ struct Index {
   onPageHide(): void {
     if (!this.pageVisible) return
     this.pageVisible = false
+    this.video.visibility(false)
     deviceOperation(this.context(), 'deviceWindowHide', '')
     this.syncGame()
     this.stop()
@@ -624,12 +640,15 @@ struct Index {
 
   onPageShow(): void {
     this.pageVisible = true
+    this.video.visibility(true)
     deviceOperation(this.context(), 'deviceWindowShow', '')
     this.start()
     this.syncGame()
   }
 
   aboutToDisappear(): void {
+    unregisterVideoSurface(this.video)
+    this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')
     this.resumePhotoReads(false)
     this.exports.clear()
