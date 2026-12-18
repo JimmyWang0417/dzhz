@@ -258,7 +258,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                 HarmonyVideoPlayer { owner != null && accounts.ownsSession(epoch, owner) }
             }
             val inboxFeeds = remember(epoch, active?.accountId) { InboxFeedState() }
-            val teaching = remember(epoch) { Teaching(http) }
+            val teaching = remember(epoch, active?.accountId) { accounts.timetable(epoch, interactive = false) }
             val schedule = key(epoch, active?.accountId, accountType, identity.ready, identity.unavailable) {
                 val scheduleScope = rememberCoroutineScope()
                 remember {

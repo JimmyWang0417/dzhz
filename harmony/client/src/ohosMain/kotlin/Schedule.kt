@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.map
 import kotlin.time.Instant
 
 internal class PhoneScheduleHost(
-    override val source: Teaching?, transport: Transport, private val scope: CoroutineScope,
+    override val source: JwxtScheduleSource?, transport: Transport, private val scope: CoroutineScope,
     private val epoch: Long, override val accountId: String,
     accountType: com.xjtu.toolbox.auth.AccountType, lms: com.xjtu.toolbox.lms.LmsSource,
 ) : MobileScheduleHost, ScheduleSession, ScheduleLogin {
@@ -73,14 +73,15 @@ internal class PhoneScheduleHost(
         return store
     }
 
-    override suspend fun ensureLogin(userInitiated: Boolean): Teaching {
+    override suspend fun ensureLogin(userInitiated: Boolean): JwxtScheduleSource {
         if (!isLoggedIn) throw Expired()
-        return if (userInitiated) Teaching(campusTransport(epoch, interactive = true)) else source ?: throw Expired()
+        return if (userInitiated) mobileAccounts.timetable(epoch, interactive = true) else source ?: throw Expired()
     }
-    override suspend fun reAuthenticate(userInitiated: Boolean): Teaching {
-        val bound = ensureLogin(userInitiated)
+    override suspend fun reAuthenticate(userInitiated: Boolean): JwxtScheduleSource {
+        if (!isLoggedIn) throw Expired()
+        val bound = mobileAccounts.timetable(epoch, interactive = userInitiated)
         bound.currentTerm()
-        return ensureLogin(userInitiated)
+        return bound
     }
     override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean): ServedSchedule {
         // The shared schedule flow persists the accepted course list together

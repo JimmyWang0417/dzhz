@@ -11,6 +11,8 @@ import com.xjtu.toolbox.platform.SecureStoreUnavailable
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.schedule.AppSchoolCourseSourceCore
 import com.xjtu.toolbox.schedule.SchoolCourseApiCore
+import com.xjtu.toolbox.schedule.JwxtTransport
+import com.xjtu.toolbox.schedule.JwxtScheduleCore
 import com.xjtu.toolbox.schedule.SchoolCourseSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -295,11 +297,15 @@ internal class KtorAccounts(
     fun campusCard(epoch: Long, store: CampusCardStore): CampusCardSource =
         AppCampusCardSourceCore(CampusCardApiCore { url -> withAccount(epoch) { it.readCard(url) } }, store)
 
-    fun schoolCourses(epoch: Long): SchoolCourseSource = AppSchoolCourseSourceCore(
-        SchoolCourseApiCore { url, form, headers ->
-            withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = true) }
-        }
-    )
+    private fun teachingTransport(epoch: Long, interactive: Boolean) = JwxtTransport { url, form, headers ->
+        withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form), interactive) }
+    }
+
+    fun schoolCourses(epoch: Long): SchoolCourseSource =
+        AppSchoolCourseSourceCore(SchoolCourseApiCore(teachingTransport(epoch, interactive = true).courses()))
+
+    fun timetable(epoch: Long, interactive: Boolean) =
+        JwxtScheduleCore(teachingTransport(epoch, interactive))
 
     fun schoolInbox(epoch: Long, accountId: String?, silent: Boolean): InboxSource {
         fun checkOwner() {

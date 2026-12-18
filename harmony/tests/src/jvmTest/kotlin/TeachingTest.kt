@@ -2,6 +2,8 @@ package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.schedule.ScheduleChangeEvent.Kind
 import com.xjtu.toolbox.schedule.ScheduleExport
+import com.xjtu.toolbox.schedule.JwxtScheduleCore
+import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.jwapp.CjcxApiCore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -23,11 +25,16 @@ private fun response(key: String, vararg rows: String): String =
     """{"datas":{"$key":{"rows":[${rows.joinToString()}]}}}"""
 
 class TeachingTest {
+    private fun fixture(request: suspend (String, String?) -> String) =
+        JwxtScheduleCore { url, fields, _ ->
+            request(url, fields?.joinToString("&") { (key, value) -> "$key=$value" })
+        }
+
     @Test
     fun termFormsAndCacheAreScopedToOneTeachingSession() = runTest {
-        val other = Teaching { _, _ -> error("second session must remain offline") }
+        val other = fixture { _, _ -> error("second session must remain offline") }
         val calls = mutableListOf<Pair<String, String?>>()
-        val source = Teaching { url, form ->
+        val source = fixture { url, form ->
             calls += url to form
             when (url) {
                 "$BASE/wdkb/modules/jshkcb/dqxnxq.do" ->
@@ -55,7 +62,7 @@ class TeachingTest {
 
     @Test
     fun invalidTermListDoesNotPartiallyOverwriteTheLastGoodSnapshot() = runTest {
-        val source = Teaching { url, _ ->
+        val source = fixture { url, _ ->
             when (url) {
                 "$BASE/wdkb/modules/jshkcb/dqxnxq.do" -> response("dqxnxq", """{"DM":"$TERM","MC":"秋季"}""")
                 "$BASE/kcbcx/*default/index.do" -> ""
@@ -73,7 +80,7 @@ class TeachingTest {
     fun skipsUnsupportedCodesAndPreservesGoodNamesAcrossIncompleteResponses() = runTest {
         var result = response("xnxqcx", """{"DM":"2026-2027-10"}""", """{"DM":"特殊学期"}""",
             """{"DM":"$TERM","MC":null}""", """{"DM":"2025-2026-2","MC":" "}""")
-        val source = Teaching { url, _ ->
+        val source = fixture { url, _ ->
             when {
                 url.endsWith("dqxnxq.do") -> response("dqxnxq", """{"DM":"$TERM","MC":"秋季"}""")
                 url.endsWith("index.do") -> ""
@@ -92,11 +99,11 @@ class TeachingTest {
     @Test
     fun validEmptyTermsUseCurrentSemesterAndPreserveCancellation() = runTest {
         var cancelled = false
-        val source = Teaching { url, _ ->
+        val source = fixture { url, _ ->
             when {
+                cancelled -> throw CancellationException()
                 url.endsWith("index.do") -> ""
                 url.endsWith("xnxqcx.do") -> response("xnxqcx")
-                cancelled -> throw CancellationException()
                 else -> response("dqxnxq", """{"DM":"$TERM","MC":null}""")
             }
         }
@@ -110,19 +117,19 @@ class TeachingTest {
 
     @Test
     fun rejectsUntrustedTermBeforeBuildingFormAndClampsBadWeekCount() = runTest {
-        val offline = Teaching { _, _ -> fail("invalid term must not reach the transport") }
+        val offline = fixture { _, _ -> fail("invalid term must not reach the transport") }
         assertFailsWith<IllegalArgumentException> { offline.schedule("$TERM&extra=1") }
         assertFailsWith<IllegalArgumentException> { offline.examSchedule("1") }
-        val invalid = Teaching { _, _ -> response("dqxnxq", """{"DM":"2026-01"}""") }
+        val invalid = fixture { _, _ -> response("dqxnxq", """{"DM":"2026-01"}""") }
         assertFailsWith<IllegalArgumentException> { invalid.currentTerm() }
         assertTrue(invalid.termNames().isEmpty())
-        val noWeeks = Teaching { _, _ -> response("cxjcs", """{"XQKSRQ":"2026-09-07","ZZC":900}""") }
+        val noWeeks = fixture { _, _ -> response("cxjcs", """{"XQKSRQ":"2026-09-07","ZZC":900}""") }
         assertEquals(0, noWeeks.termStart(TERM).totalWeeks)
     }
 
     @Test
     fun movementAndCancellationReachTheExportedCalendar() = runTest {
-        val source = Teaching { url, form ->
+        val source = fixture { url, form ->
             assertEquals("XNXQDM=$TERM", form)
             when (url) {
                 "$TIMETABLE/xskcb.do" -> response("xskcb", COURSE)
@@ -151,9 +158,9 @@ class TeachingTest {
 
     @Test
     fun examRowsKeepApkResponseOrderSeatAndAlternateTitle() = runTest {
-        val source = Teaching { url, form ->
+        val source = fixture { url, form ->
             assertEquals("$BASE/studentWdksapApp/modules/wdksap/wdksap.do", url)
-            assertEquals("XNXQDM=$TERM&*order=-KSRQ%2C-KSSJMS", form)
+            assertEquals("XNXQDM=$TERM&*order=-KSRQ,-KSSJMS", form)
             response("wdksap",
                 """{"KCH":"B","KSRQ":"2027-01-08","KSSJMS":"14:00-16:00"}""",
                 """{"KCMC":"课程甲","KSRQ":"2027-01-05 00:00:00","KSSJMS":"2027-01-05 - 08:30-10:30","ZWH":"07"}""")
@@ -198,12 +205,13 @@ class TeachingTest {
     @Test
     fun expiryAndMalformedRowsNeverBecomeEmptySuccess() = runTest {
         for (body in listOf("  <html>login</html>", """{"code":401}""", """{"code":"403"}""")) {
-            val source = Teaching { _, _ -> body }
-            val failure: Throwable = assertFailsWith<Expired> { source.currentTerm() }
+            val source = fixture { _, _ -> body }
+            val failure: Throwable = assertFailsWith<AuthExpiredException> { source.currentTerm() }
             assertIs<com.xjtu.toolbox.error.SessionExpiredFailure>(failure)
             assertTrue(source.termNames().isEmpty())
         }
-        val source = Teaching { url, _ ->
+        val source = fixture { url, _ ->
+            if (url.endsWith("xsdkkc.do")) return@fixture response("xsdkkc")
             assertEquals("$TIMETABLE/xskcb.do", url)
             response("xskcb", """{"SKZC":"1","KCM":"未提供节次"}""")
         }
@@ -213,22 +221,127 @@ class TeachingTest {
     }
 
     @Test
-    fun cancellationStopsScheduleBeforeTheChangesRequest() = runTest {
+    fun cancellationStopsBothParallelScheduleRequests() = runTest {
         val started = CompletableDeferred<Unit>()
-        val stopped = CompletableDeferred<Unit>()
+        var stopped = 0
         var calls = 0
-        val source = Teaching { _, _ ->
+        val source = fixture { _, _ ->
             calls++
-            started.complete(Unit)
-            try { awaitCancellation() } finally { stopped.complete(Unit) }
+            if (calls == 2) started.complete(Unit)
+            try { awaitCancellation() } finally { stopped++ }
         }
         val job = launch { source.schedule(TERM) }
         started.await()
         job.cancelAndJoin()
-        assertTrue(stopped.isCompleted)
-        assertEquals(1, calls)
+        assertEquals(2, calls)
+        assertEquals(2, stopped)
         assertFailsWith<CancellationException> {
-            Teaching { _, _ -> throw CancellationException() }.currentTerm()
+            fixture { _, _ -> throw CancellationException() }.currentTerm()
         }
+    }
+
+    @Test
+    fun creditLookupUsesExactMatchAndKeepsUnknownSeparateFromZero() = runTest {
+        var pages = 0
+        val source = JwxtScheduleCore { url, form, headers ->
+            if (form == null) {
+                assertEquals("$BASE/kcbcx/*default/index.do", url)
+                return@JwxtScheduleCore ""
+            }
+            assertEquals("$BASE/kcbcx/modules/qxkcb/qxfbkccx.do", url)
+            assertEquals("XMLHttpRequest", headers["X-Requested-With"])
+            val fields = form.toMap()
+            assertEquals("+KKDWDM,+KCH,+KXH", fields["*order"])
+            assertEquals("50", fields["pageSize"])
+            pages++
+            val query = fields.getValue("querySetting")
+            when {
+                "NONE" in query -> response("qxfbkccx")
+                "RETRY" in query -> error("temporary")
+                fields["pageNumber"] == "1" ->
+                    """{"datas":{"qxfbkccx":{"totalSize":51,"rows":[{"KCH":"ABC12","XF":3}]}}}"""
+                else -> response("qxfbkccx", """{"KCH":"ABC1","XF":0}""")
+            }
+        }
+        val result = source.courseCredits(TERM, listOf("ABC1", "ABC1", "NONE", "RETRY"))
+        assertEquals(4, pages)
+        assertEquals(mapOf("ABC1" to 0.0), result.credits)
+        assertEquals(setOf("NONE"), result.notFound)
+    }
+
+    @Test
+    fun unavailableChangesKeepBaseScheduleButCancellationPropagates() = runTest {
+        var cancel = false
+        val source = fixture { url, _ ->
+            if (url.endsWith("xskcb.do")) response("xskcb", COURSE)
+            else if (cancel) throw CancellationException() else error("offline")
+        }
+        assertEquals("111", source.schedule(TERM).courses.single().weekBits)
+        cancel = true
+        assertFailsWith<CancellationException> { source.schedule(TERM) }
+    }
+
+    private val report = "$BASE/frReport2/show.do"
+    private val table = """<table><tr><th>课程号</th><th>课程名称</th><th>教材名称</th></tr>
+        <tr><td>M01</td><td>数学</td><td>甲&amp;乙</td></tr></table>"""
+
+    @Test
+    fun textbookReportKeepsDuplicateFieldsAndLoadsPositionedCellsAcrossPages() = runTest {
+        var step = 0
+        val source = JwxtScheduleCore { url, form, headers ->
+            when (++step) {
+                1 -> {
+                    assertEquals(report, url)
+                    assertEquals("$report?__cumulatepagenumber__=false", headers["Referer"])
+                    assertContains(assertNotNull(form).toMap().getValue("reportlets"), "'xnxqdm':'$TERM'")
+                    """<form name="submitForm" action="/jwapp/sys/frReport2/show.do">
+                    <input type="hidden" name="key" value="a&amp;b"><input type="hidden" name="key" value="c">
+                    <input type="text" name="other"></form><script>submitForm.submit()</script>"""
+                }
+                2 -> {
+                    assertEquals(report, url)
+                    assertEquals(listOf("key" to "a&b", "key" to "c"), form)
+                    "FR.SessionMgr.register('123', true)"
+                }
+                3 -> {
+                    assertNull(form)
+                    assertEquals("XMLHttpRequest", headers["X-Requested-With"])
+                    assertTrue(url.endsWith("sessionID=123&pn=1"))
+                    "$table<script>FR._p.reportTotalPage=2</script>"
+                }
+                4 -> {
+                    assertNull(form)
+                    assertTrue(url.endsWith("sessionID=123&pn=2"))
+                    listOf("课程号","课程名称","教材名称","N02","物理","力学").mapIndexed { i, text ->
+                        """<div style="position:absolute;left:${i%3*20}px;top:${i/3*20}px">$text</div>"""
+                    }.joinToString("")
+                }
+                else -> fail("extra request")
+            }
+        }
+        val books = source.textbooks("student", TERM)
+        assertEquals(listOf("M01","N02"), books.map { it.courseCode })
+        assertEquals(listOf("甲&乙","力学"), books.map { it.textbookName })
+    }
+
+    @Test
+    fun textbookReportRejectsExternalPostAndPartialFailure() = runTest {
+        var calls = 0
+        val unsafe = JwxtScheduleCore { _, _, _ ->
+            calls++
+            """<form name="submitForm" action="https://example.invalid/"><input type="hidden" name="key" value="x"></form>
+            <script>submitForm.submit()</script>"""
+        }
+        assertFailsWith<IllegalArgumentException> { unsafe.textbooks("student", TERM) }
+        assertEquals(1, calls)
+        val incomplete = JwxtScheduleCore { url, _, _ ->
+            when {
+                url == report -> "sessionID=321"
+                url.endsWith("pn=1") -> "$table<script>FR._p.reportTotalPage=2</script>"
+                else -> "FR-Engine_Error"
+            }
+        }
+        assertFailsWith<RuntimeException> { incomplete.textbooks("student", TERM) }
+        assertEquals("M01", fixture { _, _ -> table }.textbooks("student", TERM).single().courseCode)
     }
 }

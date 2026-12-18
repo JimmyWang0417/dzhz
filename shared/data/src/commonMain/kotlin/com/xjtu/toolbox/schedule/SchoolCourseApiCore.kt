@@ -103,14 +103,18 @@ class SchoolCourseApiCore internal constructor(
     }
 
     /** 获取所有学期列表 */
-    suspend fun getTermList(): List<TermOption> {
+    suspend fun getTermList(): List<TermOption> = JwxtScheduleParser.schoolCourseTerms(termResponse())
+
+    internal suspend fun scheduleTerms(): List<TermOption> = JwxtScheduleParser.termList(termResponse())
+
+    private suspend fun termResponse(): JsonObject {
         ensureAppInitialized()
         val body = kcbcxPost(
             "$appBase/modules/bjkcb/xnxqcx.do",
             mapOf("*order" to "-DM"),
         )
 
-        return JwxtScheduleParser.schoolCourseTerms(body.safeParseJsonObject())
+        return body.safeParseJsonObject()
     }
 
     /** 获取开课单位列表 */

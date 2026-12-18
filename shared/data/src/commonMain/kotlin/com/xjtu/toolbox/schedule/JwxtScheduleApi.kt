@@ -1,31 +1,18 @@
 package com.xjtu.toolbox.schedule
 
-import com.xjtu.toolbox.auth.AuthExpiredException
 import com.xjtu.toolbox.auth.SiteSession
-import com.xjtu.toolbox.auth.XJTULogin
 import com.xjtu.toolbox.core.net.ScheduleRow
 import com.xjtu.toolbox.core.net.TermStartData
-import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.util.arr
 import com.xjtu.toolbox.util.obj
-import com.xjtu.toolbox.util.redactBody
-import com.xjtu.toolbox.util.redactUrl
 import com.xjtu.toolbox.util.safeParseJsonObject
 import com.xjtu.toolbox.util.safeString
-import com.xjtu.toolbox.util.todayOnCampus
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.FormBody
 import okhttp3.Request
-import org.jsoup.Jsoup
 
-private const val TAG = "JwxtScheduleApi"
 
-/** 查一门课的学分最多翻这么多页（模糊匹配的结果一般一两页就有）。 */
-private const val MAX_CREDIT_PAGES = 5
 private const val BASE_URL = "https://jwxt.xjtu.edu.cn"
 
 /** [term] 是不是一个学期号（`2026-2027-1`）。 */
@@ -34,11 +21,7 @@ fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
 /**
  * **学生课表**（`wdkb` 应用）的取数与学期起点 —— 三端共用的一份（[JwxtScheduleSource] 的实现）。
  *
- * ## 它为什么在 `:data`
- *
- * 取数要 okhttp + jsoup + `java.time`（教材那条还要解析帆软报表的 HTML），这些都进不了
- * `:core` 的 commonMain。`:server`（serve 模式）与桌面端各自消费同一份，Android 也是 ——
- * 「两个仓库各算一遍」的课表口径到此为止。
+ * 平台仅绑定现有站点会话。课表与教材报表使用 [JwxtScheduleCore]。
  *
  * ## [rows] 与 [schedule] 的区别（**别混用**）
  *
@@ -57,104 +40,20 @@ fun isTermCode(term: String): Boolean = JwxtScheduleParser.isTermCode(term)
  */
 class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
 
-    private var cachedTermCode: String? = null
-    // termList()/学期起始在 IO 线程写，日程页菜单在主线程 termNames() 拷快照：
-    // 普通 LinkedHashMap 边写边拷会抛 ConcurrentModificationException（6.0.2 闪退），换成并发表
-    private val termNameCache = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val termWeeksCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
-
-    override fun termNames(): Map<String, String> = termNameCache.toMap()
-
-    /** [termStart] 顺带拿到的学期总周数（教务 `ZZC`，含考试周），没查过为 null。 */
-    override fun termWeeksOf(term: String): Int? = termWeeksCache[term]
+    private val core = JwxtScheduleCore(jwxtTransport(site))
+    override fun termNames() = core.termNames()
+    override fun termWeeksOf(term: String) = core.termWeeksOf(term)
+    override suspend fun currentTerm() = core.currentTerm()
+    override suspend fun schedule(term: String?) = core.schedule(term)
+    override suspend fun changes(term: String) = core.changes(term)
+    override suspend fun unscheduled(term: String) = core.unscheduled(term)
+    override suspend fun courseCredits(term: String, codes: Collection<String>) = core.courseCredits(term, codes)
 
     /** 取数（`executeWithReAuth`：会话过期时站点层会先重认一次，与 `:app` 同一条缝）。 */
     private suspend fun execute(request: Request): String =
         site.executeWithReAuth(request).use { response ->
             response.body?.string() ?: throw RuntimeException("空响应")
         }
-
-    /** 当前学期号（`dqxnxq.do`）。 */
-    override suspend fun currentTerm(): String {
-        cachedTermCode?.let { return it }
-        val request = Request.Builder()
-            .url("$BASE_URL/jwapp/sys/wdkb/modules/jshkcb/dqxnxq.do")
-            .post(FormBody.Builder().build())
-            .header("Accept", "application/json, text/javascript, */*; q=0.01")
-            .build()
-
-        val responseBody = execute(request)
-        val trimmed = responseBody.trimStart()
-        if (trimmed.startsWith("<") || XJTULogin.isAuthFailureResponse(responseBody)) {
-            throw AuthExpiredException("教务系统")
-        }
-        // 假期里教务可能没配「当前学期」，rows 是空数组：按日期推算，不缓存（开学配好后再问一次）
-        val term = JwxtScheduleParser.currentTerm(responseBody.safeParseJsonObject())
-            ?: return currentTermFromDate().also { Log.w(TAG, "教务未配置当前学期，按日期推算为 $it") }
-        ScheduleTermStore.usableName(term.code, term.name)?.let { termNameCache[term.code] = it }
-        cachedTermCode = term.code
-        return term.code
-    }
-
-    /** 整学期课表，调课、停课、补课已合进去（见 [JwxtChanges]）。 */
-    override suspend fun schedule(term: String?): SourceSchedule = coroutineScope {
-        val termCode = term ?: currentTerm()
-        val changes = async { rawChanges(termCode) }
-        val rows = JwxtScheduleParser.scheduleRows(wdkbResponse("xskcb/xskcb.do", termCode))
-        JwxtChanges.apply(rows, changes.await())
-    }
-
-    /** 这学期最近一次拉到的调课/停课/补课记录，形状是给人看的那一种（[ScheduleChangeEvent]）。 */
-    override suspend fun changes(term: String): List<ScheduleChangeEvent> =
-        JwxtChanges.apply(emptyList(), rawChanges(term)).changes
-
-    override suspend fun unscheduled(term: String): List<UnscheduledCourse> =
-        JwxtScheduleParser.unscheduled(wdkbResponse("xskcb/xswpkc.do", term))
-
-    /**
-     * 学分：课表接口（`xskcb.do`）的行里没有 `XF`，按课程号逐门去全校课程（`kcbcx` 的 `qxfbkccx.do`）查。
-     * 一门查失败不影响别的，那门就不在结果里；同一会话共用一个 [SchoolCourseApi]（应用初始化只做一次）。
-     */
-    override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
-        val api = SchoolCourseApi(site)
-        val credits = HashMap<String, Double>()
-        val notFound = HashSet<String>()
-        for (code in codes.distinct().filter { it.isNotBlank() }) {
-            try {
-                // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
-                var page = 1
-                var found: Double? = null
-                var exhausted = false
-                while (true) {
-                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
-                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
-                    if (found != null) break
-                    if (page >= r.totalPages) { exhausted = true; break }
-                    if (page >= MAX_CREDIT_PAGES) break
-                    page++
-                }
-                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
-                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
-                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // 请求失败：不算「查不到」，下次还能再查
-                Log.w(TAG, "credit of $code failed: ${e.message}")
-            }
-        }
-        return CreditLookup(credits, notFound)
-    }
-
-    /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
-    private suspend fun rawChanges(term: String): List<JwxtChange> = try {
-        JwxtScheduleParser.rawChanges(wdkbResponse("xskcb/xsdkkc.do", term))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "调停课记录取不到，课表按原样给：${e.javaClass.simpleName} ${e.message}")
-        emptyList()
-    }
 
     /** 整学期课表行（`wdkb` 的 `xskcb.do`）。 */
     suspend fun rows(term: String): List<ScheduleRow> {
@@ -195,460 +94,18 @@ class JwxtScheduleApi(private val site: SiteSession) : JwxtScheduleSource {
      * ⚠️ **serve 模式契约面**（`:server` 的 `/api/jwxt/term-start` 直接调它）：参数、返回类型、
      * 抛错条件全部冻结。
      */
-    override suspend fun termStart(term: String): TermStartData {
-        val parts = JwxtScheduleParser.requireTermCode(term).split("-")
-        val request = Request.Builder()
-            .url("$BASE_URL/jwapp/sys/wdkb/modules/jshkcb/cxjcs.do")
-            .post(
-                FormBody.Builder()
-                    .add("XN", "${parts[0]}-${parts[1]}")
-                    .add("XQ", parts[2])
-                    .build(),
-            )
-            .build()
-        val start = JwxtScheduleParser.termStart(execute(request).safeParseJsonObject(), term)
-        if (start.totalWeeks > 0) termWeeksCache[term] = start.totalWeeks
-        return start
-    }
+    override suspend fun termStart(term: String): TermStartData = core.termStart(term)
+    override suspend fun examSchedule(term: String?) = core.examSchedule(term)
 
-    override suspend fun examSchedule(term: String?): List<ExamItem> {
-        val termCode = term ?: currentTerm()
-        val formBody = FormBody.Builder()
-            .add("XNXQDM", termCode)
-            .add("*order", "-KSRQ,-KSSJMS")
-            .build()
-
-        val request = Request.Builder()
-            .url("$BASE_URL/jwapp/sys/studentWdksapApp/modules/wdksap/wdksap.do")
-            .post(formBody)
-            .build()
-
-        return JwxtScheduleParser.exams(execute(request).safeParseJsonObject())
-    }
-
-    /** 可选学期，新的在前，如 ["2025-2026-2", "2025-2026-1", ...]。 */
     override suspend fun termList(): List<String> = try {
-        val terms = JwxtScheduleParser.forSchedule(SchoolCourseApi(site).getTermList())
-        terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { termNameCache[t.code] = it } }
-        terms.map { it.code }.ifEmpty { generateRecentTerms() }
+        core.termList()
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
-        Log.w(TAG, "termList failed, fallback generated: ${e.message}")
-        generateRecentTerms()
+    } catch (e: com.xjtu.toolbox.auth.AccountSwitchedException) {
+        throw e
+    } catch (_: Exception) {
+        core.recentTerms()
     }
 
-    /** 基于当前学期生成最近 8 个学期；网络拿不到当前学期时按本地日期推算，保证永不为空。 */
-    private suspend fun generateRecentTerms(): List<String> {
-        val current = runCatching { currentTerm() }.getOrNull()
-            ?.takeIf { it.split("-").size == 3 && it.split("-").all { p -> p.toIntOrNull() != null } }
-            ?: currentTermFromDate()
-        return JwxtScheduleParser.recentTerms(current)
-    }
-
-    /**
-     * 仅凭本地日期推算当前学期代码（无网络）：与 [XjtuTime.expectedTermCode] 同一口径（1 月归秋季）；
-     * 7、8 月它分不清，取刚结束的春季学期。
-     */
-    private fun currentTermFromDate(): String {
-        val today = todayOnCampus()
-        return JwxtScheduleParser.termFromDate(today)
-    }
-
-    /**
-     * 获取教材信息（通过 FineReport 报表接口）。
-     *
-     * 上游是帆软报表：先 POST 初始化拿到带 `BBKEY` 的自动提交表单页，OkHttp 不执行 JS，
-     * 所以手动提取隐藏域重新 POST；再从 HTML 直接解析，或拿 `sessionID` 走 `page_content`
-     * 流程翻页。三段解析策略：标准 table / 绝对定位 div / 放弃。
-     *
-     * @param studentId 学号
-     * @param term 学期代码；为空取当前学期
-     */
-    override suspend fun textbooks(studentId: String, term: String?): List<TextbookItem> {
-        val termCode = term ?: currentTerm()
-        Log.d(TAG, "textbooks: studentId=$studentId, term=$termCode")
-
-        val frUrl = "$BASE_URL/jwapp/sys/frReport2/show.do"
-
-        // Step 1: POST 初始化 → 服务器返回带 BBKEY 的自动提交表单页
-        val reportletJson = "{'xh':'$studentId','xnxqdm':'$termCode','reportlet':'jcgl/wdjc.cpt'}"
-        val initBody = FormBody.Builder()
-            .add("reportlets", "[$reportletJson]")
-            .add("__cumulatepagenumber__", "false")
-            .build()
-        val initRequest = Request.Builder()
-            .url(frUrl)
-            .post(initBody)
-            .header("Referer", "$frUrl?__cumulatepagenumber__=false")
-            .build()
-        var html = site.executeWithReAuth(initRequest).use { resp ->
-            Log.d(TAG, "textbooks: init code=${resp.code}, url=${resp.request.url.redactUrl()}")
-            resp.body?.string() ?: ""
-        }
-        Log.d(TAG, "textbooks: init response len=${html.length}, preview=${html.redactBody(500)}")
-
-        // Step 2: 检测 JS 自动提交表单 → 手动提取并重新 POST
-        // 服务器可能返回中间页: <form submitForm> + <script>submit()</script>
-        // OkHttp 不执行 JS，需手动解析并提交
-        if (html.contains("submitForm") && html.contains(".submit()")) {
-            Log.d(TAG, "textbooks: detected auto-submit form, extracting and resubmitting")
-            val formDoc = Jsoup.parse(html)
-            val formAction = formDoc.select("form[name=submitForm]").attr("action")
-                .let { if (it.startsWith("http")) it else "$BASE_URL$it" }
-            val formBuilder = FormBody.Builder()
-            formDoc.select("form[name=submitForm] input[type=hidden]").forEach { input ->
-                val name = input.attr("name")
-                val value = input.attr("value")
-                if (name.isNotEmpty()) {
-                    formBuilder.add(name, value)
-                    Log.d(TAG, "textbooks: form field $name=${value.redactBody(80)}")
-                }
-            }
-            val resubmitRequest = Request.Builder()
-                .url(formAction)
-                .post(formBuilder.build())
-                .header("Referer", "$frUrl?__cumulatepagenumber__=false")
-                .build()
-            html = site.executeWithReAuth(resubmitRequest).use { resp ->
-                Log.d(TAG, "textbooks: resubmit code=${resp.code}, url=${resp.request.url.redactUrl()}")
-                resp.body?.string() ?: ""
-            }
-            Log.d(TAG, "textbooks: resubmit response len=${html.length}, preview=${html.redactBody(500)}")
-        }
-
-        // 检测是否被重定向到登录页
-        if (html.contains("openplatform") || html.contains("login") && !html.contains("SessionMgr")) {
-            throw AuthExpiredException("教材报表")
-        }
-
-        // 检测 FineReport 服务端错误页（数据库连接失败等后端问题）
-        if (html.contains("FR-Engine_Error") || html.contains("error_iframe") || html.contains("出错页面")) {
-            val serverError = extractFrErrorMessage(html)
-            Log.w(TAG, "textbooks: FineReport server error: $serverError")
-            throw RuntimeException("教务服务器报表异常：$serverError")
-        }
-
-        // Step 3: 先尝试从 HTML 直接解析（部分 FineReport 报表会内联渲染数据）
-        val inlineResult = parseTextbookTable(html)
-        if (inlineResult.isNotEmpty()) {
-            Log.d(TAG, "textbooks: parsed ${inlineResult.size} items from HTML (inline)")
-            return inlineResult
-        }
-
-        // Step 4: 提取 FR Session ID → 走 page_content 流程
-        val sessionId = extractFrSessionId(html)
-        if (sessionId == null) {
-            Log.w(TAG, "textbooks: no sessionID found in HTML, response: ${html.redactBody(2000)}")
-            throw RuntimeException("教材报表初始化失败（未获取到会话ID），请重试")
-        }
-        Log.d(TAG, "textbooks: sessionId=$sessionId")
-
-        // Step 5: 获取报表内容页
-        val result = fetchAndParseContent(sessionId)
-
-        // 如果 page_content 返回了 FineReport 错误页，告知用户
-        if (result.isEmpty()) {
-            Log.w(TAG, "textbooks: page_content returned 0 items (possibly FR error page)")
-        }
-        return result
-    }
-
-    private fun extractFrSessionId(html: String): String? {
-        // 优先匹配 FR.SessionMgr.register('sessionId', ...)
-        val registerPattern = Regex("""FR\.SessionMgr\.register\(\s*['"](\d+)['"]""", RegexOption.IGNORE_CASE)
-        registerPattern.find(html)?.let { return it.groupValues[1] }
-
-        // 备选：匹配 sessionID=xxx
-        val sessionIdPattern = Regex("""sessionID=(\d+)""", RegexOption.IGNORE_CASE)
-        sessionIdPattern.find(html)?.let { return it.groupValues[1] }
-
-        // 备选2：currentSessionID='xxx'
-        val currentPattern = Regex("""currentSessionID\s*=\s*['"](\d+)['"]""")
-        currentPattern.find(html)?.let { return it.groupValues[1] }
-
-        return null
-    }
-
-    /** 从 FineReport 错误页面提取服务器端错误信息 */
-    private fun extractFrErrorMessage(html: String): String {
-        // FineReport 错误页将错误信息编码为 Unicode 转义 [XXXX] 形式
-        // 例: [9519][8bef][4ee3][7801]:1301 → 错误代码:1301
-        val messagePattern = Regex("""value='((?:\[\w{4}]|[^'])+)'""")
-        val matches = messagePattern.findAll(html).toList()
-        for (m in matches) {
-            val raw = m.groupValues[1]
-            if (raw.contains("[") && raw.length > 10) {
-                // 解码 Unicode 转义
-                val decoded = raw.replace(Regex("""\[([0-9a-fA-F]{4})]""")) { mr ->
-                    mr.groupValues[1].toInt(16).toChar().toString()
-                }
-                // 提取关键信息（错误代码 + 简短描述）
-                val brief = decoded.take(200)
-                    .replace("java.lang.RuntimeException:", "")
-                    .replace("java.sql.SQLException:", "")
-                    .trim()
-                if (brief.isNotBlank()) return brief
-            }
-        }
-        // 回退：从 title 提取
-        if (html.contains("出错页面")) return "服务器报表引擎出错，请稍后重试"
-        return "未知服务器错误"
-    }
-
-    private fun extractTotalPages(html: String): Int {
-        val pattern = Regex("""FR\._p\.reportTotalPage\s*=\s*(\d+)""")
-        return pattern.find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-    }
-
-    private suspend fun fetchAndParseContent(sessionId: String): List<TextbookItem> {
-        val frUrl = "$BASE_URL/jwapp/sys/frReport2/show.do"
-        // 获取第一页（需要 X-Requested-With + Referer 模拟 AJAX 请求，否则 FR 返回错误页）
-        val firstPageUrl = "$frUrl?_=${System.currentTimeMillis()}&__boxModel__=true&op=page_content&sessionID=$sessionId&pn=1"
-        val firstPageReq = Request.Builder()
-            .url(firstPageUrl)
-            .get()
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("Referer", frUrl)
-            .build()
-        val firstPageHtml = site.executeWithReAuth(firstPageReq).use { it.body?.string() ?: "" }
-        Log.d(TAG, "textbooks: page 1 len=${firstPageHtml.length}, preview=${firstPageHtml.redactBody(300)}")
-
-        // 检测 FineReport 错误页
-        if (firstPageHtml.contains("FR-Engine_Error") || firstPageHtml.contains("error_iframe")) {
-            Log.w(TAG, "textbooks: FineReport returned error page: ${firstPageHtml.redactBody(1000)}")
-            throw RuntimeException("教材报表服务端渲染失败，请稍后重试")
-        }
-
-        val totalPages = extractTotalPages(firstPageHtml)
-        Log.d(TAG, "textbooks: totalPages=$totalPages")
-
-        val allItems = mutableListOf<TextbookItem>()
-        allItems.addAll(parseTextbookTable(firstPageHtml))
-
-        // 获取后续页
-        for (pn in 2..totalPages) {
-            val pageUrl = "$frUrl?_=${System.currentTimeMillis()}&__boxModel__=true&op=page_content&sessionID=$sessionId&pn=$pn"
-            val pageReq = Request.Builder()
-                .url(pageUrl)
-                .get()
-                .header("X-Requested-With", "XMLHttpRequest")
-                .header("Referer", frUrl)
-                .build()
-            val pageHtml = site.executeWithReAuth(pageReq).use { it.body?.string() ?: "" }
-            Log.d(TAG, "textbooks: page $pn len=${pageHtml.length}")
-            allItems.addAll(parseTextbookTable(pageHtml))
-        }
-        return allItems
-    }
-
-    private fun parseTextbookTable(html: String): List<TextbookItem> {
-        val doc = Jsoup.parse(html)
-        val tables = doc.select("table")
-        Log.d(TAG, "parseTextbookTable: found ${tables.size} tables")
-
-        // ── 策略1: 标准 <table> 解析 ──
-        if (tables.isNotEmpty()) {
-            val dataTable = tables.maxByOrNull { it.select("tr").size } ?: return emptyList()
-            val rows = dataTable.select("tr")
-            Log.d(TAG, "parseTextbookTable: largest table has ${rows.size} rows")
-
-            if (rows.size >= 2) {
-                val result = parseTableRows(rows)
-                if (result.isNotEmpty()) return result
-            }
-        }
-
-        // ── 策略2: FineReport div 绝对定位解析 ──
-        // FineReport 新版用 <div style="position:absolute;..."> 渲染单元格
-        Log.d(TAG, "parseTextbookTable: trying div-based parsing")
-        val textDivs = doc.select("div[style*=position]")
-            .filter { it.children().isEmpty() || it.select("span").isNotEmpty() }
-            .mapNotNull { div ->
-                val style = div.attr("style")
-                val left = Regex("""left\s*:\s*(\d+(?:\.\d+)?)""").find(style)?.groupValues?.get(1)?.toFloatOrNull()
-                val top = Regex("""top\s*:\s*(\d+(?:\.\d+)?)""").find(style)?.groupValues?.get(1)?.toFloatOrNull()
-                val text = div.text().trim()
-                if (left != null && top != null && text.isNotBlank()) Triple(left, top, text) else null
-            }
-        Log.d(TAG, "parseTextbookTable: found ${textDivs.size} positioned div cells")
-
-        if (textDivs.isNotEmpty()) {
-            val result = parseDivBasedReport(textDivs)
-            if (result.isNotEmpty()) return result
-        }
-
-        // ── 策略3: 全文本暴力提取 ──
-        // 如果以上都失败，从全文中查找所有文本节点
-        val allText = doc.body()?.text() ?: ""
-        Log.d(TAG, "parseTextbookTable: body text len=${allText.length}, preview=${allText.redactBody(500)}")
-        Log.w(TAG, "parseTextbookTable: all strategies failed, html structure: " +
-                "tables=${tables.size}, divs=${textDivs.size}, body_preview=${doc.body()?.html()?.take(1000)}")
-        return emptyList()
-    }
-
-    /** 从 <tr> 行列表中解析教材（原有逻辑） */
-    private fun parseTableRows(rows: org.jsoup.select.Elements): List<TextbookItem> {
-        var headerRowIndex = -1
-        val colMap = mutableMapOf<String, Int>()
-
-        for (ri in rows.indices) {
-            val cells = rows[ri].select("td, th").map { it.text().trim() }
-            if (cells.size >= 3 && cells.any { "课程" in it } && cells.any { "书名" in it || "教材" in it || "ISBN" in it.uppercase() }) {
-                headerRowIndex = ri
-                cells.forEachIndexed { index, header ->
-                    mapHeaderColumn(header, index, colMap)
-                }
-                Log.d(TAG, "parseTableRows: found header at row $ri, cells=$cells, colMap=$colMap")
-                break
-            }
-        }
-
-        if (headerRowIndex == -1) {
-            for (ri in rows.indices) {
-                val cells = rows[ri].select("td, th").map { it.text().trim() }
-                if (cells.size >= 4 && cells.count { it.isNotBlank() } >= 4) {
-                    headerRowIndex = ri
-                    if (cells.size >= 8) {
-                        colMap["course"] = 1; colMap["textbook"] = 3; colMap["isbn"] = 4
-                        colMap["author"] = 5; colMap["edition"] = 6; colMap["publisher"] = 7
-                    } else {
-                        colMap["course"] = 0; colMap["textbook"] = 1
-                        if (cells.size > 2) colMap["author"] = 2
-                        if (cells.size > 3) colMap["publisher"] = 3
-                        if (cells.size > 4) colMap["isbn"] = 4
-                    }
-                    Log.d(TAG, "parseTableRows: fallback header at row $ri, cells=$cells")
-                    break
-                }
-            }
-        }
-
-        if (headerRowIndex == -1) {
-            Log.w(TAG, "parseTableRows: no header row found, dumping first 5 rows:")
-            for (ri in 0..minOf(4, rows.size - 1)) {
-                val cells = rows[ri].select("td, th").map { it.text().trim() }
-                Log.d(TAG, "  row[$ri]: cells=${cells.size}, content=$cells")
-            }
-            return emptyList()
-        }
-
-        return extractTextbooksFromRows(rows, headerRowIndex, colMap)
-    }
-
-    /** 从 div 绝对定位渲染的单元格中解析教材 */
-    private fun parseDivBasedReport(cells: List<Triple<Float, Float, String>>): List<TextbookItem> {
-        // 按 Y 坐标分组（同一行的 Y 坐标接近）
-        val sortedByY = cells.sortedBy { it.second }
-        val rows = mutableListOf<MutableList<Pair<Float, String>>>() // [(x, text)]
-        var currentRowY = -1f
-        var currentRow = mutableListOf<Pair<Float, String>>()
-
-        for ((x, y, text) in sortedByY) {
-            if (currentRowY < 0 || kotlin.math.abs(y - currentRowY) > 3f) {
-                if (currentRow.isNotEmpty()) rows.add(currentRow)
-                currentRow = mutableListOf()
-                currentRowY = y
-            }
-            currentRow.add(x to text)
-        }
-        if (currentRow.isNotEmpty()) rows.add(currentRow)
-
-        Log.d(TAG, "parseDivBasedReport: ${rows.size} rows detected")
-        if (rows.size < 2) return emptyList()
-
-        // 每行按 X 坐标排序
-        rows.forEach { it.sortBy { cell -> cell.first } }
-
-        // 查找列头行
-        val colMap = mutableMapOf<String, Int>()
-        var headerRowIndex = -1
-        for (ri in rows.indices) {
-            val texts = rows[ri].map { it.second }
-            if (texts.size >= 3 && texts.any { "课程" in it } && texts.any { "书名" in it || "教材" in it || "ISBN" in it.uppercase() }) {
-                headerRowIndex = ri
-                texts.forEachIndexed { index, header -> mapHeaderColumn(header, index, colMap) }
-                Log.d(TAG, "parseDivBasedReport: header at row $ri, texts=$texts, colMap=$colMap")
-                break
-            }
-        }
-
-        if (headerRowIndex == -1) return emptyList()
-
-        val textbooks = mutableListOf<TextbookItem>()
-        for (ri in (headerRowIndex + 1) until rows.size) {
-            val texts = rows[ri].map { it.second }
-            if (texts.isEmpty() || texts.all { it.isBlank() }) continue
-
-            fun col(key: String): String = colMap[key]?.let { texts.getOrNull(it) } ?: ""
-            val courseName = col("course")
-            val textbookName = col("textbook")
-            if (courseName.isBlank() && textbookName.isBlank()) continue
-
-            textbooks.add(
-                TextbookItem(
-                    courseName, textbookName, col("author"), col("publisher"),
-                    col("isbn"), col("price"), col("edition"), col("courseCode"),
-                )
-            )
-        }
-        Log.d(TAG, "parseDivBasedReport: parsed ${textbooks.size} items")
-        return textbooks
-    }
-
-    /** 列头关键词映射 */
-    private fun mapHeaderColumn(header: String, index: Int, colMap: MutableMap<String, Int>) {
-        when {
-            // 课程号要排在课程名前面判：「课程号」同时含"课程"，先判名会把它吃掉。
-            header == "课程号" || ("课程" in header && "号" in header) ||
-                "课程代码" in header || "课程编号" in header -> colMap["courseCode"] = index
-            header == "课程名" || ("课程" in header && "名" in header && "号" !in header) -> colMap["course"] = index
-            header == "书名" || "教材名" in header || ("教材" in header && "名" in header) -> colMap["textbook"] = index
-            "主编" in header || "作者" in header || "编者" in header -> colMap["author"] = index
-            "出版社" in header || ("出版" in header && "社" in header) -> colMap["publisher"] = index
-            "ISBN" in header.uppercase() || "书号" in header -> colMap["isbn"] = index
-            "价" in header || "定价" in header -> colMap["price"] = index
-            "版次" in header || "版本" in header -> colMap["edition"] = index
-        }
-    }
-
-    /** 从 table 的行中提取教材条目 */
-    private fun extractTextbooksFromRows(rows: org.jsoup.select.Elements, headerRowIndex: Int, colMap: Map<String, Int>): List<TextbookItem> {
-        val textbooks = mutableListOf<TextbookItem>()
-        for (i in (headerRowIndex + 1) until rows.size) {
-            val cells = rows[i].select("td, th").map { it.text().trim() }
-            if (cells.isEmpty() || cells.all { it.isBlank() }) continue
-
-            fun col(key: String): String = colMap[key]?.let { cells.getOrNull(it) } ?: ""
-
-            val courseName = col("course")
-            val textbookName = col("textbook")
-            if (courseName.isBlank() && textbookName.isBlank()) continue
-
-            textbooks.add(
-                TextbookItem(
-                    courseName = courseName,
-                    textbookName = textbookName,
-                    author = col("author"),
-                    publisher = col("publisher"),
-                    isbn = col("isbn"),
-                    price = col("price"),
-                    edition = col("edition"),
-                    courseCode = col("courseCode"),
-                )
-            )
-        }
-        Log.d(TAG, "extractTextbooksFromRows: parsed ${textbooks.size} textbook items")
-        return textbooks
-    }
-
-    /** `wdkb` 应用下某个模型的整学期响应。 */
-    private suspend fun wdkbResponse(path: String, term: String): JsonObject {
-        val request = Request.Builder()
-            .url("$BASE_URL/jwapp/sys/wdkb/modules/$path")
-            .post(FormBody.Builder().add("XNXQDM", term).build())
-            .build()
-        return execute(request).safeParseJsonObject()
-    }
-
+    override suspend fun textbooks(studentId: String, term: String?) = core.textbooks(studentId, term)
 }

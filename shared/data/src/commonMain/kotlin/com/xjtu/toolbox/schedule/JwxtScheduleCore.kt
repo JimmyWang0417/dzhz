@@ -1,0 +1,173 @@
+package com.xjtu.toolbox.schedule
+
+import com.xjtu.toolbox.auth.AccountSwitchedException
+import com.xjtu.toolbox.auth.AuthExpiredException
+import com.xjtu.toolbox.auth.XJTULogin
+import com.xjtu.toolbox.core.net.TermStartData
+import com.xjtu.toolbox.platform.Log
+import com.xjtu.toolbox.platform.synchronizedBlock
+import com.xjtu.toolbox.util.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.json.JsonObject
+
+private const val TAG = "JwxtScheduleApi"
+private const val MAX_CREDIT_PAGES = 5
+private const val BASE = "https://jwxt.xjtu.edu.cn/jwapp/sys"
+
+/** 保留重复隐藏字段，null 是 GET，空列表是空表单 POST。 */
+internal fun interface JwxtTransport {
+    suspend fun send(url: String, form: List<Pair<String, String>>?, headers: Map<String, String>): String
+
+    fun courses() = SchoolCourseRequest { url, form, headers -> send(url, form?.toList(), headers) }
+}
+
+/** 每个教务会话持有自己的学期快照。表单和请求头均交给传输层原样编码一次。 */
+internal class JwxtScheduleCore(
+    private val transport: JwxtTransport,
+) : JwxtScheduleSource {
+    private val request = transport.courses()
+    private val cacheLock = Any()
+    private val names = mutableMapOf<String, String>()
+    private val weeks = mutableMapOf<String, Int>()
+    private var cachedTermCode: String? = null
+
+    override fun termNames() = synchronizedBlock(cacheLock) { names.toMap() }
+    override fun termWeeksOf(term: String) = synchronizedBlock(cacheLock) { weeks[term] }
+
+    private suspend fun post(path: String, form: Map<String, String>, headers: Map<String, String> = emptyMap()): JsonObject {
+        val body = request.request("$BASE/$path.do", form, headers)
+        if (body.trimStart().startsWith("<") || XJTULogin.isAuthFailureResponse(body)) throw AuthExpiredException("教务系统")
+        val root = body.safeParseJsonObject()
+        if (root["code"].safeString().trim() in setOf("401", "403")) throw AuthExpiredException("教务系统")
+        return root
+    }
+
+    override suspend fun currentTerm(): String {
+        synchronizedBlock(cacheLock) { cachedTermCode }?.let { return it }
+        val root = post("wdkb/modules/jshkcb/dqxnxq", emptyMap(),
+            mapOf("Accept" to "application/json, text/javascript, */*; q=0.01"))
+        val term = JwxtScheduleParser.currentTerm(root) ?: return JwxtScheduleParser.termFromDate(todayOnCampus())
+        require(JwxtScheduleParser.isTermCode(term.code))
+        synchronizedBlock(cacheLock) {
+            ScheduleTermStore.usableName(term.code, term.name)?.let { names[term.code] = it }
+            cachedTermCode = term.code
+        }
+        return term.code
+    }
+
+    override suspend fun termList(): List<String> {
+        val terms = JwxtScheduleParser.forSchedule(SchoolCourseApiCore(request).scheduleTerms())
+        if (terms.isEmpty()) return recentTerms()
+        synchronizedBlock(cacheLock) {
+            terms.forEach { t -> ScheduleTermStore.usableName(t.code, t.name)?.let { names[t.code] = it } }
+        }
+        return terms.map { it.code }
+    }
+
+    internal suspend fun recentTerms(): List<String> {
+        val code = try {
+            currentTerm()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AccountSwitchedException) {
+            throw e
+        } catch (_: Exception) {
+            JwxtScheduleParser.termFromDate(todayOnCampus())
+        }
+        return JwxtScheduleParser.recentTerms(code)
+    }
+
+    override suspend fun termStart(term: String): TermStartData {
+        val code = JwxtScheduleParser.requireTermCode(term)
+        val root = post("wdkb/modules/jshkcb/cxjcs", mapOf("XN" to code.substringBeforeLast('-'), "XQ" to code.substringAfterLast('-')))
+        val start = JwxtScheduleParser.termStart(root, code)
+        if (start.totalWeeks > 0) synchronizedBlock(cacheLock) { weeks[code] = start.totalWeeks }
+        return start
+    }
+
+    private suspend fun courseResponse(model: String, term: String): JsonObject {
+        require(JwxtScheduleParser.isTermCode(term))
+        val root = post("wdkb/modules/xskcb/$model", mapOf("XNXQDM" to term))
+        root.requireObj("datas").requireObj(model).requireArr("rows")
+        return root
+    }
+
+    override suspend fun schedule(term: String?): SourceSchedule = coroutineScope {
+        val code = term ?: currentTerm()
+        require(JwxtScheduleParser.isTermCode(code))
+        val changes = async { rawChanges(code) }
+        val rows = JwxtScheduleParser.scheduleRows(courseResponse("xskcb", code))
+        JwxtChanges.apply(rows, changes.await())
+    }
+
+    override suspend fun changes(term: String): List<ScheduleChangeEvent> {
+        require(JwxtScheduleParser.isTermCode(term))
+        return JwxtChanges.apply(emptyList(), rawChanges(term)).changes
+    }
+
+    override suspend fun unscheduled(term: String) =
+        JwxtScheduleParser.unscheduled(courseResponse("xswpkc", term))
+
+    override suspend fun examSchedule(term: String?): List<ExamItem> {
+        val code = term ?: currentTerm()
+        require(JwxtScheduleParser.isTermCode(code))
+        val root = post("studentWdksapApp/modules/wdksap/wdksap",
+            mapOf("XNXQDM" to code, "*order" to "-KSRQ,-KSSJMS"))
+        root.requireObj("datas").requireObj("wdksap").requireArr("rows")
+        return JwxtScheduleParser.exams(root)
+    }
+
+    override suspend fun textbooks(studentId: String, term: String?) =
+        JwxtTextbookReport(transport).load(studentId, term ?: currentTerm())
+
+    /**
+     * 学分：课表接口（`xskcb.do`）的行里没有 `XF`，按课程号逐门去全校课程（`kcbcx` 的 `qxfbkccx.do`）查。
+     * 一门查失败不影响别的，那门就不在结果里；同一会话共用一个 [SchoolCourseApiCore]（应用初始化只做一次）。
+     */
+    override suspend fun courseCredits(term: String, codes: Collection<String>): CreditLookup {
+        val api = SchoolCourseApiCore(request)
+        val credits = HashMap<String, Double>()
+        val notFound = HashSet<String>()
+        for (code in codes.distinct().filter { it.isNotBlank() }) {
+            try {
+                // 课程号条件是模糊匹配：包含这个号的别的课可能排在前面，翻页直到找到精确的那门或翻完
+                var page = 1
+                var found: Double? = null
+                var exhausted = false
+                while (true) {
+                    val r = api.queryCourses(termCode = term, courseCode = code, pageSize = 50, pageNumber = page)
+                    found = r.courses.firstOrNull { it.courseCode == code }?.credit
+                    if (found != null) break
+                    if (page >= r.totalPages) { exhausted = true; break }
+                    if (page >= MAX_CREDIT_PAGES) break
+                    page++
+                }
+                // 0 学分也是确定的学分（不超过 1 学分的课不挡「成绩出齐」）；
+                // 只有翻完了全部结果还没有才算「确认查不到」，翻到上限就停的仍算未知
+                if (found != null && found >= 0) credits[code] = found else if (exhausted) notFound += code
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AccountSwitchedException) {
+                throw e
+            } catch (e: Exception) {
+                // 请求失败：不算「查不到」，下次还能再查
+                Log.w(TAG, "学分查询失败")
+            }
+        }
+        return CreditLookup(credits, notFound)
+    }
+
+    /** 调停课记录。拿不到就当没有：课表照原样给，比整张课表出不来强。 */
+    private suspend fun rawChanges(term: String): List<JwxtChange> = try {
+        JwxtScheduleParser.rawChanges(courseResponse("xsdkkc", term))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: AccountSwitchedException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "调停课记录取不到，课表按原样给")
+        emptyList()
+    }
+}

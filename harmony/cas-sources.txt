@@ -21,6 +21,7 @@
 **/schedule/HolidayCalendar.kt
 **/schedule/CourseLinkCache.kt
 **/schedule/JwxtScheduleParser.kt
+**/schedule/JwxtScheduleCore.kt
 **/schedule/SchoolCourseApiCore.kt
 **/schedule/AppSchoolCourseSourceCore.kt
 **/faculty/FacultyDirectSource.kt
@@ -105,3 +106,4 @@
 **/plugin/PluginArchiveStore.kt
 **/card/CampusCardApiCore.kt
 **/card/AppCampusCardSourceCore.kt
+**/schedule/JwxtTextbookReport.kt

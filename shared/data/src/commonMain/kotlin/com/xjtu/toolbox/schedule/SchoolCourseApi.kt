@@ -6,24 +6,26 @@ import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** 全校课表的 SiteSession 入口，供 Android、桌面和其他 JVM 调用方使用。 */
-class SchoolCourseApi(site: SiteSession) {
-    internal val core = SchoolCourseApiCore { url, form, headers ->
-        val request = Request.Builder().url(url).apply {
-            headers.forEach { (name, value) -> header(name, value) }
-            if (form != null) {
-                val body = FormBody.Builder().apply {
-                    form.forEach { (name, value) -> add(name, value) }
-                }.build()
-                post(body)
-            }
-        }.build()
-        withContext(Dispatchers.IO) {
-            site.executeWithReAuth(request).use { response ->
-                if (form == null) "" else response.body?.string().orEmpty()
-            }
+/** 教务课表与全校课程共用同一个 JVM 传输。 */
+internal fun jwxtTransport(site: SiteSession) = JwxtTransport { url, form, headers ->
+    val request = Request.Builder().url(url).apply {
+        headers.forEach { (name, value) -> header(name, value) }
+        if (form != null) {
+            val body = FormBody.Builder().apply {
+                form.forEach { (name, value) -> add(name, value) }
+            }.build()
+            post(body)
+        }
+    }.build()
+    withContext(Dispatchers.IO) {
+        site.executeWithReAuth(request).use { response ->
+            if (form == null && url.endsWith("/*default/index.do")) "" else response.body?.string().orEmpty()
         }
     }
+}
+
+class SchoolCourseApi(site: SiteSession) {
+    internal val core = SchoolCourseApiCore(jwxtTransport(site).courses())
 
     suspend fun getCurrentTerm(): String = core.getCurrentTerm()
 
