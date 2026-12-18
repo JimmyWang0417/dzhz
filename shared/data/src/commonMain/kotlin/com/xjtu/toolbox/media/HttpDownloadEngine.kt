@@ -93,19 +93,16 @@ class HttpDownloadEngine(
             .header("User-Agent", "XJTUToolbox/1.0")
         // 学堂视频和播放器带同样的 Origin / Referer，否则回 403（见 lmsVideoRequestHeaders）
         com.xjtu.toolbox.lms.lmsVideoRequestHeaders(url).forEach { (k, v) -> builder.header(k, v) }
-        if (existing > 0) {
-            builder.header("Range", "bytes=$existing-")
-            validator?.let { builder.header("If-Range", it) }
-        }
+        DownloadByteRange.requestHeaders(existing, validator).forEach { (key, value) -> builder.header(key, value) }
         return client.newCall(builder.build()).executeCancellable { response ->
-            when {
-                // 本地已经够长，Range 越界：总大小对得上就是完整的，否则本地那份不对
-                response.code == 416 && existing > 0 -> {
-                    val total = response.header("Content-Range")?.substringAfter('/', "")?.toLongOrNull()
-                    if (total == existing) Transfer.Done(existing, existing) else Transfer.Restart
-                }
-                !response.isSuccessful -> throw IOException("HTTP ${response.code}: ${response.message}")
-                else -> receive(response, part, tag, existing, onProgress)
+            when (val plan = DownloadByteRange.response(
+                response.code, existing, response.header("Content-Range"), response.body.contentLength(),
+                response.header("ETag"), response.header("Last-Modified"),
+            )) {
+                is DownloadBodyPlan.Write -> receive(response, part, tag, plan, onProgress)
+                is DownloadBodyPlan.Complete -> Transfer.Done(plan.size, plan.size)
+                DownloadBodyPlan.Restart -> Transfer.Restart
+                DownloadBodyPlan.HttpError -> throw IOException("HTTP ${response.code}: ${response.message}")
             }
         }
     }
@@ -114,28 +111,18 @@ class HttpDownloadEngine(
         response: Response,
         part: File,
         tag: File,
-        existing: Long,
+        plan: DownloadBodyPlan.Write,
         onProgress: suspend (Long, Long) -> Unit,
     ): Transfer {
-        // 服务器不认 Range（或 If-Range 发现文件换了）会回整个文件（200），这时必须从头写
-        val resumed = existing > 0 && response.code == 206
-        val range = response.header("Content-Range")
-        if (resumed) {
-            val start = range?.substringAfter("bytes ", "")?.substringBefore('-')?.toLongOrNull()
-            if (start != existing) return Transfer.Restart
-        }
-        val startBytes = if (resumed) existing else 0L
-        val total = range?.substringAfter('/', "")?.toLongOrNull()
-            ?: response.body.contentLength().takeIf { it >= 0 }?.let { startBytes + it }
-            ?: -1L
-        // 强校验头才能拿来做 If-Range（弱 ETag 不行）
-        val validator = response.header("ETag")?.takeIf { !it.startsWith("W/") } ?: response.header("Last-Modified")
+        val startBytes = plan.start
+        val total = plan.total
+        val validator = plan.validator
         if (validator != null) tag.writeText(validator) else tag.delete()
         onProgress(startBytes, total)
 
         var downloaded = startBytes
         RandomAccessFile(part, "rw").use { output ->
-            if (resumed) output.seek(startBytes) else output.setLength(0)
+            if (startBytes > 0L) output.seek(startBytes) else output.setLength(0)
             response.body.byteStream().use { input ->
                 val buffer = ByteArray(COPY_BUFFER_BYTES)
                 var lastProgressAt = 0L
@@ -143,6 +130,9 @@ class HttpDownloadEngine(
                     currentCoroutineContext().ensureActive()
                     val n = input.read(buffer)
                     if (n == -1) break
+                    if (plan.expectedBodyBytes >= 0 && n > plan.expectedBodyBytes - (downloaded - startBytes)) {
+                        return Transfer.Restart
+                    }
                     output.write(buffer, 0, n)
                     downloaded += n
                     val now = System.currentTimeMillis()

@@ -21,7 +21,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
     }
     from("../../shared/data/src/ktorMain/kotlin")
     from("../../data/src/commonMain/kotlin") {
-        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt")
+        include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt", "**/media/KtorDownloadChunks.kt")
     }
     into(layout.buildDirectory.dir("campusSources"))
 }

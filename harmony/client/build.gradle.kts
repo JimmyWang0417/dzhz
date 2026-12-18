@@ -72,7 +72,7 @@ val skikoActuals = tasks.register<Sync>("skikoActuals") {
     into(layout.buildDirectory.dir("skiko-actuals"))
     from(repo.resolve("data/src/commonMain/kotlin")) {
         include("**/zyxf/ZyxfApi.kt", "**/zyxf/ZyxfContent.kt", "**/zyxf/ZyxfTransfer.kt",
-            "**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt")
+            "**/zyxf/ZyxfBrowseScreen.kt", "**/zyxf/ZyxfBrowseViewModel.kt", "**/zyxf/ZyxfEntryRows.kt", "**/media/KtorDownloadChunks.kt")
     }
 
     from(repo.resolve("shared/designsystem/src/jvmMain/kotlin")) {

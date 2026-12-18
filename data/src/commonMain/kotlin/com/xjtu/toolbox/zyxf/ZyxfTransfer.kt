@@ -1,5 +1,6 @@
 package com.xjtu.toolbox.zyxf
 
+import com.xjtu.toolbox.media.copyDownloadChunks
 import com.xjtu.toolbox.util.safeDocumentName
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
@@ -38,21 +39,13 @@ internal class ZyxfTransfer(private val client: HttpClient) {
         }.execute { response ->
             check(response.status.value == 200)
             response.contentLength()?.let { check(it == link.sizeBytes) }
-            val channel = response.bodyAsChannel()
-            var received = 0L
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val bytes = channel.readRemaining(CHUNK).readByteArray()
-                if (bytes.isEmpty()) break
-                check(bytes.size <= link.sizeBytes - received)
-                if (received == 0L) {
+            response.bodyAsChannel().copyDownloadChunks(link.sizeBytes) { bytes, offset ->
+                if (offset == 0L) {
                     val mime = response.headers[HttpHeaders.ContentType].orEmpty()
                     check(!isHtmlDisguisedAsFile(mime, response.headers[HttpHeaders.ContentDisposition], bytes))
                 }
                 write(bytes)
-                received += bytes.size
             }
-            check(received == link.sizeBytes)
         }
         currentCoroutineContext().ensureActive()
         return FileMetadata(fileName, link.mimeType, link.sizeBytes, fileId)
@@ -62,6 +55,5 @@ internal class ZyxfTransfer(private val client: HttpClient) {
 
     private companion object {
         const val MAX_JSON = 8L * 1024 * 1024
-        const val CHUNK = 64L * 1024
     }
 }
