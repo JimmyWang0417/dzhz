@@ -1,7 +1,39 @@
 import { formBindingData, formProvider } from '@kit.FormKit'
 import native from 'libentry.so'
+import { common } from '@kit.AbilityKit'
+import { readRows } from '../pages/CalendarRead'
 
-export function launcherData(directory: string, name: string, height?: number, formId?: string, width?: number): formBindingData.FormBindingData {
+interface CalendarReply {
+  name: string
+  token: string
+  rows: string
+}
+
+const inFlight = new Map<string, Object>()
+
+export function cancelFormRead(id: string): void {
+  inFlight.delete(id)
+}
+
+// Only the local schedule snapshot can ask for a read. Never request permission from a widget.
+async function applyCalendar(context: common.Context, id: string, name: string, window: string,
+  token: string, pendingRead: Object): Promise<void> {
+  const alive = (): boolean => inFlight.get(id) === pendingRead
+  try {
+    if (!canIUse('SystemCapability.Applications.CalendarData') || !alive()) return
+    const rows = await readRows(context, window, alive)
+    if (!alive() || rows === '[]') return
+    const reply: CalendarReply = { name, token, rows }
+    const data = launcherData(context.filesDir, 'calendar:' + JSON.stringify(reply), undefined, id)
+    if (alive()) await formProvider.updateForm(id, data)
+  } finally {
+    if (alive()) inFlight.delete(id)
+  }
+}
+
+export function launcherData(directory: string, name: string, height?: number, formId?: string, width?: number,
+  context?: common.Context): formBindingData.FormBindingData {
+  if (formId && !name.startsWith('calendar:')) cancelFormRead(formId)
   // FormKit merges updates. Explicitly replace private fields even if the store is locked.
   const cleared = '{"rows":[],"countText":"","balance":"--","today":"--","breakfast":"--","lunch":"--","dinner":"--","updated":"--:--","emptyTitle":"","emptyDetail":"","day":"","week":"","firstTitle":"","firstDetail":"","firstRows":[],"secondTitle":"","secondDetail":"","secondRows":[],"blocks":[],"wide":false,"hint":"","editing":false,"selected":"","multiple":false,"choices":[],"position":""}'
   let fields = JSON.parse(cleared) as Record<string, Object>
@@ -14,6 +46,15 @@ export function launcherData(directory: string, name: string, height?: number, f
     const value = kind ? native.launcherForm(directory, kind) : ''
     if (value) {
       const data = JSON.parse(value) as Record<string, Object>
+      const window = data['calendarWindow']
+      const token = data['calendarToken']
+      if (context && formId && typeof window === 'string' && typeof token === 'string') {
+        const pendingRead = new Object()
+        inFlight.set(formId, pendingRead)
+        // Never replay a navigation action when the asynchronous read returns.
+        const target = kind.startsWith('StackCard:') ? 'StackCard:' + formId : kind.split(':')[0]
+        applyCalendar(context, formId, target, window, token, pendingRead).catch(() => {})
+      }
       const delay = data['nextChangeMs']
       if (formId && typeof delay === 'number' && Number.isFinite(delay) && delay > 0 && delay < 86400000) {
         // FormKit accepts intervals of at least five minutes. Midnight is scheduled by the profile.
@@ -70,7 +111,7 @@ async function instances(directory: string): Promise<LauncherInstance[]> {
   return (JSON.parse(native.launcherForm(directory, 'registry:list')) as LauncherList).forms
 }
 
-export function updateForms(directory: string, changed: string = ''): Promise<void> {
+export function updateForms(directory: string, changed: string = '', context?: common.Context): Promise<void> {
   pending = pending.then(async () => {
     const forms = (await instances(directory)).filter(item =>
       ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard'].includes(item.formName) &&
@@ -79,7 +120,7 @@ export function updateForms(directory: string, changed: string = ''): Promise<vo
         (changed === 'schedule' && ['ScheduleCard', 'TwoDayCard'].includes(item.formName))))
     for (const item of forms) {
       try {
-        await formProvider.updateForm(item.formId, launcherData(directory, item.formName, undefined, item.formId))
+        await formProvider.updateForm(item.formId, launcherData(directory, item.formName, undefined, item.formId, undefined, context))
       } catch (_) {
         // Removed while this update was in flight.
       }

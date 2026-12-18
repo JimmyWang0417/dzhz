@@ -535,7 +535,7 @@ struct Index {
           response = await updateDeferredSchedule(this.context(), command.body ?? '')
           break
         case 'updateForms':
-          await updateForms(this.context().filesDir, command.value)
+          await updateForms(this.context().filesDir, command.value, this.context())
           break
         case 'textNoticeStatus':
           response = await this.scheduleNotice.status(false)

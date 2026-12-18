@@ -28,7 +28,7 @@ interface CalendarRow {
   eventId: number
 }
 
-function granted(context: common.UIAbilityContext, permission: Permissions): boolean {
+function granted(context: common.Context, permission: Permissions): boolean {
   try {
     return abilityAccessCtrl.createAtManager().checkAccessTokenSync(context.applicationInfo.accessTokenId, permission)
       === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED
@@ -37,7 +37,7 @@ function granted(context: common.UIAbilityContext, permission: Permissions): boo
   }
 }
 
-function readScope(context: common.UIAbilityContext): string {
+function readScope(context: common.Context): string {
   if (granted(context, WHOLE_PERMISSION)) return 'whole'
   return granted(context, OWN_PERMISSION) ? 'own' : 'none'
 }
@@ -54,7 +54,7 @@ function source(calendar: cal.Calendar): CalendarSource {
   return { id: String(calendar.id), name: account.displayName || '未命名日历', account: '' }
 }
 
-async function readRows(context: common.UIAbilityContext, value: string, alive: () => boolean): Promise<string> {
+export async function readRows(context: common.Context, value: string, alive: () => boolean): Promise<string> {
   const window = JSON.parse(value) as CalendarWindow
   if (!Number.isSafeInteger(window.from) || !Number.isSafeInteger(window.to) ||
     window.to <= window.from || window.to - window.from > 370 * 86400000 ||

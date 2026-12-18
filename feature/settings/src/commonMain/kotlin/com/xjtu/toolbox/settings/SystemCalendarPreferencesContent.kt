@@ -64,7 +64,7 @@ fun SystemCalendarReadPreferences(host: CalendarReadHost) {
             request
         },
         openAppSettings = host::openAppSettings,
-        showWidgetPreference = false,
+        showWidgetPreference = true,
         showAgentPreference = false,
         requestAdditionalCalendars = host::requestAdditionalCalendars,
     )

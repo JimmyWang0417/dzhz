@@ -85,16 +85,16 @@ internal fun launcherTarget(key: String, owner: String?): AppRoute = when {
     else -> runCatching { NoticeWatchBinding.state.card().resolve(key) }.getOrNull().noticeCardRoute()
 }
 
-private fun snapshot(name: String): JsonObject {
+private fun snapshot(name: String, calendar: FormCalendar): JsonObject {
     if (name.startsWith("registry:")) return launcherRegistry(name)
     if (name == "NoticeCard") return notices()
-    if (name.startsWith("StackCard:")) return stackForm(name, ::snapshot)
+    if (name.startsWith("StackCard:")) return stackForm(name) { snapshot(it, calendar) }
     if (name.startsWith("SmartCard:")) return smartForm(name)
     val store = AccountStore()
     val owner = store.activeAccountId()
     val now = Clock.System.now().toEpochMilliseconds()
     val data = when (name) {
-        "ScheduleCard", "ScheduleCard:prev", "ScheduleCard:next", "TwoDayCard" -> scheduleForm(name, owner, now)
+        "ScheduleCard", "ScheduleCard:prev", "ScheduleCard:next", "TwoDayCard" -> scheduleForm(name, owner, now, calendar)
         "TodoCard" -> todos(owner, InboxStore.readForWidget(owner), now)
         "BalanceCard" -> balance(owner?.let { com.xjtu.toolbox.widget.BalanceCardStore(it).current() } ?: BalanceCard())
         else -> error("Unknown form")
@@ -111,7 +111,12 @@ fun launcherForm(directory: CPointer<ByteVar>?, kind: CPointer<ByteVar>?, out: C
         val path = directory.toKString()
         if (!path.startsWith('/')) return 0
         Host.directory = path
-        val bytes = snapshot(kind.toKString()).toString().encodeToByteArray()
+        val command = kind.toKString()
+        val reply = if (command.startsWith("calendar:")) Json.parseToJsonElement(command.removePrefix("calendar:")).jsonObject else null
+        val name = reply?.getValue("name")?.jsonPrimitive?.content ?: command
+        if (reply != null) require(name == "ScheduleCard" || name == "TwoDayCard" || name.matches(Regex("StackCard:[0-9]{1,24}")))
+        val calendar = FormCalendar(reply)
+        val bytes = calendar.attach(snapshot(name, calendar)).toString().encodeToByteArray()
         if (bytes.size > capacity) return 0
         bytes.usePinned { memcpy(out, it.addressOf(0), bytes.size.convert()) }
         bytes.size

@@ -1,6 +1,6 @@
 import { Want } from '@kit.AbilityKit'
 import { FormExtensionAbility, formBindingData, formProvider, formInfo } from '@kit.FormKit'
-import { launcherData, registerLauncher } from './LauncherUpdates'
+import { launcherData, registerLauncher, cancelFormRead } from './LauncherUpdates'
 
 export default class LauncherExtension extends FormExtensionAbility {
   protected formName: string = ''
@@ -14,7 +14,7 @@ export default class LauncherExtension extends FormExtensionAbility {
     const width = want.parameters?.[formInfo.FormParam.WIDTH_KEY]
     const height = want.parameters?.[formInfo.FormParam.HEIGHT_KEY]
     return launcherData(this.context.filesDir, this.registeredName(typeof id === 'string' ? id : ''), typeof height === 'number' ? height : undefined,
-      typeof id === 'string' ? id : undefined, typeof width === 'number' ? width : undefined)
+      typeof id === 'string' ? id : undefined, typeof width === 'number' ? width : undefined, this.context)
   }
 
   onFormEvent(formId: string, message: string): void {
@@ -27,7 +27,7 @@ export default class LauncherExtension extends FormExtensionAbility {
         const step = (JSON.parse(message) as Record<string, Object>)['step']
         if (typeof step !== 'string' ||
           !/^(prev|next|edit|cancel|save|(add|remove|up|down):(schedule|balance|todo))$/.test(step)) return
-        const data = launcherData(this.context.filesDir, this.formName + ':' + formId + ':' + step, undefined, formId)
+        const data = launcherData(this.context.filesDir, this.formName + ':' + formId + ':' + step, undefined, formId, undefined, this.context)
         formProvider.updateForm(formId, data).catch(() => {})
       } catch (_) {}
       return
@@ -36,7 +36,7 @@ export default class LauncherExtension extends FormExtensionAbility {
     try {
       const step = (JSON.parse(message) as Record<string, Object>)['step']
       if (step !== 'prev' && step !== 'next') return
-      const data = launcherData(this.context.filesDir, this.formName + ':' + step, undefined, formId)
+      const data = launcherData(this.context.filesDir, this.formName + ':' + step, undefined, formId, undefined, this.context)
       formProvider.updateForm(formId, data).catch(() => {})
     } catch (_) {
       // Ignore malformed form actions.
@@ -44,10 +44,11 @@ export default class LauncherExtension extends FormExtensionAbility {
   }
 
   onSizeChanged(formId: string, newDimension: formInfo.FormDimension, newRect: formInfo.Rect): void {
-    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.registeredName(formId), newRect.height, formId, newRect.width)).catch(() => {})
+    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.registeredName(formId), newRect.height, formId, newRect.width, this.context)).catch(() => {})
   }
 
   onRemoveForm(formId: string): void {
+    cancelFormRead(formId)
     registerLauncher(this.context.filesDir, formId, this.formName, false)
     if ((this.formName === 'StackCard' || this.formName === 'SmartCard') && /^[0-9]{1,24}$/.test(formId)) {
       launcherData(this.context.filesDir, this.formName + ':' + formId + ':removeForm')
@@ -55,6 +56,6 @@ export default class LauncherExtension extends FormExtensionAbility {
   }
 
   onUpdateForm(formId: string): void {
-    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.registeredName(formId), undefined, formId)).catch(() => {})
+    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.registeredName(formId), undefined, formId, undefined, this.context)).catch(() => {})
   }
 }

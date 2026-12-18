@@ -35,7 +35,7 @@ internal fun phoneIcsPicker(onLoaded: (String) -> Unit) = IcsPicker {
 /** CalendarKit reads only. This state notifies the shared schedule when its selections change. */
 internal object PhoneCalendar : CalendarReadHost {
     val changes = MutableStateFlow(0L)
-    override val preferences = SystemCalendarPreferences(onChanged = { changes.value++ })
+    override val preferences = SystemCalendarPreferences(onChanged = { changes.value++; Host.post("updateForms", "schedule") })
 
     override suspend fun hasReadPermission(): Boolean = call("calendarReadStatus") in setOf("own", "whole")
 
@@ -56,9 +56,14 @@ internal object PhoneCalendar : CalendarReadHost {
         val window = CalendarWindow(
             from.toEpochMilliseconds(), to.toEpochMilliseconds(), preferences.selectedCalendars, accountNamespace,
         )
-        val rows = decode<List<CalendarRow>>(call("calendarReadWindow", Json.encodeToString(window))).orEmpty()
+        val rows = call("calendarReadWindow", Json.encodeToString(window))
         currentCoroutineContext().ensureActive()
         if (!preferences.enabled || changes.value != revision) return emptyList()
+        return decodeEvents(rows)
+    }
+
+    internal fun decodeEvents(raw: String?): List<SystemCalendarEvent> {
+        val rows = decode<List<CalendarRow>>(raw).orEmpty()
         return SystemCalendarRules.toEvents(rows.map(CalendarRow::toScheduleRow), TimeZone.currentSystemDefault())
     }
 
@@ -72,7 +77,7 @@ internal object PhoneCalendar : CalendarReadHost {
         raw?.takeIf(String::isNotBlank)?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
 
     @Serializable private data class CalendarSource(val id: String, val name: String, val account: String)
-    @Serializable private data class CalendarWindow(
+    @Serializable internal data class CalendarWindow(
         val from: Long, val to: Long, val selected: Set<String>, val accountNamespace: String?,
     )
     @Serializable private data class CalendarRow(

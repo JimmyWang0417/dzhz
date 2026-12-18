@@ -11,6 +11,24 @@ class ScheduleCardsTest {
     private val c = CourseItem(courseName = "A", weekBits = "11", dayOfWeek = 1, startSection = 1, endSection = 2)
     private val term = ScheduleCards.TermSchedule(now, { 42 }, listOf(c), monday, emptyMap(), totalWeeks = 2)
 
+    @Test fun calendarOverlayFollowsTheSelectedDayWithoutChangingTheTwoDayWindow() {
+        val zone = TimeZone.of("Asia/Shanghai")
+        val event = com.xjtu.toolbox.schedule.SystemCalendarEvent(
+            title = "预约", begin = LocalDateTime(2026, 12, 29, 9, 0).toInstant(zone),
+            end = LocalDateTime(2026, 12, 29, 10, 0).toInstant(zone), allDay = false,
+        )
+        val small = ScheduleCards.selectedDay(term, now, 0, 2) { from, days ->
+            assertEquals(monday, from)
+            assertEquals(ScheduleCards.LOOKAHEAD_DAYS.toInt() + 3, days)
+            listOf(event)
+        }
+        assertTrue(small.courses.single().isCalendar)
+        val large = ScheduleCards.twoDayData(monday, term.copy(calendar = listOf(event)))
+        assertFalse(large.today.any { it.isCalendar })
+        assertEquals(small.courses, large.tomorrow)
+        assertTrue(ScheduleCards.twoDayData(monday, term).tomorrow.isEmpty())
+    }
+
     @Test fun smallSelectionNeverMovesTwoDayCard() {
         assertEquals(1 to 1, ScheduleCards.shift(7, 0, 1))
         assertEquals(7 to -1, ScheduleCards.shift(1, 0, -1))

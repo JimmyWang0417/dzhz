@@ -269,3 +269,55 @@ test('failed legacy registration never reads a private snapshot on add', () => {
   assert.equal(ext.onAddForm({ parameters: { id: '7' } }).balance, '--')
   assert.deepEqual(calls, ['registry:add:7:BalanceCard'])
 })
+
+function formCalendar() {
+  const pending = [], commands = [], updates = []
+  const api = load('../forms/LauncherUpdates', '({ launcherData, cancelFormRead })', {
+    formBindingData: { createFormBindingData: JSON.parse },
+    canIUse: () => true,
+    formProvider: { async updateForm(id, data) { updates.push([id, data]) } },
+    readRows: (context, window, alive) => new Promise(resolve => pending.push({ resolve, window, alive })),
+    native: { launcherForm(dir, command) {
+      commands.push(command)
+      if (command.startsWith('calendar:')) return '{"firstTitle":"combined"}'
+      return JSON.stringify({ firstTitle: 'base', calendarWindow: 'window', calendarToken: 'private' })
+    } }
+  })
+  return { pending, commands, updates, cancel: api.cancelFormRead,
+    render: (name, id = '12') => api.launcherData('/private', name, undefined, id, undefined, { filesDir: '/private' }) }
+}
+
+test('calendar overlay is transient and never replays paging or stack actions', async () => {
+  for (const [action, expected] of [['ScheduleCard:next', 'ScheduleCard'], ['StackCard:12:next', 'StackCard:12'], ['TwoDayCard', 'TwoDayCard']]) {
+    const f = formCalendar()
+    const first = f.render(action)
+    assert.equal(first.firstTitle, 'base')
+    assert.equal(first.calendarWindow, undefined)
+    assert.equal(first.calendarToken, undefined)
+    assert.equal(f.pending[0].window, 'window')
+    f.pending[0].resolve('[{"title":"private event"}]')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.commands.length, 2)
+    assert.equal(JSON.parse(f.commands[1].slice('calendar:'.length)).name, expected)
+    assert.equal(f.updates[0][1].firstTitle, 'combined')
+    assert.equal(JSON.stringify(f.updates).includes('private'), false)
+    assert.equal(f.pending[0].alive(), false)
+  }
+})
+
+test('later page, removal and permission loss discard obsolete calendar reads independently', async () => {
+  const f = formCalendar()
+  f.render('ScheduleCard:next')
+  f.render('TwoDayCard', '13')
+  f.render('ScheduleCard:prev')
+  assert.equal(f.pending[0].alive(), false)
+  assert.equal(f.pending[1].alive(), true)
+  f.cancel('13')
+  assert.equal(f.pending[1].alive(), false)
+  f.pending[0].resolve('[{}]')
+  f.pending[1].resolve('[{}]')
+  f.pending[2].resolve('[]')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(f.commands.length, 3)
+  assert.deepEqual(f.updates, [])
+})
