@@ -19,7 +19,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
-    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt") }
+    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
         include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
     }

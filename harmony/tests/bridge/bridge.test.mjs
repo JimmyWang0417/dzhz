@@ -480,6 +480,19 @@ if (baseline) {
     assert.deepEqual(host.replies, [])
   })
 
+  test('notice form sends only local references and never accepts a URL or a prompt', async () => {
+    const host = setup()
+    const ref = 'feed1234-1234-1234-a123-1234567890ab-9'
+    await host.acceptWant({ parameters: { dzhzNotice: ref } })
+    host.show()
+    await host.flush()
+    for (const value of ['https://example.invalid', 'xjtu://agent?q=test', ref + '0', '', 42]) {
+      await host.acceptWant({ action: 'ohos.want.action.home', parameters: { dzhzNotice: value } })
+      await host.flush()
+    }
+    assert.deepEqual(host.replies, [[0, 1, 'form:' + ref], [0, 1, 'form:']])
+  })
+
   test('launcher shortcuts match APK defaults and arrive on cold and warm launch', async () => {
     const manifest = JSON.parse(readSource('../module.json5')).module
     const ability = manifest.abilities.find(item => item.name === 'EntryAbility')

@@ -1,6 +1,7 @@
 """Review the remaining shell exceptions explicitly. Never copy app code to fix a failure."""
 from collections import Counter
 from pathlib import Path
+import hashlib
 import json
 import re
 import subprocess
@@ -198,7 +199,15 @@ def without_approved_report_slots(path, text):
     return text
 
 
+# H18a covers one system launcher template only. Pin the complete reviewed layout.
+# A change to any control, click handler or binding requires a new review.
+NOTICE_TEMPLATE = 'host/entry/src/main/ets/forms/NoticeCard.ets'
+NOTICE_TEMPLATE_SHA = 'e5a8c50d3cf533bb3f2b1bc584da60d1b4fbd7430979d6ad806a12f73d65b327'
+
+
 def findings(path, text):
+    if path == NOTICE_TEMPLATE and hashlib.sha256(text.encode()).hexdigest() == NOTICE_TEMPLATE_SHA:
+        text = text.replace('@Entry\n@Component\nstruct NoticeCard', 'struct NoticeCard', 1)
     if path.endswith('.sh'):
         # The pinned MIUIX shader task is third-party Gradle code. No application input
         # is permitted here, including files read through a separate pipeline stage.

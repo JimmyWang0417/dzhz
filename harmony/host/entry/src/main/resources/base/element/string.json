@@ -1,5 +1,7 @@
 {
   "string": [
+    { "name": "notice_form_name", "value": "教务通知" },
+    { "name": "notice_form_description", "value": "显示所选栏目的最新通知，点标题查看原文。" },
     {
       "name": "nearby_ble",
       "value": "仅在你创建房间或扫码加入时，通过蓝牙与附近设备连接。"

@@ -3,10 +3,8 @@ package com.xjtu.toolbox.notification
 import android.content.Context
 import android.util.Log
 import com.xjtu.toolbox.home.HomeStats
-import com.xjtu.toolbox.widget.NoticeWidgetStore
 import com.xjtu.toolbox.widget.NoticeWidgetUpdater
 import kotlinx.coroutines.Dispatchers
-import com.xjtu.toolbox.notification.NoticeWatchRefresh.Companion.formatTitle
 import kotlinx.coroutines.withContext
 
 /**
@@ -54,7 +52,7 @@ internal object NoticeWatchSync {
         val items = poll.items
         NoticeWidgetUpdater.publish(
             app,
-            items.take(NoticeWidgetStore.MAX_ENTRIES).map { NoticeWidgetStore.Entry(formatTitle(it, multi), it.date.toEpochDays(), it.link.takeIf { l -> l.startsWith("http") }) },
+            NoticeCard.entries(items, multi),
         )
 
         val newest = items.firstOrNull()?.title

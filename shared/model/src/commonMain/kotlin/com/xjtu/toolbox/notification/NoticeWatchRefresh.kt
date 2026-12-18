@@ -23,6 +23,7 @@ class NoticeWatchRefresh(
     private val saveSync: (Long) -> Unit,
     private val saveTitles: (List<String>) -> Unit = state::saveTitles,
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val cardRevision: (() -> String)? = null,
 ) {
     private val lock = Mutex()
 
@@ -62,6 +63,9 @@ class NoticeWatchRefresh(
                 post(poll.fresh)
                 context.ensureActive()
                 state.commit(poll)
+            }
+            cardRevision?.let { revision ->
+                state.saveCard(NoticeCard(NoticeCard.entries(poll?.items.orEmpty(), multi), time, selected, revision()))
             }
             saveTitles(top)
             if (poll != null) saveSync(time)

@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+
 package com.xjtu.toolbox.harmony
 
 import com.xjtu.toolbox.account.AccountContext
@@ -42,7 +44,7 @@ internal object NoticeWatchBinding {
     fun plan() = prefs.withFreshSnapshot { NoticeWatchSchedule.plan(state, ::lastSync) }
     private val watcher by lazy {
         NoticeWatchRefresh(
-            state, lastSync = ::lastSync,
+            state, lastSync = ::lastSync, cardRevision = { kotlin.uuid.Uuid.random().toString() },
             saveSync = { prefs.putString("last_sync_at", it.toString()) },
         )
     }
@@ -64,6 +66,7 @@ internal object NoticeWatchBinding {
             },
             post = { fresh -> if (owner != null) InboxStore.post(fresh.map(OwnInbox::notice), owner) },
             published = { poll, _ ->
+                if (background == null) Host.post("updateForms", "")
                 if (current() && enabled && poll != null) {
                     if (background == null) notifications?.publish(poll.toPush)
                     else prefs.withFreshSnapshot {

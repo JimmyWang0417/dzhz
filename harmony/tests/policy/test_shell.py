@@ -7,6 +7,15 @@ from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_A
 
 
 class ShellChecks(unittest.TestCase):
+    def test_only_approved_launcher_template_is_a_system_form(self):
+        path = 'host/entry/src/main/ets/forms/NoticeCard.ets'
+        template = (ROOT / path).read_text()
+        self.assertFalse(list(findings(path, template)))
+        self.assertIn('ArkUI @Entry', list(findings(path, template + 'Button("extra")')))
+        self.assertIn('ArkUI @Entry', list(findings(path.replace('forms/', 'pages/'), template)))
+        pages = (ROOT / 'host/entry/src/main/resources/base/profile/main_pages.json').read_text()
+        self.assertNotIn('NoticeCard', pages)
+
     def test_inventory_must_shrink_or_stay_unchanged(self):
         old = allowances("2 a ArkUI Button\n1 b URL https://example.test")
         self.assertFalse(allowances("1 a ArkUI Button") - old)

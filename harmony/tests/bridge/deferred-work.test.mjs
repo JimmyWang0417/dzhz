@@ -56,6 +56,7 @@ function worker() {
   const pending = [], stopped = [], cancelled = [], sent = []
   const Worker = load('DeferredWork', 'DeferredWork', {
     WorkSchedulerExtensionAbility: class {},
+    updateForms: async directory => { assert.equal(directory, "/private") },
     ScheduleNotice: class { async publishTextFor(dest, id, body, active) { if (active()) sent.push([dest.name, id, body]) } },
     native: {
       runDeferred(token, id, path) {
@@ -101,4 +102,39 @@ test('wrong destination, malformed results and native failure cannot publish or 
   }
   assert.equal(w.stopped.length, 6)
   assert.deepEqual(w.sent, [])
+})
+
+test('launcher refresh only reads public cache for added notice forms and tolerates removal', async () => {
+  let forms = [], reads = 0
+  const sent = []
+  const update = load('../forms/NoticeUpdates', 'updateForms', {
+    native: { noticeForm() { reads++; return '{"updated":"time"}' } },
+    formBindingData: { createFormBindingData: JSON.parse },
+    formProvider: {
+      getPublishedRunningFormInfos: async () => forms,
+      async updateForm(id, data) {
+        if (id === 'removed') throw Error('gone')
+        sent.push([id, data.updated])
+      },
+    },
+  })
+  await update('/private')
+  forms = [{ formName: 'Other', formId: 'unrelated' }]
+  await update('/private')
+  assert.equal(reads, 0)
+  forms.push({ formName: 'NoticeCard', formId: 'removed' }, { formName: 'NoticeCard', formId: 'active' })
+  await update('/private')
+  assert.deepEqual(sent, [['active', 'time']])
+  assert.equal(reads, 1)
+})
+
+test('notice card height is applied only on add or resize, including compact heights', () => {
+  const read = load('../forms/NoticeUpdates', 'noticeData', {
+    native: { noticeForm() { return '{"rows":[]}' } },
+    formBindingData: { createFormBindingData: JSON.parse }
+  })
+  assert.equal(read('/private', 158).capacity, 4)
+  assert.equal(read('/private', 314).capacity, 10)
+  assert.equal(read('/private', 52).capacity, 1)
+  assert.equal(read('/private').capacity, undefined)
 })

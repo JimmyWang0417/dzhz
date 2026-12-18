@@ -8,6 +8,7 @@ import { ColorMetrics, Theme } from '@kit.ArkUI'
 import { webview } from '@kit.ArkWeb'
 import { systemShare } from '@kit.ShareKit'
 import native from 'libentry.so'
+import { updateForms } from '../forms/NoticeUpdates'
 import { GameArea, LocalGameBridge, gameEntry, localAsset } from './LocalGame'
 import { calendarOperation, calendarSyncPermission, previewCalendarEvent, writeCalendarEvent } from './Calendar'
 import { calendarReadOperation } from './CalendarRead'
@@ -532,6 +533,9 @@ struct Index {
           break
         case 'deferredSchedule':
           response = await updateDeferredSchedule(this.context(), command.body ?? '')
+          break
+        case 'updateForms':
+          await updateForms(this.context().filesDir)
           break
         case 'textNoticeStatus':
           response = await this.scheduleNotice.status(false)

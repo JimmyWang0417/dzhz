@@ -174,6 +174,19 @@ napi_value webBackSteps(napi_env env, napi_callback_info info) {
     napi_create_int32(env, steps, &result);
     return result;
 }
+napi_value noticeForm(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count = 1;
+    std::vector<int8_t> buffer(32 * 1024);
+    int32_t length = 0;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok && count == 1) {
+        auto path = utf8(env, arg);
+        length = DzhzNoticeForm(path.data(), buffer.data(), static_cast<int32_t>(buffer.size()));
+    }
+    napi_value result;
+    napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer.data()), length, &result);
+    return result;
+}
 napi_value readNext(napi_env env, napi_callback_info) {
     auto length = DzhzRead(nullptr, 0);
     std::string result(length, '\0');
@@ -287,6 +300,7 @@ napi_value init(napi_env env, napi_value exports) {
     }
     androidx_compose_ui_arkui_init(env, exports);
     napi_property_descriptor methods[] = {
+        {"noticeForm", nullptr, noticeForm, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"runDeferred", nullptr, runDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cancelDeferred", nullptr, cancelDeferred, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},

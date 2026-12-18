@@ -68,6 +68,15 @@
     ],
     "extensionAbilities": [
       {
+        "name": "NoticeExtension",
+        "srcEntry": "./ets/forms/NoticeExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:notice_form" }
+        ]
+      },
+      {
         "name": "DeferredWork",
         "srcEntry": "./ets/entryability/DeferredWork.ets",
         "type": "workScheduler",

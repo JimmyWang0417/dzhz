@@ -51,6 +51,12 @@ export async function acceptLaunch(want: Want): Promise<void> {
     uri.startsWith('xjtu://') && uri.length <= 2048 && !uri.includes('\0')) {
     publishLaunch({ shared: false, text: uri })
   } else if (!want.action || want.action === 'ohos.want.action.home') {
+    const reference = want.parameters?.['dzhzNotice']
+    if (typeof reference === 'string' && (reference === '' ||
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9]$/.test(reference))) {
+      publishLaunch({ shared: false, text: 'form:' + reference })
+      return
+    }
     const shortcut = want.parameters?.['dzhzShortcut']
     if (typeof shortcut === 'string' && /^xjtu:\/\/[a-z_]{1,32}$/.test(shortcut)) {
       publishLaunch({ shared: false, text: shortcut })

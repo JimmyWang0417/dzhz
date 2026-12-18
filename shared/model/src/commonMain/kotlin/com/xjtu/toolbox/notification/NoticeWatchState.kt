@@ -4,6 +4,7 @@ import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -46,6 +47,17 @@ class NoticeWatchState(private val store: KeyValueStore = keyValueStore(PREFS)) 
             else -> names.take(2).joinToString("、") + " 等 ${names.size} 个"
         }
     }
+
+    fun card(): NoticeCard = store.withFreshSnapshot {
+        val selection = sources()
+        val cached = store.getString("notice_card")?.let {
+            runCatching { Json.decodeFromString<NoticeCard>(it) }.getOrNull()
+        }
+        cached?.takeIf { it.sources == selection && it.entries.size <= NoticeCard.MAX_ROWS }
+            ?: NoticeCard(emptyList(), 0, selection, "")
+    }
+
+    internal fun saveCard(card: NoticeCard) = store.putString("notice_card", Json.encodeToString(card))
 
     fun cachedTitles(): List<String> =
         store.getString("last_titles").orEmpty().lines().filter { it.isNotBlank() }
