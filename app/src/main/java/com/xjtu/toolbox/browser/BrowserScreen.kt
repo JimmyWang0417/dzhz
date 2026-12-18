@@ -12,24 +12,13 @@ import com.xjtu.toolbox.webvpn.WebVpnUtil
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,8 +27,6 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -52,26 +39,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.VpnKey
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
-import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.glass.coui.menu.WithoutCouiMenuBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
 import com.xjtu.toolbox.zyxf.ZyxfDownloader
@@ -233,7 +213,6 @@ fun BrowserScreen(
     var pageTitle by remember { mutableStateOf("浏览器") }
     var progress by remember { mutableFloatStateOf(if (waiting) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
     // 每个访问方式（直连 / WebVPN）一份 cookie 仓库：声明的站点分布在两边时逐个同步
     val allCookieClients = remember(cookieClient, extraCookieClients) {
         (listOfNotNull(cookieClient) + extraCookieClients).distinctBy { it.cookieJar }
@@ -392,7 +371,9 @@ fun BrowserScreen(
     val navigateBack: (Int) -> Unit = remember {
         { requested ->
             val web = webViewRef
-            val steps = web?.let { if (requested <= 1) backStepsSkippingAuth(it) else backStepsOrNull(it, requested) }
+            val steps = web?.copyBackForwardList()?.let { history ->
+                browserBackSteps(history.currentIndex, requested) { history.getItemAtIndex(it)?.url }
+            }
             if (web != null && steps != null) web.goBackOrForward(-steps) else onBackState.value()
         }
     }
@@ -433,131 +414,52 @@ fun BrowserScreen(
 
     Scaffold(
         topBar = {
-            // 微信内置浏览器那样：关闭 · 标题和域名 · 更多。不提供地址栏：要打开网址走全局搜索
-            Surface(color = MiuixTheme.colorScheme.surface) {
-                Column(Modifier.statusBarsPadding()) {
-                    Row(
-                        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CouiToolbarActionButton(onClick = { guarded(onBack) }) {
-                            Icon(Icons.Default.Close, contentDescription = "关闭")
+            // Sampling the Android WebView into the menu backdrop causes surface flicker.
+            WithoutCouiMenuBackdrop {
+                MobileBrowserToolbar(
+                    currentUrl = currentUrl,
+                    title = pageTitle,
+                    host = remember(currentUrl) { displayHost(currentUrl) },
+                    isWebVpn = WebVpnUtil.isWebVpnUrl(currentUrl),
+                    progress = (progress / 100f).takeIf { isLoading },
+                    desktop = desktop,
+                    siteDark = siteDarkOn.takeIf { currentUrl.startsWith("http") && isDark && !WebViewNightMode.shouldSkip(currentUrl) },
+                    onClose = { guarded(onBack) },
+                    onRefresh = { guarded { webViewRef?.reload() } },
+                    onToggleDesktop = {
+                        guarded {
+                            desktop = !desktop
+                            // 关掉要重载才能拿回页面原来的 viewport
+                            webViewRef?.let { if (desktop) it.evaluateJavascript(DESKTOP_VIEWPORT_JS, null) else it.reload() }
                         }
-                        run {
-                            val host = remember(currentUrl) { displayHost(currentUrl) }
-                            Column(
-                                Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    pageTitle,
-                                    style = MiuixTheme.textStyles.body1,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (host.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (currentUrl.startsWith("https://")) {
-                                        Icon(
-                                            Icons.Default.Lock, contentDescription = null,
-                                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            modifier = Modifier.size(11.dp),
-                                        )
-                                        Spacer(Modifier.width(3.dp))
-                                    }
-                                    Text(
-                                        host,
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        maxLines = 1,
-                                    )
-                                    if (WebVpnUtil.isWebVpnUrl(currentUrl)) {
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            "WebVPN",
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
+                    },
+                    onToggleSiteDark = {
+                        WebViewNightMode.setEnabledFor(currentUrl, !siteDarkOn)
+                        darkRevision++
+                    },
+                    onShare = { shareWebPage(context, pageTitle, browserActionUrl(currentUrl)) },
+                    onAskAgent = if (onAskAgent != null) {
+                        {
+                            val title = pageTitle
+                            val link = browserActionUrl(currentUrl)
+                            val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
+                            val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
+                            // innerText 不含表单中填入的内容。
+                            webViewRef?.evaluateJavascript(PAGE_TEXT_JS) { raw ->
+                                send(runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw).jsonPrimitive.content }.getOrDefault(""))
+                            } ?: send("")
                         }
-                        // 菜单不采窗口：采样会把 WebView 录进离屏层，网页当场变灰块、闪烁
-                        Box { com.xjtu.toolbox.ui.glass.coui.menu.WithoutCouiMenuBackdrop {
-                            com.xjtu.toolbox.ui.glass.CouiIconMenu(
-                                expanded = menuOpen,
-                                onExpandedChange = { menuOpen = it },
-                                icon = { Icon(Icons.Default.MoreHoriz, contentDescription = "更多") },
-                            ) {
-                                val isWeb = currentUrl.startsWith("http")
-                                // 点任一项都由菜单自己先收起，再走动作
-                                option("刷新", icon = Icons.Default.Refresh) { guarded { webViewRef?.reload() } }
-                                option(
-                                    if (desktop) "切回手机版" else "桌面版",
-                                    icon = Icons.Default.DesktopWindows,
-                                ) {
-                                    guarded {
-                                        desktop = !desktop
-                                        // 关掉要重载才能拿回页面原来的 viewport
-                                        webViewRef?.let { if (desktop) it.evaluateJavascript(DESKTOP_VIEWPORT_JS, null) else it.reload() }
-                                    }
-                                }
-                                // 深色下才有意义；登录 / 验证码页本来就不变暗，不给开关
-                                if (isWeb && isDark && !WebViewNightMode.shouldSkip(currentUrl)) {
-                                    val on = siteDarkOn
-                                    option(
-                                        if (on) "此网站不用深色" else "此网站使用深色",
-                                        icon = if (on) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                    ) {
-                                        WebViewNightMode.setEnabledFor(currentUrl, !on)
-                                        darkRevision++
-                                    }
-                                }
-                                if (isWeb) {
-                                    // 分享：纯文字「网页标题 + 链接」，走系统分享面板
-                                    option("分享", icon = Icons.Default.Share) {
-                                        shareWebPage(context, pageTitle, browserActionUrl(currentUrl))
-                                    }
-                                    if (onAskAgent != null) option("问小岱", icon = Icons.Default.SmartToy) {
-                                        val title = pageTitle
-                                        val link = browserActionUrl(currentUrl)
-                                        val needsLogin = WebVpnUtil.isWebVpnUrl(currentUrl)
-                                        val send = { text: String -> onAskAgent(com.xjtu.toolbox.agent.AgentForward.webPage(title, link, text, needsLogin)) }
-                                        // 带上页面上显示的文字：链接要登录或走 WebVPN 时小岱自己打不开。
-                                        // innerText 不含输入框里填的内容（密码之类）
-                                        webViewRef?.evaluateJavascript(PAGE_TEXT_JS) { raw ->
-                                            send(runCatching { com.xjtu.toolbox.util.AppJson.parseToJsonElement(raw).jsonPrimitive.content }.getOrDefault(""))
-                                        } ?: send("")
-                                    }
-                                    // 校内站在校外打不开：换成网关地址重开，网关会话由网页自己走统一认证
-                                    if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) option("通过 WebVPN 打开", icon = Icons.Default.VpnKey) {
-                                        webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl)))
-                                    }
-                                    option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
-                                        runCatching {
-                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                                                android.net.Uri.parse(browserActionUrl(currentUrl))))
-                                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
-                                    }
-                                }
-                            }
-                        } }
-                    }
-                    // 进度条贴着顶栏下沿；不加载时留一条同高的空白，网页不会跟着上下跳
-                    Box(Modifier.fillMaxWidth().height(2.dp)) {
-                        if (isLoading) {
-                            LinearProgressIndicator(
-                                progress = progress / 100f,
-                                modifier = Modifier.fillMaxWidth(),
-                                height = 2.dp,
-                                colors = ProgressIndicatorDefaults.progressIndicatorColors(backgroundColor = Color.Transparent)
-                            )
-                        }
-                    }
-                }
+                    } else null,
+                    onUseWebVpn = if (policy == null && !demoProfile && !WebVpnUtil.isWebVpnUrl(currentUrl)) {
+                        { webViewRef?.loadUrl(WebVpnUtil.toVpnUrl(browserActionUrl(currentUrl))) }
+                    } else null,
+                    onExternal = {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(browserActionUrl(currentUrl))))
+                        }.onFailure { com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器") }
+                    },
+                )
             }
         },
     ) { padding ->
@@ -866,23 +768,6 @@ if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendCh
 m.content='width=1280';})()"""
 
 /**
- * 返回要退几步：从当前往前找第一个不是登录中转页的历史项。统一认证、WebVPN 登录前页、带
- * CAS ticket 的回调这类页面一打开就自动跳走，退到它们身上等于马上又被送回来，所以一并跳过。
- * 前面没有正经页面时返回 null，由调用方关掉浏览器。
- */
-private fun backStepsSkippingAuth(web: WebView): Int? {
-    val history = web.copyBackForwardList()
-    for (i in history.currentIndex - 1 downTo 0) {
-        if (!isAuthHop(history.getItemAtIndex(i).url)) return history.currentIndex - i
-    }
-    return null
-}
-
-/** 网页要退 [requested] 步：历史里够退就照退，不够（直接打开的那一页上点了网页的返回）返回 null，由调用方关掉浏览器。 */
-private fun backStepsOrNull(web: WebView, requested: Int): Int? =
-    requested.takeIf { web.copyBackForwardList().currentIndex - it >= 0 }
-
-/**
  * 接住网页自己的「返回」。
  *
  * 学堂 h5 这类单页应用左上角的返回调的是 `history.back()`；从 App 直接打开某一页（比如作业提交页）时
@@ -915,21 +800,7 @@ h.go=function(n){n=Number(n)||0;if(n<0)b.back(-n);else go(n);};})()"""
     }
 }
 
-/**
- * 登录链上的一跳：统一认证、开放平台 OAuth、各站自己的 CAS / OAuth 入口和带一次性凭据的回调。
- * 后退跳过它们：退到带 `ticket` / `code` 的回调上会把用过的凭据再交一次，站点只会报错。
- */
-internal fun isAuthHop(url: String): Boolean {
-    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-    val host = uri.host?.lowercase().orEmpty()
-    val params = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=') }
-    return host == "login.xjtu.edu.cn" || host == "cas.xjtu.edu.cn" ||
-        "ticket" in params || ("code" in params && "state" in params) ||
-        AUTH_PATH.containsMatchIn(uri.rawPath.orEmpty().lowercase())
-}
-
-/** `/cas/login`、`/openplatform/oauth/`、`xjtuCASLogin`、`OAuthPage`、`cas-entrance.jsp`、`/web/cas/` 这类路径。 */
-private val AUTH_PATH = Regex("""login|oauth|/cas([/_.-]|$)|/sso([/_.-]|$)""")
+internal fun isAuthHop(url: String): Boolean = isBrowserAuthHop(url)
 
 /**
  * 网页要拉起别的 App（`intent://`、`weixin://`、`alipays://` 这类支付或登录回调）。

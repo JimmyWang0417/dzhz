@@ -93,6 +93,7 @@ function setup({
   }
   const native = {
     create: () => ({ onPageShow() {}, onPageHide() {}, onBackPress: () => false }),
+    webBackSteps: history => JSON.parse(history).length ? 1 : 0,
     read() {
       reads++
       return queue.shift() ?? ''
@@ -133,8 +134,13 @@ function setup({
         deleteJavaScriptRegister(name) { if (this.proxy?.name === name) this.proxy = undefined }
         async runJavaScript(source) { this.scripts.push(source) }
         stop() { this.stopped = true }
-        accessBackward() { return this.historyDepth > 0 }
-        backward() { this.historyDepth-- }
+        getBackForwardEntries() {
+          return {
+            currentIndex: this.historyDepth,
+            getItemAtIndex: index => ({ historyUrl: 'https://lms-h5.xjtu.edu.cn/page/' + index }),
+          }
+        }
+        backOrForward(steps) { this.historyDepth += steps }
       },
       WebCookieManager: { clearAllCookiesSync: incognito => privacyResets.push(['cookies', incognito]) },
       WebStorage: { deleteAllData: incognito => privacyResets.push(['storage', incognito]) },
@@ -565,13 +571,33 @@ if (baseline) {
     assert.equal(fallbackCalls, 2)
   })
 
+  test('ArkWeb applies the shared history decision across batches without dispatching Compose Back', async () => {
+    const host = setup()
+    host.show()
+    const batches = []
+    host.native.webBackSteps = raw => {
+      const batch = JSON.parse(raw)
+      batches.push(batch)
+      return batches.length === 1 ? 0 : 2
+    }
+    host.page.controller.onBackPress = () => assert.fail('Compose received a Web return')
+    host.enqueue(web(1))
+    await host.flush()
+    host.page.web.historyDepth = 20
+
+    assert.equal(host.page.onBackPress(), true)
+    assert.deepEqual(batches.map(batch => batch.length), [16, 4])
+    assert.equal(host.page.web.historyDepth, 2)
+    assert.deepEqual(host.replies, [])
+  })
+
   test('Back closes Web before its controller attaches', async () => {
     const host = setup()
     host.show()
     host.enqueue(web(1))
     await host.flush()
-    host.page.web.accessBackward = () => { throw new Error('Web controller is not attached') }
-    host.page.web.stop = host.page.web.accessBackward
+    host.page.web.getBackForwardEntries = () => { throw new Error('Web controller is not attached') }
+    host.page.web.stop = host.page.web.getBackForwardEntries
     assert.equal(host.page.onBackPress(), true)
     assert.deepEqual(host.replies, [[1, 1, '']])
     assert.equal(host.page.webRequests.length, 0)

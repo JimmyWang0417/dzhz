@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.ComposeArkUIViewController
 import com.xjtu.toolbox.account.AccountContext
+import com.xjtu.toolbox.browser.browserBackSteps
 import com.xjtu.toolbox.profile.DeviceVerificationResult
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
@@ -169,6 +170,15 @@ fun dispatchPhoneBack(): Int = try {
     if (currentBack?.action?.invoke() == true) 1 else 0
 } catch (_: Throwable) {
     // Never propagate a Kotlin exception through the C ABI.
+    0
+}
+
+/** Inspect an in-memory batch preceding the current history entry. */
+@CName("DzhzWebBackSteps")
+fun webBackSteps(history: CPointer<ByteVar>?): Int = try {
+    val entries = Json.parseToJsonElement(history?.toKString().orEmpty()).jsonArray
+    browserBackSteps(entries.size, 1) { (entries[it] as? JsonPrimitive)?.contentOrNull } ?: 0
+} catch (_: Throwable) {
     0
 }
 

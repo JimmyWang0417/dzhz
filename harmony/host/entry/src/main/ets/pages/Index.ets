@@ -572,9 +572,18 @@ struct Index {
       return this.controller.onBackPress()
     }
     try {
-      if (this.web.accessBackward()) {
-        this.web.backward()
-        return true
+      const history = this.web.getBackForwardEntries()
+      // Give the shared navigation code the preceding entries in small batches.
+      for (let end = history.currentIndex; end > 0;) {
+        const start = Math.max(0, end - 16)
+        const entries: string[] = []
+        for (let i = start; i < end; i++) entries.push(history.getItemAtIndex(i).historyUrl)
+        const steps = native.webBackSteps(JSON.stringify(entries))
+        if (steps > 0 && steps <= entries.length) {
+          this.web.backOrForward(end - history.currentIndex - steps)
+          return true
+        }
+        end = start
       }
     } catch (_) {
       // The Web controller can still be attaching when Back is pressed.

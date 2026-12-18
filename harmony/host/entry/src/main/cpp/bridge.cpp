@@ -157,6 +157,21 @@ napi_value back(napi_env env, napi_callback_info) {
     napi_get_boolean(env, DzhzBack() != 0, &handled);
     return handled;
 }
+napi_value webBackSteps(napi_env env, napi_callback_info info) {
+    napi_value arg;
+    size_t count = 1;
+    size_t length = 0;
+    int steps = 0;
+    if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) == napi_ok &&
+        count == 1 && napi_get_value_string_utf8(env, arg, nullptr, 0, &length) == napi_ok &&
+        length <= 512 * 1024) {
+        auto json = utf8(env, arg);
+        steps = DzhzWebBackSteps(json.data());
+    }
+    napi_value result;
+    napi_create_int32(env, steps, &result);
+    return result;
+}
 napi_value readNext(napi_env env, napi_callback_info) {
     auto length = DzhzRead(nullptr, 0);
     std::string result(length, '\0');
@@ -202,6 +217,7 @@ napi_value init(napi_env env, napi_value exports) {
     napi_property_descriptor methods[] = {
         {"create", nullptr, create, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"back", nullptr, back, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"webBackSteps", nullptr, webBackSteps, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"read", nullptr, readNext, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"cameraFrame", nullptr, cameraFrame, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"receive", nullptr, receive, nullptr, nullptr, nullptr, napi_default, nullptr},
