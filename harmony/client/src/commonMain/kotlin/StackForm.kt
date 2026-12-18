@@ -1,0 +1,66 @@
+package com.xjtu.toolbox.harmony
+
+import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
+import com.xjtu.toolbox.widget.StackWidgetCard
+import kotlinx.serialization.json.*
+
+// Only presentation choices survive. No card contents, account ID or target URL in form settings.
+internal fun stackForm(command: String, snapshot: (String) -> JsonObject): JsonObject {
+    val parts = command.split(':')
+    val id = parts[1]
+    require(id.matches(Regex("[0-9]{1,24}")))
+    val action = parts.getOrNull(2).orEmpty()
+    val prefs = keyValueStore("launcher_stack")
+    val state = prefs.withFreshSnapshot {
+        if (action == "removeForm") {
+            prefs.remove(id)
+            return@withFreshSnapshot null
+        }
+        val old = prefs.getString(id).orEmpty().split('|')
+        var cards = StackWidgetCard.decode(old[0])
+        var page = old.getOrNull(1)?.toIntOrNull()?.takeIf { it in cards.indices } ?: 0
+        var draft = old.getOrNull(2)?.let(StackWidgetCard::decode)
+        when (action) {
+            "next" -> page = (page + 1) % cards.size
+            "prev" -> page = (page + cards.size - 1) % cards.size
+            "edit" -> draft = cards
+            "cancel" -> draft = null
+            "save" -> draft?.let { cards = it; page = 0; draft = null }
+            "add", "up", "down", "remove" -> {
+                val card = StackWidgetCard.fromKey(parts.getOrNull(3))
+                if (card != null) draft = draft?.let { StackWidgetCard.edit(it, action, card) }
+            }
+        }
+        if (action.isNotEmpty()) {
+            val value = StackWidgetCard.encode(cards) + "|" + page + (draft?.let { "|" + StackWidgetCard.encode(it) } ?: "")
+            prefs.putString(id, value)
+        }
+        Triple(cards, page, draft)
+    } ?: return buildJsonObject {}
+    val (cards, page, draft) = state
+    val target = cards[page]
+    val fields = if (draft == null) snapshot(when (target) {
+        StackWidgetCard.SCHEDULE -> "TwoDayCard"
+        StackWidgetCard.TODO -> "TodoCard"
+        StackWidgetCard.BALANCE -> "BalanceCard"
+    }) else null
+    return buildJsonObject {
+        fields?.forEach { (key, value) -> put(key, value) }
+        put("selected", target.key)
+        put("position", "${page + 1}/${cards.size}")
+        put("multiple", cards.size > 1)
+        put("editing", draft != null)
+        putJsonArray("choices") {
+            if (draft != null) (draft + (StackWidgetCard.entries - draft.toSet())).forEachIndexed { i, card ->
+                addJsonObject {
+                    put("key", card.key)
+                    put("active", i < draft.size)
+                    put("up", i in 1 until draft.size)
+                    put("down", i < draft.lastIndex)
+                    put("remove", i < draft.size && draft.size > 1)
+                }
+            }
+        }
+    }
+}

@@ -18,7 +18,6 @@ import com.xjtu.toolbox.dev.DemoOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.withLock
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.util.minuteOfDayText
 import com.xjtu.toolbox.util.todayOnCampus
 
 private const val TAG = "AttendanceSync"
@@ -60,16 +59,6 @@ private const val KEY_SWIPE_LOCATION = "swipe_location"
  * 它们只活在 `:app` 里，没必要走 `:shared:model` 那条跨端键值缝，而那个缝也没有 long。
  */
 private fun syncPrefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-/** 一条本机记下的刷卡事实（学校那边刷上了，但考勤结果还没结算）。 */
-internal data class LocalSwipe(
-    /** 距 00:00 的分钟，用来和课表时间窗比。 */
-    val minuteOfDay: Int,
-    val location: String = "",
-) {
-    /** `14:14`，直接画在卡片上。 */
-    val clock: String = minuteOfDayText(minuteOfDay)
-}
 
 /**
  * 智能卡片的考勤取数：**一节课只在两个离散时刻去问学校**，其余一概不联网。

@@ -189,7 +189,9 @@ object SmartWidgetUpdater {
             com.xjtu.toolbox.account.AccountContext.activeAccountType ==
                 com.xjtu.toolbox.auth.AccountType.POSTGRADUATE,
         )
-        val shard = AttendanceRecordStore.load(postgraduate, termCode, account) ?: return null
+        val shard = if (account == null) AttendanceRecordStore.load(postgraduate, termCode, null)
+            else AttendanceRecordStore.loadForWidget(postgraduate, termCode, account)
+        if (shard == null) return null
         return attendanceMarksOf(shard.records)
     }
 

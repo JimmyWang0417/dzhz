@@ -66,17 +66,13 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                     ) {
                         Text("${index + 1}. ${stringResource(card.label)}", modifier = Modifier.weight(1f))
                         TextButton(text = "上移", enabled = !saving && index > 0, onClick = {
-                            selection = StackWidgetCard.encode(cards.toMutableList().apply {
-                                add(index - 1, removeAt(index))
-                            })
+                            selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "up", card))
                         })
                         TextButton(text = "下移", enabled = !saving && index < cards.lastIndex, onClick = {
-                            selection = StackWidgetCard.encode(cards.toMutableList().apply {
-                                add(index + 1, removeAt(index))
-                            })
+                            selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "down", card))
                         })
                         TextButton(text = "移除", enabled = !saving && cards.size > 1, onClick = {
-                            selection = StackWidgetCard.encode(cards - card)
+                            selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "remove", card))
                         })
                     }
                 }
@@ -84,7 +80,7 @@ class StackWidgetConfigActivity : AppWindowActivity() {
                     TextButton(
                         text = "添加 ${stringResource(card.label)}",
                         enabled = !saving,
-                        onClick = { selection = StackWidgetCard.encode(cards + card) },
+                        onClick = { selection = StackWidgetCard.encode(StackWidgetCard.edit(cards, "add", card)) },
                     )
                 }
                 if (saveFailed) Text("保存失败，请重试", color = MiuixTheme.colorScheme.error)

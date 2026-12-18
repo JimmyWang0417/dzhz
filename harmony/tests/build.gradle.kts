@@ -5,7 +5,7 @@ plugins {
 
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
-    from("../client/src/commonMain/kotlin") { include("SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
+    from("../client/src/commonMain/kotlin") { include("StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -19,7 +19,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
     }
-    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt") }
+    from("../../shared/navigation/src/commonMain/kotlin") { include("**/nav/AppRoute.kt", "**/nav/NoticeCardRoute.kt", "**/nav/TodoCardRoute.kt", "**/widget/StackWidgetCard.kt", "**/widget/smart/*.kt") }
     from("../../shared/network/src/commonMain/kotlin") {
         include("**/plugin/*.kt", "**/qrlogin/CasQrLogin.kt", "**/library/SeatQrLink.kt", "**/media/KtorDownloadChunks.kt")
     }

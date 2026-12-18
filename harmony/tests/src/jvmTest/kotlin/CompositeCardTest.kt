@@ -1,0 +1,63 @@
+package com.xjtu.toolbox.widget
+
+import com.xjtu.toolbox.harmony.stackForm
+import com.xjtu.toolbox.inbox.InboxItem
+import com.xjtu.toolbox.library.LibrarySeatFact
+import com.xjtu.toolbox.widget.smart.*
+import kotlinx.serialization.json.*
+import kotlin.test.*
+
+class CompositeCardTest {
+    private fun show(id: String, action: String = "") = stackForm("StackCard:$id:$action") { name ->
+        buildJsonObject { put("rendered", name) }
+    }
+    private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+
+    @Test fun orderAndDraftArePerInstance() {
+        val a = "901"
+        val b = "902"
+        show(a, "removeForm")
+        show(b, "removeForm")
+        try {
+            assertEquals("TwoDayCard", show(a).text("rendered"))
+            assertFalse("rendered" in show(a, "edit"))
+            show(a, "up:balance")
+            assertEquals("schedule", show(a, "cancel").text("selected"))
+            show(a, "edit")
+            show(a, "up:balance")
+            show(a, "remove:todo")
+            assertEquals("BalanceCard", show(a, "save").text("rendered"))
+            assertEquals("TwoDayCard", show(a, "next").text("rendered"))
+            assertEquals("BalanceCard", show(a, "next").text("rendered"))
+            assertEquals("TodoCard", show(b, "prev").text("rendered"))
+            show(a, "removeForm")
+            assertEquals("schedule", show(a).text("selected"))
+        } finally {
+            show(a, "removeForm")
+            show(b, "removeForm")
+        }
+    }
+
+    @Test fun validSelectionRetainsOnePage() {
+        with(StackWidgetCard) {
+            val one = decode("todo,unknown,todo")
+            assertEquals(listOf(StackWidgetCard.TODO), one)
+            assertEquals(one, edit(one, "remove", one.first()))
+            assertEquals(StackWidgetCard.entries, decode(""))
+            assertEquals(one, edit(one, "add", one.first()))
+        }
+        assertFails { show("../other") }
+    }
+
+    @Test fun priorityUsesSameSharedArbiterForSeatAndDeadline() {
+        val current = 1_800_000_000_000L
+        val seat = LibrarySeatFact("A", "room", "已预约", listOf("入馆签到"), current)
+        val facts = SmartFacts(600, current, library = seat, todos = listOf(
+            InboxItem("id", "school", "source", "due", expiresAt = current + 3_600_000)))
+        val blocks = SmartArbiter.card(facts).blocks
+        assertEquals(SmartModule.TODO, blocks.first().module)
+        assertEquals(SmartModule.LIBRARY, SmartArbiter.card(facts.copy(todos = emptyList())).blocks.first().module)
+        assertEquals(SmartLayout.Form.COMPACT, SmartLayout.formOf(154))
+        assertEquals(SmartLayout.Form.WIDE, SmartLayout.formOf(328))
+    }
+}

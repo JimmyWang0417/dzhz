@@ -33,9 +33,8 @@ private fun JsonObjectBuilder.column(prefix: String, courses: List<WidgetCourse>
 }
 
 // Synchronous FormKit binding. The only suspend call reads a local KeyValueCustomCourseStore.
-internal fun scheduleForm(name: String, owner: String?, at: Long): JsonObject {
+internal fun launcherTerm(owner: String?, at: Long): Pair<String?, ScheduleCards.TermSchedule?> {
     val now = campusDateTimeOf(at)
-    val today = now.date
     val files = PrivateScheduleStorage(owner) { true }
     files.reloadExternal()
     val cache = KeyValueScheduleCacheStore(FileStore(), timetable = files)
@@ -46,6 +45,13 @@ internal fun scheduleForm(name: String, owner: String?, at: Long): JsonObject {
             HolidayCalendar { null }.peekCached(cache), ScheduleCache.readExams(cache, it.termCode).orEmpty(),
             totalWeeks = it.totalWeeks)
     }
+    return agenda?.termCode to term
+}
+
+internal fun scheduleForm(name: String, owner: String?, at: Long): JsonObject {
+    val now = campusDateTimeOf(at)
+    val today = now.date
+    val term = launcherTerm(owner, at).second
     return buildJsonObject {
         put("nextChangeMs", ScheduleCards.nextRefreshAt(now, term?.coursesOn(today).orEmpty()) - at)
         if (name == "TwoDayCard") {

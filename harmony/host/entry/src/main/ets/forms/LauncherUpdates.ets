@@ -1,12 +1,17 @@
 import { formBindingData, formProvider } from '@kit.FormKit'
 import native from 'libentry.so'
 
-export function launcherData(directory: string, name: string, height?: number, formId?: string): formBindingData.FormBindingData {
+export function launcherData(directory: string, name: string, height?: number, formId?: string, width?: number): formBindingData.FormBindingData {
   // FormKit merges updates. Explicitly replace private fields even if the store is locked.
-  const cleared = '{"rows":[],"countText":"","balance":"--","today":"--","breakfast":"--","lunch":"--","dinner":"--","updated":"--:--","emptyTitle":"","emptyDetail":"","day":"","week":"","firstTitle":"","firstDetail":"","firstRows":[],"secondTitle":"","secondDetail":"","secondRows":[]}'
+  const cleared = '{"rows":[],"countText":"","balance":"--","today":"--","breakfast":"--","lunch":"--","dinner":"--","updated":"--:--","emptyTitle":"","emptyDetail":"","day":"","week":"","firstTitle":"","firstDetail":"","firstRows":[],"secondTitle":"","secondDetail":"","secondRows":[],"blocks":[],"wide":false,"hint":"","editing":false,"selected":"","multiple":false,"choices":[],"position":""}'
   let fields = JSON.parse(cleared) as Record<string, Object>
   try {
-    const value = native.launcherForm(directory, name)
+    let kind = name
+    if (name === 'StackCard' && formId) kind += ':' + formId
+    if (name === 'SmartCard' && formId) {
+      kind += ':' + formId + ':' + Math.round(width ?? 0).toString() + ':' + Math.round(height ?? 0).toString()
+    }
+    const value = native.launcherForm(directory, kind)
     if (value) {
       const data = JSON.parse(value) as Record<string, Object>
       const delay = data['nextChangeMs']
@@ -35,8 +40,9 @@ export function updateForms(directory: string, changed: string = ''): Promise<vo
   pending = pending.then(async () => {
     if (typeof formProvider.getPublishedRunningFormInfos !== 'function') return
     const forms = (await formProvider.getPublishedRunningFormInfos()).filter(item =>
-      ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard'].includes(item.formName) &&
+      ['NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard'].includes(item.formName) &&
       (!changed || item.formName === changed ||
+        (changed !== 'NoticeCard' && (item.formName === 'SmartCard' || item.formName === 'StackCard')) ||
         (changed === 'schedule' && ['ScheduleCard', 'TwoDayCard'].includes(item.formName))))
     for (const item of forms) {
       try {

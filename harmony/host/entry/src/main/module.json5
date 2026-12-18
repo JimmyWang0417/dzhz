@@ -77,6 +77,24 @@
         ]
       },
       {
+        "name": "StackExtension",
+        "srcEntry": "./ets/forms/StackExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:stack_form" }
+        ]
+      },
+      {
+        "name": "SmartExtension",
+        "srcEntry": "./ets/forms/SmartExtension.ets",
+        "type": "form",
+        "exported": true,
+        "metadata": [
+          { "name": "ohos.extension.form", "resource": "$profile:smart_form" }
+        ]
+      },
+      {
         "name": "TwoDayExtension",
         "srcEntry": "./ets/forms/TwoDayExtension.ets",
         "type": "form",

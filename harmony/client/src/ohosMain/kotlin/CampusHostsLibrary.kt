@@ -19,6 +19,7 @@ internal class PhoneLibrary(
             val cards = LibraryPages.parseCards(html, url)
             accounts.withIdentityLock {
                 if (!isCurrent()) return@withIdentityLock
+                updateSeatCard(account, booking)
                 LibraryLog.recordCards(account, cards)
                 LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText)
             }
@@ -33,6 +34,7 @@ internal class PhoneLibrary(
         accounts.withIdentityLock {
             if (!isCurrent()) return@withIdentityLock
             LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)
+            updateSeatCard(account, booking)
             OwnInbox.publishLibrary(booking, account)
         }
     }

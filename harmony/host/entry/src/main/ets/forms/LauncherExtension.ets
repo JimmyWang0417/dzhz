@@ -7,12 +7,23 @@ export default class LauncherExtension extends FormExtensionAbility {
 
   onAddForm(want: Want): formBindingData.FormBindingData {
     const id = want.parameters?.[formInfo.FormParam.IDENTITY_KEY]
+    const width = want.parameters?.[formInfo.FormParam.WIDTH_KEY]
     const height = want.parameters?.[formInfo.FormParam.HEIGHT_KEY]
     return launcherData(this.context.filesDir, this.formName, typeof height === 'number' ? height : undefined,
-      typeof id === 'string' ? id : undefined)
+      typeof id === 'string' ? id : undefined, typeof width === 'number' ? width : undefined)
   }
 
   onFormEvent(formId: string, message: string): void {
+    if (this.formName === 'StackCard' && /^[0-9]{1,24}$/.test(formId)) {
+      try {
+        const step = (JSON.parse(message) as Record<string, Object>)['step']
+        if (typeof step !== 'string' ||
+          !/^(prev|next|edit|cancel|save|(add|remove|up|down):(schedule|balance|todo))$/.test(step)) return
+        const data = launcherData(this.context.filesDir, this.formName + ':' + formId + ':' + step, undefined, formId)
+        formProvider.updateForm(formId, data).catch(() => {})
+      } catch (_) {}
+      return
+    }
     if (this.formName !== 'ScheduleCard') return
     try {
       const step = (JSON.parse(message) as Record<string, Object>)['step']
@@ -25,7 +36,13 @@ export default class LauncherExtension extends FormExtensionAbility {
   }
 
   onSizeChanged(formId: string, newDimension: formInfo.FormDimension, newRect: formInfo.Rect): void {
-    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.formName, newRect.height, formId)).catch(() => {})
+    formProvider.updateForm(formId, launcherData(this.context.filesDir, this.formName, newRect.height, formId, newRect.width)).catch(() => {})
+  }
+
+  onRemoveForm(formId: string): void {
+    if ((this.formName === 'StackCard' || this.formName === 'SmartCard') && /^[0-9]{1,24}$/.test(formId)) {
+      launcherData(this.context.filesDir, this.formName + ':' + formId + ':removeForm')
+    }
   }
 
   onUpdateForm(formId: string): void {

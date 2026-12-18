@@ -21,7 +21,7 @@ import com.xjtu.toolbox.widget.WidgetCourse
  * 每条结论都带着它的「依据」（[SmartEvidence]）与时效，渲染时按依据决定措辞 ——
  * 按时钟推出来的话不许说成确定的事。
  */
-internal object SmartArbiter {
+object SmartArbiter {
 
     /** 课前多少分钟开始把「下一节」当成「这一堂」。 */
     const val CLASS_LEAD_MIN = 20
@@ -96,7 +96,7 @@ internal object SmartArbiter {
      *
      * 每个模块最多出现一次；同一件事不会既占块又当提示。
      */
-    internal fun candidates(facts: SmartFacts): List<SmartBlock> {
+    fun candidates(facts: SmartFacts): List<SmartBlock> {
         val now = facts.nowMinute
         val current = facts.courses.firstOrNull { now >= it.startMinute - CLASS_LEAD_MIN && now < it.endMinute }
         val next = facts.courses.firstOrNull { it.startMinute > now }
@@ -358,7 +358,7 @@ internal object SmartArbiter {
      *
      * 按级排、级内按时间早的排；真正能放几条由布局按宽度定（[SmartLayout.plan]）。
      */
-    internal fun hints(facts: SmartFacts, blocks: List<SmartBlock>): List<SmartHint> {
+    fun hints(facts: SmartFacts, blocks: List<SmartBlock>): List<SmartHint> {
         val used = blocks.map { it.module }.toSet()
         val out = mutableListOf<SmartHint>()
         val now = facts.nowMinute
@@ -447,7 +447,7 @@ internal object SmartArbiter {
     // ══════ 考勤结论 ══════
 
     /** 本堂考勤的结论 + 它是什么时候的事实。 */
-    internal data class AttendanceOutcome(
+    data class AttendanceOutcome(
         val status: String,
         val color: Int,
         val evidence: SmartEvidence,
@@ -473,7 +473,7 @@ internal object SmartArbiter {
      * 找记录用日期 + 节次 + 课程号，**不用周次**：两套系统的周次起始日未必同一天，
      * 差一天就整体错一周（见 `SlotAttendanceMarks.recordAt`）。
      */
-    internal fun attendanceOf(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome {
+    fun attendanceOf(facts: SmartFacts, course: WidgetCourse): AttendanceOutcome {
         val record = facts.attendance
             ?.takeIf { course.startSection > 0 && facts.date.isNotBlank() }
             ?.recordAt(facts.date, course.startSection, course.endSection, course.name, course.courseCode)
@@ -589,7 +589,7 @@ internal object SmartArbiter {
      *
      * 一小时以内给分钟（「还有 20 分钟」比「21:00 截止」更催人），当天给时刻，跨天给日期；过了截止报逾期多久，和收纳列表同一套措辞。
      */
-    internal fun deadlineText(facts: SmartFacts, todo: InboxItem): String {
+    fun deadlineText(facts: SmartFacts, todo: InboxItem): String {
         if (todo.expiresAt <= 0L) return "不限时"
         val left = minutesLeft(facts, todo)
         return when {
@@ -626,7 +626,7 @@ internal object SmartArbiter {
  * 「从上一节课的楼走到下一节课的楼要几分钟」，用打包在应用里的 OSM 简图（`CampusMaps`）本地算，
  * 零联网、零请求。算不出来（楼名对不上 OSM）返回 null —— 那就**不写步行时间**，绝不编一个数字。
  */
-internal fun SmartFacts.walkMinutesTo(course: WidgetCourse): Int? {
+fun SmartFacts.walkMinutesTo(course: WidgetCourse): Int? {
     if (course.location.isBlank()) return null
     val from = courses.filter { it.endMinute <= nowMinute }.maxByOrNull { it.endMinute } ?: return null
     if (from.location.isBlank()) return null

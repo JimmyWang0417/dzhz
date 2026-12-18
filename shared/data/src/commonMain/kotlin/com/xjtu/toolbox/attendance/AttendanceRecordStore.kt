@@ -3,6 +3,7 @@ package com.xjtu.toolbox.attendance
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
 
 private const val TAG = "AttendanceStore"
@@ -60,6 +61,9 @@ object AttendanceRecordStore {
         return runCatching { AppJson.decodeFromString<Shard>(raw) }.getOrNull()
             ?.takeIf { it.records.isNotEmpty() }
     }
+
+    fun loadForWidget(postgraduate: Boolean, termCode: String, accountId: String): Shard? =
+        store(postgraduate, accountId).withFreshSnapshot { load(postgraduate, termCode, accountId) }
 
     fun save(
         postgraduate: Boolean,

@@ -83,6 +83,19 @@ object ScheduleCards {
     const val MAX_WEEK_OFFSET = 30
     const val EXAM_PLACE_HIDDEN = "考场在 App 内查看"
 
+    fun nextForSmartCard(term: TermSchedule?, today: LocalDate, courses: List<WidgetCourse>): Pair<String, String>? {
+        // 「下一节」只在今天没事时用得上
+        return if (courses.any { !it.done }) null else term?.nextClass(from = today.plusDays(1), today)?.let { (day, course) ->
+            val clock = if (course.startMinute < CourseItem.MINUTES_PER_DAY) minuteOfDayText(course.startMinute) else course.timeText
+            val name = when {
+                course.isExam -> "考试 · ${course.name}"
+                course.isCalendar -> "日程 · ${course.name}"
+                else -> course.name
+            }
+            "$day $clock".trim() to name
+        }
+    }
+
     fun nextRefreshAt(now: LocalDateTime, courses: List<WidgetCourse>): Long {
         val minute = now.hour * 60 + now.minute
         val next = courses.flatMap { listOf(it.startMinute, it.endMinute) }

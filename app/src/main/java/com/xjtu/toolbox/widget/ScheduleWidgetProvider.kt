@@ -38,7 +38,6 @@ import kotlinx.coroutines.runBlocking
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.widget.ScheduleCards.TermSchedule
-import com.xjtu.toolbox.util.minuteOfDayText
 
 enum class WidgetSize { SMALL, LARGE }
 
@@ -432,16 +431,7 @@ object ScheduleWidgetUpdater {
         val term = loadTerm(context, loaded)
         val today = LocalDate.now(com.xjtu.toolbox.util.CampusZoneId)
         val courses = term?.coursesOn(today.toKx(), includeExams = false).orEmpty()
-        // 「下一节」只在今天没事时用得上
-        val next = if (courses.any { !it.done }) null else term?.nextClass(from = today.plusDays(1).toKx(), today.toKx())?.let { (day, course) ->
-            val clock = if (course.startMinute < CourseItem.MINUTES_PER_DAY) minuteOfDayText(course.startMinute) else course.timeText
-            val name = when {
-                course.isExam -> "考试 · ${course.name}"
-                course.isCalendar -> "日程 · ${course.name}"
-                else -> course.name
-            }
-            "$day $clock".trim() to name
-        }
+        val next = ScheduleCards.nextForSmartCard(term, today.toKx(), courses)
         val synced = com.xjtu.toolbox.dev.DemoOptions.isActive() || loaded.value?.synced == true
         return SmartSchedule(courses, next, synced)
     }

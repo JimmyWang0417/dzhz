@@ -206,3 +206,19 @@ test('schedule refresh updates only added schedule forms, leaving both private c
   await update('/private', 'schedule')
   assert.deepEqual(seen, ['ScheduleCard', 'TwoDayCard'])
 })
+
+test('composite forms keep system instance identity and clear old pages while switching', async () => {
+  const reads = []
+  const read = load('../forms/LauncherUpdates', 'launcherData', {
+    native: { launcherForm(dir, name) { reads.push(name); return '{"selected":"balance","balance":"10"}' } },
+    formBindingData: { createFormBindingData: JSON.parse }
+  })
+  const next = read('/private', 'StackCard', 156, '42', 320)
+  assert.equal(next.balance, '10')
+  assert.deepEqual(next.rows, [])
+  assert.deepEqual(next.firstRows, [])
+  assert.deepEqual(next.blocks, [])
+  read('/private', 'SmartCard', 154, '33', 328)
+  read('/private', 'SmartCard', undefined, '33')
+  assert.deepEqual(reads, ['StackCard:42', 'SmartCard:33:328:154', 'SmartCard:33:0:0'])
+})

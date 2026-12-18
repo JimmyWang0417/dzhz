@@ -201,12 +201,17 @@ def without_approved_report_slots(path, text):
 
 # H18a. Pin each launcher-only template. Controls and bindings are reviewed with the layout.
 FORM_TEMPLATES = {
+    'host/entry/src/main/ets/forms/BalanceCard.ets': '5ab2cacf8c2c14d851e49bafe1189dcde3f5317c9c45e06fdd696f354320939f',
+    'host/entry/src/main/ets/forms/BalanceBody.ets': 'ce45491ebe9b35098af45e0d97e0ee66268fbdce770ea90cebb65b30906e7192',
     'host/entry/src/main/ets/forms/DayColumn.ets': '7e7bb9a17f73c5bb9a8b977d0c7378144673be4fe24a580fa2a5652b55c52eb2',
-    'host/entry/src/main/ets/forms/ScheduleCard.ets': '346a53578587d055e45c8b54a0a539fd7ed5d77380f8e5e3575a93d22aaad64a',
-    'host/entry/src/main/ets/forms/TwoDayCard.ets': 'e58fe068b7ff254fb44bacf2dcfb0258c4455d27e5c922319b5a0a5b0948384a',
-    'host/entry/src/main/ets/forms/BalanceCard.ets': '43b5e7b62810bb088dcbb23bcc69b6a2bdacab8aa8eaf62e93f597e237b793e0',
     'host/entry/src/main/ets/forms/NoticeCard.ets': 'e5a8c50d3cf533bb3f2b1bc584da60d1b4fbd7430979d6ad806a12f73d65b327',
-    'host/entry/src/main/ets/forms/TodoCard.ets': '07821e7747b2a0f964ca3ab9b8a4a8a2b3a1e62b525d377eb2d181c69a6d811d',
+    'host/entry/src/main/ets/forms/ScheduleCard.ets': '346a53578587d055e45c8b54a0a539fd7ed5d77380f8e5e3575a93d22aaad64a',
+    'host/entry/src/main/ets/forms/SmartCard.ets': 'efccc9fb819d2b738605d1454bba46d6ffc3251115539391b24fddea9dd8cf67',
+    'host/entry/src/main/ets/forms/StackCard.ets': 'e9a04447a38f1528a30fa270ac5a42432a134736f3dd5c092c97a736e36add48',
+    'host/entry/src/main/ets/forms/TodoCard.ets': 'f150a17d84c2d99522f130c34a25f92407c83c2966b593ca274a7c721456b7b3',
+    'host/entry/src/main/ets/forms/TodoBody.ets': '1d3fc7479df0445582c3c9441624093b028a82c553bf9cb500013cf2f1b1c63d',
+    'host/entry/src/main/ets/forms/TwoDayCard.ets': '970ab56cba0f4b1d9c4e24b4580dcb75fe921957466cda6bf66e674fb0ad3083',
+    'host/entry/src/main/ets/forms/TwoDayBody.ets': '6a88758cb41fdef7fc68ad311f9805ae07b52015ac6823550525186861544335',
 }
 
 
@@ -214,9 +219,9 @@ def findings(path, text):
     if path in FORM_TEMPLATES and hashlib.sha256(text.encode()).hexdigest() == FORM_TEMPLATES[path]:
         name = Path(path).stem
         text = text.replace('@Entry\n@Component\nstruct ' + name, 'struct ' + name, 1)
-        if name == 'DayColumn':
-            text = text.replace('@Component\nexport struct DayColumn', 'export struct DayColumn', 1)
-        if name == 'BalanceCard':
+        if name in ('DayColumn', 'BalanceBody', 'TodoBody', 'TwoDayBody'):
+            text = text.replace('@Component\nexport struct ' + name, 'export struct ' + name, 1)
+        if name == 'BalanceBody':
             text = text.replace('@Builder\n  meal(', 'meal(', 1)
     if path.endswith('.sh'):
         # The pinned MIUIX shader task is third-party Gradle code. No application input

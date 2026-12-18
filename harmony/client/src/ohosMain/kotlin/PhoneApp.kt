@@ -162,8 +162,11 @@ internal fun PhoneApp(rootBack: RootBack) {
             com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = { Host.post("updateForms", "TodoCard") }
             onDispose { com.xjtu.toolbox.inbox.InboxWidgetHook.onTodosChanged = null }
         }
-        LaunchedEffect(identity.ready, identity.unavailable, identity.epoch, active?.accountId,
+        LaunchedEffect(identity.ready, identity.unavailable, identity.epoch, active?.accountId, active?.accountType,
             com.xjtu.toolbox.schedule.CourseColors.revision) {
+            if (identity.ready && !identity.unavailable) active?.let {
+                runCatching { publishAttendancePartition(it.accountId, it.accountType) }
+            }
             if (identity.ready) Host.post("updateForms", "")
         }
         val accountType = active?.accountType ?: AccountType.UNDERGRADUATE

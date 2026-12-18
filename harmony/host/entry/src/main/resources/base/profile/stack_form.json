@@ -1,0 +1,18 @@
+{
+  "forms": [
+    {
+      "name": "StackCard",
+      "displayName": "$string:stack_form_name",
+      "description": "$string:stack_form_description",
+      "src": "./ets/forms/StackCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": true,
+      "isDynamic": true,
+      "updateEnabled": true,
+      "scheduledUpdateTime": "00:00",
+      "updateDuration": 0,
+      "defaultDimension": "2*4",
+      "supportDimensions": ["2*4", "4*4"]
+    }
+  ]
+}

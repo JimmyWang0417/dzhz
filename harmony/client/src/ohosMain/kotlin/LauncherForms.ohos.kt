@@ -70,14 +70,15 @@ private fun todos(owner: String?, inbox: InboxData, now: Long) = buildJsonObject
     }
 }
 
-private fun pending(owner: String?, now: Long) = InboxRules.todos(InboxStore.readForWidget(owner), now)
+internal fun pendingForLauncher(owner: String?, now: Long) = InboxRules.todos(InboxStore.readForWidget(owner), now)
 
 internal fun launcherTarget(key: String, owner: String?): AppRoute = when {
     key == "balance" -> AppRoute.CampusCard
+    key.startsWith("smart:") -> runCatching { smartTarget(owner, key.removePrefix("smart:")) }.getOrDefault(AppRoute.Main)
     key == "schedule" -> AppRoute.Schedule
     key.startsWith("todo:") -> runCatching {
         val ref = key.removePrefix("todo:")
-        val item = if (ref.isEmpty()) null else pending(owner, Clock.System.now().toEpochMilliseconds())
+        val item = if (ref.isEmpty()) null else pendingForLauncher(owner, Clock.System.now().toEpochMilliseconds())
             .take(10).firstOrNull { reference(owner, it) == ref }
         appRouteOf(item.todoCardRouteId()) ?: AppRoute.Inbox
     }.getOrDefault(AppRoute.Inbox)
@@ -86,6 +87,8 @@ internal fun launcherTarget(key: String, owner: String?): AppRoute = when {
 
 private fun snapshot(name: String): JsonObject {
     if (name == "NoticeCard") return notices()
+    if (name.startsWith("StackCard:")) return stackForm(name, ::snapshot)
+    if (name.startsWith("SmartCard:")) return smartForm(name)
     val store = AccountStore()
     val owner = store.activeAccountId()
     val now = Clock.System.now().toEpochMilliseconds()
