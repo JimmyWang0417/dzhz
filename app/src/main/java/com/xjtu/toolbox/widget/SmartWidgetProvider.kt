@@ -27,7 +27,6 @@ import com.xjtu.toolbox.schedule.HolidayApi
 import com.xjtu.toolbox.schedule.ScheduleCache
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.attendanceMarksOf
-import com.xjtu.toolbox.schedule.scheduleDiffStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
@@ -156,7 +155,7 @@ object SmartWidgetUpdater {
             holiday = holiday,
             nextClass = schedule?.next,
             scheduleSynced = schedule?.synced == true,
-            scheduleDiff = runCatching { ScheduleDiff.pending(scheduleDiffStore()) }.getOrNull(),
+            scheduleDiff = runCatching { ScheduleDiff.pendingForWidget(com.xjtu.toolbox.account.AccountContext.activeAccountId) }.getOrNull(),
             notice = runCatching {
                 // 通知没标题可说，只能当钩子（§4 的 M12）：有新的就写一句，没有就不写
                 val entries = NoticeWidgetStore.read(context).entries

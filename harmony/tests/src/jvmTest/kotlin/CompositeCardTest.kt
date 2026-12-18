@@ -2,6 +2,10 @@ package com.xjtu.toolbox.widget
 
 import com.xjtu.toolbox.harmony.launcherRegistry
 import com.xjtu.toolbox.harmony.stackForm
+import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleDiff
+import com.xjtu.toolbox.schedule.scheduleDiffStore
+import com.xjtu.toolbox.account.AccountPreferences
 import com.xjtu.toolbox.inbox.InboxItem
 import com.xjtu.toolbox.library.LibrarySeatFact
 import com.xjtu.toolbox.widget.smart.*
@@ -66,6 +70,35 @@ class CompositeCardTest {
             assertEquals(one, edit(one, "add", one.first()))
         }
         assertFails { show("../other") }
+    }
+
+    @Test fun changedRoomPublishesOnlyToItsOwnerAndUsesAccountCleanupKeys() {
+        val a = "card-owner"
+        val b = "card_owner"
+        val original = CourseItem(courseName = "A", courseCode = "101", location = "R1",
+            weekBits = "11", dayOfWeek = 1, startSection = 1, endSection = 2)
+        val changed = original.copy(location = "R2")
+        val first = scheduleDiffStore(a)
+        val second = scheduleDiffStore(b)
+        try {
+            first.clear()
+            second.clear()
+            assertNull(ScheduleDiff.record(a, "term", listOf(original), "jwxt"))
+            assertNull(ScheduleDiff.record(a, "term", listOf(changed), "other"))
+            val message = assertNotNull(ScheduleDiff.record(a, "term", listOf(changed), "jwxt"))
+            assertNull(ScheduleDiff.pendingForWidget(b))
+            assertNull(ScheduleDiff.pendingForWidget(null))
+            val facts = SmartFacts(600, scheduleDiff = ScheduleDiff.pendingForWidget(a))
+            val block = SmartArbiter.card(facts).blocks.single { it.module == SmartModule.SCHEDULE_DIFF }
+            assertEquals(message, block.title)
+            val key = AccountPreferences.stores("schedule_diff", a).single()
+            assertNotEquals(key, AccountPreferences.stores("schedule_diff", b).single())
+            com.xjtu.toolbox.platform.keyValueStore(key).clear()
+            assertNull(ScheduleDiff.pendingForWidget(a))
+        } finally {
+            first.clear()
+            second.clear()
+        }
     }
 
     @Test fun priorityUsesSameSharedArbiterForSeatAndDeadline() {

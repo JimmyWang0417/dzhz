@@ -3,11 +3,15 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 
 private const val TAG = "ScheduleDiff"
 
 /** 快照与待提醒随账号走，换账号后不会拿别人的课表来比。 */
-fun scheduleDiffStore(): KeyValueStore = keyValueStore("schedule_diff" + AccountContext.safeSuffix())
+fun scheduleDiffStore(): KeyValueStore = scheduleDiffStore(AccountContext.activeAccountId)
+
+fun scheduleDiffStore(accountId: String?): KeyValueStore =
+    keyValueStore("schedule_diff" + AccountContext.scheduleSuffix(accountId))
 
 /**
  * 课表变更检测：调课、停课、换教室。
@@ -22,6 +26,20 @@ fun scheduleDiffStore(): KeyValueStore = keyValueStore("schedule_diff" + Account
  * 比出来永远是"无变化"，白跑一趟。
  */
 object ScheduleDiff {
+    /** Publish the summary together with its source snapshot before waking desktop widgets. */
+    fun record(accountId: String?, termCode: String, courses: List<CourseItem>, source: String): String? {
+        val prefs = scheduleDiffStore(accountId)
+        return prefs.withFreshSnapshot {
+            summarize(diffAndStore(prefs, termCode, courses, source))?.also { setPending(prefs, it) }
+        }
+    }
+
+    fun pendingForWidget(accountId: String?): String? {
+        if (accountId.isNullOrEmpty()) return null
+        val prefs = scheduleDiffStore(accountId)
+        return prefs.withFreshSnapshot { pending(prefs) }
+    }
+
 
     /**
      * 一节课的身份与内容分开：

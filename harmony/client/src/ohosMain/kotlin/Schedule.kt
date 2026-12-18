@@ -43,6 +43,10 @@ internal class PhoneScheduleHost(
     override val customCourses = files.customCourses
     private val store = KeyValueScheduleCacheStore(FileStore(), timetable = files)
 
+    override fun onScheduleSynced() {
+        if (isCurrent()) Host.post("updateForms", "schedule")
+    }
+
     override fun isOnline(): Boolean = defaultNetworkOnline() != false
 
     private fun isCurrent(): Boolean {

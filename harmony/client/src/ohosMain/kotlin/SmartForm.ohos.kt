@@ -66,6 +66,7 @@ private fun facts(owner: String?, at: Long): SmartFacts {
         todaySpend = card?.todaySpend?.takeIf { it > 0f }?.let { BalanceCard.money(it) },
         library = seat?.takeIf { it.active }, exam = term?.let { ExamCountdown.next(it.exams, now) },
         holiday = term?.holidays?.get(now.date), scheduleSynced = term != null,
+        scheduleDiff = runCatching { com.xjtu.toolbox.schedule.ScheduleDiff.pendingForWidget(owner) }.getOrNull(),
         nextClass = ScheduleCards.nextForSmartCard(term, now.date, today),
         notice = if (NoticeWatchBinding.state.card().entries.isNotEmpty()) "教务 · 新通知" else null,
     )

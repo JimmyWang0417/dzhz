@@ -1,7 +1,6 @@
 package com.xjtu.toolbox.schedule
 
 import com.xjtu.toolbox.platform.Log
-import com.xjtu.toolbox.schedule.scheduleDiffStore
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -728,6 +727,7 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
      * 返回要自动切过去的学期（当前学期没课、按日期推算的学期有课时），否则 null。
      */
     private suspend fun loadOnline(source: JwxtScheduleSource, lastTerm: String, ensureSameAccount: () -> Unit): String? = supervisorScope {
+        val owner = host.login.accountId.ifEmpty { null }
         val termDeferred = async {
             try {
                 source.currentTerm()
@@ -784,16 +784,24 @@ internal class ScheduleViewModel(private val host: ScheduleHost) : ViewModel() {
             ScheduleCache.storeFreshCourses(cache, termCode, freshCourses, holidays, startDate)
             // 开学日期先落盘再叫醒首页：Hero 缺它就显示「课表还没同步」
             if (startDate != null) saveTermStart(source, termCode, startDate)
+            ensureSameAccount()
+            // Compare the unfiltered schedule so a holiday does not look like a cancellation.
+            val change = if (host.trackScheduleSource) {
+                try {
+                    ScheduleDiff.record(owner, termCode, freshCourses, lastServedSourceKey)
+                } catch (cancel: kotlin.coroutines.cancellation.CancellationException) {
+                    throw cancel
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Cannot update schedule change summary", failure)
+                    null
+                }
+            } else null
+            ensureSameAccount()
             host.onScheduleSynced()
             if (contentChanged && cachedOptimized != null) send(ScheduleEvent.Message("日程有更新"))
-            // 用未过滤节假日的课表比，否则放假会被误判成「课被取消了」
-            if (host.trackScheduleSource) {
-                ScheduleDiff.summarize(ScheduleDiff.diffAndStore(scheduleDiffStore(), termCode, freshCourses, lastServedSourceKey))?.let { msg ->
-                    ScheduleDiff.setPending(scheduleDiffStore(), msg)
-                    // 屁岱气泡：只有本端有统一消息那一档时才冒（见 ScheduleCapability.SCHEDULE_CHANGE_BUBBLE）
-                    if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(msg)
-                    send(ScheduleEvent.Message(msg, long = true))
-                }
+            if (change != null) {
+                if (ScheduleCapability.SCHEDULE_CHANGE_BUBBLE in host.honored) host.postScheduleChange(change)
+                send(ScheduleEvent.Message(change, long = true))
             }
         }
 

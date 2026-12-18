@@ -14,7 +14,7 @@ val campusSources = tasks.register<Sync>("campusSources") {
         )
     }
     from("../../feature/campus/src/commonMain/kotlin") { include("**/officialservices/OfficialServicesQuery.kt") }
-    from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt") }
+    from("../../feature/schedule/src/commonMain/kotlin") { include("**/ScheduleExport.kt", "**/ScheduleDiff.kt") }
     from("../../shared/data/src/commonMain/kotlin") {
         include(file("../cas-sources.txt").readLines())
         include("**/auth/CasJvmCrypto.kt", "**/plugin/PluginJvmCrypto.kt")
