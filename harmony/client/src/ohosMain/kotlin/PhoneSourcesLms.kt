@@ -123,6 +123,7 @@ internal class PhoneLms(
     override val supportsDownload get() = files != null
     override val supportsVideoQueue get() = replayDownloads != null
     override val replayQueueChanges get() = replayDownloads?.manager?.changes
+    override suspend fun imageBytes(url: String) = files?.image(url)
     override suspend fun uploadBytes(upload: LmsUpload): ByteArray? = files?.preview(upload)
     override suspend fun saveDownload(job: LmsDownloadJob): LmsDownloadResult =
         files?.save(job) ?: LmsDownloadResult.Failed

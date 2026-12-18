@@ -8,6 +8,7 @@ import com.xjtu.toolbox.lms.LmsDownloadJob
 import com.xjtu.toolbox.lms.LmsDownloadResult
 import com.xjtu.toolbox.lms.LmsUpload
 import com.xjtu.toolbox.lms.lmsUploadContentUrl
+import com.xjtu.toolbox.lms.lmsInlineImage
 import com.xjtu.toolbox.media.DownloadedFile
 import com.xjtu.toolbox.media.ExportedFileHistory
 import com.xjtu.toolbox.util.safeDocumentName
@@ -43,6 +44,11 @@ internal class HarmonyLmsFiles(
                 throw CancellationException("账号已切换")
             }
         }
+
+    suspend fun image(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        requireCurrent()
+        campusPublicClient.lmsInlineImage(url) { fetch(it, "", "").bytes }.also { requireCurrent() }
+    }
 
     suspend fun preview(upload: LmsUpload): ByteArray? {
         val url = lmsUploadContentUrl(upload, allowPreview = true) ?: return null

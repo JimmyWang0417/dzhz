@@ -156,4 +156,39 @@ class LmsAttachmentWireTest {
         }
     }
 
+
+    @Test
+    fun inlineImagesKeepCredentialsOnOriginAndNeverRetryPublicRedirects() = runBlocking {
+        val requests = mutableListOf<String>()
+        val session = mutableListOf<String>()
+        val image = byteArrayOf(1, 2, 3)
+        val public = HttpClient(MockEngine { request ->
+            requests += request.url.host
+            for (header in listOf(HttpHeaders.Cookie, HttpHeaders.Authorization, HttpHeaders.Referrer)) {
+                assertNull(request.headers[header])
+            }
+            when (request.url.encodedPath) {
+                "/redirect" -> respond("", io.ktor.http.HttpStatusCode.Found, headersOf(HttpHeaders.Location, LMS_SITE_URL))
+                "/fake" -> respond("<html>login</html>")
+                else -> respond(image)
+            }
+        }) { followRedirects = false }
+        try {
+            suspend fun read(url: String) = public.lmsInlineImage(url) { session += it; image }
+            assertContentEquals(image, read("/api/preview"))
+            assertContentEquals(image, read("https://lms-new.xjtu.edu.cn.example.org/photo"))
+            assertNull(read("https://example.org/redirect"))
+            assertNull(read("https://example.org/fake"))
+            for (bad in listOf("file:///photo", "//example.org/photo", "http://example.org/photo",
+                "https://name@example.org/photo", "https://example.org:8443/photo")) assertNull(read(bad))
+            assertEquals(listOf("$LMS_SITE_URL/api/preview"), session)
+            assertEquals(listOf("lms-new.xjtu.edu.cn.example.org", "example.org", "example.org"), requests)
+            assertFailsWith<CancellationException> {
+                public.lmsInlineImage("/cancel") { throw CancellationException() }
+            }
+        } finally {
+            public.close()
+        }
+        Unit
+    }
 }

@@ -73,15 +73,12 @@ class AppLmsSource private constructor(
     override suspend fun forumTopicReplies(topicId: Int): List<LmsForumReply> =
         withContext(Dispatchers.IO) { api().getTopicReplies(topicId) }
 
-    /** 学堂（`*.xjtu.edu.cn`）的图走登录态取；外站图不带学堂的凭据，用一个干净的客户端取。 */
     override suspend fun imageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
-        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return@withContext null
-        if (host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")) api().downloadBytes(url)
-        else runCatching {
-            externalImageClient.newCall(okhttp3.Request.Builder().url(url).get().build()).execute().use { r ->
+        readLmsInlineImage(url, authenticated = { api().downloadBytes(it) }, anonymous = { target ->
+            externalImageClient.newCall(okhttp3.Request.Builder().url(target).get().build()).execute().use { r ->
                 if (r.isSuccessful) r.body?.bytes() else null
             }
-        }.getOrNull()
+        })
     }
 
     private val externalImageClient by lazy {

@@ -155,3 +155,21 @@ internal suspend fun HttpClient.readLmsMedia(url: Url): CasResponse {
         CasResponse(url, response.status.value, bytes, response.headers)
     }
 }
+
+
+/** Use the existing redirect-disabled public client. No site headers or login retry for other origins. */
+internal suspend fun HttpClient.lmsInlineImage(
+    raw: String, authenticated: suspend (String) -> ByteArray?,
+): ByteArray? = readLmsInlineImage(raw, authenticated) { target ->
+    prepareGet(target).execute { response ->
+        if (response.status.value != 200) return@execute null
+        val length = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+        if (length != null && length !in 1..CAS_RESPONSE_LIMIT) return@execute null
+        val bytes = response.bodyAsChannel().readRemaining(CAS_RESPONSE_LIMIT + 1).readByteArray()
+        if (bytes.isEmpty() || bytes.size > CAS_RESPONSE_LIMIT) return@execute null
+        if (length != null && response.headers[HttpHeaders.ContentEncoding] == null &&
+            bytes.size.toLong() != length) return@execute null
+        attachmentMime("", "", response.headers, bytes)
+        bytes
+    }
+}
