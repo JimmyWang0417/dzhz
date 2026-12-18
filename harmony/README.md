@@ -2,7 +2,9 @@
 
 鸿蒙手机端直接编译 Android 使用的 Kotlin / Compose Multiplatform 页面源码。ArkTS Stage 宿主加载 Kotlin/Native 动态库，提供 ArkWeb、系统安全存储、文件、日历和窗口能力。客户端直接访问学校及公开数据源，运行时无需电脑、Android 容器或自建服务。
 
-**当前源码与 Android 共用 25 种路由的页面主体。** 其余 33 种中，1 种交给浏览器，32 种尚无对应处理。「我的」和首页搜索分别是底栏自定义目标和首页内展开状态，不另计路由。见[功能矩阵](FEATURES.md)中的登录限制、网页去向及待验证项。源码覆盖数不表示真机测试通过。
+**[查看详细迁移进度与 58 条路由清单](MIGRATION_STATUS.md)** · [功能矩阵](FEATURES.md) · [插件兼容性](PLUGIN_COMPATIBILITY.md)
+
+当前 56 种路由已有处理路径，2 种依赖 Android DEX。部分页面仍由鸿蒙单独装配，功能和设备验收尚未完成。「我的」与首页搜索等非路由入口另列。
 
 ## 从 GitHub Actions 取包
 
