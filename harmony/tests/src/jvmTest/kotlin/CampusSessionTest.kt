@@ -1345,6 +1345,38 @@ class CampusSessionTest {
         }
     }
 
+    @Test fun directoryTimeoutIsUnknownAndDoesNotRetry() = runBlocking {
+        var requests = 0
+        withSession(handler = {
+            requests++
+            awaitCancellation()
+        }) { session ->
+            withTimeout(8000) {
+                assertNull(session.directoryOffCampus("auto") { true })
+            }
+            assertEquals(1, requests)
+        }
+    }
+
+    @Test fun cancellingDirectoryCallerLeavesSessionUsable() = runBlocking {
+        var requests = 0
+        val started = CompletableDeferred<Unit>()
+        withSession(handler = {
+            if (++requests == 1) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            respond("""{"code":0,"data":true}""")
+        }) { session ->
+            val check = async { session.directoryOffCampus("auto") { true } }
+            withTimeout(2000) { started.await() }
+            check.cancelAndJoin()
+            assertTrue(check.isCancelled)
+            assertEquals(false, session.directoryOffCampus("auto") { true })
+            assertEquals(2, requests)
+        }
+    }
+
     @Test fun closingAccountCancelsPendingDirectoryCheck() = runBlocking {
         val started = CompletableDeferred<Unit>()
         withSession(handler = {
