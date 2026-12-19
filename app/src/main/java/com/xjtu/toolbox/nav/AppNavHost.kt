@@ -96,7 +96,7 @@ import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
 import com.xjtu.toolbox.lms.AppLmsSource
 import com.xjtu.toolbox.lms.LmsScreen
-import com.xjtu.toolbox.lms.LmsFeatureHint
+import com.xjtu.toolbox.lms.MobileLmsPage
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.main.AgentRoutePage
 import com.xjtu.toolbox.main.AppRouter
@@ -636,12 +636,9 @@ private class PageEnv(
                 LaunchedEffect(Unit) { back() }
             } else {
                 val lmsContext = LocalContext.current
-                val lmsScope = rememberCoroutineScope()
-                var lmsWebOpen by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                 val accountId = loginState.accountId
-                val hint = remember { LmsFeatureHint() }
-                // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动
-                androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.lms.LocalLmsRoute provides route) { LmsScreen(
+                MobileLmsPage(
+                    route = route, navigate = router::open,
                     // 第一次取数时才登录，页面不用等
                     source = remember(manager) {
                         AppLmsSource.lazy(
@@ -650,35 +647,15 @@ private class PageEnv(
                         )
                     },
                     onBack = back,
-                    initialCourseId = courseId,
-                    initialActivityId = activityId,
                     cacheStore = remember(accountId) {
                         StoreLmsCache(com.xjtu.toolbox.data.DataCache(lmsContext, accountId.ifEmpty { null }), Dispatchers.IO)
                     },
-                    showFirstUseHint = hint.shouldShow,
-                    onFirstUseHintRead = hint::acknowledge,
                     videoPlayer = AndroidVideoPlayerHost,
                     onAskAgent = { sendToPidai(it, router::open) },
-                    // 「去提交作业」：只开官方 h5 提交页，提交本身在学堂网页里做。走 App 内置浏览器，
-                    // 它会先把 App 的登录态 cookie（含统一认证的 TGC）注进 WebView，UA 也与 OkHttp
-                    // 同一串（TGC 绑定 UA），到了 lms-h5 就是 SSO 直通。打开之前先把统一认证的登录态
-                    // 补新（学堂会话比它活得久，过期的 TGC 注进去网页照样要重新登录），见 ensureLmsWebSso。
-                    onOpenUrl = { url ->
-                        if (lmsWebOpen?.isActive != true) lmsWebOpen = lmsScope.launch {
-                            try {
-                                manager.ensureLmsWebSso()
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                // 补不上（没网、取消了短信验证）也照样打开：网页里还能自己登录
-                                android.util.Log.w("AppNavHost", "lms web SSO warm-up failed: ${e.message}")
-                            }
-                            router.open(AppRoute.Browser(url))
-                        }
-                    },
+                    warmUpSso = { manager.ensureLmsWebSso() },
                     // 附件「已经下过就不再重复下载、点一下打开」用的登记表 —— 与「我的-下载管理」同一份
                     files = remember(lmsContext) { com.xjtu.toolbox.media.AppDownloadedFilesHost(lmsContext) },
-                ) }
+                )
             }
         }
         page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route) }

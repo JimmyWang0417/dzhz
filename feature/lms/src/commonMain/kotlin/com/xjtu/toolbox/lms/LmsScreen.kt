@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.ui.glass.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -344,6 +345,52 @@ private val LmsPage.stateKey: String get() = when (this) {
 // ════════════════════════════════════════
 //  入口
 // ════════════════════════════════════════
+
+/** Keep the entire deep link for expiry recovery, including an activity within a course. */
+@Composable
+fun MobileLmsPage(
+    route: AppRoute.Lms,
+    source: LmsSource,
+    onBack: () -> Unit,
+    navigate: (AppRoute) -> Unit,
+    cacheStore: LmsCacheStore?,
+    files: com.xjtu.toolbox.media.DownloadedFilesHost,
+    videoPlayer: VideoPlayerHost,
+    onAskAgent: (com.xjtu.toolbox.agent.AgentForward) -> Unit,
+    warmUpSso: (suspend () -> Unit)? = null,
+) {
+    val hint = remember { LmsFeatureHint() }
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    CompositionLocalProvider(LocalLmsRoute provides route) {
+        LmsScreen(
+            source = source, onBack = onBack,
+            initialCourseId = route.courseId, initialActivityId = route.activityId,
+            cacheStore = cacheStore, files = files, videoPlayer = videoPlayer,
+            showFirstUseHint = hint.shouldShow, onFirstUseHintRead = hint::acknowledge,
+            onAskAgent = onAskAgent,
+            onOpenUrl = { url ->
+                if (opening?.isActive != true) {
+                    if (warmUpSso == null) navigate(AppRoute.Browser(url))
+                    else opening = scope.launch { openLmsWeb(url, warmUpSso, navigate) }
+                }
+            },
+        )
+    }
+}
+
+internal suspend fun openLmsWeb(url: String, warmUp: suspend () -> Unit, navigate: (AppRoute) -> Unit) {
+    try {
+        warmUp()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // The official page can still ask for sign-in. Do not log session details.
+        Log.w("Lms", "web SSO warm-up failed")
+    }
+    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+    navigate(AppRoute.Browser(url))
+}
 
 @Composable
 fun LmsScreen(

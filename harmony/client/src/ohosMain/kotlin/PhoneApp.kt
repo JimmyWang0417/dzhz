@@ -45,8 +45,7 @@ import com.xjtu.toolbox.library.LibraryFocus
 import com.xjtu.toolbox.library.MobileLibraryPage
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
-import com.xjtu.toolbox.lms.LmsFeatureHint
-import com.xjtu.toolbox.lms.LmsScreen
+import com.xjtu.toolbox.lms.MobileLmsPage
 import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
@@ -1086,21 +1085,11 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 icon?.let { androidx.compose.foundation.Image(it, null, modifier, colorFilter = tint) }
                                             },
                                         )
-                                        current is AppRoute.Lms -> CompositionLocalProvider(
-                                            com.xjtu.toolbox.lms.LocalLmsRoute provides current,
-                                        ) {
-                                            val hint = remember { LmsFeatureHint() }
-                                            LmsScreen(
-                                                foregroundLms, ::back, onOpenUrl = ::web,
-                                                initialCourseId = current.courseId, initialActivityId = current.activityId,
-                                                onAskAgent = ::forwardToAgent,
-                                                videoPlayer = lmsPlayer,
-                                                cacheStore = lmsCache,
-                                                files = studyHost.files,
-                                                showFirstUseHint = hint.shouldShow,
-                                                onFirstUseHintRead = hint::acknowledge,
-                                            )
-                                        }
+                                        current is AppRoute.Lms -> MobileLmsPage(
+                                            route = current, source = foregroundLms,
+                                            onBack = ::back, navigate = ::open, onAskAgent = ::forwardToAgent,
+                                            videoPlayer = lmsPlayer, cacheStore = lmsCache, files = studyHost.files,
+                                        )
                                         current == AppRoute.Zyxf && tab != null ->
                                             ZyxfTabContent(study, scrollBehavior, top, bottom, ::locateDownload)
                                         current == AppRoute.Zyxf -> ZyxfStandalonePage(study, ::back, ::locateDownload)
