@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import android.webkit.CookieManager
 import com.xjtu.toolbox.browser.browserRequiresConfirmedStorage
+import com.xjtu.toolbox.home.AppServices
 import com.xjtu.toolbox.util.WebViewClearBarrier
 import com.xjtu.toolbox.util.WebViewCleanupUnsupportedException
 import com.xjtu.toolbox.util.WebViewStorageGuard
@@ -339,7 +340,7 @@ class SportsWebStorageTest {
         assertTrue(prefs.getBoolean("required", false))
     }
 
-    @Test fun unsupportedWebViewRunsLegacyCleanupAndAdmitsCampusPagesAfterCookiesClear() = runTest {
+    @Test fun unsupportedWebViewRunsLegacyCleanupAndAdmitsSessionPagesAfterCookiesClear() = runTest {
         val prefs = org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences(
             "webview-legacy-${java.util.UUID.randomUUID()}", android.content.Context.MODE_PRIVATE)
         val cookieCallbacks = mutableListOf<(Boolean) -> Unit>()
@@ -356,9 +357,9 @@ class SportsWebStorageTest {
         }
         val guard = WebViewStorageGuard(prefs, barrier)
 
-        // 首次打开校内网页（m-class.xjtu.edu.cn）时，等 removeAllCookies 与旧版 deleteAllData 执行完后降级放行
+        // 网站导航虽然是校外地址，登录后打开时仍带校园账号会话（#1075）。
         val firstLoad = async {
-            guard.awaitReady(browserRequiresConfirmedStorage("https://m-class.xjtu.edu.cn/"))
+            guard.awaitReady(browserRequiresConfirmedStorage(AppServices.XJTU_LINKS.url, hasAccountSession = true))
         }
         runCurrent()
         assertEquals(1, cookieCallbacks.size)

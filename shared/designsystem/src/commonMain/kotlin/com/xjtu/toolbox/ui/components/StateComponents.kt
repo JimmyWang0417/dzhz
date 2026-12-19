@@ -83,7 +83,8 @@ fun ErrorState(
     message: String,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Outlined.ErrorOutline
+    icon: ImageVector = Icons.Outlined.ErrorOutline,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -112,6 +113,10 @@ fun ErrorState(
                 Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
                     Text("重试", color = MiuixTheme.colorScheme.onPrimary)
                 }
+            }
+            if (secondaryAction != null) {
+                Spacer(Modifier.height(8.dp))
+                secondaryAction()
             }
         }
     }
