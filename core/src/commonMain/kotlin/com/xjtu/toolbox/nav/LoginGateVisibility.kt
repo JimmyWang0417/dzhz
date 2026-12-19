@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.auth.LoginType
+import com.xjtu.toolbox.home.AppServices
+import com.xjtu.toolbox.home.BottomBarTabs
 
 /**
  * 这一页能不能不等登录先画内容：
@@ -23,4 +25,23 @@ fun AppRoute.mobileTextbookInitialTab(hasCredentials: Boolean, demo: Boolean = f
     this == AppRoute.Jiaocai && (hasCredentials || demo) -> 0
     this == AppRoute.Jiaocai1 && hasCredentials -> 2
     else -> 1
+}
+
+/** One decision for both pinned pages and navigation entries. Keep network reads lazy. */
+class MobileRouteGate internal constructor(
+    private val route: AppRoute,
+    val type: LoginType,
+    val title: String,
+) {
+    fun showsContent(hasCredentials: Boolean, online: () -> Boolean?): Boolean {
+        val requiresNetworkState = hasCredentials && type == LoginType.JIAOCAI
+        return route.showsBeforeLogin(hasCredentials, !requiresNetworkState || online() != false)
+    }
+}
+
+fun AppRoute.mobileRouteGate(demo: Boolean, nativeTab: Boolean, pinnedTab: Boolean): MobileRouteGate? {
+    val type = mobileGateType(demo, nativeTab, pinnedTab) ?: return null
+    val title = if (pinnedTab) BottomBarTabs.label(this)
+        else AppServices.all.firstOrNull { it.route == this }?.title ?: type.label
+    return MobileRouteGate(this, type, title)
 }

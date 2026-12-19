@@ -40,7 +40,6 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.error.FriendlyError
-import com.xjtu.toolbox.home.BottomBarTabs
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -59,7 +58,7 @@ import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.rememberAndroidAgentImagePicker
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.mobileGateType
+import com.xjtu.toolbox.nav.mobileRouteGate
 import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
@@ -115,10 +114,10 @@ internal fun RouteTabPage(
             LocalTabRoot provides true,
             LocalTabBottomPadding provides com.xjtu.toolbox.shell.mobileRouteTabPadding(insets.bottomBarReserve),
         ) {
-            val type = route.mobileGateType(demo, nativeTab = false, pinnedTab = true)
+            val gate = remember(route, demo) { route.mobileRouteGate(demo, nativeTab = false, pinnedTab = true) }
             val context = androidx.compose.ui.platform.LocalContext.current
-            if (type == null) content() else LoginGate(type, BottomBarTabs.label(route),
-                cached = route.showsBeforeLogin(loginState.hasCredentials, context.isOnline()),
+            if (gate == null) content() else LoginGate(gate.type, gate.title,
+                cached = gate.showsContent(loginState.hasCredentials) { context.isOnline() },
                 loginState = loginState, content = content)
         }
     }

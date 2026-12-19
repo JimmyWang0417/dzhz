@@ -2,7 +2,6 @@ package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.main.sendToPidai
-import com.xjtu.toolbox.main.showsBeforeLogin
 import com.xjtu.toolbox.ui.components.excludeFromPageText
 import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
@@ -321,19 +320,19 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
         StableNavScope {
             SettlingGate {
                 val tabRoot = com.xjtu.toolbox.ui.glass.LocalTabRoot.current
-                val type = key.mobileGateType(com.xjtu.toolbox.dev.DemoOptions.demo, nativeTab = tabRoot, pinnedTab = false)
+                val demo = com.xjtu.toolbox.dev.DemoOptions.demo
+                val gate = remember(key, demo, tabRoot) { key.mobileRouteGate(demo, nativeTab = tabRoot, pinnedTab = false) }
                 val loginState = com.xjtu.toolbox.auth.LocalAppLoginState.current
                 val back = LocalAppNavBack.current
                 val gateContext = androidx.compose.ui.platform.LocalContext.current
                 // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
-                val body: @Composable () -> Unit = if (type == null) {
+                val body: @Composable () -> Unit = if (gate == null) {
                     { content(key) }
                 } else {
                     {
                         com.xjtu.toolbox.main.LoginGate(
-                            type = type,
-                            title = remember(key) { com.xjtu.toolbox.home.AppServices.all.firstOrNull { it.route == key }?.title } ?: type.label,
-                            cached = key.showsBeforeLogin(loginState.hasCredentials, gateContext.isOnline()),
+                            type = gate.type, title = gate.title,
+                            cached = gate.showsContent(loginState.hasCredentials) { gateContext.isOnline() },
                             loginState = loginState,
                             onBack = back,
                         ) { content(key) }

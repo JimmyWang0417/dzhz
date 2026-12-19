@@ -68,9 +68,8 @@ import com.xjtu.toolbox.nav.MobileFaculty
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyPhotoContent
-import com.xjtu.toolbox.nav.mobileGateType
+import com.xjtu.toolbox.nav.mobileRouteGate
 import com.xjtu.toolbox.nav.mobileTextbookInitialTab
-import com.xjtu.toolbox.nav.showsBeforeLogin
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.rememberShareLink
@@ -1260,15 +1259,14 @@ internal fun PhoneApp(rootBack: RootBack) {
                                 }
                             }
                             val render: @Composable () -> Unit = {
-                                val type =
-                                    current?.mobileGateType(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
-                                if (type == null) pageContent() else {
-                                    val online = type != LoginType.JIAOCAI || defaultNetworkOnline() != false
+                                val gate = remember(current, tab, routeTab) {
+                                    current?.mobileRouteGate(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
+                                }
+                                if (gate == null) pageContent() else {
+                                    val type = gate.type
                                     SharedLoginGate(
-                                        type = type,
-                                        title = if (routeTab) BottomBarTabs.label(current) else
-                                            AppServices.all.firstOrNull { it.route == current }?.title ?: type.label,
-                                        cached = current.showsBeforeLogin(loggedIn, online),
+                                        type = type, title = gate.title,
+                                        cached = gate.showsContent(loggedIn, ::defaultNetworkOnline),
                                         sessionKey = epoch, accountId = active?.accountId,
                                         hasCredentials = { loggedIn },
                                         isSiteReady = { accounts.isSiteReady(epoch, type) },
