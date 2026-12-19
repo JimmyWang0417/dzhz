@@ -45,6 +45,20 @@ internal fun runProbe(current: () -> Boolean): ((WebView) -> (() -> Unit))? = { 
     probe::close
 }
 
+/** Keep a single reminder only while the same run page remains open. */
+internal class RunInterruptionNotice {
+    private var pending = false
+
+    fun stopped() { pending = true }
+
+    fun poll(onRunPage: Boolean, visible: Boolean): Boolean {
+        if (!onRunPage) pending = false
+        if (!pending || !visible) return false
+        pending = false
+        return true
+    }
+}
+
 /** Experimental build only. A route match permits observation, never starts a service. */
 private class RunProbe(
     private val web: GestureLockedWebView,
@@ -52,6 +66,7 @@ private class RunProbe(
 ) : Runnable {
     private val handler = Handler(Looper.getMainLooper())
     private val detector = RunStartDetector()
+    private val notice = RunInterruptionNotice()
     private var closed = false
     private var generation = 0L
     private var release: (() -> Unit)? = null
@@ -71,6 +86,7 @@ private class RunProbe(
         waiting = false
         detector.reset()
         val cancel = release
+        if (cancel != null && !closed && !visible() && eligible()) notice.stopped()
         release = null
         try { cancel?.invoke() } finally { web.holdForRun(false) }
     }
@@ -85,7 +101,15 @@ private class RunProbe(
         if (closed) return
         if (!current()) { web.disposeBinding(); return }
         handler.postDelayed(this, 1000)
-        if (!eligible() || (release == null && !visible())) { stop(); return }
+        val onRunPage = eligible()
+        val foreground = visible()
+        if (notice.poll(onRunPage, foreground)) {
+            showBriefMessage("锁屏定位保持已停止，请检查轨迹并保持亮屏")
+        }
+        if (!onRunPage || (release == null && !foreground)) {
+            stop()
+            return
+        }
         if (waiting) {
             if (SystemClock.elapsedRealtime() - since >= 3000) stop()
             return

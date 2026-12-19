@@ -54,8 +54,8 @@ class RunStartDetectorTest {
         assertFalse(detector.observe(15000, true, false, 0))
     }
 
-    @Test fun stalledReversedOrInvalidClockStopsAndDoesNotAutomaticallyRecover() {
-        for (bad in listOf(2L, 1L, 0L, -1L, Long.MIN_VALUE)) {
+    @Test fun reversedOrInvalidClockStopsAndDoesNotAutomaticallyRecover() {
+        for (bad in listOf(1L, 0L, -1L, Long.MIN_VALUE)) {
             val page = RunStartDetector()
             page.observe(0, true, false, 0)
             page.observe(1000, true, true, 1)
@@ -66,8 +66,30 @@ class RunStartDetectorTest {
         }
     }
 
+    @Test fun samplingTheSameSecondCannotStartButDoesNotInterruptProgress() {
+        assertFalse(detector.observe(0, true, false, 0))
+        assertFalse(detector.observe(1000, true, true, 1))
+        assertFalse(detector.observe(2000, true, true, 1))
+        assertTrue(detector.observe(3000, true, true, 2))
+        assertTrue(detector.observe(4000, false, true, 2))
+        assertTrue(detector.observe(5000, false, true, 3))
+    }
+
+    @Test fun duplicatesCannotExtendTheProgressDeadline() {
+        start()
+        assertTrue(detector.observe(3000, false, true, 2))
+        assertTrue(detector.observe(5000, false, true, 2))
+        assertFalse(detector.observe(5001, false, true, 2))
+        assertFalse(detector.observe(6000, true, true, 3))
+        assertFalse(detector.observe(7000, true, true, 4))
+        assertFalse(detector.observe(8000, true, false, 0))
+        assertFalse(detector.observe(9000, true, true, 1))
+        assertFalse(detector.observe(11000, true, true, 1))
+        assertFalse(detector.observe(12001, true, true, 2))
+    }
+
     @Test fun invalidPendingSamplesDiscardTheStartEdge() {
-        for (bad in listOf(1L, 0L, -1L)) {
+        for (bad in listOf(0L, -1L)) {
             val page = RunStartDetector()
             page.observe(0, true, false, 0)
             page.observe(1, true, true, 1)

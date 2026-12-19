@@ -11,10 +11,12 @@ internal class RunStartDetector {
 
     private var state = State.WAITING
     private var lastAt = -1L
+    private var lastProgressAt = -1L
     private var lastElapsed = 0L
 
     fun reset() {
         state = State.WAITING
+        lastProgressAt = -1L
         lastElapsed = 0L
         // 保留单调时间上界，过期回调不能重新制造待跑边沿。
     }
@@ -38,10 +40,13 @@ internal class RunStartDetector {
         }
 
         // isStart 变真时可能还在倒计时。只在前台看到两个连续递增的正值后放行。
-        if (elapsed <= lastElapsed && lastElapsed > 0L) {
+        // 网页定时器和采样不同步，连续读到同一秒不代表暂停。重复值不能续期或触发启动。
+        if (elapsed < lastElapsed || (lastProgressAt >= 0 && nowMs - lastProgressAt > MAX_GAP_MS)) {
             reset()
             return false
         }
+        if (elapsed == lastElapsed) return state == State.ACTIVE
+        lastProgressAt = nowMs
         state = if (lastElapsed > 0L) State.ACTIVE else State.STARTING
         lastElapsed = elapsed
         return state == State.ACTIVE

@@ -10,6 +10,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class RunProbeTest {
+    @Test fun interruptionIsReportedOnceOnReturnToTheSamePage() {
+        val notice = RunInterruptionNotice()
+        assertFalse(notice.poll(true, true))
+        notice.stopped()
+        assertFalse(notice.poll(true, false))
+        assertTrue(notice.poll(true, true))
+        assertFalse(notice.poll(true, true))
+        notice.stopped()
+        assertFalse(notice.poll(false, false))
+        assertFalse(notice.poll(true, true))
+    }
+
     @Test fun onlySchoolRunPage() {
         val url = "https://tyxylp.xjtu.edu.cn/bdlp_h5_fitness_test/view/h5xajt/#/pages/run/runing"
         assertTrue(isRunPage(url))
