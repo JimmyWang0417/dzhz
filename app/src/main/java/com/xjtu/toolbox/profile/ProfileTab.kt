@@ -14,7 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.xjtu.toolbox.auth.*
 import com.xjtu.toolbox.data.CredentialStore
-import com.xjtu.toolbox.error.FriendlyError
+import com.xjtu.toolbox.account.ProfileLoginState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -54,11 +54,9 @@ internal fun ProfileTab(
     val activeUsername = demo?.studentId ?: loginState.activeUsername
 
     // 登录表单状态
-    var isLoggingIn by remember { mutableStateOf(false) }
+    val login = remember { ProfileLoginState() }
+    val isLoggingIn = login.busy
     var refreshAfterLogin by remember { mutableStateOf<AccountActivation?>(null) }
-    var loginError by remember { mutableStateOf<String?>(null) }
-    var loginProgress by remember { mutableStateOf(0f) }   // 0.0 ~ 1.0
-    var loginStage by remember { mutableStateOf("") }       // 当前步骤描述
 
     // ── 个人档案（hello.xjtu.edu.cn）──
     // 缓存优先：进页面先把磁盘上的读出来立刻渲染，再按新鲜度决定要不要静默刷新，
@@ -136,27 +134,11 @@ internal fun ProfileTab(
 
     // 智能登录：JWXT→核心登录→YWTB后台
     fun loginAllSystems(user: String, pwd: String) {
-        isLoggingIn = true
-        loginError = null
-        loginProgress = 0f
-
-        scope.launch {
-            loginStage = "认证中…"
-            loginProgress = 0.1f
-            try {
-                refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
-            } catch (e: Exception) {
-                isLoggingIn = false
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                // 熔断已上＝CAS 明确判了密码错（包括原样重试被熔断拦下），直接说人话
-                loginError = if (loginState.passwordInvalidatedLatch) "学号或密码错误，请检查后再试"
-                else FriendlyError.of(e, "登录")
-                return@launch
-            }
-
-            loginProgress = 1f
-            isLoggingIn = false
-            onWarmupRequest()
+        login.submit(scope, enabled = demo == null,
+            rejected = { loginState.passwordInvalidatedLatch },
+            onSuccess = { onWarmupRequest() },
+        ) {
+            refreshAfterLogin = accountManager.loginFromProfile(loginState, user, pwd)
         }
     }
 
@@ -267,10 +249,9 @@ internal fun ProfileTab(
         contentTopPadding = contentTopPadding,
         extraBottomPadding = extraBottomPadding,
         isLoggingIn = isLoggingIn,
-        loginStage = loginStage,
-        loginProgress = loginProgress,
-        loginError = loginError,
-        onLoginErrorChange = { loginError = it },
+        loginProgress = login.progress,
+        loginError = login.error,
+        onLoginErrorChange = { login.error = it },
         onLogin = ::loginAllSystems,
     )
 }

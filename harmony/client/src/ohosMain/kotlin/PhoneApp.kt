@@ -178,8 +178,7 @@ internal fun PhoneApp(rootBack: RootBack) {
             val target = if (navigator.current == AppRoute.Main) bar.selectedOf(mainTabs.selectedId).shellTab().target
                 else ShellTarget.App(navigator.current)
             val siteUsage = remember { com.xjtu.toolbox.data.SiteUsageStore() }
-            var busy by remember { mutableStateOf(false) }
-            var loginError by remember { mutableStateOf<String?>(null) }
+            val profileLogin = remember { ProfileLoginState() }
             val retryStorage: (() -> Unit)? = if (identity.unavailable) {
                 { windowScope.action { accounts.restore() } }
             } else null
@@ -494,20 +493,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                 handlers.value = composedIdentity to handleIntent
             }
             fun login(username: String, password: String) {
-                if (busy || !identity.ready || identity.unavailable) return
-                busy = true
-                loginError = null
-                windowScope.launch {
-                    try {
-                        accounts.loginFromProfile(username, password, accountType)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        loginError = when (error) {
-                            is PasswordInvalidatedException -> "学号或密码错误，请检查后再试"
-                            else -> com.xjtu.toolbox.error.FriendlyError.of(error, "登录")
-                        }
-                    } finally { busy = false }
+                profileLogin.submit(windowScope, enabled = identity.ready && !identity.unavailable,
+                    rejected = { it is PasswordInvalidatedException },
+                ) {
+                    accounts.loginFromProfile(username, password, accountType)
                 }
             }
             val nav = ShellNavState(tabs, { target }, ::select,
@@ -686,9 +675,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 onNavigate = ::open, onLogin = ::login, onAvatarClick = avatar?.edit,
                                                 onLogout = { windowScope.action { accounts.logout() } },
                                                 scrollBehavior = scrollBehavior, contentTopPadding = top,
-                                                extraBottomPadding = bottom, isLoggingIn = busy,
+                                                extraBottomPadding = bottom, isLoggingIn = profileLogin.busy,
+                                                loginProgress = profileLogin.progress,
                                                 canLogin = identity.ready && !identity.unavailable,
-                                                loginError = loginError, onLoginErrorChange = { loginError = it },
+                                                loginError = profileLogin.error, onLoginErrorChange = { profileLogin.error = it },
                                                 onRetryStorage = retryStorage,
                                             )
                                         }
