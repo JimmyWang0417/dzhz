@@ -2,6 +2,7 @@ package com.xjtu.toolbox.ui.glass.coui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -19,6 +20,32 @@ import kotlin.test.assertSame
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MobileGlassNavigationTest {
+    @Test fun skikoPageReusesTheRecordedLayerAndReleasesItsMapping() {
+        val wallpaper = mutableStateOf(false)
+        lateinit var page: SkikoPageBackdrop
+        lateinit var lookup: com.kyant.backdrop.backdrops.LayerBackdrop
+        val scene = ImageComposeScene(180, 90, Density(1f)) {
+            // Desktop stays on the classic path even though this test can render the shared backend.
+            assertEquals(null, rememberCouiPageBackdrop())
+            val parent = if (wallpaper.value) rememberSkikoPageBackdrop(null) else null
+            page = rememberSkikoPageBackdrop(parent)
+            lookup = bindPageGlass(page)
+            Box(Modifier.fillMaxSize().glassSource(lookup))
+        }
+        try {
+            scene.render(0L).close()
+            val first = page
+            assertSame(first.layer, lookup)
+            assertSame(first, couiPageBackdropFor(lookup))
+            wallpaper.value = true
+            scene.render(16_000_000L).close()
+            kotlin.test.assertNotSame(first, page)
+            assertSame(first.layer, lookup)
+            assertSame(page, couiPageBackdropFor(lookup))
+        } finally { scene.close() }
+        assertEquals(null, couiPageBackdropFor(lookup))
+    }
+
     @Test fun sharedBarBindsSlotsAndUsesTheSameOffsetForLayerAndContent() {
         var selectedTabs = setOf<Int>()
         var accessory: GlassBarAccessory? = null

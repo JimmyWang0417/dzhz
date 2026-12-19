@@ -31,6 +31,55 @@ class ShellChecks(unittest.TestCase):
         for token in ("GlassTab", "selectedIndex", "AccessoryPull", "MobileGlassNavigation("):
             self.assertNotIn(token, host)
 
+    def test_skiko_pages_use_one_renderer_and_only_a_platform_flag(self):
+        design = ROOT.parent / 'shared/designsystem/src'
+        host = (ROOT / 'client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt').read_text()
+        self.assertEqual(host.strip().splitlines(), [
+            'package com.xjtu.toolbox.ui.glass', '',
+            'actual fun couiGlassBarPlatformSupported(): Boolean = true',
+        ])
+        for platform in ('jvmMain', 'wasmJsMain'):
+            flags = next((design / platform).rglob('CouiGlassBarSeam.*.kt')).read_text()
+            self.assertIn('couiGlassBarPlatformSupported(): Boolean = false', flags)
+        backends = [path for path in design.rglob('*.kt') if 'actual fun rememberCouiPageBackdrop(' in path.read_text()]
+        self.assertCountEqual([path.relative_to(design).parts[0] for path in backends], ['androidMain', 'skikoMain'])
+
+    def test_mobile_schedule_and_accounts_use_the_shared_entry(self):
+        android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
+        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        for code in (phone, (android / 'main/MainScreen.kt').read_text()):
+            self.assertIn('MobileSchedulePage(', code)
+            self.assertNotIn('ScheduleScreen(', code)
+        for code in (phone, (android / 'nav/AppNavHost.kt').read_text()):
+            self.assertIn('MobileAccountManagerScreen(', code)
+            self.assertNotRegex(code, r'\bAccountManagerScreen\(')
+            self.assertNotIn('canManageRealAccounts =', code)
+        common = (ROOT.parent / 'feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt').read_text()
+        self.assertIn('val allowChanges = storageReady && !demo', common)
+        self.assertIn('canAddAccount = allowChanges', common)
+        self.assertIn('canManageRealAccounts = allowChanges', common)
+        self.assertIn('onOpenSettings = if (hasCredentials) null else onOpenSettings', common)
+
+    def test_entry_component_and_web_remain_host_slots(self):
+        # The bridge suite runs Index without build(). Check the omitted declarative tree here.
+        path = 'host/entry/src/main/ets/pages/Index.ets'
+        source = (ROOT / path).read_text()
+        self.assertRegex(source, r'@Entry\s+@Component\s+struct Index\s*\{')
+        tree = source.split('  build() {', 1)[1].split('\n  }', 1)[0]
+        self.assertCountEqual(re.findall(r'^\s*([A-Z]\w*)\s*\(', tree, re.M),
+                              ['Stack', 'Compose', 'Text', 'ForEach', 'Column', 'Web'])
+        self.assertRegex(tree, r'if \(this.controller && !this.error\) \{\s*Compose\(')
+        self.assertRegex(tree, r'else \{\s*Text\(this.error\)\s*\}')
+        self.assertIn('ForEach(this.webRequests,', tree)
+        self.assertIn('Web({ src: command.value, controller: this.web, incognitoMode: true })', tree)
+        self.assertIn('.fileAccess(false)', tree)
+        self.assertIn(".blockNetwork(command.op === 'gameSurface')", tree)
+        self.assertIn('.mixedMode(MixedMode.None)', tree)
+        self.assertIn('event.handler.handleCancel()', tree)
+        web = source.split("case 'web': {", 1)[1].split("case 'webBounds':", 1)[0]
+        self.assertLess(web.index('if (!this.allowsNavigation(command, command.value, area)) throw'),
+                        web.index('this.webRequests = [command]'))
+
     def test_only_approved_launcher_template_is_a_system_form(self):
         for name in ('NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard',
                      'DayColumn', 'BalanceBody', 'TodoBody', 'TwoDayBody'):

@@ -16,11 +16,6 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Skiko 共用 MIUIX 顶栏的布局和折叠行为，采样材质由支持它的平台提供。 */
-internal interface SkikoPageBackdrop : CouiPageBackdrop {
-    fun topBarBackground(modifier: Modifier, surface: Color): Modifier
-}
-
 /**
  * 非 Android 的 [CouiTopBarScrollBehavior]：没有 COUI 折叠状态，包一层 MIUIX `ScrollBehavior`；
  * 回退的 MIUIX `TopAppBar` 再从里面取回原对象。
