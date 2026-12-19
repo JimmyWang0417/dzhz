@@ -125,7 +125,9 @@ internal class HarmonyReportEnvironment(
     override suspend fun fillReportSchedule(cache: ScheduleCacheStore, code: String, isCurrent: () -> Boolean): Boolean {
         val api = scheduleForReport() ?: return false
         ensureScheduleCache(cache, api, code, null, { current() && isCurrent() },
-            fetchCourses = { api.schedule(it).courses },
+            fetchCourses = { term ->
+                accounts.fetchSchedule(epoch, api, term, false) { current() && isCurrent() }.courses
+            },
             holidays = { schedule.holidays.peekCached(cache) },
         )
         return current() && isCurrent()

@@ -66,7 +66,6 @@ import com.xjtu.toolbox.notification.NoticeWatchSync
 import com.xjtu.toolbox.notification.ReminderKind
 import com.xjtu.toolbox.notification.ReminderStore
 import com.xjtu.toolbox.notification.ScheduleWatchScheduler
-import com.xjtu.toolbox.schedule.ScheduleSource
 import com.xjtu.toolbox.ui.components.ArrowPreference
 import com.xjtu.toolbox.ui.components.SwitchPreference
 import com.xjtu.toolbox.update.AppUpdateInfo
@@ -150,9 +149,6 @@ private class AppSettingsHost(
 
     override val hasChannelBanner = appChannel != null
     override val hasSystemPalette = true
-
-    override val scheduleSourceOptions: List<ScheduleSourceOption> =
-        ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
 
     override val noticeSection: @Composable () -> Unit = { NoticeAndReminderSection(context, scope) }
     override val launcherShortcutPreference: @Composable () -> Unit = { com.xjtu.toolbox.shortcuts.LauncherShortcutPreference() }

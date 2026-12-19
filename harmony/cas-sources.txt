@@ -114,3 +114,7 @@
 **/card/CampusCardApiCore.kt
 **/card/AppCampusCardSourceCore.kt
 **/schedule/JwxtTextbookReport.kt
+**/auth/JsLogin.kt
+**/attendance/KqPortalProtocol.kt
+**/schedule/JsScheduleCore.kt
+**/schedule/MobileScheduleRouter.kt

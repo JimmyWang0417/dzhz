@@ -317,6 +317,13 @@ typealias SsProfileSite = CasClient
 internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse =
     exchange(request, followRedirects = request.form == null)
 
+internal fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
+    sequence {
+        yield(casUrl)
+        casHeader("Location")?.let(::casUrlOrNull)?.let { yield(it) }
+        yieldAll(casRoute().asReversed().drop(1))
+    }
+
 internal fun CasResponse.casRoute(): List<CasUrl> = route
 internal fun CasUrl.casResolve(location: String): CasUrl? = runCatching {
     URLBuilder(this).apply {

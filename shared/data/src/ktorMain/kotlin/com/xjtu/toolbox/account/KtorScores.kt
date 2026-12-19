@@ -37,14 +37,17 @@ internal fun KtorAccounts.degree(
         withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form?.toList()), interactive = true) }
     },
     grades = { KtorScores(this, epoch, interactive = true).getGrade(null).degreeGrades() },
-    currentCourses = { withAccount(epoch) {
+    currentCourses = { withAccount(epoch) { owner ->
+        val current = { ownsSession(epoch, owner.account.accountId) }
         collectDegreeCurrentCourses(
             currentTerm = { ScheduleCache.readCurrentTerm(cache) },
             loadCourses = { term ->
                 val code = term ?: ScheduleCache.readCurrentTerm(cache)
-                    ?: source.currentTerm().also { ScheduleCache.writeCurrentTerm(cache, it) }
+                    ?: source.currentTerm().also { if (current()) ScheduleCache.writeCurrentTerm(cache, it) }
                 ScheduleCache.readCourses(cache, code, rememberCourseNames = false)
-                    ?: source.schedule(code).courses.also { ScheduleCache.writeRawCourses(cache, code, it) }
+                    ?: fetchSchedule(epoch, source, code, false, current).courses.also {
+                        if (current()) ScheduleCache.writeRawCourses(cache, code, it)
+                    }
             },
         )
     } },

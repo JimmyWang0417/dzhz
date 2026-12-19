@@ -1286,7 +1286,6 @@ private class PhoneSettings(
     override val hasChannelBanner = false
     override val hasSystemPalette = true
     override val serviceIcon = { route: AppRoute -> HomeIcons.of(route) }
-    override val scheduleSourceOptions = emptyList<ScheduleSourceOption>()
     override val launcherShortcutPreference: @Composable () -> Unit = { LauncherPreference() }
     override val noticeSection: @Composable () -> Unit = {
         val scope = rememberCoroutineScope()

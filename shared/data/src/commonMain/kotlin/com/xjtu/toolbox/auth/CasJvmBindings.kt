@@ -168,6 +168,11 @@ internal suspend fun SsProfileSite.profileCall(request: CasRequest): CasResponse
     return transport.casCall(request)
 }
 
+internal fun CasResponse.casLandingUrls(): Sequence<CasUrl> =
+    generateSequence(this) { it.priorResponse }.flatMap {
+        listOfNotNull(it.request.url, it.header("Location")?.let(::casUrlOrNull))
+    }
+
 internal fun CasResponse.casRoute(): List<CasUrl> =
     generateSequence(this) { it.priorResponse }.map { it.request.url }.toList().reversed()
 internal fun CasUrl.casResolve(location: String) = resolve(location)

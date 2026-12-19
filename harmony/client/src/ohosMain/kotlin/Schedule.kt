@@ -93,8 +93,6 @@ internal class PhoneScheduleHost(
         return bound
     }
     override suspend fun fetchSchedule(source: JwxtScheduleSource, termCode: String, userInitiated: Boolean): ServedSchedule {
-        // The shared schedule flow persists the accepted course list together
-        // with its selected term. A speculative request must not write it.
-        return ServedSchedule(source.schedule(termCode).courses, "jwxt")
+        return mobileAccounts.fetchSchedule(epoch, source, termCode, userInitiated, ::isCurrent)
     }
 }

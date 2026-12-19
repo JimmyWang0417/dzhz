@@ -34,8 +34,7 @@ internal class KtorAccounts(
     private val clearBrowser: () -> Unit,
     private val clearMemory: () -> Unit,
     private val deleteData: suspend (String) -> Unit,
-    private val venueClientFactory: (() -> CasClient)? = null,
-    private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
+    private val vpn: com.xjtu.toolbox.webvpn.WebVpnCodec? = null,
     private val clientFactory: () -> CasClient = { CasClient.create() },
 ) : AccountsController {
     val mfa = MfaCoordinator()
@@ -117,7 +116,14 @@ internal class KtorAccounts(
         clearMemory()
     }
 
-    private fun newSession(account: Account) = CampusSession(account, mfa, clientFactory(), textbookClientFactory, venueClientFactory)
+    private fun newSession(account: Account) = CampusSession(
+        account, mfa, clientFactory(),
+        textbookClientFactory = { viaVpn ->
+            CasClient.create(isolatedOrigins = TextbookOrigins(if (viaVpn) checkNotNull(vpn) else null))
+        },
+        venueClientFactory = { CasClient.create(isolatedOrigins = VenueOrigins(checkNotNull(vpn))) },
+        classroomClientFactory = { CasClient.create(isolatedOrigins = ClassroomOrigins(checkNotNull(vpn))) },
+    )
 
     private val host = object : IsolatedAccountVerificationHost {
         private var pending: CampusSession? = null
@@ -300,6 +306,18 @@ internal class KtorAccounts(
 
     private fun teachingTransport(epoch: Long, interactive: Boolean) = JwxtTransport { url, form, headers ->
         withAccount(epoch) { it.requestJwxt(CasRequest(url, headers, form), interactive) }
+    }
+
+    internal suspend fun fetchSchedule(
+        epoch: Long, source: com.xjtu.toolbox.schedule.JwxtScheduleSource, term: String,
+        userInitiated: Boolean, isCurrent: () -> Boolean,
+    ) = withAccount(epoch) { owner ->
+        val alternatives = object : com.xjtu.toolbox.schedule.AlternateSchedules {
+            override suspend fun attendance(userInitiated: Boolean) = owner.portalSchedule(userInitiated)
+            override suspend fun classroom(term: String, userInitiated: Boolean) =
+                owner.classroomSchedule(term, userInitiated)
+        }
+        com.xjtu.toolbox.schedule.MobileScheduleRouter.fetch(source, term, alternatives, userInitiated, isCurrent)
     }
 
     fun schoolCourses(epoch: Long): SchoolCourseSource =

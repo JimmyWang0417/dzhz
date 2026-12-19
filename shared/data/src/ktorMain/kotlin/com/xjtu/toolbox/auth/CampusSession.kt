@@ -65,6 +65,7 @@ internal class CampusSession(
     private val client: CasClient,
     private val textbookClientFactory: ((Boolean) -> CasClient)? = null,
     private val venueClientFactory: (() -> CasClient)? = null,
+    private val classroomClientFactory: (() -> CasClient)? = null,
     private val textbookMode: () -> String = { SettingsStore().networkMode },
 ) {
     private val lock = Mutex()
@@ -222,6 +223,53 @@ internal class CampusSession(
             }
         }
         authenticate(gateway, "webvpn", "WebVPN", interactive)
+    }
+
+    internal suspend fun portalSchedule(interactive: Boolean) = inSession {
+        ensure(LoginType.ATTENDANCE, interactive)
+        com.xjtu.toolbox.attendance.KqPortalProtocol.currentSemester { request ->
+            client.exchange(request, followRedirects = request.url == AttendanceLogin.LOGIN_URL)
+        }
+    }
+
+    private val classroomClient by lazy {
+        checkNotNull(classroomClientFactory).invoke().also { isolated ->
+            check(isolated.isolatedOrigins is ClassroomOrigins)
+            lifetime.invokeOnCompletion { isolated.close() }
+        }
+    }
+    private var classroomGrant: JsGrant? = null
+
+    internal suspend fun classroomSchedule(term: String, interactive: Boolean) = inSession {
+        val grant = withContext(Dispatchers.IO) {
+            lock.withLock {
+                lifetime.ensureActive()
+                classroomGrant?.takeIf {
+                    JsLogin.validUntil(it.obtainedAtMs + it.timeoutSeconds * 1000L, Clock.System.now().toEpochMilliseconds())
+                } ?: run {
+                    ensureGateway(classroomClient, interactive)
+                    val login = JsLogin(classroomClient, visitor, key)
+                    authenticate(login, "js", "智慧教室平台", interactive)
+                    checkNotNull(login.grantOrNull).also { classroomGrant = it }
+                }
+            }
+        }
+        com.xjtu.toolbox.schedule.JsScheduleCore { request ->
+            check(request.url == JsLogin.SCHEDULE_URL && request.json != null)
+            val headers = request.headers + mapOf(
+                JsLogin.TOKEN_HEADER to grant.token, JsLogin.SYSTEM_HEADER to JsLogin.SYSTEM_VALUE,
+            )
+            val response = classroomClient.exchange(
+                CasRequest(request.url, headers, json = request.json), followRedirects = false,
+            )
+            val body = response.text
+            if (response.code in 300..399 || response.code == 401 || response.code == 403 ||
+                JsLogin.expiredBody(body) || XJTULogin.isAuthFailureResponse(body)) {
+                lock.withLock { if (classroomGrant === grant) classroomGrant = null }
+                throw AuthExpiredException("智慧教室平台")
+            }
+            response.code to body
+        }.getSchedule(term)
     }
 
     private val venueClient by lazy {

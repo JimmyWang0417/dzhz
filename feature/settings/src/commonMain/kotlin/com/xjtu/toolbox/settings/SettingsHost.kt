@@ -137,6 +137,8 @@ interface SettingsHost {
 
 /** Phone settings follow the shared defaults. Only platform-dependent rows need capabilities. */
 interface MobileSettingsHost : SettingsHost {
+    override val scheduleSourceOptions: List<ScheduleSourceOption>
+        get() = com.xjtu.toolbox.schedule.ScheduleSource.entries.map { ScheduleSourceOption(it.key, it.label) }
     override val changelog: List<ChangelogEntry> get() = ChangelogSource.entries
     val hasChannelBanner: Boolean
     val hasSystemPalette: Boolean
