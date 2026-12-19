@@ -7,6 +7,18 @@ from check_shell import ROOT, REPORT_ARKTS, REPORT_KOTLIN, VIDEO_KOTLIN, VIDEO_A
 
 
 class ShellChecks(unittest.TestCase):
+    def test_shared_glass_lifetime(self):
+        design = ROOT.parent / "shared/designsystem/src"
+        seam = next(design.rglob("CouiGlassBarSeam.kt")).read_text()
+        self.assertIn("val shell = rememberCouiPageBackdrop()", seam)
+        self.assertIn("remember(shell) { shell.createBarBackdrop() }", seam)
+        shell = (ROOT.parent / "core/src/commonMain/kotlin/com/xjtu/toolbox/shell/AppShell.kt").read_text()
+        self.assertIn("if (showNavigation && layout.glassBarPresent) rememberCouiGlassBarBackdrop()", shell)
+        for folder in [design, ROOT / "client/src/ohosMain/kotlin"]:
+            for source in folder.rglob("CouiGlassBarSeam.*.kt"):
+                self.assertNotIn("actual fun rememberCouiGlassBarBackdrop", source.read_text())
+
+
     def test_only_approved_launcher_template_is_a_system_form(self):
         for name in ('NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard',
                      'DayColumn', 'BalanceBody', 'TodoBody', 'TwoDayBody'):

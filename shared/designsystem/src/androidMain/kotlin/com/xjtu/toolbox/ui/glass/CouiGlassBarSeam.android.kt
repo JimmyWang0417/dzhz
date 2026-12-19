@@ -2,18 +2,16 @@ package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.xjtu.toolbox.ui.glass.coui.CouiBackdrop
 import com.xjtu.toolbox.ui.glass.coui.LocalCouiDarkTheme
 import com.xjtu.toolbox.ui.glass.coui.NavigationBar
 import com.xjtu.toolbox.ui.glass.coui.couiBackdrop
-import com.xjtu.toolbox.ui.glass.coui.rememberCouiBackdrop
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 actual fun couiGlassBarPlatformSupported(): Boolean = true
 
-private class AndroidCouiBackdrop(val backdrop: CouiBackdrop) : CouiGlassBarBackdrop {
+internal class AndroidCouiBackdrop(val backdrop: CouiBackdrop) : CouiGlassBarBackdrop {
     override fun recordInto(modifier: Modifier): Modifier = modifier.couiBackdrop(backdrop)
     override fun asPageBackdrop(): CouiPageBackdrop = AndroidCouiPageBackdrop(backdrop)
     override fun samplePage(page: CouiPageBackdrop) {
@@ -25,12 +23,6 @@ private class AndroidCouiBackdrop(val backdrop: CouiBackdrop) : CouiGlassBarBack
     override fun stopSamplingPage(page: CouiPageBackdrop) {
         (page as? AndroidCouiPageBackdrop)?.let { backdrop.removeSubstitute(it.backdrop) }
     }
-}
-
-@Composable
-actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
-    val backdrop = rememberCouiBackdrop()
-    return remember(backdrop) { AndroidCouiBackdrop(backdrop) }
 }
 
 /** COUI-Kit `NavigationBar` 的移植；有 [accessory] 时胶囊右边多一颗圆形玻璃主体，走双主体融球。 */

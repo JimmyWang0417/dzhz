@@ -7,9 +7,6 @@ import androidx.compose.ui.Modifier
 actual fun couiGlassBarPlatformSupported(): Boolean = false
 
 @Composable
-actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? = null
-
-@Composable
 actual fun CouiGlassBottomBar(
     backdrop: CouiGlassBarBackdrop,
     tabs: List<GlassTab>,

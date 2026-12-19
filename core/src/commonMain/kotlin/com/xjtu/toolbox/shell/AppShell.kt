@@ -111,7 +111,7 @@ fun AppShell(
     val barGeometry = remember { BarGeometry() }
 
     // 隐藏导航的独立页面使用自己的顶栏采样源，避免再录一层整页。
-    val couiGlassBackdrop = if (showNavigation) rememberCouiGlassBarBackdrop() else null
+    val couiGlassBackdrop = if (showNavigation && layout.glassBarPresent) rememberCouiGlassBarBackdrop() else null
     // 和 ShellTabHost 的 solidBackdrop 底色一致
     couiGlassBackdrop?.setBase(if (systemHome) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface)
     val handles = ShellHandles(glassBarPresent = layout.glassBarPresent)

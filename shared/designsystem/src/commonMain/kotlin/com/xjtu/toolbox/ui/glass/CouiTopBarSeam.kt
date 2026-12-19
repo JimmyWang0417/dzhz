@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
  * Android 的 actual 内部转成 `CouiBackdrop`。其它平台没有实现（null），顶栏退回不模糊的实色/旧样式。
  */
 interface CouiPageBackdrop {
+    /** Wrap this page layer as the shell source. Pages used only for headers need no bar. */
+    fun createBarBackdrop(): CouiGlassBarBackdrop? = null
+
     /** 把采样层挂到页面正文节点上。同一子树只能挂一次。 */
     fun recordInto(modifier: Modifier): Modifier
 
@@ -36,7 +39,7 @@ interface CouiPageBackdrop {
     fun setBase(color: Color) {}
 }
 
-/** 每页自己建一份（[rememberPageGlass] 里顺带创建）；非 Android 平台为 null。 */
+/** 每页自己建一份（[rememberPageGlass] 里顺带创建）；没有采样后端时为 null。 */
 @Composable
 expect fun rememberCouiPageBackdrop(parent: CouiPageBackdrop? = null): CouiPageBackdrop?
 

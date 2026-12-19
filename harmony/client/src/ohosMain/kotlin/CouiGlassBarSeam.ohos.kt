@@ -32,6 +32,7 @@ private class SkiaPageBackdrop(
     var sampleBase by mutableStateOf(Color.Transparent)
         private set
 
+    override fun createBarBackdrop(): CouiGlassBarBackdrop = SkiaBarBackdrop(this)
     override fun setBase(color: Color) { sampleBase = color }
     override fun recordInto(modifier: Modifier) = modifier.layerBackdrop(layer)
 
@@ -49,14 +50,11 @@ private class SkiaPageBackdrop(
 }
 
 @Composable
-private fun rememberSkiaPage(parent: CouiPageBackdrop? = null): SkiaPageBackdrop {
+actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? {
     val layer = rememberLayerBackdrop(cache = true)
     val source = if (parent is SkiaPageBackdrop) rememberCombinedBackdrop(parent.source, layer) else layer
     return remember(layer, source) { SkiaPageBackdrop(layer, source) }
 }
-
-@Composable
-actual fun rememberCouiPageBackdrop(parent: CouiPageBackdrop?): CouiPageBackdrop? = rememberSkiaPage(parent)
 
 private class SkiaBarBackdrop(private val shell: SkiaPageBackdrop) : CouiGlassBarBackdrop {
     private val sources = MobileGlassSources(shell)
@@ -73,13 +71,6 @@ private class SkiaBarBackdrop(private val shell: SkiaPageBackdrop) : CouiGlassBa
     override fun recordInto(modifier: Modifier) =
         if (sources.needsShell) shell.recordInto(modifier) else modifier
     override fun asPageBackdrop(): SkiaPageBackdrop = bodies.singleOrNull() ?: shell
-}
-
-@Composable
-actual fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
-    if (!LocalGlassStyle.current) return null
-    val shell = rememberSkiaPage()
-    return remember(shell) { SkiaBarBackdrop(shell) }
 }
 
 @Composable

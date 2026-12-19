@@ -1,12 +1,13 @@
 package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 
 /**
  * 页面内容的采样源。Android 由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘），
- * 其它平台没有实现，[rememberCouiGlassBarBackdrop] 返回 null。
+ * Skia 使用 LayerBackdrop。没有采样后端时 [rememberCouiGlassBarBackdrop] 返回 null。
  */
 interface CouiGlassBarBackdrop {
     /** 把采样层挂到页面内容节点上。同一子树只能挂一次。 */
@@ -14,7 +15,7 @@ interface CouiGlassBarBackdrop {
 
     /**
      * 把这层采样源当普通面板采样用（[CouiGlassPanel] 的 `pageBackdrop`）。
-     * Android 上就是同一个 `CouiBackdrop`；其它平台没有实现。
+     * 平台后端可以返回同一采样层，或当前登记的正文层。
      */
     fun asPageBackdrop(): CouiPageBackdrop?
 
@@ -61,7 +62,11 @@ expect fun couiGlassBarPlatformSupported(): Boolean
 
 /** 页面背后的采样源；没有绘制后端的平台返回 null。 */
 @Composable
-expect fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop?
+fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
+    if (!couiGlassBarSupported) return null
+    val shell = rememberCouiPageBackdrop() ?: return null
+    return remember(shell) { shell.createBarBackdrop() }
+}
 
 /**
  * 整条 COUI 底栏：Android 的 actual 是 COUI-Kit `NavigationBar` 的移植——`CouiFloatingRenderer`
