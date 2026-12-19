@@ -125,9 +125,10 @@ private class AppSettingsHost(
 
     /** 插件管理整页；只有 Android 端能加载 dex。 */
     override val pluginsPage: (@Composable (onBack: () -> Unit) -> Unit) = { onBack ->
-        com.xjtu.toolbox.plugin.PluginsPage(
+        com.xjtu.toolbox.plugin.PluginManagement(
+            route = com.xjtu.toolbox.nav.AppRoute.Plugins,
             onBack = onBack,
-            onOpenDetail = { id -> com.xjtu.toolbox.plugin.PluginLauncher.openDetail?.invoke(id) },
+            navigate = { com.xjtu.toolbox.plugin.PluginLauncher.openDetail?.invoke(it.pluginId) },
         )
     }
 

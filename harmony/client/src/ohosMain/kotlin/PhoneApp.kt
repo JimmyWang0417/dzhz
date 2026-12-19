@@ -58,8 +58,8 @@ import com.xjtu.toolbox.main.*
 import com.xjtu.toolbox.media.DownloadDirInfo
 import com.xjtu.toolbox.media.DownloadManagerScreen
 import com.xjtu.toolbox.media.VideoPlayRequest
-import com.xjtu.toolbox.plugin.MobilePluginsPage
-import com.xjtu.toolbox.plugin.MobilePluginDetailScreen
+import com.xjtu.toolbox.plugin.MobilePluginManagement
+import com.xjtu.toolbox.plugin.isPluginManagement
 import com.xjtu.toolbox.plugin.webTarget
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.nav.MobileCampusPage
@@ -69,7 +69,8 @@ import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyPhotoContent
 import com.xjtu.toolbox.nav.mobileRouteGate
-import com.xjtu.toolbox.nav.mobileTextbookInitialTab
+import com.xjtu.toolbox.nav.isTextbookEntry
+import com.xjtu.toolbox.nav.MobileTextbookEntry
 import com.xjtu.toolbox.platform.decodeImageFull
 import com.xjtu.toolbox.platform.showBriefMessage
 import com.xjtu.toolbox.platform.rememberShareLink
@@ -691,12 +692,8 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 onRetryStorage = retryStorage,
                                             )
                                         }
-                                        current == AppRoute.Plugins -> MobilePluginsPage(
-                                            plugins, ::back, { open(AppRoute.PluginDetail(it)) },
-                                        )
-                                        current is AppRoute.PluginDetail -> key(current.pluginId) {
-                                            MobilePluginDetailScreen(plugins, current.pluginId, ::back)
-                                        }
+                                        current != null && current.isPluginManagement ->
+                                            MobilePluginManagement(current, plugins, ::back, ::open)
                                         current == AppRoute.Accounts -> AccountManagerScreen(
                                             accountManager = accounts, activeAccountId = active?.accountId,
                                             accountPhoto = if (identity.unavailable) null else AccountPhotoSource { id ->
@@ -958,8 +955,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 )
                                             }
                                         }
-                                        current == AppRoute.Jiaocai || current == AppRoute.Jiaocai1 -> {
+                                        current != null && current.isTextbookEntry -> {
                                             val accountId = active?.accountId
+                                            val entry = MobileTextbookEntry(current, accountId != null, ::open)
                                             MobileTextbookPage(
                                                 catalog = remember(epoch, accountId) {
                                                     accountId?.let { accounts.textbooks(epoch, ::decodeCampusText) }
@@ -978,9 +976,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                     }
                                                 },
                                                 onBack = ::back,
-                                                onOpenBook = { ssno, title -> open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                                                initialTab = current.mobileTextbookInitialTab(accountId != null),
-                                                authExpiredRoute = current, libraryKey = ":$epoch:${accountId.orEmpty()}",
+                                                onOpenBook = entry.onOpenBook,
+                                                initialTab = entry.initialTab,
+                                                authExpiredRoute = entry.route, libraryKey = ":$epoch:${accountId.orEmpty()}",
                                             ) { shelf ->
                                                 val importScope = rememberCoroutineScope()
                                                 val launch: () -> Unit = {
@@ -1292,7 +1290,7 @@ private class PhoneSettings(
     private val refresh: () -> Unit,
 ) : MobileSettingsHost {
     override val pluginsPage: @Composable (() -> Unit) -> Unit = { onBack ->
-        MobilePluginsPage(plugins, onBack, { plugins.open(AppRoute.PluginDetail(it)) })
+        MobilePluginManagement(AppRoute.Plugins, plugins, onBack, plugins::open)
     }
     override val versionText = "$PHONE_VERSION · HarmonyOS"
     override val hasChannelBanner = false

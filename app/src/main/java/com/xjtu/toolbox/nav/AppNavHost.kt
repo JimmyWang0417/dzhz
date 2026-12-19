@@ -656,25 +656,21 @@ private class PageEnv(
             }
         }
         page<AppRoute.Lms>(transition = expand(AppRoute.Lms::class)) { route -> lmsPage(route) }
-        page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) {
+        @Composable
+        fun textbook(route: AppRoute) {
+            val preview = demo.takeIf { route == AppRoute.Jiaocai }
+            val entry = MobileTextbookEntry(route, loginState.hasCredentials, router::open, preview != null)
             AppJiaocaiScreen(
-                site = if (demo == null) jiaocaiSite(loginState) else null,
-                demo = demo,
+                site = if (preview == null) jiaocaiSite(loginState) else null,
+                demo = preview,
                 onBack = back,
-                onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                initialTab = AppRoute.Jiaocai.mobileTextbookInitialTab(loginState.hasCredentials, demo != null),
-                authExpiredRoute = AppRoute.Jiaocai,
+                onOpenBook = entry.onOpenBook,
+                initialTab = entry.initialTab,
+                authExpiredRoute = entry.route,
             )
         }
-        page<AppRoute.Jiaocai1>(transition = expand(AppRoute.Jiaocai1::class)) {
-            AppJiaocaiScreen(
-                site = jiaocaiSite(loginState),
-                onBack = back,
-                onOpenBook = { ssno, title -> router.open(AppRoute.Jiaocai1Reader(ssno, title)) },
-                initialTab = AppRoute.Jiaocai1.mobileTextbookInitialTab(loginState.hasCredentials),
-                authExpiredRoute = AppRoute.Jiaocai1,
-            )
-        }
+        page<AppRoute.Jiaocai>(transition = expand(AppRoute.Jiaocai::class)) { textbook(it) }
+        page<AppRoute.Jiaocai1>(transition = expand(AppRoute.Jiaocai1::class)) { textbook(it) }
         // 横向翻页，关掉页内侧滑返回
         page<AppRoute.Jiaocai1Reader>(
             transition = expand(AppRoute.Jiaocai1Reader::class),
@@ -808,10 +804,7 @@ private class PageEnv(
     fun NavEntryBuilder.systemPages() {
         // 插件管理：列表和详情是两个路由类型，各占一层返回栈
         page<AppRoute.Plugins>(transition = expand(AppRoute.Plugins::class)) {
-            com.xjtu.toolbox.plugin.PluginsPage(
-                onBack = back,
-                onOpenDetail = { id -> router.open(AppRoute.PluginDetail(id)) },
-            )
+            com.xjtu.toolbox.plugin.PluginManagement(it, back, router::open)
         }
         // web 插件：内置浏览器（可选 WebVPN）
         page<AppRoute.PluginWeb>(transition = expand(AppRoute.PluginWeb::class)) { web ->
@@ -828,11 +821,8 @@ private class PageEnv(
                 onBack = back,
             )
         }
-        page<AppRoute.PluginDetail>(transition = expand(AppRoute.PluginDetail::class)) { detail ->
-            com.xjtu.toolbox.plugin.PluginDetailScreen(
-                pluginId = detail.pluginId,
-                onBack = back,
-            )
+        page<AppRoute.PluginDetail>(transition = expand(AppRoute.PluginDetail::class)) {
+            com.xjtu.toolbox.plugin.PluginManagement(it, back, router::open)
         }
         // 插件自己的一级公开页：和普通页面一样进返回栈、能深链、能断言来源
         page<AppRoute.Plugin>(transition = expand(AppRoute.Plugin::class)) { plugin ->

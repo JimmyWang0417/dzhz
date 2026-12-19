@@ -96,6 +96,27 @@ import top.yukonga.miuix.kmp.utils.SinkFeedback
 import com.xjtu.toolbox.ui.glass.toPaddingValues
 import com.xjtu.toolbox.nav.AppRoute
 
+/** 管理页与代码插件、工具和 Web 插件的运行入口分开。 */
+val AppRoute.isPluginManagement: Boolean
+    get() = this == AppRoute.Plugins || this is AppRoute.PluginDetail
+
+@Composable
+fun MobilePluginManagement(
+    route: AppRoute,
+    manager: MobilePluginHost,
+    onBack: () -> Unit,
+    navigate: (AppRoute.PluginDetail) -> Unit,
+    demo: Boolean = false,
+) {
+    when (route) {
+        AppRoute.Plugins -> MobilePluginsPage(manager, onBack, { navigate(AppRoute.PluginDetail(it)) }, demo)
+        is AppRoute.PluginDetail -> androidx.compose.runtime.key(route.pluginId) {
+            MobilePluginDetailScreen(manager, route.pluginId, onBack, demo)
+        }
+        else -> error("Expected a plugin management route")
+    }
+}
+
 /**
  * 设置 → 插件：上面一条窄 navbar 分「已安装 / 在线市场」，右上角是插件设置。
  *

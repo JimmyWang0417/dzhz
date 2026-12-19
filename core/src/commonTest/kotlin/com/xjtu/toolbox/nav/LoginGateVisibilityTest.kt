@@ -1,10 +1,38 @@
 package com.xjtu.toolbox.nav
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import com.xjtu.toolbox.plugin.isPluginManagement
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LoginGateVisibilityTest {
+    @Test fun pluginManagementDoesNotClaimRuntimeRoutes() {
+        assertTrue(AppRoute.Plugins.isPluginManagement)
+        assertTrue(AppRoute.PluginDetail("test").isPluginManagement)
+        assertFalse(AppRoute.PluginWeb("test").isPluginManagement)
+        assertFalse(AppRoute.PluginTools("test").isPluginManagement)
+        assertFalse(AppRoute.Plugin("test", "page").isPluginManagement)
+    }
+
+    @Test fun textbookLaunchersPreserveGuestShelfAndReaderArguments() {
+        val opened = mutableListOf<AppRoute>()
+        for (route in listOf(AppRoute.Jiaocai, AppRoute.Jiaocai1)) {
+            assertTrue(route.isTextbookEntry)
+            assertEquals(1, MobileTextbookEntry(route, false, {}).initialTab)
+            val entry = MobileTextbookEntry(route, true, { opened.add(it) })
+            assertEquals(route, entry.route)
+            assertEquals(if (route == AppRoute.Jiaocai) 0 else 2, entry.initialTab)
+            entry.onOpenBook("id +/", "书名 +/")
+            assertEquals(AppRoute.Jiaocai1Reader("id +/", "书名 +/"), opened.single())
+            opened.clear()
+        }
+        assertEquals(0, MobileTextbookEntry(AppRoute.Jiaocai, false, {}, demo = true).initialTab)
+        assertFalse(AppRoute.Jiaocai1Reader("1", "T").isTextbookEntry)
+        assertFailsWith<IllegalStateException> { MobileTextbookEntry(AppRoute.Main, false, {}) }
+    }
+
     @Test
     fun onlyAccountIndependentContentCanShowForGuests() {
         for (online in listOf(false, true)) {

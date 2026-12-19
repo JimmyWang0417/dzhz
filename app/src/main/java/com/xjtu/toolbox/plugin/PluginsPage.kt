@@ -19,21 +19,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun PluginsPage(
+internal fun PluginManagement(
+    route: AppRoute,
     onBack: () -> Unit,
-    onOpenDetail: (String) -> Unit,
-    demo: Boolean = PluginOverlay.listDemo,
+    navigate: (AppRoute.PluginDetail) -> Unit,
 ) {
-    MobilePluginsPage(rememberPluginHost(), onBack, onOpenDetail, demo)
-}
-
-@Composable
-internal fun PluginDetailScreen(
-    pluginId: String,
-    onBack: () -> Unit,
-    demo: Boolean = PluginOverlay.listDemo,
-) {
-    MobilePluginDetailScreen(rememberPluginHost(), pluginId, onBack, demo)
+    MobilePluginManagement(route, rememberPluginHost(), onBack, navigate, PluginOverlay.listDemo)
 }
 
 @Composable

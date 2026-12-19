@@ -20,11 +20,24 @@ fun AppRoute.showsBeforeLogin(hasCredentials: Boolean, online: Boolean): Boolean
 fun AppRoute.mobileGateType(demo: Boolean, nativeTab: Boolean, pinnedTab: Boolean): LoginType? =
     if (demo || nativeTab || (this is AppRoute.Lms && !pinnedTab)) null else loginType
 
-/** The two textbook launchers share one screen and open the local shelf for guests. */
-fun AppRoute.mobileTextbookInitialTab(hasCredentials: Boolean, demo: Boolean = false): Int = when {
-    this == AppRoute.Jiaocai && (hasCredentials || demo) -> 0
-    this == AppRoute.Jiaocai1 && hasCredentials -> 2
-    else -> 1
+val AppRoute.isTextbookEntry: Boolean
+    get() = this == AppRoute.Jiaocai || this == AppRoute.Jiaocai1
+
+/** Both launchers retain their own expiry route and open the same reader. */
+class MobileTextbookEntry(
+    val route: AppRoute,
+    hasCredentials: Boolean,
+    navigate: (AppRoute) -> Unit,
+    demo: Boolean = false,
+) {
+    val initialTab = when (route) {
+        AppRoute.Jiaocai -> if (hasCredentials || demo) 0 else 1
+        AppRoute.Jiaocai1 -> if (hasCredentials) 2 else 1
+        else -> error("Expected a textbook launcher")
+    }
+    val onOpenBook: (String, String) -> Unit = { ssno, title ->
+        navigate(AppRoute.Jiaocai1Reader(ssno, title))
+    }
 }
 
 /** One decision for both pinned pages and navigation entries. Keep network reads lazy. */
