@@ -177,14 +177,15 @@ napi_value webBackSteps(napi_env env, napi_callback_info info) {
     return result;
 }
 napi_value launcherForm(napi_env env, napi_callback_info info) {
-    napi_value args[2];
-    size_t count = 2;
+    napi_value args[3];
+    size_t count = 3;
     std::vector<int8_t> buffer(32 * 1024);
     int32_t length = 0;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count == 2) {
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) == napi_ok && count >= 2) {
         auto path = utf8(env, args[0]);
         auto kind = utf8(env, args[1]);
-        length = DzhzLauncherForm(path.data(), kind.data(), buffer.data(), static_cast<int32_t>(buffer.size()));
+        auto database = count == 3 ? utf8(env, args[2]) : std::string();
+        length = DzhzLauncherForm(path.data(), database.data(), kind.data(), buffer.data(), static_cast<int32_t>(buffer.size()));
     }
     napi_value result;
     napi_create_string_utf8(env, reinterpret_cast<const char*>(buffer.data()), length, &result);
@@ -257,10 +258,10 @@ void completeDeferred(napi_env env, napi_status status, void* data) {
 }
 
 napi_value runDeferred(napi_env env, napi_callback_info info) {
-    napi_value args[3], promise, name;
+    napi_value args[4], promise, name;
     int32_t token = 0, id = 0;
-    size_t count = 3, length = 0;
-    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 3 ||
+    size_t count = 4, length = 0;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 4 ||
         napi_get_value_int32(env, args[0], &token) != napi_ok || token <= 0 ||
         napi_get_value_int32(env, args[1], &id) != napi_ok || id <= 0 ||
         napi_get_value_string_utf8(env, args[2], nullptr, 0, &length) != napi_ok || !length || length > 4096) {
@@ -268,12 +269,13 @@ napi_value runDeferred(napi_env env, napi_callback_info info) {
         return nullptr;
     }
     auto path = utf8(env, args[2]);
+    auto database = utf8(env, args[3]);
     auto run = std::make_unique<DeferredRun>();
     run->token = token;
     if (path.find('\0') != std::string::npos ||
         napi_create_string_utf8(env, "DeferredWork", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_promise(env, &run->promise, &promise) != napi_ok ||
-        DzhzPrepareDeferred(token, id, path.data()) == 0) {
+        DzhzPrepareDeferred(token, id, path.data(), database.data()) == 0) {
         napi_throw_error(env, nullptr, "Unable to prepare task");
         return nullptr;
     }

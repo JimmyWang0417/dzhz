@@ -188,3 +188,5 @@ actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStor
 /** 仅测试用：直接从磁盘读取，不经过生产实例缓存。 */
 internal fun newJvmFileKeyValueStore(name: String): KeyValueStore =
     JvmFileKeyValueStore(File(keyValueStoreRoot(), "$name.properties"))
+
+internal actual val usesCollectionRows: Boolean get() = false

@@ -67,6 +67,7 @@ internal fun ConfigPanel(
     var mcpEndpoint by remember { mutableStateOf(config.mcpEndpoint) }
     var mcpToken by remember { mutableStateOf(config.mcpToken) }
     var apiFormat by remember { mutableStateOf(config.apiFormat) }
+    var offlineVoice by remember { mutableStateOf(config.offlineVoice) }
     var voiceInputEnabled by remember { mutableStateOf(config.voiceInputEnabled) }
     var mcpTesting by remember { mutableStateOf(false) }
     var mcpStatus by remember { mutableStateOf<String?>(null) }
@@ -92,6 +93,7 @@ internal fun ConfigPanel(
             apiFormat = apiFormat,
             persona = persona.trim(),
             voiceInputEnabled = voiceInputEnabled,
+            offlineVoice = offlineVoice,
         ))
     }
 
@@ -403,7 +405,8 @@ internal fun ConfigPanel(
         item {
             val supportsVoice = AgentCapability.VOICE_INPUT in host.honored
             val searchOn = searchEngine != AgentConfig.SEARCH_OFF
-            val voiceOn = supportsVoice && voiceInputEnabled
+            val localVoice = host.supportsOfflineSpeech && offlineVoice
+            val voiceOn = supportsVoice && voiceInputEnabled && !localVoice
             // 聊天不走 DeepSeek 时要单独一把 Key。框一直在：哪怕两样都关了，也得让人能把填过的 Key 清掉
             val ownKey = provider != AgentConfig.PROVIDER_DEEPSEEK
             Card(colors = CardDefaults.defaultColors(color = com.xjtu.toolbox.ui.components.AppCardColor)) {
@@ -421,10 +424,19 @@ internal fun ConfigPanel(
                     if (supportsVoice) {
                         top.yukonga.miuix.kmp.preference.SwitchPreference(
                             title = "语音输入",
-                            summary = "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
+                            summary = if (localVoice) "录音只在本机识别，结果先填入草稿" else "按住小岱或点麦克风说话，由 DeepSeek 识别成文字",
                             checked = voiceInputEnabled,
                             onCheckedChange = { voiceInputEnabled = it; saveNow() },
                         )
+                        if (host.supportsOfflineSpeech && voiceInputEnabled) {
+                            com.xjtu.toolbox.ui.components.AppDropdownPreference(
+                                title = "语音识别方式",
+                                summary = if (localVoice) "本机离线识别，无需密钥" else "将录音发送给 DeepSeek，需要 API Key",
+                                items = listOf("本机离线识别", "DeepSeek 云端识别"),
+                                selectedIndex = if (localVoice) 0 else 1,
+                                onSelectedIndexChange = { offlineVoice = it == 0; saveNow() },
+                            )
+                        }
                     }
                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // Key 不在这一端（浏览器）时只报状态，跟 API Key 那一行同理

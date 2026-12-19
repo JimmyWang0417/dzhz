@@ -29,7 +29,7 @@ internal fun clearPhoneInbox(account: String?) {
     InboxStore.clearAccount(account)
     com.xjtu.toolbox.notification.NoticeHandoff.forOwner(account).clear()
     LmsDeadlineCache.clear(account)
-    val suffix = AccountContext.suffixFor(account)
+    val suffix = AccountContext.scheduleSuffix(account)
     keyValueStore("self_todos$suffix").clear()
     noticePreferences(account).clear()
 }

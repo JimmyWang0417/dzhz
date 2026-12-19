@@ -15,6 +15,7 @@ class MobileAgentVoiceTest {
     private class Fixture(scope: TestScope) {
         var consent: suspend () -> SpeechPermission = { SpeechPermission.GRANTED }
         var available = true
+        var local: (suspend (ByteArray) -> Result<String>)? = null
         var recordings = 0
         var releases = 0
         var recognitions = 0
@@ -44,6 +45,7 @@ class MobileAgentVoiceTest {
             available = { available },
             notify = messages::add,
             autoSendTranscript = false,
+            offlineRecognizer = { local },
         )
 
         fun start() = voice.begin("synthetic", transcripts::add)
@@ -142,5 +144,37 @@ class MobileAgentVoiceTest {
         fixture.holdResult?.complete(Unit)
         runCurrent()
         assertTrue(fixture.transcripts.isEmpty())
+    }
+
+    @Test
+    fun localWithoutKeyKeepsChoiceForPressAndNeverFallsBack() = runTest {
+        val f = Fixture(this)
+        f.local = { Result.success("离线") }
+        f.voice.begin("", f.transcripts::add)
+        runCurrent()
+        f.local = null
+        f.voice.end()
+        runCurrent()
+        assertEquals(listOf("离线"), f.transcripts)
+        f.local = { Result.failure(IllegalStateException("未支持")) }
+        f.start()
+        runCurrent()
+        f.voice.end()
+        runCurrent()
+        assertEquals(0, f.recognitions)
+        assertEquals(listOf("未支持"), f.messages)
+    }
+
+    @Test
+    fun longAudioIsBalancedAndNeverExceedsTheEngineLimit() {
+        for (seconds in 1..115) {
+            val bytes = seconds * 32000
+            val step = SpeechPcm.segmentBytes(bytes, 55)
+            assertEquals(0, step % 1280)
+            assertTrue(step <= 55 * 32000)
+            val sizes = (0 until bytes step step).map { minOf(step, bytes - it) }
+            assertEquals(bytes, sizes.sum())
+            assertTrue(sizes.max() - sizes.min() < 3 * 1280)
+        }
     }
 }

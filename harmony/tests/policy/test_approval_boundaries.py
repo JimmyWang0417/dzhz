@@ -33,9 +33,13 @@ class ApprovalBoundaries(unittest.TestCase):
         for path in paths:
             with self.subTest(file=path.relative_to(host)):
                 expected = {'H19b'} if path in (main/'ets/pages/BleGatt.ets', main/'module.json5') else set()
+                if path == main/'ets/pages/ScheduleNotice.ets':
+                    expected = {'H18c'}
+                if path == main/'ets/pages/OfflineSpeech.ets':
+                    expected = {'H19d'}
                 self.assertEqual(violations(path.read_text()), expected)
 
-    def test_h08b_native_rdb_is_only_used_by_replay_storage(self):
+    def test_h08b_native_rdb_is_only_used_by_approved_bindings(self):
         src = ROOT / 'client/src'
         native = re.compile(r'OH_Rdb_|native_rdb_ndk|database/rdb/|com\.xjtu\.toolbox\.harmony\.rdb\b|\bReplayRdb\b')
         uses = {p.name for p in src.rglob('*')

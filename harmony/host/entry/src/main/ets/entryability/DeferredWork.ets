@@ -36,11 +36,11 @@ export default class DeferredWork extends WorkSchedulerExtensionAbility {
       const abilityName = work.parameters?.['ability']
       if (typeof moduleName !== 'string' || typeof abilityName !== 'string' ||
         work.bundleName !== this.context.applicationInfo.name) return
-      const data = await native.runDeferred(token, work.workId, this.context.filesDir)
+      const data = await native.runDeferred(token, work.workId, this.context.filesDir, this.context.databaseDir)
       if (!data || !active()) return
       const result = JSON.parse(data) as TaskOutput
       if (typeof result.form === 'string' && result.form.length > 0) {
-        await updateForms(this.context.filesDir, result.form)
+        await updateForms(this.context.filesDir, result.form, this.context)
         if (!active()) return
       }
       if (!Number.isSafeInteger(result.id) || result.id <= 0 || !result.body || typeof result.body !== "object") return

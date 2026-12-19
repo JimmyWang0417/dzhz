@@ -19,7 +19,7 @@ const notice = {
 }
 const context = { abilityInfo: { bundleName: 'fixture.app', moduleName: 'entry', name: 'EntryAbility' } }
 
-function setup({ version = 23, allowed = true, clock = () => now, getAgent, publish } = {}) {
+function setup({ version = 23, allowed = true, clock = () => now, getAgent, publish, liveViewManager } = {}) {
   let asked = 0
   const messages = [], cancels = [], wants = []
   const manager = {
@@ -32,6 +32,7 @@ function setup({ version = 23, allowed = true, clock = () => now, getAgent, publ
   }
   const binder = runInNewContext(script, {
     notificationManager: manager,
+    liveViewManager,
     deviceInfo: { sdkApiVersion: version },
     wantAgent: {
       OperationType: { START_ABILITY: 1 },
@@ -190,4 +191,53 @@ test('text action rejects external URLs and stops after account teardown', async
   await host.binder.publishText(context, '3101', JSON.stringify(textNotice), () => active)
   assert.equal(host.wants.length, 1)
   assert.equal(host.messages.length, 0)
+})
+
+const course = { ...notice, courseCountdown: true, targetAt: now + 60000, expiresAt: now + 60000 }
+function live() {
+  return {
+    CapsuleType: { CAPSULE_TYPE_TIMER: 1 }, active: undefined, calls: [],
+    async isLiveViewEnabled() { return true },
+    async getActiveLiveView() { return this.active },
+    async startLiveView(view) { this.calls.push('start'); this.active = view; return {resultCode: 0} },
+    async updateLiveView(view) { this.calls.push('update'); this.active = view; return {resultCode: 0} },
+    async stopLiveView() { this.calls.push('stop'); this.active = undefined },
+  }
+}
+test('course timer is anonymous, updates in place and stops on cancellation', async () => {
+  const api = live()
+  const host = setup({version: 24, liveViewManager: api})
+  await host.publish(course)
+  assert.equal(api.active.event, 'SCHEDULE')
+  assert.equal(api.active.liveViewData.primary.aliveTime, 60)
+  assert.doesNotMatch(JSON.stringify(api.active), /合成|地点/)
+  await host.publish({...course, targetAt: now + 30000})
+  assert.equal(api.active.liveViewData.capsule.time, 30000)
+  await host.binder.cancel(String(id))
+  assert.deepEqual(api.calls, ['start', 'update', 'stop'])
+  assert.equal(host.messages.length, 0)
+})
+test('missing entitlement falls back to an ordinary private notice', async () => {
+  const api = live()
+  api.startLiveView = async () => { throw new Error('not entitled') }
+  const host = setup({version: 24, liveViewManager: api})
+  await host.publish(course)
+  assert.equal(host.messages[0].notificationFlags.lockScreenEnabled, 2)
+})
+test('late timer on account change is withdrawn without fallback', async () => {
+  const api = live()
+  const host = setup({version: 24, liveViewManager: api})
+  await host.publish(course, () => !api.active && !api.calls.length)
+  assert.deepEqual(api.calls, ['start', 'stop'])
+  assert.equal(host.messages.length, 0)
+})
+
+test('silence is scoped to the requested notification and does not affect the next alert', async () => {
+  const host = setup()
+  for (const quiet of [true, false]) {
+    await host.binder.publishText(context, '3101', JSON.stringify({...textNotice, quiet}), () => true)
+  }
+  assert.equal(host.messages[0].notificationFlags.soundEnabled, 2)
+  assert.equal(host.messages[0].notificationFlags.vibrationEnabled, 2)
+  assert.equal(host.messages[1].notificationFlags, undefined)
 })

@@ -9,6 +9,10 @@ import kotlinx.datetime.LocalDateTime
 
 /** 屁岱（Agent 域）的宿主槽位 —— 「这一端有什么」，而不是「这一端是不是 Android」。 */
 interface AgentHost {
+    val supportsOfflineSpeech: Boolean get() = false
+    fun voiceAvailable(config: AgentConfig): Boolean = config.voiceInputEnabled &&
+        ((supportsOfflineSpeech && config.offlineVoice) || config.voiceKey.isNotBlank())
+
 
     /** Capture ownership before launching work, not after the coroutine resumes. */
     fun memory(): AgentMemory = AgentMemory()

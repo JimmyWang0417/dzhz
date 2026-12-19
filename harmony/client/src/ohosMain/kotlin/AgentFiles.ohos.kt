@@ -45,7 +45,12 @@ private fun ensurePrivateDirectory(path: String) {
     }
 }
 
+private fun sessionIndex(accountId: String) = com.xjtu.toolbox.platform.keyValueStore(
+    "agent_index_" + base64UrlEncode(accountId.encodeToByteArray()),
+)
+
 internal fun deleteAgentAccountFiles(accountId: String) {
+    sessionIndex(accountId).clear()
     val conversations = accountDirectory("sessions", accountId)
     val photos = accountDirectory("images", accountId)
     entries(conversations).filter(::sessionName).forEach { unlink("$conversations/$it") }
@@ -66,22 +71,34 @@ internal class PhoneAgentFiles(accountId: String, private val current: () -> Boo
         else null
     }
 
-    override fun read(name: String): String? =
-        if (current() && sessionName(name)) readPrivateFile("$sessions/$name", maxConversationBytes)?.decodeToString()
-        else null
+    private val index = sessionIndex(accountId)
+
+    override fun read(name: String): String? {
+        if (!current() || !sessionName(name)) return null
+        if (name != "index.json") return readPrivateFile("$sessions/$name", maxConversationBytes)?.decodeToString()
+        return mobileAccounts.withIdentityLock {
+            if (!current()) return@withIdentityLock null
+            index.getString("index") ?: readPrivateFile("$sessions/$name", maxConversationBytes)?.decodeToString()
+                ?.also { index.putStringDurably("index", it) }
+        }
+    }
 
     override fun replace(name: String, contents: String) = mobileAccounts.withIdentityLock {
         if (!current()) throw CancellationException("账号已切换")
         require(sessionName(name))
         val bytes = contents.encodeToByteArray()
         require(bytes.size <= maxConversationBytes)
+        if (name == "index.json") return@withIdentityLock index.putStringDurably("index", contents)
         ensurePrivateDirectory(sessions)
         replacePrivateFile("$sessions/$name", bytes)
     }
 
     override fun remove(name: String) {
         mobileAccounts.withIdentityLock {
-            if (current() && sessionName(name)) unlink("$sessions/$name")
+            if (current() && sessionName(name)) {
+                if (name == "index.json") index.remove("index")
+                unlink("$sessions/$name")
+            }
         }
     }
 

@@ -117,7 +117,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
-import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavBackStack
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavEntryBuilder
@@ -168,20 +167,12 @@ fun AppNavHost(
     deps: AppPageDeps,
     mainContent: @Composable () -> Unit,
 ) {
-    // 放大转场按页面类型缓存，每次重组换新对象会让页面元数据跟着变
-    val screenCornerPx = rememberScreenCornerPx()
-    val expandTransitions = remember(screenCornerPx) { mutableMapOf<KClass<out AppRoute>, NavTransition>() }
     val back: () -> Unit = deps.router::back
-    Box(Modifier.fillMaxSize()) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides back) {
-            NavDisplay(backStack = backStack, onBack = back) {
-                entry<AppRoute.Main> { StableNavScope { MainEntry(backStack, mainContent) } }
-                appPageEntries(deps, back) { type -> expandTransitions.getOrPut(type) { expandFromOrigin(type, screenCornerPx) } }
-            }
-        }
-        ExpandOriginPopOverlay(screenCornerPx)
+    androidx.compose.runtime.CompositionLocalProvider(LocalAppNavBack provides back) {
+        MobileNavDisplay(backStack, back, rememberScreenCornerPx(),
+            main = { MainEntry(backStack, mainContent) }, overlay = { ExpandOriginPopOverlay(it) },
+        ) { transitions -> appPageEntries(deps, back, transitions) }
     }
-    com.xjtu.toolbox.nav.TrackSystemMotion()
     RefreshHomeOnReturn(backStack)
 }
 
@@ -250,34 +241,6 @@ private fun MainEntry(backStack: NavBackStack, mainContent: @Composable () -> Un
 }
 
 /**
- * miuix-nav 每次重组都给每个条目新建一份 [NavTransitionScope]，经 [LocalNavTransitionScope] 往下传。
- * Local 一换值，条目里所有子组合（页签插槽、懒列表的项、BoxWithConstraints）下一次重组都不能跳过——
- * 入栈、出栈时连栈底常驻的几个页签一起整页重跑。这里换成每个条目一个、终身不变的转发对象：
- * 读到的始终是库最新给的那份，往下传的 Local 值不再变。
- */
-@Composable
-private fun StableNavScope(content: @Composable () -> Unit) {
-    val live = androidx.compose.runtime.rememberUpdatedState(LocalNavTransitionScope.current)
-    val stable = remember { ForwardingNavTransitionScope(live) }
-    androidx.compose.runtime.CompositionLocalProvider(LocalNavTransitionScope provides stable, content = content)
-}
-
-@androidx.compose.runtime.Stable
-private class ForwardingNavTransitionScope(
-    private val live: androidx.compose.runtime.State<NavTransitionScope>,
-) : NavTransitionScope {
-    override val relativeDepth get() = live.value.relativeDepth
-    override val role get() = live.value.role
-    override val change get() = live.value.change
-    override val gesture get() = live.value.gesture
-    override val isRunning get() = live.value.isRunning
-    override val settle get() = live.value.settle
-    override val layoutSize get() = live.value.layoutSize
-    override val layoutDirection get() = live.value.layoutDirection
-    override val density get() = live.value.density
-}
-
-/**
  * 把子页 [route] 挂到底栏上画：与压栈用同一份条目（[appPageEntries]），所以任何子页都能放进底栏。
  * [onBack]（页面里的返回、会话丢了的退回）改为回首页；返回键本身由 `LocalTabRoot` 藏掉。
  */
@@ -333,44 +296,6 @@ private fun AndroidPage(key: AppRoute, content: @Composable () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SettlingGate(content: @Composable () -> Unit) {
-    val navScope = LocalNavTransitionScope.current
-    // relativeDepth < 0：这一页正在进场或退场；被上面的页盖住（> 0）不算
-    val settling by remember(navScope) { derivedStateOf { navScope.relativeDepth < -0.001f } }
-    // 转场开始、落定时只换信号里的值，不换 Local 的值：后者会让这一页所有子组合（插槽、列表项）整体重跑
-    val outerEnter = com.xjtu.toolbox.ui.components.LocalEnterAnimations.current
-    val enter = remember(navScope, outerEnter) {
-        com.xjtu.toolbox.ui.components.PageSignal { !settling && outerEnter.value }
-    }
-    val settlingSignal = remember(navScope) { com.xjtu.toolbox.ui.components.PageSignal { settling } }
-    // 被上面的子页盖住（> 0）就不算看得见：和栈底主界面同一个口径。否则盖在下面的子页仍报「我在显示」，
-    // 小岱读「这一页」可能读到它；页内的常驻动画也不必在底下空转
-    val covered by remember(navScope) { derivedStateOf { navScope.relativeDepth > 0.001f } }
-    val outerVisible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
-    val visible = remember(navScope, outerVisible) {
-        com.xjtu.toolbox.ui.components.PageSignal { outerVisible.value && !covered }
-    }
-    androidx.compose.runtime.CompositionLocalProvider(
-        com.xjtu.toolbox.ui.components.LocalEnterAnimations provides enter,
-        com.xjtu.toolbox.ui.components.LocalPageSettling provides settlingSignal,
-        com.xjtu.toolbox.ui.components.LocalPageVisible provides visible,
-    ) {
-        // 进场、退场途中这一页不接触摸：转场只改画出来的样子，命中区域还是整屏原位，
-        // 页面缩回卡片的路上点屏幕，会点中它原位置上的按钮
-        Box(
-            Modifier.fillMaxSize().pointerInput(navScope) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (settling) event.changes.forEach { it.consume() }
-                    }
-                }
-            },
-        ) { content() }
     }
 }
 
@@ -865,7 +790,7 @@ internal fun ExpandOriginPopOverlay(screenCornerPx: Float) {
                 .drawBehind { ExpandOrigins.contentTransition.value?.progress },
         )
     }
-    OriginContentOverlay(screenCornerPx, com.xjtu.toolbox.ui.components.AppCardColor)
+    MobileOriginOverlay(screenCornerPx)
 }
 
 /** 等站点会话出现再显示（刚登上时可能晚一两帧注册），约 1.5 秒还没有就 [onTimeout]。 */

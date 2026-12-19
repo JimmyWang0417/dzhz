@@ -8,8 +8,8 @@ import kotlinx.coroutines.Job
 import platform.posix.free
 
 /** The caller serializes complete transactions, including the lifetime of each cursor. */
-internal class ReplayRdb(partition: String, lifetime: Job? = null) : ReplayDatabase {
-    private val name = "replays_$partition.db"
+internal class ReplayRdb(partition: String, lifetime: Job? = null, collection: Boolean = false) : ReplayDatabase {
+    private val name = if (collection) "rows_$partition.db" else "replays_$partition.db"
     private var handle: COpaquePointer? = null
     private var closed = false
 
@@ -56,4 +56,13 @@ internal class ReplayRdb(partition: String, lifetime: Job? = null) : ReplayDatab
             }
         } finally { replay_destroy(cursor) }
     }
+}
+
+internal fun collectionStore(name: String, path: String, retainCorrupt: Boolean):
+    com.xjtu.toolbox.platform.KeyValueStore {
+    val format = com.xjtu.toolbox.platform.CollectionRows.layout(name)
+        ?: return com.xjtu.toolbox.platform.FileStore(path, retainCorrupt)
+    val legacy = com.xjtu.toolbox.platform.FileStore(path, requireReadable = true)
+    val partition = com.xjtu.toolbox.auth.casSha256(name.encodeToByteArray()).toHexString()
+    return RowDocuments(ReplayRdb(partition, collection = true), legacy, format)
 }

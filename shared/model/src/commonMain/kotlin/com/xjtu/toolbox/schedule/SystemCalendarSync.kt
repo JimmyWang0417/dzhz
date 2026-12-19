@@ -145,3 +145,43 @@ fun calendarSyncChange(
     val previous = matches.singleOrNull()
     return if (previous?.fields == fields) null else CalendarSyncChange(key, fields, previous)
 }
+
+/** Only mint after the writer verified a unique non-recurring event by reading it back.
+ * A legacy five-field snapshot cannot establish ownership or capture user edits. */
+internal data class CalendarRemovalReceipt(
+    val key: CalendarSyncKey,
+    val calendarId: Long,
+    val event: CalendarSyncSnapshot,
+    val instanceToken: String,
+    val attributes: String,
+) {
+    init { require(calendarId > 0 && instanceToken.isNotBlank() && attributes.isNotBlank()) }
+}
+
+internal class CalendarRemovalPreview private constructor(
+    val receipt: CalendarRemovalReceipt,
+    val accountAlias: String,
+    private val epoch: Long,
+) {
+    companion object {
+        fun prepare(
+            receipt: CalendarRemovalReceipt?, matches: List<CalendarRemovalReceipt>,
+            namespace: String, alias: String, epoch: Long, now: Long,
+        ): CalendarRemovalPreview? {
+            if (receipt == null || matches.singleOrNull() != receipt || receipt.key.accountNamespace != namespace ||
+                receipt.event.fields.startMs <= now || alias.isBlank()) return null
+            return CalendarRemovalPreview(receipt, alias, epoch)
+        }
+    }
+
+    /** The platform must compare the complete receipt and remove exactly one event atomically.
+     * An ID-only calendar API cannot supply this capability. No fallback to unconditional deletion. */
+    fun confirm(
+        confirmed: Boolean, currentEpoch: Long, namespace: String, authorized: Boolean,
+        now: Long, fresh: List<CalendarRemovalReceipt>, atomicRemove: ((CalendarRemovalReceipt) -> Boolean)?,
+    ): Boolean {
+        if (!confirmed || currentEpoch != epoch || !authorized || atomicRemove == null ||
+            prepare(receipt, fresh, namespace, accountAlias, currentEpoch, now) == null) return false
+        return atomicRemove(receipt)
+    }
+}

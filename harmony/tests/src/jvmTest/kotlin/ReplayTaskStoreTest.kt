@@ -169,3 +169,100 @@ class ReplayTaskStoreTest {
         }
     }
 }
+
+class CollectionRdbTest {
+    @Test fun retainsOrderUnknownFieldsAndDuplicates() {
+        val fixture = """{"messages":[{"id":"a","text":"x'y"},{"id":"a","other":1}],"todos":{"x":[]},
+            "readAt":{"k/a":2},"untouched":[null,false,1],"future":{}}"""
+        val rows = com.xjtu.toolbox.platform.CollectionRows.split(fixture)
+        assertTrue(rows.size > 8)
+        assertEquals(Json.parseToJsonElement(fixture),
+            Json.parseToJsonElement(com.xjtu.toolbox.platform.CollectionRows.join(rows)))
+    }
+
+    @Test fun migrateAndChangeOnlyOneRowWithRollbackAndNoResurrection() {
+        val legacy = keyValueStore("test-doc-${System.nanoTime()}")
+        val old = """[{"id":"a","done":false},{"id":"b"}]"""
+        val next = old.replace("false", "true")
+        legacy.putString("items", old)
+        SqliteReplay().use { db ->
+            val store = RowDocuments(db, legacy) { com.xjtu.toolbox.platform.CollectionRows.Format.JSON }
+            db.failCommit = true
+            assertFails { store.getString("items") }
+            assertEquals(old, legacy.getString("items"))
+            db.failCommit = false
+            assertEquals(old, store.getString("items"))
+            val writes = db.writes
+            store.putString("items", next)
+            assertEquals(1, db.writes - writes)
+            db.failCommit = true
+            assertFails { store.putString("items", old) }
+            db.failCommit = false
+            assertEquals(next, store.getString("items"))
+            store.remove("items")
+            assertNull(RowDocuments(db, legacy) { com.xjtu.toolbox.platform.CollectionRows.Format.JSON }.getString("items"))
+        }
+        legacy.clear()
+    }
+
+    @Test fun twoHandlesReReadAndKeepDifferentAccountsIsolated() {
+        val file = Files.createTempFile("docs", ".db").toFile()
+        val old = keyValueStore("test-doc-${System.nanoTime()}")
+        try {
+            SqliteReplay(file.path).use { db ->
+                SqliteReplay(file.path).use { worker ->
+                    val a = RowDocuments(db, old) { com.xjtu.toolbox.platform.CollectionRows.Format.TIMED }
+                    val b = RowDocuments(worker, old) { com.xjtu.toolbox.platform.CollectionRows.Format.TIMED }
+                    a.putString("courses", "123\n[1,2]")
+                    b.withFreshSnapshot {
+                        assertEquals("123\n[1,2]", b.getString("courses"))
+                        b.putString("courses", "124\n[1,3]")
+                    }
+                    assertEquals("124\n[1,3]", a.getString("courses"))
+                    SqliteReplay().use { other ->
+                        assertNull(RowDocuments(other, old) { com.xjtu.toolbox.platform.CollectionRows.Format.TIMED }.getString("courses"))
+                    }
+                }
+            }
+        } finally { file.delete(); old.clear() }
+    }
+}
+
+class CollectionLayoutTest {
+    @Test fun onlyApprovedRecordsAreRoutedToRows() {
+        val names = mapOf(
+            "inbox_user1" to "data", "self_todosdefault" to "data",
+            "lms_duev2_dC1h" to "lms_due_items", "jiaocai1_shelf" to "rows",
+            "mobile_schedule_guest" to "custom_courses", "agent_index_a" to "index",
+            "calendar_sync_YQ" to "namespace", "mobile_schedule_account_YQ" to "lms_activities_12",
+        )
+        for ((name, key) in names) assertNotNull(com.xjtu.toolbox.platform.CollectionRows.layout(name)?.invoke(key))
+        for (name in listOf("accounts","app_settings","inbox_settings_cache","downloads","agent_memory","speech_input_a"))
+            assertNull(com.xjtu.toolbox.platform.CollectionRows.layout(name))
+        val schedule = checkNotNull(com.xjtu.toolbox.platform.CollectionRows.layout("mobile_schedule_guest"))
+        for (key in listOf("schedule_2026", "exams", "custom_courses_broken")) assertNull(schedule(key))
+    }
+
+    @Test fun separateExamAndHomeworkWithSameNumberAndKeepUnicode() {
+        val source = """[{"courseId":1,"activityId":3,"title":"甲🍎"},{"courseId":1,"activityId":3,"exam":true,"title":"乙"}]"""
+        val rows = com.xjtu.toolbox.platform.CollectionRows.split(source)
+        assertEquals(3, rows.size)
+        assertEquals(source, com.xjtu.toolbox.platform.CollectionRows.join(rows))
+    }
+
+    @Test fun malformedMigrationLeavesSourceAndCanBeRetried() {
+        val old = keyValueStore("test-doc-${System.nanoTime()}")
+        try {
+            SqliteReplay().use { db ->
+                val store = RowDocuments(db, old) { com.xjtu.toolbox.platform.CollectionRows.Format.JSON }
+                old.putString("items", "[")
+                assertFails { store.getString("items") }
+                assertEquals("[", old.getString("items"))
+                old.putString("items", "[]")
+                assertEquals("[]", store.getString("items"))
+                store.clear()
+                assertNull(store.getString("items"))
+            }
+        } finally { old.clear() }
+    }
+}

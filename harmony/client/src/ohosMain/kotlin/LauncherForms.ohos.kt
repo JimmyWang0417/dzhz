@@ -105,11 +105,12 @@ private fun snapshot(name: String, calendar: FormCalendar): JsonObject {
 
 /** Resolve only local snapshots. A cold launcher must never create an authenticated session. */
 @CName("DzhzLauncherForm")
-fun launcherForm(directory: CPointer<ByteVar>?, kind: CPointer<ByteVar>?, out: CPointer<ByteVar>?, capacity: Int): Int {
+fun launcherForm(directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?, kind: CPointer<ByteVar>?, out: CPointer<ByteVar>?, capacity: Int): Int {
     if (directory == null || kind == null || out == null || capacity <= 0) return 0
     return try {
         val path = directory.toKString()
         if (!path.startsWith('/')) return 0
+        database?.toKString()?.takeIf { it.startsWith('/') }?.let { Host.databaseDirectory = it }
         Host.directory = path
         val command = kind.toKString()
         val reply = if (command.startsWith("calendar:")) Json.parseToJsonElement(command.removePrefix("calendar:")).jsonObject else null

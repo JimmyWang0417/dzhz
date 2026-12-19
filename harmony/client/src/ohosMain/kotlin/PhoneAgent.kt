@@ -21,6 +21,8 @@ import kotlin.uuid.Uuid
 
 /** One host per account lifetime, owned by the same navigation entry as its view model. */
 internal class PhoneAgent(private val epoch: Long, override val accountId: String) : AgentHost {
+    override val supportsOfflineSpeech = true
+    private val speechSettings = speechPreferences(accountId)
     private val files = PhoneAgentFiles(accountId, ::isCurrentAccount)
     private val conversations = AgentFileSessions(files, newId = { Uuid.random().toString() },
         storedForm = { it.copy(llmHistory = "[]") })
@@ -28,6 +30,8 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
     private val shareStore = AgentShareStore(FileStore())
     private val memory = AgentMemory({ preferences }, null)
     private var config by mutableStateOf(AgentConfig(
+        voiceInputEnabled = speechSettings.getBoolean("enabled", true),
+        offlineVoice = speechSettings.getBoolean("offline", true),
         provider = AgentConfig.PROVIDER_OPENAI,
         apiFormat = AgentConfig.API_CHAT,
         searchEngine = AgentConfig.SEARCH_OFF,
@@ -66,7 +70,7 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
 
     override fun sharedMaterials(): AgentShareStore = shareStore
     override val configHint = "请配置支持 HTTPS 的 Chat Completions 地址、模型和 API Key。密钥仅在本次运行中有效。"
-    override val gapNote = "对话和照片保存在本机。发送时只向所选服务传递对话中可见的文字和你选择的图片。模型配置只在本次运行有效，语音仅在你松手确认后交给原 DeepSeek 服务，识别文字留在草稿里。工具尚未接入。"
+    override val gapNote = "对话和照片保存在本机。发送时只向所选服务传递对话中可见的文字和你选择的图片。模型配置只在本次运行有效，语音默认在本机离线识别。仅当你选择 DeepSeek 时，松手后才会上传该段录音。识别文字留在草稿里。工具尚未接入。"
     override fun captureSession(): () -> Boolean = ::isCurrentAccount
     override fun sessions(): AgentSessionPersistence = if (isCurrentAccount()) conversations else AgentSessionPersistence.None
     override fun memory() = memory
@@ -81,6 +85,11 @@ internal class PhoneAgent(private val epoch: Long, override val accountId: Strin
 
     override fun loadConfig() = config
     override fun saveConfig(config: AgentConfig) {
+        if (!isCurrentAccount()) return
+        if (this.config.voiceInputEnabled != config.voiceInputEnabled)
+            speechSettings.putBoolean("enabled", config.voiceInputEnabled)
+        if (this.config.offlineVoice != config.offlineVoice)
+            speechSettings.putBoolean("offline", config.offlineVoice)
         this.config = config.copy(
             apiFormat = AgentConfig.API_CHAT, searchEngine = AgentConfig.SEARCH_OFF,
             mcpEnabled = false, mcpToken = "", mcpEndpoint = "",

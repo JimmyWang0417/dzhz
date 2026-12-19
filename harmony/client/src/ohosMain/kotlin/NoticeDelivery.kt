@@ -86,7 +86,7 @@ internal class NoticeDelivery(private val agent: PhoneAgent, private val scope: 
             if (!current()) return@withContext
             val batch = NoticePresentation.from(items, tags) ?: return@withContext
             val next = noticeTarget(batch)
-            val body = noticePayload(next)
+            val body = withContext(Dispatchers.IO) { noticePayload(next, agent.accountId, items) }
             runCatching { handoff.clear() }
             Host.call("textNoticePublish", id, body.toString(), enqueueWith = { enqueue ->
                 mobileAccounts.withIdentityLock {
@@ -126,7 +126,13 @@ internal class NoticeDelivery(private val agent: PhoneAgent, private val scope: 
 internal fun noticeTarget(batch: NoticePresentation) = NoticeActions { Uuid.random().toString() }
     .prepare(checkNotNull(XjtuDeepLink.linkFor(AppRoute.Notification)), batch)
 
-internal fun noticePayload(next: NoticeActions.Target) = buildJsonObject {
+internal fun noticePayload(next: NoticeActions.Target, owner: String?, items: List<Notification>) = buildJsonObject {
+    val quiet = runCatching {
+        val data = InboxStore.readForWidget(owner)
+        val important = items.any { (data.importance["notice:${it.link}"] ?: 0) >= com.xjtu.toolbox.inbox.InboxRules.IMPORTANCE_MEDIUM }
+        quietForBulletin(owner, important)
+    }.getOrDefault(false)
+    put("quiet", quiet)
     put("title", next.batch.title)
     put("detail", next.batch.text)
     put("expandedText", next.batch.lines.joinToString("\n"))
@@ -155,7 +161,7 @@ private suspend fun collectNoticeWork(id: Int): String {
                 result = buildJsonObject {
                     put("form", "NoticeCard")
                     put("id", NoticePresentation.ID)
-                    put("body", noticePayload(target))
+                    put("body", noticePayload(target, owner, items))
                 }.toString()
             }
         }

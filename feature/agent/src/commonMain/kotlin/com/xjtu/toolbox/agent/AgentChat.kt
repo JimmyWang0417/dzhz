@@ -477,7 +477,7 @@ internal fun ChatPanel(
             )
         }
         // 识别走 DeepSeek，没有 Key 就不给麦克风
-        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && config.voiceKey.isNotBlank() }
+        val voice = voiceInput?.takeIf { AgentCapability.VOICE_INPUT in host.honored && host.voiceAvailable(config) }
         // 推送记录只收小岱推来的消息，不在这里对话：换成一行说明和开新对话的入口
         if (vm.currentSessionId == AgentPushFocus.SESSION_ID) {
             PushLogFooter(bottomReserve = bottomReserve, onNewChat = { vm.newSession() })

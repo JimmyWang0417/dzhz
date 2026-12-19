@@ -317,10 +317,14 @@ private fun bindPhoneAccount(
             MobileAgentVoice(
                 scope, ::microphonePermission, systemSpeechCapture, ::transcribeSpeech,
                 available = {
-                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && agent.isCurrentAccount()
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && agent.isCurrentAccount() &&
+                        agent.voiceAvailable(agent.loadConfig())
                 },
                 notify = ::showBriefMessage,
                 autoSendTranscript = false,
+                offlineRecognizer = {
+                    if (agent.loadConfig().offlineVoice) ::transcribeOffline else null
+                },
             )
         }
         DisposableEffect(voice, lifecycle) {
@@ -505,7 +509,7 @@ private fun bindPhoneAccount(
         MobileWindowBindings(
             open = ::open, login = ::loginSession, online = ::defaultNetworkOnline,
             scheduleKey = schedule, voice = voice,
-            holdStart = { (::beginAgentVoice).takeIf { agent.loadConfig().voiceKey.isNotBlank() } },
+            holdStart = { (::beginAgentVoice).takeIf { agent.voiceAvailable(agent.loadConfig()) } },
             overlays = {
                 if (homeReady) announcements.Dialog()
                 if (showPaymentCode && homeReady) {
@@ -1177,7 +1181,7 @@ private class PhoneSettings(
             onWalkHintChange = scheduleNotifications::changeWalkHint,
             openNotificationSettings = { scope.launch { scheduleNotifications.openSettings() } },
             timingSummary = "应用在前台时按课程时间切换，离开应用后系统会收起过期通知",
-            grantedSettingsSummary = "可以在系统中管理应用通知",
+            grantedSettingsSummary = "上课或最近半小时确认在馆时，普通教务通知静默，重要提醒保留。全局勿扰请在系统设置中搜索「勿扰模式」并自行配置情景。",
             available = supported,
             unavailableSummary = if (supported) null else "当前系统无法隐藏锁屏课程详情，暂无法启用",
         )

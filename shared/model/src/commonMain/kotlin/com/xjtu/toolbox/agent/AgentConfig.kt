@@ -48,6 +48,7 @@ data class AgentConfig(
     val persona: String = "",
     /** 按住说话 / 语音输入：要用 DeepSeek Key 做识别，单独一个开关，和联网搜索互不牵连。 */
     val voiceInputEnabled: Boolean = true,
+    val offlineVoice: Boolean = false,
 ) {
     val effectiveName: String get() = sanitizeAgentTitle(assistantName, DEFAULT_ASSISTANT_NAME)
 

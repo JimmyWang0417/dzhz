@@ -16,6 +16,7 @@ object AccountPreferences {
     /** Course names and chosen colours share one retention choice. */
     fun stores(name: String, accountId: String): List<String> {
         if (name == "schedule_diff" || name == "attendance_records_ug" || name == "attendance_records_pg") return listOf(name + AccountContext.scheduleSuffix(accountId))
+        if (name == "inbox" || name == "self_todos") return listOf(name + com.xjtu.toolbox.platform.collectionSuffix(accountId))
         if (name != "course_colors") return listOf(name + AccountContext.suffixFor(accountId))
         val suffix = AccountContext.scheduleSuffix(accountId)
         return listOf("course_colors$suffix", "course_colors_seen$suffix")

@@ -27,14 +27,19 @@ internal fun publishAttendancePartition(owner: String, type: AccountType) {
     }
 }
 
-internal fun updateSeatCard(owner: String?, booking: MyBookingInfo?) {
+internal fun updateSeatCard(owner: String?, booking: MyBookingInfo?, desk: Boolean = false) {
     if (owner == null) return
     runCatching {
         val fact = booking?.seatId?.takeIf { it.isNotBlank() }?.let {
             LibrarySeatFact(it, booking.area.orEmpty(), booking.statusText.orEmpty(),
                 booking.actionUrls.keys.toList(), Clock.System.now().toEpochMilliseconds())
         }
-        smartPrefs(owner).putString("seat", fact?.let { Json.encodeToString(it) })
+        val prefs = smartPrefs(owner)
+        prefs.withFreshSnapshot {
+            val atDesk = fact != null && fact.status == "已预约" && (desk || prefs.getString("desk") == fact.seat)
+            prefs.putString("desk", fact?.seat?.takeIf { atDesk })
+            prefs.putString("seat", fact?.let { Json.encodeToString(it) })
+        }
     }
     Host.post("updateForms", "SmartCard")
 }
@@ -136,5 +141,21 @@ internal fun smartForm(name: String): JsonObject {
                 }
             }
         }
+    }
+}
+
+internal fun quietForBulletin(owner: String?, important: Boolean): Boolean {
+    if (owner.isNullOrEmpty() || important) return false
+    val now = Clock.System.now()
+    val term = launcherTerm(owner, now.toEpochMilliseconds()).second
+    val items = term?.let {
+        com.xjtu.toolbox.notification.todayScheduleItems(it.all, it.startDate, now, it.holidays.keys)
+    }.orEmpty()
+    val prefs = smartPrefs(owner)
+    return prefs.withFreshSnapshot {
+        val fact = prefs.getString("seat")?.let { Json.decodeFromString<LibrarySeatFact>(it) }
+        com.xjtu.toolbox.notification.silenceBulletin(
+            important, now.toEpochMilliseconds(), items, fact, fact != null && prefs.getString("desk") == fact.seat,
+        )
     }
 }

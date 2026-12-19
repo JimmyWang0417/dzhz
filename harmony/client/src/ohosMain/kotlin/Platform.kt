@@ -53,11 +53,14 @@ private val storeRegistry = SynchronizedObject()
 private val monitors = IdentityMonitors()
 actual fun <T> synchronizedBlock(lock: Any, block: () -> T): T = monitors.withLock(lock, block)
 
-private val stores = mutableMapOf<String, FileStore>()
+private val stores = mutableMapOf<String, KeyValueStore>()
 actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = synchronized(storeRegistry) {
     stores.getOrPut(name) {
         if (isPhoneSessionStore(name)) FileStore()
-        else FileStore(Host.directory + "/" + base64UrlEncode(name.encodeToByteArray()), retainCorruptCopy)
+        else {
+            val path = Host.directory + "/" + base64UrlEncode(name.encodeToByteArray())
+            com.xjtu.toolbox.harmony.collectionStore(name, path, retainCorruptCopy)
+        }
     }
 }
 
@@ -182,3 +185,5 @@ internal class FileStore(
     override fun keys() = synchronized(guard) { transaction.data.keys.toSet() }
     override fun clear() = edit { clear() }
 }
+
+internal actual val usesCollectionRows: Boolean get() = true

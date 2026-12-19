@@ -1,3 +1,4 @@
+import { liveViewManager } from '@kit.LiveViewKit'
 import { common, WantAgent, wantAgent } from '@kit.AbilityKit'
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit'
 import { notificationManager } from '@kit.NotificationKit'
@@ -9,6 +10,7 @@ export interface NoticeDestination {
 }
 
 interface TextNoticeInput {
+  quiet?: boolean
   title: string
   detail: string
   expandedText: string
@@ -21,6 +23,7 @@ interface ScheduleNoticeInput {
   title: string
   detail: string
   expandedText: string
+  courseCountdown?: boolean
   countdownLabel: string
   targetAt: number
   expiresAt: number
@@ -123,6 +126,9 @@ export class ScheduleNotice {
         },
         wantAgent: launch,
         actionButtons: [{ title: input.actionLabel, wantAgent: action }],
+        notificationFlags: input.quiet === true ? {
+          soundEnabled: CLOSE_FLAG, vibrationEnabled: CLOSE_FLAG, bannerEnabled: CLOSE_FLAG
+        } : undefined,
         tapDismissed: true,
         isAlertOnce: true
       })
@@ -154,6 +160,11 @@ export class ScheduleNotice {
         await this.remove(id)
         return
       }
+      if (await this.countdown(id, notice, launch, active)) {
+        await this.cancelOrdinary(id)
+        return
+      }
+      if (!active() || notice.expiresAt <= Date.now()) return
       await notificationManager.publish({
         id: id,
         notificationSlotType: notificationManager.SlotType.OTHER_TYPES,
@@ -203,7 +214,63 @@ export class ScheduleNotice {
     return id
   }
 
+  // No names, venues, course identifiers or account-specific URI on the lock screen.
+  // API 24 adds the OS expiry bound. A JS timeout alone cannot end a view after process death.
+  private async countdown(id: number, notice: ScheduleNoticeInput, launch: WantAgent,
+    active: () => boolean): Promise<boolean> {
+    if (deviceInfo.sdkApiVersion < 24) return false
+    try {
+      if (notice.courseCountdown !== true || !(await liveViewManager.isLiveViewEnabled())) {
+        await this.stopCountdown(id)
+        return false
+      }
+      let previous: liveViewManager.LiveView | undefined = undefined
+      try { previous = await liveViewManager.getActiveLiveView(id) } catch (_) {}
+      const now = Date.now()
+      const seconds = Math.floor((Math.min(notice.expiresAt, notice.targetAt) - now) / 1000)
+      if (!active() || seconds < 15 || seconds > 28800) {
+        await this.stopCountdown(id)
+        return false
+      }
+      const label = notice.countdownLabel === '距结束' ? '距结束' : '距开始'
+      const timer: liveViewManager.TimerCapsule = {
+        type: liveViewManager.CapsuleType.CAPSULE_TYPE_TIMER, status: 1,
+        time: notice.targetAt - now, isCountdown: true, isPaused: false, content: label
+      }
+      const view: liveViewManager.LiveView = {
+        id: id, event: 'SCHEDULE', isMute: true,
+        liveViewData: {
+          primary: { title: '课程提醒', keepTime: 0, aliveTime: seconds, clickAction: launch },
+          capsule: timer
+        }
+      }
+      const result = previous?.event === view.event ?
+        await liveViewManager.updateLiveView(view) : await liveViewManager.startLiveView(view)
+      if (result.resultCode === 0 && active() && notice.expiresAt > Date.now()) return true
+    } catch (_) {
+      // An unsigned build, unavailable entitlement or unsupported firmware keeps the ordinary notice.
+    }
+    await this.stopCountdown(id)
+    return false
+  }
+
+  private async stopCountdown(id: number): Promise<void> {
+    if (deviceInfo.sdkApiVersion < 24) return
+    try {
+      const previous = await liveViewManager.getActiveLiveView(id)
+      if (previous.event !== 'SCHEDULE') return
+      await liveViewManager.stopLiveView({
+        id: id, event: previous.event, isMute: true, liveViewData: { primary: { keepTime: 0 } }
+      })
+    } catch (_) {} // No active view or unavailable service. OS expiry remains the upper bound.
+  }
+
   private async remove(id: number): Promise<void> {
+    await this.stopCountdown(id)
+    await this.cancelOrdinary(id)
+  }
+
+  private async cancelOrdinary(id: number): Promise<void> {
     try {
       await notificationManager.cancel(id)
     } catch (failure) {

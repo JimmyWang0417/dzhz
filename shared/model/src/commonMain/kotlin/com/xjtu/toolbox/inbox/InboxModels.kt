@@ -431,7 +431,7 @@ object InboxStore {
         private set
 
     /** 持久化：`keyValueStore("inbox<账号后缀>")`。 */
-    fun accountStoreName(account: String?) = "inbox${AccountContext.suffixFor(account)}"
+    fun accountStoreName(account: String?) = "inbox${com.xjtu.toolbox.platform.collectionSuffix(account)}"
 
     private fun prefs(account: String?) = keyValueStore(accountStoreName(account))
 
@@ -445,10 +445,10 @@ object InboxStore {
     fun reloadExternal(account: String) = synchronizedBlock(lock) {
         val store = prefs(account)
         if (store is ProcessSnapshotStore) {
-            val previous = store.getString("data")
+            val previous = cached?.takeIf { it.first == com.xjtu.toolbox.platform.collectionSuffix(account) }?.second
             store.withFreshSnapshot {
-                if (previous != store.getString("data")) {
-                    if (cached?.first == AccountContext.suffixFor(account)) cached = null
+                if (previous != decode(store.getString("data"))) {
+                    if (cached?.first == com.xjtu.toolbox.platform.collectionSuffix(account)) cached = null
                     version++
                 }
             }
@@ -467,7 +467,7 @@ object InboxStore {
         ?: InboxData()
 
     private fun loadLocked(account: String?): InboxData {
-        val key = AccountContext.suffixFor(account)
+        val key = com.xjtu.toolbox.platform.collectionSuffix(account)
         cached?.let { (k, d) -> if (k == key) return d }
         val data = decode(prefs(account).getString("data"))
         cached = key to data
@@ -485,18 +485,18 @@ object InboxStore {
                 if (durable) store.putStringDurably("data", data) else store.putString("data", data)
                 updated
             }
-            cached = AccountContext.suffixFor(account) to next
+            cached = com.xjtu.toolbox.platform.collectionSuffix(account) to next
             version++
         }
         // 当前账号的待办变了就重画桌面小组件（宿主槽位见 [InboxWidgetHook]）
-        if (AccountContext.suffixFor(account) == AccountContext.safeSuffix()) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
+        if (com.xjtu.toolbox.platform.collectionSuffix(account) == com.xjtu.toolbox.platform.collectionSuffix(AccountContext.activeAccountId)) runCatching { InboxWidgetHook.onTodosChanged?.invoke() }
     }
 
     /** 删除账号缓存时同时丢掉磁盘和进程内的收纳记录。[account] 为 null 是不分账号的那一份（网页端）。 */
     fun clearAccount(account: String?) = synchronizedBlock(lock) {
         val store = prefs(account)
         store.withFreshSnapshot { store.putStringDurably("data", null) }
-        if (cached?.first == AccountContext.suffixFor(account)) cached = null
+        if (cached?.first == com.xjtu.toolbox.platform.collectionSuffix(account)) cached = null
         version++
     }
 

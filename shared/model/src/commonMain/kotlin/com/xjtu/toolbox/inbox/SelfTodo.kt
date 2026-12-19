@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.platform.synchronizedBlock
 import com.xjtu.toolbox.util.AppJson
 import com.xjtu.toolbox.util.CAMPUS_TIME_ZONE_ID
@@ -353,7 +354,7 @@ object SelfTodoStore {
     var revision by com.xjtu.toolbox.util.singletonState { androidx.compose.runtime.mutableIntStateOf(0) }
         private set
 
-    private fun prefs(account: String?) = keyValueStore("self_todos${AccountContext.suffixFor(account)}")
+    private fun prefs(account: String?) = keyValueStore("self_todos${com.xjtu.toolbox.platform.collectionSuffix(account)}")
 
     private fun nowMs() = Clock.System.now().toEpochMilliseconds()
 
@@ -370,11 +371,15 @@ object SelfTodoStore {
      */
     private fun update(account: String?, transform: (List<SelfTodo>) -> List<SelfTodo>) {
         val (before, after) = synchronizedBlock(lock) {
-            val b = all(account)
-            val next = transform(b)
-            prefs(account).putString("data", AppJson.encodeToString(next))
-            publish(account, next)
-            b to next
+            val store = prefs(account)
+            val change = store.withFreshSnapshot {
+                val b = all(account)
+                val next = transform(b)
+                store.putString("data", AppJson.encodeToString(next))
+                b to next
+            }
+            publish(account, change.second)
+            change
         }
         revision++
         runCatching { SelfTodoHooks.onChanged?.invoke(account, before, after) }

@@ -124,6 +124,7 @@ function setup({
     ForegroundGatt: class { stop() {} },
     CameraPreview: class { cancel() {} },
     ForegroundFix: class { cancel() {} },
+    OfflineSpeech: class { cancel() {} },
     MicrophonePermission: class { ensure = microphone },
     DeviceVerification: class { cancel() {} },
     ScheduleNotice: scheduleNotice,

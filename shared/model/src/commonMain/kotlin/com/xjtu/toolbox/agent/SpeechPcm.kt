@@ -9,6 +9,15 @@ object SpeechPcm {
     const val MAX_SECONDS = 115
     const val MAX_BYTES = SAMPLE_RATE * 2 * MAX_SECONDS
 
+    /** Divide evenly to avoid a tiny last utterance. Boundaries are complete 40 ms PCM frames. */
+    fun segmentBytes(bytes: Int, maxSeconds: Int): Int {
+        require(bytes in 1..MAX_BYTES && maxSeconds in 1..MAX_SECONDS)
+        val limit = SAMPLE_RATE * 2 * maxSeconds
+        val segments = (bytes + limit - 1) / limit
+        val frame = SAMPLE_RATE * 2 / 25
+        return ((bytes + segments * frame - 1) / (segments * frame)) * frame
+    }
+
     fun level(samples: ByteArray, byteCount: Int, previous: Float): Float {
         var sum = 0.0
         for (offset in 0 until byteCount - 1 step 2) {

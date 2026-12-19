@@ -98,6 +98,7 @@ data class DynamicScheduleNotice(
     val countdownLabel: String,
     val targetAt: Long,
     val expiresAt: Long,
+    val courseCountdown: Boolean = false,
 )
 
 fun DynamicSchedulePlan.noticeAt(nowMs: Long, walkHint: String? = null): DynamicScheduleNotice? {
@@ -115,6 +116,7 @@ fun DynamicSchedulePlan.noticeAt(nowMs: Long, walkHint: String? = null): Dynamic
         countdownLabel = if (ongoing) "距结束" else "距开始",
         targetAt = if (ongoing) item.endAt else item.startAt,
         expiresAt = nextRefreshAt,
+        courseCountdown = !item.isAgenda,
     )
 }
 
@@ -136,4 +138,19 @@ class DynamicSchedulePreferences {
     var walkHint: Boolean
         get() = store.getBoolean(WALK_HINT_KEY, DEFAULT_WALK_HINT)
         set(value) = store.putBoolean(WALK_HINT_KEY, value)
+}
+
+/** Only ordinary bulletin pushes opt into this policy. Never change a system-wide setting.
+ * A cached booking is evidence for a limited time, never an indefinite mute. */
+fun silenceBulletin(
+    important: Boolean,
+    nowMs: Long,
+    items: List<DynamicScheduleItem>,
+    booking: com.xjtu.toolbox.library.LibrarySeatFact?,
+    seatedAtDesk: Boolean = false,
+): Boolean {
+    if (important) return false
+    if (items.any { !it.isAgenda && nowMs >= it.startAt && nowMs < it.endAt }) return true
+    return booking != null && booking.active && booking.at in (nowMs - 30 * 60_000L)..nowMs &&
+        com.xjtu.toolbox.library.isSeatedInside(booking.status, seatedAtDesk)
 }

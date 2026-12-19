@@ -67,3 +67,5 @@ private class WebKeyValueStore(private val name: String) : KeyValueStore {
 }
 
 actual fun keyValueStore(name: String, retainCorruptCopy: Boolean): KeyValueStore = WebKeyValueStore(name)
+
+internal actual val usesCollectionRows: Boolean get() = false

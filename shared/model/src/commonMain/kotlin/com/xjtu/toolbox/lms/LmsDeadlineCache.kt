@@ -4,6 +4,7 @@ import com.xjtu.toolbox.account.AccountContext
 import com.xjtu.toolbox.platform.KeyValueStore
 import com.xjtu.toolbox.platform.Log
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.platform.withFreshSnapshot
 import com.xjtu.toolbox.util.AppJson
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -53,7 +54,7 @@ object LmsDeadlineCache {
     }
 
     private fun store(account: String): KeyValueStore =
-        keyValueStore("lms_due" + AccountContext.suffixFor(account.ifEmpty { null }))
+        keyValueStore("lms_due" + com.xjtu.toolbox.platform.collectionSuffix(account.ifEmpty { null }))
 
     fun clear(account: String) = store(account).clear()
 
@@ -61,9 +62,11 @@ object LmsDeadlineCache {
         if (items.isEmpty()) return null
         return runCatching {
             val kv = store(account)
-            val merged = mergeDue(readItems(kv), items)
-            writeItems(kv, merged)
-            merged
+            kv.withFreshSnapshot {
+                val merged = mergeDue(readItems(kv), items)
+                writeItems(kv, merged)
+                merged
+            }
         }.onFailure { Log.w(TAG, "作业截止缓存写入失败", it) }.getOrNull()
     }
 

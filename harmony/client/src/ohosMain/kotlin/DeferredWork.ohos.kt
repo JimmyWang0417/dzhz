@@ -24,11 +24,12 @@ private class Run(val id: Int, val owner: Job = Job())
 private val runs = MutableStateFlow<Map<Int, Run>>(emptyMap())
 
 @CName("DzhzPrepareDeferred")
-fun prepareDeferred(token: Int, id: Int, directory: CPointer<ByteVar>?): Int {
+fun prepareDeferred(token: Int, id: Int, directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?): Int {
     if (token <= 0 || directory == null || id !in deferredHandlers) return 0
     val path = directory.toKString()
     if (!path.startsWith('/')) return 0
     // Called only in the scheduler extension's separate process, before any store is opened.
+    Host.databaseDirectory = database?.toKString()?.takeIf { it.startsWith('/') } ?: return 0
     Host.directory = path
     val before = runs.value
     if (token in before || before.values.any { it.id == id }) return 0

@@ -43,7 +43,7 @@ export function launcherData(directory: string, name: string, height?: number, f
     if (name === 'SmartCard' && formId) {
       kind += ':' + formId + ':' + Math.round(width ?? 0).toString() + ':' + Math.round(height ?? 0).toString()
     }
-    const value = kind ? native.launcherForm(directory, kind) : ''
+    const value = kind ? native.launcherForm(directory, kind, context?.databaseDir ?? '') : ''
     if (value) {
       const data = JSON.parse(value) as Record<string, Object>
       const window = data['calendarWindow']

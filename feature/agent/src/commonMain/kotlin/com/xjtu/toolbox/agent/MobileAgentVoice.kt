@@ -31,6 +31,7 @@ class MobileAgentVoice(
     private val available: () -> Boolean,
     private val notify: (String) -> Unit,
     override val autoSendTranscript: Boolean = true,
+    private val offlineRecognizer: () -> (suspend (ByteArray) -> Result<String>)? = { null },
 ) : AgentVoiceInput {
     override var phase by mutableStateOf(VoicePhase.IDLE)
         private set
@@ -73,7 +74,8 @@ class MobileAgentVoice(
     }
 
     private fun start(apiKey: String, onText: (String) -> Unit, hold: Boolean) {
-        if (apiKey.isBlank() || !available() || work?.isCompleted == false) return
+        val local = offlineRecognizer()
+        if ((local == null && apiKey.isBlank()) || !available() || work?.isCompleted == false) return
         val current = Press(hold)
         press = current
         work = scope.launch(start = CoroutineStart.LAZY) {
@@ -92,7 +94,7 @@ class MobileAgentVoice(
                 }
                 currentCoroutineContext().ensureActive()
                 if (!available() || current.released) return@launch
-                recordAndRecognize(current, apiKey, onText)
+                recordAndRecognize(current, apiKey, onText, local)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -106,7 +108,10 @@ class MobileAgentVoice(
         work?.start()
     }
 
-    private suspend fun recordAndRecognize(current: Press, apiKey: String, onText: (String) -> Unit) {
+    private suspend fun recordAndRecognize(
+        current: Press, apiKey: String, onText: (String) -> Unit,
+        local: (suspend (ByteArray) -> Result<String>)?,
+    ) {
         // Allocated only once recording has been approved. Each platform stops and joins its producer.
         val pcm = ByteArray(SpeechPcm.MAX_BYTES)
         var size = 0
@@ -135,7 +140,7 @@ class MobileAgentVoice(
             phase = VoicePhase.TRANSCRIBING
             val wav = SpeechPcm.wav(pcm, size = size)
             try {
-                val result = recognize(apiKey, wav)
+                val result = if (local != null) local(wav) else recognize(apiKey, wav)
                 currentCoroutineContext().ensureActive()
                 if (!available()) return
                 result.onSuccess { text ->

@@ -130,3 +130,24 @@ private fun makeCapturer(id: Long): CPointer<OH_AudioCapturer>? = memScoped {
         OH_AudioStreamBuilder_Destroy(builder)
     }
 }
+
+internal fun speechPreferences(accountId: String) = com.xjtu.toolbox.platform.keyValueStore(
+    "speech_input_" + com.xjtu.toolbox.auth.casSha256(accountId.encodeToByteArray()).toHexString(),
+)
+
+internal suspend fun transcribeOffline(wav: ByteArray): Result<String> = withContext(Dispatchers.Default) {
+    try {
+        val step = SpeechPcm.segmentBytes(wav.size - 44, 55)
+        val text = StringBuilder()
+        for (start in 44 until wav.size step step) {
+            currentCoroutineContext().ensureActive()
+            val pcm = kotlin.io.encoding.Base64.encode(wav, start, minOf(wav.size, start + step))
+            text.append(Host.call("speechLocal", "", pcm))
+        }
+        Result.success(text.toString())
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        Result.failure(IllegalStateException("本机识别未完成，请检查系统中文语音支持或重试。录音未上传。"))
+    }
+}

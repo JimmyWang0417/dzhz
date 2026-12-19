@@ -34,7 +34,7 @@ internal class PhoneLibrary(
         accounts.withIdentityLock {
             if (!isCurrent()) return@withIdentityLock
             LibraryLog.recordStatus(account, booking?.area, booking?.seatId, booking?.statusText, desk)
-            updateSeatCard(account, booking)
+            updateSeatCard(account, booking, desk)
             OwnInbox.publishLibrary(booking, account)
         }
     }

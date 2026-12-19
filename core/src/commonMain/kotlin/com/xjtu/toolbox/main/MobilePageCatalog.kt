@@ -45,7 +45,7 @@ private typealias Wrapper = @Composable (AppRoute, @Composable () -> Unit) -> Un
 object MobilePageCatalog {
     private class Entry(
         val render: @Composable MobilePages.(AppRoute) -> Unit,
-        val install: NavEntryBuilder.(NavTransition, MobilePages, Wrapper) -> Unit,
+        val install: NavEntryBuilder.(NavTransition, @Composable (AppRoute) -> Unit) -> Unit,
     )
 
     private val entries = mutableMapOf<KClass<out AppRoute>, Entry>()
@@ -58,9 +58,9 @@ object MobilePageCatalog {
         check(T::class !in entries)
         entries[T::class] = Entry(
             render = { draw(it as T) },
-            install = { transition, pages, wrap ->
+            install = { transition, content ->
                 entry<T>(transition = transition, swipeDismiss = if (disableSwipe) NavSwipeDirection.None else null) { key ->
-                    wrap(key) { pages.draw(key) }
+                    content(key)
                 }
             },
         )
@@ -142,6 +142,14 @@ object MobilePageCatalog {
         transition: (KClass<out AppRoute>) -> NavTransition,
         wrap: @Composable (AppRoute, @Composable () -> Unit) -> Unit,
     ) {
-        entries.forEach { (type, entry) -> entry.install(builder, transition(type), pages, wrap) }
+        installRoutes(builder, transition) { route -> wrap(route) { pages.Content(route) } }
+    }
+
+    internal fun installRoutes(
+        builder: NavEntryBuilder,
+        transition: (KClass<out AppRoute>) -> NavTransition,
+        content: @Composable (AppRoute) -> Unit,
+    ) {
+        entries.forEach { (type, entry) -> entry.install(builder, transition(type), content) }
     }
 }

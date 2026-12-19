@@ -23,6 +23,21 @@ class DynamicSchedulePlanTest {
         courseCode = "custom_1", courseType = "日程", startMinuteOfDay = start, endMinuteOfDay = end,
     )
 
+    @Test fun localQuietHoursRespectPriorityAndEvidenceExpiry() {
+        val instant = now("08:05:00")
+        val at = instant.toEpochMilliseconds()
+        val lesson = todayScheduleItems(listOf(course()), monday, instant)
+        val seat = com.xjtu.toolbox.library.LibrarySeatFact("1", "A", "使用中", emptyList(), at)
+        assertTrue(silenceBulletin(false, at, lesson, null))
+        assertFalse(silenceBulletin(true, at, lesson, seat))
+        assertFalse(silenceBulletin(false, lesson.single().endAt, lesson, null))
+        assertTrue(silenceBulletin(false, at, emptyList(), seat))
+        assertFalse(silenceBulletin(false, at + 1_800_001, emptyList(), seat))
+        assertFalse(silenceBulletin(false, at, emptyList(), seat.copy(status = "暂离"), true))
+        assertFalse(silenceBulletin(false, at, emptyList(), seat.copy(status = "已预约")))
+        assertTrue(silenceBulletin(false, at, emptyList(), seat.copy(status = "已预约"), true))
+    }
+
     @Test fun `课前展示下一项 精确到秒排开始边界`() {
         val plan = planDynamicSchedule(listOf(course(), agenda()), monday, now("07:59:59"))
         assertEquals("高等数学", plan.current!!.course.courseName)

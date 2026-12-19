@@ -1,3 +1,4 @@
+import { OfflineSpeech } from './OfflineSpeech'
 import { updateDeferredSchedule } from '../entryability/DeferredSchedule'
 import { registerReportSurface, reportCommand, reportOutput } from './LocalReport'
 import { VideoSurfaces, VideoWindow, registerVideoSurface, unregisterVideoSurface } from './VideoSurface'
@@ -111,6 +112,7 @@ struct Index {
   private video: VideoSurfaces = new VideoSurfaces()
   private videoWindow: VideoWindow = new VideoWindow()
   private fix: ForegroundFix = new ForegroundFix()
+  private speech: OfflineSpeech = new OfflineSpeech()
   private microphone: MicrophonePermission = new MicrophonePermission()
   private verification: DeviceVerification = new DeviceVerification()
   private scheduleNotice: ScheduleNotice = new ScheduleNotice()
@@ -301,6 +303,7 @@ struct Index {
     this.gatt.stop()
     this.cameraPreview.cancel()
     this.fix.cancel()
+    this.speech.cancel()
     this.verification.cancel()
     const subscription = this.subscription
     if (!subscription) return
@@ -458,12 +461,18 @@ struct Index {
           const id = Number(command.value)
           this.cameraPreview.cancel(id)
           this.fix.cancel(id)
+          this.speech.cancel(id)
           this.verification.cancel(id)
           this.exports.delete(id)
           this.foregroundWaiters.get(id)?.(false)
           this.foregroundWaiters.delete(id)
           if (this.webRequests[0]?.id === id) this.closeWeb(false)
           return
+        case 'speechLocal': {
+          if (!this.pageVisible || !this.controllerReady) throw new Error('页面已关闭')
+          response = await this.speech.recognize(command.id, command.body ?? '')
+          break
+        }
         case 'microphonePermission': {
           const owner = this.subscription
           if (owner && this.pageVisible && this.controllerReady && command.id > 0) {
@@ -801,6 +810,7 @@ struct Index {
   }
 
   onPageHide(): void {
+    this.speech.cancel()
     if (!this.pageVisible) return
     this.pageVisible = false
     this.video.visibility(false)
@@ -819,6 +829,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.speech.cancel()
     unregisterVideoSurface(this.video)
     this.videoWindow.update(this.context(), '', 'restore')
     deviceOperation(this.context(), 'deviceWindowDestroy', '')

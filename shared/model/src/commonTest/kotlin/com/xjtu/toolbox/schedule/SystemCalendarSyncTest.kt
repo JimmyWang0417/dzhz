@@ -87,3 +87,35 @@ class SystemCalendarSyncTest {
         assertNull(CalendarSyncIds.knownNamespace(owner))
     }
 }
+
+class CalendarRemovalTest {
+    @Test fun onlyOneUnmodifiedFutureInstanceCanBeConfirmed() {
+        val owner = Uuid.random().toString()
+        val key = CalendarSyncKey(owner, "2026-2027-1", Uuid.random().toString(), CalendarSyncKey.SOURCE)
+        val receipt = CalendarRemovalReceipt(key, 8, CalendarSyncSnapshot(10,
+            CalendarSyncFields("自建", "", "", 100, 120)), "instance", "reminder=5")
+        val one = listOf(receipt)
+        fun preview(record: CalendarRemovalReceipt?, rows: List<CalendarRemovalReceipt>) =
+            CalendarRemovalPreview.prepare(record, rows, owner, "A", 1, 90)
+        assertNull(preview(null, one))
+        assertNull(preview(receipt, one + one))
+        val view = checkNotNull(preview(receipt, one))
+        var writes = 0
+        fun confirm(rows: List<CalendarRemovalReceipt> = one, yes: Boolean = true, epoch: Long = 1,
+                    namespace: String = owner, authorized: Boolean = true, now: Long = 99) =
+            view.confirm(yes, epoch, namespace, authorized, now, rows) { writes++; true }
+        assertFalse(confirm(emptyList()))
+        assertFalse(confirm(one + one))
+        assertFalse(confirm(listOf(receipt.copy(attributes = "reminder=10"))))
+        assertFalse(confirm(listOf(receipt.copy(instanceToken = "replacement"))))
+        assertFalse(confirm(yes = false))
+        assertFalse(confirm(epoch = 2))
+        assertFalse(confirm(namespace = Uuid.random().toString()))
+        assertFalse(confirm(authorized = false))
+        assertFalse(confirm(now = 100))
+        assertFalse(view.confirm(true, 1, owner, true, 90, one, null))
+        assertEquals(0, writes)
+        assertTrue(confirm())
+        assertEquals(1, writes)
+    }
+}
