@@ -11,14 +11,41 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
-import com.xjtu.toolbox.ui.glass.GlassBarAccessory
-import com.xjtu.toolbox.ui.glass.LocalGlassBarAccessory
+import com.xjtu.toolbox.ui.glass.*
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MobileGlassNavigationTest {
+    @Test fun sharedBarBindsSlotsAndUsesTheSameOffsetForLayerAndContent() {
+        var selectedTabs = setOf<Int>()
+        var accessory: GlassBarAccessory? = null
+        val tabs = List(3) { index ->
+            GlassTab(index) { selected -> if (selected) selectedTabs = selectedTabs + index }
+        }
+        val scene = ImageComposeScene(400, 200, Density(1f)) {
+            val layer = rememberLayerBackdrop()
+            val renderer = object : LayerBarRenderer {
+                override val layers = listOf(layer)
+                override val base = Color.Transparent
+                override fun asPageBackdrop(): CouiPageBackdrop? = null
+                override fun recordInto(modifier: Modifier) = modifier
+            }
+            CouiGlassBottomBar(renderer, tabs, 1, {}) { accessory = LocalGlassBarAccessory.current }
+        }
+        try {
+            scene.render(0L).close()
+            assertEquals(setOf(1), selectedTabs)
+            val orb = checkNotNull(accessory)
+            orb.pull = { 0.5f }
+            assertEquals(-9f, with(Density(2f)) { accessoryOffset(orb) })
+            scene.render(16_000_000L).close()
+            assertSame(orb, accessory)
+        } finally { scene.close() }
+    }
+
     @Test fun mobileMaterialUsesTheOriginalPixelRadiusAndOrderedBlends() {
         val light = NavigationMaterial(false)
         val dark = NavigationMaterial(true)

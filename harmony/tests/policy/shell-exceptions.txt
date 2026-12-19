@@ -1,7 +1,6 @@
 # Platform bindings and pre-existing exceptions, grouped by path and count.
 # Remove entries as the shared implementation replaces them. New exceptions require explicit review.
 # Legacy URLs and fallback pages remain migration work.
-1 client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt Compose CouiGlassBottomBar
 1 client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt Compose rememberCouiPageBackdrop
 1 client/src/ohosMain/kotlin/PhoneApp.kt Compose PhoneApp
 1 host/entry/src/main/ets/pages/Index.ets ArkUI @Component

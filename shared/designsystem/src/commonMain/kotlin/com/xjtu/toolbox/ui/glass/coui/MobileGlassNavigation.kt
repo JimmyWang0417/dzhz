@@ -3,6 +3,15 @@ package com.xjtu.toolbox.ui.glass.coui
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.unit.Density
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.xjtu.toolbox.ui.glass.CouiGlassBarBackdrop
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +43,57 @@ internal fun PointerEvent.isSyntheticRelease(): Boolean =
         !it.pressed && (!it.previousPressed ||
             (it.isConsumed && it.uptimeMillis == it.previousUptimeMillis && it.position == it.previousPosition))
     }
+
+internal fun Density.accessoryOffset(orb: GlassBarAccessory) = -orb.pull() * AccessoryPull.toPx()
+
+internal class MobileBarSurface(
+    val insets: WindowInsets,
+    val row: Modifier = Modifier,
+    val recordedOrb: Modifier = Modifier,
+    val isCancelled: (PointerEvent) -> Boolean = { it.isSyntheticRelease() },
+    val feedback: @Composable Modifier.(MutableInteractionSource) -> Modifier = { this },
+    val menu: @Composable (Dp, @Composable () -> Unit) -> Unit,
+)
+
+internal interface MobileBarRenderer : CouiGlassBarBackdrop {
+    @Composable
+    fun Surface(orb: GlassBarAccessory, paired: Boolean, dark: Boolean, content: @Composable (MobileBarSurface) -> Unit)
+}
+
+/** Layer-backed renderers supply only the sampled layers and base color. */
+internal interface LayerBarRenderer : MobileBarRenderer {
+    val layers: List<Backdrop>
+    val base: Color
+
+    @Composable
+    override fun Surface(orb: GlassBarAccessory, paired: Boolean, dark: Boolean, content: @Composable (MobileBarSurface) -> Unit) {
+        val pages = layers
+        val source = pages.singleOrNull() ?: rememberCombinedBackdrop(*pages.toTypedArray())
+        val material = remember(dark) { NavigationMaterial(dark) }
+        val glass = Modifier.drawBackdrop(
+            backdrop = source,
+            onDrawBehind = { drawRect(base) },
+            shape = { CircleShape },
+            effects = { blur(material.blurRadiusPx, TileMode.Mirror) },
+            onDrawSurface = {
+                drawRect(material.firstColor, blendMode = material.firstMode)
+                drawRect(material.secondColor, blendMode = material.secondMode)
+            },
+        )
+        content(MobileBarSurface(
+            WindowInsets.navigationBars,
+            recordedOrb = Modifier.graphicsLayer {
+                translationX = accessoryOffset(orb)
+                val scale = orb.scale()
+                scaleX = scale
+                scaleY = scale
+                alpha = orb.alpha()
+            }.then(glass),
+        ) { width, items ->
+            Box(Modifier.width(width).fillMaxHeight().then(glass)) { items() }
+        })
+    }
+}
 
 /** Both renderers decorate the same menu and accessory. Only the surface passes differ. */
 @Composable
@@ -76,7 +136,7 @@ internal fun MobileGlassNavigation(
             if (accessory != null) {
                 Box(
                     Modifier.align(Alignment.CenterEnd).size(GlassMenuHeight).graphicsLayer {
-                        translationX = -orb.pull() * AccessoryPull.toPx()
+                        translationX = accessoryOffset(orb)
                     },
                     contentAlignment = Alignment.Center,
                 ) {

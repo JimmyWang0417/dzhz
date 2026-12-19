@@ -73,8 +73,23 @@ fun NavigationBar(
     // 宿主接缝：允许 -1（无高亮），原厂为 selectedIndex in items.indices
     require(itemCount > 0 && selectedIndex in -1 until itemCount)
     val paired = accessory != null
-    val renderer = remember(paired) { if (paired) CouiFloatingRenderer.pair() else CouiFloatingRenderer.standalone() }
     val orb = remember { GlassBarAccessory() }
+    AndroidBarSurface(backdrop, paired, dark, orb, lightColor, themeTint, capsuleShape) { paint ->
+        MobileGlassNavigation(
+            modifier, paint.insets, itemCount, selectedIndex, dark, orb, accessory, itemContent, onSelection,
+            paint.row, paint.recordedOrb, paint.isCancelled, paint.feedback, paint.menu,
+        )
+    }
+}
+
+@Composable
+internal fun AndroidBarSurface(
+    backdrop: CouiBackdrop, paired: Boolean, dark: Boolean, orb: GlassBarAccessory,
+    lightColor: Color = Color.White, themeTint: Color = CouiTheme.materialTintFor(dark),
+    capsuleShape: Shape = CouiCapsuleShape,
+    draw: @Composable (MobileBarSurface) -> Unit,
+) {
+    val renderer = remember(paired) { if (paired) CouiFloatingRenderer.pair() else CouiFloatingRenderer.standalone() }
     val density = LocalDensity.current
     val contour = LocalCouiContourGlowEnabled.current
     val material = remember(dark, lightColor, themeTint, density) { navigationMaterial(dark, lightColor, themeTint, density) }
@@ -87,7 +102,7 @@ fun NavigationBar(
     var menuBounds by remember { mutableStateOf(Rect.Zero) }
     // 附件主体：贴着胶囊右边、和胶囊等高的一个圆。位置不跟胶囊的跟手位移走，胶囊被拖过来时两块会自己融上
     fun orbSurface(): CouiFloatingSurface {
-        val left = menuBounds.right + with(density) { AccessoryGap.toPx() - orb.pull() * AccessoryPull.toPx() }
+        val left = menuBounds.right + with(density) { AccessoryGap.toPx() + accessoryOffset(orb) }
         val scale = orb.scale()
         return CouiFloatingSurface(Rect(left, menuBounds.top, left + menuBounds.height, menuBounds.bottom),
             scale, scale, cornerWeight = 2f, alpha = orb.alpha())
@@ -105,10 +120,9 @@ fun NavigationBar(
             surface(menuBounds, menuMotion, menuPress)
         }
     }
-    MobileGlassNavigation(
-        modifier, WindowInsets.tappableElement, itemCount, selectedIndex, dark, orb, accessory,
-        itemContent, onSelection,
-        rowSurface = Modifier.onGloballyPositioned { rowCoordinates = it }.then(surfaces),
+    draw(MobileBarSurface(
+        WindowInsets.tappableElement,
+        row = Modifier.onGloballyPositioned { rowCoordinates = it }.then(surfaces),
         recordedOrb = Modifier.drawWithContent { orbLayer.record { } },
         isCancelled = { it.isCouiTouchCancelled() },
         feedback = { couiNavigationFeedback(dark, it) },
@@ -119,7 +133,7 @@ fun NavigationBar(
             onBounds = { node -> rowCoordinates?.let { menuBounds = it.localBoundingBoxOf(node, false) } },
             content = content,
         )
-    }
+    })
 }
 
 /**

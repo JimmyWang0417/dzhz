@@ -1,4 +1,3 @@
-// 玻璃底栏只有 Android 的 COUI 实现；其它平台由 `glassNavStyle` 判成经典，走 ClassicBottomBar。
 package com.xjtu.toolbox.ui.glass
 
 import androidx.compose.foundation.layout.RowScope
@@ -41,8 +40,7 @@ val LocalGlassBarAccessory = staticCompositionLocalOf<GlassBarAccessory?> { null
 /**
  * 悬浮玻璃底栏：整条交给 COUI 的 `NavigationBar` 移植（材质、投影、拖动形变、融球）。
  *
- * 只有 Android 有 COUI 材质；其它平台 [couiGlassBarSupported] 为 false，这里直接什么都不画
- * （那些平台的玻璃风格本来就没启用）。
+ * Android 提供 COUI 浮层，支持图层采样的平台也可使用共享底栏。无后端时由上层选择经典底栏。
  *
  * @param selectedIndex 选中那一格的序号。**-1 = 一格都不高亮**（当前页不属于任何一格时就是这样）。
  * @param accessory 胶囊右边的圆形附件；玻璃主体见 [GlassBarAccessory]。

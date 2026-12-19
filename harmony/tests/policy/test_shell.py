@@ -19,6 +19,18 @@ class ShellChecks(unittest.TestCase):
                 self.assertNotIn("actual fun rememberCouiGlassBarBackdrop", source.read_text())
 
 
+    def test_bottom_bar_uses_shared_slot_and_selection_binding(self):
+        design = ROOT.parent / "shared/designsystem/src"
+        common = next(design.rglob("CouiGlassBarSeam.kt")).read_text()
+        self.assertIn("tabs[index].content(this, selected)", common)
+        self.assertIn("onSelection = onTabSelected", common)
+        for folder in [design, ROOT / "client/src/ohosMain/kotlin"]:
+            for source in folder.rglob("CouiGlassBarSeam.*.kt"):
+                self.assertNotIn("actual fun CouiGlassBottomBar", source.read_text())
+        host = (ROOT / "client/src/ohosMain/kotlin/CouiGlassBarSeam.ohos.kt").read_text()
+        for token in ("GlassTab", "selectedIndex", "AccessoryPull", "MobileGlassNavigation("):
+            self.assertNotIn(token, host)
+
     def test_only_approved_launcher_template_is_a_system_form(self):
         for name in ('NoticeCard', 'TodoCard', 'BalanceCard', 'ScheduleCard', 'TwoDayCard', 'SmartCard', 'StackCard',
                      'DayColumn', 'BalanceBody', 'TodoBody', 'TwoDayBody'):

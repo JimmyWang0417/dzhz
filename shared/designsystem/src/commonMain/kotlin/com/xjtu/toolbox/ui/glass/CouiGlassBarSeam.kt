@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import com.xjtu.toolbox.ui.glass.coui.MobileBarRenderer
+import com.xjtu.toolbox.ui.glass.coui.MobileGlassNavigation
+import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 
 /**
  * 页面内容的采样源。Android 由 COUI 的 `CouiBackdrop` 实现（GraphicsLayer 录制 + 逐帧重绘），
@@ -68,27 +71,36 @@ fun rememberCouiGlassBarBackdrop(): CouiGlassBarBackdrop? {
     return remember(shell) { shell.createBarBackdrop() }
 }
 
-/**
- * 整条 COUI 底栏：Android 的 actual 是 COUI-Kit `NavigationBar` 的移植——`CouiFloatingRenderer`
- * 材质与融球、Skia 材质滤镜、网格投影、`CouiTouchMotion` 拖动形变与 `CouiPressMotion` 按压，
- * 手势规则照原厂；格子排法是本 App 的（选中格展开出文字，底下一枚药丸跟着滑）。
- *
- * 只在 [couiGlassBarSupported] 为真且 [backdrop] 非 null 时由 `GlassBottomTabs` 调用；
- * 其它平台的 actual 是空实现，永远不会到达。
- *
+/** 两端只提供材质和原生触摸反馈。标签绑定、布局和附件动画由共享底栏负责。
  * @param tabs 底栏各格
  * @param selectedIndex 选中格序号，-1 = 一格都不高亮（移植时放宽的宿主接缝，原厂不允许 -1）
  * @param accessory 胶囊右边的圆形附件，见 [GlassBarAccessory]
  */
 @Composable
-expect fun CouiGlassBottomBar(
+fun CouiGlassBottomBar(
     backdrop: CouiGlassBarBackdrop,
     tabs: List<GlassTab>,
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     accessory: (@Composable () -> Unit)? = null,
-)
+) {
+    val renderer = backdrop as? MobileBarRenderer ?: return
+    val dark = LocalIsDarkTheme.current
+    val orb = remember { GlassBarAccessory() }
+    renderer.Surface(orb, accessory != null, dark) { surface ->
+        MobileGlassNavigation(
+            modifier, surface.insets, tabs.size, selectedIndex, dark, orb, accessory,
+            itemContent = { index, selected -> tabs[index].content(this, selected) },
+            onSelection = onTabSelected,
+            rowSurface = surface.row,
+            recordedOrb = surface.recordedOrb,
+            isCancelled = surface.isCancelled,
+            feedback = surface.feedback,
+            menu = surface.menu,
+        )
+    }
+}
 
 /** 供宿主把采样源一路传到底栏；null 时玻璃底栏不画。 */
 val LocalCouiGlassBarBackdrop = staticCompositionLocalOf<CouiGlassBarBackdrop?> { null }
