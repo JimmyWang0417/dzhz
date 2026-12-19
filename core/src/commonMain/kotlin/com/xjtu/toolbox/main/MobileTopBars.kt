@@ -169,11 +169,8 @@ fun MainTopBar(
     glassStyle: Boolean,
     /** COUI 折叠行为：主 tab 的 COUI 大字顶栏用它（首页/子页不用）。 */
     couiScrollBehavior: CouiTopBarScrollBehavior?,
-    agentTitle: String,
-    agentNavIcon: (@Composable () -> Unit)?,
-    agentActions: (@Composable RowScope.() -> Unit)?,
-    courseActions: (@Composable RowScope.() -> Unit)?,
-    courseBottomContent: (@Composable () -> Unit)?,
+    agent: AgentPageHeader,
+    schedule: ScheduleHeader,
     /** 学辅 tab：标题下面挂常驻搜索 + 排序胶囊（与日程的分段控件同一个槽位）。 */
     toolsSearchBar: (@Composable () -> Unit)?,
     onScan: ((ZoomOrigin) -> Unit)?,
@@ -188,19 +185,19 @@ fun MainTopBar(
     if (selectedTab == null || selectedTab == BottomTab.HOME) return
     if (selectedTab == BottomTab.PIDAI) {
         CouiPageTopAppBar(
-            title = agentTitle,
+            title = agent.title,
             // 没有标题（新对话）时钉成收起态：大标题那一行是空的，展开只是多一行空白
-            pinned = agentTitle.isBlank(),
+            pinned = agent.title.isBlank(),
             scrollBehavior = couiScrollBehavior,
             color = color,
             pageBackdrop = LocalCouiPageBackdrop.current,
-            navigationIcon = { agentNavIcon?.invoke() },
-            actions = { agentActions?.invoke(this) },
+            navigationIcon = { agent.navIcon?.invoke() },
+            actions = { agent.actions?.invoke(this) },
         )
         return
     }
     val title = when (selectedTab) {
-        BottomTab.PIDAI -> agentTitle
+        BottomTab.PIDAI -> agent.title
         BottomTab.TOOLS -> ZYXF_TITLE
         else -> selectedTab.label
     }
@@ -230,11 +227,11 @@ fun MainTopBar(
             color = color,
             scrollBehavior = couiScrollBehavior,
             pageBackdrop = pageBackdrop,
-            actions = { courseActions?.invoke(this) },
+            actions = { schedule.actions?.invoke(this) },
             bottomContent = {
                 // 分段条和顶栏是一整块玻璃，走顶栏采样源
                 CompositionLocalProvider(com.xjtu.toolbox.ui.glass.LocalOnGlassBar provides (pageBackdrop != null)) {
-                    courseBottomContent?.invoke()
+                    schedule.bottomContent?.invoke()
                 }
             },
         )

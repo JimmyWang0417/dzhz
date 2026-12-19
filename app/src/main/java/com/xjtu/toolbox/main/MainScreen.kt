@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.offset
@@ -66,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.account.AccountManager
-import com.xjtu.toolbox.agent.AgentOverlays
 import com.xjtu.toolbox.agent.AgentInsightEngine
 import com.xjtu.toolbox.agent.AgentInsightHub
 import com.xjtu.toolbox.agent.AgentPendingPrompt
@@ -220,8 +218,8 @@ internal fun MainScreen(
     val glassStyle = navBarStyle == CredentialStore.NAV_STYLE_FLOATING
 
     // COURSES / PIDAI tab 的标题与顶栏按钮，由各自的页面反向送上来
-    val headers = remember { HeaderSlots() }
-    val agentOverlays = remember { AgentOverlays() }
+    val agentHeader = remember { AgentPageHeader() }
+    val scheduleHeader = remember { ScheduleHeader() }
 
     if (demo == null) MainSessionRefresh(loginState)
 
@@ -330,11 +328,7 @@ internal fun MainScreen(
                     BottomTab.PROFILE -> profileScrollBehavior
                     else -> null
                 },
-                agentTitle = headers.agentTitle,
-                agentNavIcon = headers.agentNavIcon,
-                agentActions = headers.agentActions,
-                courseActions = headers.schedule.actions,
-                courseBottomContent = headers.schedule.bottomContent,
+                agent = agentHeader, schedule = scheduleHeader,
                 toolsSearchBar = toolsSearchBar,
                 onScan = { source -> openQrScan(source, router, qr, seamlessOpener, density) },
                 onSettings = { router.open(AppRoute.Settings) },
@@ -361,7 +355,7 @@ internal fun MainScreen(
         // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
         overlays = { handles ->
             // 小岱的历史对话侧栏和设置页：盖住顶栏和底栏
-            if (selectedTab() == BottomTab.PIDAI) agentOverlays.Content()
+            if (selectedTab() == BottomTab.PIDAI) agentHeader.overlays.Content()
             QrLoginReveal(qr, accountManager, router, onQrLoginOverlayChanged)
         },
         // 壳级弹层：反馈邀请与「密码可能已变更」
@@ -436,19 +430,16 @@ internal fun MainScreen(
                         )
                     }
 
-                    BottomTab.PIDAI -> AndroidAgentScreen(
-                        demo = demo,
-                        loginState = loginState,
-                        onNavigate = router::open,
-                        // 输入栏钉在底边，要让开浮在上面的底栏
-                        extraBottomPadding = insets.bottomBarReserve,
-                        contentTopPadding = insets.contentTopPadding,
-                        scrollBehavior = agentScrollBehavior,
-                        onTitleChange = { headers.agentTitle = it },
-                        onActionsChange = { headers.agentActions = it },
-                        onNavIconChange = { headers.agentNavIcon = it },
-                        overlays = agentOverlays,
-                    )
+                    BottomTab.PIDAI -> MobileAgentPage(
+                        agentScrollBehavior, onBack = { tabs.select(BottomTab.HOME) },
+                        tabHeader = agentHeader, tabTopPadding = insets.contentTopPadding,
+                    ) { header, top ->
+                        AndroidAgentScreen(
+                            demo = demo, loginState = loginState, onNavigate = router::open,
+                            extraBottomPadding = insets.bottomBarReserve, contentTopPadding = top,
+                            scrollBehavior = agentScrollBehavior, header = header,
+                        )
+                    }
 
                     BottomTab.COURSES -> CoursesTab(
                         loginState = loginState,
@@ -457,7 +448,7 @@ internal fun MainScreen(
                         scrollBehavior = coursesScrollBehavior,
                         extraBottomPadding = insets.bottomBarReserve,
                         contentTopPadding = insets.contentTopPadding,
-                        header = headers.schedule,
+                        header = scheduleHeader,
                     )
 
                     BottomTab.TOOLS -> if (zyxfVm != null) ZyxfTabContent(
@@ -508,14 +499,6 @@ private class QrReveal {
     var show by mutableStateOf(false)
     var source by mutableStateOf<ZoomOrigin?>(null)
     val progress = androidx.compose.animation.core.Animatable(0f)
-}
-
-/** 各 tab 把自己的标题与顶栏按钮反向送给顶栏：PIDAI 的标题与按钮、COURSES 的副标题与表头槽位。 */
-private class HeaderSlots {
-    var agentTitle by mutableStateOf("")
-    var agentActions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
-    var agentNavIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
-    val schedule = ScheduleHeader()
 }
 
 /** 小岱球的点按 / 长按，以及共享壳点某一格的统一回调。 */

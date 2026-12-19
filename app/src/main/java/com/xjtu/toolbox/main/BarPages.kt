@@ -1,22 +1,16 @@
 package com.xjtu.toolbox.main
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +33,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.kyant.backdrop.backdrops.LayerBackdrop
-import com.xjtu.toolbox.agent.AgentOverlays
 import com.xjtu.toolbox.agent.AgentScreen
 import com.xjtu.toolbox.agent.AndroidAgentHost
 import com.xjtu.toolbox.agent.AndroidPidaiHero
@@ -80,10 +73,7 @@ internal fun AndroidAgentScreen(
     contentTopPadding: Dp,
     /** 宿主 COUI 大标题顶栏的折叠行为，挂到对话列表上。 */
     scrollBehavior: CouiTopBarScrollBehavior? = null,
-    onTitleChange: (String) -> Unit,
-    onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit,
-    onNavIconChange: ((@Composable () -> Unit)?) -> Unit,
-    overlays: AgentOverlays,
+    header: AgentPageHeader,
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
@@ -102,10 +92,10 @@ internal fun AndroidAgentScreen(
         pushPreferences = if (demo == null) ({ com.xjtu.toolbox.agent.PidaiPushPreferences() }) else null,
         extraBottomPadding = extraBottomPadding,
         scrollBehavior = scrollBehavior,
-        onTitleChange = onTitleChange,
-        onActionsChange = onActionsChange,
-        onNavIconChange = onNavIconChange,
-        overlays = overlays,
+        onTitleChange = header.onTitleChange,
+        onActionsChange = header.onActionsChange,
+        onNavIconChange = header.onNavIconChange,
+        overlays = header.overlays,
         onNavigate = onNavigate,
         contentTopPadding = contentTopPadding,
         localPromptInbox = localPromptInbox,
@@ -123,28 +113,18 @@ internal fun AgentRoutePage(
     localPromptInbox: com.xjtu.toolbox.agent.AgentPendingPrompt.LocalInbox? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    var title by remember { mutableStateOf("") }
-    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-    var navIcon by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    val overlays = remember { AgentOverlays() }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    Box(Modifier.fillMaxSize()) {
-    StandaloneAgent(title, navIcon, actions, scrollBehavior, onBack, inHoverPanel) { topPadding ->
+    MobileAgentPage(scrollBehavior, onBack, inHoverPanel) { header, topPadding ->
         AndroidAgentScreen(
             loginState = loginState,
             onNavigate = onNavigate,
             extraBottomPadding = tabBottomPadding,
             contentTopPadding = topPadding,
             scrollBehavior = scrollBehavior,
-            onTitleChange = { title = it },
-            onActionsChange = { actions = it },
-            onNavIconChange = { navIcon = it },
-            overlays = overlays,
+            header = header,
             demo = demo,
             localPromptInbox = localPromptInbox,
         )
-    }
-    overlays.Content()
     }
 }
 

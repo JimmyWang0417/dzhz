@@ -555,12 +555,13 @@ internal fun PhoneApp(rootBack: RootBack) {
                     val detailScroll = key(detail) { rememberCouiTopAppBarScrollBehavior() }
                     fun scrollFor(tab: ShellTab?) = scrolls[tab?.id] ?: detailScroll
                     val scheduleHeader = remember(schedule) { ScheduleHeader() }
-                    var agentActions by remember(detail) { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-                    var leading by remember(detail) { mutableStateOf<(@Composable () -> Unit)?>(null) }
-                    var agentTitle by remember(detail) { mutableStateOf("") }
+                    val agentHeader = remember { AgentPageHeader() }
                     val shellInsets = mobileShellWindowInsets()
                     AppShell(
                         nav = nav,
+                        overlays = {
+                            if (BottomTab.of(nav.selected?.id) == BottomTab.PIDAI) agentHeader.overlays.Content()
+                        },
                         sheets = {
                             if (nav.selected != null) FeedbackPromptSheet(AppFeedbackSource, PHONE_CODE, PHONE_VERSION)
                         },
@@ -594,11 +595,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                 selectedTab = BottomTab.of(selected?.id),
                                 glassStyle = glass,
                                 couiScrollBehavior = scrollFor(selected),
-                                agentTitle = agentTitle,
-                                agentNavIcon = leading ?: { BackButton(::back) },
-                                agentActions = agentActions,
-                                courseActions = scheduleHeader.actions,
-                                courseBottomContent = scheduleHeader.bottomContent,
+                                agent = agentHeader, schedule = scheduleHeader,
                                 toolsSearchBar = { ZyxfTabHeader(study) },
                                 onScan = { open(AppRoute.QrScan) },
                                 onSettings = { open(AppRoute.Settings) },
@@ -853,9 +850,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 },
                                             )
                                         }
-                                        current == AppRoute.Agent -> StandaloneAgent(
-                                            agentTitle, leading, agentActions, scrollBehavior, ::back,
-                                        ) { inset ->
+                                        current == AppRoute.Agent -> MobileAgentPage(
+                                            scrollBehavior, ::back, tabHeader = agentHeader.takeIf { tab != null },
+                                            tabTopPadding = top,
+                                        ) { header, inset ->
                                             val pickerScope = rememberCoroutineScope()
                                             var choosing by remember(agent) { mutableStateOf(false) }
                                             val picker = AgentImagePicker { room, onPicked ->
@@ -875,9 +873,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             AgentScreen(
                                                 host = agent, onNavigate = ::open, extraBottomPadding = bottom,
                                                 imagePicker = picker, voiceInput = voice,
-                                                onTitleChange = { agentTitle = it }, scrollBehavior = scrollBehavior,
+                                                onTitleChange = header.onTitleChange, scrollBehavior = scrollBehavior,
+                                                overlays = header.overlays,
                                                 session = androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = agentOwner) { agent.createSession() },
-                                                contentTopPadding = inset, onActionsChange = { agentActions = it }, onNavIconChange = { leading = it },
+                                                contentTopPadding = inset, onActionsChange = header.onActionsChange, onNavIconChange = header.onNavIconChange,
                                             )
                                         }
                                         current == AppRoute.Settings -> {

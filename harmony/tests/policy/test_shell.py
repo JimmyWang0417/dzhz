@@ -44,6 +44,18 @@ class ShellChecks(unittest.TestCase):
         backends = [path for path in design.rglob('*.kt') if 'actual fun rememberCouiPageBackdrop(' in path.read_text()]
         self.assertCountEqual([path.relative_to(design).parts[0] for path in backends], ['androidMain', 'skikoMain'])
 
+    def test_chat_full_window_overlays_belong_to_the_shared_mobile_page(self):
+        android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main'
+        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        common = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt').read_text()
+        for host in (phone, (android / 'BarPages.kt').read_text()):
+            self.assertIn('MobileAgentPage(', host)
+            self.assertIn('overlays = header.overlays', host)
+            self.assertNotIn('AgentOverlays()', host)
+        page = common.split('fun MobileAgentPage(', 1)[1].split('class ScheduleHeader', 1)[0]
+        self.assertLess(page.index('MobileStandalonePage('), page.index('header.overlays.Content()'))
+        self.assertIn('if (!inHoverPanel) BackButton(onBack)', page)
+
     def test_mobile_schedule_and_accounts_use_the_shared_entry(self):
         android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
         phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()

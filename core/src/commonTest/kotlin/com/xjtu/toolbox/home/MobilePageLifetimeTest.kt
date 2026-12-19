@@ -12,6 +12,11 @@ import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.main.rememberMobilePageOwner
 import com.xjtu.toolbox.main.MobileLoginSession
 import com.xjtu.toolbox.main.MobileRouteContent
+import com.xjtu.toolbox.main.MobileAgentPage
+import com.xjtu.toolbox.main.AgentPageHeader
+import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
@@ -36,6 +41,51 @@ class MobilePageLifetimeTest {
         override fun remove(index: Int, count: Int) {}
         override fun move(from: Int, to: Int, count: Int) {}
         override fun onClear() {}
+    }
+
+    @Test fun chatTabUsesItsHostInsetAndNeverSharesActionsWithAnotherOwner() = runBlocking {
+        val host = Recomposer(coroutineContext)
+        val composition = Composition(EmptyTree(), host)
+        val scroll = object : CouiTopBarScrollBehavior {
+            override val nestedScrollConnection = object : NestedScrollConnection {}
+        }
+        val first = AgentPageHeader()
+        val second = AgentPageHeader()
+        fun render(header: AgentPageHeader) {
+            composition.setContent {
+                MobileAgentPage(scroll, { error("An embedded tab cannot pop the stack") },
+                    tabHeader = header, tabTopPadding = 47.dp,
+                ) { actual, padding ->
+                    assertSame(header, actual)
+                    assertEquals(47.dp, padding)
+                    DisposableEffect(actual) {
+                        actual.onNavIconChange { }
+                        actual.onActionsChange { }
+                        onDispose {
+                            actual.onNavIconChange(null)
+                            actual.onActionsChange(null)
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            render(first)
+            first.onTitleChange("first")
+            assertNotNull(first.navIcon)
+            assertNotNull(first.actions)
+            render(second)
+            assertNull(first.actions)
+            assertNull(first.navIcon)
+            assertEquals("", second.title)
+            assertNotSame(first.overlays, second.overlays)
+            assertNotNull(second.actions)
+        } finally {
+            composition.dispose()
+            host.cancel()
+        }
+        assertNull(second.navIcon)
+        assertNull(second.actions)
     }
 
     @Test fun ungatedEntriesNeverReadAccountsOrProbeNetwork() = runBlocking {

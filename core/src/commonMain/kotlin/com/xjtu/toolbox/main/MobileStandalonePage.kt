@@ -2,6 +2,8 @@ package com.xjtu.toolbox.main
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.xjtu.toolbox.agent.AgentOverlays
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,40 +48,62 @@ fun MobileStandalonePage(
     }
 }
 
+/** One instance per chat surface. Never retain page actions in a different chat or account. */
+class AgentPageHeader {
+    var title by mutableStateOf("")
+        private set
+    var navIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
+        private set
+    var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
+        private set
+    val overlays = AgentOverlays()
+    val onTitleChange: (String) -> Unit = { title = it }
+    val onNavIconChange: ((@Composable () -> Unit)?) -> Unit = { navIcon = it }
+    val onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit = { actions = it }
+}
+
+/** A tab uses the shell header and its full-window overlay slot. The standalone page owns both. */
 @Composable
-fun StandaloneAgent(
-    title: String,
-    navIcon: (@Composable () -> Unit)?,
-    actions: (@Composable RowScope.() -> Unit)?,
+fun MobileAgentPage(
     scrollBehavior: CouiTopBarScrollBehavior,
     onBack: () -> Unit,
     inHoverPanel: Boolean = false,
-    content: @Composable (Dp) -> Unit,
+    tabHeader: AgentPageHeader? = null,
+    tabTopPadding: Dp = 0.dp,
+    content: @Composable (AgentPageHeader, Dp) -> Unit,
 ) {
-    MobileStandalonePage(
-        topBar = { glass ->
-            CouiPageTopAppBar(
-                title = title,
-                pinned = title.isBlank(),
-                color = glassBarColor(glass),
-                scrollBehavior = scrollBehavior,
-                pageBackdrop = couiPageBackdropFor(glass),
-                navigationIcon = {
-                    val customNav = navIcon
-                    if (!inHoverPanel || customNav != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (!inHoverPanel) BackButton(onBack)
-                            customNav?.invoke()
+    if (tabHeader != null) {
+        content(tabHeader, tabTopPadding)
+        return
+    }
+    val header = remember { AgentPageHeader() }
+    Box(Modifier.fillMaxSize()) {
+        MobileStandalonePage(
+            topBar = { glass ->
+                CouiPageTopAppBar(
+                    title = header.title,
+                    pinned = header.title.isBlank(),
+                    color = glassBarColor(glass),
+                    scrollBehavior = scrollBehavior,
+                    pageBackdrop = couiPageBackdropFor(glass),
+                    navigationIcon = {
+                        val customNav = header.navIcon
+                        if (!inHoverPanel || customNav != null) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!inHoverPanel) BackButton(onBack)
+                                customNav?.invoke()
+                            }
                         }
-                    }
-                },
-                actions = { actions?.invoke(this) },
-            )
-        },
-    ) { topPadding, _ -> content(topPadding) }
+                    },
+                    actions = { header.actions?.invoke(this) },
+                )
+            },
+        ) { topPadding, _ -> content(header, topPadding) }
+        header.overlays.Content()
+    }
 }
 
 class ScheduleHeader {
