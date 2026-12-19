@@ -39,6 +39,9 @@ interface DownloadTaskDao {
     @Query("SELECT * FROM download_tasks ORDER BY createTime DESC")
     suspend fun getAll(): List<DownloadTaskEntity>
 
+    @Query("SELECT * FROM download_tasks WHERE id = :id")
+    suspend fun getById(id: Long): DownloadTaskEntity?
+
     @Query("SELECT * FROM download_tasks WHERE status IN ('downloading', 'paused', 'pending') ORDER BY createTime DESC")
     suspend fun getActiveTasks(): List<DownloadTaskEntity>
 

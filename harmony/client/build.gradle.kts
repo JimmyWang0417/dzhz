@@ -140,6 +140,7 @@ kotlin {
     ohosArm64().also { target ->
         target.compilations.getByName("main").cinterops.create("textbookCharset")
         target.compilations.getByName("main").cinterops.create("snapshotLock")
+        target.compilations.getByName("main").cinterops.create("replayRdb")
         target.binaries.sharedLib(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)) {
             baseName = "kn"
             export("org.jetbrains.compose.export:export:$cmp")

@@ -1,0 +1,52 @@
+package = com.xjtu.toolbox.harmony.rdb
+linkerOpts = -lnative_rdb_ndk.z
+---
+#include <database/rdb/relational_store.h>
+#include <stdlib.h>
+
+static inline void *replay_open(const char *dir, const char *name) {
+    OH_Rdb_Config config = {0};
+    config.selfSize = sizeof(config);
+    config.dataBaseDir = dir;
+    config.storeName = name;
+    config.securityLevel = S3;
+    config.area = RDB_SECURITY_AREA_EL2;
+    int error = -1;
+    OH_Rdb_Store *db = OH_Rdb_GetOrOpen(&config, &error);
+    if (error && db) OH_Rdb_CloseStore(db);
+    return error ? NULL : db;
+}
+static inline int replay_close(void *db) { return OH_Rdb_CloseStore(db); }
+static inline int replay_begin(void *db) { return OH_Rdb_BeginTransaction(db); }
+static inline int replay_commit(void *db) { return OH_Rdb_Commit(db); }
+static inline int replay_rollback(void *db) { return OH_Rdb_RollBack(db); }
+static inline int replay_exec(void *db, const char *sql) { return OH_Rdb_Execute(db, sql); }
+static inline void *replay_query(void *db, const char *sql) { return OH_Rdb_ExecuteQuery(db, sql); }
+static inline int replay_count(void *raw) {
+    OH_Cursor *c = raw;
+    int count = -1;
+    return c->getRowCount(c, &count) ? -1 : count;
+}
+static inline int replay_next(void *raw) {
+    OH_Cursor *c = raw;
+    return c->goToNextRow(c);
+}
+static inline int replay_long(void *raw, int col, int64_t *out) {
+    OH_Cursor *c = raw;
+    return c->getInt64(c, col, out);
+}
+static inline unsigned char *replay_text(void *raw, int col) {
+    OH_Cursor *c = raw;
+    size_t n = 0;
+    if (c->getSize(c, col, &n) || n > 16777216) return NULL;
+    unsigned char *text = calloc(n + 1, 1);
+    if (text && c->getText(c, col, (char *)text, (int)n + 1)) {
+        free(text);
+        return NULL;
+    }
+    return text;
+}
+static inline int replay_destroy(void *raw) {
+    OH_Cursor *c = raw;
+    return c->destroy(c);
+}

@@ -7,6 +7,7 @@ import com.xjtu.toolbox.util.formatTwoDigits
 import kotlinx.serialization.Serializable
 
 /** 下载任务的共享模型（字段与 Room 表 `download_tasks` 逐列同名同序）。 */
+@Serializable
 data class DownloadTask(
     val id: Long = 0,
     val activityId: Int,

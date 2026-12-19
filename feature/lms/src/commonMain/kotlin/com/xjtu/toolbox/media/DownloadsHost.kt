@@ -37,7 +37,7 @@ interface DownloadsHost {
     /**
      * 一句要告诉用户的话（动作没做成 / 取数失败）：屏把它弹出来（一次性提示弹窗）。
      *
-     * 默认空流 —— **本机那一份永远不发**（它没有「会失败」的远端动作）；serve 那一份用它报 `409`
+     * 默认空流。本地队列报告存储故障，serve 报告 `409`
      * （「这条任务是『已完成』，现在这个动作对它没有意义」）与网络故障。
      */
     val notices: Flow<String> get() = emptyFlow()
@@ -74,3 +74,5 @@ data class DownloadsSnapshot(
     /** 读取失败时保留上次成功的列表和选择。 */
     val isFresh: Boolean = true,
 )
+
+internal const val DOWNLOAD_STORAGE_ERROR = "下载记录读写失败，请检查可用空间后重试。"

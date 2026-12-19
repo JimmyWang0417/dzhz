@@ -35,6 +35,18 @@ class ApprovalBoundaries(unittest.TestCase):
                 expected = {'H19b'} if path in (main/'ets/pages/BleGatt.ets', main/'module.json5') else set()
                 self.assertEqual(violations(path.read_text()), expected)
 
+    def test_h08b_native_rdb_is_only_used_by_replay_storage(self):
+        src = ROOT / 'client/src'
+        native = re.compile(r'OH_Rdb_|native_rdb_ndk|database/rdb/|com\.xjtu\.toolbox\.harmony\.rdb\b|\bReplayRdb\b')
+        uses = {p.name for p in src.rglob('*')
+                if p.suffix in ('.kt', '.def', '.c', '.h', '.cpp') and native.search(p.read_text())}
+        self.assertEqual(uses, {'replayRdb.def', 'ReplayRdb.ohos.kt', 'ReplayDownloads.ohos.kt'})
+        binding = (src / 'ohosMain/kotlin/ReplayDownloads.ohos.kt').read_text()
+        self.assertIn('db = ReplayRdb(partition, scope.coroutineContext.job)', binding)
+        self.assertIn('accounts.withIdentityLock(commit)', binding)
+        self.assertIn('lmsReplayTaskActivity(it.videoUrl) == it.activityId', binding)
+        self.assertNotIn('JsonDownloadTaskStore(', binding)
+
     def test_ble_is_a_foreground_transport_only(self):
         import json
         main = ROOT / 'host/entry/src/main'

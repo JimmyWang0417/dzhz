@@ -33,6 +33,7 @@ import platform.posix.memcpy
 // ArkTS owns Web, the picker and all system prompts. Responses are delivered on the UI thread.
 object Host {
     lateinit var directory: String
+    lateinit var databaseDirectory: String
     val brandColor = androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.Color?>(null)
     private val outgoingLock = SynchronizedObject()
     private val outgoing = ArrayDeque<Pair<Int, ByteArray>>()
@@ -246,9 +247,10 @@ private class PhoneWindow(private val owner: RootBack) : SkikoWindow {
 }
 
 @CName("MainArkUIViewController")
-fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
+fun mainController(env: napi_env, directory: CPointer<ByteVar>?, database: CPointer<ByteVar>?): napi_value {
     if (currentBack != null) detachController()
     Host.directory = requireNotNull(directory).toKString()
+    Host.databaseDirectory = requireNotNull(database).toKString()
     com.xjtu.toolbox.platform.discardLegacyCampusCaches(Host.directory)
     initMainHandler(env)
     val rootBack = RootBack()

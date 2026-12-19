@@ -9,6 +9,8 @@ interface DownloadTaskStore {
     /** 全表（创建时间倒序）。 */
     suspend fun getAll(): List<DownloadTask>
 
+    suspend fun getById(id: Long): DownloadTask? = getAll().firstOrNull { it.id == id }
+
     /** 活跃任务：`downloading` / `paused` / `pending`（创建时间倒序）。 */
     suspend fun getActiveTasks(): List<DownloadTask>
 
@@ -32,6 +34,12 @@ interface DownloadTaskStore {
     suspend fun updateStatus(id: Long, status: String, errorMessage: String? = null)
 
     suspend fun updateProgress(id: Long, downloadedSize: Long, fileSize: Long)
+
+    /** Persist the latest checkpoint and its terminal or paused state together when supported. */
+    suspend fun saveCheckpoint(id: Long, progress: DownloadProgress?, status: String, error: String?) {
+        if (progress != null) updateProgress(id, progress.downloadedBytes, progress.totalBytes)
+        updateStatus(id, status, error)
+    }
 
     suspend fun updateSpeed(id: Long, speed: Long)
 

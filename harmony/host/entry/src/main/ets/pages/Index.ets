@@ -258,7 +258,7 @@ struct Index {
       this.video = new VideoSurfaces()
       registerVideoSurface(this.video)
       registerReportSurface()
-      this.controller = native.create(this.context().filesDir)
+      this.controller = native.create(this.context().filesDir, this.context().databaseDir)
     } catch (_) {
       this.error = '无法启动界面，请检查应用安装是否完整'
       return

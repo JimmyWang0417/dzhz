@@ -84,7 +84,6 @@ import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 import com.xjtu.toolbox.ui.glass.glassSource
 import com.xjtu.toolbox.ui.glass.glassTop
 import com.xjtu.toolbox.ui.glass.withoutTop
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -184,7 +183,14 @@ fun DownloadManagerScreen(
         if (host == null || taskRefreshes == null) return@LaunchedEffect
         taskRefreshes.trySend(Unit)
         taskRefreshes.receiveAsFlow().collect {
-            val snapshot = host.snapshot()
+            val snapshot = try {
+                host.snapshot()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = DOWNLOAD_STORAGE_ERROR
+                return@collect
+            }
             ensureActive()
             if (snapshot.isFresh) {
                 allTasks = snapshot.tasks
@@ -210,6 +216,19 @@ fun DownloadManagerScreen(
 
     LaunchedEffect(host) {
         host?.notices?.collect { notice = it }
+    }
+
+    fun runTaskAction(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+                loadTasks()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = DOWNLOAD_STORAGE_ERROR
+            }
+        }
     }
 
     fun deleteDownloads(failureMessage: String = DOWNLOAD_DELETION_FAILED, delete: suspend () -> Unit) {
@@ -432,7 +451,7 @@ fun DownloadManagerScreen(
                             GlobalControls(
                                 stats = stats!!,
                                 host = host,
-                                onRefresh = { loadTasks() },
+                                runTaskAction = ::runTaskAction,
                             )
                         }
                     }
@@ -470,16 +489,10 @@ fun DownloadManagerScreen(
                                         }
                                     },
                                     onPause = {
-                                        scope.launch {
-                                            host.pauseDownload(task.id)
-                                            loadTasks()
-                                        }
+                                        runTaskAction { host.pauseDownload(task.id) }
                                     },
                                     onResume = {
-                                        scope.launch {
-                                            host.resumeDownload(task.id)
-                                            loadTasks()
-                                        }
+                                        runTaskAction { host.resumeDownload(task.id) }
                                     },
                                     onLongPress = { if (!isDeleting) askDelete() },
                                     onPlay = onPlayTask?.let { play -> { play(task) } },
@@ -549,7 +562,10 @@ fun DownloadManagerScreen(
             DownloadDirInfoDialog(show = showDirInfo, dirInfo = dirInfo, videoDir = host?.videoDirPath)
 
             // 「没做成」那一句（见 [DownloadsHost.notices]）
-            DownloadNoticeDialog(message = notice, onDismiss = { notice = null })
+            DownloadNoticeDialog(message = notice, onDismiss = { notice = null }, onRetry = {
+                notice = null
+                loadTasks()
+            })
 
             pendingDelete?.let { request ->
                 OverlayDialog(show = true, title = request.title, onDismissRequest = { pendingDelete = null }) {
@@ -795,9 +811,8 @@ private fun Modifier.downloadCardClicks(onClick: () -> Unit, onLongPress: (() ->
 private fun GlobalControls(
     stats: DownloadStats,
     host: DownloadsHost,
-    onRefresh: () -> Unit,
+    runTaskAction: (suspend () -> Unit) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
@@ -828,11 +843,7 @@ private fun GlobalControls(
                 com.xjtu.toolbox.ui.components.TextLink(
                     text = "取消全部",
                     onClick = {
-                        scope.launch {
-                            host.cancelAll()
-                            delay(300)
-                            onRefresh()
-                        }
+                        runTaskAction { host.cancelAll() }
                     },
                     color = MiuixTheme.colorScheme.error,
                 )
@@ -841,11 +852,7 @@ private fun GlobalControls(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        scope.launch {
-                            host.pauseAll()
-                            delay(300)
-                            onRefresh()
-                        }
+                        runTaskAction { host.pauseAll() }
                     },
                     modifier = Modifier.weight(1f),
                     colors = com.xjtu.toolbox.ui.components.appTonalButtonColors(),
@@ -854,11 +861,7 @@ private fun GlobalControls(
                 }
                 Button(
                     onClick = {
-                        scope.launch { host.resumeAll() }
-                        scope.launch {
-                            delay(500)
-                            onRefresh()
-                        }
+                        runTaskAction { host.resumeAll() }
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColorsPrimary(),
@@ -1068,10 +1071,10 @@ private fun DownloadDirInfoDialog(show: MutableState<Boolean>, dirInfo: Download
  *
  * 为什么屏自己画一个弹窗而不是只写日志：serve 那一份的动作会**正经被拒**（`409`：
  * 「这条任务是『已完成』，现在这个动作对它没有意义」）—— 点了要有说法，不能像没反应一样。
- * 本机那一份永远不发话（它没有会失败的远端动作），所以这一格在 App / 桌面上一辈子不出现。
+ * 本地存储异常时可重新读取并提交尚未落盘的状态，不重发下载或删除请求。
  */
 @Composable
-private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit) {
+private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit, onRetry: () -> Unit) {
     val show = remember { mutableStateOf(false) }
     LaunchedEffect(message) { show.value = message != null }
     if (message == null) return
@@ -1094,8 +1097,8 @@ private fun DownloadNoticeDialog(message: String?, onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(4.dp))
             TextButton(
-                text = "知道了",
-                onClick = onDismiss,
+                text = if (message == DOWNLOAD_STORAGE_ERROR) "重试读写" else "知道了",
+                onClick = if (message == DOWNLOAD_STORAGE_ERROR) onRetry else onDismiss,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

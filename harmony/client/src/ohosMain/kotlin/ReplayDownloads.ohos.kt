@@ -20,7 +20,10 @@ import com.xjtu.toolbox.media.JsonDownloadTaskStore
 import com.xjtu.toolbox.media.VideoPlayRequest
 import com.xjtu.toolbox.media.replayDownloadStates
 import com.xjtu.toolbox.media.toDownloadItem
-import com.xjtu.toolbox.platform.KeyValueStore
+import com.xjtu.toolbox.platform.FileStore
+import com.xjtu.toolbox.platform.base64UrlEncode
+import com.xjtu.toolbox.lms.lmsReplayTaskActivity
+import kotlinx.coroutines.job
 import com.xjtu.toolbox.platform.keyValueStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -55,15 +58,18 @@ internal class HarmonyReplayDownloads(
             forCurrentAccount { transfer.download(request, onProgress) }
     }
     val manager by lazy {
-        val store = replayStore(partition)
-        val owned = object : KeyValueStore by store {
-            override fun putString(key: String, value: String?) = accounts.withIdentityLock {
-                if (!current()) throw CancellationException("账号已切换")
-                store.putString(key, value)
-            }
-        }
+        val store = ReplayTaskStore(
+            db = ReplayRdb(partition, scope.coroutineContext.job),
+            legacy = {
+                val file = base64UrlEncode("lms_replays_$partition".encodeToByteArray())
+                FileStore("${Host.directory}/$file", requireReadable = true).getString(JsonDownloadTaskStore.KEY_ROWS)
+            },
+            owns = { fileSystem.containsVideo(it.filePath) && lmsReplayTaskActivity(it.videoUrl) == it.activityId },
+            current = ::current,
+            commitGuard = { commit -> accounts.withIdentityLock(commit) },
+        )
         DownloadManager(
-            JsonDownloadTaskStore(owned), engine, fileSystem,
+            store, engine, fileSystem,
             CoroutineScope(scope.coroutineContext + Dispatchers.IO),
         )
     }
@@ -97,10 +103,10 @@ internal class HarmonyReplayDownloads(
 
     suspend fun playback(task: DownloadTask): VideoPlayRequest? = forCurrentAccount {
         val path = task.filePath
-        val registered = manager.getAllTasks().any {
-            it.id == task.id && it.filePath == path && it.status == DownloadStatus.COMPLETED
+        val registered = manager.getTask(task.id)?.let {
+            it.filePath == path && it.status == DownloadStatus.COMPLETED
         }
-        if (!registered || fileSystem.fileSize(path) <= 0) null else VideoPlayRequest(
+        if (registered != true || fileSystem.fileSize(path) <= 0) null else VideoPlayRequest(
             title = task.activityTitle,
             instructorUrl = LOCAL_REPLAY_PREFIX + path,
             encoderUrl = null,
@@ -118,6 +124,19 @@ private fun replayStore(partition: String) = keyValueStore("lms_replays_$partiti
 
 internal suspend fun clearReplayDownloads(accountId: String) = withContext(Dispatchers.IO) {
     val partition = replayPartition(accountId)
+    replayStore(partition).clear()
+    val database = ReplayRdb(partition)
+    try {
+        database.begin()
+        try {
+            database.execute("DROP TABLE IF EXISTS tasks")
+            database.execute("DROP TABLE IF EXISTS replay_meta")
+            database.commit()
+        } catch (failure: Throwable) {
+            database.rollback()
+            throw failure
+        }
+    } finally { database.close() }
     val root = Path(replayRoot(partition))
     val fs = SystemFileSystem
     if (fs.exists(root)) {
@@ -131,7 +150,6 @@ internal suspend fun clearReplayDownloads(accountId: String) = withContext(Dispa
         }
         if (fs.list(root).isEmpty()) fs.delete(root, mustExist = false)
     }
-    replayStore(partition).clear()
 }
 
 private fun replayFileName(name: String) = name.removeSuffix(".part.tag").removeSuffix(".part").endsWith(".mp4")

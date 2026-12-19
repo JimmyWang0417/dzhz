@@ -5,7 +5,7 @@ plugins {
 
 // Compile the production parsers and original model against JVM actuals, without the SDK or AGP.
 val campusSources = tasks.register<Sync>("campusSources") {
-    from("../client/src/commonMain/kotlin") { include("IdentityMonitors.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
+    from("../client/src/commonMain/kotlin") { include("ReplayTaskStore.kt", "IdentityMonitors.kt", "LauncherRegistry.kt", "StackForm.kt", "SnapshotTransaction.kt", "PluginArchive.kt", "BoundedZip.kt", "AssetChunks.kt", "AssetPartition.kt", "Campus.kt", "PhoneSession.kt") }
     from("../../feature/lms/src/commonMain/kotlin") {
         include(
             "**/media/DownloadModels.kt", "**/media/DownloadedFilesHost.kt", "**/media/ExportedFileHistory.kt",
@@ -76,6 +76,7 @@ kotlin {
         jvmTest { kotlin.srcDir(sharedTests) }
         jvmTest.dependencies {
             implementation(libs.jsoup)
+            implementation("org.xerial:sqlite-jdbc:3.41.2.2")
             implementation(libs.ktor.client.mock)
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)

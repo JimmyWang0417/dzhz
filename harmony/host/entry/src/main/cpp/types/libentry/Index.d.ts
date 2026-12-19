@@ -1,5 +1,5 @@
 import { ArkUIViewController } from '@cpf-kmp-cmp/compose/src/main/cpp/types/libcompose_arkui_utils'
-export const create: (directory: string) => ArkUIViewController
+export const create: (directory: string, databaseDir: string) => ArkUIViewController
 export const back: () => boolean
 export const webBackSteps: (history: string) => number
 export const read: () => string

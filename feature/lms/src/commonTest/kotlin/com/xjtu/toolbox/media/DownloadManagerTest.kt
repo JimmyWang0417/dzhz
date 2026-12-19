@@ -14,6 +14,68 @@ import kotlinx.coroutines.test.runTest
 
 /** `:core` 的 [DownloadManager]（队列 / 状态机）在两个假端口上的行为。 */
 class DownloadManagerTest {
+    @Test
+    fun coalescesRapidProgressAndCheckpointsPause() = runTest {
+        val rows = FakeStore()
+        var checkpoints = 0
+        val store = object : DownloadTaskStore by rows {
+            override suspend fun updateProgress(id: Long, downloadedSize: Long, fileSize: Long) {
+                error("burst should not write each chunk")
+            }
+            override suspend fun updateSpeed(id: Long, speed: Long) = error("speed must stay in memory")
+            override suspend fun saveCheckpoint(id: Long, progress: DownloadProgress?, status: String, error: String?) {
+                checkpoints++
+                rows.saveCheckpoint(id, progress, status, error)
+            }
+        }
+        val gate = CompletableDeferred<Unit>()
+        val manager = DownloadManager(store, FakeEngine { _, progress ->
+            repeat(100) { progress(it.toLong(), 200) }
+            gate.await()
+            DownloadOutcome(200, 200)
+        }, FakeFileSystem(), this)
+        val id = manager.enqueueDownloads("课", "讲", 1, listOf(DownloadItem("encoder", "key"))).single()
+        runCurrent()
+        assertEquals(99L, manager.snapshot().tasks.single().downloadedSize)
+        assertEquals(0, checkpoints)
+        manager.pauseDownload(id)
+        advanceUntilIdle()
+        assertEquals(1, checkpoints)
+        assertEquals(99L, rows.rows.single().downloadedSize)
+        assertEquals(DownloadStatus.PAUSED, rows.rows.single().status)
+    }
+
+    @Test
+    fun failedCompletionCanRetryWithoutAnotherTransfer() = runTest {
+        val rows = FakeStore()
+        var fail = true
+        val store = object : DownloadTaskStore by rows {
+            override suspend fun saveCheckpoint(id: Long, progress: DownloadProgress?, status: String, error: String?) {
+                check(!fail)
+                rows.saveCheckpoint(id, progress, status, error)
+            }
+        }
+        val fs = FakeFileSystem()
+        val engine = FakeEngine { request, progress ->
+            progress(19, 20)
+            fs.sizes[request.filePath] = 20
+            DownloadOutcome(20, 20)
+        }
+        val manager = DownloadManager(store, engine, fs, this)
+        val notices = mutableListOf<String>()
+        val collector = launch { manager.notices.collect { notices.add(it) } }
+        manager.enqueueDownloads("课", "讲", 1, listOf(DownloadItem("encoder", "key")))
+        advanceUntilIdle()
+        assertEquals(listOf(DOWNLOAD_STORAGE_ERROR), notices)
+        assertEquals(DownloadStatus.DOWNLOADING, rows.rows.single().status)
+        fail = false
+        val done = manager.snapshot().tasks.single()
+        assertEquals(DownloadStatus.COMPLETED, done.status)
+        assertEquals(20L, done.downloadedSize)
+        assertEquals(1, engine.requests.size)
+        collector.cancel()
+    }
+
 
     @Test
     fun `排队：文件名消毒、课程目录、初始状态与搬迁前逐字一致`() = runTest {

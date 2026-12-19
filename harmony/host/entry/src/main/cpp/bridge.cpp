@@ -149,11 +149,12 @@ std::string utf8(napi_env env, napi_value value) {
     return result;
 }
 napi_value create(napi_env env, napi_callback_info info) {
-    napi_value arg;
-    size_t count = 1;
-    napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr);
-    auto path = utf8(env, arg);
-    return reinterpret_cast<napi_value>(MainArkUIViewController(env, path.data()));
+    napi_value args[2];
+    size_t count = 2;
+    if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2) return nullptr;
+    auto path = utf8(env, args[0]);
+    auto database = utf8(env, args[1]);
+    return reinterpret_cast<napi_value>(MainArkUIViewController(env, path.data(), database.data()));
 }
 napi_value back(napi_env env, napi_callback_info) {
     napi_value handled;

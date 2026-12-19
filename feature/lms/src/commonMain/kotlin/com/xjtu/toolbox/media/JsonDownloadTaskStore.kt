@@ -38,6 +38,8 @@ class JsonDownloadTaskStore(private val store: KeyValueStore) : DownloadTaskStor
 
     override suspend fun getAll(): List<DownloadTask> = lock.withLock { rows.byCreateTimeDesc() }
 
+    override suspend fun getById(id: Long): DownloadTask? = lock.withLock { rows.firstOrNull { it.id == id } }
+
     override suspend fun getActiveTasks(): List<DownloadTask> = lock.withLock {
         rows.filter { it.isActive }.byCreateTimeDesc()
     }

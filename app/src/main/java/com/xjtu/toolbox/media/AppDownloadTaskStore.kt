@@ -7,6 +7,8 @@ class AppDownloadTaskStore(private val dao: DownloadTaskDao) : DownloadTaskStore
 
     override suspend fun getAll(): List<DownloadTask> = dao.getAll().map { it.toModel() }
 
+    override suspend fun getById(id: Long): DownloadTask? = dao.getById(id)?.toModel()
+
     override suspend fun getActiveTasks(): List<DownloadTask> = dao.getActiveTasks().map { it.toModel() }
 
     override suspend fun getCompletedTasks(): List<DownloadTask> = dao.getCompletedTasks().map { it.toModel() }
