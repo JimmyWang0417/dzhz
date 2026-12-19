@@ -89,8 +89,7 @@ import com.xjtu.toolbox.judge.rememberAppJudge
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
 import com.xjtu.toolbox.library.AppLibrarySource
-import com.xjtu.toolbox.library.LibraryScreen
-import com.xjtu.toolbox.library.MobileLibraryPage
+import com.xjtu.toolbox.library.MobileLibrary
 import com.xjtu.toolbox.library.LibraryStatus
 import com.xjtu.toolbox.lms.AppLmsSink
 import com.xjtu.toolbox.lms.AppLmsSource
@@ -465,6 +464,32 @@ private class PageEnv(
             destination.Content(
                 onBack = back, onNavigate = router::open, onAskAgent = { sendToPidai(it, router::open) },
                 accountType = { remember { credentialStore.accountType } },
+                demoLibrary = demo?.let { fixtures -> { fixtures.library } },
+                library = { provide ->
+                    WithSite("library") { site ->
+                        val libraryEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
+                        provide(MobileLibrary(
+                            source = remember(site, libraryEpoch) { AppLibrarySource(site, context) },
+                            onBookingChanged = { booking, atDesk -> LibraryStatus.publish(context, booking, bookedAtDesk = atDesk) },
+                            reAuthenticate = {
+                                val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
+                                withContext(Dispatchers.IO) {
+                                    site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
+                                }
+                            },
+                            scanner = { dismiss, onSeat ->
+                                com.xjtu.toolbox.qrlogin.QrLoginScreen(loginState.sessionManager, dismiss, onSeat)
+                            },
+                            scanWindow = { dismiss, content ->
+                                androidx.compose.ui.window.Dialog(
+                                    onDismissRequest = dismiss,
+                                    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                                    content = content,
+                                )
+                            },
+                        ))
+                    }
+                },
                 rooms = { demo?.emptyRooms ?: remember { AppEmptyRoomSource(loginState.sessionManager, EmptyRoomCache(context)) } },
                 notices = { remember { AppNoticeSource() } },
                 bus = { if (demo != null) DemoBusSource else com.xjtu.toolbox.bus.appBusApi },
@@ -581,34 +606,7 @@ private class PageEnv(
         campus(AppRoute.Certificates)
         campus(AppRoute.Tips)
         campus(AppRoute.WebVpnConverter)
-        page<AppRoute.Library>(transition = expand(AppRoute.Library::class)) {
-            val libraryContext = LocalContext.current
-            if (demo != null) LibraryScreen(source = demo.library, onBack = back, demo = true)
-            else WithSite("library") { site ->
-                val libraryEpoch = com.xjtu.toolbox.account.AccountContext.switchEpoch
-                MobileLibraryPage(
-                    source = remember(site, libraryEpoch) { AppLibrarySource(site, libraryContext) },
-                    onBack = back,
-                    onBookingChanged = { booking, atDesk -> LibraryStatus.publish(libraryContext, booking, bookedAtDesk = atDesk) },
-                    reAuthenticate = {
-                        val creds = loginState.sessionManager?.credentials ?: error("未配置凭据")
-                        withContext(Dispatchers.IO) {
-                            site.ensureLogin(creds.first, creds.second, force = true, userInitiated = true)
-                        }
-                    },
-                    scanner = { dismiss, onSeat ->
-                        com.xjtu.toolbox.qrlogin.QrLoginScreen(loginState.sessionManager, dismiss, onSeat)
-                    },
-                    scanWindow = { dismiss, content ->
-                        androidx.compose.ui.window.Dialog(
-                            onDismissRequest = dismiss,
-                            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-                            content = content,
-                        )
-                    },
-                )
-            }
-        }
+        campus(AppRoute.Library)
         campus(AppRoute.CampusCard)
     }
 

@@ -42,7 +42,7 @@ import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
 import com.xjtu.toolbox.library.LibraryFocus
-import com.xjtu.toolbox.library.MobileLibraryPage
+import com.xjtu.toolbox.library.MobileLibrary
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
 import com.xjtu.toolbox.lms.MobileLmsPage
@@ -1119,24 +1119,24 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 )
                                             }
                                         }
-                                        current == AppRoute.Library -> {
-                                            MobileLibraryPage(
-                                                source = library.source, onBack = ::back,
-                                                onBookingChanged = library::publishBooking,
-                                                reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
-                                                scanner = { dismiss, onSeat ->
-                                                    MobileQrLoginScreen(
-                                                        transport = if (active == null) null else remember(epoch, active.accountId) {
-                                                            accounts.qrTransport(epoch, active.accountId)
-                                                        },
-                                                        nickname = active?.nickname, username = active?.accountId.orEmpty(),
-                                                        camera = phoneQrCamera, onBack = dismiss, onLibrarySeat = onSeat,
-                                                    )
-                                                },
-                                            )
-                                        }
                                         current != null && current in MobileCampusPage.pages -> MobileCampusPage.pages.getValue(current).Content(
                                             onBack = ::back, onNavigate = ::open, onAskAgent = ::forwardToAgent,
+                                            library = { provide ->
+                                                provide(MobileLibrary(
+                                                    source = library.source,
+                                                    onBookingChanged = library::publishBooking,
+                                                    reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
+                                                    scanner = { dismiss, onSeat ->
+                                                        MobileQrLoginScreen(
+                                                            transport = if (active == null) null else remember(epoch, active.accountId) {
+                                                                accounts.qrTransport(epoch, active.accountId)
+                                                            },
+                                                            nickname = active?.nickname, username = active?.accountId.orEmpty(),
+                                                            camera = phoneQrCamera, onBack = dismiss, onLibrarySeat = onSeat,
+                                                        )
+                                                    },
+                                                ))
+                                            },
                                             accountType = { accountType }, rooms = { publicFeeds.rooms },
                                             notices = { remember { com.xjtu.toolbox.notification.KtorNoticeSource(campusPublicClient) } }, bus = { publicFeeds.bus },
                                             directory = { publicFeeds.yellowPage },

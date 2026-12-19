@@ -8,18 +8,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-/** The in-library scanner returns its seat to the already-open map. */
-@Composable
-fun MobileLibraryPage(
-    source: LibrarySource,
-    onBack: () -> Unit,
-    onBookingChanged: (MyBookingInfo?, Boolean) -> Unit,
-    reAuthenticate: suspend () -> Unit,
-    scanner: @Composable (() -> Unit, (LibrarySeatQr) -> Unit) -> Unit,
-    scanWindow: @Composable (() -> Unit, @Composable () -> Unit) -> Unit = { dismiss, content ->
+class MobileLibrary(
+    val source: LibrarySource,
+    val onBookingChanged: (MyBookingInfo?, Boolean) -> Unit,
+    val reAuthenticate: suspend () -> Unit,
+    val scanner: @Composable (() -> Unit, (LibrarySeatQr) -> Unit) -> Unit,
+    val scanWindow: @Composable (() -> Unit, @Composable () -> Unit) -> Unit = { dismiss, content ->
         Dialog(dismiss, properties = DialogProperties(usePlatformDefaultWidth = false), content = content)
     },
-) {
+)
+
+/** The in-library scanner returns its seat to the already-open map. */
+@Composable
+fun MobileLibrary.MobileLibraryPage(onBack: () -> Unit) {
     val hints = remember { com.xjtu.toolbox.settings.CampusHints() }
     var seatHandler by remember(source) { mutableStateOf<((LibraryFocus.Target) -> Unit)?>(null) }
     LibraryScreen(

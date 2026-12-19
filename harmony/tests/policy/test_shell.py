@@ -305,7 +305,13 @@ class ShellChecks(unittest.TestCase):
         for host in (android, app):
             self.assertIn('MobileCampusPage.pages.getValue(', host)
         routes = re.findall(r'\b[A-Z_]+\(AppRoute\.(\w+)\)', shared)
-        self.assertGreaterEqual(len(routes), 23)
+        self.assertGreaterEqual(len(routes), 24)
+        self.assertIn('Library', routes)
+        self.assertIn('binding.MobileLibraryPage(onBack)', shared)
+        for mobile in (android, app):
+            self.assertNotIn('MobileLibraryPage(', mobile)
+            self.assertIn('MobileLmsPage(', mobile)
+            self.assertIn('mobileRouteGate(', mobile)
         self.assertCountEqual(routes, re.findall(r'campus\(AppRoute\.(\w+)\)', android))
         for route in routes:
             self.assertNotIn(f'current == AppRoute.{route} ->', app)

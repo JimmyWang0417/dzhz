@@ -1,6 +1,10 @@
 package com.xjtu.toolbox.nav
 
 import androidx.compose.runtime.Composable
+import com.xjtu.toolbox.library.LibraryScreen
+import com.xjtu.toolbox.library.LibrarySource
+import com.xjtu.toolbox.library.MobileLibrary
+import com.xjtu.toolbox.library.MobileLibraryPage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -128,7 +132,7 @@ enum class MobileCampusPage(val route: AppRoute) {
     DIRECTORY(AppRoute.YellowPage), FACULTY(AppRoute.Faculty),
     COURSES(AppRoute.SchoolCourse), CALENDAR(AppRoute.SchoolCalendar),
     STUDENT(AppRoute.StudentInfo), MATCH(AppRoute.Match),
-    CARD(AppRoute.CampusCard), INBOX(AppRoute.Inbox),
+    LIBRARY(AppRoute.Library), CARD(AppRoute.CampusCard), INBOX(AppRoute.Inbox),
     ATTENDANCE(AppRoute.Attendance), JUDGE(AppRoute.Judge), ACTIVITIES(AppRoute.SsActivity),
     CHECKINS(AppRoute.Iclassface), VENUE(AppRoute.Venue),
     SCORES(AppRoute.JwappScore), TRANSCRIPT(AppRoute.Transcript),
@@ -158,6 +162,8 @@ enum class MobileCampusPage(val route: AppRoute) {
         student: @Composable () -> MobileStudent,
         match: @Composable () -> MobileMatch,
         inbox: @Composable () -> MobileInbox,
+        library: @Composable (@Composable (MobileLibrary) -> Unit) -> Unit,
+        demoLibrary: (() -> LibrarySource)? = null,
         card: @Composable (@Composable (MobileCard) -> Unit) -> Unit,
         savedState: CreationExtras.() -> SavedStateHandle = { SavedStateHandle() },
         judge: @Composable () -> MobileJudge?,
@@ -210,6 +216,11 @@ enum class MobileCampusPage(val route: AppRoute) {
                         isCurrent = data.isCurrent,
                     )
                 }
+            }
+            LIBRARY -> if (demoLibrary != null) {
+                LibraryScreen(source = demoLibrary(), onBack = onBack, demo = true)
+            } else library { binding ->
+                key(binding.source) { binding.MobileLibraryPage(onBack) }
             }
             CARD -> card { data ->
                 CampusCardScreen(
