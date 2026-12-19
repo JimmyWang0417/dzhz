@@ -1075,7 +1075,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             vm = androidx.lifecycle.viewmodel.compose.viewModel {
                                                 OfficialServicesDirectoryViewModel(directory)
                                             },
-                                            onBack = ::back, onOpen = ::web, offCampus = false,
+                                            onBack = ::back, onOpen = ::web, resolveOffCampus = { directory.offCampus(settings.networkMode) },
                                             toVpnUrl = vpn::toVpnUrl, cleartextAllowed = { false },
                                             showMessage = Host::notify,
                                             renderIcon = { url, tint, modifier, loaded ->

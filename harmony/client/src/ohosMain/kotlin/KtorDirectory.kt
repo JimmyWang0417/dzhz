@@ -48,6 +48,20 @@ internal class KtorDirectory(
         if (current(accountId)) cached = raw
     }
 
+    suspend fun offCampus(mode: String): Boolean? {
+        fun checkOwner() {
+            if (owner == null || !accounts.ownsSession(epoch, owner)) throw CancellationException("账号已切换")
+        }
+        checkOwner()
+        val verdict = try {
+            accounts.withAccount(epoch) { it.directoryOffCampus(mode, ::defaultNetworkOnline) }
+        } catch (_: AccountSwitchedException) {
+            throw CancellationException("账号已切换")
+        }
+        checkOwner()
+        return verdict
+    }
+
     override suspend fun fetchRaw(accountEpoch: Long): String {
         if (accountEpoch != epoch || !current(owner)) throw AccountSwitchedException("")
         return accounts.withAccount(epoch) { it.officialServices() }

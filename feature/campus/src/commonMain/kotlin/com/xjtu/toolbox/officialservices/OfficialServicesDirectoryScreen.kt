@@ -95,7 +95,7 @@ fun OfficialServicesDirectoryScreen(
     vm: OfficialServicesDirectoryViewModel,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
-    offCampus: Boolean,
+    offCampus: Boolean? = null,
     toVpnUrl: (String) -> String,
     cleartextAllowed: (String) -> Boolean,
     showMessage: (String) -> Unit,
@@ -104,6 +104,7 @@ fun OfficialServicesDirectoryScreen(
     warmUpSso: suspend () -> Unit = {},
     onWarmUpFailure: (Exception) -> Unit = {},
     parseUrl: (String) -> OfficialServiceUrl? = ::parseOfficialServiceUrl,
+    resolveOffCampus: (suspend () -> Boolean?)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
     LaunchedEffect(vm) { vm.authExpired.collect { authExpiry.onAuthExpired(AppRoute.OfficialServices, onBack) } }
@@ -178,12 +179,34 @@ fun OfficialServicesDirectoryScreen(
     }
     // 内置浏览器打不开的入口（微信小程序、校外明文地址）先进详情，让用户看到原因再决定
     val openDirect: (OfficialServiceEntry) -> Unit = { s ->
-        if (s.isZone) zone = s else openTarget(s, s.campusOnly && offCampus)
+        if (s.isZone) zone = s else openTarget(s, s.campusOnly && offCampus == true)
+    }
+    var checking by remember(vm) { mutableStateOf<Job?>(null) }
+    val visible = com.xjtu.toolbox.ui.components.LocalPageVisible.current
+    androidx.compose.runtime.DisposableEffect(vm, visible.value) {
+        onDispose { checking?.cancel() }
+    }
+    val showDetail: (OfficialServiceEntry) -> Unit = { s ->
+        checking?.cancel()
+        zone = null
+        detail = s
     }
     val open: (OfficialServiceEntry) -> Unit = { s ->
-        if (openIssue(s) != null) { zone = null; detail = s } else openDirect(s)
+        when {
+            !visible.value || checking?.isActive == true || pendingOpen?.isActive == true -> Unit
+            openIssue(s) != null -> showDetail(s)
+            s.isZone || !s.campusOnly || offCampus != null || resolveOffCampus == null -> openDirect(s)
+            else -> checking = scope.launch {
+                // Only automatic entry consults the network. The two detail actions are explicit choices.
+                val viaVpn = resolveOffCampus()
+                if (!visible.value) return@launch
+                if (viaVpn == null) {
+                    zone = null
+                    detail = s
+                } else openTarget(s, viaVpn)
+            }
+        }
     }
-    val showDetail: (OfficialServiceEntry) -> Unit = { s -> zone = null; detail = s }
 
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     // 顶栏走统一入口 PageScaffold（#833 之后全仓唯一画顶栏的地方）：这一页原来自己拼 Scaffold + GlassTopAppBar，
@@ -242,11 +265,11 @@ fun OfficialServicesDirectoryScreen(
                     issue = detail?.let(openIssue),
                     favored = detail?.let { favorites.has(it) } == true,
                     onToggleFavorite = { favorites.toggle(it) },
-                    autoVpn = detail?.let { it.campusOnly && offCampus } == true,
+                    autoVpn = detail?.let { it.campusOnly && offCampus == true } == true,
                     onDismiss = { detail = null },
                     // 详情里的「打开」是用户看过提示后的决定：直接开，不再绕回详情
                     onOpen = openDirect,
-                    onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus)) },
+                    onOpenAlt = { s -> openTarget(s, !(s.campusOnly && offCampus == true)) },
                 )
             }
         }

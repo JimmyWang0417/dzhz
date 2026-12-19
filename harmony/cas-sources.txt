@@ -29,6 +29,7 @@
 **/faculty/FacultyUrls.kt
 **/auth/JwappLogin.kt
 **/auth/YwtbToken.kt
+**/auth/CampusNetworkCheck.kt
 **/degree/AppDegreeSourceCore.kt
 **/degree/DegreeCurrentCoursesCore.kt
 **/jwapp/JwappApiCore.kt

@@ -463,6 +463,27 @@ internal class CampusSession(
         CasQrLogin.Response(response.code, if (call.confirm) response.casText() else "", expired)
     }
 
+    /** Only reuse an existing site login. A network check cannot start authentication or follow a redirect. */
+    internal suspend fun directoryOffCampus(mode: String, online: () -> Boolean?): Boolean? = inSession {
+        lifetime.ensureActive()
+        CampusNetworkCheck.forcedOnCampus(mode)?.let { return@inSession !it }
+        if (online() == false) return@inSession null
+        try {
+            withTimeoutOrNull(CampusNetworkCheck.TIMEOUT_MS) {
+                val token = lock.withLock { (sites[LoginType.YWTB] as? YwtbLogin)?.idToken }
+                val headers = if (token.isNullOrBlank()) emptyMap() else mapOf("x-id-token" to token)
+                val response = client.exchange(CasRequest(CampusNetworkCheck.URL, headers), followRedirects = false)
+                if (response.code != 200 || response.casUrl != Url(CampusNetworkCheck.URL)) return@withTimeoutOrNull null
+                CampusNetworkCheck.onCampus(response.casText())?.not()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+    }
+
     suspend fun officialServices(): String =
         readAuthenticated(LoginType.YWTB, true, YwtbToken::expired) { site ->
             val token = (site as YwtbLogin).idToken?.takeIf { it.isNotBlank() } ?: throw AuthExpiredException()

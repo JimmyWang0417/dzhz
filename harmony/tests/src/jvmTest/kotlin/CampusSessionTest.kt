@@ -1273,6 +1273,92 @@ class CampusSessionTest {
         }
     }
 
+    @Test fun directoryCheckNeedsAnExplicitServerVerdict() {
+        assertEquals(true, CampusNetworkCheck.onCampus("""{"code":0,"data":true}"""))
+        assertEquals(true, CampusNetworkCheck.onCampus("""{"code":"0","data":1}"""))
+        assertEquals(false, CampusNetworkCheck.onCampus("""{"code":0,"data":false}"""))
+        assertEquals(false, CampusNetworkCheck.onCampus("""{"code":0,"data":"0"}"""))
+        for (body in listOf("", "<html>", "{}", """{"code":401,"data":false}""",
+            """{"code":0,"data":null}""", """{"code":0,"data":{}}""")) {
+            assertNull(CampusNetworkCheck.onCampus(body))
+        }
+    }
+
+    @Test fun directoryOfflineAndExplicitModesDoNotProbe() = runBlocking {
+        var calls = 0
+        withSession(handler = { calls++; respond("unexpected") }) { session ->
+            assertEquals(false, session.directoryOffCampus("direct") { error("explicit") })
+            assertEquals(true, session.directoryOffCampus("vpn") { error("explicit") })
+            assertNull(session.directoryOffCampus("auto") { false })
+            assertEquals(0, calls)
+        }
+    }
+
+    @Test fun directoryCheckFollowsNoRedirectAndNeverStartsLogin() = runBlocking {
+        var calls = 0
+        withSession(handler = { req ->
+            assertEquals(HttpMethod.Get, req.method)
+            assertEquals(Url("https://ywtb.xjtu.edu.cn/portal-api/v2/service/networkCheck"), req.url)
+            assertNull(req.headers["x-id-token"])
+            when (++calls) {
+                1 -> redirect("https://outside.invalid/")
+                2 -> respond("""{"code":0,"data":true}""", HttpStatusCode.Unauthorized)
+                3 -> respond("""{"code":0,"data":false}""")
+                4 -> respond("""{"code":0,"data":true}""")
+                else -> throw java.io.IOException("offline")
+            }
+        }) { session ->
+            assertNull(session.directoryOffCampus("auto") { true })
+            assertNull(session.directoryOffCampus("auto") { true })
+            assertEquals(true, session.directoryOffCampus("auto") { null })
+            assertEquals(false, session.directoryOffCampus("auto") { true })
+            assertNull(session.directoryOffCampus("auto") { true })
+            assertEquals(5, calls)
+        }
+    }
+
+    @Test fun directoryCheckUsesCurrentTokenWithoutRetryingOrInvalidatingTheAccount() = runBlocking {
+        var logins = 0
+        var checks = 0
+        withSession(handler = { req ->
+            when {
+                req.url.host == "login.xjtu.edu.cn" -> {
+                    logins++
+                    val token = """{"idToken":"synthetic-$logins"}"""
+                    val data = Base64.getUrlEncoder().withoutPadding().encodeToString(token.toByteArray())
+                    redirect("https://ywtb.xjtu.edu.cn/?ticket=fixture.$data")
+                }
+                req.url == Url(CampusNetworkCheck.URL) -> {
+                    checks++
+                    assertEquals("synthetic-1", req.headers["x-id-token"])
+                    redirect(CAS_LOGIN)
+                }
+                req.url.encodedPath == "/portal-api/v1/service/list" -> respond("""{"code":0}""")
+                else -> respond("fixture")
+            }
+        }) { session ->
+            session.officialServices()
+            assertNull(session.directoryOffCampus("auto") { true })
+            session.officialServices()
+            assertEquals(1, checks)
+            assertEquals(1, logins)
+        }
+    }
+
+    @Test fun closingAccountCancelsPendingDirectoryCheck() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        withSession(handler = {
+            started.complete(Unit)
+            awaitCancellation()
+        }) { session ->
+            val waiting = async { session.directoryOffCampus("auto") { true } }
+            withTimeout(2000) { started.await() }
+            session.close()
+            assertFailsWith<CancellationException> { waiting.await() }
+        }
+        Unit
+    }
+
     private suspend fun withSession(
         mfa: MfaCoordinator = MfaCoordinator(),
         handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData,
