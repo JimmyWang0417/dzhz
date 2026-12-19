@@ -1,6 +1,8 @@
 package com.xjtu.toolbox.nav
 
 import com.xjtu.toolbox.library.focusTarget
+import com.xjtu.toolbox.main.MobileRouteContent
+import com.xjtu.toolbox.main.mobileLoginSession
 import com.xjtu.toolbox.main.sendToPidai
 import com.xjtu.toolbox.ui.components.excludeFromPageText
 import com.xjtu.toolbox.sharedview.isOnline
@@ -319,22 +321,15 @@ private inline fun <reified T : AppRoute> NavEntryBuilder.page(
             SettlingGate {
                 val tabRoot = com.xjtu.toolbox.ui.glass.LocalTabRoot.current
                 val demo = com.xjtu.toolbox.dev.DemoOptions.demo
-                val gate = remember(key, demo, tabRoot) { key.mobileRouteGate(demo, nativeTab = tabRoot, pinnedTab = false) }
                 val loginState = com.xjtu.toolbox.auth.LocalAppLoginState.current
                 val back = LocalAppNavBack.current
                 val gateContext = androidx.compose.ui.platform.LocalContext.current
-                // 要登录的页面先进、在页面里等登录（底栏上的那几格由壳统一套门禁；思源学堂自己在第一次取数时登）
-                val body: @Composable () -> Unit = if (gate == null) {
-                    { content(key) }
-                } else {
-                    {
-                        com.xjtu.toolbox.main.LoginGate(
-                            type = gate.type, title = gate.title,
-                            cached = gate.showsContent(loginState.hasCredentials) { gateContext.isOnline() },
-                            loginState = loginState,
-                            onBack = back,
-                        ) { content(key) }
-                    }
+                val body: @Composable () -> Unit = {
+                    MobileRouteContent(
+                        key, demo, nativeTab = tabRoot,
+                        session = loginState::mobileLoginSession, online = { gateContext.isOnline() },
+                        onBack = back,
+                    ) { content(key) }
                 }
                 if (tabRoot || !key.usesSharedPageWallpaper()) {
                     body()

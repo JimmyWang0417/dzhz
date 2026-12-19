@@ -23,57 +23,58 @@ import kotlin.time.TimeSource
 /** 页面里等登录的上限：过了先把话说清楚，登录本身接着在后台跑。 */
 private const val GATE_WAIT_MS = 15_000L
 
-/**
- * 页内站点门禁。[cached] 由调用方按路由和当前联网状态计算。
- *
- * [sessionKey] 和 [accountId] 标识当前会话与账号，[isSiteReady] 用来读取这组标识下的初始站点状态。
- * [awaitingMfaInput] 为 null 表示会话尚不可用，其值为 true 时暂停页面的等待计时。
- * [startLogin] 启动或接入由宿主持有的登录任务，返回可重复等待同一任务的函数。
- * 页面离开或等待超时时，只取消对结果的等待。
- */
+/** One account binding supplies both page and payment login. Only the host starts the task. */
+class MobileLoginSession(
+    internal val sessionKey: Any?,
+    internal val accountId: String?,
+    internal val hasCredentials: () -> Boolean,
+    internal val isSiteReady: (LoginType) -> Boolean,
+    internal val awaitingMfaInput: StateFlow<Boolean>?,
+    internal val startLogin: (LoginType) -> (suspend () -> SiteLoginGateResult),
+)
+
+/** 等待超时只停止页面计时，不取消宿主持有的登录任务。 */
 @Composable
-fun SharedLoginGate(
+internal fun SharedLoginGate(
     type: LoginType,
     title: String,
     cached: Boolean,
-    sessionKey: Any?,
-    accountId: String?,
-    hasCredentials: () -> Boolean,
-    isSiteReady: () -> Boolean,
-    awaitingMfaInput: StateFlow<Boolean>?,
-    startLogin: () -> (suspend () -> SiteLoginGateResult),
+    session: MobileLoginSession,
     onBack: (() -> Unit)? = null,
     asCard: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val sessionKey = session.sessionKey
+    val accountId = session.accountId
+    val awaitingMfaInput = session.awaitingMfaInput
     val pageVisible = LocalPageVisible.current
     // 切账号可能复用同一会话宿主，不能沿用上一个账号的状态。
-    var ready by remember(sessionKey, accountId) { mutableStateOf(isSiteReady()) }
+    var ready by remember(sessionKey, accountId, type) { mutableStateOf(session.isSiteReady(type)) }
     if (ready || cached) {
-        if (!ready && hasCredentials()) {
-            LaunchedEffect(accountId) {
+        if (!ready && session.hasCredentials()) {
+            LaunchedEffect(sessionKey, accountId, type) {
                 snapshotFlow { pageVisible.value }.first { it }
-                val awaitResult = startLogin()
+                val awaitResult = session.startLogin(type)
                 if (awaitResult().ok) ready = true
             }
         }
         content()
         return
     }
-    var failure by remember(accountId) { mutableStateOf<String?>(null) }
-    var waiting by remember(accountId) { mutableStateOf(true) }
-    var lockedUntil by remember(accountId) { mutableLongStateOf(0L) }
-    var attempt by remember(accountId) { mutableIntStateOf(0) }
-    LaunchedEffect(sessionKey, accountId, attempt) {
+    var failure by remember(sessionKey, accountId, type) { mutableStateOf<String?>(null) }
+    var waiting by remember(sessionKey, accountId, type) { mutableStateOf(true) }
+    var lockedUntil by remember(sessionKey, accountId, type) { mutableLongStateOf(0L) }
+    var attempt by remember(sessionKey, accountId, type) { mutableIntStateOf(0) }
+    LaunchedEffect(sessionKey, accountId, type, attempt) {
         failure = null
         waiting = true
-        if (awaitingMfaInput == null || !hasCredentials()) {
+        if (awaitingMfaInput == null || !session.hasCredentials()) {
             failure = LOGIN_REQUIRED_MESSAGE
             waiting = false
             return@LaunchedEffect
         }
         snapshotFlow { pageVisible.value }.first { it }
-        val awaitResult = startLogin()
+        val awaitResult = session.startLogin(type)
         val outcome = awaitSiteLoginGateResult(awaitingMfaInput, awaitResult) { timedOut ->
             waiting = false
             if (timedOut) failure = "${type.label}连接超时"
@@ -96,7 +97,7 @@ fun SharedLoginGate(
     SiteLoginGate(
         title = title, service = type.label, failure = failure, onBack = onBack, asCard = asCard,
         waiting = waiting, lockedFor = lockedFor,
-        onRetry = if (hasCredentials()) { { attempt++ } } else null,
+        onRetry = if (session.hasCredentials()) { { attempt++ } } else null,
     )
 }
 

@@ -6,20 +6,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,7 +29,6 @@ import com.xjtu.toolbox.ui.glass.LocalTabBottomPadding
 import com.xjtu.toolbox.auth.LoginType
 import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.siteKey
-import com.xjtu.toolbox.sharedview.isOnline
 import com.xjtu.toolbox.error.FriendlyError
 import com.xjtu.toolbox.ui.components.MorphingLoader
 import kotlinx.coroutines.CancellationException
@@ -58,11 +48,8 @@ import com.xjtu.toolbox.agent.PidaiAppearancePanel
 import com.xjtu.toolbox.agent.rememberAndroidAgentImagePicker
 import com.xjtu.toolbox.auth.AppLoginState
 import com.xjtu.toolbox.nav.AppRoute
-import com.xjtu.toolbox.nav.mobileRouteGate
-import com.xjtu.toolbox.shell.ShellPageInsets
 import com.xjtu.toolbox.ui.components.BackButton
 import com.xjtu.toolbox.ui.glass.LocalOnGlassBar
-import com.xjtu.toolbox.ui.glass.LocalTabRoot
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarDefaults
 import com.xjtu.toolbox.ui.glass.couiPageBackdropFor
@@ -83,46 +70,6 @@ import com.xjtu.toolbox.ui.glass.CouiTopBarScrollBehavior
  * 底栏那几格的页，在两种宿主里画：挂在底栏上（MainScreen，顶栏由主界面画），
  * 或被用户移出底栏后作为普通页压栈（下面的 *RoutePage，自带顶栏和返回键）。
  */
-
-/**
- * 子页挂到底栏上。子页原本是全屏页：顶栏自带状态栏留白、底部自己让导航条。
- * 底栏占位交给页面的滚动内容，页面继续铺到玻璃底栏下；已由壳处理的 inset 标成已消费。
- * 顶部：壳不画主顶栏、
- * 也不给这一格做跟随位移（`ShellTab.drawsOwnTopBar`），两种风格下页面都从屏幕顶边画起、自己让状态栏。
- *
- * 要登录站点的页先过 [LoginGate]（和压栈的页面同一份门禁）。
- */
-@Composable
-internal fun RouteTabPage(
-    route: AppRoute,
-    insets: ShellPageInsets,
-    loginState: AppLoginState,
-    demo: Boolean = false,
-    content: @Composable () -> Unit,
-) {
-    // 壳的内容区垫了横向 inset；顶部不垫（页面铺到状态栏下，由自己的顶栏让开）；
-    // 底部由底栏或 bottomBarReserve 盖住
-    val handled = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-        .only(WindowInsetsSides.Horizontal)
-        .union(WindowInsets.navigationBars)
-    Box(
-        Modifier
-            .fillMaxSize()
-            .consumeWindowInsets(handled),
-    ) {
-        CompositionLocalProvider(
-            LocalTabRoot provides true,
-            LocalTabBottomPadding provides com.xjtu.toolbox.shell.mobileRouteTabPadding(insets.bottomBarReserve),
-        ) {
-            val gate = remember(route, demo) { route.mobileRouteGate(demo, nativeTab = false, pinnedTab = true) }
-            val context = androidx.compose.ui.platform.LocalContext.current
-            if (gate == null) content() else LoginGate(gate.type, gate.title,
-                cached = gate.showsContent(loginState.hasCredentials) { context.isOnline() },
-                loginState = loginState, content = content)
-        }
-    }
-}
-
 
 /** 小岱页（两种宿主共用）：Android 这一端的端装配与形象那几块。 */
 @Composable

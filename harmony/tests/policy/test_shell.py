@@ -267,8 +267,15 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('object : MobileHomeEntry(', mobile_home)
         self.assertIn('MobileHomeSummary.glances(', mobile_home)
         android_gate = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/LoginGate.kt').read_text()
+        common = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
+        gate = (common / 'MobileRouteEntry.kt').read_text()
+        self.assertIn('route?.mobileRouteGate(', gate)
+        self.assertIn('gate.showsContent(login.hasCredentials(), online)', gate)
+        self.assertIn('SharedLoginGate(', (common / 'MobilePaymentOverlay.kt').read_text())
         for source in (app, android_gate):
-            self.assertIn('SharedLoginGate(', source)
+            self.assertEqual(1, source.count('MobileLoginSession('))
+            self.assertEqual(1, source.count('MobilePaymentOverlay('))
+            self.assertNotIn('SharedLoginGate(', source)
             self.assertNotIn('SiteLoginGate(', source)
         self.assertIn('accounts.mfa.awaitingMfaInput', app)
         self.assertIn('accounts.siteLogin(', app)
@@ -372,7 +379,11 @@ class ShellChecks(unittest.TestCase):
         for mobile in (android, app):
             self.assertNotIn('MobileLibraryPage(', mobile)
             self.assertIn('MobileLmsPage(', mobile)
-            self.assertIn('mobileRouteGate(', mobile)
+        bar = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt').read_text()
+        for mobile in (android, app, bar):
+            self.assertIn('MobileRouteContent(', mobile)
+            self.assertNotIn('mobileRouteGate(', mobile)
+            self.assertNotIn('gate.showsContent(', mobile)
         self.assertCountEqual(routes, re.findall(r'campus\(AppRoute\.(\w+)\)', android))
         for route in routes:
             self.assertNotIn(f'current == AppRoute.{route} ->', app)

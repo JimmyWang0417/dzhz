@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import com.xjtu.toolbox.sharedview.isOnline
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -487,7 +488,11 @@ internal fun MainScreen(
                     }
 
                     else -> bar.firstOrNull { it.id == shellPage.tab?.id && (demo == null || isDemoTabAvailable(it)) }?.route?.let { route ->
-                        RouteTabPage(route, insets, loginState, demo = demo != null) {
+                        MobileRouteContent(
+                            route, demo = demo != null, nativeTab = false,
+                            pinnedBottomReserve = insets.bottomBarReserve,
+                            session = loginState::mobileLoginSession, online = { context.isOnline() },
+                        ) {
                             AppPageAsTab(route, pageDeps, onBack = { tabs.select(BottomTab.HOME) })
                         }
                     }

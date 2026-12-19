@@ -10,6 +10,9 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xjtu.toolbox.demo.AccountPageScope
 import com.xjtu.toolbox.main.rememberMobilePageOwner
+import com.xjtu.toolbox.main.MobileLoginSession
+import com.xjtu.toolbox.main.MobileRouteContent
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import com.xjtu.toolbox.jiaocai1.Jiaocai1ShelfRecord
 import com.xjtu.toolbox.nav.AppRoute
@@ -33,6 +36,86 @@ class MobilePageLifetimeTest {
         override fun remove(index: Int, count: Int) {}
         override fun move(from: Int, to: Int, count: Int) {}
         override fun onClear() {}
+    }
+
+    @Test fun ungatedEntriesNeverReadAccountsOrProbeNetwork() = runBlocking {
+        val host = Recomposer(coroutineContext)
+        val composition = Composition(EmptyTree(), host)
+        val rendered = mutableListOf<AppRoute?>()
+        fun render(route: AppRoute?, demo: Boolean = false, native: Boolean = false) {
+            composition.setContent {
+                MobileRouteContent(
+                    route, demo, nativeTab = native,
+                    session = { error("Unexpected session read for $route") },
+                    online = { error("Unexpected network read for $route") },
+                ) { SideEffect { rendered += route } }
+            }
+        }
+        try {
+            render(null)
+            render(AppRoute.Main)
+            render(AppRoute.Library, demo = true)
+            render(AppRoute.Schedule, native = true)
+            render(AppRoute.Lms())
+            assertEquals(
+                listOf(null, AppRoute.Main, AppRoute.Library, AppRoute.Schedule, AppRoute.Lms()),
+                rendered,
+            )
+        } finally {
+            composition.dispose()
+            host.cancel()
+        }
+    }
+
+    @Test fun cachedPageRestartsItsWaitWhenTheSameAccountGetsANewSession() = runBlocking {
+        val host = Recomposer(coroutineContext)
+        val composition = Composition(EmptyTree(), host)
+        val started = mutableListOf<Int>()
+        val cancelled = mutableListOf<Int>()
+        var rendered = 0
+        fun render(epoch: Int, native: Boolean = false, route: AppRoute = AppRoute.Schedule) {
+            composition.setContent {
+                MobileRouteContent(
+                    route, demo = false, nativeTab = native,
+                    session = {
+                        check(!native)
+                        MobileLoginSession(epoch, "same", { true }, { false }, MutableStateFlow(false)) { type ->
+                            assertEquals(route.loginType, type)
+                            started += epoch
+                            val wait: suspend () -> Nothing = {
+                                try { awaitCancellation() } finally { cancelled += epoch }
+                            }
+                            wait
+                        }
+                    },
+                    online = { error("Schedule does not require a network lookup") },
+                    onBack = { error("No navigation expected") },
+                ) { SideEffect { rendered++ } }
+            }
+        }
+        try {
+            render(1)
+            yield()
+            assertEquals(listOf(1), started)
+            assertTrue(rendered > 0)
+            render(1)
+            yield()
+            assertEquals(listOf(1), started)
+            render(2)
+            yield()
+            assertEquals(listOf(1, 2), started)
+            assertEquals(listOf(1), cancelled)
+            render(2, route = AppRoute.JwappScore)
+            yield()
+            assertEquals(listOf(1, 2, 2), started)
+            assertEquals(listOf(1, 2), cancelled)
+            render(2, native = true)
+            yield()
+            assertEquals(listOf(1, 2, 2), cancelled)
+        } finally {
+            composition.dispose()
+            host.cancel()
+        }
     }
 
     @Test fun accountChangeDropsEveryStoreButTabChangesKeepSiblings() = runBlocking {

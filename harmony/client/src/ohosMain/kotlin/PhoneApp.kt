@@ -23,7 +23,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
 import com.xjtu.toolbox.agent.*
@@ -67,7 +66,6 @@ import com.xjtu.toolbox.nav.MobileFaculty
 import com.xjtu.toolbox.faculty.FacultyKtor
 import com.xjtu.toolbox.faculty.FacultyDirectSource
 import com.xjtu.toolbox.faculty.FacultyPhotoContent
-import com.xjtu.toolbox.nav.mobileRouteGate
 import com.xjtu.toolbox.nav.isTextbookEntry
 import com.xjtu.toolbox.nav.MobileTextbookEntry
 import com.xjtu.toolbox.platform.decodeImageFull
@@ -518,19 +516,19 @@ internal fun PhoneApp(rootBack: RootBack) {
                     predictiveBack = false,
                 ) {
                     if (homeReady) announcements.Dialog()
+                    fun loginSession() = MobileLoginSession(
+                        sessionKey = epoch, accountId = active?.accountId,
+                        hasCredentials = { loggedIn },
+                        isSiteReady = { type -> accounts.isSiteReady(epoch, type) },
+                        awaitingMfaInput = accounts.mfa.awaitingMfaInput,
+                        startLogin = { type ->
+                            val job = accounts.siteLogin(epoch, active?.accountId.orEmpty(), type)
+                            job::await
+                        },
+                    )
                     if (showPaymentCode && homeReady) {
-                        val type = requireNotNull(AppRoute.PaymentCode.loginType)
                         val close = { showPaymentCode = false }
-                        MobilePaymentOverlay(
-                            onDismiss = close, sessionKey = epoch, accountId = homeAccount?.accountId,
-                            hasCredentials = { loggedIn },
-                            isSiteReady = { accounts.isSiteReady(epoch, type) },
-                            awaitingMfaInput = accounts.mfa.awaitingMfaInput,
-                            startLogin = {
-                                val job = accounts.siteLogin(epoch, homeAccount?.accountId.orEmpty(), type)
-                                job::await
-                            },
-                        ) {
+                        MobilePaymentOverlay(onDismiss = close, session = loginSession()) {
                             DisposableEffect(Unit) {
                                 val owner = acquireWindowBrightness()
                                 onDispose { owner() }
@@ -617,8 +615,6 @@ internal fun PhoneApp(rootBack: RootBack) {
                             val pageContent: @Composable () -> Unit = {
                                 CompositionLocalProvider(
                                     LocalViewModelStoreOwner provides (owners[tab?.id] ?: detailOwner),
-                                    LocalTabRoot provides routeTab,
-                                    LocalTabBottomPadding provides if (routeTab) mobileRouteTabPadding(bottom) else 0.dp,
                                 ) {
                                     when {
                                         page.mobileTab == BottomTab.PROFILE -> {
@@ -1231,26 +1227,11 @@ internal fun PhoneApp(rootBack: RootBack) {
                                 }
                             }
                             val render: @Composable () -> Unit = {
-                                val gate = remember(current, tab, routeTab) {
-                                    current?.mobileRouteGate(false, nativeTab = tab != null && !routeTab, pinnedTab = routeTab)
-                                }
-                                if (gate == null) pageContent() else {
-                                    val type = gate.type
-                                    SharedLoginGate(
-                                        type = type, title = gate.title,
-                                        cached = gate.showsContent(loggedIn, ::defaultNetworkOnline),
-                                        sessionKey = epoch, accountId = active?.accountId,
-                                        hasCredentials = { loggedIn },
-                                        isSiteReady = { accounts.isSiteReady(epoch, type) },
-                                        awaitingMfaInput = accounts.mfa.awaitingMfaInput,
-                                        startLogin = {
-                                            val job = accounts.siteLogin(epoch, active?.accountId.orEmpty(), type)
-                                            job::await
-                                        },
-                                        onBack = if (tab == null) ::back else null,
-                                        content = pageContent,
-                                    )
-                                }
+                                MobileRouteContent(
+                                    current, demo = false, nativeTab = tab != null && !routeTab,
+                                    pinnedBottomReserve = if (routeTab) bottom else null, session = ::loginSession,
+                                    online = ::defaultNetworkOnline, onBack = ::back, content = pageContent,
+                                )
                             }
                             if (target == ShellTarget.App(AppRoute.Agent)) savedTabs.SaveableStateProvider("page:agent", render)
                             else if (tab == null) key(target) { render() }
