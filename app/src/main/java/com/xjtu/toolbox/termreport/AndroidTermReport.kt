@@ -69,18 +69,10 @@ class AndroidTermReportEnv(context: Context) : TermReportEnv {
      * 先看智慧社区档案（登录时抓、首页后台每 12 小时静默刷新，没打开过档案页也有），
      * 再看个人档案页存下的学工系统公开字段（「2023级」「4年」）。
      */
-    override fun studentYears(account: String?): StudentYears? {
-        com.xjtu.toolbox.hello.HelloProfileStore.cached(context, account)
-            ?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }
-            ?.let { return StudentYears(it.grade, it.schoolingLen) }
-        val fields = account?.let { com.xjtu.toolbox.profile.StudentInfoSource.cachedPublic(context, it) }
-            ?.parts?.flatMap { p -> p.rows.flatten() }.orEmpty()
-        fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
-            ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
-        val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null
-        val len = num("学制")?.takeIf { it in 1..10 } ?: return null
-        return StudentYears(grade, len)
-    }
+    override fun studentYears(account: String?): StudentYears? =
+        cachedStudentYears(com.xjtu.toolbox.hello.HelloProfileStore.cached(context, account)) {
+            account?.let { com.xjtu.toolbox.profile.StudentInfoSource.cachedPublic(context, it) }
+        }
 
     override suspend fun refreshStudentYears(account: String?): StudentYears? {
         val accounts = com.xjtu.toolbox.auth.ProcessLoginState.get(context).accountManager

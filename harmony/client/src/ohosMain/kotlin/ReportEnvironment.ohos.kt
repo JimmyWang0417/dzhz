@@ -20,6 +20,9 @@ import com.xjtu.toolbox.termreport.ReportArchive
 import com.xjtu.toolbox.termreport.ReportDocuments
 import com.xjtu.toolbox.termreport.ReportPageEnv
 import com.xjtu.toolbox.termreport.StudentYears
+import com.xjtu.toolbox.termreport.cachedStudentYears
+import com.xjtu.toolbox.profile.StudentInfoCache
+import com.xjtu.toolbox.schedule.KeyValueScheduleCacheStore
 import com.xjtu.toolbox.termreport.TermMajorRecord
 import com.xjtu.toolbox.termreport.TermReportCalendar
 import com.xjtu.toolbox.termreport.resolveProjectStory
@@ -71,9 +74,9 @@ internal class HarmonyReportEnvironment(
 
     private fun profile(account: String?) = account?.takeIf(::owns)?.let { accounts.profileFor(epoch, it)?.value }
 
-    override fun studentYears(account: String?) = profile(account)
-        ?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }
-        ?.let { StudentYears(it.grade, it.schoolingLen) }
+    override fun studentYears(account: String?) = account?.takeIf(::owns)?.let {
+        accounts.studentYearsFor(epoch, it)
+    }
 
     override fun birthday(account: String?) = profile(account)?.birthdate?.take(10)?.let {
         runCatching { LocalDate.parse(it) }.getOrNull()
@@ -149,4 +152,11 @@ private class PhoneReportDocuments(
         if (current()) store.remove(name)
     }
     override fun names() = if (current()) store.keys() else emptySet()
+}
+
+internal fun KtorAccounts.studentYearsFor(epoch: Long, account: String): StudentYears? {
+    if (account.isBlank() || !ownsSession(epoch, account)) return null
+    return cachedStudentYears(profileFor(epoch, account)?.value, { ownsSession(epoch, account) }) {
+        StudentInfoCache.cachedPublic(KeyValueScheduleCacheStore(StudentInfoCache.publicStore(account)))
+    }
 }

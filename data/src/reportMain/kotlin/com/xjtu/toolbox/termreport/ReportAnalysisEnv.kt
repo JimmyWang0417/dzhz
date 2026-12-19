@@ -3,6 +3,9 @@ package com.xjtu.toolbox.termreport
 import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.card.CampusCardSnapshot
 import com.xjtu.toolbox.home.HomeStat
+import com.xjtu.toolbox.hello.HelloProfile
+import com.xjtu.toolbox.profile.StudentInfoDoc
+import com.xjtu.toolbox.profile.StudentFieldLevel
 import com.xjtu.toolbox.schedule.ScheduleCacheStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -10,6 +13,27 @@ import kotlinx.datetime.LocalDate
 
 /** 学籍里的年级（入学年份，如 2023）和学制年数（4、5、8…）。 */
 data class StudentYears(val grade: Int, val schoolingYears: Int)
+
+/** Sports and reports use the same complete record. Never mix fields from two profiles. */
+fun cachedStudentYears(
+    profile: HelloProfile?,
+    isCurrent: () -> Boolean = { true },
+    publicDoc: () -> StudentInfoDoc?,
+): StudentYears? {
+    if (!isCurrent()) return null
+    val years = if (profile != null && profile.grade in 1990..2100 && profile.schoolingLen > 0) {
+        StudentYears(profile.grade, profile.schoolingLen)
+    } else {
+        val fields = publicDoc()?.parts.orEmpty().filterNot { it.restricted }
+            .flatMap { it.rows.flatten() }.filter { it.level == StudentFieldLevel.PUBLIC }
+        fun num(caption: String) = fields.firstOrNull { caption in it.caption }?.value
+            ?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
+        val grade = num("年级")?.takeIf { it in 1990..2100 } ?: return null
+        val len = num("学制")?.takeIf { it in 1..10 } ?: return null
+        StudentYears(grade, len)
+    }
+    return years.takeIf { isCurrent() }
+}
 
 /** 学期总结里一次专业变化的原始记录。 */
 data class TermMajorRecord(val at: Long, val profession: String, val department: String = "")

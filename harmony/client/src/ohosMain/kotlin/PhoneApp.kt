@@ -1058,15 +1058,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 },
                                                 loadTermStart = calendar::start,
                                                 writeStore = writes,
-                                                enrollYear = {
-                                                    hello?.takeIf { it.grade in 1990..2100 && it.schoolingLen > 0 }?.grade
-                                                        ?: com.xjtu.toolbox.profile.StudentInfoCache.cachedPublic(
-                                                            KeyValueScheduleCacheStore(com.xjtu.toolbox.profile.StudentInfoCache.publicStore(accountId)),
-                                                        )?.parts?.flatMap { it.rows.flatten() }
-                                                            ?.firstOrNull { "年级" in it.caption }?.value
-                                                            ?.let { Regex("""\d{4}""").find(it)?.value?.toIntOrNull() }
-                                                            ?.takeIf { it in 1990..2100 }
-                                                },
+                                                enrollYear = { accounts.studentYearsFor(epoch, accountId)?.grade },
                                             )
                                         }
                                         current == AppRoute.OfficialServices -> OfficialServicesDirectoryScreen(
