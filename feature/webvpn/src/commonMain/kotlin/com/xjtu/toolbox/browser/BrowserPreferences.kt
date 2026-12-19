@@ -18,6 +18,12 @@ object BrowserPreferences {
         "login.xjtu.edu.cn", "cas.xjtu.edu.cn", "identity1.xjtu.edu.cn", "org.xjtu.edu.cn",
     )
 
+    /** Electronic certificates use a fixed desktop form. This is a rendering preference only. */
+    fun desktopByDefault(url: String): Boolean = browserHost(url).endsWith("dzpz.xjtu.edu.cn")
+
+    fun darkChoice(url: String, darkTheme: Boolean, enabled: Boolean): Boolean? =
+        enabled.takeIf { darkTheme && url.startsWith("http") && !shouldSkip(url) }
+
     fun enabled(url: String?): Boolean = when (sites.getString(browserHost(url.orEmpty()))) {
         "on" -> true
         "off" -> false

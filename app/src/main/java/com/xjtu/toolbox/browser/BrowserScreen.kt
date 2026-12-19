@@ -235,7 +235,7 @@ fun BrowserScreen(
     }
     if (policy == null) PidaiBrowserReport(webViewRef, { currentUrl }, { pageTitle })
     // 桌面版：只改写 viewport、不换 UA（统一认证登录态绑定 UA）
-    var desktop by remember { mutableStateOf(DESKTOP_HOSTS.any { hostOf(initialUrl)?.endsWith(it) == true }) }
+    var desktop by remember { mutableStateOf(BrowserPreferences.desktopByDefault(normalizeUrl(initialUrl))) }
     val desktopState = rememberUpdatedState(desktop)
     val clipboard = LocalClipboard.current
     val isDark = LocalIsDarkTheme.current
@@ -497,11 +497,11 @@ fun BrowserScreen(
                 MobileBrowserToolbar(
                     currentUrl = currentUrl,
                     title = pageTitle,
-                    host = remember(currentUrl) { displayHost(currentUrl) },
+                    vpn = WebVpnUtil,
                     isWebVpn = WebVpnUtil.isWebVpnUrl(currentUrl),
                     progress = (progress / 100f).takeIf { isLoading },
                     desktop = desktop,
-                    siteDark = siteDarkOn.takeIf { currentUrl.startsWith("http") && isDark && !WebViewNightMode.shouldSkip(currentUrl) },
+                    siteDark = BrowserPreferences.darkChoice(currentUrl, isDark, siteDarkOn),
                     onClose = { guarded(onBack) },
                     onRefresh = { guarded { webViewRef?.reload() } },
                     onToggleDesktop = {
@@ -866,9 +866,6 @@ fun BrowserScreen(
     }
 }
 
-/** 默认按桌面版打开的站点：电子凭证平台的表单只按桌面宽度排，手机宽度下文字挤成竖排。 */
-private val DESKTOP_HOSTS = listOf("dzpz.xjtu.edu.cn")
-
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
 private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
 if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
@@ -941,12 +938,6 @@ private fun openExternalScheme(
         }
     } catch (_: Exception) {
     }
-}
-
-/** 顶栏第二行显示的域名：WebVPN 代理地址换回原站域名，去掉 www.。 */
-private fun displayHost(url: String): String {
-    val real = shareableUrl(url, WebVpnUtil)
-    return runCatching { URI(real).host.orEmpty() }.getOrDefault("").removePrefix("www.")
 }
 
 /**

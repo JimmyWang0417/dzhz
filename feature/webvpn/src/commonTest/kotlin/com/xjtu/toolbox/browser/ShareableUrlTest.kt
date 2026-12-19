@@ -35,4 +35,20 @@ class ShareableUrlTest {
         val raw = " HTTPS://Notice.Example.Invalid/A "
         assertEquals(raw, shareableUrl(raw, codec))
     }
+
+    @Test fun toolbarUsesOriginalHostWithoutExposingQuery() {
+        val codec = FixtureCodec(mapOf(gateway to "https://www.example.invalid/notice?id=42"))
+        assertEquals("example.invalid", browserDisplayHost(gateway, codec))
+        assertEquals("", browserDisplayHost("about:blank", codec))
+    }
+
+    @Test fun bothViewsUseMobileRenderingPreferences() {
+        val url = "https://DZPZ.xjtu.edu.cn/form"
+        assertEquals(true, BrowserPreferences.desktopByDefault(url))
+        assertEquals(false, BrowserPreferences.desktopByDefault("https://example.invalid/?to=$url"))
+        assertEquals(null, BrowserPreferences.darkChoice(url, false, true))
+        assertEquals(false, BrowserPreferences.darkChoice(url, true, false))
+        assertEquals(true, BrowserPreferences.darkChoice(url, true, true))
+        assertEquals(null, BrowserPreferences.darkChoice("https://cas.xjtu.edu.cn/", true, true))
+    }
 }

@@ -798,11 +798,11 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 MobileBrowserToolbar(
                                                     currentUrl = page.url,
                                                     title = page.title,
-                                                    host = page.displayHost(vpn),
+                                                    vpn = vpn,
                                                     isWebVpn = inVpn,
                                                     progress = page.progress,
                                                     desktop = page.desktop,
-                                                    siteDark = page.siteDark.takeIf { darkTheme && !BrowserPreferences.shouldSkip(page.url) },
+                                                    siteDark = BrowserPreferences.darkChoice(page.url, darkTheme, page.siteDark),
                                                     onClose = ::back,
                                                     onRefresh = page::retry,
                                                     onToggleDesktop = page::toggleDesktop,

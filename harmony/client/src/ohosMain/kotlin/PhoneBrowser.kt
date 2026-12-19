@@ -44,7 +44,7 @@ internal class PhoneBrowser(
         private set
     var attempt by mutableIntStateOf(0)
         private set
-    var desktop by mutableStateOf(browserHost(startUrl) == "dzpz.xjtu.edu.cn")
+    var desktop by mutableStateOf(BrowserPreferences.desktopByDefault(startUrl))
         private set
     private var darkTheme = false
     var siteDark by mutableStateOf(BrowserPreferences.enabled(startUrl))
@@ -70,7 +70,7 @@ internal class PhoneBrowser(
             put("allowSubdomains", it.allowSubdomains)
         }
         put("desktop", desktop)
-        put("dark", darkTheme && siteDark && !BrowserPreferences.shouldSkip(url))
+        put("dark", BrowserPreferences.darkChoice(url, darkTheme, siteDark) == true)
     }.toString()
 
     fun updateArea(darkTheme: Boolean = this.darkTheme) {
@@ -164,8 +164,6 @@ internal class PhoneBrowser(
         siteDark = BrowserPreferences.enabled(url)
         updateArea()
     }
-
-    fun displayHost(vpn: WebVpnCodec) = browserHost(shareableUrl(url, vpn)).removePrefix("www.")
 
     fun actionUrl(vpn: WebVpnCodec): String? = browserPublicActionUrl(shareableUrl(url, vpn))
 }

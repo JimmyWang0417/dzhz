@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun MobileBrowserToolbar(
     currentUrl: String,
     title: String,
-    host: String,
+    vpn: com.xjtu.toolbox.webvpn.WebVpnCodec,
     isWebVpn: Boolean,
     progress: Float?,
     desktop: Boolean,
@@ -55,6 +55,7 @@ fun MobileBrowserToolbar(
     onExternal: () -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit = {},
 ) {
+    val host = remember(currentUrl, vpn) { browserDisplayHost(currentUrl, vpn) }
     var menuOpen by remember { mutableStateOf(false) }
     Surface(color = MiuixTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding()) {
