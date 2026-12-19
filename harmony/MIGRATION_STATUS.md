@@ -1,6 +1,6 @@
 # 鸿蒙薄壳迁移进度
 
-**当前阶段为共享代码合并，尚未完成整体验收。** 2026-12-19 更新。本页记录 [ca0483894](https://github.com/JimmyWang0417/dzhz/commit/ca048389455ed6ba7a353a81a55bd9b5ed18c88d) 的源码状态。行号链接固定到该版本，后续改动以新的核对记录为准。
+**当前阶段为共享代码合并，尚未完成整体验收。** 2026-12-19 更新。本页记录 [05cf9ac3a](https://github.com/JimmyWang0417/dzhz/commit/05cf9ac3a6e05728521578c17b94b81b05d53291) 的源码状态。行号链接固定到该版本，后续改动以新的核对记录为准。
 
 | 核对维度 | 结果 | 如何理解 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 
 ## 距离薄壳还有哪些工作
 
-1. **根页面和导航。** [手机端入口](client/src/ohosMain/kotlin/PhoneApp.kt) 仍有 1321 行。两端已共用登录门禁、部分路由策略、24 个校园页面、8 个游戏入口以及社区列表、帖子、反馈的分发。其余不少页面仍在 Android 与鸿蒙分别装配。验收时要检查上游修改页面后是否还需单独改鸿蒙分支。
+1. **根页面和导航。** [手机端入口](client/src/ohosMain/kotlin/PhoneApp.kt) 仍有 1302 行。两端已共用登录门禁、部分路由策略、24 个校园页面、8 个游戏入口以及社区列表、帖子、反馈的分发。其余不少页面仍在 Android 与鸿蒙分别装配。验收时要检查上游修改页面后是否还需单独改鸿蒙分支。
 2. **数据和状态。** [Campus.kt](client/src/commonMain/kotlin/Campus.kt) 只保留通用传输、登录过期异常及思源传输转接。教务课表与教材报表已移到共享层。思源待办的请求、解析和截止历史已共用。仍需消除其他站点的重复请求和缓存规则。
 3. **界面和构建。** [底栏布局](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/MobileGlassNavigation.kt)与[顶栏渐变](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/MobileTopBarTint.kt)已共用。摘要已复用共享 Markdown 解析。社区正文与小岱回复使用共享渲染组件。JVM、Wasm 和鸿蒙共用 Skiko 页面采样入口，只有鸿蒙启用该图层。Android 保留原生材质，图片加载仍有平台实现。头像统一由共享组件绘制，授权选项只控制资源，缺图沿用 Android 的圆底。逐条区分必要系统适配与重复界面，检查 [构建选源](client/build.gradle.kts) 和 [MIUIX 兼容处理](miuix.gradle.kts)。不扩大例外表。
 4. **验收。** 功能和架构收敛后，按[设备验收说明](README.md#模拟器验收)核对包、提交与 ABI。只在鸿蒙运行设备测试。分开记录访客、登录、离线、权限拒绝、进程恢复和切号结果。真实提交、领取、支付不由自动化代办。
@@ -23,6 +23,7 @@
 
 | 提交 | 改动 | 仍需检查 |
 | --- | --- | --- |
+| [05cf9ac3a](https://github.com/JimmyWang0417/dzhz/commit/05cf9ac3a6e05728521578c17b94b81b05d53291) | 独立页、固定到底栏的子页共用登录判断和缓存放行规则。固定页安全区处理取自 Android，付款码和普通页面绑定同一套会话接口 | 已测同号重建会话、切换站点、免登录入口不读账号或网络。待验底栏留白、验证码及付款码弹窗 |
 | [ca0483894](https://github.com/JimmyWang0417/dzhz/commit/ca048389455ed6ba7a353a81a55bd9b5ed18c88d) | 共用 Skiko 页面取样源，移除一条玻璃例外，补查 ArkUI 页面构建部分 | JVM 已测壁纸切换、图层复用及退出释放，待验鸿蒙渲染 |
 | [3f6d4bc68](https://github.com/JimmyWang0417/dzhz/commit/3f6d4bc6817bf413fbc53779ed882e4e13b6b9d5) | 共用日程标题、滚动与编辑器布局，统一账号管理入口的可用性判断 | 待验日程滚动、系统日历和账号切换 |
 | [4532d2b0d](https://github.com/JimmyWang0417/dzhz/commit/4532d2b0d2c3c8c940f2c8ad5a599a01d267ed3f) | 日程、手账和在修课程共用课表来源规则。鸿蒙只注入 WebVPN 编解码能力，由数据层分隔教材、场馆和智慧教室会话 | 已测历史学期回退、取消、切号、门户换票和按周查询，待校方实测 |
@@ -101,7 +102,7 @@
 | [f7652805](https://github.com/JimmyWang0417/dzhz/commit/f76528057242a59d46a60ec3b558604efb20dedd) | 共用课程考勤、思源关联及设置项规则 | 学期变更、静默认证、切号和课程详情回跳 |
 | [0a11a556](https://github.com/JimmyWang0417/dzhz/commit/0a11a556a7e2be8c88c99b83803dbdabe9696b46) | 注册表异常时停止清理插件包 | 存储写入中断和恢复 |
 
-[鸿蒙离线测试](tools/test.sh)合计 689 项通过（JVM 446、Python 73、Node 170）。另有 55 项定向 JVM 测试通过，覆盖设计系统、核心层、课表和设置。智慧教室通过模拟 WebVPN 连续读取两次，40 次周查询复用一次换票。鸿蒙 ARM64 和 Android 入口编译通过。手机交付目标为 `arm64-v8a`，未签名 HAP 已通过包校验，设备类型只有 `phone`，4 个原生库均为 AArch64。尚未进行设备回归或独立复审。
+[鸿蒙离线测试](tools/test.sh)合计 689 项通过（JVM 446、Python 73、Node 170）。另有 59 项定向 JVM 测试通过，覆盖设计系统、核心层、课表和设置。智慧教室通过模拟 WebVPN 连续读取两次，40 次周查询复用一次换票。鸿蒙 ARM64 和 Android 入口编译通过。手机交付目标为 `arm64-v8a`，未签名 HAP 已通过包校验，设备类型只有 `phone`，4 个原生库均为 AArch64。尚未进行设备回归或独立复审。
 
 课程配色和好友课表对纯字母数字账号沿用原键。旧版会把含符号的不同账号映射到同一键，无法确认归属时不自动读取或清除旧键。受影响的用户可能需要重新选色或保存好友课表。
 
@@ -131,64 +132,64 @@
 
 | 序号 | 路由与源码 | 当前处理 | 缺口、限制或待验场景 |
 | ---: | --- | --- | --- |
-| 1 | [Main](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L710) | 首页、常用功能、卡片及摘要 | 部分分类统计和插件入口仍缺，核对默认排序和刷新 |
-| 2 | [Schedule](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L818) | 课表、考试、调课、自建课程、考勤关联 | 共享教务、考勤门户和智慧教室的选择与回退。待验校外换票、切换来源、跨学期和断网。配色、好友课表、思源截止、相册和系统查看器待验，壁纸由用户手动设置 |
-| 3 | [Agent](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L860) | 小岱会话、图片、语音与分享草稿 | 验证中断、草稿恢复、工具范围及切号 |
-| 4 | [Zyxf](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1064) | 学辅目录、检索、分块另存和历史 | 验证取消、打开失败与重下 |
-| 5 | [PaymentCode](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L522) | 付款码弹层和加餐券选择 | 验证隐私保护、窗口亮度及退后台恢复 |
-| 6 | [EmptyRoom](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 公开排课快照、楼栋与节次筛选 | 仅反映排课，不提供实时占用 |
-| 7 | [Notification](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 多来源通知、检索、翻页和详情 | 站内搜索和列表已共用，待核对各学院真实页面和需要验证的来源 |
-| 8 | [Attendance](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 学期、按课统计、打卡流水 | 校外 WebVPN、缓存及课表角标待验 |
-| 9 | [Judge](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 评教列表、问卷、提交和撤回 | 仅合成验证，未操作真实问卷 |
-| 10 | [SsActivity](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 活动报名、取消和现场签到签退 | 仅前台按需定位，附件及团体报名待核 |
-| 11 | [TermReport](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L989) | 学期与年度手账、打码、单页分享及多页存图和分享 | 默认开启背景音乐，播放、打码与导出待设备验证 |
-| 12 | [JwappScore](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L138) | 成绩查询、分项和精确分 | 成绩报表尚缺 |
-| 13 | [Library](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L135) | 图书馆选座、扫码、预约及签到 | 验证会话恢复、拒权、座位状态和收纳更新 |
-| 14 | [CampusCard](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L135) | 校园卡余额、流水、加餐券与餐报分享 | 原卡页展示充值流水和挂失状态，核对区间查询与首页统计隔离 |
-| 15 | [Coupon](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L139) | 加餐券筛选、领取和首页摘要 | 未真实领取，临期提醒和跨进程恢复待验 |
-| 16 | [Transcript](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L138) | 成绩单申请、短信验证和 PDF 另存 | 同源 PDF 限 32 MiB，未提交真实申请 |
-| 17 | [Certificates](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L140) | 证明目录与成绩单入口 | 核对本研身份及校方网页免登录 |
-| 18 | [StudentInfo](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L134) | 个人档案与验证后限时展示 | 验证取消、迟到回调和后台隐藏 |
-| 19 | [Venue](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L137) | 场馆、时段、订单与校方验证 | 独立 HTTPS WebVPN 会话，网关到原站仍为 HTTP |
-| 20 | [DownloadManager](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1067) | 下载记录、回放队列、暂停与恢复 | 验证重启续传、文件授权失效与切号 |
-| 21 | [Lms](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1059) | 思源课程、活动、附件、回放和消息 | 验证双路音频、校园流、过期签名恢复及用户触发的已读操作 |
-| 22 | [Jiaocai](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/nav/LoginGateVisibility.kt#L34) | 教材服务、检索与分类 | 验证独立校方认证和超星回跳 |
-| 23 | [Jiaocai1](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/nav/LoginGateVisibility.kt#L35) | 教材书架、全文入口与阅读进度 | 验证默认页签、离线文件和重启恢复 |
-| 24 | [Jiaocai1Reader](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L974) | PDFKit 按页阅读 | 插件批注与伴读依赖未定的执行方案 |
-| 25 | [SchoolCourse](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L133) | 全校课程、学期和院系筛选、分页 | 真实教务权限和空结果待验 |
-| 26 | [SchoolCalendar](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L133) | 校历、原图预览和另存 | 验证跨年、原图保存和取消 |
-| 27 | [YellowPage](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L132) | 校园黄页、部门和号码预填 | 验证拨号盘与无处理应用时的反馈 |
-| 28 | [DegreeProgress](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L139) | 培养方案、在修课程和学业进度 | 仅用户主动重算，权限失败待验 |
-| 29 | [CampusBus](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 校车班次、站点和余量查询 | 上游学生无需预约，待验班次与余量刷新 |
-| 30 | [Fitness](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1014) | 校园体育课程、体测、乐跑成绩与历史 | 实时乐跑定位仍待明确，单次定位不涵盖持续跟踪 |
-| 31 | [Iclassface](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L137) | 快速考勤流水查询 | 只查询，核对日期及校外访问 |
-| 32 | [Browser](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L429) | 应用内网页、历史返回和外跳 | 会话预热、跳转和关闭策略仍需统一 |
-| 33 | [Plugin](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L430) | 受限 · DEX 插件页面 | 不执行，跨端执行器实验暂停 |
-| 34 | [Plugins](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/MobilePluginsPage.kt#L112) | 插件列表、市场与本地导入 | 核对升级、损坏清单、重启和卸载 |
-| 35 | [PluginWeb](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L431) | 普通网页插件启动前复验 | 独立认证包不支持，WebVPN 可能要求重新登录 |
-| 36 | [PluginTools](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L430) | 受限 · DEX 插件工具 | 不执行，不增加脚本注入或桥接权限 |
-| 37 | [PluginDetail](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/MobilePluginsPage.kt#L112) | 插件详情、签名和安装确认 | 验证换签、降级、写入中断及恢复 |
-| 38 | [Settings](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L887) | 访客和登录设置分流、主题、底栏、默认页面与共享更新日志 | 已共用课表源选项。网络模式、后台提醒与应用升级仍有差异 |
-| 39 | [Tips](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L140) | 小贴士、常见问题与路由跳转 | 核对链接、已读和返回 |
-| 40 | [Inbox](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L135) | 收纳、消息和待办 | 思源待办与首页共用截止采集，消息补读仍需与上游统一，待验证切号和已读回写 |
-| 41 | [QrScan](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L843) | 扫码与登录确认入口 | 验证相机拒权、取消、切号和释放 |
-| 42 | [Community](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/community/MobileCommunityScreen.kt#L53) | 社区列表与独立 GitHub 登录 | 真实授权和锁库恢复待验 |
-| 43 | [Feedback](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/community/MobileCommunityScreen.kt#L47) | 反馈中心与诊断预览 | 仅勾选附带诊断才提供机型和系统版本 |
-| 44 | [CommunityPost](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/community/MobileCommunityScreen.kt#L57) | 社区帖子与回复 | 匿名图片受域名与重定向限制，富文本待设备验证 |
-| 45 | [NoticeDetail](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L814) | 项目公告详情与编号查找 | 两端共用公告缓存和详情，待核对外链和无效编号 |
-| 46 | [Faculty](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L132) | 教师检索、筛选、主页和照片 | 非规范主页与外站图片可能无法加载 |
-| 47 | [Accounts](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L685) | 账号管理、添加、切换、退出及删除 | 核对锁库回滚、MFA、删除范围与隔离 |
-| 48 | [WebVpnConverter](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L140) | WebVPN 地址转换与申请跳转 | 验证网关拒绝和返回行为 |
-| 49 | [OfficialServices](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1044) | 官方服务目录、检索和详情 | 已接按需 HTTPS 判定，未知时手选直连或 WebVPN。未接浏览器预热，切网与设备回跳待验 |
-| 50 | [Games](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L28) | 游戏大厅、最近玩过和战绩 | 核对统计恢复、排行榜及返回 |
-| 51 | [Game2048](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L29) | GPA 2048 本地玩法 | 核对存档与音效 |
-| 52 | [GameMerge](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L30) | 合成西交大原包内页面 | 核对离线隔离、暂停、重开和销毁 |
-| 53 | [GameBlocks](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L31) | 方块本地玩法 | 验证手势、切后台与恢复 |
-| 54 | [GameHop](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L32) | 跳一跳及地标图片 | 验证贴图、音效与中断 |
-| 55 | [GameGomoku](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L33) | 五子棋本地玩法与前台 BLE 联机 | 双机实测待验 |
-| 56 | [GameGo](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L34) | 围棋本地玩法与前台 BLE 联机 | 双机实测待验 |
-| 57 | [GameXiangqi](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L35) | 象棋本地玩法与前台 BLE 联机 | 双机实测待验 |
-| 58 | [Match](https://github.com/JimmyWang0417/dzhz/blob/ca048389455ed6ba7a353a81a55bd9b5ed18c88d/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L134) | 匹配交友、分享码、本地对比与保存好友课表 | 验证相机、相册取消和账号隔离 |
+| 1 | [Main](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L706) | 首页、常用功能、卡片及摘要 | 部分分类统计和插件入口仍缺，核对默认排序和刷新 |
+| 2 | [Schedule](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L814) | 课表、考试、调课、自建课程、考勤关联 | 共享教务、考勤门户和智慧教室的选择与回退。待验校外换票、切换来源、跨学期和断网。配色、好友课表、思源截止、相册和系统查看器待验，壁纸由用户手动设置 |
+| 3 | [Agent](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L856) | 小岱会话、图片、语音与分享草稿 | 验证中断、草稿恢复、工具范围及切号 |
+| 4 | [Zyxf](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1060) | 学辅目录、检索、分块另存和历史 | 验证取消、打开失败与重下 |
+| 5 | [PaymentCode](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobilePaymentOverlay.kt#L19) | 付款码弹层和加餐券选择 | 验证隐私保护、窗口亮度及退后台恢复 |
+| 6 | [EmptyRoom](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 公开排课快照、楼栋与节次筛选 | 仅反映排课，不提供实时占用 |
+| 7 | [Notification](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 多来源通知、检索、翻页和详情 | 站内搜索和列表已共用，待核对各学院真实页面和需要验证的来源 |
+| 8 | [Attendance](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 学期、按课统计、打卡流水 | 校外 WebVPN、缓存及课表角标待验 |
+| 9 | [Judge](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 评教列表、问卷、提交和撤回 | 仅合成验证，未操作真实问卷 |
+| 10 | [SsActivity](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L136) | 活动报名、取消和现场签到签退 | 仅前台按需定位，附件及团体报名待核 |
+| 11 | [TermReport](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L985) | 学期与年度手账、打码、单页分享及多页存图和分享 | 默认开启背景音乐，播放、打码与导出待设备验证 |
+| 12 | [JwappScore](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L138) | 成绩查询、分项和精确分 | 成绩报表尚缺 |
+| 13 | [Library](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L135) | 图书馆选座、扫码、预约及签到 | 验证会话恢复、拒权、座位状态和收纳更新 |
+| 14 | [CampusCard](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L135) | 校园卡余额、流水、加餐券与餐报分享 | 原卡页展示充值流水和挂失状态，核对区间查询与首页统计隔离 |
+| 15 | [Coupon](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L139) | 加餐券筛选、领取和首页摘要 | 未真实领取，临期提醒和跨进程恢复待验 |
+| 16 | [Transcript](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L138) | 成绩单申请、短信验证和 PDF 另存 | 同源 PDF 限 32 MiB，未提交真实申请 |
+| 17 | [Certificates](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L140) | 证明目录与成绩单入口 | 核对本研身份及校方网页免登录 |
+| 18 | [StudentInfo](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L134) | 个人档案与验证后限时展示 | 验证取消、迟到回调和后台隐藏 |
+| 19 | [Venue](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L137) | 场馆、时段、订单与校方验证 | 独立 HTTPS WebVPN 会话，网关到原站仍为 HTTP |
+| 20 | [DownloadManager](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1063) | 下载记录、回放队列、暂停与恢复 | 验证重启续传、文件授权失效与切号 |
+| 21 | [Lms](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1055) | 思源课程、活动、附件、回放和消息 | 验证双路音频、校园流、过期签名恢复及用户触发的已读操作 |
+| 22 | [Jiaocai](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/nav/LoginGateVisibility.kt#L34) | 教材服务、检索与分类 | 验证独立校方认证和超星回跳 |
+| 23 | [Jiaocai1](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/nav/LoginGateVisibility.kt#L35) | 教材书架、全文入口与阅读进度 | 验证默认页签、离线文件和重启恢复 |
+| 24 | [Jiaocai1Reader](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L970) | PDFKit 按页阅读 | 插件批注与伴读依赖未定的执行方案 |
+| 25 | [SchoolCourse](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L133) | 全校课程、学期和院系筛选、分页 | 真实教务权限和空结果待验 |
+| 26 | [SchoolCalendar](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L133) | 校历、原图预览和另存 | 验证跨年、原图保存和取消 |
+| 27 | [YellowPage](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L132) | 校园黄页、部门和号码预填 | 验证拨号盘与无处理应用时的反馈 |
+| 28 | [DegreeProgress](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L139) | 培养方案、在修课程和学业进度 | 仅用户主动重算，权限失败待验 |
+| 29 | [CampusBus](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L131) | 校车班次、站点和余量查询 | 上游学生无需预约，待验班次与余量刷新 |
+| 30 | [Fitness](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1010) | 校园体育课程、体测、乐跑成绩与历史 | 实时乐跑定位仍待明确，单次定位不涵盖持续跟踪 |
+| 31 | [Iclassface](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L137) | 快速考勤流水查询 | 只查询，核对日期及校外访问 |
+| 32 | [Browser](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L427) | 应用内网页、历史返回和外跳 | 会话预热、跳转和关闭策略仍需统一 |
+| 33 | [Plugin](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L428) | 受限 · DEX 插件页面 | 不执行，跨端执行器实验暂停 |
+| 34 | [Plugins](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/MobilePluginsPage.kt#L112) | 插件列表、市场与本地导入 | 核对升级、损坏清单、重启和卸载 |
+| 35 | [PluginWeb](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L429) | 普通网页插件启动前复验 | 独立认证包不支持，WebVPN 可能要求重新登录 |
+| 36 | [PluginTools](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L428) | 受限 · DEX 插件工具 | 不执行，不增加脚本注入或桥接权限 |
+| 37 | [PluginDetail](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/plugin/MobilePluginsPage.kt#L112) | 插件详情、签名和安装确认 | 验证换签、降级、写入中断及恢复 |
+| 38 | [Settings](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L883) | 访客和登录设置分流、主题、底栏、默认页面与共享更新日志 | 已共用课表源选项。网络模式、后台提醒与应用升级仍有差异 |
+| 39 | [Tips](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L140) | 小贴士、常见问题与路由跳转 | 核对链接、已读和返回 |
+| 40 | [Inbox](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L135) | 收纳、消息和待办 | 思源待办与首页共用截止采集，消息补读仍需与上游统一，待验证切号和已读回写 |
+| 41 | [QrScan](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L839) | 扫码与登录确认入口 | 验证相机拒权、取消、切号和释放 |
+| 42 | [Community](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/community/MobileCommunityScreen.kt#L53) | 社区列表与独立 GitHub 登录 | 真实授权和锁库恢复待验 |
+| 43 | [Feedback](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/community/MobileCommunityScreen.kt#L47) | 反馈中心与诊断预览 | 仅勾选附带诊断才提供机型和系统版本 |
+| 44 | [CommunityPost](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/community/MobileCommunityScreen.kt#L57) | 社区帖子与回复 | 匿名图片受域名与重定向限制，富文本待设备验证 |
+| 45 | [NoticeDetail](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L810) | 项目公告详情与编号查找 | 两端共用公告缓存和详情，待核对外链和无效编号 |
+| 46 | [Faculty](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L132) | 教师检索、筛选、主页和照片 | 非规范主页与外站图片可能无法加载 |
+| 47 | [Accounts](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L681) | 账号管理、添加、切换、退出及删除 | 核对锁库回滚、MFA、删除范围与隔离 |
+| 48 | [WebVpnConverter](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L140) | WebVPN 地址转换与申请跳转 | 验证网关拒绝和返回行为 |
+| 49 | [OfficialServices](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/harmony/client/src/ohosMain/kotlin/PhoneApp.kt#L1040) | 官方服务目录、检索和详情 | 已接按需 HTTPS 判定，未知时手选直连或 WebVPN。未接浏览器预热，切网与设备回跳待验 |
+| 50 | [Games](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L28) | 游戏大厅、最近玩过和战绩 | 核对统计恢复、排行榜及返回 |
+| 51 | [Game2048](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L29) | GPA 2048 本地玩法 | 核对存档与音效 |
+| 52 | [GameMerge](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L30) | 合成西交大原包内页面 | 核对离线隔离、暂停、重开和销毁 |
+| 53 | [GameBlocks](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L31) | 方块本地玩法 | 验证手势、切后台与恢复 |
+| 54 | [GameHop](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L32) | 跳一跳及地标图片 | 验证贴图、音效与中断 |
+| 55 | [GameGomoku](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L33) | 五子棋本地玩法与前台 BLE 联机 | 双机实测待验 |
+| 56 | [GameGo](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L34) | 围棋本地玩法与前台 BLE 联机 | 双机实测待验 |
+| 57 | [GameXiangqi](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/core/src/commonMain/kotlin/com/xjtu/toolbox/game/MobileGames.kt#L35) | 象棋本地玩法与前台 BLE 联机 | 双机实测待验 |
+| 58 | [Match](https://github.com/JimmyWang0417/dzhz/blob/05cf9ac3a6e05728521578c17b94b81b05d53291/data/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileCampusPage.kt#L134) | 匹配交友、分享码、本地对比与保存好友课表 | 验证相机、相册取消和账号隔离 |
 
 ## 不单独计入路由的入口
 

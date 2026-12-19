@@ -24,6 +24,8 @@
 | H14a，1 条 | [共享触感](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/Haptics.kt) | 系统静音、开关、无振动器 |
 | H10a，1 条 | [共享头像](../shared/designsystem/src/skikoMain/kotlin/com/xjtu/toolbox/ui/components/JiaoxiaoxiAvatar.skiko.kt) | 授权版显示原图。缺图使用 Android 原有圆底，不再由鸿蒙另画印章 |
 
-[日程布局](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt)与[账号管理入口](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt)已由两端共用。根组件仍有一处架构差异。Android 使用 AppNavHost 注册页面，鸿蒙仍在 PhoneApp 分发部分路由。需要统一页面注册、返回栈状态保存和账号切换时的页面销毁，再验证返回、重入与草稿隔离。
+[日程布局](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileStandalonePage.kt)与[账号管理入口](../feature/account/src/commonMain/kotlin/com/xjtu/toolbox/account/AccountManagerScreen.kt)已由两端共用。[页面入口](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileRouteEntry.kt)共用登录与缓存判断、固定子页的横向安全区和底栏留白。付款码与页面复用同一账号绑定，付款码仍以弹窗显示。
+
+根组件仍有一处架构差异。Android 使用 AppNavHost 注册页面，鸿蒙仍在 PhoneApp 分发部分路由。需要统一页面注册、返回栈状态保存和账号切换时的页面销毁，再验证返回、重入与草稿隔离。
 
 另外三处是系统宿主声明。Index.ets 的 @Entry 和 @Component 挂载 CPF 控制器，Web 提供系统网页内容区。保留检查，防止在宿主内新增业务控件或用网页替代原生页面。
