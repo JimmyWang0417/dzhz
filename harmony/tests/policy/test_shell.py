@@ -67,7 +67,7 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('key(epoch, username, sessionKey)', common)
         self.assertIn('if (sessionKey == null) null else transport()', common)
         self.assertIn('homeAccount?.takeIf { homeReady }', phone.split('val scanner:', 1)[1].split('MobileQrLoginScreen(', 1)[0])
-        self.assertIn('AppRoute.QrScan -> scanner(::back)', phone)
+        self.assertRegex(phone, r'scan = \{\s+scanner\(::back\)')
         self.assertIn('scanner = scanner,', phone)
 
     def test_chat_full_window_overlays_belong_to_the_shared_mobile_page(self):
@@ -97,6 +97,41 @@ class ShellChecks(unittest.TestCase):
         self.assertIn('canAddAccount = allowChanges', common)
         self.assertIn('canManageRealAccounts = allowChanges', common)
         self.assertIn('onOpenSettings = if (hasCredentials) null else onOpenSettings', common)
+
+    def test_shared_mobile_root_cannot_be_replaced_by_a_host_lambda(self):
+        for code in ('val hidden = { AppShell(nav) }', 'NavDisplay(stack) {}',
+                     'internal val page: @Composable () -> Unit = {}',
+                     'when { current is AppRoute.Lms -> Unit }'):
+            self.assertTrue(list(findings('other.kt', code)), code)
+        main = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
+        android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox'
+        single = (main / 'MobileApplication.kt').read_text()
+        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        self.assertNotIn('fun PhoneApp(', phone)
+        self.assertNotIn('when (destination)', phone)
+        self.assertNotIn('MobilePageCatalog', phone)
+        self.assertIn('content.pages.Content(route)', single)
+        for mobile in (single, (android / 'main/MainScreen.kt').read_text()):
+            self.assertIn('MobileMainShell(', mobile)
+            self.assertNotIn('MainTopBar(', mobile)
+        self.assertIn('MainTopBar(', (main / 'MobileMainShell.kt').read_text())
+        self.assertIn('page.target == ShellTarget.App(AppRoute.Agent)', single)
+        self.assertIn('savedTabs.SaveableStateProvider("page:agent"', single)
+
+    def test_all_mobile_routes_registered_once_at_the_shared_source(self):
+        main = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
+        routes = (ROOT.parent / 'shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/AppRoute.kt').read_text()
+        definitions = re.findall(r'@Serializable\s+data (?:object|class) (\w+)', routes)
+        catalog = (main / 'MobilePageCatalog.kt').read_text()
+        entries = re.findall(r'(?:page<|game\()AppRoute\.(\w+)', catalog)
+        self.assertCountEqual(definitions, entries + ['Main', 'PaymentCode'])
+        self.assertEqual(len(entries), len(set(entries)))
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
+        self.assertIn('MobilePageCatalog.install(', android)
+        self.assertNotIn('page<AppRoute.', android)
+        for route in ('Browser', 'Jiaocai1Reader', 'TermReport'):
+            self.assertIn(f'page<AppRoute.{route}>(disableSwipe = true)', catalog)
+        self.assertIn('page<T>(destination.disableSwipe)', catalog)
 
     def test_entry_component_and_web_remain_host_slots(self):
         # The bridge suite runs Index without build(). Check the omitted declarative tree here.
@@ -320,8 +355,9 @@ class ShellChecks(unittest.TestCase):
         self.assertNotRegex(app, r'loginProgress\s*=\s*\d')
         router = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/AppRouter.kt').read_text()
         for source in (router, app):
-            self.assertIn('mobileRoutePolicy.open(', source)
-            self.assertIn('navigator.land(', source)
+            self.assertIn('navigator.openMobileRoute(', source)
+        self.assertIn('mobileRoutePolicy.open(', gate)
+        self.assertIn('land(tabs, destination, asPage, showPayment)', gate)
         self.assertNotIn('mutableStateListOf<ShellTarget>', app)
         host = (ROOT / 'host/entry/src/main/ets/pages/Index.ets').read_text()
         for marker in ('完成登录', 'WebCookieManager.fetchCookie', 'requestBody(', "case 'login'", "case 'http'"):
@@ -362,7 +398,12 @@ class ShellChecks(unittest.TestCase):
         android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/AppRoot.kt').read_text()
         self.assertIn('LocalIsWideLayout provides calculateIsWideLayout()', shared_root)
         self.assertIn('rememberNavBackStack<AppRoute>', shared_root)
-        for host in (android, app):
+        shared_root_path = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
+        window = (shared_root_path / 'MobileApplication.kt').read_text()
+        self.assertIn('MobileApplication(', (kotlin / 'Host.kt').read_text())
+        self.assertIn('session = phoneSession', (kotlin / 'Host.kt').read_text())
+        self.assertIn('MobileSession(', app)
+        for host in (android, window):
             for entry in ('MobileAppRoot(', 'MobileWindow(', 'FirstRunLogin(', 'mobileAgreementAccepted('):
                 self.assertIn(entry, host)
             self.assertNotIn('rememberNavBackStack', host)
@@ -418,11 +459,14 @@ class ShellChecks(unittest.TestCase):
             self.assertNotIn('MobileLibraryPage(', mobile)
             self.assertIn('MobileLmsPage(', mobile)
         bar = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main/MainScreen.kt').read_text()
-        for mobile in (android, app, bar):
+        main = ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/main'
+        window = (main / 'MobileApplication.kt').read_text()
+        catalog = (main / 'MobilePageCatalog.kt').read_text()
+        for mobile in (android, window, bar):
             self.assertIn('MobileRouteContent(', mobile)
             self.assertNotIn('mobileRouteGate(', mobile)
             self.assertNotIn('gate.showsContent(', mobile)
-        self.assertCountEqual(routes, re.findall(r'campus\(AppRoute\.(\w+)\)', android))
+        self.assertCountEqual(routes, re.findall(r'page<AppRoute\.(\w+)> \{ campus\(it\) \}', catalog))
         for route in routes:
             self.assertNotIn(f'current == AppRoute.{route} ->', app)
         self.assertIn('glass = LocalGlassStyle.current', shared)

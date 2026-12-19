@@ -271,7 +271,13 @@ fun mainController(env: napi_env, directory: CPointer<ByteVar>?): napi_value {
         CompositionLocalProvider(
             LocalWindowInfo provides phoneWindow,
             LocalSkikoWindow provides remember(rootBack) { PhoneWindow(rootBack) },
-        ) { PhoneApp(rootBack) }
+        ) {
+            com.xjtu.toolbox.main.MobileApplication(
+                systemPaletteSeed = { Host.brandColor.value },
+                bindBack = remember(rootBack) { { action -> rootBack.action = action } },
+                session = phoneSession,
+            )
+        }
     }
 }
 

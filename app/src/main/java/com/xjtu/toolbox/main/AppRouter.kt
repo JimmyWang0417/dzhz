@@ -73,13 +73,12 @@ class AppRouter(
     }
 
     private fun open(route: AppRoute, asPage: Boolean) {
-        mobileRoutePolicy.open(
-            route, demo, com.xjtu.toolbox.dev.DemoOptions.isActive(),
+        navigator.openMobileRoute(
+            tabs, route, demo, com.xjtu.toolbox.dev.DemoOptions.isActive(),
             isOnline = ::isOnline,
             hasCredentials = { loginState.hasCredentials },
-            recordOpenUsage = ::recordMobileOpen,
             recordSiteUse = { recordSiteUse(credentialStore, it) },
-            recordLanded = ::recordLanded,
+            asPage = asPage, showPayment = { showPaymentCode = true },
             notify = ::notify,
             intercept = { target ->
                 val handOff = offMain
@@ -92,7 +91,7 @@ class AppRouter(
                     else -> false
                 }
             },
-        ) { target -> navigator.land(tabs, target, asPage) { showPaymentCode = true } }
+        )
     }
 
     /** 切到底栏 [tab]，顺带退回主界面；用户已把它移出底栏时改为打开那一页。 */

@@ -64,3 +64,44 @@ fun MobileRouteContent(
         )
     }
 }
+
+/** 所有入口先过相同的策略，再选择底栏、弹层或详情。内嵌浏览器可只在栈中保留无票据的标记。 */
+fun com.xjtu.toolbox.nav.AppNavigator.openMobileRoute(
+    tabs: MainTabState,
+    route: AppRoute,
+    demo: Boolean,
+    demoActive: Boolean,
+    isOnline: () -> Boolean?,
+    hasCredentials: () -> Boolean,
+    recordSiteUse: (com.xjtu.toolbox.auth.LoginType) -> Unit,
+    notify: (String) -> Unit,
+    showPayment: () -> Unit,
+    asPage: Boolean = false,
+    intercept: (AppRoute) -> Boolean = { false },
+    search: MobileHomeSearch? = null,
+    onLanding: () -> Unit = {},
+    browser: ((AppRoute.Browser, Boolean) -> Unit)? = null,
+    webPlugin: ((String) -> Unit)? = null,
+    dexUnavailable: (() -> Unit)? = null,
+) {
+    search?.keyboard?.hide()
+    mobileRoutePolicy.open(
+        route, demo, demoActive, isOnline, hasCredentials, ::recordMobileOpen, recordSiteUse,
+        ::recordLanded, notify, intercept,
+    ) { destination ->
+        when {
+            destination is AppRoute.Browser && browser != null ->
+                browser(destination, destination == com.xjtu.toolbox.home.AppServices.XJTU_LINKS)
+            destination is AppRoute.PluginWeb && webPlugin != null -> webPlugin(destination.pluginId)
+            (destination is AppRoute.Plugin || destination is AppRoute.PluginTools) && dexUnavailable != null ->
+                dexUnavailable()
+            else -> {
+                if (search != null && !asPage && destination != AppRoute.Main && tabs.bar.any { it.route == destination }) {
+                    search.expanded = false
+                }
+                onLanding()
+                land(tabs, destination, asPage, showPayment)
+            }
+        }
+    }
+}

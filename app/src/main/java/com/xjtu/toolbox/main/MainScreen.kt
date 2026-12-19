@@ -99,12 +99,10 @@ import com.xjtu.toolbox.qrlogin.QrLoginScreen
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.cachedNextExam
 import com.xjtu.toolbox.schedule.scheduleDiffStore
-import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellAccountBadge
 import com.xjtu.toolbox.shell.ShellHandles
 import com.xjtu.toolbox.shell.ShellNavState
 import com.xjtu.toolbox.shell.ShellTab
-import com.xjtu.toolbox.shell.mobileShellWindowInsets
 import com.xjtu.toolbox.ui.glass.LocalCouiGlassBarBackdrop
 import com.xjtu.toolbox.ui.glass.coui.CouiCollapsingAppBarState
 import com.xjtu.toolbox.ui.glass.coui.CouiTopAppBarButtonDefaults
@@ -285,16 +283,13 @@ internal fun MainScreen(
         }
     }
 
-    val shellInsets = mobileShellWindowInsets()
     // 标题上左右滑切模块这一档只在这几格之间成立，宿主把「怎么走」交给它们（见 LocalTitleSwipeStep）
     CompositionLocalProvider(com.xjtu.toolbox.ui.components.LocalTitleSwipeStep provides titleSwipeStep) {
-    AppShell(
+    MobileMainShell(
         nav = navState,
         rootModifier = Modifier
             .onGloballyPositioned { overlayOrigin = it.positionInRoot() },
         glassStyle = glassStyle,
-        bottomInset = shellInsets.bottomBar,
-        contentWindowInsets = shellInsets.content,
         tabArt = tabArt,
         // 小岱球：玻璃胶囊右边一块玻璃、悬浮胶囊右边一颗圆盘，经典栏最右一格，侧栏最底下（#557）
         barAccessory = { form ->
@@ -315,25 +310,19 @@ internal fun MainScreen(
                 onBoundsChange = { pidaiAnchor = it },
             )
         },
-        topBar = { shellTab, handles ->
-            // 每页一份，按这一页自己的格子画，不看当前选中项
-            val barTab = shellTab?.id?.let(BottomTab::of)
-            MainTopBar(
-                selectedTab = barTab,
-                glassStyle = glassStyle,
-                couiScrollBehavior = when (barTab) {
-                    BottomTab.PIDAI -> agentScrollBehavior
-                    BottomTab.COURSES -> coursesScrollBehavior
-                    BottomTab.TOOLS -> toolsScrollBehavior
-                    BottomTab.PROFILE -> profileScrollBehavior
-                    else -> null
-                },
-                agent = agentHeader, schedule = scheduleHeader,
-                toolsSearchBar = toolsSearchBar,
-                onScan = { source -> openQrScan(source, router, qr, seamlessOpener, density) },
-                onSettings = { router.open(AppRoute.Settings) },
-            )
+        agent = agentHeader, schedule = scheduleHeader,
+        scrollFor = { tab ->
+            when (BottomTab.of(tab?.id)) {
+                BottomTab.PIDAI -> agentScrollBehavior
+                BottomTab.COURSES -> coursesScrollBehavior
+                BottomTab.TOOLS -> toolsScrollBehavior
+                BottomTab.PROFILE -> profileScrollBehavior
+                else -> null
+            }
         },
+        toolsSearchBar = toolsSearchBar,
+        onScan = { source -> openQrScan(source, router, qr, seamlessOpener, density) },
+        onSettings = { router.open(AppRoute.Settings) },
         barBubble = { handles ->
             val msg = if (demo == null) ProactiveBubbleHost.message else null
             if (msg != null && selectedTab() != BottomTab.PIDAI) {
@@ -353,9 +342,7 @@ internal fun MainScreen(
             )
         },
         // 搜索、扫一扫是盖满整屏的浮层：共享壳把它们放在最外层，不放进 Scaffold 的内容区
-        overlays = { handles ->
-            // 小岱的历史对话侧栏和设置页：盖住顶栏和底栏
-            if (selectedTab() == BottomTab.PIDAI) agentHeader.overlays.Content()
+        overlays = {
             QrLoginReveal(qr, accountManager, router, onQrLoginOverlayChanged)
         },
         // 壳级弹层：反馈邀请与「密码可能已变更」

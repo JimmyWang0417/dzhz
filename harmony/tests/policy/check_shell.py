@@ -253,6 +253,17 @@ def findings(path, text):
             yield 'independent home route filter'
         if re.search(r'\b(?:nativePages|supportedRoutes|openableRoutes)\s*=\s*(?:setOf|listOf)\s*\(', text):
             yield 'independent supported route list'
+        # A root hidden in an anonymous content block is still a second application.
+        # Check invocations independently of the surrounding function/property syntax.
+        for call in re.findall(r'\b(AppShell|MobileMainShell|MobileAppRoot|MainTopBar|ShellNavState|'
+                               r'NavDisplay|rememberNavBackStack|SaveableStateProvider|XJTUToolBoxTheme|'
+                               r'MobileRouteContent|mobileAgreementAccepted|OverlayHost)\s*\(', ui_text):
+            yield 'independent application root ' + call
+        if re.search(r'\b(?:current|route|target)\s+(?:==|is)\s+AppRoute\.\w+\s*->', ui_text):
+            yield 'independent mobile route dispatch'
+        for name in re.findall(r'^(?:(?:private|internal|public)\s+)?val\s+(\w+)\s*:\s*'
+                               r'@Composable\s*[^=\n]*->\s*Unit\s*=', ui_text, re.M):
+            yield 'Compose ' + name
         for name in COMPOSABLE.findall(ui_text):
             yield 'Compose ' + name
     else:
