@@ -583,6 +583,36 @@ if (baseline) {
     assert.equal(host.page.allowsNavigation(web(3), 'https://other.xjtu.edu.cn/'), true)
   })
 
+  test('web surface takes an immutable domain and viewport from the mobile policy', async () => {
+    const host = setup()
+    host.show()
+    const policy = { domain: 'school.example', desktopWidth: 1040, desktop: true }
+    const item = { ...web(1), value: 'https://one.school.example/', body: webArea(policy) }
+    host.enqueue(item)
+    await host.flush()
+    host.page.applyDesktop(item)
+    assert.match(host.page.web.scripts.at(-1), /width=1040/)
+    host.enqueue({ id: 0, op: 'webBounds', value: '1', body: webArea({ ...policy, domain: 'other.example' }) })
+    await host.flush()
+    assert.equal(host.page.allowsNavigation(item, 'https://TWO.school.example/x'), true)
+    for (const bad of ['https://school.example/', 'https://evilschool.example/', 'https://one.other.example/',
+      'http://one.school.example/', 'https://one.school.example:80/', 'https://a@one.school.example/',
+      'https://one.school.example.evil/', 'https://one.school.example/\\invalid']) {
+      assert.equal(host.page.allowsNavigation(item, bad), false, bad)
+    }
+  })
+
+  test('web surface refuses missing domain and non-numeric viewport overrides', async () => {
+    const host = setup()
+    host.show()
+    for (const invalid of [{ domain: undefined }, { domain: 'com' }, { domain: 'foo.example/path' },
+      { desktopWidth: "10';alert(1)" }, { desktopWidth: 0 }, { desktopWidth: 2.5 }]) {
+      host.enqueue({ ...web(1), body: webArea(invalid) })
+      await host.flush()
+      assert.equal(host.page.webRequests.length, 0)
+    }
+  })
+
   test('signed origin rules restrict campus and external navigation, including after a resize', async () => {
     const host = setup()
     host.show()
@@ -842,7 +872,7 @@ function haptic(id) {
 
 function webArea(overrides = {}) {
   return JSON.stringify({ x: 0, y: 56, width: 360, height: 640, hidden: false,
-    staticLink: false, desktop: false, dark: false, ...overrides })
+    staticLink: false, domain: "xjtu.edu.cn", desktopWidth: 1280, desktop: false, dark: false, ...overrides })
 }
 
 function web(id) {

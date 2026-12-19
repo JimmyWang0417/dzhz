@@ -50,7 +50,7 @@ internal class PhoneBrowser(
     var siteDark by mutableStateOf(BrowserPreferences.enabled(startUrl))
         private set
 
-    val canUseVpn: Boolean get() = !staticLink && browserHost(url).endsWith(".xjtu.edu.cn")
+    val canUseVpn: Boolean get() = !staticLink && BrowserPreferences.isCampusHost(browserHost(url), includeRoot = false)
 
     fun current() = AccountContext.switchEpoch == epoch && AccountContext.activeAccountId == accountId
 
@@ -65,6 +65,8 @@ internal class PhoneBrowser(
         put("height", bounds.height)
         put("hidden", bounds.isEmpty || menuOpen || failure != null)
         put("staticLink", staticLink)
+        put("domain", BrowserPreferences.CAMPUS_DOMAIN)
+        put("desktopWidth", BrowserPreferences.DESKTOP_WIDTH)
         target?.let {
             put("origins", JsonArray(it.origins.map(::JsonPrimitive)))
             put("allowSubdomains", it.allowSubdomains)

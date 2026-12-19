@@ -36,6 +36,8 @@ interface BrowserArea {
   height: number
   hidden: boolean
   staticLink: boolean
+  domain: string
+  desktopWidth: number
   origins?: string[]
   allowSubdomains?: boolean
   desktop: boolean
@@ -48,6 +50,8 @@ function browserArea(body: string): BrowserArea {
     !Number.isFinite(area.width) || !Number.isFinite(area.height) ||
     area.width < 0 || area.height < 0 ||
     typeof area.hidden !== 'boolean' || typeof area.staticLink !== 'boolean' ||
+    typeof area.domain !== 'string' || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(area.domain) ||
+    !Number.isSafeInteger(area.desktopWidth) || area.desktopWidth <= 0 ||
     typeof area.desktop !== 'boolean' || typeof area.dark !== 'boolean') {
     throw new Error('网页显示区域无效')
   }
@@ -74,9 +78,11 @@ function matchesOrigin(url: string, origins: string[], subdomains: boolean): boo
   })
 }
 
-const DESKTOP_VIEWPORT = "(function(){var m=document.querySelector('meta[name=viewport]');" +
-  "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
-  "m.content='width=1280';})()"
+function desktopViewport(width: number): string {
+  return "(function(){var m=document.querySelector('meta[name=viewport]');" +
+    "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+    "m.content='width=" + width.toString() + "';})()"
+}
 
 interface HostSubscription {
   token: number
@@ -87,8 +93,12 @@ interface HostSubscription {
 const HOST_BATCH_SIZE = 16
 const HOST_BATCH_MS = 8
 
-function campus(url: string): boolean {
-  return /^https:\/\/([a-z0-9-]+\.)+xjtu\.edu\.cn\//i.test(url)
+// The trusted Compose host supplies the domain. Only a strict HTTPS subdomain
+// is eligible here. Signed plugin origins are checked separately and take precedence.
+function httpsSubdomain(url: string, domain: string): boolean {
+  if (/[\s\\\x00-\x1f]/.test(url)) return false
+  const address = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\//i.exec(url)
+  return address !== null && address[1].toLowerCase().endsWith('.' + domain)
 }
 
 @Entry
@@ -174,7 +184,7 @@ struct Index {
   private applyDesktop(command: Command): void {
     if (!this.browser?.desktop || this.webRequests[0]?.id !== command.id) return
     try {
-      this.web.runJavaScript(DESKTOP_VIEWPORT).catch(() => {})
+      this.web.runJavaScript(desktopViewport(this.browser.desktopWidth)).catch(() => {})
     } catch (_) {}
   }
 
@@ -183,7 +193,8 @@ struct Index {
     const browser = this.browser
     if (current?.op !== 'web' || current.id !== Number(command.value) || !browser) return
     const next = browserArea(command.body ?? '')
-    if (next.staticLink !== browser.staticLink || next.allowSubdomains !== browser.allowSubdomains ||
+    if (next.domain !== browser.domain || next.desktopWidth !== browser.desktopWidth ||
+      next.staticLink !== browser.staticLink || next.allowSubdomains !== browser.allowSubdomains ||
       JSON.stringify(next.origins) !== JSON.stringify(browser.origins)) return
     this.browser = next
     if (browser.desktop === next.desktop) return
@@ -209,9 +220,10 @@ struct Index {
   private allowsNavigation(request: Command, url: string, currentArea?: BrowserArea): boolean {
     const policy = currentArea ?? this.browser
     if (policy?.origins !== undefined) return matchesOrigin(url, policy.origins, policy.allowSubdomains === true)
-    if (campus(request.value)) return campus(url)
+    if (!policy) return false
+    if (httpsSubdomain(request.value, policy.domain)) return httpsSubdomain(url, policy.domain)
     // Static public links have no school session. Restrict main-frame navigation to the initial HTTPS origin.
-    if (!(currentArea ?? this.browser)?.staticLink || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
+    if (!policy.staticLink || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)+\/[^\s\\]*$/i.test(request.value)) return false
     return url.startsWith('https://' + request.value.split('/')[2] + '/') && !/[\s\\]/.test(url)
   }
 

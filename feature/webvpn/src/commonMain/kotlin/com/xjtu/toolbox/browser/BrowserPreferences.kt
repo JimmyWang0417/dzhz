@@ -12,6 +12,12 @@ fun browserHost(url: String): String {
 
 /** The same per-site dark preference is used by both mobile renderers. */
 object BrowserPreferences {
+    const val CAMPUS_DOMAIN = "xjtu.edu.cn"
+    const val DESKTOP_WIDTH = 1280
+
+    fun isCampusHost(host: String, includeRoot: Boolean = true): Boolean =
+        (includeRoot && host == CAMPUS_DOMAIN) || host.endsWith(".$CAMPUS_DOMAIN")
+
     private val sites by lazy { keyValueStore("browser_dark_sites") }
     private const val hostsKey = "__hosts"
     private val signInHosts = setOf(
@@ -19,7 +25,7 @@ object BrowserPreferences {
     )
 
     /** Electronic certificates use a fixed desktop form. This is a rendering preference only. */
-    fun desktopByDefault(url: String): Boolean = browserHost(url).endsWith("dzpz.xjtu.edu.cn")
+    fun desktopByDefault(url: String): Boolean = browserHost(url).endsWith("dzpz.$CAMPUS_DOMAIN")
 
     fun darkChoice(url: String, darkTheme: Boolean, enabled: Boolean): Boolean? =
         enabled.takeIf { darkTheme && url.startsWith("http") && !shouldSkip(url) }

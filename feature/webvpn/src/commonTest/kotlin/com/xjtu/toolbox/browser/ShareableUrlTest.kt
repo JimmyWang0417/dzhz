@@ -51,4 +51,13 @@ class ShareableUrlTest {
         assertEquals(true, BrowserPreferences.darkChoice(url, true, true))
         assertEquals(null, BrowserPreferences.darkChoice("https://cas.xjtu.edu.cn/", true, true))
     }
+
+    @Test fun distinguishesTheCampusRootFromStrictSubdomains() {
+        val root = BrowserPreferences.CAMPUS_DOMAIN
+        assertEquals(true, BrowserPreferences.isCampusHost(root))
+        assertEquals(false, BrowserPreferences.isCampusHost(root, includeRoot = false))
+        assertEquals(true, BrowserPreferences.isCampusHost("dept.$root", includeRoot = false))
+        assertEquals(false, BrowserPreferences.isCampusHost("fake$root"))
+        assertEquals(false, BrowserPreferences.isCampusHost("$root.example"))
+    }
 }

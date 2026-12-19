@@ -869,7 +869,7 @@ fun BrowserScreen(
 /** 把 viewport 改成 1280 宽；配合 useWideViewPort / loadWithOverviewMode 缩到整屏，可双指放大。 */
 private const val DESKTOP_VIEWPORT_JS = """(function(){var m=document.querySelector('meta[name=viewport]');
 if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}
-m.content='width=1280';})()"""
+m.content='width=${BrowserPreferences.DESKTOP_WIDTH}';})()"""
 
 /**
  * 接住网页自己的「返回」。
@@ -1044,7 +1044,7 @@ internal fun isXjtuLinksNavigation(url: String): Boolean {
 /** 点开后可能要靠统一认证的 TGC 免密进入的校内地址：`xjtu.edu.cn` 及其子域（含 WebVPN 网关地址）。 */
 internal fun isCampusWebTarget(url: String): Boolean {
     val host = hostOf(url) ?: return false
-    return host == "xjtu.edu.cn" || host.endsWith(".xjtu.edu.cn")
+    return BrowserPreferences.isCampusHost(host)
 }
 
 /**
