@@ -1,6 +1,6 @@
 # 鸿蒙薄壳迁移进度
 
-**共享页面注册已合并，整体验收尚未完成。** 2026-12-19 更新。代码基线为 `010b1fca5`，路由链接指向本分支的共享入口。
+**共享页面注册已合并，整体验收尚未完成。** 2026-12-19 更新。代码基线为 `3b59d86cb`，路由链接指向本分支的共享入口。
 
 | 核对维度 | 结果 | 如何理解 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 
 ## 距离薄壳还有哪些工作
 
-1. **根页面和导航。** Android 与鸿蒙共用[页面登记表](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobilePageCatalog.kt)、[主界面外壳](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileMainShell.kt)和路由打开策略。56 个登记项包括两个受限插件入口，另有首页和付款码浮层。[PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 仍有 1199 行会话、数据源和页面回调，需继续核对其中的业务差异。鸿蒙单窗口直接展示页面，尚未与 Android 共用完整转场。
+1. **根页面和导航。** Android 与鸿蒙共用[页面登记表](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobilePageCatalog.kt)、[主界面外壳](../core/src/commonMain/kotlin/com/xjtu/toolbox/main/MobileMainShell.kt)和路由打开策略。56 个登记项包括两个受限插件入口，另有首页和付款码浮层。[PhoneApp.kt](client/src/ohosMain/kotlin/PhoneApp.kt) 仍负责会话、数据源和页面回调，需继续核对其中的业务差异。两端单窗口共用 [MobileNavDisplay](../core/src/commonMain/kotlin/com/xjtu/toolbox/nav/MobileNavDisplay.kt)，设备转场待验。
 2. **数据和状态。** [Campus.kt](client/src/commonMain/kotlin/Campus.kt) 只保留通用传输、登录过期异常及思源传输转接。教务课表与教材报表已移到共享层。思源待办的请求、解析和截止历史已共用。仍需消除其他站点的重复请求和缓存规则。
 3. **界面和构建。** [底栏布局](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/MobileGlassNavigation.kt)与[顶栏渐变](../shared/designsystem/src/commonMain/kotlin/com/xjtu/toolbox/ui/glass/coui/MobileTopBarTint.kt)已共用。摘要已复用共享 Markdown 解析。社区正文与小岱回复使用共享渲染组件。JVM、Wasm 和鸿蒙共用 Skiko 页面采样入口，只有鸿蒙启用该图层。Android 保留原生材质，图片加载仍有平台实现。头像统一由共享组件绘制，授权选项只控制资源，缺图沿用 Android 的圆底。逐条区分必要系统适配与重复界面，检查 [构建选源](client/build.gradle.kts) 和 [MIUIX 兼容处理](miuix.gradle.kts)。不扩大例外表。
 4. **验收。** 功能和架构收敛后，按[设备验收说明](README.md#模拟器验收)核对包、提交与 ABI。只在鸿蒙运行设备测试。分开记录访客、登录、离线、权限拒绝、进程恢复和切号结果。真实提交、领取、支付不由自动化代办。
@@ -209,36 +209,59 @@
 | 通知与快捷方式 | 普通通知与 APK 默认四项长按菜单 | 后台准点切换尚缺，长按菜单不能按用户顺序重排 |
 | 文件和媒体 | 接入用户选图、另存、预览、系统分享和回放队列 | 空间不足、中断、授权失效、音频焦点与跨账号清理 |
 
-## 哪些能力保留暂缓
+## 当前适配范围与验收
 
-原 57 个 H 类子项初始记录为 48 项批准、8 项暂缓、1 项拒绝。该数字描述审批范围，不代表开发完成度。原 8 项中，5 项整体暂缓，H08b 仅开放思源回放任务表，H12b 仅开放现有分块和队列，H19b 后续批准前台蓝牙映射。A–F 原题缺失，不推定授权。
+原 57 个 H 类子项初始记录为 48 项批准、8 项暂缓、1 项拒绝。后续变更逐项记录，A–F 原题缺失，不推定授权。下表以本次代码为准，历史提交只描述当时的范围。
 
 ### H08b 思源回放任务表
 
-仅[回放任务存储](client/src/commonMain/kotlin/ReplayTaskStore.kt)切换到[系统 RDB](client/src/ohosMain/kotlin/ReplayRdb.ohos.kt)。设置、轻量缓存、凭据和另存文件历史不迁移。[共享下载管理器](../feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManager.kt)按 ID 查询任务，下载期间有进度时约每秒写入一次，实时速度保留在内存。暂停、完成和失败立即提交。存储异常由共享页提示，重试未提交的完成状态不会再次下载。
+首批[回放任务存储](client/src/commonMain/kotlin/ReplayTaskStore.kt)切换到[系统 RDB](client/src/ohosMain/kotlin/ReplayRdb.ohos.kt)。设置、轻量缓存、凭据和另存文件历史不迁移。[共享下载管理器](../feature/lms/src/commonMain/kotlin/com/xjtu/toolbox/media/DownloadManager.kt)按 ID 查询任务，下载期间有进度时约每秒写入一次，实时速度保留在内存。暂停、完成和失败立即提交。存储异常由共享页提示，重试未提交的完成状态不会再次下载。
 
 - **依据**　此前 Linux/Btrfs 上用 Python 模拟 1000 条任务、更新一条进度 100 次，五轮累计耗时中位数为 JSON 整表 386.92 ms、SQLite 单行 32.18 ms。每十次合并后分别为 36.51 和 4.80 ms。只对比存储策略，不能用来预测鸿蒙耗时。
 - **迁移与回滚**　按账号分库，首次打开时同一事务校验并导入旧任务、提交版本。损坏、账号切换或提交失败时回滚。原 JSON 仅为迁移前备份，成功后不再更新，降回旧版看不到新进度。已导入账号即便删空任务也不再导入。
 - **验证**　[JVM 用 SQLite 执行适配器 SQL](tests/src/jvmTest/kotlin/ReplayTaskStoreTest.kt)，覆盖原 JSON 格式、重复导入、坏行回滚、账号切换、千行单条更新、失败重试和重新开库后恢复到上次提交的进度。[共享队列测试](../feature/lms/src/commonTest/kotlin/com/xjtu/toolbox/media/DownloadManagerTest.kt)覆盖密集进度、暂停与完成写入失败。ARM64 未签名包通过校验，已确认链接系统 libnative_rdb_ndk.z.so。最终与 H12b 联验鸿蒙 RDB 首开、磁盘满、杀进程、锁屏切网、签名过期、切号及同条件耗时，尚无真机结论。
 
-### 六项适配与验证排期
+### H08b 两批存储去重清单
 
-先收敛共享导航与平台绑定，再集中进行设备验收。下表按依赖排序，不开放新权限或正式上线。既有专项测试数字来自此前验证记录，不重复计入本轮测试。H19b 已批准的前台 BLE 保持现状。
+共 9 类，已有回放任务 1 类，本轮接入 8 类。全部待 ARM64 真机验收。Android 保留现有后端。共享层定义[记录边界与还原规则](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/platform/CollectionRows.kt)，鸿蒙[按记录比较并在事务内更新](client/src/commonMain/kotlin/RowDocuments.kt)，复用[原生 RDB](client/src/ohosMain/kotlin/ReplayRdb.ohos.kt)。设置用 KV，凭据用安全库，大文件、会话正文和附件留在文件系统。
 
-| 顺序 | 项目 | 当前证据和范围 | 下一步及缺口 |
-| --- | --- | --- | --- |
-| 第一批 P2 | 一镜到底 | [起点和展开效果](../shared/navigation/src/commonMain/kotlin/com/xjtu/toolbox/nav/ExpandTransition.kt)已共享。此前 22 项 JVM 测试通过，ARM64 产物含相关符号。Android 使用 NavDisplay，鸿蒙仍直接展示页面 | 先核对登记表、起点记录和 expandFromOrigin，再共用 Compose 展示流程。鸿蒙渲染、返回、手势取消、快速切页和草稿保留待验。独立 ArkUI 转场暂缓 |
-| 第一批 P2 | H12b 后台下载 | 保留 Ktor 分块与共享回放队列。此前 request.agent 只做了 SDK 类型检查，31 项下载 JVM 和 13 项文件桥模拟测试通过 | 隔离验证锁屏、切网、进程恢复、签名过期和账号隔离。系统后台执行未实测。站点规则仍归共享层，专用接口有实测缺口再审 |
-| 第二批 P2 | H18c 实况窗 | [共享日程通知](../core/src/commonMain/kotlin/com/xjtu/toolbox/schedule/DynamicScheduleNoticeBinding.kt)已接[普通通知](host/entry/src/main/ets/pages/ScheduleNotice.ets) | 先验普通通知的锁屏隐私和准点更新，再核查课程倒计时资格、未上架包调试、后台到期关闭和耗电。H20d 签名上架继续暂缓 |
-| 待用户选择 | H19d 语音识别 | 保留 MobileAgentVoice、鸿蒙录音和 DeepSeek ASR | 开工前在主对话讨论离线准确率、设备覆盖、音频隐私、云端回退和维护成本，待明确选择。不自动切换或新增上传 |
-| 后续 P3 | H17d 自动勿扰 | 保留普通提醒。仅调研智慧场景和普通应用权限，不改全局状态 | 对照[原调度器](../app/src/main/java/com/xjtu/toolbox/notification/AutoDndScheduler.kt)，评估取消、进程中断、重启、场景重叠及用户手改后的恢复 |
-| 后续 P3 | H19e 星闪候选 | API 26 接口类型检查已过。沿用共享 OnlineTransport 和棋局协议，只保留创建房间、扫码加入。一次扫码，双方支持、开启且授权时优先星闪，旧版、不可用或失败自动回退可用 BLE。不手选协议，不恢复局域网 | 先模拟 Android 旧码、版本兼容、超时回退及并发只接纳一个连接，再用两台支持设备验证双通道共存、发现、建连、收发与重连。协商尚未实现，未批准正式接入 |
+| 批次 | 数据 | 接入状态及待验重点 |
+|---|---|---|
+| 一，优先 | 收纳消息及通知历史 | 已按条拆分。并发推送和标记已读后核对通知、卡片、前台三方状态与去重 |
+| 一，优先 | 自建待办 | 已分行。核对后台读与前台勾选、删除、重启及换号 |
+| 一，优先 | 思源作业及考试截止历史 | 已按课程、活动和考试标记区分。核对截止时间变更、重复拉取及账号隔离 |
+| 一 | 思源回放下载任务 | 沿用 010b1fca5 的按 ID 更新，未重复迁移。核对锁屏与进程终止后的最近进度 |
+| 一 | 自建日程 | 已接 custom_courses。核对访客、账号和导入课表分离 |
+| 一 | 教材书架 | 已接 jiaocai1_shelf，沿用应用级书架。核对书目顺序、书签和升级，未推定旧书目归属 |
+| 二 | AI 会话索引 | 仅索引分行。核对标题、排序、账号切换和文件引用 |
+| 二 | 系统日历同步映射 | 本机映射按键存储。核对 UID 和旧映射，未改变系统日历授权 |
+| 二 | 思源课程及活动缓存 | 快照分行并保留时间戳。核对过期刷新、空结果和离线恢复 |
 
-### 继续暂缓
+**升级及失败恢复**　主应用、桌面卡片和延迟任务使用同一数据库目录。首次读取旧数据时在事务内导入并回读校验，失败回滚，删除后保留已处理标记防止旧记录复活。旧文件是升级前备份，降级不会同步新增记录。旧账号后缀存在歧义时不自动认领，仍需核对归属。重复 ID 保留原始记录，业务去重由共享层决定。部分调用仍序列化整个集合并比较差异，后续按真机测量决定是否需要直接按 ID 读写。
 
-- **H05b** 继续使用现有 Ktor，出现无法处理的请求后再审。H08b 除思源回放任务表以外的数据库接入仍暂缓。
-- **[跨端插件执行器](PLUGIN_COMPATIBILITY.md)** 暂停实验。仅维护市场、详情、验签和普通网页插件，保持原 Web 格式与 web-ui 权限边界。
+**验收方法**　用相同数据量和读写序列分别跑旧 KV 与新 RDB，记录首开迁移、单条更新、写入次数、耗时分位数和内存。并发启动界面、卡片和后台任务，在提交前后终止进程并重启，核对无重复、无丢失、无串号。SQLite 合成覆盖双连接、单条变更、空表、损坏回滚、重试和重开，尚无设备性能结论。
 
-**其他边界**　H16c 已解除暂缓，范围见[单条移除方案](../docs/superpowers/specs/2026-12-19-h16c-calendar-design.md)，尚未实现。H18a 已批准上游现有的全部桌面卡片，未放开额外系统权限。
+**另 5 类只评估**　教务导入课表、考试安排按学期快照观察整批替换频率。文件另存历史上限 100 条，核对实际规模和写频。公告订阅及跟踪记录需测刷新时的改动比例。校园体育待核对操作记录需测异常恢复和写入量。均维持原存储，未采集真实分布，尚无收益结论。
+
+### 九项实施状态
+
+| 优先级 | 项目 | 当前证据与剩余工作 |
+|---|---|---|
+| P1 | 一镜到底 | 两端共用 NavDisplay、expandFromOrigin 与起点记录。鸿蒙圆角参数暂用 0。待验进入、返回、手势取消、快速切页、切号及草稿保留 |
+| P1 | H18c 课程实况窗 | [课程通知](host/entry/src/main/ets/pages/ScheduleNotice.ets)对符合条件的课程使用 SCHEDULE，剩余 15 至 28800 秒显示通用标题和倒计时。更新、撤销、迟到回调和无权益回退已模拟。待验资格、锁屏、改课、到期和切号，后台准点切换未接 |
+| P2 | H08b | 见上表。未全量迁库 |
+| P2 | H12b 后台传输 | [隔离适配](tests/device/background.ts)验证先记任务 ID 再启动、恢复、防重、取消和文件校验。SDK TaskInfo.url 可返回原地址，无法保证签名链接仅留内存，正式下载保留 Ktor 和共享队列。待验锁屏、切网、重启、签名过期、切号和文件一致性 |
+| P2 | H16c 单条日历移除 | [共享规则](../shared/model/src/commonMain/kotlin/com/xjtu/toolbox/schedule/SystemCalendarSync.kt)覆盖当前账号、未来单次、自建凭据、确认后复核、手改及旧记录保护。[方案](../docs/superpowers/specs/2026-12-19-h16c-calendar-design.md)要求条件删除。当前 SDK deleteEvent 只接受 ID，无法原子排除复核后手改。未启用实际凭据签发、确认页面及删除，多账号显示名仍待接。禁止批量或空课表清理 |
+| P2 | H19d 语音 | [离线识别](host/entry/src/main/ets/pages/OfflineSpeech.ets)默认中文本地识别，无需 Key。按账号记住显式选择的 DeepSeek 和关闭状态，不自动上传。须在 115 秒上限前松手，长录音均分为每段最多 55 秒，结果进草稿。待验离线模型覆盖、分段准确率、延迟及中断。未加实时预览 |
+| P3 | H19e 星闪 | [隔离验证](tests/device/nearlink26.ts)含 API 26 适配和[自动协商测试](tests/device/link.test.mjs)。一次扫码优先星闪、旧码或超时回退 BLE、迟到连接防重。未接正式传输或增加权限，待测低版本、双机共存收发与重连。无局域网或手动选协议 |
+| P3 | H17d 应用内静默 | 课中或在馆时静默普通公告，重要提醒保留，提供系统设置引导。在馆快照暂采用 30 分钟有效期，待验证状态过期与重叠场景。不改全局勿扰 |
+| P3 | H05b 网络对照 | [规程与工具](tests/device/http/PROTOCOL.md)已有 Curl 和 NetworkKit 探针、配对和分析。设备样本 0。需在同一设备接通调用与采样后按相同负载对比。生产继续使用 Ktor Curl |
+
+### 本轮验证与交付
+
+- 隔离工作区构建 ARM64 未签名 HAP，包校验及 SHA-256 复核通过。摘要 `74698f63473277d98917d88877dae1f44c219bd694de750a1289cd94f1baba2a`。生产源码与提交核对仅差文件末尾空行。未签名、未上架。
+- 鸿蒙离线套件通过 460 项 JVM、38 项策略、41 项 Python、162 项桥接和 14 项日历检查。Android 调试 Kotlin 编译通过。另跑共享模型 525、语音 8、移动端核心 34、转场 20 项测试，覆盖有重叠。
+- 设备探针 SDK 类型检查、9 项 Node 模拟、HTTP 分析 2 项、内存及本机回环冒烟通过。Curl 探针独立 ARM64 编译通过。hdc 未发现目标，未进行设备验收。上述测试不能说明系统权限、渲染、双机或性能已通过。
+- 全局自动勿扰、[跨端插件执行器](PLUGIN_COMPATIBILITY.md)、签名上架、独立 ArkUI 转场及全量 RDB 继续暂缓。薄壳例外仍为 3 条。
 
 [审批边界测试](tests/policy/test_approval_boundaries.py)检查部分已知系统接口和配置，并用反例验证拦截。该检查不涵盖所有 Kotlin、原生调用与依赖，仍需人工核对。更多操作限制见[功能矩阵](FEATURES.md)。
