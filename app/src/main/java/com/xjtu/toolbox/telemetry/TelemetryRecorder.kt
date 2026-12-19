@@ -11,8 +11,9 @@ import kotlinx.coroutines.launch
 /**
  * Android 宿主的阶段 1 遥测入口：只上报每个自然日的一条活跃事件及版本信息。
  *
- * - 默认未选择：不生成安装 ID、不排事件、不发请求。
- * - 用户明确允许后才启用，可在设置 → 数据与隐私里随时关闭。
+ * - 默认未选择：不生成安装 ID、不排事件、不发请求；弹窗中「允许」默认勾选，仍需用户确认。
+ * - 允许后上报每日活跃与版本；暂不开启或之后关闭时只上报同一匿名 ID 的 opt_out 状态。
+ * - 之后重新开启沿用同一 ID 并恢复正常统计；可在设置 → 数据与隐私里随时切换。
  * - 普通本地 debug 构建不上报；CI 发布的 Dev 预览包（debug + 预览后缀）标 dev，
  *   release 变体的预览包标 beta，正式版标 release。每种渠道都必须用户明确同意后才启用。
  * - 所有网络失败都被吞掉并留在本机队列，绝不影响启动、公告或反馈。
@@ -66,7 +67,7 @@ object TelemetryRecorder {
     }
 
     /**
-     * 首启提示按钮或设置开关调用。关闭时立即清空本地队列与 ID，并请求服务端删除旧 ID 的记录。
+     * 首启提示按钮或设置开关调用。关闭时丢弃未发活跃事件、保留同一匿名 ID，并请求服务端记为暂不开启。
      * 该入口内部异步执行，不让磁盘或网络阻塞界面；UI 的开关状态由用户选择直接驱动。
      */
     fun setEnabled(enabled: Boolean) {
@@ -79,7 +80,7 @@ object TelemetryRecorder {
         }
     }
 
-    /** AppForeground.onStart 调用：当天第一次前台排入 app_active，并尝试发送待发队列/删除请求。 */
+    /** AppForeground.onStart 调用：允许时每日排入 app_active；任何状态都重试待发 opt_out/旧版删除请求。 */
     fun onAppForeground() {
         if (!isAvailable) return
         val target = engine ?: return
@@ -92,7 +93,7 @@ object TelemetryRecorder {
 
     /**
      * 失败后仅在本次进程存活期间做有限指数退避：30s、60s、120s、240s。
-     * 全部失败也没关系，队列/删除请求已落盘，下次进程启动或回到前台继续重试。
+     * 全部失败也没关系，队列/旧版删除请求已落盘，下次进程启动或回到前台继续重试。
      */
     @Synchronized
     private fun handleAttempt(ok: Boolean) {

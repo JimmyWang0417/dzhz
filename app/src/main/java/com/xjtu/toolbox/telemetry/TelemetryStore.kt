@@ -41,10 +41,13 @@ internal fun beijingTelemetryDay(epochMs: Long): String =
     Instant.ofEpochMilli(epochMs).atOffset(BEIJING_OFFSET).toLocalDate().toString()
 
 /**
- * 遥测在本机的全部状态：是否同意、匿名安装 ID、未发送事件队列、尚未完成的删除请求。
+ * 遥测在本机的全部状态：是否允许正常统计、匿名安装 ID、未发送事件队列、旧版遗留的删除请求。
  *
  * 存在单独的 `telemetry` SharedPreferences 中，云备份和设备迁移规则必须排除该文件。
- * 退出开关会立即清空 ID 与队列，只留下尚未发成功的删除请求，待下次有机会再尽力送达。
+ * 安装 ID 在允许和暂不开启之间保持不变：
+ * - 允许：只排入每自然日一条 app_active；
+ * - 暂不开启/关闭：丢弃未发的活跃事件，改为排队一条 opt_out，停止活跃与版本统计；
+ * - 之后重新开启：沿用同一 ID 排入 app_active，由服务端把状态从 declined 转回 active。
  */
 internal class TelemetryStore(
     private val prefs: SharedPreferences,
@@ -71,10 +74,15 @@ internal class TelemetryStore(
         }
     }
 
-    /** 首次同意或再次开启：分配新的安装 ID，之前的事件和当日去重状态全部作废。 */
+    /**
+     * 允许统计或重新开启：已有安装 ID 必须沿用，不能把同一人重新算成一个新安装。
+     * 首次允许才生成随机 ID；未发送的 opt_out 和旧活跃事件一并作废，从当前这次允许重新开始。
+     */
     fun enable() {
         if (isEnabled() && installId() != null) return
-        val id = newId().also { require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" } }
+        val id = installId() ?: newId().also {
+            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" }
+        }
         check(
             prefs.edit()
                 .putString(KEY_CONSENT, TelemetryConsent.ENABLED.wireValue)
@@ -86,21 +94,38 @@ internal class TelemetryStore(
     }
 
     /**
-     * 用户关闭：停止上报、清空本机事件和安装 ID；返回旧 ID 供立刻请求服务端删除。
-     * 旧 ID 另外存入 pending_forgets，即使本次断网也能在后续启动继续重试。
+     * 首次暂不开启或从开启切到暂不开启。
+     *
+     * - 生成/沿用独立随机安装 ID 并保留在本机，后续重新开启必须复用；
+     * - 丢弃所有未发送的 app_active，绝不在拒绝后补发活跃；
+     * - 只排队一条 opt_out，带当前版本/渠道的随机事件 ID，服务端据此计当前暂不开启人数；
+     * - 已处于暂不开启（旧版未上报或本次请求尚未成功）时保持原队列，不重复重建/刷新事件。
+     *
+     * 说明：这里不再调用彻底删除接口；用户主动暂不开启需要保留匿名 ID 来区分并计数这个人。
      */
-    fun disable(): String? {
-        val oldId = installId()?.takeIf { isEnabled() }
-        val pending = prefs.getStringSet(KEY_PENDING_FORGETS, null).orEmpty().toMutableSet()
-        if (oldId != null) pending += oldId
-        val editor = prefs.edit()
-            .putString(KEY_CONSENT, TelemetryConsent.DISABLED.wireValue)
-            .remove(KEY_INSTALL_ID)
-            .remove(KEY_EVENTS)
-            .remove(KEY_LAST_QUEUED_DAY)
-        if (pending.isEmpty()) editor.remove(KEY_PENDING_FORGETS) else editor.putStringSet(KEY_PENDING_FORGETS, pending)
-        check(editor.commit()) { "遥测设置写入失败" }
-        return oldId
+    fun recordDeclined(
+        occurredAtMs: Long = now(),
+        eventId: String = randomTelemetryId(),
+    ): Boolean {
+        if (consent() == TelemetryConsent.DISABLED && installId() != null) return false
+        require(EVENT_ID_RE.matches(eventId)) { "遥测事件 ID 格式不合法" }
+        val id = installId() ?: newId().also {
+            require(INSTALL_ID_RE.matches(it)) { "遥测安装 ID 格式不合法" }
+        }
+        val event = TelemetryEvent(
+            id = eventId,
+            name = TELEMETRY_EVENT_OPT_OUT,
+            occurredAt = Instant.ofEpochMilli(occurredAtMs).toString(),
+        )
+        check(
+            prefs.edit()
+                .putString(KEY_CONSENT, TelemetryConsent.DISABLED.wireValue)
+                .putString(KEY_INSTALL_ID, id)
+                .putString(KEY_EVENTS, telemetryJson.encodeToString(listOf(event)))
+                .remove(KEY_LAST_QUEUED_DAY)
+                .commit()
+        ) { "遥测设置写入失败" }
+        return true
     }
 
     /**

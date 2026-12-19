@@ -4,13 +4,17 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 internal const val TELEMETRY_EVENT_APP_ACTIVE = "app_active"
+internal const val TELEMETRY_EVENT_OPT_OUT = "opt_out"
 internal const val TELEMETRY_PLATFORM_ANDROID = "android"
 
 /**
  * 第一方遥测的最小线上协议（v1）。
  *
  * 只承载事件名、发生时间和白名单属性；不包含账号、学号、设备型号或任何使用内容。
- * 服务端只接收 app_active，按北京时间自然日和匿名安装 ID 去重。
+ * 阶段 1 只接收：
+ * - app_active：已允许统计的安装每天一条活跃，按北京时间自然日和安装 ID 去重；
+ * - opt_out：选择「暂不开启」或关闭统计时的一条状态声明，不带业务属性，不计入活跃。
+ * 服务端由 app_active/opt_out 维护同一安装 ID 的当前同意状态；之后重新允许沿用同一 ID。
  */
 @Serializable
 internal data class TelemetryEvent(

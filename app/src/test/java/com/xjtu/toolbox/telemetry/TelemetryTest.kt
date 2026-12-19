@@ -10,8 +10,6 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -163,50 +161,164 @@ class TelemetryTest {
     }
 
     @Test
-    fun disablingStopsCollectionClearsQueueAndRetriesForgetWithSameId() = runBlocking {
+    fun decliningCreatesIdentifierQueuesOnlyOptOutAndKeepsItAcrossRestart() = runBlocking {
         val prefs = freshPrefs()
-        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+        var generated = 0
+        val store = TelemetryStore(prefs, newId = { generated += 1; idA }, now = { dayOne })
         val transport = FakeTransport()
         val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
-        assertTrue(engine.setEnabled(true))
-        assertEquals(1, transport.events.size)
 
-        transport.forgetOk = false
-        assertFalse(engine.setEnabled(false))
-        assertFalse(store.isEnabled())
-        assertNull(store.installId())
-        assertTrue(store.pendingEvents().isEmpty())
-        assertEquals(setOf(idA), store.pendingForgets())
-        assertEquals(idA, transport.lastForget().installId)
-
-        // 关闭后冷启动只重试删除，不再排入/上报任何活跃事件。
-        val eventRequestsBefore = transport.events.size
-        transport.forgetOk = true
-        assertTrue(engine.onForeground())
-        assertEquals(eventRequestsBefore, transport.events.size)
-        assertTrue(store.pendingForgets().isEmpty())
-        assertEquals(2, transport.forgets.size)
-        assertEquals(idA, transport.lastForget().installId)
+        // 暂不开启也生成独立随机 ID，但只上报 opt_out，不产生 app_active，也不调用彻底删除。
+        assertTrue(engine.setEnabled(false))
+        assertEquals(1, generated)
         assertEquals(TelemetryConsent.DISABLED, store.consent())
+        assertEquals(idA, store.installId())
+        assertTrue(store.pendingEvents().isEmpty())
+        val optedOut = transport.lastBatch()
+        assertEquals(idA, optedOut.installId)
+        assertEquals("6.6.8", optedOut.versionName)
+        assertEquals(111, optedOut.versionCode)
+        assertEquals("release", optedOut.channel)
+        assertEquals("opt_out", optedOut.events.single().name)
+        assertEquals("2026-12-19T03:00:00Z", optedOut.events.single().occurredAt)
+        assertTrue(optedOut.events.single().props.isEmpty())
+        assertTrue(transport.forgets.isEmpty())
+        assertTrue(store.pendingForgets().isEmpty())
+
+        // 模拟重启后仍保持暂不开启和同一 ID，不重复上报状态，更不会变回活跃统计。
+        val reopened = TelemetryStore(prefs, newId = { idB }, now = { dayTwo })
+        val reopenedTransport = FakeTransport()
+        val reopenedEngine = TelemetryEngine(
+            reopened, reopenedTransport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayTwo },
+        )
+        assertTrue(reopenedEngine.onForeground())
+        assertEquals(TelemetryConsent.DISABLED, reopened.consent())
+        assertEquals(idA, reopened.installId())
+        assertTrue(reopenedTransport.events.isEmpty())
+        assertTrue(reopenedTransport.forgets.isEmpty())
+        assertTrue(reopenedEngine.setEnabled(false))
+        assertTrue(reopenedTransport.events.isEmpty())
     }
 
     @Test
-    fun turningBackOnAllocatesANewIdAfterPreviousOptOut() = runBlocking {
+    fun failedOptOutIsRetriedWhileDeclinedWithoutCreatingActiveData() = runBlocking {
+        val prefs = freshPrefs()
+        var nowMs = dayOne
+        val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
+        val transport = FakeTransport()
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+
+        transport.eventsOk = false
+        assertFalse(engine.setEnabled(false))
+        assertEquals(TelemetryConsent.DISABLED, store.consent())
+        assertEquals("opt_out", store.pendingEvents().single().name)
+        assertEquals(1, transport.events.size)
+
+        transport.eventsOk = true
+        nowMs = dayTwo
+        assertTrue(engine.onForeground())
+        assertEquals(2, transport.events.size)
+        val retried = transport.lastBatch()
+        assertEquals(idA, retried.installId)
+        assertEquals("opt_out", retried.events.single().name)
+        assertEquals("2026-12-19T03:00:00Z", retried.events.single().occurredAt)
+        assertTrue(store.pendingEvents().isEmpty())
+
+        // 即使到了第二天，暂不开启状态也不会排入 app_active。
+        nowMs = dayTwo + 3_600_000
+        assertTrue(engine.onForeground())
+        assertEquals(2, transport.events.size)
+        assertTrue(transport.events.none { it.contains("app_active") })
+    }
+
+    @Test
+    fun turningBackOnReusesSameIdentifierAndSupersedesUnsentOptOut() = runBlocking {
         val prefs = freshPrefs()
         val ids = ArrayDeque(listOf(idA, idB))
-        val store = TelemetryStore(prefs, newId = { ids.removeFirst() }, now = { dayOne })
+        var nowMs = dayOne
+        var generated = 0
+        val store = TelemetryStore(prefs, newId = { generated += 1; ids.removeFirst() }, now = { nowMs })
         val transport = FakeTransport()
-        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { dayOne })
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
 
+        // 首次允许：生成唯一 ID 并上报正常活跃。
         assertTrue(engine.setEnabled(true))
         assertEquals(idA, store.installId())
-        assertTrue(engine.setEnabled(false))
-        assertTrue(store.pendingForgets().isEmpty())
+        assertEquals("app_active", transport.lastBatch().events.single().name)
+        assertEquals(1, generated)
+
+        // 后来关闭但网络失败：本地已切为暂不开启，队列里只有 opt_out；重新允许覆盖掉这条未发 opt_out。
+        nowMs = dayOne + 120_000
+        transport.eventsOk = false
+        assertFalse(engine.setEnabled(false))
+        assertEquals("opt_out", store.pendingEvents().single().name)
+        transport.eventsOk = true
+        nowMs = dayOne + 240_000
         assertTrue(engine.setEnabled(true))
-        assertEquals(idB, store.installId())
-        assertNotEquals(idA, store.installId())
-        assertEquals(idB, transport.lastBatch().installId)
-        assertNotNull(store.consent())
+        assertEquals(idA, store.installId())
+        assertEquals(1, generated)
+        assertEquals(TelemetryConsent.ENABLED, store.consent())
+        val resumed = transport.lastBatch()
+        assertEquals(idA, resumed.installId)
+        assertEquals("app_active", resumed.events.single().name)
+        assertEquals("2026-12-19T03:04:00Z", resumed.events.single().occurredAt)
+        assertTrue(store.pendingEvents().isEmpty())
+        assertTrue(transport.forgets.isEmpty())
+    }
+
+    @Test
+    fun turningOffAfterActiveDropsUnsentActiveEventsAndReportsOnlyOptOutForSameId() = runBlocking {
+        val prefs = freshPrefs()
+        var nowMs = dayOne
+        val store = TelemetryStore(prefs, newId = { idA }, now = { nowMs })
+        val transport = FakeTransport()
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8", 111, "release"), now = { nowMs })
+
+        assertTrue(engine.setEnabled(true))
+        assertEquals(1, transport.events.size)
+        // 第二天有一次尚未发出去的 app_active 积压，此时用户关闭：它不能被当作 opt_out 的批次发出去。
+        nowMs = dayTwo
+        transport.eventsOk = false
+        assertFalse(engine.onForeground())
+        assertEquals("app_active", store.pendingEvents().single().name)
+        transport.eventsOk = true
+        nowMs = dayTwo + 12_000
+        assertTrue(engine.setEnabled(false))
+        assertEquals(TelemetryConsent.DISABLED, store.consent())
+        assertEquals(idA, store.installId())
+        val declined = transport.lastBatch()
+        assertEquals(idA, declined.installId)
+        assertEquals("opt_out", declined.events.single().name)
+        assertEquals(Instant.ofEpochMilli(nowMs).toString(), declined.events.single().occurredAt)
+        assertEquals(3, transport.events.size)
+        assertTrue(transport.events.last().contains("opt_out"))
+        assertFalse(transport.events.last().contains("app_active"))
+        assertTrue(store.pendingEvents().isEmpty())
+        assertTrue(transport.forgets.isEmpty())
+    }
+
+    @Test
+    fun legacyDisabledStateWithoutIdOnlyReportsOptOutAndRetriesOldForgetSeparately() = runBlocking {
+        val prefs = freshPrefs()
+        prefs.edit()
+            .putString("consent", "disabled")
+            .putStringSet("pending_forgets", setOf(idB))
+            .commit()
+        val store = TelemetryStore(prefs, newId = { idA }, now = { dayOne })
+        val transport = FakeTransport()
+        val engine = TelemetryEngine(store, transport, TelemetryVersionInfo("6.6.8-dev.6", 110, "dev"), now = { dayOne })
+
+        assertTrue(engine.onForeground())
+        assertEquals(idA, store.installId())
+        assertEquals(TelemetryConsent.DISABLED, store.consent())
+        val batch = transport.lastBatch()
+        assertEquals(idA, batch.installId)
+        assertEquals("opt_out", batch.events.single().name)
+        assertEquals("dev", batch.channel)
+        assertEquals(listOf(idB), transport.forgets.map { transport.decodeForget(it).installId })
+        assertTrue(store.pendingForgets().isEmpty())
+        // 新版暂不开启的通知与新生成的 ID 不进入旧版彻底删除请求。
+        assertTrue(transport.forgets.none { it.contains(idA) })
     }
 
     @Test
@@ -241,5 +353,8 @@ class TelemetryTest {
 
         fun lastForget(): TelemetryForgetRequest =
             Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryForgetRequest>(forgets.last())
+
+        fun decodeForget(json: String): TelemetryForgetRequest =
+            Json { ignoreUnknownKeys = true }.decodeFromString<TelemetryForgetRequest>(json)
     }
 }

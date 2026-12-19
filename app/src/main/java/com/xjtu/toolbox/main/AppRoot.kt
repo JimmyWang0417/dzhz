@@ -179,7 +179,7 @@ private fun AppSessionContent(
         return
     }
 
-    // 匿名使用统计单独征得同意：默认未选择，不隐式开启；拒绝或允许后都记住选择，以后可在设置改动。
+    // 匿名使用统计弹窗中「允许」默认勾选，但仍需用户确认；拒绝或允许后都记住选择，以后可在设置改动。
     var telemetryDecisionMade by remember {
         mutableStateOf(!com.xjtu.toolbox.telemetry.TelemetryRecorder.needsConsent())
     }

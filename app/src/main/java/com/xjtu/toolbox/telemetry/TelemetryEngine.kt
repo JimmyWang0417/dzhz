@@ -56,11 +56,14 @@ internal class TelemetryEngine(
     private val mutex = Mutex()
 
     suspend fun onForeground(): Boolean = mutex.withLock {
-        var flushed = true
         if (store.isEnabled()) {
+            // 允许统计：每个北京时间自然日最多排入一条 app_active，后台重试只清已有队列。
             runCatching { store.enqueueDailyActive(now()) }
-            flushed = flushLocked()
+        } else if (store.consent() == TelemetryConsent.DISABLED && store.installId() == null) {
+            // 旧版关闭时曾删掉 ID；升级后补建一个新的匿名标识，仅上报暂不开启状态。
+            runCatching { store.recordDeclined(now()) }
         }
+        val flushed = flushLocked()
         val forgotten = retryForgetsLocked()
         flushed && forgotten
     }
@@ -75,14 +78,17 @@ internal class TelemetryEngine(
             val forgotten = retryForgetsLocked()
             flushed && forgotten
         } else {
-            val disabled = runCatching { store.disable() }.isSuccess
-            if (!disabled) return@withLock false
-            retryForgetsLocked()
+            // 首次拒绝或关闭统计：停止活跃上报，只发一条 opt_out，之后重新开启沿用同一 ID。
+            val recorded = runCatching { store.recordDeclined(now()) }.isSuccess
+            if (!recorded) return@withLock false
+            val flushed = flushLocked()
+            val forgotten = retryForgetsLocked()
+            flushed && forgotten
         }
     }
 
     private suspend fun flushLocked(): Boolean {
-        val installId = store.installId() ?: return !store.isEnabled()
+        val installId = store.installId() ?: return store.pendingEvents().isEmpty()
         val events = store.pendingEvents()
         if (events.isEmpty()) return true
         val batch = TelemetryBatch(
@@ -99,6 +105,7 @@ internal class TelemetryEngine(
         return accepted && runCatching { store.removeEvents(events.map { it.id }.toSet()) }.getOrDefault(false)
     }
 
+    /** 仅用于升级前旧版本已经发出过的彻底删除请求；新版暂不开启走队列里的 opt_out。 */
     private suspend fun retryForgetsLocked(): Boolean {
         var allDone = true
         for (id in store.pendingForgets()) {
