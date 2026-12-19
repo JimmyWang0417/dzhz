@@ -16,6 +16,14 @@ class LoginGateVisibilityTest {
         assertFalse(AppRoute.Plugin("test", "page").isPluginManagement)
     }
 
+    @Test fun onlyOnlineBooksRequireATextbookSession() {
+        val local = AppRoute.Jiaocai1Reader("local:abc123")
+        val online = AppRoute.Jiaocai1Reader("abc123")
+        assertEquals(null, local.mobileRouteGate(false, false, false))
+        assertEquals(com.xjtu.toolbox.auth.LoginType.JIAOCAI, online.mobileRouteGate(false, false, false)?.type)
+        assertEquals(null, online.mobileRouteGate(true, false, false))
+    }
+
     @Test fun textbookLaunchersPreserveGuestShelfAndReaderArguments() {
         val opened = mutableListOf<AppRoute>()
         for (route in listOf(AppRoute.Jiaocai, AppRoute.Jiaocai1)) {

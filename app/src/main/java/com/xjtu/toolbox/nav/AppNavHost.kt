@@ -75,17 +75,15 @@ import com.xjtu.toolbox.jiaocai.AppJiaocaiScreen
 import com.xjtu.toolbox.jiaocai1.AndroidLocalPdfStore
 import com.xjtu.toolbox.jiaocai1.AndroidTextbookAgentLayout
 import com.xjtu.toolbox.jiaocai1.AndroidTextbookAnnotations
-import com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen
+import com.xjtu.toolbox.jiaocai.MobileTextbookReader
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore
 import com.xjtu.toolbox.jiaocai1.AppJiaocai1Source
-import com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source
 import com.xjtu.toolbox.jiaocai1.TextbookPluginBridge
 import com.xjtu.toolbox.plugin.PluginManager
 import com.xjtu.toolbox.plugin.PluginOverlay
 import com.xjtu.toolbox.plugin.PluginReaderAssistant
 import com.xjtu.toolbox.plugin.apiVersionError
 import com.xjtu.toolbox.plugin.hostVersionError
-import com.xjtu.toolbox.jiaocai1.isLocalPdfSsno
 import com.xjtu.toolbox.judge.rememberAppJudge
 import com.xjtu.toolbox.jwapp.AppJwappScoreSource
 import com.xjtu.toolbox.jwapp.appJwappScoreCache
@@ -705,48 +703,25 @@ private class PageEnv(
                 if (textbookPluginEnabled) AndroidTextbookAnnotations(jiaocai1Context, reader.ssno) else null
             }
             AndroidTextbookAgentLayout(readerAssistant, loginState, router) { askAgent ->
-                if (isLocalPdfSsno(reader.ssno)) {
-                    val pageTools: ((String, Int) -> Unit)? = if (textbookPluginEnabled) {
+                MobileTextbookReader(
+                    route = reader,
+                    localPdf = remember(jiaocai1Context, reader.ssno) { AndroidLocalPdfStore(jiaocai1Context) },
+                    shelf = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
+                    onBack = back,
+                    localPageTools = if (textbookPluginEnabled) {
                         { title, index ->
                             if (TextbookPluginBridge.select(reader.ssno, title, index)) {
                                 PluginOverlay.open(TextbookPluginBridge.ID, TextbookPluginBridge.PAGE)
                             }
                         }
-                    } else null
-                    val localSource = remember(jiaocai1Context) {
-                        LocalPdfJiaocai1Source(null, AndroidLocalPdfStore(jiaocai1Context))
-                    }
-                    Jiaocai1ReaderScreen(
-                        source = localSource,
-                        shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
-                        ssno = reader.ssno,
-                        fallbackTitle = reader.title,
-                        onBack = back,
-                        onOpenPageTools = pageTools,
-                        annotationStore = annotationStore,
-                        penPalette = penPalette,
-                        onAskAgent = askAgent,
-                        askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
-                    )
-                } else {
-                    WithSite("jiaocai") {
-                        val jiaocai1Source = remember(it, jiaocai1Context) {
-                            LocalPdfJiaocai1Source(
-                                AppJiaocai1Source(it, jiaocai1Context.cacheDir),
-                                AndroidLocalPdfStore(jiaocai1Context),
-                            )
-                        }
-                        Jiaocai1ReaderScreen(
-                            source = jiaocai1Source,
-                            shelfStore = remember(jiaocai1Context) { AppJiaocai1ShelfStore(jiaocai1Context) },
-                            ssno = reader.ssno,
-                            fallbackTitle = reader.title,
-                            onBack = back,
-                            annotationStore = annotationStore,
-                            penPalette = penPalette,
-                            onAskAgent = askAgent,
-                            askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
-                        )
+                    } else null,
+                    annotationStore = annotationStore, penPalette = penPalette,
+                    onAskAgent = askAgent, askAgentLabel = readerAssistant?.actionLabel.orEmpty(),
+                ) { show ->
+                    WithSite("jiaocai") { site ->
+                        show(remember(site, jiaocai1Context, reader.ssno) {
+                            AppJiaocai1Source(site, jiaocai1Context.cacheDir)
+                        })
                     }
                 }
             }

@@ -20,13 +20,12 @@ fun QrLoginScreen(
 ) {
     val login = com.xjtu.toolbox.auth.LocalAppLoginState.current
     val epoch = AccountContext.switchEpoch
-    key(epoch, login.activeUsername, sessionManager) {
-        MobileQrLoginScreen(
-            transport = remember { sessionManager?.qrTransport(epoch) },
-            nickname = login.cachedNickname, username = login.activeUsername,
-            camera = AndroidQrCamera, onBack = onBack, onLibrarySeat = onLibrarySeat,
-        )
-    }
+    MobileQrLoginScreen(
+        epoch = epoch, sessionKey = sessionManager,
+        transport = { sessionManager?.qrTransport(epoch) },
+        nickname = login.cachedNickname, username = login.activeUsername,
+        camera = AndroidQrCamera, onBack = onBack, onLibrarySeat = onLibrarySeat,
+    )
 }
 
 internal object AndroidQrCamera : QrCamera {

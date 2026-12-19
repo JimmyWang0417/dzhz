@@ -16,6 +16,34 @@ internal object SignedOutJiaocaiSource : JiaocaiSource {
     override suspend fun fetchSsno(book: JiaocaiBook): String? = null
 }
 
+/** 本地 PDF 不创建在线会话。在线书籍只用宿主已绑定的教材服务，不开放本地文件工具。 */
+@Composable
+fun MobileTextbookReader(
+    route: AppRoute.Jiaocai1Reader,
+    localPdf: LocalPdfBookStore,
+    shelf: Jiaocai1ShelfStore,
+    onBack: () -> Unit,
+    localPageTools: ((String, Int) -> Unit)? = null,
+    annotationStore: Jiaocai1AnnotationStore? = null,
+    penPalette: Jiaocai1PenPalette? = null,
+    onAskAgent: Jiaocai1AskAgent? = null,
+    askAgentLabel: String = "问小岱",
+    withLibrary: @Composable (@Composable (Jiaocai1Source?) -> Unit) -> Unit,
+) {
+    val local = isLocalPdfSsno(route.ssno)
+    val reader: @Composable (Jiaocai1Source?) -> Unit = { library ->
+        // 阅读器的 ViewModel 在 onCleared 释放页缓存和渲染器，书架另持有自己的实例。
+        val source = remember(route.ssno, library, localPdf) { LocalPdfJiaocai1Source(library, localPdf) }
+        Jiaocai1ReaderScreen(
+            source = source, shelfStore = shelf, ssno = route.ssno, fallbackTitle = route.title,
+            onBack = onBack, onOpenPageTools = if (local) localPageTools else null,
+            annotationStore = annotationStore, penPalette = penPalette,
+            onAskAgent = onAskAgent, askAgentLabel = askAgentLabel,
+        )
+    }
+    if (local) reader(null) else withLibrary(reader)
+}
+
 /** 两个教材入口共用相同的访客限制和本地 PDF 书架。宿主只提供已绑定的会话、存储和选择器。 */
 @Composable
 fun MobileTextbookPage(

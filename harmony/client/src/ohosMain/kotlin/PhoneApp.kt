@@ -40,6 +40,7 @@ import com.xjtu.toolbox.jwapp.StoreJwappScoreCache
 import com.xjtu.toolbox.officialservices.*
 import com.xjtu.toolbox.webvpn.*
 import com.xjtu.toolbox.library.LibraryFocus
+import com.xjtu.toolbox.library.LibrarySeatQr
 import com.xjtu.toolbox.library.MobileLibrary
 import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.qrlogin.MobileQrLoginScreen
@@ -48,6 +49,7 @@ import com.xjtu.toolbox.lms.StoreLmsCache
 import com.xjtu.toolbox.lms.readLmsReplay
 import com.xjtu.toolbox.jiaocai.currentTermTextbooks
 import com.xjtu.toolbox.jiaocai.MobileTextbookPage
+import com.xjtu.toolbox.jiaocai.MobileTextbookReader
 import com.xjtu.toolbox.jiaocai.importShelfPdf
 import com.xjtu.toolbox.account.venues
 import com.xjtu.toolbox.account.textbooks
@@ -545,6 +547,18 @@ internal fun PhoneApp(rootBack: RootBack) {
                     // replace that host, so keep each tab's store and saveable state above it.
                     val campusCard = remember { PhoneCard(accounts, epoch, active?.accountId) }
                     val directory = remember { KtorDirectory(accounts, epoch, active?.accountId) }
+                    fun textbookLibraryFor(id: String) =
+                        accounts.textbookLibrary(epoch, id, textbookDisk(id), vpn::fromVpnUrl, ::decodeCampusText)
+
+                    val scanner: @Composable (() -> Unit, (LibrarySeatQr) -> Unit) -> Unit = { dismiss, onSeat ->
+                        val owner = homeAccount?.takeIf { homeReady }
+                        MobileQrLoginScreen(
+                            epoch = epoch, sessionKey = owner?.accountId,
+                            transport = { owner?.let { accounts.qrTransport(epoch, it.accountId) } },
+                            nickname = owner?.nickname, username = owner?.accountId.orEmpty(),
+                            camera = phoneQrCamera, onBack = dismiss, onLibrarySeat = onSeat,
+                        )
+                    }
                     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                     val owners = tabs.tabs.associate { tab -> tab.id to key(tab.id) { rememberMobilePageOwner() } }
                     val detail = target.takeIf { nav.selected == null }
@@ -833,22 +847,13 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                 )
                                             }
                                         }
-                                        current == AppRoute.QrScan -> key(epoch, active?.accountId, identity.unavailable) {
-                                            MobileQrLoginScreen(
-                                                transport = if (active != null && identity.ready && !identity.unavailable) {
-                                                    remember(epoch, active.accountId) { accounts.qrTransport(epoch, active.accountId) }
-                                                } else null,
-                                                nickname = active?.nickname, username = active?.accountId.orEmpty(),
-                                                camera = phoneQrCamera, onBack = ::back,
-                                                onLibrarySeat = { qr ->
-                                                    if (navigator.current == AppRoute.QrScan && AccountContext.switchEpoch == epoch) {
-                                                        back()
-                                                        if (!accounts.state.value.unavailable && AccountContext.activeAccountId == active?.accountId) {
-                                                            navigate(AppRoute.Library) { LibraryFocus.request(qr.focusTarget()) }
-                                                        }
-                                                    }
-                                                },
-                                            )
+                                        current == AppRoute.QrScan -> scanner(::back) { qr ->
+                                            if (navigator.current == AppRoute.QrScan && AccountContext.switchEpoch == epoch) {
+                                                back()
+                                                if (!accounts.state.value.unavailable && AccountContext.activeAccountId == active?.accountId) {
+                                                    navigate(AppRoute.Library) { LibraryFocus.request(qr.focusTarget()) }
+                                                }
+                                            }
                                         }
                                         current == AppRoute.Agent -> MobileAgentPage(
                                             scrollBehavior, ::back, tabHeader = agentHeader.takeIf { tab != null },
@@ -940,9 +945,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                     accountId?.let { accounts.textbooks(epoch, ::decodeCampusText) }
                                                 },
                                                 library = remember(epoch, accountId) {
-                                                    accountId?.let {
-                                                        accounts.textbookLibrary(epoch, it, textbookDisk(it), vpn::fromVpnUrl, ::decodeCampusText)
-                                                    }
+                                                    accountId?.let(::textbookLibraryFor)
                                                 },
                                                 localPdf = remember(epoch, accountId) { HarmonyLocalPdfStore() },
                                                 shelf = textbookShelf,
@@ -968,18 +971,14 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         }
                                         current is AppRoute.Jiaocai1Reader -> {
                                             val accountId = active?.accountId
-                                            val local = com.xjtu.toolbox.jiaocai1.isLocalPdfSsno(current.ssno)
-                                            val source = remember(current.ssno, epoch, accountId) {
-                                                com.xjtu.toolbox.jiaocai1.LocalPdfJiaocai1Source(
-                                                    delegate = if (local || accountId == null) null
-                                                    else accounts.textbookLibrary(epoch, accountId, textbookDisk(accountId), vpn::fromVpnUrl, ::decodeCampusText),
-                                                    localPdf = HarmonyLocalPdfStore(),
-                                                )
+                                            MobileTextbookReader(
+                                                route = current, shelf = textbookShelf, onBack = ::back,
+                                                localPdf = remember(current.ssno, epoch, accountId) { HarmonyLocalPdfStore() },
+                                            ) { show ->
+                                                show(remember(current.ssno, epoch, accountId) {
+                                                    accountId?.let(::textbookLibraryFor)
+                                                })
                                             }
-                                            com.xjtu.toolbox.jiaocai1.Jiaocai1ReaderScreen(
-                                                source = source, shelfStore = textbookShelf, ssno = current.ssno,
-                                                fallbackTitle = current.title, onBack = ::back,
-                                            )
                                         }
                                         current == AppRoute.TermReport -> {
                                             var installed by remember { mutableStateOf<Instant?>(null) }
@@ -1093,15 +1092,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                     source = library.source,
                                                     onBookingChanged = library::publishBooking,
                                                     reAuthenticate = { accounts.withAccount(epoch) { it.refreshLibraryLogin() } },
-                                                    scanner = { dismiss, onSeat ->
-                                                        MobileQrLoginScreen(
-                                                            transport = if (active == null) null else remember(epoch, active.accountId) {
-                                                                accounts.qrTransport(epoch, active.accountId)
-                                                            },
-                                                            nickname = active?.nickname, username = active?.accountId.orEmpty(),
-                                                            camera = phoneQrCamera, onBack = dismiss, onLibrarySeat = onSeat,
-                                                        )
-                                                    },
+                                                    scanner = scanner,
                                                 ))
                                             },
                                             accountType = { accountType }, rooms = { publicFeeds.rooms },

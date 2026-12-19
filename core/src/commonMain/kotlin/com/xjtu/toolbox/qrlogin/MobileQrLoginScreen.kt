@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,15 +77,21 @@ private sealed class UiState {
  */
 @Composable
 fun MobileQrLoginScreen(
-    transport: CasQrLogin.Transport?,
+    epoch: Long,
+    sessionKey: Any?,
+    transport: () -> CasQrLogin.Transport?,
     nickname: String?,
     username: String,
     camera: QrCamera,
     onBack: () -> Unit,
     onLibrarySeat: (LibrarySeatQr) -> Unit = {},
 ) {
-    FullScreenOverlay {
-        QrLoginContent(transport, nickname, username, camera, onBack, onLibrarySeat)
+    // 重新绑定时一并丢弃旧确认页、相机回调和登录等待。访客仍可识别图书馆座位码。
+    key(epoch, username, sessionKey) {
+        val bound = remember { if (sessionKey == null) null else transport() }
+        FullScreenOverlay {
+            QrLoginContent(bound, nickname, username, camera, onBack, onLibrarySeat)
+        }
     }
 }
 

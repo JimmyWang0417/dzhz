@@ -44,6 +44,32 @@ class ShellChecks(unittest.TestCase):
         backends = [path for path in design.rglob('*.kt') if 'actual fun rememberCouiPageBackdrop(' in path.read_text()]
         self.assertCountEqual([path.relative_to(design).parts[0] for path in backends], ['androidMain', 'skikoMain'])
 
+    def test_mobile_reader_keeps_local_books_outside_the_online_session(self):
+        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/nav/AppNavHost.kt').read_text()
+        common = (ROOT.parent / 'feature/jiaocai/src/commonMain/kotlin/com/xjtu/toolbox/jiaocai/MobileTextbookPage.kt').read_text()
+        for host in (phone, android):
+            self.assertEqual(host.count('MobileTextbookReader('), 1)
+            for call in ('Jiaocai1ReaderScreen(', 'LocalPdfJiaocai1Source(', 'isLocalPdfSsno('):
+                self.assertNotIn(call, host)
+        self.assertIn('if (local) reader(null) else withLibrary(reader)', common)
+        self.assertIn('onOpenPageTools = if (local) localPageTools else null', common)
+        self.assertIn('ssno = route.ssno, fallbackTitle = route.title', common)
+        self.assertEqual(phone.count('accounts.textbookLibrary('), 1)
+
+    def test_mobile_qr_entries_share_the_session_boundary(self):
+        phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
+        android = (ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/qrlogin/QrLoginScreen.kt').read_text()
+        common = (ROOT.parent / 'core/src/commonMain/kotlin/com/xjtu/toolbox/qrlogin/MobileQrLoginScreen.kt').read_text()
+        for host in (phone, android):
+            self.assertEqual(host.count('MobileQrLoginScreen('), 1)
+            self.assertEqual(host.count('.qrTransport('), 1)
+        self.assertIn('key(epoch, username, sessionKey)', common)
+        self.assertIn('if (sessionKey == null) null else transport()', common)
+        self.assertIn('homeAccount?.takeIf { homeReady }', phone.split('val scanner:', 1)[1].split('MobileQrLoginScreen(', 1)[0])
+        self.assertIn('AppRoute.QrScan -> scanner(::back)', phone)
+        self.assertIn('scanner = scanner,', phone)
+
     def test_chat_full_window_overlays_belong_to_the_shared_mobile_page(self):
         android = ROOT.parent / 'app/src/main/java/com/xjtu/toolbox/main'
         phone = (ROOT / 'client/src/ohosMain/kotlin/PhoneApp.kt').read_text()
