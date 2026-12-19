@@ -2,9 +2,17 @@ package com.xjtu.toolbox.main
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.schedule.CourseItem
+import com.xjtu.toolbox.schedule.ScheduleHost
+import com.xjtu.toolbox.schedule.ScheduleScreen
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -72,6 +80,42 @@ fun StandaloneAgent(
             )
         },
     ) { topPadding, _ -> content(topPadding) }
+}
+
+class ScheduleHeader {
+    var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
+        internal set
+    var bottomContent by mutableStateOf<(@Composable () -> Unit)?>(null)
+        internal set
+}
+
+/** The tab borrows the shell header. A pushed schedule owns its header and back button. */
+@Composable
+fun MobileSchedulePage(
+    host: ScheduleHost,
+    scrollBehavior: CouiTopBarScrollBehavior,
+    contentTopPadding: Dp,
+    contentBottomPadding: Dp,
+    onNavigate: (AppRoute) -> Unit,
+    header: ScheduleHeader,
+    wallpaperEditor: (@Composable (List<CourseItem>, Int, () -> Unit) -> Unit)?,
+    systemCalendarPanel: (@Composable ((String) -> Unit, () -> Unit) -> Unit)?,
+    onAuthExpiredBack: () -> Unit = {},
+    standaloneBack: (() -> Unit)? = null,
+) {
+    val content: @Composable (Dp) -> Unit = { inset ->
+        Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
+            ScheduleScreen(
+                host = host, onBack = onAuthExpiredBack, onNavigate = onNavigate,
+                contentTopPadding = inset, contentBottomPadding = contentBottomPadding,
+                topAppBarScrollBehavior = scrollBehavior,
+                onActionsChange = { header.actions = it }, onBottomContentChange = { header.bottomContent = it },
+                wallpaperEditor = wallpaperEditor, systemCalendarPanel = systemCalendarPanel,
+            )
+        }
+    }
+    if (standaloneBack == null) content(contentTopPadding)
+    else StandaloneSchedule(header.actions, header.bottomContent, scrollBehavior, standaloneBack, content)
 }
 
 @Composable

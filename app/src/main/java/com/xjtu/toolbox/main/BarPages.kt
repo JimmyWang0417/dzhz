@@ -207,21 +207,13 @@ internal fun ScheduleRoutePage(loginState: AppLoginState, onNavigate: (AppRoute)
     demo: com.xjtu.toolbox.demo.DemoScheduleHost? = null,
 ) {
     val tabBottomPadding = LocalTabBottomPadding.current
-    var actions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-    var bottomContent by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
-    StandaloneSchedule(actions, bottomContent, scrollBehavior, onBack) { topPadding ->
-        CoursesTab(
-            loginState = loginState,
-            demo = demo,
-            onNavigate = onNavigate,
-            scrollBehavior = scrollBehavior,
-            extraBottomPadding = tabBottomPadding,
-            contentTopPadding = topPadding,
-            onActionsChange = { actions = it },
-            onBottomContentChange = { bottomContent = it },
-        )
-    }
+    CoursesTab(
+        loginState = loginState, demo = demo, onNavigate = onNavigate,
+        scrollBehavior = scrollBehavior, extraBottomPadding = tabBottomPadding,
+        contentTopPadding = 0.dp,
+        header = remember { ScheduleHeader() }, standaloneBack = onBack,
+    )
 }
 
 /** 移出底栏的学辅资料站。 */

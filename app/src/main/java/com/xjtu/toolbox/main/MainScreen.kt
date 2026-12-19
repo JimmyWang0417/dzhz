@@ -35,7 +35,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.Stable
@@ -101,7 +100,6 @@ import com.xjtu.toolbox.qrlogin.QrLoginScreen
 import com.xjtu.toolbox.schedule.ScheduleDiff
 import com.xjtu.toolbox.schedule.cachedNextExam
 import com.xjtu.toolbox.schedule.scheduleDiffStore
-import com.xjtu.toolbox.schedule.ScheduleScreen
 import com.xjtu.toolbox.shell.AppShell
 import com.xjtu.toolbox.shell.ShellAccountBadge
 import com.xjtu.toolbox.shell.ShellHandles
@@ -334,8 +332,8 @@ internal fun MainScreen(
                 agentTitle = headers.agentTitle,
                 agentNavIcon = headers.agentNavIcon,
                 agentActions = headers.agentActions,
-                courseActions = headers.courseActions,
-                courseBottomContent = headers.courseBottomContent,
+                courseActions = headers.schedule.actions,
+                courseBottomContent = headers.schedule.bottomContent,
                 toolsSearchBar = toolsSearchBar,
                 onScan = { source -> openQrScan(source, router, qr, seamlessOpener, density) },
                 onSettings = { router.open(AppRoute.Settings) },
@@ -458,8 +456,7 @@ internal fun MainScreen(
                         scrollBehavior = coursesScrollBehavior,
                         extraBottomPadding = insets.bottomBarReserve,
                         contentTopPadding = insets.contentTopPadding,
-                        onActionsChange = { headers.courseActions = it },
-                        onBottomContentChange = { headers.courseBottomContent = it },
+                        header = headers.schedule,
                     )
 
                     BottomTab.TOOLS -> if (zyxfVm != null) ZyxfTabContent(
@@ -513,8 +510,7 @@ private class HeaderSlots {
     var agentTitle by mutableStateOf("")
     var agentActions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
     var agentNavIcon by mutableStateOf<(@Composable () -> Unit)?>(null)
-    var courseActions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
-    var courseBottomContent by mutableStateOf<(@Composable () -> Unit)?>(null)
+    val schedule = ScheduleHeader()
 }
 
 /** 小岱球的点按 / 长按，以及共享壳点某一格的统一回调。 */
@@ -988,8 +984,8 @@ internal fun CoursesTab(
     scrollBehavior: CouiTopBarScrollBehavior,
     extraBottomPadding: Dp,
     contentTopPadding: Dp,
-    onActionsChange: ((@Composable RowScope.() -> Unit)?) -> Unit,
-    onBottomContentChange: ((@Composable () -> Unit)?) -> Unit,
+    header: ScheduleHeader,
+    standaloneBack: (() -> Unit)? = null,
 ) {
     // 日程页的宿主面（本地落盘 / 教务会话 / 分享面板 / 考勤与思源那几档）—— 屏在 `:core`，
     // 这一端只把它认得的那些能力接上去。见 `AppScheduleHost` 那张表。
@@ -998,24 +994,18 @@ internal fun CoursesTab(
     val scheduleHost = demo ?: remember(loginState, context, calendarWriter) {
         com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState, calendarWriter)
     }
-    Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-        ScheduleScreen(
-            host = scheduleHost,
-            onBack = {},
-            onActionsChange = onActionsChange,
-            onBottomContentChange = onBottomContentChange,
-            contentBottomPadding = extraBottomPadding,
-            contentTopPadding = contentTopPadding,
-            topAppBarScrollBehavior = scrollBehavior,
-            onNavigate = onNavigate,
-            wallpaperEditor = if (demo == null) { courses, week, onDismiss ->
-                com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
-            } else null,
-            systemCalendarPanel = if (demo == null) { onIcs, onDismiss ->
-                com.xjtu.toolbox.settings.SystemCalendarPanel(onIcs, onDismiss)
-            } else null,
-        )
-    }
+    MobileSchedulePage(
+        host = scheduleHost, scrollBehavior = scrollBehavior, onNavigate = onNavigate,
+        header = header,
+        contentBottomPadding = extraBottomPadding, contentTopPadding = contentTopPadding,
+        standaloneBack = standaloneBack,
+        wallpaperEditor = if (demo == null) { courses, week, onDismiss ->
+            com.xjtu.toolbox.schedule.ScheduleWallpaperEditor(courses, week, onDismiss)
+        } else null,
+        systemCalendarPanel = if (demo == null) { onIcs, onDismiss ->
+            com.xjtu.toolbox.settings.SystemCalendarPanel(onIcs, onDismiss)
+        } else null,
+    )
 }
 
 /** 会话层的「密码可能已变更」熔断：一亮就把弹窗状态置上（弹在哪个窗口由 [PasswordInvalidatedDialog] 决定）。 */

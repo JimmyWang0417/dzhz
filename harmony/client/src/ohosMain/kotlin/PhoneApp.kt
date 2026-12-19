@@ -23,7 +23,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.xjtu.toolbox.account.*
@@ -557,8 +556,7 @@ internal fun PhoneApp(rootBack: RootBack) {
                     }
                     val detailScroll = key(detail) { rememberCouiTopAppBarScrollBehavior() }
                     fun scrollFor(tab: ShellTab?) = scrolls[tab?.id] ?: detailScroll
-                    var scheduleActions by remember { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
-                    var below by remember { mutableStateOf<(@Composable () -> Unit)?>(null) }
+                    val scheduleHeader = remember(schedule) { ScheduleHeader() }
                     var agentActions by remember(detail) { mutableStateOf<(@Composable RowScope.() -> Unit)?>(null) }
                     var leading by remember(detail) { mutableStateOf<(@Composable () -> Unit)?>(null) }
                     var agentTitle by remember(detail) { mutableStateOf("") }
@@ -601,8 +599,8 @@ internal fun PhoneApp(rootBack: RootBack) {
                                 agentTitle = agentTitle,
                                 agentNavIcon = leading ?: { BackButton(::back) },
                                 agentActions = agentActions,
-                                courseActions = scheduleActions,
-                                courseBottomContent = below,
+                                courseActions = scheduleHeader.actions,
+                                courseBottomContent = scheduleHeader.bottomContent,
                                 toolsSearchBar = { ZyxfTabHeader(study) },
                                 onScan = { open(AppRoute.QrScan) },
                                 onSettings = { open(AppRoute.Settings) },
@@ -684,9 +682,9 @@ internal fun PhoneApp(rootBack: RootBack) {
                                         }
                                         current != null && current.isPluginManagement ->
                                             MobilePluginManagement(current, plugins, ::back, ::open)
-                                        current == AppRoute.Accounts -> AccountManagerScreen(
+                                        current == AppRoute.Accounts -> MobileAccountManagerScreen(
                                             accountManager = accounts, activeAccountId = active?.accountId,
-                                            accountPhoto = if (identity.unavailable) null else AccountPhotoSource { id ->
+                                            accountPhoto = AccountPhotoSource { id ->
                                                 val allowed = {
                                                     val live = accounts.state.value
                                                     live.ready && !live.unavailable && live.accounts.any { it.accountId == id }
@@ -698,10 +696,10 @@ internal fun PhoneApp(rootBack: RootBack) {
                                                     thumbnail.takeIf { allowed() }
                                                 }
                                             },
-                                            canAddAccount = identity.ready && !identity.unavailable,
-                                            canManageRealAccounts = identity.ready && !identity.unavailable,
+                                            storageReady = identity.ready && !identity.unavailable,
+                                            hasCredentials = loggedIn,
                                             accountsRevision = identity,
-                                            onOpenSettings = if (!loggedIn) { { open(AppRoute.Settings) } } else null,
+                                            onOpenSettings = { open(AppRoute.Settings) },
                                             notice = if (identity.unavailable) ACCOUNT_STORAGE_UNAVAILABLE else null,
                                             onRetryNotice = retryStorage,
                                             onBack = ::back,
@@ -818,35 +816,29 @@ internal fun PhoneApp(rootBack: RootBack) {
                                             onBack = ::back, onOpenUrl = ::external,
                                         )
                                         current == AppRoute.Schedule -> {
-                                            val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { inset ->
-                                                Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
-                                                    val owner = key(schedule) { rememberMobilePageOwner() }
-                                                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                                                        ScheduleScreen(
-                                                            host = schedule, onBack = ::back, onNavigate = ::open,
-                                                            contentTopPadding = inset, contentBottomPadding = bottom,
-                                                            topAppBarScrollBehavior = scrollBehavior,
-                                                            onActionsChange = { scheduleActions = it }, onBottomContentChange = { below = it },
-                                                            wallpaperEditor = { courses, week, dismiss ->
-                                                                val current = remember(schedule) { schedule.captureSession() }
-                                                                ScheduleWallpaperEditor(courses, week, dismiss,
-                                                                    androidx.compose.ui.platform.LocalWindowInfo.current.containerSize,
-                                                                    saveImage = { image, name -> savePngToAlbum(image, name, current) },
-                                                                    saveAndViewImage = { image, name -> saveAndViewPng(image, name, current) })
-                                                            },
-                                                            systemCalendarPanel = { load, dismiss ->
-                                                                SystemCalendarPanel(
-                                                                    load, dismiss,
-                                                                    rememberPicker = { phoneIcsPicker(it) },
-                                                                    preferences = { SystemCalendarReadPreferences(PhoneCalendar) },
-                                                                )
-                                                            },
+                                            val owner = key(schedule) { rememberMobilePageOwner() }
+                                            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                                                MobileSchedulePage(
+                                                    host = schedule, scrollBehavior = scrollBehavior, onNavigate = ::open,
+                                                    contentTopPadding = top, contentBottomPadding = bottom,
+                                                    header = scheduleHeader,
+                                                    onAuthExpiredBack = ::back, standaloneBack = if (tab == null) ::back else null,
+                                                    wallpaperEditor = { courses, week, dismiss ->
+                                                        val current = remember(schedule) { schedule.captureSession() }
+                                                        ScheduleWallpaperEditor(courses, week, dismiss,
+                                                            androidx.compose.ui.platform.LocalWindowInfo.current.containerSize,
+                                                            saveImage = { image, name -> savePngToAlbum(image, name, current) },
+                                                            saveAndViewImage = { image, name -> saveAndViewPng(image, name, current) })
+                                                    },
+                                                    systemCalendarPanel = { load, dismiss ->
+                                                        SystemCalendarPanel(
+                                                            load, dismiss,
+                                                            rememberPicker = { phoneIcsPicker(it) },
+                                                            preferences = { SystemCalendarReadPreferences(PhoneCalendar) },
                                                         )
-                                                    }
-                                                }
+                                                    },
+                                                )
                                             }
-                                            if (tab == null) StandaloneSchedule(scheduleActions, below, scrollBehavior, ::back, content)
-                                            else content(top)
                                         }
                                         current == AppRoute.QrScan -> key(epoch, active?.accountId, identity.unavailable) {
                                             MobileQrLoginScreen(

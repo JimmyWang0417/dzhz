@@ -85,6 +85,34 @@ import com.xjtu.toolbox.util.campusDateTimeOf
 import com.xjtu.toolbox.util.formatTwoDigits
 import com.xjtu.toolbox.ui.glass.rememberCouiTopAppBarScrollBehavior
 
+/** Both mobile hosts use the same account actions. Demo entries stay separate from real accounts. */
+@Composable
+fun MobileAccountManagerScreen(
+    accountManager: AccountsController,
+    activeAccountId: String?,
+    accountsRevision: Any?,
+    accountPhoto: AccountPhotoSource,
+    hasCredentials: Boolean,
+    onOpenSettings: () -> Unit,
+    onBack: () -> Unit,
+    demo: Boolean = false,
+    storageReady: Boolean = true,
+    notice: String? = null,
+    onRetryNotice: (() -> Unit)? = null,
+) {
+    val allowChanges = storageReady && !demo
+    AccountManagerScreen(
+        accountManager = accountManager,
+        activeAccountId = if (demo) DEMO_ACCOUNT_ID else activeAccountId,
+        accountsRevision = accountsRevision,
+        accountPhoto = accountPhoto.takeIf { allowChanges },
+        canAddAccount = allowChanges,
+        canManageRealAccounts = allowChanges,
+        onOpenSettings = if (hasCredentials) null else onOpenSettings,
+        notice = notice, onRetryNotice = onRetryNotice, onBack = onBack,
+    )
+}
+
 /**
  * 多账号管理页。
  *

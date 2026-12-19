@@ -4,7 +4,6 @@ import com.xjtu.toolbox.library.focusTarget
 import com.xjtu.toolbox.main.sendToPidai
 import com.xjtu.toolbox.ui.components.excludeFromPageText
 import com.xjtu.toolbox.sharedview.isOnline
-import com.xjtu.toolbox.account.DEMO_ACCOUNT_ID
 import com.xjtu.toolbox.demo.DemoBusSource
 import com.xjtu.toolbox.demo.DemoScheduleHost
 import com.xjtu.toolbox.demo.DemoScoreSupplement
@@ -40,7 +39,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.createSavedStateHandle
 import com.xjtu.toolbox.account.AccountManager
-import com.xjtu.toolbox.account.AccountManagerScreen
+import com.xjtu.toolbox.account.MobileAccountManagerScreen
 import com.xjtu.toolbox.account.AppAccountPhotoSource
 import com.xjtu.toolbox.attendance.AppAttendanceSource
 import com.xjtu.toolbox.auth.AppLoginState
@@ -989,14 +988,14 @@ private class PageEnv(
         page<AppRoute.Accounts>(transition = expand(AppRoute.Accounts::class)) {
             val context = androidx.compose.ui.platform.LocalContext.current
             val options = remember(context) { com.xjtu.toolbox.dev.DemoOptions.settings(context) }
-            AccountManagerScreen(
+            MobileAccountManagerScreen(
                 accountManager = remember(options, accountManager) { options.accounts(accountManager) },
                 accountsRevision = options.added,
-                onOpenSettings = if (!loginState.hasCredentials) { { router.open(AppRoute.Settings) } } else null,
-                activeAccountId = if (demo != null) DEMO_ACCOUNT_ID else loginState.accountId,
-                canAddAccount = demo == null,
-                canManageRealAccounts = demo == null,
-                accountPhoto = if (demo == null) AppAccountPhotoSource else null,
+                hasCredentials = loginState.hasCredentials,
+                onOpenSettings = { router.open(AppRoute.Settings) },
+                activeAccountId = loginState.accountId,
+                demo = demo != null,
+                accountPhoto = AppAccountPhotoSource,
                 onBack = back,
             )
         }
