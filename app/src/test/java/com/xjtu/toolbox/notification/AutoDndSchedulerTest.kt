@@ -105,6 +105,27 @@ class AutoDndSchedulerTest {
     }
 
     @Test
+    fun recordedLibraryPresenceCanBeAppliedAndRestoredWithinTheWorker() {
+        AutoDndScheduler.setEnabled(context, true)
+        val power = requireNotNull(context.getSystemService(PowerManager::class.java))
+        shadowOf(power).setIsInteractive(false)
+        val now = 0L // 校园时间 08:00
+
+        assertFalse(AutoDndScheduler.recordLibraryPresence(context, false, now))
+        assertTrue(AutoDndScheduler.recordLibraryPresence(context, true, now))
+        assertEquals(now + AutoDndScheduler.LIBRARY_STALE_MS, AutoDndScheduler.apply(context, emptyList(), now))
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+
+        val checkedAgain = now + 60_000L
+        assertTrue(AutoDndScheduler.recordLibraryPresence(context, true, checkedAgain))
+        assertEquals(checkedAgain + AutoDndScheduler.LIBRARY_STALE_MS, AutoDndScheduler.apply(context, emptyList(), checkedAgain))
+
+        assertTrue(AutoDndScheduler.recordLibraryPresence(context, false, checkedAgain))
+        AutoDndScheduler.apply(context, emptyList(), checkedAgain)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+    }
+
+    @Test
     fun leavingFocusKeepsClassOrLibraryDndActive() {
         AutoDndScheduler.setEnabled(context, true)
         val power = requireNotNull(context.getSystemService(PowerManager::class.java))

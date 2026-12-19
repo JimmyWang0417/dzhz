@@ -37,6 +37,7 @@ object AppChangelog {
         "6.6.7" to VersionChangelog(
             items = listOf(
                 "🛠️" to "修复旧版 Android 系统 WebView 无法打开校内内置网页的问题",
+                "🛠️" to "修复图书馆签到后自动勿扰可能未开启的问题",
             ),
         ),
         "6.6.6" to VersionChangelog(

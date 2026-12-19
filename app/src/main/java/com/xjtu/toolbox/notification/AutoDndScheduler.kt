@@ -69,14 +69,14 @@ internal object AutoDndScheduler {
 
     /**
      * 图书馆预约状态查到一次就记一笔（入座 = 「使用中」，暂离、离馆都不算）。在馆时每次确认都续期，
-     * 状态变了或续期都重排闹钟（还原时刻跟着确认时间走）。
+     * 状态变了或续期时返回 true，调用方据此刷新勿扰并重排下一个边界。
      */
-    fun setLibraryInside(context: Context, inside: Boolean, nowMs: Long = System.currentTimeMillis()) {
+    fun recordLibraryPresence(context: Context, inside: Boolean, nowMs: Long = System.currentTimeMillis()): Boolean {
         val p = prefs(context)
         val was = p.getBoolean(KEY_LIBRARY_INSIDE, false)
-        if (!was && !inside) return
+        if (!was && !inside) return false
         p.edit().putBoolean(KEY_LIBRARY_INSIDE, inside).putLong(KEY_LIBRARY_CONFIRMED_AT, if (inside) nowMs else 0L).apply()
-        DynamicScheduleScheduler.requestRefresh(context)
+        return true
     }
 
     /** 记着「在馆」：兜底任务据此决定要不要顺带查一次预约。 */

@@ -7,6 +7,7 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
+import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.LibraryArrivalWatch
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
 
@@ -73,8 +74,20 @@ object LibraryStatus {
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
     ) {
+        if (recordPresence(context, booking, account, bookedAtDesk)) {
+            DynamicScheduleScheduler.requestRefresh(context)
+        }
+    }
+
+    /** 只记录状态，后台查询可在自己的 Worker 内等待勿扰刷新。 */
+    internal fun recordPresence(
+        context: Context,
+        booking: MyBookingInfo?,
+        account: String?,
+        bookedAtDesk: Boolean = false,
+    ): Boolean {
         // 只认当前账号的预约：别的账号那一轮不能改这个账号的勿扰
-        if (account != AccountContext.activeAccountId) return
+        if (account != AccountContext.activeAccountId) return false
         val p = prefs(context)
         val seat = booking?.seatId?.takeIf { it.isNotBlank() }
         val remembered = p.getString(KEY_DESK_SEAT, null)
@@ -89,6 +102,6 @@ object LibraryStatus {
         val keep = if (seatedAtDesk) current else null
         if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
         else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
-        AutoDndScheduler.setLibraryInside(context, isSeatedInside(booking?.statusText, seatedAtDesk))
+        return AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk))
     }
 }
