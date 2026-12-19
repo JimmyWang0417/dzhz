@@ -47,7 +47,7 @@ object Tips {
             "长按顶部卡片可以换配色和流动速度，背景有液体、森林、像素、纯色，也能用自己的图片。",
             newcomer = true),
         Tip("pidai-share", TipKind.FEATURE, "文章和图片，交给小岱读",
-            "在微信、浏览器或相册里选「使用其他方式打开 → 小岱」或「分享 → 小岱收纳」，会新开对话阅读链接或识别图片，每次最多 4 张。",
+            "在微信、浏览器或相册里选「分享 → 小岱收纳」，链接、文字和图片会先收进分享材料，确认后发给小岱；在相册里选「使用其他方式打开 → 小岱」可直接识别图片；在任意应用里选中文字后点「小岱」，能读选中的链接或把文字填进输入框。每次最多 4 张图片。",
             newcomer = true, androidOnly = true),
         Tip("widgets", TipKind.FEATURE, "不打开 App 也能看日程和待办",
             "长按桌面空白处添加小组件：日程、校园卡余额、教务通知、待办，还有智能卡片——课前显示这节课和考勤入口，饭点显示余额和付款码。",
@@ -92,6 +92,9 @@ object Tips {
             "「匹配交友」比对课表，找共同空闲一起自习，也能扫码匹配。", AppRoute.Match),
         Tip("submit-homework", TipKind.FEATURE, "作业在哪交",
             "在「思源」的作业详情里点「去提交作业」，会打开学堂官方的提交页。", AppRoute.Lms()),
+        Tip("school-links", TipKind.FEATURE, "学校网址，默认用岱宗盒子打开",
+            "「学校链接」里可以把自己设为 xjtu.edu.cn 网址的默认打开方式：开启后点学校链接直接在内置浏览器里打开，已登录的服务不用再输密码；也可以把链接粘贴到那一页打开。",
+            AppRoute.SchoolLinks, androidOnly = true),
         Tip("data-archive", TipKind.FEATURE, "换手机前导出数据",
             "「我的 → 设置 → 关于」里可以导出数据存档，到新手机上导入。", AppRoute.Settings),
 

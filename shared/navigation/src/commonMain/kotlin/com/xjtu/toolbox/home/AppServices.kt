@@ -132,6 +132,13 @@ object AppServices {
                 "校内服务：学校标为校内的服务，在校外自动经 WebVPN 打开",
             )),
         AppService(AppRoute.Agent, "小岱", "校园 AI 助手", ServiceCategory.TOOL, listOf("问小岱", "屁岱", "ai", "助手")),
+        // #1056：独立功能页（不是设置里的一行）——粘贴学校链接直接开，并引导把本应用设为学校网址的默认打开方式
+        AppService(AppRoute.SchoolLinks, "学校链接", "让学校网址默认用岱宗盒子打开", ServiceCategory.TOOL,
+            listOf("默认打开", "默认打开学校链接", "学校域名", "域名接管", "打开支持的链接", "school_links", "domain"),
+            features = listOf(
+                "打开学校链接：粘贴或输入 xjtu.edu.cn 的网址，直接交给内置浏览器打开并带上登录态",
+                "设为默认打开方式：查看系统是否已允许本应用打开学校链接，一键跳到系统设置",
+            )),
         AppService(AppRoute.Community, "社区", "提建议、报问题", ServiceCategory.TOOL, listOf("社区讨论", "讨论", "论坛", "交流", "建议", "github")),
         AppService(AppRoute.Feedback, "反馈中心", "报问题、提建议、看回复、参与投票", ServiceCategory.TOOL, listOf("反馈", "建议", "投票", "bug", "issue", "闪退"), showOnHome = false),
 

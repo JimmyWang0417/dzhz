@@ -101,6 +101,19 @@
                 <data android:scheme="xjtu" />
             </intent-filter>
 
+            <!-- 学校域名接管（#1056）：xjtu.edu.cn 的 https 链接可由本应用打开。
+                 刻意不写 android:autoVerify="true"：学校不放 assetlinks.json，自动验证必然失败；是否接管由用户在
+                 系统「默认打开 / 打开支持的链接」里手动批准。未获授权时系统不会把链接交给本应用，App 也收不到，不拦截不提示。
+                 通配 *.xjtu.edu.cn 不匹配根域，所以根域和通配两条都写；只接 https，不接 http。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="xjtu.edu.cn" />
+                <data android:host="*.xjtu.edu.cn" />
+            </intent-filter>
+
         </activity>
 
         <!-- 金标联盟 SharedViewKit 一镜到底的通用页面宿主：ROM 声明支持时，首页卡片点开由 KitOneTake
@@ -116,27 +129,24 @@
             android:enableOnBackInvokedCallback="false"
             android:theme="@style/Theme.XJTUToolBox" />
 
+        <!-- 小岱的外部入口（#1056 起不再声明「用其他方式打开」的 http/https 过滤器）。
+             Android 把「VIEW + BROWSABLE + http/https 且不带 host」的过滤器视为「处理全部网页」
+             （IntentFilter.handleAllWebDataURI），整个包会被 AppUtils.isBrowserApp() 判成浏览器候选：
+             原生 Android 直接隐藏「默认打开」项，MagicOS 上「在应用中打开支持的链接」整项置灰，
+             学校域名接管（上面的 xjtu.edu.cn 过滤器）就永远开不了。所以这里只保留选中文字与打开图片；
+             文章和链接的分享入口是下面的 ShareWithPidai（「小岱收纳」）。
+             别往这里加不带 host 的 http/https VIEW 过滤器，BrowserClassManifestGuardTest 会拦。 -->
         <activity-alias
             android:name=".agent.ReadWithPidai"
             android:targetActivity=".MainActivity"
             android:exported="true"
             android:label="@string/pidai_reader_name"
             android:icon="@drawable/shortcut_agent_icon">
+            <!-- 任意应用里选中文字后，系统浮动工具栏里的「小岱」：只接 text/plain，不是浏览器类 -->
             <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
-                <data android:mimeType="text/html" />
-                <data android:mimeType="application/xhtml+xml" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

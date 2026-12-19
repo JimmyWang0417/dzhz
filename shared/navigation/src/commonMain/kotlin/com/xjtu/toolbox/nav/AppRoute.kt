@@ -170,10 +170,21 @@ sealed interface AppRoute : NavKey {
         override val id get() = "iclassface"
         override val loginType get() = LoginType.ICLASSFACE
     }
-    /** [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。 */
-    @Serializable data class Browser(val url: String = "", val then: String = "") : AppRoute {
-        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}")
-        override val loginType get() = LoginType.DZPZ.takeIf { url.startsWith("https://dzpz.xjtu.edu.cn/") }
+    /**
+     * [then] 非空时，[url] 先加载完并走完登录，再自动跳到 [then]（支付页要先过一遍登录）。
+     *
+     * [external]：由系统「默认打开」或「学校链接」页粘贴交进来的学校网址（#1056）。这类入口只做一件事——
+     * 直接交给 WebView 加载，不先等电子凭证平台的登录门禁（dzpz 的网页自己会走统一认证）；登录态照常按
+     * 学校域名白名单注入。应用内自己的入口（证明材料里的 dzpz 项等）保持 `false`，行为不变。
+     */
+    @Serializable data class Browser(
+        val url: String = "",
+        val then: String = "",
+        val external: Boolean = false,
+    ) : AppRoute {
+        override val id get() = "browser?url=${encode(url)}" + (if (then.isEmpty()) "" else "&then=${encode(then)}") +
+            (if (external) "&external=1" else "")
+        override val loginType get() = LoginType.DZPZ.takeIf { !external && url.startsWith("https://dzpz.xjtu.edu.cn/") }
     }
     /**
      * 插件自己的一级公开页（`page` 空串 = 清单里的第一页）。
@@ -271,6 +282,13 @@ sealed interface AppRoute : NavKey {
         override val loginType get() = LoginType.YWTB
     }
 
+    /**
+     * 学校链接（#1056，`:app` 安卓专属）：把 xjtu.edu.cn 的网址交给内置浏览器打开，并引导用户把本应用
+     * 设为学校链接的默认打开方式。不是设置页里的一行，是一个独立功能页：顶部一个输入框（粘贴链接直接开），
+     * 其余篇幅讲清系统「打开支持的链接」怎么开、各厂商入口差异和域名被其他应用占用时怎么办。
+     */
+    @Serializable data object SchoolLinks : AppRoute { override val id get() = "school_links" }
+
     // ── 小游戏：各游戏单独一条路由，全局搜索能直达 ──
     @Serializable data object Games : AppRoute { override val id get() = "games" }
     @Serializable data object Game2048 : AppRoute { override val id get() = "game_2048" }
@@ -294,7 +312,7 @@ private val simpleRoutes: Map<String, AppRoute> = listOf(
     AppRoute.Jiaocai, AppRoute.Jiaocai1, AppRoute.SchoolCourse, AppRoute.SchoolCalendar,
     AppRoute.YellowPage, AppRoute.CampusBus, AppRoute.DegreeProgress, AppRoute.Fitness, AppRoute.Iclassface, AppRoute.Settings, AppRoute.Inbox, AppRoute.QrScan,
     AppRoute.Feedback, AppRoute.Community, AppRoute.Faculty, AppRoute.Accounts,
-    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
+    AppRoute.WebVpnConverter, AppRoute.OfficialServices, AppRoute.SchoolLinks, AppRoute.Games, AppRoute.Game2048, AppRoute.GameMerge,
     AppRoute.GameBlocks, AppRoute.GameHop, AppRoute.GameGomoku, AppRoute.GameGo, AppRoute.GameXiangqi, AppRoute.Match,
     AppRoute.Tips,
 ).associateBy { it.id }
@@ -318,7 +336,7 @@ fun appRouteOf(id: String): AppRoute? {
             val activityId = param("activityId")?.toIntOrNull()?.takeIf { it > 0 }
             AppRoute.Lms(courseId, activityId)
         }
-        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty())
+        path == "browser" -> AppRoute.Browser(param("url").orEmpty(), param("then").orEmpty(), external = param("external") == "1")
         path == "plugins" -> AppRoute.Plugins
         path.startsWith("plugin-web/") -> path.removePrefix("plugin-web/")
             .takeIf { it.isNotBlank() }

@@ -3,6 +3,7 @@ package com.xjtu.toolbox.ui.components
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Icon
 
@@ -77,13 +78,18 @@ fun LoadingState(
 
 /**
  * 统一错误状态组件（带重试按钮）
+ *
+ * @param retrying 为 true 时重试按钮换成加载圈且不可再点（重试已发出、结果还没回来），
+ *   让调用方可以直接用 [retrying] 当「错误页仍然盖着」的依据——错误页在重试期间不撤，
+ *   后面的 WebView 就不会在重载开始时先露出它自己的空白/原生错误页再被盖回去（#1056 审查）。
  */
 @Composable
 fun ErrorState(
     message: String,
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Outlined.ErrorOutline
+    icon: ImageVector = Icons.Outlined.ErrorOutline,
+    retrying: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -109,8 +115,12 @@ fun ErrorState(
             )
             if (onRetry != null) {
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
-                    Text("重试", color = MiuixTheme.colorScheme.onPrimary)
+                if (retrying) {
+                    CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
+                } else {
+                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) {
+                        Text("重试", color = MiuixTheme.colorScheme.onPrimary)
+                    }
                 }
             }
         }

@@ -1000,6 +1000,8 @@ private fun DesktopMiscPage(
 
         // 官方服务的屏在 :app：免密靠内置浏览器注入统一认证的 TGC，桌面端没有这一套。
         AppRoute.OfficialServices -> NotPortedScreen(onNavigate)
+        // 学校链接（#1056）是 Android 专属：域名接管靠清单声明与系统「打开支持的链接」，桌面端没有这一套。
+        AppRoute.SchoolLinks -> NotPortedScreen(onNavigate)
 
         // 插件系统整块在 :app：dex 加载、内置浏览器、本机文件与通知都是安卓专属，桌面端没有这一套。
         AppRoute.Plugins -> NotPortedScreen(onNavigate)
