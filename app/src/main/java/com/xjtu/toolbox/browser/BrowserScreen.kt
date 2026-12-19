@@ -266,6 +266,9 @@ fun BrowserScreen(
     var pageTitle by remember { mutableStateOf("浏览器") }
     var progress by remember { mutableFloatStateOf(if (waiting || awaitWebSsoBeforeLoad) 10f else 0f) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    if (policy?.bind != null) SideEffect {
+        (webViewRef as? GestureLockedWebView)?.checkBinding()
+    }
     var menuOpen by remember { mutableStateOf(false) }
     // 主框架加载失败的提示（#1056）：null = 正常。只对通用浏览器生效，受控站点有自己的一套。
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -469,6 +472,7 @@ fun BrowserScreen(
         if (!storageReady) return@LaunchedEffect
         val web = webViewRef ?: return@LaunchedEffect
         if (initialLoaded || initialUrl.isBlank() || (deferredInitialLoad && !ssoReady)) return@LaunchedEffect
+        if (web is GestureLockedWebView && !web.checkBinding()) return@LaunchedEffect
         initialLoaded = true
         syncCookiesToWebView(site, cookieDomains, restrictToSchool)
         syncExtraCookies(cookieDomains)
@@ -741,9 +745,13 @@ fun BrowserScreen(
                         /** 还没跳去 [thenUrl]：等首个页面加载完、且已经离开登录页（登录页上要用户自己输）。 */
                         private var thenPending = thenUrl.isNotBlank()
 
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                            if (policy?.active?.invoke() == false) WebResourceResponse("text/plain", "utf-8", 403, "Account changed",
-                                emptyMap(), java.io.ByteArrayInputStream(byteArrayOf())) else null
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                            if (policy?.active?.invoke() != false) return null
+                            // 此回调运行在 WebView 工作线程，控制器只能在主线程释放。
+                            if (view is GestureLockedWebView) view.post { view.disposeBinding() }
+                            return WebResourceResponse("text/plain", "utf-8", 403, "Account changed",
+                                emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
+                        }
 
                         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                             super.doUpdateVisitedHistory(view, url, isReload)
@@ -751,12 +759,14 @@ fun BrowserScreen(
                             if (policy != null && url != null) { currentUrl = url; injectPage(view, url) }
                         }
 
-                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean =
-                            view.recoverFromRendererGone {
+                        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                            (view as? GestureLockedWebView)?.disposeBinding()
+                            return view.recoverFromRendererGone {
                                 webViewRef = null
                                 com.xjtu.toolbox.platform.showBriefMessage("网页崩溃了，已关闭")
                                 onBack()
                             }
+                        }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
@@ -837,7 +847,10 @@ fun BrowserScreen(
                             request: WebResourceRequest?
                         ): Boolean {
                             val url = request?.url?.toString() ?: return false
-                            if (policy?.active?.invoke() == false) return true
+                            if (policy?.active?.invoke() == false) {
+                                (view as? GestureLockedWebView)?.disposeBinding()
+                                return true
+                            }
                             // WebVPN 网关的「登录前页」（/login，不带参数）只有一颗「登录」按钮，
                             // 按下去就是 /login?cas_login=true：走统一认证，拿到 ticket 后网关按事先记下的
                             // 目标地址跳回去。网关会话过期时直接替用户按下这一步，不在中间停一页。
@@ -985,6 +998,7 @@ fun BrowserScreen(
                         }
                     }
 
+                    if (this is GestureLockedWebView && policy != null) bindSite(policy)
                     webViewRef = this
                     // Android exposes JavaScript interfaces to every frame, including embedded origins.
                     if (policy == null) {
@@ -1019,6 +1033,7 @@ fun BrowserScreen(
                 }
             },
             onRelease = { view ->
+                (view as? GestureLockedWebView)?.disposeBinding()
                 if (webViewRef === view) webViewRef = null
                 answerLocation(false)
                 view.keepScreenOn = false

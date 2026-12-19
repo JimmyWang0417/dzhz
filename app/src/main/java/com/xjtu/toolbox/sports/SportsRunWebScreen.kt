@@ -97,6 +97,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
     var ran by remember { mutableStateOf(false) }
     val policy = remember(extension, colors, dark) {
         BrowserSitePolicy(
+            bind = runProbe { !WebViewAccountStorage.isClearing && matchingAccount() },
             location = true,
             busy = { url -> isSportsRunActive(url).also { if (it) ran = true } },
             leaveGuard = sportsRunBackConfirmationScript(),

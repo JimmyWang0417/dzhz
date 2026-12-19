@@ -133,6 +133,17 @@ android {
     if (devApp) {
         sourceSets.getByName("debug").res.srcDir("src/devApp/res")
     }
+    // #1065 只供本地对照测试。Dev、预览、正式版和普通 debug 都不声明定位前台服务。
+    val runProbe = !devApp && previewSuffix == null &&
+        providers.gradleProperty("sportsRunProbe").orNull == "true"
+    sourceSets.getByName("debug").apply {
+        if (runProbe) manifest.srcFile("src/runProbe/AndroidManifest.xml")
+        kotlin.srcDir(if (runProbe) "src/runProbe/kotlin" else "src/noRunProbe/kotlin")
+    }
+    if (runProbe) sourceSets.getByName("testDebug").kotlin.srcDir("src/runProbe/test")
+    buildTypes.configureEach {
+        if (name != "debug") sourceSets.maybeCreate(name).kotlin.srcDir("src/noRunProbe/kotlin")
+    }
     buildTypes {
         debug {
             buildConfigField("boolean", "IS_DEV_APP", devApp.toString())

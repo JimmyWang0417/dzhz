@@ -1,0 +1,125 @@
+package com.xjtu.toolbox.sports
+
+import com.xjtu.toolbox.fitness.FitnessProtocol
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.webkit.WebView
+import com.xjtu.toolbox.browser.GestureLockedWebView
+import com.xjtu.toolbox.platform.showBriefMessage
+
+// Read only two scalar fields. Never pass a location, URL, page text or account to native code.
+private val runPath = FitnessProtocol.H5_HOME_URL.removePrefix(SPORTS_RUN_WEB_ORIGIN).substringBefore("#")
+
+internal fun isRunPage(url: String): Boolean = isSportsRunWebOrigin(url) &&
+    android.net.Uri.parse(url).encodedPath == runPath &&
+    url.substringAfter('#', "").substringBefore('?') == "/pages/run/runing"
+
+private val readRunState = """
+    (() => {
+      try {
+        if (location.origin !== "$SPORTS_RUN_WEB_ORIGIN" ||
+            location.pathname !== "$runPath" ||
+            location.hash.split('?')[0] !== '#/pages/run/runing') return null;
+        const pages = getCurrentPages(), vm = pages[pages.length - 1].${'$'}vm;
+        const started = vm.isStart, elapsed = vm.runTime;
+        if (typeof started !== 'boolean' || !Number.isSafeInteger(elapsed) || elapsed < 0) return null;
+        return [started, elapsed];
+      } catch (_) { return null; }
+    })()
+""".trimIndent()
+
+private val observation = Regex("""\[(true|false),(0|[1-9][0-9]*)\]""")
+
+internal fun parseRunObservation(raw: String?): Pair<Boolean, Long>? {
+    if (raw == null || raw.length > 32) return null
+    val match = observation.matchEntire(raw) ?: return null
+    val elapsed = match.groupValues[2].toLongOrNull() ?: return null
+    return (match.groupValues[1] == "true") to elapsed
+}
+
+internal fun runProbe(current: () -> Boolean): ((WebView) -> (() -> Unit))? = { view ->
+    val probe = RunProbe(view as GestureLockedWebView, current)
+    probe.start()
+    probe::close
+}
+
+/** Experimental build only. A route match permits observation, never starts a service. */
+private class RunProbe(
+    private val web: GestureLockedWebView,
+    private val current: () -> Boolean,
+) : Runnable {
+    private val handler = Handler(Looper.getMainLooper())
+    private val detector = RunStartDetector()
+    private var closed = false
+    private var generation = 0L
+    private var release: (() -> Unit)? = null
+    private var waiting = false
+    private var since = 0L
+
+    fun start() { handler.post(this) }
+
+    fun close() {
+        closed = true
+        handler.removeCallbacks(this)
+        stop()
+    }
+
+    private fun stop() {
+        generation++
+        waiting = false
+        detector.reset()
+        val cancel = release
+        release = null
+        try { cancel?.invoke() } finally { web.holdForRun(false) }
+    }
+
+    private fun visible() = web.windowVisibility == View.VISIBLE && web.hasWindowFocus()
+    private fun eligible(): Boolean {
+        val url = web.url ?: return false
+        return current() && web.isAttachedToWindow && isRunPage(url)
+    }
+
+    override fun run() {
+        if (closed) return
+        if (!current()) { web.disposeBinding(); return }
+        handler.postDelayed(this, 1000)
+        if (!eligible() || (release == null && !visible())) { stop(); return }
+        if (waiting) {
+            if (SystemClock.elapsedRealtime() - since >= 3000) stop()
+            return
+        }
+        val owner = generation
+        since = SystemClock.elapsedRealtime()
+        waiting = true
+        try {
+            web.evaluateJavascript(readRunState) { raw ->
+                if (closed || owner != generation) return@evaluateJavascript
+                waiting = false
+                val now = SystemClock.elapsedRealtime()
+                val state = parseRunObservation(raw)
+                if (state == null || now - since >= 3000 || !eligible()) {
+                    stop()
+                } else if (detector.observe(now, visible(), state.first, state.second)) {
+                    if (release == null) acquire()
+                } else if (release != null) stop()
+            }
+        } catch (_: RuntimeException) { stop() }
+    }
+
+    private fun acquire() {
+        if (!visible() || !eligible()) { stop(); return }
+        val owner = generation
+        val cancel = RunLease.start(web.context) { active ->
+            if (owner != generation || closed) return@start
+            if (active && visible() && eligible()) web.holdForRun(true)
+            else {
+                stop()
+                if (visible() && current()) showBriefMessage("锁屏定位未开启或已停止，请保持亮屏并留在跑步页")
+            }
+        }
+        // Missing permissions may synchronously decline before start returns.
+        if (generation == owner && !closed) release = cancel else cancel()
+    }
+}
