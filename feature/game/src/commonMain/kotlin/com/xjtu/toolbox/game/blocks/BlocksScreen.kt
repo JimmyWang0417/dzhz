@@ -72,6 +72,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -114,7 +116,9 @@ fun BlocksScreen(onBack: () -> Unit) {
     Box(Modifier.fillMaxSize().background(palette.background)) {
         val current = mode
         if (current == null) {
-            ModePicker(bests, palette, onPick = { mode = it }, onBack = onBack)
+            ModePicker(bests, palette, onPick = { mode = it }, onBack = onBack) {
+                bests = BlocksMode.entries.associateWith { GameStore.bestScore(blocksRecordId(it)) }
+            }
         } else {
             BlocksPlay(
                 mode = current,
@@ -145,7 +149,13 @@ private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -
 }
 
 @Composable
-private fun ModePicker(bests: Map<BlocksMode, Int>, palette: BlocksPalette, onPick: (BlocksMode) -> Unit, onBack: () -> Unit) {
+private fun ModePicker(
+    bests: Map<BlocksMode, Int>,
+    palette: BlocksPalette,
+    onPick: (BlocksMode) -> Unit,
+    onBack: () -> Unit,
+    onRecordCleared: () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -153,8 +163,11 @@ private fun ModePicker(bests: Map<BlocksMode, Int>, palette: BlocksPalette, onPi
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
-        Box(Modifier.padding(top = 4.dp).offset(x = (-10).dp)) {
-            BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回", palette.ink, onBack)
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.offset(x = (-10).dp)) {
+                BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回", palette.ink, onBack)
+            }
+            ClearGameRecordButton(LocalGameRecord.BLOCKS, onCleared = onRecordCleared)
         }
         Spacer(Modifier.height(20.dp))
         Text("方块", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = palette.ink)

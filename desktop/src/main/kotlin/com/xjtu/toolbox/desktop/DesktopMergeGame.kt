@@ -20,6 +20,7 @@ import com.xjtu.toolbox.desktop.jiaocai1.desktopCacheRoot
 import com.xjtu.toolbox.desktop.web.AppWindow
 import com.xjtu.toolbox.desktop.web.MergeGamePage
 import com.xjtu.toolbox.game.GameIds
+import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.merge.MergeGameSession
 import com.xjtu.toolbox.game.merge.MergeGameTopBar
@@ -74,8 +75,9 @@ internal fun DesktopMergeGameScreen(onBack: () -> Unit) {
                 style = MiuixTheme.textStyles.title3,
             )
             val (score, _) = session.progress
+            val best = remember(GameStore.version) { session.bestScore() }
             Text(
-                "最高分 ${maxOf(session.bestScore(), score)}" + if (session.inProgress) " · 本局 $score" else "",
+                "最高分 ${maxOf(best, score)}" + if (session.inProgress) " · 本局 $score" else "",
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Button(onClick = ::openWindow, colors = ButtonDefaults.buttonColorsPrimary()) {

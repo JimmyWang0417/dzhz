@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -235,6 +237,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
                     LeaveButton(inProgress, leave::request)
                 },
         actions = {
+                    ClearGameRecordButton(LocalGameRecord.G2048, enabled = !inProgress) { best = 0 }
                     if (Leaderboard.enabled) {
                         CouiToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.G2048) }) {
                             Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")

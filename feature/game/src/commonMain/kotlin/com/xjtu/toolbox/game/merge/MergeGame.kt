@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -34,6 +35,8 @@ import com.xjtu.toolbox.game.ui.LeaveButton
 import com.xjtu.toolbox.ui.glass.CouiPageTopAppBar
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import top.yukonga.miuix.kmp.basic.Icon
+
+fun clearMergeGameBestScore() = GameStore.clearRecord(LocalGameRecord.MERGE)
 
 /**
  * 「合成西交大」一局的记分与上榜：页面（Android 的 WebView、桌面的独立浏览器窗口）通过

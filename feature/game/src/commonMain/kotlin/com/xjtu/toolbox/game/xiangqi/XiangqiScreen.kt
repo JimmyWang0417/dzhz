@@ -64,6 +64,8 @@ import com.xjtu.toolbox.game.GameResult
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.GameStore
+import com.xjtu.toolbox.game.LocalGameRecord
+import com.xjtu.toolbox.game.ui.ClearGameRecordButton
 import com.xjtu.toolbox.game.net.GameKind
 import com.xjtu.toolbox.game.net.OnlineConnState
 import com.xjtu.toolbox.game.net.OnlineGameEvent
@@ -166,6 +168,7 @@ fun XiangqiScreen(onBack: () -> Unit, onlineLobby: OnlineLobby? = null) {
     PageScaffold(
         title = "象棋",
         navigationIcon = { LeaveButton(inProgress, leave::request) },
+        actions = { ClearGameRecordButton(if (online) LocalGameRecord.XIANGQI_ONLINE else LocalGameRecord.XIANGQI_LOCAL) },
     ) { page ->
       Column(Modifier.fillMaxSize().padding(page.toPaddingValues())) {
         // 联机这一格只有在平台提供联机入口时才出现（Web 没有 BLE ⇒ 只剩同屏双人，

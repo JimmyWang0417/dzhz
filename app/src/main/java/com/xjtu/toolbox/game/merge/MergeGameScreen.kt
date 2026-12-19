@@ -156,6 +156,9 @@ private class MergeGameBridge(private val session: MergeGameSession) {
     fun bestScore(): Int = session.bestScore()
 
     @JavascriptInterface
+    fun clearBestScore() = clearMergeGameBestScore()
+
+    @JavascriptInterface
     fun finishRun(score: Int) = session.finishRun(score)
 
     @JavascriptInterface

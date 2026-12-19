@@ -3,6 +3,8 @@ package com.xjtu.toolbox.game
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.game.blocks.BlocksMode
+import com.xjtu.toolbox.game.blocks.blocksRecordId
 import com.xjtu.toolbox.platform.keyValueStore
 import com.xjtu.toolbox.nav.AppRoute
 import com.xjtu.toolbox.util.singletonState
@@ -76,21 +78,29 @@ object GameStore {
     }
 
 
-    fun wins(game: String, difficulty: String): Int = store().getInt("${game}_win_$difficulty", 0)
+    fun wins(game: String, difficulty: String): Int = store().getInt(resultKey(game, difficulty, GameResult.WIN), 0)
 
-    fun losses(game: String, difficulty: String): Int = store().getInt("${game}_loss_$difficulty", 0)
+    fun losses(game: String, difficulty: String): Int = store().getInt(resultKey(game, difficulty, GameResult.LOSS), 0)
 
-    fun draws(game: String, difficulty: String): Int = store().getInt("${game}_draw_$difficulty", 0)
+    fun draws(game: String, difficulty: String): Int = store().getInt(resultKey(game, difficulty, GameResult.DRAW), 0)
 
     fun recordResult(game: String, difficulty: String, result: GameResult) {
-        val suffix = when (result) {
-            GameResult.WIN -> "win"
-            GameResult.LOSS -> "loss"
-            GameResult.DRAW -> "draw"
-        }
-        val key = "${game}_${suffix}_$difficulty"
+        val key = resultKey(game, difficulty, result)
         val s = store()
         s.putInt(key, s.getInt(key, 0) + 1)
+        version++
+    }
+
+    internal fun hasRecord(record: LocalGameRecord): Boolean {
+        val storage = store()
+        return record.keys.any { storage.contains(it) }
+    }
+
+    internal fun clearRecord(record: LocalGameRecord) {
+        val storage = store()
+        val keys = record.keys.filter { storage.contains(it) }
+        if (keys.isEmpty()) return
+        keys.forEach(storage::remove)
         version++
     }
 
@@ -109,6 +119,31 @@ object GameStore {
 }
 
 enum class GameResult { WIN, LOSS, DRAW }
+
+private fun resultKey(game: String, difficulty: String, result: GameResult): String =
+    "${game}_${result.name.lowercase()}_$difficulty"
+
+/** 清理时只删除对应的历史计数或最高分，键名兼容已有记录。 */
+internal enum class LocalGameRecord(val label: String, game: String, vararg difficulties: String) {
+    MERGE("合成西交大", GameIds.MERGE),
+    G2048("GPA 2048", GameIds.G2048),
+    BLOCKS("方块", GameIds.BLOCKS),
+    HOP("跳一跳", GameIds.HOP),
+    GOMOKU_AI("五子棋 · 人机", GameIds.GOMOKU, "easy", "hard", "hell"),
+    GOMOKU_LOCAL("五子棋 · 同屏", GameIds.GOMOKU, "local"),
+    GOMOKU_ONLINE("五子棋 · 联机", GameIds.GOMOKU, "online"),
+    GO_LOCAL("围棋 · 同屏", GameIds.GO, "local"),
+    GO_ONLINE("围棋 · 联机", GameIds.GO, "online"),
+    XIANGQI_LOCAL("象棋 · 同屏", GameIds.XIANGQI, "local"),
+    XIANGQI_ONLINE("象棋 · 联机", GameIds.XIANGQI, "online");
+
+    val isScore = difficulties.isEmpty()
+    val keys: List<String> = when {
+        game == GameIds.BLOCKS -> BlocksMode.entries.map { "best_${blocksRecordId(it)}" } + "best_$game"
+        isScore -> listOf("best_$game")
+        else -> difficulties.flatMap { mode -> GameResult.entries.map { resultKey(game, mode, it) } }
+    }
+}
 
 /** 游戏标识。 */
 object GameIds {

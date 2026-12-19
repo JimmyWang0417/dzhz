@@ -54,6 +54,7 @@
 
   const FRICTION = { friction: 0.008, frictionStatic: 0.01, frictionAir: 0.0008, restitution: 0.15 };
   const STORAGE_KEY = 'merge-xjtu-highscore';
+  const RESET_KEY = 'merge-xjtu-highscore-reset';
   const TOKEN_SIZE = 320;           // 烘焙棋子的边长（像素），最大的球显示出来也不糊
 
   const COLORS = DARK
@@ -318,6 +319,11 @@
     ui: document.getElementById('game-ui'),
     score: document.getElementById('game-score'),
     highscore: document.getElementById('game-highscore-value'),
+    clearBest: document.getElementById('game-clear-best'),
+    resetDialog: document.getElementById('game-reset-dialog'),
+    resetError: document.getElementById('game-reset-error'),
+    resetCancel: document.getElementById('game-reset-cancel'),
+    resetConfirm: document.getElementById('game-reset-confirm'),
     nextCanvas: document.getElementById('game-next-fruit'),
     end: document.getElementById('game-end-container'),
     endScore: document.getElementById('game-end-score-value'),
@@ -438,6 +444,7 @@
       Game.state = GameStates.READY;
       Game.startHighscore = Game.highscore;
       Game.setScore(0);
+      els.clearBest.hidden = Game.highscore === 0;
       Game.aboveLineSince = null;
       Game.maxReached = 0;
       Game.angels = 0;
@@ -453,6 +460,7 @@
     drop(x) {
       if (Game.state !== GameStates.READY) return;
       Game.state = GameStates.DROP;
+      els.clearBest.hidden = true;
       const dropX = clampX(x, Game.currentLevel);
       const body = Game.makeBody(dropX, PREVIEW_HEIGHT, Game.currentLevel, {});
       Composite.add(engine.world, body);
@@ -756,6 +764,39 @@
     restartGame();
     startRender();
   };
+
+  els.clearBest.addEventListener('click', () => {
+    els.resetError.hidden = true;
+    window.pauseGame();
+    els.resetDialog.showModal();
+  });
+  els.resetCancel.addEventListener('click', () => els.resetDialog.close());
+  els.resetDialog.addEventListener('cancel', event => {
+    if (els.resetConfirm.disabled) event.preventDefault();
+  });
+  els.resetDialog.addEventListener('close', () => window.resumeGame());
+  els.resetConfirm.addEventListener('click', async () => {
+    els.resetConfirm.disabled = els.resetCancel.disabled = true;
+    els.resetError.hidden = true;
+    try {
+      const bridge = window.AndroidGameBridge;
+      localStorage.removeItem(STORAGE_KEY);
+      if (bridge && typeof bridge.clearBestScore === 'function') {
+        await bridge.clearBestScore();
+      } else {
+        // 宿主同步 iframe 分数时，先清除上次保存的最高分。
+        localStorage.setItem(RESET_KEY, '1');
+      }
+      Game.highscore = Game.startHighscore = 0;
+      els.highscore.innerText = '0';
+      els.clearBest.hidden = true;
+      els.resetDialog.close();
+    } catch (e) {
+      els.resetError.hidden = false;
+    } finally {
+      els.resetConfirm.disabled = els.resetCancel.disabled = false;
+    }
+  });
 
   // ------------------------------------------------------------------
   // 自适应：等比缩放到容器里；画布像素密度跟着实际显示尺寸走（不糊、也不浪费）
