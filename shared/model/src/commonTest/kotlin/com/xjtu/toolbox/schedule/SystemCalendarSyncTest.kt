@@ -78,6 +78,19 @@ class SystemCalendarSyncTest {
     }
 
     @Test
+    fun displayNameDistinguishesEqualAliasesAndBoundsTheSystemLabel() {
+        val first = CalendarSyncKey(
+            "232b97d7-94ee-49a6-bfc4-6666cfa382b4", term, Uuid.random().toString(), CalendarSyncKey.SOURCE,
+        )
+        val other = first.copy(accountNamespace = "c9629b03-9ba3-46d8-acb8-3cca8383a684")
+        assertEquals("岱宗盒子课表（样例 · 232b97d7）", calendarSyncDisplayName(first, " 样例\n "))
+        assertNotEquals(calendarSyncDisplayName(first, "样例"), calendarSyncDisplayName(other, "样例"))
+        assertEquals("岱宗盒子课表（232b97d7）", calendarSyncDisplayName(first, " \u0000"))
+        val truncated = calendarSyncDisplayName(first, "甲".repeat(31) + "😀")
+        assertEquals("岱宗盒子课表（" + "甲".repeat(31) + " · 232b97d7）", truncated)
+    }
+
+    @Test
     fun staleAccountCannotAllocateAnIdentifier() {
         val owner = "sample-" + Uuid.random()
         val occurrence = checkNotNull(calendarSyncOccurrence(course.copy(accountId = owner), owner, term, start, 1))

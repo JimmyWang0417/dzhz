@@ -13,9 +13,32 @@ import kotlin.uuid.Uuid
 
 /** The only calendar writes are a confirmed addition or revision of one saved occurrence. */
 interface SystemCalendarWriter {
+    /** 仅支持就地改名的平台开放，保留原日历及其所有事件。 */
+    val renameCalendar: (suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit)?
+        get() = null
     suspend fun authorize(readOnly: Boolean): Boolean
     suspend fun read(key: CalendarSyncKey): List<CalendarSyncSnapshot>
+    suspend fun preview(key: CalendarSyncKey): CalendarSyncReview =
+        CalendarSyncReview(read(key))
     suspend fun write(change: CalendarSyncChange, isCurrent: () -> Boolean): Long
+}
+
+@Serializable
+data class CalendarSyncDestination(val displayName: String, val calendarId: Long? = null) {
+    init { require(displayName.isNotBlank() && displayName.length <= 64 && (calendarId == null || calendarId > 0)) }
+}
+
+@Serializable
+data class CalendarSyncReview(
+    val matches: List<CalendarSyncSnapshot>,
+    val destination: CalendarSyncDestination? = null,
+)
+
+fun calendarSyncDisplayName(key: CalendarSyncKey, alias: String?): String {
+    val label = alias.orEmpty().filterNot(Char::isISOControl).trim().take(32)
+        .dropLastWhile { it in '\uD800'..'\uDBFF' }.trimEnd()
+    val suffix = key.accountNamespace.take(8)
+    return if (label.isEmpty()) "岱宗盒子课表（$suffix）" else "岱宗盒子课表（$label · $suffix）"
 }
 
 @Serializable
@@ -65,6 +88,7 @@ data class CalendarSyncChange(
     val key: CalendarSyncKey,
     val fields: CalendarSyncFields,
     val previous: CalendarSyncSnapshot? = null,
+    val destination: CalendarSyncDestination? = null,
 )
 
 data class CalendarSyncOccurrence(val course: CustomCourse, val week: Int, val fields: CalendarSyncFields)

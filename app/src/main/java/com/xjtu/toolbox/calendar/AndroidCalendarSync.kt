@@ -16,6 +16,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.xjtu.toolbox.account.AccountStore
+import com.xjtu.toolbox.schedule.CalendarSyncDestination
+import com.xjtu.toolbox.schedule.CalendarSyncIds
+import com.xjtu.toolbox.schedule.CalendarSyncReview
+import com.xjtu.toolbox.schedule.calendarSyncDisplayName
 import com.xjtu.toolbox.schedule.CalendarSyncChange
 import com.xjtu.toolbox.schedule.CalendarSyncFields
 import com.xjtu.toolbox.schedule.CalendarSyncKey
@@ -74,16 +79,53 @@ private class AndroidCalendarWriter(
         ownedCalendar(key)?.let { matchingEvents(it, key) }.orEmpty()
     }
 
+    private fun displayName(key: CalendarSyncKey): String {
+        val accounts = AccountStore().list()
+        accounts.singleOrNull { CalendarSyncIds.knownNamespace(it.accountId) == key.accountNamespace }
+            ?: error("日历账号归属已变化")
+        if (accounts.size == 1) return "岱宗盒子课表"
+        return calendarSyncDisplayName(key, null)
+    }
+
+    override suspend fun preview(key: CalendarSyncKey): CalendarSyncReview = withContext(Dispatchers.IO) {
+        check(granted(Manifest.permission.READ_CALENDAR)) { "日历读取权限未授予" }
+        val destination = ownedDestination(key) ?: CalendarSyncDestination(displayName(key))
+        CalendarSyncReview(destination.calendarId?.let { matchingEvents(it, key) }.orEmpty(), destination)
+    }
+
+    override val renameCalendar: suspend (CalendarSyncKey, CalendarSyncDestination, String, () -> Boolean) -> Unit =
+        { key, previous, alias, current ->
+            withContext(Dispatchers.IO) {
+                writeAccess.withLock {
+                    requireCurrent(current)
+                    val id = checkNotNull(previous.calendarId)
+                    val name = if (alias.isBlank()) displayName(key) else calendarSyncDisplayName(key, alias)
+                    val values = ContentValues().apply { put(Calendars.CALENDAR_DISPLAY_NAME, name) }
+                    check(resolver.update(
+                        Calendars.CONTENT_URI, values,
+                        "${Calendars._ID} = ? AND $calendarAccount AND ${Calendars.CALENDAR_DISPLAY_NAME} = ?",
+                        calendarArgs(key, id) + previous.displayName,
+                    ) == 1) { "日历已变化，请重新预览" }
+                }
+            }
+        }
+
     override suspend fun write(change: CalendarSyncChange, isCurrent: () -> Boolean): Long =
         withContext(Dispatchers.IO) {
             writeAccess.withLock {
                 requireCurrent(isCurrent)
                 val key = change.key
                 val before = change.previous
-                val calendar = ownedCalendar(key) ?: run {
+                val existing = ownedDestination(key)
+                val destination = checkNotNull(change.destination)
+                check(existing == destination || (existing == null && destination.calendarId == null)) {
+                    "日历已变化，请重新预览"
+                }
+                val calendar = existing?.calendarId ?: run {
+                    val name = destination.displayName
                     check(before == null) { "日历归属无法确认" }
                     requireCurrent(isCurrent)
-                    createCalendar(key)
+                    createCalendar(key, name)
                 }
                 val found = matchingEvents(calendar, key)
                 check(found == listOfNotNull(before)) { "系统日历已变化，请重新预览" }
@@ -149,13 +191,15 @@ private class AndroidCalendarWriter(
         }
     }
 
-    private fun ownedCalendar(key: CalendarSyncKey): Long? {
+    private fun ownedCalendar(key: CalendarSyncKey): Long? = ownedDestination(key)?.calendarId
+
+    private fun ownedDestination(key: CalendarSyncKey): CalendarSyncDestination? {
         val cursor = checkNotNull(resolver.query(
-            Calendars.CONTENT_URI, arrayOf(Calendars._ID), calendarAccount, calendarArgs(key), null,
+            Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME), calendarAccount, calendarArgs(key), null,
         )) { "无法读取本应用的系统日历" }
         return cursor.use {
             check(it.count <= 1) { "日历归属无法确认" }
-            if (it.moveToFirst()) it.getLong(0).also { id -> check(id > 0) } else null
+            if (it.moveToFirst()) CalendarSyncDestination(it.getString(1), it.getLong(0)) else null
         }
     }
 
@@ -186,7 +230,7 @@ private class AndroidCalendarWriter(
         }
     }
 
-    private fun createCalendar(key: CalendarSyncKey): Long {
+    private fun createCalendar(key: CalendarSyncKey, name: String): Long {
         val account = accountName(key)
         val uri = Calendars.CONTENT_URI.buildUpon()
             .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
@@ -197,7 +241,7 @@ private class AndroidCalendarWriter(
             put(Calendars.ACCOUNT_NAME, account)
             put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
             put(Calendars.NAME, account)
-            put(Calendars.CALENDAR_DISPLAY_NAME, "岱宗盒子课表")
+            put(Calendars.CALENDAR_DISPLAY_NAME, name)
             put(Calendars.OWNER_ACCOUNT, account)
             put(Calendars.CALENDAR_TIME_ZONE, "Asia/Shanghai")
             put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
