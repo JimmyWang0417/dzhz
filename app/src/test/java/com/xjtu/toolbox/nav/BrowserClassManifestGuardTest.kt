@@ -78,7 +78,8 @@ class BrowserClassManifestGuardTest {
         assertTrue(school.hasCategory(Intent.CATEGORY_DEFAULT))
         assertTrue(school.hasCategory(Intent.CATEGORY_BROWSABLE))
         assertEquals(setOf("xjtu.edu.cn", "*.xjtu.edu.cn"), school.dataValues("android:host").toSet())
-        assertEquals(listOf("https"), school.dataValues("android:scheme").map { it.lowercase() }.distinct())
+        // http 与 https 都声明（选中文字点「打开」按 http 派发），但 http 不得单独存在、也不得不带 host
+        assertEquals(setOf("http", "https"), school.dataValues("android:scheme").map { it.lowercase() }.toSet())
         // 学校不放 assetlinks.json，autoVerify 必然失败；刻意不写，靠用户手动批准
         assertTrue(school.getAttribute("android:autoVerify").isEmpty())
     }

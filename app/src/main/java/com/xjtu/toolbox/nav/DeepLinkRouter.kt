@@ -32,7 +32,7 @@ object DeepLinkRouter {
      *
      * `MainActivity` 是 exported，任何已安装应用都能显式拉起它并塞一个 `https://jwxt.xjtu.edu.cn/...`；
      * 只看网址的话，用户没开启（或后来关掉）「打开支持的链接」也能被别的应用借道发起带统一认证会话的校内请求，
-     * 补新还可能弹短信验证。所以 https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
+     * 补新还可能弹短信验证。所以 http / https 学校链接还必须是 `ACTION_VIEW`、且系统授权状态不是明确的「未批准」
      * （[com.xjtu.toolbox.browser.SchoolLinkGate]，读不到状态时不拦，见那里）。
      * 登录中转页会被还原成原始校务地址（换掉去处），还原后的目标域名也走同一个闸门——见 [schoolLinkGate]。
      * 应用内「学校链接」页的粘贴入口不经过这里，直接 `router.open`，不受影响。
@@ -83,11 +83,12 @@ object DeepLinkRouter {
                 listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT), item?.text, item?.uri?.toString()))
         }
         val uri: Uri = intent.data ?: return null
-        // 学校域名接管（#1056）：系统「默认打开」交来的 https 学校链接，整条原样交给内置浏览器，
-        // 不解析路径、不做兜底 UI。未获系统授权时系统不会把链接交给本应用；显式拉起 MainActivity 的
-        // 第三方 Intent 不是系统派发，也不在用户批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
+        // 学校域名接管（#1056）：系统「默认打开」交来的学校链接（http 或 https；选中文字里不带协议的链接点「打开」
+        // 时系统按 http 派发），整条交给内置浏览器，不解析路径、不做兜底 UI；http 由 schoolLinkTarget 升级成 https。
+        // 未获系统授权时系统不会把链接交给本应用；显式拉起 MainActivity 的第三方 Intent 不是系统派发，也不在用户
+        // 批准范围内——只认 ACTION_VIEW + 已获批准（见 resolve 重载）。
         // 注意顺序：上面处理分享 / 选中文字别名时已经先返回，这里不会拦到那些入口（它们不受闸门影响）。
-        if (uri.scheme.equals("https", ignoreCase = true)) {
+        if (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) {
             // 原始链接的闸门交给 schoolLinkTarget：它用 okhttp 的 HttpUrl 规范化主机（`login。xjtu.edu.cn` 这种
             // 全角句点写法规范化后是 `login.xjtu.edu.cn`）再查，不能拿 Uri.host 的原始字符串查——那样对不上系统里的键，
             // 会被误判成「读不到状态」而放行（#1056 审查）。明确未批准（NOT_APPROVED）时它直接返回 null，整个不接。

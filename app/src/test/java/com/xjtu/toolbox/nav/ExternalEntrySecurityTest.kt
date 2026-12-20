@@ -77,9 +77,23 @@ class ExternalEntrySecurityTest {
             assertTrue(url, (target?.route as AppRoute.Browser).external)
             assertNull(target?.prompt)
         }
-        // http、非学校域、近似域名、带用户信息、非 https scheme 都不走这个入口
+        // http 学校链接也接（系统选中文字点「打开」按 http:// 派发），并升级成 https 再打开
         listOf(
-            "http://jwxt.xjtu.edu.cn/",
+            "http://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top" to "https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
+            "http://jwxt.xjtu.edu.cn/" to "https://jwxt.xjtu.edu.cn/",
+            "http://ywtb.xjtu.edu.cn/main.html" to "https://ywtb.xjtu.edu.cn/main.html",
+            "http://unknown-sub.xjtu.edu.cn/x" to "https://unknown-sub.xjtu.edu.cn/x",
+        ).forEach { (url, expected) ->
+            val target = DeepLinkRouter.resolve(Intent(Intent.ACTION_VIEW, Uri.parse(url)), schoolLinksApproved = true)
+            assertEquals(url, expected, (target?.route as? AppRoute.Browser)?.url)
+            assertTrue(url, (target?.route as AppRoute.Browser).external)
+        }
+        // 非学校域、近似域名、带用户信息、非 http(s) scheme 都不走这个入口
+        listOf(
+            "http://example.com/",
+            "http://notxjtu.edu.cn/",
+            "http://xjtu.edu.cn.evil.com/",
+            "http://user@jwxt.xjtu.edu.cn/",
             "https://example.com/",
             "https://xjtu.edu.cn.evil.com/",
             "https://notxjtu.edu.cn/",

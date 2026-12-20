@@ -34,7 +34,7 @@ class SchoolLinksTest {
         ).forEach { assertFalse(it.toString(), isSchoolHost(it)) }
     }
 
-    @Test fun schoolLinkTargetOnlyAcceptsHttpsSchoolUrlsWithoutUserInfo() {
+    @Test fun schoolLinkTargetAcceptsSchoolUrlsWithoutUserInfoAndRejectsOthers() {
         val url = "https://jwxt.xjtu.edu.cn/cjcx?xq=2025-2026-1&wd=成绩#top"
         val route = schoolLinkTarget(url)
         assertNotNull(route)
@@ -46,10 +46,39 @@ class SchoolLinksTest {
         assertEquals("https://JWXT.xjtu.edu.cn/Path?A=B#C", schoolLinkTarget("https://JWXT.xjtu.edu.cn/Path?A=B#C")?.url)
 
         listOf(
-            "http://jwxt.xjtu.edu.cn/", "https://user@jwxt.xjtu.edu.cn/", "https://user:pass@jwxt.xjtu.edu.cn/",
+            "https://user@jwxt.xjtu.edu.cn/", "https://user:pass@jwxt.xjtu.edu.cn/",
             "https://notxjtu.edu.cn/", "https://xjtu.edu.cn.evil.com/", "https://example.com/?next=https://jwxt.xjtu.edu.cn/",
             "javascript:alert(1)", "file:///etc/hosts", "xjtu://schedule", "data:text/html,hi", "", "   ",
         ).forEach { assertNull(it, schoolLinkTarget(it)) }
+    }
+
+    // ── http 学校链接也接，并升级成 https（#1056 真机反馈：选中不带协议的学校链接点「打开」，系统按 http:// 派发） ──
+
+    @Test fun plainHttpSchoolLinksAreAcceptedAndUpgradedToHttps() {
+        // 保留路径 / 查询串 / 锚点，只把 scheme 换成 https
+        assertEquals(
+            "https://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top",
+            schoolLinkTarget("http://jwxt.xjtu.edu.cn/cjcx?xqdm=2025-2026-1&wd=%E6%88%90%E7%BB%A9#top")?.url,
+        )
+        assertEquals("https://xjtu.edu.cn/", schoolLinkTarget("http://xjtu.edu.cn/")?.url)
+        assertEquals("https://ywtb.xjtu.edu.cn/main.html", schoolLinkTarget("http://ywtb.xjtu.edu.cn/main.html")?.url)
+        assertEquals("https://unknown-sub.xjtu.edu.cn/whatever/path", schoolLinkTarget("http://unknown-sub.xjtu.edu.cn/whatever/path")?.url)
+        // external 入口不变
+        assertTrue(schoolLinkTarget("http://jwxt.xjtu.edu.cn/")!!.external)
+        // http 的登录中转页：先升级再还原成原始校务地址（https）
+        val relay = "http://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")
+        assertEquals("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", schoolLinkTarget(relay)?.url)
+        // 非学校域 / 带用户信息的 http 照样拒绝；其它 scheme 一律不接
+        listOf("http://example.com/", "http://notxjtu.edu.cn/", "http://xjtu.edu.cn.evil.com/", "http://user@jwxt.xjtu.edu.cn/", "http://user:pass@jwxt.xjtu.edu.cn/", "ftp://jwxt.xjtu.edu.cn/", "javascript:alert(1)")
+            .forEach { assertNull(it, schoolLinkTarget(it)) }
+        // http 也要过授权闸门：原始域名被明确拒绝时不接
+        val rootOnly = mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0)
+        assertNull(schoolLinkTarget("http://jwxt.xjtu.edu.cn/") { h -> schoolLinkGate(h, true, rootOnly) })
+        // 「学校链接」页输入框同样接受 http 并升级成 https
+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/cjcx?xq=1"), parseSchoolLinkInput("http://jwxt.xjtu.edu.cn/cjcx?xq=1"))
+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/"), parseSchoolLinkInput("  HTTP://JWXT.xjtu.edu.cn/  "))
+        assertEquals(SchoolLinkInput.Open("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do"),
+            parseSchoolLinkInput("http://login.xjtu.edu.cn/cas/login?service=" + java.net.URLEncoder.encode("https://jwxt.xjtu.edu.cn/jwapp/sys/homeapp/index.do", "UTF-8")))
     }
 
     // ── 登录中转页还原（#1056 真机反馈：微信里「在默认浏览器打开」交来的是登录页 URL） ──
@@ -262,9 +291,11 @@ class SchoolLinksTest {
             val result = parseSchoolLinkInput(input)
             assertTrue(input, result is SchoolLinkInput.Invalid && result.message.contains("xjtu.edu.cn"))
         }
-        val http = parseSchoolLinkInput("http://jwxt.xjtu.edu.cn/")
-        assertTrue(http is SchoolLinkInput.Invalid && http.message.contains("https"))
-        listOf("javascript:alert(1)", "file:///sdcard/a.html", "jwxt.xjtu.edu.cn 教务处", "https://user@jwxt.xjtu.edu.cn/").forEach { input ->
+        // http 的学校链接已改为接受并升级成 https（见 plainHttpSchoolLinksAreAcceptedAndUpgradedToHttps）；
+        // 非 http(s) 的 scheme 仍拒（toHttpUrlOrNull 直接不认，归到「不是有效网址」）
+        val ftp = parseSchoolLinkInput("ftp://jwxt.xjtu.edu.cn/")
+        assertTrue(ftp is SchoolLinkInput.Invalid && ftp.message.contains("有效"))
+        listOf("javascript:alert(1)", "file:///sdcard/a.html", "jwxt.xjtu.edu.cn 教务处", "https://user@jwxt.xjtu.edu.cn/", "http://user@jwxt.xjtu.edu.cn/").forEach { input ->
             assertTrue(input, parseSchoolLinkInput(input) is SchoolLinkInput.Invalid)
         }
     }
@@ -306,34 +337,34 @@ class SchoolLinksTest {
         val selected = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1))
         assertEquals(SchoolLinksStatus.ACTIVE, selected.status)
         assertEquals(2, selected.approvedHosts)
-        assertFalse(selected.showOccupiedHint)
         val verified = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 2, "*.xjtu.edu.cn" to 2))
         assertEquals(SchoolLinksStatus.ACTIVE, verified.status)
     }
 
-    @Test fun partialApprovalIsReportedAsPartialWithOccupiedHint() {
+    @Test fun partialApprovalIsReportedAsPartial() {
         val partial = summarizeSchoolLinks(true, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 0))
         assertEquals(SchoolLinksStatus.PARTIAL, partial.status)
         assertEquals(1, partial.approvedHosts)
         assertEquals(2, partial.totalHosts)
-        assertTrue(partial.showOccupiedHint)
-        assertTrue(schoolLinksCopy(partial).detail.contains(SCHOOL_LINKS_OCCUPIED_HINT))
+        // 精简后的文案不再提「被其他应用占用 / 先关闭其他应用」
+        assertFalse(schoolLinksCopy(partial).detail.contains("其他应用"))
     }
 
-    @Test fun disabledOrAllNoneIsInactiveWithExplicitOccupiedGuidance() {
+    @Test fun disabledOrAllNoneIsInactive() {
         val none = summarizeSchoolLinks(true, declared)
         assertEquals(SchoolLinksStatus.INACTIVE, none.status)
-        assertTrue(none.showOccupiedHint)
-        // 不能只显示灰开关：必须明确写出「先关闭其他应用的『打开支持的链接』，再回来启用」
         val copy = schoolLinksCopy(none)
-        assertTrue(copy.detail.contains("需先在系统设置中关闭其他应用的『打开支持的链接』，再回来启用本应用"))
+        // 状态卡只留一句状态，不再把「开关打不开」的排查写进 detail
+        assertFalse(copy.detail.contains("开关打不开"))
+        assertFalse(copy.detail.contains("其他应用"))
         assertTrue(copy.actionLabel.contains("去系统设置"))
-        assertTrue(SCHOOL_LINKS_OCCUPIED_HINT in SCHOOL_LINKS_OCCUPIED_BODY)
+        // 排查项移到折叠说明里，口径改为：其他应用选过域名不会让开关打不开，系统会自动改交
+        assertTrue(SCHOOL_LINKS_TROUBLESHOOT_BODY.contains("不会让开关打不开"))
+        assertFalse(SCHOOL_LINKS_TROUBLESHOOT_BODY.contains("关闭其他应用"))
 
         // 应用级总开关关了：即使域名记着选中也不算生效
         val off = summarizeSchoolLinks(false, mapOf("xjtu.edu.cn" to 1, "*.xjtu.edu.cn" to 1))
         assertEquals(SchoolLinksStatus.INACTIVE, off.status)
-        assertTrue(off.showOccupiedHint)
 
         // 只统计学校主机；别的主机即使获批也不影响结论
         val otherOnly = summarizeSchoolLinks(true, mapOf("evil.example" to 2))
@@ -351,7 +382,7 @@ class SchoolLinksTest {
         assertEquals(SchoolLinksStatus.UNKNOWN, summary.status)
     }
 
-    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开方式」） ──
+    // ── 状态分母固定为清单声明的两条学校主机（#1056 审查：ROM 只回一条时不能误报「已设为默认打开」） ──
 
     @Test fun partialSystemReportNeverClaimsFullyActive() {
         // 系统只回了根域且已选中：1/2，只能报「已部分开启」，不能 1/1 冒充全部批准
@@ -359,7 +390,7 @@ class SchoolLinksTest {
         assertEquals(SchoolLinksStatus.PARTIAL, onlyRoot.status)
         assertEquals(1, onlyRoot.approvedHosts)
         assertEquals(2, onlyRoot.totalHosts)
-        assertNotEquals("已设为默认打开方式", schoolLinksCopy(onlyRoot).title)
+        assertNotEquals("已设为默认打开", schoolLinksCopy(onlyRoot).title)
         // 只回了通配且已验证：同样 1/2
         val onlyWildcard = summarizeSchoolLinks(true, mapOf("*.xjtu.edu.cn" to 2))
         assertEquals(SchoolLinksStatus.PARTIAL, onlyWildcard.status)

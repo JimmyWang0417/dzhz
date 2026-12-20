@@ -170,14 +170,15 @@ class MainActivity : AppWindowActivity() {
      * 外部 Intent 的统一解析口：学校链接接管要再核对一次系统授权（#1056 审查）。
      *
      * `MainActivity` 是 exported，别的应用可以显式拉起它并带一个学校网址；系统「默认打开」则只把链接交给
-     * 用户批准过的应用。所以 https 学校链接额外问一次系统（[com.xjtu.toolbox.browser.readSchoolLinkGate]）：
+     * 用户批准过的应用。所以 http / https 学校链接额外问一次系统（[com.xjtu.toolbox.browser.readSchoolLinkGate]）：
      * 明确未批准（总开关关着，或该域名的状态是未选中）就不接，读不到状态时放行。
      * 只在解析启动意图时同步读一次，不在组合期反复问系统。
      */
     private fun resolveLaunchIntent(intent: Intent): DeepLinkRouter.DeepLinkTarget? {
         val data = intent.data
-        val isWebLink = data != null && data.scheme.equals("https", ignoreCase = true)
-        // 只有 ACTION_VIEW 的 https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
+        // http 也要问：选中文字里不带协议的学校链接，系统菜单「打开」按 http:// 派发（#1056 真机反馈）
+        val isWebLink = data != null && (data.scheme.equals("https", ignoreCase = true) || data.scheme.equals("http", ignoreCase = true))
+        // 只有 ACTION_VIEW 的 http/https 链接才去问系统授权；其余（xjtu://、分享、选中文字）照旧交给路由器判定。
         // 授权状态只读一次（快照），原始链接与登录中转还原后的目标域名共用这一份（#1056 审查）。
         if (!isWebLink || intent.action != Intent.ACTION_VIEW) return DeepLinkRouter.resolve(intent) { com.xjtu.toolbox.browser.SchoolLinkGate.UNKNOWN }
         return DeepLinkRouter.resolve(intent, com.xjtu.toolbox.browser.readSchoolLinkGateResolver(applicationContext))

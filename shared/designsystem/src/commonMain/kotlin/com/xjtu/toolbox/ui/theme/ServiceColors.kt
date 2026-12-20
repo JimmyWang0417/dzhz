@@ -11,6 +11,10 @@ private enum class ServiceAccent(val light: Color, val dark: Color) {
     Rose(Color(0xFF913B5D), Color(0xFFFFA9C5)),
     Amber(Color(0xFF81500C), Color(0xFFF5C77B)),
     Slate(Color(0xFF465667), Color(0xFFB6C7DA)),
+    // 学校链接：亮青（#24F0EA）系的前景色版本——浅色取深青保可读，深色取提亮后的青
+    Cyan(Color(0xFF086E6A), Color(0xFF5CF5F0)),
+    // 官方服务：紫（#5D4EA8）系
+    Violet(Color(0xFF5D4EA8), Color(0xFFA99BE8)),
 }
 
 /**
@@ -37,6 +41,8 @@ internal fun serviceColor(key: String, darkTheme: Boolean): Color {
             "jwapp_score", "judge" -> ServiceAccent.Purple
             "jiaocai", "jiaocai1", "schedule_match" -> ServiceAccent.Rose
             "library", "coupon", "community", "games" -> ServiceAccent.Amber
+            "school_links" -> ServiceAccent.Cyan
+            "official_services" -> ServiceAccent.Violet
             else -> ServiceAccent.Slate
         }
     }

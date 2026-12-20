@@ -675,7 +675,7 @@ fun BrowserScreen(
                                         }
                                     }
                                     // 「在外部浏览器打开」：把网页交给另一个 App。本应用现在可能已被用户设为学校链接的默认处理者，
-                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住 https 学校链接），等于点了没反应。
+                                    // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住学校链接），等于点了没反应。
                                     // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
                                         val opened = runCatching { openInExternalBrowser(context, browserActionUrl(currentUrl)) }.getOrDefault(false)
