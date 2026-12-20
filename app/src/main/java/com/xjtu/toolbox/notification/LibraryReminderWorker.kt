@@ -23,6 +23,7 @@ import com.xjtu.toolbox.library.MyBookingInfo
 import com.xjtu.toolbox.util.nowOnCampus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
@@ -130,16 +131,17 @@ class LibraryReminderWorker(
  * 查不到（断网、掉登录）什么也不做，等在馆状态过期自己还原（见 [AutoDndScheduler.LIBRARY_STALE_MS]）。
  */
 internal object LibraryPresenceCheck {
-    suspend fun run(context: Context) {
-        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return
-        if (DemoOptions.isActive()) return
-        val owner = AccountStore().activeAccountId() ?: return
-        try {
-            LibraryBookingProbe.fetch(context, owner)
+    suspend fun run(context: Context): Job? {
+        if (!AutoDndScheduler.isLibraryInsideRecorded(context)) return null
+        if (DemoOptions.isActive()) return null
+        val owner = AccountStore().activeAccountId() ?: return null
+        return try {
+            (LibraryBookingProbe.fetch(context, owner) as? LibraryProbeResult.Got)?.dndRefresh
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "在馆确认没查到预约，等它自己过期：${e.message}")
+            null
         }
     }
 }

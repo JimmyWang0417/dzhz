@@ -22,6 +22,7 @@ import com.xjtu.toolbox.util.CampusZoneId
 import com.xjtu.toolbox.util.RequestCodes
 import com.xjtu.toolbox.util.toJavaTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,9 +58,9 @@ internal object DynamicScheduleScheduler {
     fun canScheduleExactly(context: Context): Boolean =
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
-    fun requestRefresh(context: Context) {
+    fun requestRefresh(context: Context): Job {
         val app = context.applicationContext as XjtuApp
-        app.applicationScope.launch { refresh(app) }
+        return app.applicationScope.launch { refresh(app) }
     }
 
     /** 由应用 IO scope 或广播的 goAsync 调用，只读当前账号的本机缓存与 Room。 */
@@ -202,8 +203,8 @@ class DynamicScheduleWatchdogWorker(
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         // 记着在馆时顺带现查一次预约：入座后直接离馆、不再开 App 的人，勿扰靠这一下还原
-        LibraryPresenceCheck.run(applicationContext)
-        DynamicScheduleScheduler.refresh(applicationContext)
+        val refresh = LibraryPresenceCheck.run(applicationContext)
+        if (refresh != null) refresh.join() else DynamicScheduleScheduler.refresh(applicationContext)
         return Result.success()
     }
 }

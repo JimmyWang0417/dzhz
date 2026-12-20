@@ -7,8 +7,10 @@ import com.xjtu.toolbox.inbox.InboxCategories
 import com.xjtu.toolbox.inbox.InboxStore
 import com.xjtu.toolbox.inbox.OwnInbox
 import com.xjtu.toolbox.notification.AutoDndScheduler
+import com.xjtu.toolbox.notification.DynamicScheduleScheduler
 import com.xjtu.toolbox.notification.LibraryArrivalWatch
 import com.xjtu.toolbox.notification.LibraryReminderScheduler
+import kotlinx.coroutines.Job
 
 /**
  * 拿到一份新的「我的预约」后统一往外发：后台提醒、首页和屁岱的待办信号、收纳待办、自动勿扰。
@@ -72,9 +74,10 @@ object LibraryStatus {
         booking: MyBookingInfo?,
         account: String? = AccountContext.activeAccountId,
         bookedAtDesk: Boolean = false,
-    ) {
+        requestRefresh: (Context) -> Job = DynamicScheduleScheduler::requestRefresh,
+    ): Job? {
         // 只认当前账号的预约：别的账号那一轮不能改这个账号的勿扰
-        if (account != AccountContext.activeAccountId) return
+        if (account != AccountContext.activeAccountId) return null
         val p = prefs(context)
         val seat = booking?.seatId?.takeIf { it.isNotBlank() }
         val remembered = p.getString(KEY_DESK_SEAT, null)
@@ -89,6 +92,8 @@ object LibraryStatus {
         val keep = if (seatedAtDesk) current else null
         if (keep == null) p.edit().remove(KEY_DESK_SEAT).apply()
         else if (keep != remembered) p.edit().putString(KEY_DESK_SEAT, keep).apply()
-        AutoDndScheduler.setLibraryInside(context, isSeatedInside(booking?.statusText, seatedAtDesk))
+        if (!AutoDndScheduler.recordLibraryPresence(context, isSeatedInside(booking?.statusText, seatedAtDesk))) return null
+        // 记录与提交刷新之间不能挂起。任务交给应用作用域，Worker 只等待它，取消时不连带取消刷新。
+        return requestRefresh(context)
     }
 }
