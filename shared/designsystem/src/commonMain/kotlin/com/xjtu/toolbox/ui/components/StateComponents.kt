@@ -90,6 +90,7 @@ fun ErrorState(
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Outlined.ErrorOutline,
     retrying: Boolean = false,
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -122,6 +123,10 @@ fun ErrorState(
                         Text("重试", color = MiuixTheme.colorScheme.onPrimary)
                     }
                 }
+            }
+            if (secondaryAction != null) {
+                Spacer(Modifier.height(8.dp))
+                secondaryAction()
             }
         }
     }

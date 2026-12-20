@@ -21,7 +21,9 @@ import com.xjtu.toolbox.platform.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
@@ -73,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.xjtu.toolbox.auth.SiteSession
 import com.xjtu.toolbox.lms.LmsDownloadStore
+import com.xjtu.toolbox.ui.components.ErrorState
+import com.xjtu.toolbox.ui.components.TextLink
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.zyxf.AndroidZyxfSaver
@@ -299,6 +303,11 @@ fun BrowserScreen(
     val isDark = LocalIsDarkTheme.current
     val darkState = rememberUpdatedState(isDark)
     val context = LocalContext.current
+    fun openInSystemBrowser(url: String) {
+        val opened = runCatching { openInExternalBrowser(context, url) }.getOrDefault(false)
+        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+    }
+
     val requireConfirmedStorage = policy != null || browserRequiresConfirmedStorage(
         initialUrl, thenUrl, hasAccountSession = site != null || allCookieClients.isNotEmpty(),
     )
@@ -678,8 +687,7 @@ fun BrowserScreen(
                                     // 裸 ACTION_VIEW 会被系统解析回自己（MainActivity 又会接住学校链接），等于点了没反应。
                                     // openInExternalBrowser 会在默认解析回本应用时排除自己另选浏览器；返回 false = 没有别的浏览器。
                                     option("在外部浏览器打开", icon = Icons.AutoMirrored.Filled.OpenInNew) {
-                                        val opened = runCatching { openInExternalBrowser(context, browserActionUrl(currentUrl)) }.getOrDefault(false)
-                                        if (!opened) com.xjtu.toolbox.platform.showBriefMessage("没有可用的浏览器")
+                                        openInSystemBrowser(browserActionUrl(currentUrl))
                                     }
                                 }
                             }
@@ -701,9 +709,19 @@ fun BrowserScreen(
         },
     ) { padding ->
         if (!storageReady) {
-            val message = storageError
-            if (message != null) com.xjtu.toolbox.ui.components.ErrorState(message, { storageAttempt++ },
-                modifier = Modifier.fillMaxSize().padding(padding))
+            storageError?.let { message ->
+                val externalUrl = if (policy == null && !demoProfile) {
+                    browserActionUrl(initialUrl).toHttpUrlOrNull()?.toString()
+                } else null
+                ErrorState(
+                    message = message,
+                    onRetry = { storageAttempt++ },
+                    modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+                    secondaryAction = if (externalUrl != null) {
+                        { TextLink("用系统浏览器打开", onClick = { openInSystemBrowser(externalUrl) }) }
+                    } else null,
+                )
+            }
         } else Box(Modifier.fillMaxSize()) {
             AndroidView(
             factory = { context ->
