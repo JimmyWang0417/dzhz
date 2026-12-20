@@ -177,7 +177,7 @@ class DownloadManager(
     private suspend fun start(taskId: Long) = lock.withLock {
         val previous = workers[taskId]
         if (previous != null && previous.isActive && !previous.isCancelled) return@withLock
-        val task = store.getAll().find { it.id == taskId } ?: return@withLock
+        val task = store.getById(taskId) ?: return@withLock
         if (task.status == DownloadStatus.COMPLETED || task.status == DownloadStatus.CANCELLED) return@withLock
         if (task.status != DownloadStatus.PENDING) store.updateStatus(taskId, DownloadStatus.PENDING)
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -193,7 +193,7 @@ class DownloadManager(
 
     /** 执行实际下载（断点续传由 [engine] 自己认临时文件）—— 这里只管状态与进度。 */
     private suspend fun executeDownload(taskId: Long) {
-        val task = store.getAll().find { it.id == taskId } ?: return
+        val task = store.getById(taskId) ?: return
         // 排队期间被暂停、删掉、或者已经下完：不再开始
         if (task.status != DownloadStatus.PENDING) return
         try {
@@ -234,7 +234,7 @@ class DownloadManager(
     /** 暂停下载：先落状态再取消写入协程；不等它退出（下次开始时新协程会等）。 */
     override suspend fun pauseDownload(taskId: Long) {
         lock.withLock {
-            val task = store.getAll().find { it.id == taskId } ?: return
+            val task = store.getById(taskId) ?: return
             if (!task.isActive) return
             store.updateStatus(taskId, DownloadStatus.PAUSED)
             workers[taskId]?.cancel()
@@ -277,14 +277,14 @@ class DownloadManager(
      * 没下完的（等待、暂停、失败）半截文件一律删；下完的按 [deleteFile] 决定。
      */
     override suspend fun deleteTask(taskId: Long, deleteFile: Boolean) {
-        val task = store.getAll().find { it.id == taskId } ?: return
+        val task = store.getById(taskId) ?: return
         if (task.status == DownloadStatus.DOWNLOADING) return
         removeTask(taskId, deleteFile = deleteFile || task.status != DownloadStatus.COMPLETED)
     }
 
     private suspend fun removeTask(taskId: Long, deleteFile: Boolean) {
         val worker = lock.withLock {
-            val task = store.getAll().find { it.id == taskId } ?: return
+            val task = store.getById(taskId) ?: return
             store.deleteById(taskId)
             workers.remove(taskId)?.also { it.cancel() }.let { it to task }
         }
@@ -294,7 +294,7 @@ class DownloadManager(
         emitProgress(taskId, -1, -1, DownloadStatus.CANCELLED)
         if (!deleteFile) return
         // 旧版本可能有几行指着同一个文件：还有别的行用着就不删
-        if (store.getAll().any { it.filePath == task.filePath }) return
+        if (store.existsByFilePath(task.filePath)) return
         engine.discardPartial(task.filePath)
         fileSystem.deleteFile(task.filePath)
     }

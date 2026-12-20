@@ -503,7 +503,7 @@ class AccountManager(
             }
             if (File(app.applicationInfo.dataDir, "shared_prefs/agent_config_secure$suffix.xml").exists()) add("secure")
             // 查不到就当有，宁可留下也不误删
-            if (runCatching { AppDatabase.getInstance(app).customCourseDao().getAll(accountId).isNotEmpty() }
+            if (runCatching { AppDatabase.getInstance(app).customCourseDao().existsByAccount(accountId) }
                     .getOrDefault(true)) add("room:custom_courses")
         }
     }

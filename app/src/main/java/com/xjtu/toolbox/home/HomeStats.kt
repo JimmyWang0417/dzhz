@@ -9,7 +9,6 @@ import com.xjtu.toolbox.util.withXianAreaCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.xjtu.toolbox.home.HomeLine
-import kotlinx.coroutines.flow.first
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 
@@ -296,10 +295,10 @@ object HomeStats {
                 notices.take(4).map { HomeLine(it.title, it.link) })
         }
         runCatching {
-            val books = com.xjtu.toolbox.jiaocai1.AppJiaocai1ShelfStore(context).observeAll().first()
-                .sortedByDescending { maxOf(it.lastReadAt, it.addedAt) }
-            out.lines(AppRoute.Jiaocai.id, "${books.size} 本", "书架",
-                books.take(4).map { b ->
+            val books = com.xjtu.toolbox.data.AppDatabase.getInstance(context).jiaocai1ShelfDao().homePreview()
+            val count = books.firstOrNull()?.bookCount ?: return@runCatching
+            out.lines(AppRoute.Jiaocai.id, "$count 本", "书架",
+                books.map { b ->
                     HomeLine(b.title + if (b.totalPages > 0 && b.lastReadIndex > 0) "  ${b.lastReadIndex + 1}/${b.totalPages} 页" else "")
                 })
         }

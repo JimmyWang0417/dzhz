@@ -9,6 +9,10 @@ interface DownloadTaskStore {
     /** 全表（创建时间倒序）。 */
     suspend fun getAll(): List<DownloadTask>
 
+    suspend fun getById(id: Long): DownloadTask? = getAll().firstOrNull { it.id == id }
+
+    suspend fun existsByFilePath(path: String): Boolean = getAll().any { it.filePath == path }
+
     /** 活跃任务：`downloading` / `paused` / `pending`（创建时间倒序）。 */
     suspend fun getActiveTasks(): List<DownloadTask>
 
