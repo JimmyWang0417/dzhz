@@ -43,7 +43,10 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         started = server
 
         // 令牌对、但没登录 ⇒ 401 + 中文短句指路（不是 502）
-        for (path in listOf(LMS_COURSES_PATH, "$LMS_ACTIVITIES_PATH?courseId=${LmsFakeUpstream.COURSE_ID}")) {
+        for (path in listOf(
+            LMS_COURSES_PATH, "$LMS_ACTIVITIES_PATH?courseId=${LmsFakeUpstream.COURSE_ID}",
+            "/api/lms/bulletins/detail?id=1&courseId=0",
+        )) {
             val anonymous = http.get(path)
             assertEquals(401, anonymous.statusCode(), path)
             assertEquals(ApiErrors.UNAUTHORIZED, envelopeCode(anonymous))
@@ -53,6 +56,9 @@ class ServeLmsJiaocaiJwappIclassfaceTest {
         assertEquals(0, fake.lms.activityListCalls.get(), "未登录那一枪不该到取数层")
 
         assertEquals(200, http.postJson(SESSION_PATH + "/login", LOGIN_BODY).statusCode())
+
+        assertEquals(400, http.get("/api/lms/bulletins/detail?id=1&courseId=-1").statusCode())
+        assertEquals(400, http.get("/api/lms/bulletins/detail?courseId=0").statusCode())
 
         // ── 课程列表 ──
         val courses = http.get(LMS_COURSES_PATH)

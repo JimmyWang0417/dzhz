@@ -274,6 +274,9 @@ data class LmsBulletin(
     val targets: List<String> = emptyList(),
     val targetsName: List<String> = emptyList(),
     val uploads: List<LmsUpload> = emptyList(),
+    /** 全校公告才有；分类服务不可用时仍能展示正文。 */
+    val classificationId: Int? = null,
+    val classificationName: String? = null,
 )
 
 // ════════════════════════════════════════

@@ -120,10 +120,10 @@ class AppRouter(
      */
     internal var offMain: ((MainHandoff.Request) -> Unit)? = null
 
-    fun open(route: AppRoute) = open(route, asPage = false)
+    fun open(route: AppRoute) { tryOpen(route) }
 
     /** 从某个子页借用功能时，保留来路，哪怕该功能也在底栏。 */
-    fun openAsPage(route: AppRoute) = open(route, asPage = true)
+    fun openAsPage(route: AppRoute) { tryOpen(route, asPage = true) }
 
     /** [open] 这一页是切到底栏那格（而不是压栈）。 */
     fun landsOnBar(route: AppRoute): Boolean = tabs.bar.any { it.route == route }
@@ -141,29 +141,32 @@ class AppRouter(
         return false
     }
 
-    private fun open(route: AppRoute, asPage: Boolean) {
-        if (!canOpen(route)) return
+    /** 只有本窗口实际切到目标页面才返回 true。拒绝导航或转交其他窗口都不能确认通知。 */
+    internal fun tryOpen(route: AppRoute, asPage: Boolean = false): Boolean {
+        if (!canOpen(route)) return false
         if (demo) {
-            go(route, asPage)
-            return
+            return go(route, asPage)
         }
-        if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return
+        if (route is AppRoute.Agent && pidaiOverlay?.invoke() == true) return false
         // 不在主界面上、又是只在主界面成立的去处：原样交过去，记账、登录、联网提示都由主界面那一侧做一次
         offMain?.let { handOff ->
             if (route == AppRoute.Main || !asPage && landsOnBar(route)) {
                 handOff(MainHandoff.Request.Route(route))
-                return
+                return false
             }
         }
         maintenanceRoutes[route]?.let { label ->
             notify("$label 学校系统维护中，暂不可用")
-            return
+            return false
         }
         recordOpenUsage(route)
         val type = route.loginType
-        when {
+        return when {
             type != null -> openWithLogin(route, type, asPage)
-            route.needsNetwork && !isOnline() -> notify("该功能需要联网使用，请检查网络连接")
+            route.needsNetwork && !isOnline() -> {
+                notify("该功能需要联网使用，请检查网络连接")
+                false
+            }
             else -> go(route, asPage)
         }
     }
@@ -194,35 +197,39 @@ class AppRouter(
     }
 
     /** 真正落地：底栏上有它就切 tab，付款码开覆盖层，其余压栈。 */
-    private fun go(route: AppRoute, asPage: Boolean) {
+    private fun go(route: AppRoute, asPage: Boolean): Boolean {
         val tab = tabs.bar.firstOrNull { it.route == route }
         if (!demo) recordLanded(route)
         when {
             route == AppRoute.Main -> selectBarTab(tabs.selectedId)
             tab != null && !asPage -> selectBarTab(tab.id)
             route == AppRoute.PaymentCode -> showPaymentCode = true
-            else -> navigator.navigate(route)
+            else -> {
+                navigator.navigate(route)
+                return navigator.current == route
+            }
         }
+        return true
     }
 
-    private fun openWithLogin(route: AppRoute, type: LoginType, asPage: Boolean) {
+    private fun openWithLogin(route: AppRoute, type: LoginType, asPage: Boolean): Boolean {
         recordSiteUse(credentialStore, type)
         if (!isOnline()) {
             if (route.offlineCapable) {
-                go(route, asPage)
+                val opened = go(route, asPage)
                 notify("无网络连接，展示已缓存数据")
-            } else {
-                notify("该功能需要联网使用，请检查网络连接")
+                return opened
             }
-            return
+            notify("该功能需要联网使用，请检查网络连接")
+            return false
         }
         // 没账号又不能空着看的页面，进去也只有一句「请先登录」，不如当场说
         if (!loginState.hasCredentials && !route.usableWithoutAccount) {
             notify("请先登录后使用${type.label}")
-            return
+            return false
         }
         // 页面先进，登录在页面里等（见 LoginGate）：不在外面弹窗挡着
-        go(route, asPage)
+        return go(route, asPage)
     }
 
     private fun notify(message: String) = com.xjtu.toolbox.platform.showBriefMessage(message)

@@ -42,7 +42,8 @@ import com.xjtu.toolbox.ui.adaptive.fullLineItem
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import com.xjtu.toolbox.ui.glass.*
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -73,6 +74,7 @@ internal fun ActivityListPage(
     onBack: () -> Unit,
     onActivitySelected: (LmsActivity) -> Unit,
     onBulletinSelected: (LmsBulletin) -> Unit,
+    onOpenUrl: ((String) -> Unit)? = null,
     onAskAgent: ((com.xjtu.toolbox.agent.AgentForward) -> Unit)? = null,
 ) {
     val authExpiry = LocalAuthExpiry.current
@@ -116,13 +118,16 @@ internal fun ActivityListPage(
             isLoading = true
             errorMsg = null
             try {
-                coroutineScope {
-                    launch { cache.syncActivities(source, course.id) }
+                supervisorScope {
+                    val load = async { cache.syncActivities(source, course.id) }
                     launch {
                         runCatching { cache.syncBulletins(source, course.id) }
                             .onFailure { Log.w(TAG, "syncBulletins error", it) }
-                    }
+                    }.join()
+                    load.await()
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 if (e is com.xjtu.toolbox.error.SessionExpiredFailure) {
                     authExpiry.onAuthExpired(lmsRoute, onBack)
@@ -291,8 +296,8 @@ internal fun ActivityListPage(
                 // 两边都到了才出列表：先回来的一边单独露面，另一边再插进来，整页会跳
                 isLoading && (cache.activities[course.id] == null || cache.bulletins[course.id] == null) ->
                     LoadingIndicator("加载课程内容…")
-                errorMsg != null && activities.isEmpty() -> ErrorRetry(errorMsg!!) { loadActivities() }
-                !hasContent -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
+                errorMsg != null && !hasContent && source.classroom == null -> ErrorRetry(errorMsg!!) { loadActivities() }
+                !hasContent && source.classroom == null && source.studyStats == null && source.courseTools == null -> EmptyState(Icons.Default.Inbox, "暂无活动或公告", "")
                 else -> {
                     // 宽屏卡片分两三列（见 AdaptiveCardGrid）；卡片自带外边距，间距给 0
                     AdaptiveCardGrid(
@@ -304,6 +309,20 @@ internal fun ActivityListPage(
                     ) {
                         // 课程色带：从课程卡飞过来的那一块（一镜到底）
                         fullLineItem(key = "hero") { CourseHero(course) }
+                        if (!selecting && source.classroom != null) fullLineItem(key = "classroom") {
+                            LmsClassroomSection(source, course.id, onOpenUrl)
+                        }
+                        if (!selecting && source.studyStats != null) fullLineItem(key = "study_stats") {
+                            LmsStudyStatsSection(source, course.id)
+                        }
+                        if (!selecting && source.courseTools != null) fullLineItem(key = "course_tools") {
+                            LmsCourseToolsSection(source, course.id, onOpenUrl)
+                        }
+                        errorMsg?.let { message ->
+                            fullLineItem(key = "activity_retry") {
+                                TextButton(text = "$message · 重试", onClick = { loadActivities() }, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
                         val batch = batchState
                         if (batch !is LmsBatchDownload.State.Idle) fullLineItem(key = "batch") {
                             BatchProgressCard(batch, source.publicPathLabel())

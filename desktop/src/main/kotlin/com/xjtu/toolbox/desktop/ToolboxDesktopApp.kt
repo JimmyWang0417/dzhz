@@ -792,7 +792,7 @@ private fun DesktopAffairsPage(
         // 考勤：有自己的独立登录入口，会话进门时才建
         AppRoute.Attendance -> DesktopAttendancePage(auth, demo, back, onNavigate)
 
-        is AppRoute.Lms -> DesktopLmsPage(auth, demo, route.courseId, route.activityId, back)
+        is AppRoute.Lms -> DesktopLmsPage(auth, demo, route, back)
 
         AppRoute.JwappScore -> DesktopJwappScorePage(auth, demo, back, onNavigate)
 
@@ -1114,20 +1114,24 @@ private fun DesktopCampusCardPage(
 private fun DesktopLmsPage(
     auth: DesktopAuth,
     demo: DemoScheduleHost?,
-    courseId: Int?,
-    activityId: Int?,
+    route: AppRoute.Lms,
     back: () -> Unit,
 ) = if (demo != null) {
-    LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+    LmsScreen(
+        source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+        initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+    )
 } else DesktopSiteGate(auth, DesktopAuth.LMS_SITE_KEY, "思源学堂") { site ->
     val hintPrefs = remember { keyValueStore("feature_hints") }
     // 入口路由带着深链参数往下传：会话过期重新登录后回到同一门课、同一个活动（与 :app 同一条做法）
     androidx.compose.runtime.CompositionLocalProvider(
-        com.xjtu.toolbox.lms.LocalLmsRoute provides AppRoute.Lms(courseId, activityId),
+        com.xjtu.toolbox.lms.LocalLmsRoute provides route,
     ) { LmsScreen(
         source = remember(site) { AppLmsSource(site, DesktopLmsSaver) },
-        initialCourseId = courseId,
-        initialActivityId = activityId,
+        initialCourseId = route.courseId,
+        initialActivityId = route.activityId,
+        initialBulletinId = route.bulletinId,
+        initialMessages = route.messages,
         onBack = back,
         cacheStore = remember(auth.activeAccountId) {
             StoreLmsCache(desktopAccountCache(auth.activeAccountId), Dispatchers.IO)

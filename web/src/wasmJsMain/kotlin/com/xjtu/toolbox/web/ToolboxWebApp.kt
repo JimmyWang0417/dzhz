@@ -856,7 +856,7 @@ private fun WebAcademicPage(
 
 
         // ── 第二批只读域：非 serve 形态画 `WebServeOnlyScreen` ── ⚠️ 必须写 `is AppRoute.Lms`。
-        is AppRoute.Lms -> WebLmsPage(route.courseId, route.activityId, client, mode, demo, back)
+        is AppRoute.Lms -> WebLmsPage(route, client, mode, demo, back)
 
         AppRoute.Jiaocai -> if (demo != null) {
             val textbooks = remember(demo) { DemoTextbooks(demo) }
@@ -1082,15 +1082,17 @@ private fun WebMiscPage(
 /** 思源学堂：serve 契约 `/api/lms*`。 */
 @Composable
 private fun WebLmsPage(
-    courseId: Int?,
-    activityId: Int?,
+    route: AppRoute.Lms,
     client: HttpClient,
     mode: ApiMode,
     demo: DemoScheduleHost?,
     back: () -> Unit,
 ) {
     if (demo != null) {
-        LmsScreen(source = demo.lms, initialCourseId = courseId, initialActivityId = activityId, onBack = back)
+        LmsScreen(
+            source = demo.lms, initialCourseId = route.courseId, initialActivityId = route.activityId,
+            initialBulletinId = route.bulletinId, initialMessages = route.messages, onBack = back,
+        )
     } else if (mode != ApiMode.SERVE) {
         WebServeOnlyScreen(title = "思源学堂")
     } else {
@@ -1102,8 +1104,10 @@ private fun WebLmsPage(
                     source = remember(client, mode) { CampusLmsApi(client, API_BASE, mode) },
                     onBack = back,
                     // 深链 `?route=lms?courseId=` 带的课程：一到课程列表就直接翻到那门课的活动页
-                    initialCourseId = courseId,
-                    initialActivityId = activityId,
+                    initialCourseId = route.courseId,
+                    initialActivityId = route.activityId,
+                    initialBulletinId = route.bulletinId,
+                    initialMessages = route.messages,
                     // 课表缓存那一格不传（null = 不缓存，取数照常）：浏览器里的 localStorage 与
                     // `LmsCacheStore` 的语义对不上，本端不假装有一份首屏秒开。
                     cacheStore = null,

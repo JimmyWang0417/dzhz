@@ -21,6 +21,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import com.xjtu.toolbox.lms.LmsBulletin
+import com.xjtu.toolbox.lms.LmsBulletinAuthor
 import com.xjtu.toolbox.lms.LmsNotification
 import io.ktor.server.routing.route
 import kotlinx.serialization.Serializable
@@ -97,6 +98,17 @@ internal fun Route.lmsRoutes(session: ServeSession) {
                 call.respondUpstreamFailure(e, "加载学堂消息")
             }
         }
+        get("$LMS_BULLETINS/detail") {
+            if (!session.authenticated) return@get call.respondLoginRequired()
+            val id = call.requireIntParam("id", "公告 id") ?: return@get
+            val courseId = call.requireIntParam(LMS_PARAM_COURSE_ID, "课程 id", min = 0) ?: return@get
+            try {
+                val detail = lmsSource().bulletinDetail(id, courseId)
+                call.respond(ApiEnvelope.ok(listOfNotNull(detail).toBulletinsData()))
+            } catch (e: Exception) {
+                call.respondUpstreamFailure(e, "加载公告详情")
+            }
+        }
         get(LMS_BULLETINS) {
             if (!session.authenticated) return@get call.respondLoginRequired()
             val page = call.request.queryParameters["page"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -104,7 +116,7 @@ internal fun Route.lmsRoutes(session: ServeSession) {
             try {
                 val source = lmsSource()
                 val list = if (org) source.orgBulletins(page) else source.allCourseBulletins(page)
-                call.respond(ApiEnvelope.ok(LmsBulletinsData(list)))
+                call.respond(ApiEnvelope.ok(list.toBulletinsData()))
             } catch (e: Exception) {
                 call.respondUpstreamFailure(e, "加载公告")
             }
@@ -279,7 +291,74 @@ internal data class LmsActivitiesData(
 internal data class LmsNotificationsData(val notifications: List<LmsNotification>)
 
 @Serializable
-internal data class LmsBulletinsData(val bulletins: List<LmsBulletin>)
+internal data class LmsBulletinsData(val bulletins: List<LmsBulletinDto>)
+
+/** 公告列表与详情共用这一投影。正文和附件元数据保留，站点会话专用的附件地址不进入响应。 */
+@Serializable
+internal data class LmsBulletinDto(
+    val id: Int,
+    val courseId: Int,
+    val title: String,
+    val content: String,
+    val createdAt: String,
+    val updatedAt: String?,
+    val createdBy: LmsBulletinAuthor,
+    val updatedBy: LmsBulletinAuthor?,
+    val startTime: String?,
+    val endTime: String?,
+    val targets: List<String>,
+    val targetsName: List<String>,
+    val uploads: List<LmsBulletinUploadDto>,
+    val classificationId: Int?,
+    val classificationName: String?,
+)
+
+@Serializable
+internal data class LmsBulletinUploadDto(
+    val id: Int,
+    val name: String,
+    val type: String,
+    val size: Long,
+    val referenceId: Int,
+    val status: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val activityId: Int,
+    val courseId: Int,
+)
+
+internal fun List<LmsBulletin>.toBulletinsData() = LmsBulletinsData(map { bulletin ->
+    LmsBulletinDto(
+        id = bulletin.id,
+        courseId = bulletin.courseId,
+        title = bulletin.title,
+        content = bulletin.content,
+        createdAt = bulletin.createdAt,
+        updatedAt = bulletin.updatedAt,
+        createdBy = bulletin.createdBy,
+        updatedBy = bulletin.updatedBy,
+        startTime = bulletin.startTime,
+        endTime = bulletin.endTime,
+        targets = bulletin.targets,
+        targetsName = bulletin.targetsName,
+        uploads = bulletin.uploads.map { file ->
+            LmsBulletinUploadDto(
+                id = file.id,
+                name = file.name,
+                type = file.type,
+                size = file.size,
+                referenceId = file.referenceId,
+                status = file.status,
+                createdAt = file.createdAt,
+                updatedAt = file.updatedAt,
+                activityId = file.activityId,
+                courseId = file.courseId,
+            )
+        },
+        classificationId = bulletin.classificationId,
+        classificationName = bulletin.classificationName,
+    )
+})
 
 @Serializable
 internal data class LmsUnreadData(val notifications: Int, val orgBulletins: List<Int>, val courseBulletins: List<Int>)

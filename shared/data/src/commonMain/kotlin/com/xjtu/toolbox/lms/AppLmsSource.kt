@@ -29,6 +29,22 @@ class AppLmsSource private constructor(
         return LmsApi(site).also { current = site to it }
     }
 
+    override val classroom: LmsClassroomSource = AppLmsClassroomSource { api() }
+    override val studyStats: LmsStudyStatsSource = AppLmsStudyStatsSource { api() }
+    override val courseTools: LmsCourseTools = AppLmsCourseTools { api() }
+    override val supportsLearningRecords: Boolean get() = true
+
+    override suspend fun recentCourses() = withContext(Dispatchers.IO) { api().recentCourses() }
+
+    override suspend fun coursewareQuizzes(activityId: Int, onlineVideo: Boolean) =
+        withContext(Dispatchers.IO) { api().coursewareQuizzes(activityId, onlineVideo) }
+
+    override suspend fun quizSubmission(quizId: Int, onlineVideo: Boolean) =
+        withContext(Dispatchers.IO) { api().quizSubmission(quizId, onlineVideo) }
+
+    override suspend fun unplayedSegments(activityId: Int) =
+        withContext(Dispatchers.IO) { api().unplayedSegments(activityId) }
+
     override suspend fun myCourses(): List<LmsCourseSummary> =
         withContext(Dispatchers.IO) { api().getMyCourses() }
 
@@ -45,6 +61,9 @@ class AppLmsSource private constructor(
         withContext(Dispatchers.IO) { api().getCourseBulletins(courseId) }
 
     override val supportsMessages: Boolean get() = true
+
+    override suspend fun bulletinDetail(id: Int, courseId: Int): LmsBulletin? =
+        withContext(Dispatchers.IO) { api().getBulletinDetail(id, courseId) }
 
     override suspend fun orgBulletins(page: Int): List<LmsBulletin> =
         withContext(Dispatchers.IO) { api().getOrgBulletins(page) }

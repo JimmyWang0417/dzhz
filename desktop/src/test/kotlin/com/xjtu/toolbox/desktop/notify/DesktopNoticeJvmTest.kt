@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.desktop.notify
 
 import com.xjtu.toolbox.nav.AppRoute
+import com.xjtu.toolbox.nav.XjtuDeepLink
 import com.xjtu.toolbox.notification.ReminderMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,6 +40,22 @@ class DesktopNoticeJvmTest {
 
         val settings = ReminderMessage(ReminderMessage.NOTICE, "教务通知", "x", AppRoute.Settings)
         assertNull(settings.toDesktopNotice().launch, "没有深链的路由不该编一个")
+    }
+
+    @Test
+    fun `学堂单条和汇总消息都能从桌面通知回到学堂且不暴露内部参数`() {
+        for (route in listOf(
+            AppRoute.Lms(courseId = 41),
+            AppRoute.Lms(courseId = 41, activityId = 51),
+            AppRoute.Lms(bulletinId = 61),
+            AppRoute.Lms(courseId = 41, bulletinId = 61),
+            AppRoute.Lms(messages = true),
+        )) {
+            val message = ReminderMessage(ReminderMessage.LMS_MESSAGE, "思源学堂", "新消息", route)
+            val launch = message.toDesktopNotice().sanitized().launch
+            assertEquals("xjtu://lms", launch)
+            assertEquals(AppRoute.Lms(), XjtuDeepLink.parse(requireNotNull(launch))?.route)
+        }
     }
 
     @Test

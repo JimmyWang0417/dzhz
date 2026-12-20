@@ -59,7 +59,7 @@ object XjtuDeepLink {
             AppRoute.Community -> "community"
             AppRoute.Agent -> "agent"
             is AppRoute.Lms ->
-                if (route.courseId == null && route.activityId == null) "lms" else return null
+                if (route == AppRoute.Lms()) "lms" else return null
             is AppRoute.NoticeDetail ->
                 return "$SCHEME://notice_detail?id=${percentEncode(route.noticeId)}"
             else -> return null

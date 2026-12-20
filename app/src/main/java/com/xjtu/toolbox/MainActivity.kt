@@ -36,6 +36,15 @@ class MainActivity : AppWindowActivity() {
 
         /** 启动后要打开的页面，值是 [AppRoute.id]。仅通过 [INTERNAL_LAUNCH_ALIAS] 传入时生效。 */
         const val EXTRA_LAUNCH_ROUTE = "extra_launch_route"
+        internal const val EXTRA_LMS_RECIPIENT = "extra_lms_recipient"
+
+        /** 无收件人信息的旧公告通知不能代当前账号确认公告。空串表示拒绝，null 表示普通启动。 */
+        internal fun lmsRecipient(intent: Intent?, route: AppRoute?): String? {
+            if (route !is AppRoute.Lms || !isInternalLaunchIntent(intent)) return null
+            val account = intent?.getStringExtra(EXTRA_LMS_RECIPIENT)
+            // 待办组件也会用内部 Intent 打开课程和活动，这些入口没有收件人。
+            return if (route.bulletinId != null || route.messages) account.orEmpty() else account
+        }
 
         /** 启动后要切到的底栏 tab，值是 [BottomTab.name]。仅通过 [INTERNAL_LAUNCH_ALIAS] 传入时生效。 */
         const val EXTRA_LAUNCH_TAB = "extra_launch_tab"
@@ -66,6 +75,7 @@ class MainActivity : AppWindowActivity() {
     /** 登录恢复完成（首帧已画出）后为 true，SplashScreen 据此消失。 */
     private var isAppReady = false
     private val launchRoute = mutableStateOf<AppRoute?>(null)
+    private val launchRecipient = mutableStateOf<String?>(null)
     private val launchTab = mutableStateOf<BottomTab?>(null)
     private var incomingImages: Job? = null
 
@@ -90,7 +100,11 @@ class MainActivity : AppWindowActivity() {
         setWindowContent {
             AppRoot(
                 initialRoute = launchRoute.value,
-                onInitialRouteConsumed = { launchRoute.value = null },
+                initialLmsRecipient = launchRecipient.value,
+                onInitialRouteConsumed = {
+                    launchRoute.value = null
+                    launchRecipient.value = null
+                },
                 initialTab = launchTab.value,
                 onInitialTabConsumed = { launchTab.value = null },
                 onReady = {
@@ -121,6 +135,7 @@ class MainActivity : AppWindowActivity() {
     /** 外部深链与阅读入口一律只填草稿；内部路由 extra 仅信任不导出的 [INTERNAL_LAUNCH_ALIAS]。 */
     private fun consumeLaunchIntent(intent: Intent?) {
         incomingImages?.cancel()
+        launchRecipient.value = null
         if (intent?.action == StackWidgetUpdater.OPEN_CARD) {
             // 集合行由启动器填充，只认这三种卡片，不读取其它内部启动参数。
             val stackCard = intent.takeIf(::isInternalLaunchIntent)?.getStringExtra(StackWidgetUpdater.EXTRA_CARD)
@@ -135,9 +150,11 @@ class MainActivity : AppWindowActivity() {
             launchTab.value = null
             return
         }
+        val target = internalRoute?.let(::appRouteOf)
+        launchRecipient.value = lmsRecipient(intent, target)
         if (com.xjtu.toolbox.dev.DemoOptions.isActive()) {
             val extras = intent?.takeIf(::isInternalLaunchIntent)
-            launchRoute.value = intent?.let(::resolveLaunchIntent)?.route ?: internalRoute?.let(::appRouteOf)
+            launchRoute.value = intent?.let(::resolveLaunchIntent)?.route ?: target
             launchTab.value = extras?.getStringExtra(EXTRA_LAUNCH_TAB)
                 ?.let { name -> BottomTab.entries.firstOrNull { it.name == name } }
             return
@@ -146,9 +163,10 @@ class MainActivity : AppWindowActivity() {
         val deepLink = intent?.let(::resolveLaunchIntent)
         if (deepLink?.sharedMaterial == true) AccountContext.restoreIfNeeded()
         val extras = intent?.takeIf(::isInternalLaunchIntent)
-        launchRoute.value = deepLink?.route ?: internalRoute?.let(::appRouteOf)
+        launchRoute.value = deepLink?.route ?: target
         // 从系统通知点进来：收纳里同一件事一并算看过，不然通知点了、收纳的红点还在
-        launchRoute.value?.takeIf { extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
+        // 学堂消息等登录恢复并核实收件人后再确认收纳。
+        launchRoute.value?.takeIf { launchRecipient.value == null && extras?.hasExtra(EXTRA_LAUNCH_ROUTE) == true }?.let { route ->
             val ids = (route as? com.xjtu.toolbox.nav.AppRoute.Browser)?.url?.takeIf { it.isNotBlank() }
                 ?.let { listOf("notice:$it") }.orEmpty()
             com.xjtu.toolbox.inbox.InboxStore.acknowledge(ids, com.xjtu.toolbox.inbox.InboxCategories.ofRoute(route))

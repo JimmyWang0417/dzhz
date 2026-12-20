@@ -12,6 +12,20 @@ import kotlin.test.Test
  */
 class AppRouteTest {
     @Test
+    fun lmsInternalNotificationTargetsRoundTrip() {
+        listOf(
+            AppRoute.Lms(7, -42), AppRoute.Lms(7, bulletinId = 42),
+            AppRoute.Lms(bulletinId = 42), AppRoute.Lms(messages = true),
+        ).forEach { route ->
+            assertEquals(route, appRouteOf(route.id))
+            assertNull(XjtuDeepLink.linkFor(route))
+        }
+        assertEquals(AppRoute.Lms(messages = true), appRouteOf("lms?courseId=0&bulletinId=42"))
+        assertEquals(AppRoute.Lms(messages = true), appRouteOf("lms?courseId=abc&bulletinId=42"))
+        assertEquals(AppRoute.Lms(7), appRouteOf("lms?courseId=7&activityId=-2147483648"))
+    }
+
+    @Test
     fun `在读证明保留工作流参数并复用电子凭证认证`() {
         com.xjtu.toolbox.home.EnrollmentCertificate.entries.forEach { certificate ->
             val route = AppRoute.Browser(certificate.url)

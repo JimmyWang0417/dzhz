@@ -314,6 +314,10 @@ private fun BulletinInfoCard(course: LmsCourseSummary, bulletin: LmsBulletin) {
                     value = formatLmsTime(bulletin.createdAt)
                 )
             }
+            bulletin.classificationName?.let { name ->
+                Spacer(Modifier.height(6.dp))
+                MetaRow(icon = Icons.Default.Campaign, label = "公告分类", value = name)
+            }
             val targets = if (bulletin.targetsName.isNotEmpty()) bulletin.targetsName.joinToString("、") else "所有人"
             Spacer(Modifier.height(6.dp))
             MetaRow(

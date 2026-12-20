@@ -297,6 +297,10 @@ internal fun ActivityDetailPage(
                         // 基本信息卡
                         item(key = "info") { ActivityInfoCard(d, course.name) }
 
+                        if (source.supportsLearningRecords) item(key = "learning_records") {
+                            LmsVideoLearningRecords(source, d)
+                        }
+
                         // 正文（HTML 去标签后展示）
                         // 跨模块无法 smart cast（`public API property declared in different module`）：
                         // 先落成本地非空 val，判断与使用都走它。
