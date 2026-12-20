@@ -21,7 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.xjtu.toolbox.bulletin.BulletinHistoryScreen
+import com.xjtu.toolbox.bulletin.BulletinHistorySource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -140,7 +143,17 @@ private fun TipAction(text: String, primary: Boolean = true, tone: androidx.comp
 
 /** 「小贴士与常见问题」：全部小贴士按类分组，顶上是首页开关。 */
 @Composable
-fun TipsScreen(onBack: () -> Unit, onRoute: (AppRoute) -> Unit, openableRouteIds: Set<String>? = null) {
+fun TipsScreen(
+    onBack: () -> Unit,
+    onRoute: (AppRoute) -> Unit,
+    openableRouteIds: Set<String>? = null,
+    history: BulletinHistorySource? = null,
+) {
+    var showingHistory by rememberSaveable { mutableStateOf(false) }
+    if (history != null && showingHistory) {
+        BulletinHistoryScreen(history, onBack = { showingHistory = false }, onRoute)
+        return
+    }
     val scrollBehavior = rememberCouiTopAppBarScrollBehavior()
     val revision = TipsStore.revision
     val enabled = remember(revision) { TipsStore.enabled }
@@ -165,6 +178,12 @@ fun TipsScreen(onBack: () -> Unit, onRoute: (AppRoute) -> Unit, openableRouteIds
                 )
                 if (dismissed > 0) {
                     ArrowPreference(title = "恢复已关掉的 $dismissed 条", onClick = TipsStore::restore)
+                }
+            }
+            if (history != null) {
+                Spacer(Modifier.height(12.dp))
+                CouiSettingsCard {
+                    ArrowPreference(title = "历史通知", summary = "回看已关闭的站内公告", onClick = { showingHistory = true })
                 }
             }
             TipKind.entries.forEach { kind ->
