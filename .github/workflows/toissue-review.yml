@@ -1,0 +1,17 @@
+name: Signal inline toissue
+run-name: ${{ contains(github.event.comment.body, '/toissue') && format('review-comment-{0}', github.event.comment.id) || 'ignored' }}
+
+on:
+  pull_request_review_comment:
+    types: [created]
+
+# PR context, including forks. No checkout, secrets, artifacts or writes.
+permissions: {}
+
+jobs:
+  signal:
+    if: contains(github.event.comment.body, '/toissue')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Review comment received"
