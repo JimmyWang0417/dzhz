@@ -17,6 +17,7 @@
     <!-- 小岱生成期间的前台服务（agent/AgentGenerationService.kt）：切出应用不被冻结 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- 动态课程/日程通知、上课自动勿扰在开始、结束时切换；可选授权，未授权时使用非精确闹钟。 -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!--
@@ -322,6 +323,11 @@
         </receiver>
 
 
+
+        <service
+            android:name=".sports.RunKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".agent.AgentGenerationService"

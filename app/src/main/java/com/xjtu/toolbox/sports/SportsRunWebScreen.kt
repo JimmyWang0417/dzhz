@@ -1,5 +1,11 @@
 package com.xjtu.toolbox.sports
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.xjtu.toolbox.platform.showBriefMessage
 import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -44,7 +50,7 @@ internal fun sportsRunWebEntry(tokens: Map<String, String>): String {
         .encodedFragment("/pages/run/index?$query").build().toString()
 }
 
-/** 学校跑步页的路由在 hash 里；处在跑步中页面时要亮屏、离开先确认。 */
+/** 学校跑步页的路由在 hash 里；离开跑步页前需要确认。 */
 internal fun isSportsRunActive(url: String): Boolean =
     runCatching { Uri.parse(url).fragment.orEmpty().substringBefore('?') }.getOrDefault("").contains("runing")
 
@@ -60,7 +66,7 @@ internal fun sportsRunBackConfirmationScript(): String = """
 
 /**
  * 实时乐跑：用内置浏览器打开学校原网页。浏览器按 [BrowserSitePolicy] 只放行本站、给定位授权、
- * 跑步中亮屏并在离开前确认；本页只负责入口地址、本站 cookie 租约和外观插件脚本。
+ * 开跑后由前台服务维持网页定位，离开前确认；本页只负责入口地址、本站 cookie 租约和外观插件脚本。
  */
 @Composable
 internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: (ran: Boolean) -> Unit) {
@@ -87,6 +93,19 @@ internal fun SportsRunWebScreen(site: SiteSession?, accountId: String, onClose: 
 @Composable
 private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount: () -> Boolean, onClose: (Boolean) -> Unit) {
     val context = LocalContext.current
+    // 仅在真实会话已就绪时请求通知，不阻塞返回导航或让弹窗与网页定位请求重叠。
+    var permissionChecked by remember { mutableStateOf(false) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) showBriefMessage("未允许通知，锁屏或切换应用可能中断定位。请保持亮屏。")
+        permissionChecked = true
+    }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else permissionChecked = true
+    }
+    if (!permissionChecked) return
     var extension by remember { mutableStateOf<PluginWebUi?>(null) }
     var extensionLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { extension = PluginManager.get(context).sportsRunUi(); extensionLoaded = true }
@@ -97,6 +116,7 @@ private fun SportsRunBrowser(site: SiteSession?, entry: String, matchingAccount:
     var ran by remember { mutableStateOf(false) }
     val policy = remember(extension, colors, dark) {
         BrowserSitePolicy(
+            bind = bindRunSession { !WebViewAccountStorage.isClearing && matchingAccount() },
             location = true,
             busy = { url -> isSportsRunActive(url).also { if (it) ran = true } },
             leaveGuard = sportsRunBackConfirmationScript(),
