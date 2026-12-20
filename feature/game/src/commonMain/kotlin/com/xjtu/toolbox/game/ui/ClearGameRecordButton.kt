@@ -22,34 +22,36 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 @Composable
 internal fun ClearGameRecordButton(
     record: LocalGameRecord,
-    enabled: Boolean = true,
-    onCleared: () -> Unit = {},
 ) {
     var confirmedRecord by remember { mutableStateOf<LocalGameRecord?>(null) }
     val hasRecord = remember(record, GameStore.version) { GameStore.hasRecord(record) }
-    CouiToolbarActionButton(enabled = hasRecord && enabled, onClick = { confirmedRecord = record }) {
+    CouiToolbarActionButton(enabled = hasRecord, onClick = { confirmedRecord = record }) {
         Icon(Icons.Default.DeleteOutline, contentDescription = "清除历史记录")
     }
     val target = confirmedRecord ?: return
-    val kind = if (target.isScore) "本机最高分" else "本机历史战绩"
-    val range = when (target) {
-        LocalGameRecord.BLOCKS -> "所有玩法的"
-        LocalGameRecord.GOMOKU_AI -> "全部难度的"
-        else -> ""
-    }
+    val range = if (target == LocalGameRecord.GOMOKU_AI) "全部难度的" else ""
+    ConfirmGameRecordClear(
+        title = "清除本机历史战绩",
+        summary = "清除「${target.label}」的${range}本机历史战绩后无法恢复。",
+        onDismiss = { confirmedRecord = null },
+        onClear = {
+            GameStore.clearRecord(target)
+            confirmedRecord = null
+        },
+    )
+}
+
+@Composable
+internal fun ConfirmGameRecordClear(title: String, summary: String, onDismiss: () -> Unit, onClear: () -> Unit) {
     WindowDialog(
         show = true,
-        title = "清除$kind",
-        summary = "清除「${target.label}」的$range${kind}后无法恢复。",
-        onDismissRequest = { confirmedRecord = null },
+        title = title,
+        summary = summary,
+        onDismissRequest = onDismiss,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = { confirmedRecord = null })
-            TextButton(text = "清除", modifier = Modifier.weight(1f), onClick = {
-                GameStore.clearRecord(target)
-                confirmedRecord = null
-                onCleared()
-            })
+            TextButton(text = "取消", modifier = Modifier.weight(1f), onClick = onDismiss)
+            TextButton(text = "清除", modifier = Modifier.weight(1f), onClick = onClear)
         }
     }
 }

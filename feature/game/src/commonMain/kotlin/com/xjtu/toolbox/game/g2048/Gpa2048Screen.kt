@@ -56,7 +56,8 @@ import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
-import com.xjtu.toolbox.game.ui.ClearGameRecordButton
+import com.xjtu.toolbox.game.ui.ClearBestScoreButton
+import com.xjtu.toolbox.game.ui.rememberBestScoreReset
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -71,6 +72,7 @@ import com.xjtu.toolbox.game.ui.ScoreCard
 import com.xjtu.toolbox.ui.adaptive.readableWidth
 import com.xjtu.toolbox.ui.glass.PageScaffold
 import com.xjtu.toolbox.ui.glass.CouiToolbarActionButton
+import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.ui.rememberHaptics
 import com.xjtu.toolbox.ui.theme.LocalIsDarkTheme
 import com.xjtu.toolbox.util.formatFixed
@@ -230,6 +232,7 @@ fun Gpa2048Screen(onBack: () -> Unit) {
         if (state.isOver) onBack() else asker.leave(state.score, onBack)
     }
     BackHandler(enabled = confirmRestart) { confirmRestart = false }
+    val bestScoreReset = rememberBestScoreReset()
 
     PageScaffold(
         title = "GPA 2048",
@@ -237,13 +240,16 @@ fun Gpa2048Screen(onBack: () -> Unit) {
                     LeaveButton(inProgress, leave::request)
                 },
         actions = {
-                    ClearGameRecordButton(LocalGameRecord.G2048, enabled = !inProgress) { best = 0 }
                     if (Leaderboard.enabled) {
                         CouiToolbarActionButton(onClick = { Leaderboard.openRanking(GameIds.G2048) }) {
                             Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜")
                         }
                     }
+                    ClearBestScoreButton(LocalGameRecord.G2048, bestScoreReset, enabled = !inProgress) {
+                        best = GameStore.bestScore(GameIds.G2048)
+                    }
                 },
+        snackbarHost = { AppSnackbarHost(bestScoreReset.snackbar) },
     ) { page ->
         Column(
             Modifier

@@ -28,8 +28,16 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
             }
         },
         bridge = mapOf(
-            "score" to { body: String -> body.trim().toIntOrNull()?.let(session::submitScore); "" },
-            "clear-score" to { _: String -> clearMergeGameBestScore(); "" },
+            "score" to { body: String ->
+                synchronized(session) {
+                    body.trim().toIntOrNull()?.let(session::submitScore)
+                    session.bestScore().toString()
+                }
+            },
+            "clear-score" to { _: String ->
+                synchronized(session) { clearMergeGameBestScore() }
+                ""
+            },
             "finish" to { body: String -> body.trim().toIntOrNull()?.let(session::finishRun); "" },
             "progress" to { body: String ->
                 val (score, over) = body.split(',').let { (it.getOrNull(0)?.trim()?.toIntOrNull() ?: 0) to (it.getOrNull(1)?.trim() == "true") }
@@ -105,7 +113,10 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
               }
               function writeScore(name, body) {
                 return fetch('_bridge/' + name, { method: 'POST', body: String(body), keepalive: true })
-                  .then(function (response) { if (!response.ok) throw new Error('Score write failed'); });
+                  .then(function (response) {
+                    if (!response.ok) throw new Error('Score write failed');
+                    return response;
+                  });
               }
               window.AndroidGameBridge = {
                 playSound: function (name, rate) { post('sound', name + '\n' + (rate || 1)); },
@@ -118,6 +129,15 @@ internal class MergeGamePage(private val session: MergeGameSession) : AutoClosea
                 clearBestScore: function () {
                   return Promise.all(scoreWrites).then(function () { return writeScore('clear-score', ''); })
                     .then(function () { best = 0; });
+                },
+                restoreBestScore: function (score) {
+                  return writeScore('score', score).then(function (response) { return response.text(); })
+                    .then(function (saved) {
+                      var persisted = Number(saved);
+                      if (!Number.isSafeInteger(persisted) || persisted < score) throw new Error('Score restore failed');
+                      best = Math.max(best, persisted);
+                      return persisted;
+                    });
                 },
                 finishRun: function (score) { post('finish', score); },
                 progress: function (score, over) { post('progress', score + ',' + over); },

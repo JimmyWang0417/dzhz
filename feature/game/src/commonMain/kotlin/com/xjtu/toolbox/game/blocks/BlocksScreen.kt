@@ -73,7 +73,10 @@ import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
-import com.xjtu.toolbox.game.ui.ClearGameRecordButton
+import com.xjtu.toolbox.game.ui.ClearBestScoreButton
+import com.xjtu.toolbox.game.ui.BestScoreReset
+import com.xjtu.toolbox.game.ui.rememberBestScoreReset
+import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -112,11 +115,12 @@ fun BlocksScreen(onBack: () -> Unit) {
     val palette = blocksPalette()
     var mode by remember { mutableStateOf<BlocksMode?>(null) }
     var bests by remember { mutableStateOf(BlocksMode.entries.associateWith { GameStore.bestScore(blocksRecordId(it)) }) }
+    val bestScoreReset = rememberBestScoreReset()
 
     Box(Modifier.fillMaxSize().background(palette.background)) {
         val current = mode
         if (current == null) {
-            ModePicker(bests, palette, onPick = { mode = it }, onBack = onBack) {
+            ModePicker(bests, palette, bestScoreReset, onPick = { mode = it }, onBack = onBack) {
                 bests = BlocksMode.entries.associateWith { GameStore.bestScore(blocksRecordId(it)) }
             }
         } else {
@@ -131,6 +135,7 @@ fun BlocksScreen(onBack: () -> Unit) {
                 onExit = onBack,
             )
         }
+        AppSnackbarHost(bestScoreReset.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 }
 
@@ -152,9 +157,10 @@ private fun BarIcon(icon: ImageVector, label: String, tint: Color, onClick: () -
 private fun ModePicker(
     bests: Map<BlocksMode, Int>,
     palette: BlocksPalette,
+    bestScoreReset: BestScoreReset,
     onPick: (BlocksMode) -> Unit,
     onBack: () -> Unit,
-    onRecordCleared: () -> Unit,
+    onRecordChanged: () -> Unit,
 ) {
     Column(
         Modifier
@@ -167,7 +173,7 @@ private fun ModePicker(
             Box(Modifier.offset(x = (-10).dp)) {
                 BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "返回", palette.ink, onBack)
             }
-            ClearGameRecordButton(LocalGameRecord.BLOCKS, onCleared = onRecordCleared)
+            ClearBestScoreButton(LocalGameRecord.BLOCKS, bestScoreReset, onScoreChanged = onRecordChanged)
         }
         Spacer(Modifier.height(20.dp))
         Text("方块", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = palette.ink)

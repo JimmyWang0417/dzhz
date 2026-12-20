@@ -100,8 +100,23 @@ object GameStore {
         val storage = store()
         val keys = record.keys.filter { storage.contains(it) }
         if (keys.isEmpty()) return
-        keys.forEach(storage::remove)
-        version++
+        try {
+            keys.forEach(storage::remove)
+        } finally {
+            version++
+        }
+    }
+
+    internal fun bestScoreSnapshot(record: LocalGameRecord): Map<String, Int> {
+        require(record.isScore)
+        return record.keys.associate { key ->
+            val game = key.removePrefix("best_")
+            game to bestScore(game)
+        }.filterValues { it > 0 }
+    }
+
+    internal fun restoreBestScores(scores: Map<String, Int>) {
+        scores.forEach { (game, score) -> submitScore(game, score) }
     }
 
 

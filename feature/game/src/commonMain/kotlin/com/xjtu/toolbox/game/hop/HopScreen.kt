@@ -11,9 +11,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,7 +53,9 @@ import com.xjtu.toolbox.game.GameIds
 import com.xjtu.toolbox.game.GameSound
 import com.xjtu.toolbox.game.GameStore
 import com.xjtu.toolbox.game.LocalGameRecord
-import com.xjtu.toolbox.game.ui.ClearGameRecordButton
+import com.xjtu.toolbox.game.ui.ClearBestScoreButton
+import com.xjtu.toolbox.game.ui.rememberBestScoreReset
+import com.xjtu.toolbox.ui.components.AppSnackbarHost
 import com.xjtu.toolbox.game.Sfx
 import com.xjtu.toolbox.game.board.Leaderboard
 import com.xjtu.toolbox.game.board.LeaderboardAskDialog
@@ -289,6 +293,7 @@ fun HopScreen(
         boardAsk = Leaderboard.report(GameIds.HOP, game.score)
     }
 
+    val bestScoreReset = rememberBestScoreReset()
     Box(Modifier.fillMaxSize()) {
         Canvas(
             Modifier
@@ -366,99 +371,102 @@ fun HopScreen(
             }
         }
 
-        // 左上：返回 + 分数
-        Row(Modifier.statusBarsPadding().padding(start = 16.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(ink.copy(alpha = 0.08f))
-                    .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = ::leave),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(leaveIcon(inProgress), contentDescription = if (inProgress) "暂停" else "返回", tint = ink, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(shownScore.toString(), fontSize = 46.sp, fontWeight = FontWeight.Black, color = ink, lineHeight = 48.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("最高 ${if (inProgress) maxOf(best, score) else best}", fontSize = 13.sp, color = ink.copy(alpha = 0.55f))
-                    ClearGameRecordButton(LocalGameRecord.HOP, enabled = !inProgress) { best = 0 }
-                }
-                if (streak >= 2) {
-                    Text("完美 ×$streak", fontSize = 15.sp, fontWeight = FontWeight.Black, color = Color(0xFFF2A413))
-                }
-            }
-        }
-
-        // 右上：重开、排行榜、音效开关、换角色
         Row(
-            Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(end = 16.dp, top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = "重新开始",
-                tint = ink,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(ink.copy(alpha = 0.08f))
-                    .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                        if (inProgress) {
-                            game.cancelCharge()
-                            paused = true
-                            confirmRestart = true
-                        } else restart()
+            // 左上：返回 + 分数
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(ink.copy(alpha = 0.08f))
+                        .clickable(remember { MutableInteractionSource() }, SinkFeedback(), onClick = ::leave),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(leaveIcon(inProgress), contentDescription = if (inProgress) "暂停" else "返回", tint = ink, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(shownScore.toString(), fontSize = 46.sp, fontWeight = FontWeight.Black, color = ink, lineHeight = 48.sp)
+                    Text("最高 ${if (inProgress) maxOf(best, score) else best}", fontSize = 13.sp, color = ink.copy(alpha = 0.55f))
+                    if (streak >= 2) {
+                        Text("完美 ×$streak", fontSize = 15.sp, fontWeight = FontWeight.Black, color = Color(0xFFF2A413))
                     }
-                    .padding(8.dp)
-                    .size(20.dp),
-            )
-            if (Leaderboard.enabled) {
+                }
+            }
+            // 窄屏时让普通操作换行，分数和清除按钮各占固定的布局空间。
+            FlowRow(
+                Modifier.weight(1f).padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Icon(
-                    Icons.Default.EmojiEvents,
-                    contentDescription = "排行榜",
+                    Icons.Filled.Refresh,
+                    contentDescription = "重新开始",
                     tint = ink,
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
                         .background(ink.copy(alpha = 0.08f))
                         .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                            game.cancelCharge()
-                            Leaderboard.openRanking(GameIds.HOP)
+                            if (inProgress) {
+                                game.cancelCharge()
+                                paused = true
+                                confirmRestart = true
+                            } else restart()
                         }
                         .padding(8.dp)
                         .size(20.dp),
                 )
+                if (Leaderboard.enabled) {
+                    Icon(
+                        Icons.Default.EmojiEvents,
+                        contentDescription = "排行榜",
+                        tint = ink,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(ink.copy(alpha = 0.08f))
+                            .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                                game.cancelCharge()
+                                Leaderboard.openRanking(GameIds.HOP)
+                            }
+                            .padding(8.dp)
+                            .size(20.dp),
+                    )
+                }
+                Icon(
+                    if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                    contentDescription = if (GameSound.enabled) "关闭音效" else "打开音效",
+                    tint = ink,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(ink.copy(alpha = 0.08f))
+                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                            GameSound.enabled = !GameSound.enabled
+                        }
+                        .padding(8.dp)
+                        .size(20.dp),
+                )
+                Text(
+                    skin.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ink,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(ink.copy(alpha = 0.08f))
+                        .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
+                            game.cancelCharge()
+                            picking = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
-            Icon(
-                if (GameSound.enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                contentDescription = if (GameSound.enabled) "关闭音效" else "打开音效",
-                tint = ink,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(ink.copy(alpha = 0.08f))
-                    .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                        GameSound.enabled = !GameSound.enabled
-                    }
-                    .padding(8.dp)
-                    .size(20.dp),
-            )
-            Text(
-                skin.title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = ink,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(ink.copy(alpha = 0.08f))
-                    .clickable(remember { MutableInteractionSource() }, SinkFeedback()) {
-                        game.cancelCharge()
-                        picking = true
-                    }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            ClearBestScoreButton(LocalGameRecord.HOP, bestScoreReset, enabled = !inProgress) {
+                best = GameStore.bestScore(GameIds.HOP)
+            }
         }
 
         // 换地标时，顶上浮出它的名字，两秒多后淡掉
@@ -525,6 +533,7 @@ fun HopScreen(
                 accent = ACCENT, panel = panel, ink = ink,
             )
         }
+        AppSnackbarHost(bestScoreReset.snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
     }
 
     LeaderboardAskDialog(boardAsk) { boardAsk = null }
