@@ -82,6 +82,17 @@ suspend fun MutableList<String>.emitImage(images: Collection<String>) {
     (kotlinx.coroutines.currentCoroutineContext()[AgentCallSink]?.images ?: this).addAll(images)
 }
 
+/**
+ * 服务端内置工具（如 Anthropic 兼容线的 `server_tool_use` / `web_search_tool_result`）的流式事件回调。
+ * 复用 [AgentCallSink] 的协程上下文传递方式，不改动 [AgentTransport.stream] 签名。
+ */
+class AgentServerToolListener(
+    val onCall: suspend (name: String) -> Unit,
+    val onResult: suspend (name: String, success: Boolean, errorMessage: String?) -> Unit,
+) : kotlin.coroutines.AbstractCoroutineContextElement(AgentServerToolListener) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<AgentServerToolListener>
+}
+
 /** 调度循环要工具层做的三件事：报出工具清单、报出限流分组键、执行一次调用。 */
 interface AgentTools {
 

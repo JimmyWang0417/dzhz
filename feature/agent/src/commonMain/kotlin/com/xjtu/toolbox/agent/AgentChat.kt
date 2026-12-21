@@ -624,7 +624,7 @@ private fun AgentTraceCard(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MiuixTheme.colorScheme.surfaceVariant,
+        color = com.xjtu.toolbox.ui.components.AppInsetColor,
         modifier = modifier
             .widthIn(max = 340.dp)
             .fillMaxWidth()

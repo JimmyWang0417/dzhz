@@ -46,4 +46,34 @@ class AnthropicStreamParserTest {
         // 回传的块里 input 仍是对象（协议要求）
         assertEquals("{}", r.nativeContent!![0].jsonObject["input"].toString())
     }
+
+    @Test fun 服务端工具开始与结果会透出事件() {
+        val parser = AnthropicStreamParser()
+        val start = parser.feed(
+            """data: {"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search","input":{}}}""",
+        )
+        assertEquals("web_search", start?.serverToolStart)
+
+        val ok = parser.feed(
+            """data: {"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_1","content":[]}}""",
+        )
+        assertEquals("web_search", ok?.serverToolResult?.name)
+        assertEquals(true, ok?.serverToolResult?.success)
+        assertEquals(null, ok?.serverToolResult?.errorMessage)
+
+        val errStart = parser.feed(
+            """data: {"type":"content_block_start","index":2,"content_block":{"type":"server_tool_use","id":"srv_2","name":"web_search","input":{}}}""",
+        )
+        assertEquals("web_search", errStart?.serverToolStart)
+
+        val fail = parser.feed(
+            """data: {"type":"content_block_start","index":3,"content_block":{"type":"web_search_tool_result","tool_use_id":"srv_2","content":{"type":"web_search_tool_result_error","error_code":"too_many_requests"}}}""",
+        )
+        assertEquals("web_search", fail?.serverToolResult?.name)
+        assertEquals(false, fail?.serverToolResult?.success)
+        assertEquals("too_many_requests", fail?.serverToolResult?.errorMessage)
+
+        // 服务端工具仍只保留在 nativeContent，不当成本地工具重复执行
+        assertTrue(parser.result().toolCalls.isEmpty())
+    }
 }

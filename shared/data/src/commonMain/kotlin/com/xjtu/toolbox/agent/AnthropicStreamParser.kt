@@ -20,8 +20,16 @@ import kotlinx.serialization.json.longOrNull
  */
 class AnthropicStreamParser {
 
-    /** 一行事件带来的增量：正文、思维链（给界面边收边显示）。 */
-    class Delta(val text: String = "", val reasoning: String = "")
+    /** 服务端工具结果事件（如 `web_search_tool_result`）。 */
+    class ServerToolResult(val name: String, val success: Boolean, val errorMessage: String? = null)
+
+    /** 一行事件带来的增量：正文、思维链，以及服务端内置工具的开始/结束（给界面边收边显示）。 */
+    class Delta(
+        val text: String = "",
+        val reasoning: String = "",
+        val serverToolStart: String? = null,
+        val serverToolResult: ServerToolResult? = null,
+    )
 
     private class Block(val obj: JsonObject) {
         val text = StringBuilder()
@@ -34,6 +42,7 @@ class AnthropicStreamParser {
     private val content = StringBuilder()
     private val reasoning = StringBuilder()
     private val usage = mutableMapOf<String, Long>()
+    private val serverToolNames = mutableMapOf<String, String>()
     private var stopReason = "end_turn"
 
     var completed = false
@@ -45,7 +54,11 @@ class AnthropicStreamParser {
         val index = (ev["index"] as? JsonPrimitive)?.intOrNull
         when (ev.stringField("type")) {
             "message_start" -> absorbUsage(ev.objOf("message")?.objOf("usage"))
-            "content_block_start" -> ev.objOf("content_block")?.let { if (index != null) blocks[index] = Block(it) }
+            "content_block_start" -> {
+                val block = ev.objOf("content_block") ?: return null
+                if (index != null) blocks[index] = Block(block)
+                return serverToolDelta(block)
+            }
             "content_block_delta" -> return delta(index?.let { blocks[it] }, ev.objOf("delta"))
             "message_delta" -> {
                 ev.objOf("delta")?.stringField("stop_reason")?.takeIf { it.isNotBlank() }?.let { stopReason = it }
@@ -123,6 +136,27 @@ class AnthropicStreamParser {
             usage.values.sum().takeIf { usage.isNotEmpty() },
             nativeContent = JsonArray(native),
         )
+    }
+
+    private fun serverToolDelta(block: JsonObject): Delta? {
+        val type = block.stringField("type")
+        if (type == "server_tool_use") {
+            val name = block.stringField("name").ifBlank { return null }
+            val id = block.stringField("id")
+            if (id.isNotBlank()) serverToolNames[id] = name
+            return Delta(serverToolStart = name)
+        }
+        if (type.endsWith("_tool_result")) {
+            val id = block.stringField("tool_use_id")
+            val name = serverToolNames.remove(id) ?: type.removeSuffix("_tool_result")
+            val contentEl = block["content"]
+            val errObj = contentEl as? JsonObject
+            val errCode = errObj?.takeIf { it.stringField("type").endsWith("error") }?.stringField("error_code")
+            val isError = (block["is_error"] as? JsonPrimitive)?.content == "true" || errCode != null
+            val errMsg = if (isError) errCode?.takeIf { it.isNotBlank() } ?: "服务端工具调用失败" else null
+            return Delta(serverToolResult = ServerToolResult(name, !isError, errMsg))
+        }
+        return null
     }
 
     private fun JsonObject.objOf(key: String): JsonObject? = this[key] as? JsonObject
