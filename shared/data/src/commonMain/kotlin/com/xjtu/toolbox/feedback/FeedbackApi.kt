@@ -75,7 +75,8 @@ object FeedbackApi {
         fingerprint: String? = null,
     ): Unit = withContext(Dispatchers.IO) {
         val cfg = requireConfig()
-        val diag = runCatching { cfg.diagnostics() }.getOrDefault("")
+        // 手动工单的详细诊断只随预览过的正文提交，独立崩溃上报保留原有统计。
+        val diag = if (category == "崩溃") runCatching { cfg.diagnostics() }.getOrDefault("") else ""
         val system = if (diag.isBlank()) cfg.osLabel else "${cfg.osLabel} · $diag"
         val body = buildJsonObject {
             put("ticket", ticket)

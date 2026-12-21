@@ -360,9 +360,35 @@ fun FeedbackScreen(
 // ───────────────────────────────────────────── 提反馈
 
 /** 一次提交的状态，由页面持有：发送中、刚发出去的工单号（回执条显示它）、发送失败的提示。 */
-private class AskSubmission(val store: FeedbackStore) {
+internal class AskSubmission(val store: FeedbackStore) {
     /** 正在写的正文。放在页面级：切走再切回时表单重建，读到的仍是这一份，发出后清掉的也是这一份。 */
     var content by mutableStateOf(store.draft)
+    // 开关和预览跟随本次提交，不能随列表项回收而重置。仅从磁盘找回草稿时不推断用户已同意。
+    var category by mutableStateOf(CATEGORIES.first())
+        private set
+    var attachDiagnostics by mutableStateOf(content.isEmpty())
+        private set
+    private var snapshot: String? = null
+
+    fun chooseCategory(value: String) {
+        if (category == value) return
+        category = value
+        chooseDiagnostics(value == CATEGORIES.first())
+    }
+
+    fun chooseDiagnostics(enabled: Boolean) {
+        attachDiagnostics = enabled
+        snapshot = null
+    }
+
+    fun discardSnapshot() { snapshot = null }
+
+    fun details(read: (() -> String)?): String? {
+        if (!attachDiagnostics || read == null) return null
+        val value = snapshot ?: runCatching(read).getOrDefault("").also { snapshot = it }
+        return value.takeIf { it.isNotBlank() }
+    }
+
     var submitting by mutableStateOf(false)
     /** 刚发出去的那条；开始写下一条时清掉，回执条跟着收起。 */
     var sentTicket by mutableStateOf<String?>(null)
@@ -371,9 +397,16 @@ private class AskSubmission(val store: FeedbackStore) {
     var error by mutableStateOf<String?>(null)
 
     companion object {
-        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.Saver<AskSubmission, String>(
-            save = { it.sentTicket },
-            restore = { AskSubmission(store).apply { sentTicket = it } },
+        // 不保存诊断正文。重建后关闭附加开关，避免发送和之前预览不同的诊断。
+        fun saver(store: FeedbackStore) = androidx.compose.runtime.saveable.listSaver<AskSubmission, Any>(
+            save = { listOf(it.sentTicket.orEmpty(), it.category) },
+            restore = { saved ->
+                AskSubmission(store).apply {
+                    sentTicket = (saved[0] as String).ifEmpty { null }
+                    category = saved[1] as String
+                    attachDiagnostics = false
+                }
+            },
         )
     }
 }
@@ -415,9 +448,6 @@ private fun AskForm(
 ) {
     val store = submission.store
     val diagnostics = LocalCommunityDiagnostics.current
-    var category by rememberSaveable { mutableStateOf(CATEGORIES.first()) }
-    // 报 bug 时默认附诊断信息，换了类别按新类别重置
-    var attachDiagnostics by remember(category) { mutableStateOf(category == CATEGORIES.first()) }
     val submitting = submission.submitting
     // 填写时的提示（太短）；发送失败记在 [submission] 上，切走再回来还看得到
     var hint by remember { mutableStateOf<String?>(null) }
@@ -455,9 +485,9 @@ private fun AskForm(
         hint = null
         submission.error = null
         // 诊断信息只进提交内容，不进本地「我的反馈」
-        val payload = diagnostics?.takeIf { attachDiagnostics }?.let { runCatching(it).getOrNull() }
+        val payload = submission.details(diagnostics)
             ?.let { "$text\n\n$DIAGNOSTICS_SEPARATOR\n$it" } ?: text
-        val sentCategory = category
+        val sentCategory = submission.category
         submitScope.launch {
             val ticket = store.newTicket()
             val result = runCatching {
@@ -473,6 +503,7 @@ private fun AskForm(
                 if (store.draft.trim() == text) {
                     store.draft = ""
                     submission.content = ""
+                    submission.discardSnapshot()
                     submission.sentTicket = ticket
                     submission.justSent = true
                 }
@@ -488,14 +519,20 @@ private fun AskForm(
 
     // 发完不换页：写作卡原地清空，发送键亮一下「已发送」，卡下面滑出一条回执
     Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
+        if (diagnostics != null) {
+            Text(
+                "每次都会发送应用版本、厂商、机型和系统版本。详细诊断还包括系统构建号、可用的冷启动统计和近期崩溃日志。",
+                style = MiuixTheme.textStyles.footnote1,
+            )
+        }
         ComposerCard(
-            category = category,
-            onCategory = { category = it },
+            category = submission.category,
+            onCategory = submission::chooseCategory,
             content = submission.content,
             onEdit = ::edit,
-            attachDiagnostics = attachDiagnostics.takeIf { diagnostics != null },
-            onAttachDiagnostics = { attachDiagnostics = it },
-            onPreviewDiagnostics = { previewDiagnostics = diagnostics?.let { runCatching(it).getOrNull() } ?: "（这次没取到诊断信息）" },
+            attachDiagnostics = submission.attachDiagnostics.takeIf { diagnostics != null },
+            onAttachDiagnostics = submission::chooseDiagnostics,
+            onPreviewDiagnostics = { previewDiagnostics = submission.details(diagnostics) ?: "（这次没取到诊断信息）" },
             submitting = submitting,
             justSent = submission.justSent,
             onSubmit = { if (!submitting) submit() },
@@ -663,7 +700,7 @@ private fun DiagnosticsToggle(on: Boolean, onChange: (Boolean) -> Unit, onPrevie
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.AttachFile, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-            Text("诊断信息", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
+            Text("附加详细诊断", style = MiuixTheme.textStyles.footnote1, fontWeight = FontWeight.Medium, color = fg)
         }
         AnimatedVisibility(on, enter = fadeIn(), exit = fadeOut()) {
             Text(
@@ -798,7 +835,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             Text("怎么写更容易被修好", style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             listOf(
                 "先搜「大家在问」，已有回答的问题不用再提；",
-                "一条反馈只说一件事，问题附上复现步骤（诊断信息默认附带）；",
+                "一条反馈只说一件事，问题附上复现步骤（可附加详细诊断）；",
                 "开发者是本校学生志愿者，用课余时间维护，把信息写全比催促更管用；",
                 "回复会出现在「我的反馈」，可能隔几天；",
                 "精选反馈会公开，请勿填写个人信息（发送时也会自动打码）。",

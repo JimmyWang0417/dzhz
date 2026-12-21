@@ -1237,7 +1237,7 @@ private class PageEnv(
         }
         page<AppRoute.Feedback>(transition = expand(AppRoute.Feedback::class)) {
             val context = LocalContext.current
-            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { communityDiagnostics(context.applicationContext) }) {
+            androidx.compose.runtime.CompositionLocalProvider(com.xjtu.toolbox.community.LocalCommunityDiagnostics provides { feedbackDiagnostics(context.applicationContext) }) {
             FeedbackScreen(
                 source = AppFeedbackSource,
                 store = if (demo != null) com.xjtu.toolbox.feedback.FeedbackStore.demo else com.xjtu.toolbox.feedback.FeedbackStore,
@@ -1379,13 +1379,21 @@ fun AwaitSite(
     }
 }
 
-/** 内置浏览器打开某个站点时带哪套登录会话的 cookie。 */
-/** 社区发帖附的诊断信息（#463）：只有版本、机型、系统，不含账号。 */
-private fun communityDiagnostics(context: android.content.Context): String = listOfNotNull(
+/** 公开社区沿用原有诊断字段，不读取手动工单的冷启动统计。 */
+internal fun communityDiagnostics(context: android.content.Context): String = diagnosticsText(context, null)
+
+internal fun feedbackDiagnostics(context: android.content.Context): String = diagnosticsText(
+    context,
+    runCatching { com.xjtu.toolbox.feedback.FeedbackApi.config?.diagnostics?.invoke() }
+        .getOrNull()?.takeIf { it.isNotBlank() },
+)
+
+private fun diagnosticsText(context: android.content.Context, startup: String?): String = listOfNotNull(
     "app版本：${com.xjtu.toolbox.BuildConfig.VERSION_NAME} (${com.xjtu.toolbox.BuildConfig.VERSION_CODE})",
     "预览版：${if (com.xjtu.toolbox.BuildConfig.IS_PREVIEW) "是" else "否"}",
     "设备型号：${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
     "系统版本：${android.os.Build.DISPLAY}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+    startup,
     com.xjtu.toolbox.error.CrashReporter.latestCrash(context)?.let {
         "<details><summary>最近一次崩溃日志</summary>\n\n```\n${it.trim()}\n```\n</details>"
     },
