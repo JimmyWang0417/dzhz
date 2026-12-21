@@ -7,6 +7,9 @@ import com.xjtu.toolbox.auth.AccountType
 import com.xjtu.toolbox.auth.SessionManager
 import com.xjtu.toolbox.platform.initAndroidPlatform
 import com.xjtu.toolbox.platform.initDataPlatform
+import com.xjtu.toolbox.schedule.CalendarSyncIds
+import com.xjtu.toolbox.schedule.CourseItem
+import kotlinx.datetime.LocalDate
 import com.xjtu.toolbox.sports.PendingSportsWrite
 import com.xjtu.toolbox.sports.SportsWriteStore
 import com.xjtu.toolbox.util.WebViewClearBarrier
@@ -85,6 +88,22 @@ class AccountWebStorageFailureTest {
         assertEquals("issue804-original", holder.accountId)
         assertEquals("issue804-original", manager.sessionManager.credentials?.first)
         assertNull(accounts.get("issue804-new"))
+    }
+
+    @Test fun failedReAddPreservesTeachingCalendarUntilExplicitDeletion() = runTest {
+        val id = "issue804-original"
+        fun teachingKey() = CalendarSyncIds.timetable(
+            listOf(CourseItem("测试课程", "教师", "教室", "1", 1, 1, 2, "COURSE")),
+            id, "2026-2027-1", LocalDate(2026, 9, 7), 1,
+        ) { true }.keys.single()
+        val originalKey = teachingKey()
+        assertTrue(manager.removeAccount(id, deleteCache = false))
+        assertTrue(manager.addAccount(id, "synthetic-password", AccountType.UNDERGRADUATE).isFailure)
+        assertEquals(originalKey.accountNamespace, CalendarSyncIds.knownNamespace(id))
+        accounts.upsert(Account(id, "synthetic-password"))
+        assertEquals(originalKey, teachingKey())
+        assertTrue(manager.removeAccount(id, deleteCache = true))
+        assertNull(CalendarSyncIds.knownNamespace(id))
     }
 
     @Test fun failedReAddKeepsCacheRetainedWhenTheAccountWasRemoved() = runTest {

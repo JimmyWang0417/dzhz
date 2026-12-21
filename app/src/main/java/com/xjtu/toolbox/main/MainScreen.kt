@@ -1365,8 +1365,9 @@ internal fun CoursesTab(
     // 日程页的宿主面（本地落盘 / 教务会话 / 分享面板 / 考勤与思源那几档）—— 屏在 `:core`，
     // 这一端只把它认得的那些能力接上去。见 `AppScheduleHost` 那张表。
     val context = androidx.compose.ui.platform.LocalContext.current
-    val scheduleHost = demo ?: remember(loginState) {
-        com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState)
+    val calendarWriter = com.xjtu.toolbox.calendar.rememberAndroidCalendarWriter()
+    val scheduleHost = demo ?: remember(loginState, context, calendarWriter) {
+        com.xjtu.toolbox.schedule.AppScheduleHost(context, loginState, calendarWriter)
     }
     Box(Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection)) {
         ScheduleScreen(
