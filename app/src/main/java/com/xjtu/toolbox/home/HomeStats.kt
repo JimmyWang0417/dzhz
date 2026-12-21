@@ -159,7 +159,7 @@ object HomeStats {
      * 列的是路由对象而不是手写字符串：以前手写 "attendance"，考勤路由的 ID 却是
      * "new_attendance"，写进去的摘要首页永远读不到，后台每轮还都当作过期重拉一次。
      */
-    private val PUSHED_KEYS = listOf(
+    internal val PUSHED_KEYS = listOf(
         AppRoute.Attendance,    // 本周出勤率
         AppRoute.Iclassface,    // 最新一条刷卡记录
         AppRoute.Lms(),         // 最新作业/资料
@@ -172,6 +172,7 @@ object HomeStats {
         AppRoute.EmptyRoom,     // 此刻各楼空教室
         AppRoute.Community,
         AppRoute.SchoolCalendar,
+        AppRoute.DegreeProgress, // 已修 / 要求学分
     ).map { it.id }
 
     // ── 屁岱主动提醒用的两个游标 ────────────────────────────────────────

@@ -111,6 +111,110 @@ class DegreeBuilderTest {
         assertEquals(2.0, p.earned)
     }
 
+    @Test fun sameCourseCanSatisfyTwoGroupsAndCountsOnceInTotal() {
+        fun progress(reversed: Boolean): DegreeProgress {
+            val groups = listOf(
+                group("ge", "-1", "通识教育类", 10.0),
+                group("read", "ge", "基础通识类修读要求", 2.0),
+                group("block", "ge", "基础通识类版块要求", 2.0),
+            )
+            val courses = listOf(
+                course("read", "CORE1", "文化传承", 2.0),
+                course("block", "CORE1", "文化传承", 2.0),
+            )
+            val report = obj("""{"fanbx":{"children":[{"courseGroupId":"ge","creditsRequired":10,"children":[
+                {"courseGroupId":"read","creditsRequired":2,"creditsTaken":2,"sftg":"1","data":[{"KCH":"CORE1","KCM":"文化传承","XF":2,"ZT":"01"}]},
+                {"courseGroupId":"block","creditsRequired":2,"creditsTaken":2,"sftg":"1","data":[{"KCH":"CORE1","KCM":"文化传承","XF":2,"ZT":"01"}]}]}]}}""")
+            return DegreeBuilder.build(raw(
+                groups = if (reversed) groups.reversed() else groups,
+                courses = if (reversed) courses.reversed() else courses,
+                grades = listOf(grade("CORE1", "文化传承", 2.0)),
+                report = report,
+            ))
+        }
+
+        listOf(false, true).forEach { reversed ->
+            val p = progress(reversed)
+            val read = p.node("read")
+            val block = p.node("block")
+            assertEquals(2.0, read.earned)
+            assertEquals(2.0, block.earned)
+            assertEquals(2.0, read.counted)
+            assertEquals(2.0, block.counted)
+            assertTrue(read.satisfied)
+            assertTrue(block.satisfied)
+            assertEquals(2.0, p.node("ge").earned)
+            assertEquals(2.0, p.earned)
+        }
+    }
+
+    @Test fun gradeAloneSatisfiesEveryMatchingGroupAndCountsOnce() {
+        val groups = listOf(
+            group("p", "-1", "通识", 2.0),
+            group("a", "p", "甲组", 2.0),
+            group("b", "p", "乙组", 2.0),
+        )
+        val courses = listOf(course("a", "S1", "同一门", 2.0), course("b", "S1", "同一门", 2.0))
+        for (orderedGroups in listOf(groups, groups.reversed())) {
+            val p = DegreeBuilder.build(raw(orderedGroups, courses, listOf(grade("S1", "同一门", 2.0)), report = null))
+            for (id in listOf("a", "b")) {
+                assertEquals(DegreeCourseStatus.PASSED, p.node(id).courses.single().status)
+                assertEquals(2.0, p.node(id).counted)
+                assertTrue(p.node(id).satisfied)
+            }
+            assertEquals(2.0, p.node("p").earned)
+            assertEquals(2.0, p.earned)
+            assertTrue(p.unplaced.isEmpty())
+        }
+    }
+
+    @Test fun cappedSiblingGroupsCanUseDistinctCoursesRegardlessOfCourseCode() {
+        val groups = listOf(
+            group("p", "-1", "父组", 4.0),
+            group("a", "p", "甲组", 2.0),
+            group("b", "p", "乙组", 2.0),
+        )
+        for (shared in listOf("A", "Z")) {
+            val report = obj("""{"fanbx":{"children":[{"courseGroupId":"p","children":[
+                {"courseGroupId":"a","data":[{"KCH":"$shared","KCM":"共享课","XF":2,"ZT":"01"},
+                    {"KCH":"M","KCM":"甲组独有课","XF":2,"ZT":"01"}]},
+                {"courseGroupId":"b","data":[{"KCH":"$shared","KCM":"共享课","XF":2,"ZT":"01"}]}
+            ]}]}}""")
+            for (orderedGroups in listOf(groups, groups.reversed())) {
+                val p = DegreeBuilder.build(raw(orderedGroups, report = report))
+                assertEquals(4.0, p.node("a").earned)
+                assertEquals(2.0, p.node("a").counted)
+                assertEquals(2.0, p.node("b").counted)
+                assertEquals(4.0, p.node("p").earned, shared)
+                assertTrue(p.node("p").satisfied)
+                assertEquals(4.0, p.earned)
+            }
+        }
+    }
+
+    @Test fun reallocationRespectsNestedCapsAndFractionalCredits() {
+        val groups = listOf(
+            group("parent", "-1", "父组", 4.0),
+            group("nested", "parent", "版块", 2.5),
+            group("a", "nested", "甲组", 1.5),
+            group("b", "nested", "乙组", 1.5),
+            group("c", "parent", "丙组", 1.5),
+        )
+        val courses = listOf(
+            course("a", "A", "共享课", 1.5),
+            course("a", "M", "甲组独有课", 2.0),
+            course("b", "N", "乙组独有课", 1.5),
+            course("c", "A", "共享课", 1.5),
+        )
+        val grades = listOf(grade("A", "共享课", 1.5), grade("M", "甲组独有课", 2.0), grade("N", "乙组独有课", 1.5))
+        val p = DegreeBuilder.build(raw(groups, courses, grades))
+        assertEquals(3.0, p.node("nested").earned)
+        assertEquals(2.5, p.node("nested").counted)
+        assertEquals(4.0, p.node("parent").earned)
+        assertTrue(p.node("parent").satisfied)
+        assertEquals(4.0, p.earned)
+    }
+
     @Test fun renamedCodeMatchesByExactNameAndIsMarked() {
         val p = DegreeBuilder.build(raw(
             groups = listOf(group("g", "-1", "核心", 4.0)),
