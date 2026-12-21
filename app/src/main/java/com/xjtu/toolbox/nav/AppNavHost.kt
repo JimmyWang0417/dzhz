@@ -50,6 +50,7 @@ import com.xjtu.toolbox.auth.ensureSite
 import com.xjtu.toolbox.auth.ensureYwtbWebSso
 import com.xjtu.toolbox.browser.BrowserScreen
 import com.xjtu.toolbox.browser.SchoolLinksScreen
+import com.xjtu.toolbox.browser.browserEntryUrl
 import com.xjtu.toolbox.browser.browserCarriesCampusSession
 import com.xjtu.toolbox.browser.isSchoolHost
 import com.xjtu.toolbox.browser.isVenueBrowserFlow
@@ -1074,14 +1075,6 @@ private class PageEnv(
             // 这个站点走着 WebVPN（「校外全部经 WebVPN」）时，它的登录态在网关会话里，直连地址上一个 cookie 都没有，
             // 浏览器打开直连地址就得重新登录（#1015）。改成网关地址打开，cookie 用网关那份
             val viaGateway = site?.currentAccessMode == com.xjtu.toolbox.auth.AccessMode.WEBVPN
-            fun throughGateway(raw: String): String {
-                if (!viaGateway || raw.isBlank() || com.xjtu.toolbox.webvpn.WebVpnUtil.isWebVpnUrl(raw)) return raw
-                val h = runCatching { Uri.parse(raw).host?.lowercase() }.getOrNull() ?: return raw
-                if (!h.endsWith(".xjtu.edu.cn") || h == "webvpn.xjtu.edu.cn") return raw
-                return runCatching { com.xjtu.toolbox.webvpn.WebVpnUtil.toVpnUrl(raw) }.getOrDefault(raw)
-            }
-            val url = remember(browser.url, viaGateway) { throughGateway(browser.url) }
-            val thenUrl = remember(browser.then, viaGateway) { throughGateway(browser.then) }
             // 「网站导航」（xjtu-links.com）里点开的都是校内服务：进页时先把统一认证的登录态补新，
             // 点开时注进 WebView 的 TGC 才是活的；补不上（没网、取消短信验证、未登录）也照常打开，
             // 页里点开时网页还能自己登录。与「官方服务」同一条路，见 ensureYwtbWebSso（#1020、#918）。
@@ -1094,7 +1087,7 @@ private class PageEnv(
             // 校外打开图书馆 / 考勤的链接时网关会话过期了照样落到网关登录页。目标站点此刻在网关后端（viaGateway，
             // 取自同一份 site 快照）时改补网关会话（ensureWebVpnLogin：探活 / 续票 / 必要时重登，顺带覆盖网关背后
             // 那份统一认证登录态）；直连目标仍走 ensureYwtbWebSso（同一 NORMAL backend 的 TGC 各站点共用）。
-            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway) {
+            val prepareWebSso: (suspend () -> Unit)? = remember(browser.url, manager, demo, viaGateway, schoolEntry) {
                 val m = manager
                 if (demo != null || m == null || !(isXjtuLinksNavigation(browser.url) || schoolEntry)) {
                     null
@@ -1104,6 +1097,13 @@ private class PageEnv(
                     }
                     prepare
                 }
+            }
+            val deferred = schoolEntry && prepareWebSso != null
+            val url = remember(browser.url, viaGateway, deferred) {
+                browserEntryUrl(browser.url, viaGateway, deferred)
+            }
+            val thenUrl = remember(browser.then, viaGateway, deferred) {
+                browserEntryUrl(browser.then, viaGateway, deferred)
             }
             BrowserScreen(
                 initialUrl = url,
@@ -1116,7 +1116,7 @@ private class PageEnv(
                     emptyList()
                 },
                 prepareWebSso = prepareWebSso,
-                awaitWebSsoBeforeLoad = schoolEntry && prepareWebSso != null,
+                awaitWebSsoBeforeLoad = deferred,
                 onAskAgent = { sendToPidai(it, router::open) },
                 onBack = back,
             )
