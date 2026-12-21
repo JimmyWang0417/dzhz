@@ -249,46 +249,111 @@ private suspend fun AwaitPointerEventScope.awaitGrabOrCancellation(pointerId: Po
  */
 private const val PINCH_MIN_SCALE = 0.86f
 
-/** 松手时进度不到这里就弹回（缩了编辑态幅度的六成）。 */
+/** 编辑态双指向外张最多把整页拉到这么大，松手弹回常规态。 */
+private const val PINCH_MAX_SCALE = 1.04f
+
+/** 松手时进度不到这里就弹回（缩了或张开了编辑态幅度的六成）。 */
 private const val PINCH_COMMIT = 0.6f
 
-/** 进度每毫秒涨这么多算「甩」，不到阈值也进：同 PinchToOverviewListener.FLING_VELOCITY。 */
+/** 进度每毫秒变化这么多算「甩」，不到阈值也切换：同 PinchToOverviewListener.FLING_VELOCITY。 */
 private const val PINCH_FLING = 0.006f
 
 /**
- * 常规态双指向内捏 = 进编辑态，进度跟手（做法同 Launcher3 7.1 的 PinchToOverviewListener）。
+ * 计算松手时是否切换编辑态：向内捏（`editing = false`）看进度是否达到 [PINCH_COMMIT] 或向编辑态甩动；
+ * 向外张（`editing = true`）看退出进度或向常规态甩动。
+ */
+private fun shouldCommitPinch(editing: Boolean, progress: Float, velocity: Float): Boolean =
+    if (editing) {
+        1f - progress >= PINCH_COMMIT || -velocity >= PINCH_FLING
+    } else {
+        progress >= PINCH_COMMIT || velocity >= PINCH_FLING
+    }
+
+/**
+ * 将当前指距比例换算为编辑态进度（0 = 常规态，1 = 编辑态）。
+ * 起手时整页缩放跟指距成比例，过头后按指数曲线平滑收住，起点斜率为 1，中途没有拐点；
+ * [baseProgress] 为手势成立时屏幕上的实际进度，接管回弹弹簧时不会跳回端点。
+ */
+private fun computePinchProgress(
+    editing: Boolean,
+    span: Float,
+    start: Float,
+    baseProgress: Float,
+): Float =
+    if (editing) {
+        val room = PINCH_MAX_SCALE - EDIT_BOARD_SCALE
+        val shown = EDIT_BOARD_SCALE + room * (1f - kotlin.math.exp(-(span / start - 1f).coerceAtLeast(0f) / room))
+        baseProgress + ((1f - shown) / (1f - EDIT_BOARD_SCALE) - 1f).coerceAtMost(0f)
+    } else {
+        val room = 1f - PINCH_MIN_SCALE
+        val shown = 1f - room * (1f - kotlin.math.exp(-(1f - span / start).coerceAtLeast(0f) / room))
+        baseProgress + ((1f - shown) / (1f - EDIT_BOARD_SCALE)).coerceAtLeast(0f)
+    }
+
+/**
+ * 抬手判定前刷新进度与速度：用抬手事件的坐标和时间戳重算，拿不到完整两指信息时清空旧速度，
+ * 避免快速移动一小段后停顿再松手时沿用旧速度误触发甩动切换。
+ */
+private fun refreshReleaseState(
+    changes: List<androidx.compose.ui.input.pointer.PointerInputChange>,
+    editing: Boolean,
+    start: Float,
+    baseProgress: Float,
+    progress: Float,
+    lastTime: Long,
+): Pair<Float, Float> {
+    if (changes.size != 2 || start == 0f) return progress to 0f
+    val time = changes[0].uptimeMillis
+    if (time <= lastTime) return progress to 0f
+    val span = (changes[0].position - changes[1].position).getDistance()
+    val releaseProgress = computePinchProgress(editing, span, start, baseProgress)
+    return releaseProgress to (releaseProgress - progress) / (time - lastTime)
+}
+
+/**
+ * 首页双指手势（做法同 Launcher3 7.1 的 PinchToOverviewListener）：
+ * 常规态双指向内捏 = 进编辑态；编辑态双指向外张 = 保存并退出编辑态，进度跟手。
  *
- * 指距收拢超过两倍 touch slop（同 `ScaleGestureDetector` 的 span slop）才算捏合成立；成立之前
+ * 指距变化超过两倍 touch slop（同 `ScaleGestureDetector` 的 span slop）才算手势成立；成立之前
  * 不消费，单指手势与滚动不受影响，成立之后每个事件都在 Initial pass 吃掉，滚动列插不进来。
- * 进度按收拢的指距线性换算，逐事件经 [onProgress] 给出；抬手（或多出第三根手指）时经 [onEnd]
- * 交代结果：进不进、此刻进度、松手时进度的速度（每秒，向编辑态为正），余下那段由弹簧带着它走完。
+ * 进度与编辑态动画同一坐标系（0 = 常规态，1 = 编辑态），逐事件经 [onProgress] 给出；
+ * 抬手（或多出第三根手指）时经 [onEnd] 交代结果：切不切换、此刻进度、松手时进度的速度
+ * （每秒，向编辑态为正、向常规态为负），余下那段由弹簧带着它走完。
  */
 @Composable
-internal fun Modifier.pinchInToEdit(
+internal fun Modifier.pinchToToggleEdit(
     enabled: Boolean,
-    /** 第二根手指落下（还不知道是不是捏合）：让页面趁画面静止先把编辑态备好。 */
+    /** 当前是否处于可见编辑态：决定检测向内捏（进入）还是向外张（退出）。 */
+    editing: Boolean,
+    /** 读取当前屏幕实际显示进度，用于双指接管正在回弹的弹簧时平滑续接。 */
+    currentProgress: () -> Float = { if (editing) 1f else 0f },
+    /** 常规态第二根手指落下（还不知道是不是捏合）：让页面趁画面静止先把编辑态备好。 */
     onArm: () -> Unit,
     /** 手指都抬起了也没捏成：撤掉 [onArm] 备下的。捏成了走 [onEnd]，不再调它。 */
     onDisarm: () -> Unit,
     onProgress: (Float) -> Unit,
-    onEnd: (commit: Boolean, progress: Float, velocity: Float) -> Unit,
+    onEnd: (exiting: Boolean, commit: Boolean, progress: Float, velocity: Float) -> Unit,
 ): Modifier {
+    val currentOnProgressRead by rememberUpdatedState(currentProgress)
     val currentOnArm by rememberUpdatedState(onArm)
     val currentOnDisarm by rememberUpdatedState(onDisarm)
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnEnd by rememberUpdatedState(onEnd)
     if (!enabled) return this
-    return pointerInput("pinchInToEdit") {
+    return pointerInput("pinchToToggleEdit", editing) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val spanSlop = viewConfiguration.touchSlop * 2
             var start = 0f
             var started = false
             var armed = false
-            var progress = 0f
+            var baseProgress = if (editing) 1f else 0f
+            var progress = baseProgress
             var velocity = 0f
             var lastTime = 0L
             var fingersDown = true
+            var id0: androidx.compose.ui.input.pointer.PointerId? = null
+            var id1: androidx.compose.ui.input.pointer.PointerId? = null
             // null = 还没交代结果；被系统抢走时在 finally 里按弹回交代
             var commit: Boolean? = null
             try {
@@ -299,8 +364,16 @@ internal fun Modifier.pinchInToEdit(
                     if (started) event.changes.forEach { it.consume() }
                     if (pressed.size != 2) {
                         if (started) {
-                            // 抬手按进度或速度定；多出第三根手指一律弹回
-                            commit = pressed.size < 2 && (progress >= PINCH_COMMIT || velocity >= PINCH_FLING)
+                            if (pressed.size < 2) {
+                                val tracked = event.changes.filter { it.id == id0 || it.id == id1 }
+                                val (rp, rv) = refreshReleaseState(tracked, editing, start, baseProgress, progress, lastTime)
+                                progress = rp
+                                velocity = rv
+                                commit = shouldCommitPinch(editing, progress, velocity)
+                            } else {
+                                // 多出第三根手指一律弹回
+                                commit = false
+                            }
                         } else if (pressed.isEmpty()) {
                             return@awaitEachGesture
                         } else {
@@ -311,25 +384,26 @@ internal fun Modifier.pinchInToEdit(
                     val span = (pressed[0].position - pressed[1].position).getDistance()
                     if (start == 0f) {
                         start = span
-                        if (!armed) {
+                        if (!editing && !armed) {
                             armed = true
                             currentOnArm()
                         }
                         continue
                     }
                     if (!started) {
-                        if (start - span <= spanSlop) continue
+                        val delta = if (editing) span - start else start - span
+                        if (delta <= spanSlop) continue
                         started = true
-                        // 从成立这一刻重新起算，进度从 0 开始、不跳
+                        // 从成立这一刻重新起算，并续接屏幕当前的实际进度，避免打断回弹弹簧时跳变
                         start = span
+                        id0 = pressed[0].id
+                        id1 = pressed[1].id
+                        baseProgress = currentOnProgressRead()
+                        progress = baseProgress
                         lastTime = pressed[0].uptimeMillis
                         event.changes.forEach { it.consume() }
                     }
-                    // 起手时整页的缩放就是指距的比例（合拢几成缩几成），越往里越费劲，平滑地贴向最小值：
-                    // 一条指数曲线，起点斜率为 1，中途没有拐点
-                    val room = 1f - PINCH_MIN_SCALE
-                    val shown = 1f - room * (1f - kotlin.math.exp(-(1f - span / start).coerceAtLeast(0f) / room))
-                    val now = ((1f - shown) / (1f - EDIT_BOARD_SCALE)).coerceAtLeast(0f)
+                    val now = computePinchProgress(editing, span, start, baseProgress)
                     val time = pressed[0].uptimeMillis
                     if (time > lastTime) {
                         velocity = (now - progress) / (time - lastTime)
@@ -340,7 +414,7 @@ internal fun Modifier.pinchInToEdit(
                 }
             } finally {
                 if (started) {
-                    currentOnEnd(commit == true, progress, (velocity * 1000f).coerceIn(-8f, 8f))
+                    currentOnEnd(editing, commit == true, progress, (velocity * 1000f).coerceIn(-8f, 8f))
                 } else if (armed) {
                     currentOnDisarm()
                 }

@@ -128,7 +128,7 @@ internal class EditMotion(on: Boolean) {
     var pinch by mutableFloatStateOf(Float.NaN)
     // 捏合可以捏得比编辑态小得多（进度远大于 1），那一截只给整页缩放用；卡片、压暗最多按略过头算
     val boardProgress: () -> Float = { if (pinch.isNaN()) editAnim.value else pinch }
-    val editProgress: () -> Float = { boardProgress().coerceAtMost(EDIT_PROGRESS_CAP) }
+    val editProgress: () -> Float = { boardProgress().coerceIn(0f, EDIT_PROGRESS_CAP) }
     // 装饰进度（角标、把手、组头按钮、无名组标题区）：不跟手，编辑态一切换就自己走完
     val chromeAnim = Animatable(if (on) 1f else 0f)
     val chromeProgress: () -> Float = { chromeAnim.value }
@@ -142,29 +142,42 @@ internal class EditMotion(on: Boolean) {
     // 松手时就只剩起动画，不再有重活。没捏成就悄悄撤掉
     var armed by mutableStateOf(false)
 
-    /** 捏合松手：[commit] 为真就进编辑态，否则回弹到常规态；松手这一帧整页弹簧就带着手指的速度在走。 */
-    suspend fun settlePinch(commit: Boolean, progress: Float, velocity: Float, editing: HomeEditState, stored: HomeLayout) {
+    /** 捏合松手：[exiting] 为真表示编辑态向外张；[commit] 为真就切换状态，否则弹回原状态。 */
+    suspend fun settlePinch(
+        exiting: Boolean,
+        commit: Boolean,
+        progress: Float,
+        velocity: Float,
+        editing: HomeEditState,
+        stored: HomeLayout,
+        onSaveAndQuit: () -> Unit,
+    ) {
         // 动画值先接到手指松开的位置，再交还给它：中间没有一帧跳变
         editAnim.snapTo(progress)
         pinch = Float.NaN
-        // 回弹的初速度：已经捏过头就从零起步、直接往回弹；没捏满的才带一点手上的速度。
-        // 不然快捏时弹簧会顺着手势再往里冲一大截，松手反而先缩一下再弹回
-        val start = when {
-            !commit -> velocity.coerceIn(-3f, 0f)
-            progress >= 1f -> 0f
-            else -> velocity.coerceIn(0f, 3f)
+        val toEdit = if (exiting) !commit else commit
+        val target = if (toEdit) 1f else 0f
+        // 回弹的初速度：已经越过目标就从零起步、直接往回弹；没拉满的才带一点手上的速度。
+        // 不然快捏/快张时弹簧会顺着手势再往外冲一大截，松手反而先跑过头再弹回
+        val start = if (toEdit) {
+            if (progress >= 1f) 0f else velocity.coerceIn(0f, 3f)
+        } else {
+            if (progress <= 0f) 0f else velocity.coerceIn(-3f, 0f)
         }
         if (commit) {
-            // 编辑态的重组在两指落下时就做完了（见 onArm），这里只是把装饰放出来：
-            // 回弹和装饰同一帧起步，松手这一刻没有重活
-            if (!editing.on) editing.begin(stored)
             pinchSettling[0] = true
-            armed = false
+            if (exiting) {
+                onSaveAndQuit()
+            } else {
+                // 编辑态的重组在两指落下时就做完了（见 onArm），这里只是把装饰放出来：
+                // 回弹和装饰同一帧起步，松手这一刻没有重活
+                if (!editing.on) editing.begin(stored)
+                armed = false
+            }
         }
-        // 回弹按帧步进、每帧最多算 20 毫秒：进编辑态后主线程还会连卡几帧，按真实时间走的
+        // 回弹按帧步进、每帧最多算 20 毫秒：进/出编辑态后主线程还会连卡几帧，按真实时间走的
         // 弹簧会在卡顿里走完大半程，画面一恢复就一步跨到头、再弹回来——看着就是跳一下。
         // 步进的弹簧卡住时原地等，恢复后接着走
-        val target = if (commit) 1f else 0f
         val epoch = ++editSettleEpoch[0]
         val omega = (2 * kotlin.math.PI / PINCH_SETTLE_RESPONSE).toFloat()
         // 从捏得很深的地方弹回来路程长，同样的阻尼会往回冲过头一大截：路远就压稳些
@@ -1126,12 +1139,12 @@ internal class CardGroupBoard(
         motion.pinch = progress
     }
 
-    fun onPinchEnd(commit: Boolean, progress: Float, velocity: Float, haptic: HapticFeedback) {
+    fun onPinchEnd(exiting: Boolean, commit: Boolean, progress: Float, velocity: Float, haptic: HapticFeedback) {
         if (commit) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         // 不经调度、当场起步：松手这一帧整页的弹簧就带着手指的速度在走；
-        // 进编辑态也在这一刻，装饰从这里才开始出场
+        // 进/出编辑态也在这一刻，装饰从这里开始出场/收起
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            motion.settlePinch(commit, progress, velocity, editing, stored)
+            motion.settlePinch(exiting, commit, progress, velocity, editing, stored, ::saveAndQuitEdit)
         }
     }
 
@@ -1202,11 +1215,13 @@ internal fun CardGroupBoard.gestureModifier(
         onMove = { viewport -> session.move(viewport) },
         onUp = this::onGestureUp,
         onCancel = this::onGestureCancel,
-    ).pinchInToEdit(
-        enabled = !searching && (!editing.on || motion.armed),
+    ).pinchToToggleEdit(
+        enabled = !searching,
+        editing = editShown,
+        currentProgress = motion.boardProgress,
         onArm = this::armEdit,
         onDisarm = this::disarmEdit,
         onProgress = this::onPinchProgress,
-        onEnd = { commit, progress, velocity -> onPinchEnd(commit, progress, velocity, haptic) },
+        onEnd = { exiting, commit, progress, velocity -> onPinchEnd(exiting, commit, progress, velocity, haptic) },
     )
 }
