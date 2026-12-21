@@ -139,7 +139,7 @@ internal fun EditorialMasthead(
                         Text(
                             "第 $weekNumber 周",
                             fontSize = 12.sp,
-                            color = if (LocalIsDarkTheme.current) lerp(HomeSeal.Red, ink, 0.35f) else HomeSeal.Red,
+                            color = if (LocalIsDarkTheme.current) lerp(MASTHEAD_WEEK_RED, ink, 0.35f) else MASTHEAD_WEEK_RED,
                             maxLines = 1,
                         )
                     }
@@ -607,6 +607,9 @@ internal val EDITORIAL_RADIUS = 24.dp
 
 /** 教学周超过这个数就不显示（假期或学期没对上）。 */
 internal const val MAX_TEACHING_WEEK = 25
+
+/** 刊头「第 N 周」的朱砂红；深色模式在调用处向正文色混白提亮。 */
+private val MASTHEAD_WEEK_RED = Color(0xFFB2362B)
 
 /** `¥42.50` —— 自己拼两位小数。 */
 internal fun yuanText(value: Float): String {
