@@ -53,6 +53,21 @@ object LibraryLog {
 
     private fun store(account: String?) = keyValueStore("library_log${AccountContext.suffixFor(account)}")
 
+    fun clearAccount(account: String?) = synchronizedBlock(lock) {
+        store(account).clear()
+        lastMark.remove(account.orEmpty())
+        lastCards.remove(account.orEmpty())
+        Unit
+    }
+
+    interface MarkBackend {
+        fun last(store: String): LibraryMark?
+        fun append(store: String, mark: LibraryMark, oldestExclusive: Long, limit: Int): Boolean
+    }
+
+    @kotlin.concurrent.Volatile
+    var markBackend: MarkBackend? = null
+
     fun recordCards(account: String?, cards: List<LibraryCard>, now: Long = Clock.System.now().toEpochMilliseconds()) {
         if (cards.isEmpty()) return
         val id = account.orEmpty()
@@ -80,7 +95,13 @@ object LibraryLog {
     ) {
         val id = account.orEmpty()
         synchronizedBlock(lock) {
-            val last = if (lastMark.containsKey(id)) lastMark[id] else readMarks(account).lastOrNull().also { lastMark[id] = it }
+            val backend = markBackend
+            val name = "library_log${AccountContext.suffixFor(account)}"
+            val last = if (lastMark.containsKey(id)) lastMark[id] else {
+                val previous = if (backend == null) readMarks(account).lastOrNull() else backend.last(name)
+                lastMark[id] = previous
+                previous
+            }
             val mark = if (seat.isNullOrBlank()) {
                 // 没有预约：只在上一条还是进行中时补一条「结束」
                 if (last == null || last.status == ENDED) return@synchronizedBlock
@@ -91,8 +112,12 @@ object LibraryLog {
             if (last != null && last.area == mark.area && last.seat == mark.seat && last.status == mark.status && last.desk == mark.desk) {
                 return@synchronizedBlock
             }
-            val list = (readMarks(account).filter { now - it.at < KEEP_MS } + mark).takeLast(MAX_MARKS)
-            store(account).putString(KEY_MARKS, AppJson.encodeToString(list))
+            if (backend?.append(name, mark, now - KEEP_MS, MAX_MARKS) != true) {
+                // 只读界面可把损坏记录显示为空，写入时必须保留原文，且不能缓存未写入的状态。
+                val previous = readMarksOrNull(account) ?: return@synchronizedBlock
+                val list = (previous.filter { now - it.at < KEEP_MS } + mark).takeLast(MAX_MARKS)
+                store(account).putString(KEY_MARKS, AppJson.encodeToString(list))
+            }
             lastMark[id] = mark
         }
     }
@@ -100,8 +125,10 @@ object LibraryLog {
     fun readCards(account: String?): List<LibraryCard> =
         runCatching { AppJson.decodeFromString<List<LibraryCard>>(store(account).getString(KEY_CARDS) ?: "[]") }.getOrDefault(emptyList())
 
-    fun readMarks(account: String?): List<LibraryMark> =
-        runCatching { AppJson.decodeFromString<List<LibraryMark>>(store(account).getString(KEY_MARKS) ?: "[]") }.getOrDefault(emptyList())
+    fun readMarks(account: String?): List<LibraryMark> = readMarksOrNull(account).orEmpty()
+
+    private fun readMarksOrNull(account: String?): List<LibraryMark>? =
+        runCatching { AppJson.decodeFromString<List<LibraryMark>>(store(account).getString(KEY_MARKS) ?: "[]") }.getOrNull()
 
     private fun dateBefore(now: Long, ms: Long): String =
         kotlin.time.Instant.fromEpochMilliseconds(now - ms).toString().take(10)

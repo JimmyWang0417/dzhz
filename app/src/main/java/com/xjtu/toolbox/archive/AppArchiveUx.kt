@@ -5,6 +5,9 @@ import android.net.Uri
 import com.xjtu.toolbox.BuildConfig
 import com.xjtu.toolbox.account.AccountStore
 import com.xjtu.toolbox.data.AppDatabase
+import com.xjtu.toolbox.data.readSessionIndex
+import com.xjtu.toolbox.data.recordPreferenceNames
+import com.xjtu.toolbox.data.recordPreferences
 import com.xjtu.toolbox.platform.Log
 import java.io.File
 
@@ -20,14 +23,20 @@ object AppArchiveUx {
         if (path.isDirectory) ArchiveIo.readDirectory(path) else ArchiveIo.unzip(path.readBytes())
     }.getOrNull()
 
+    /** 已迁移的数据可能没有对应的 XML。导入预览与导出共用同一份旧格式投影。 */
+    internal fun stores(context: Context) = AndroidPrefsBackend(
+        prefsOf = { name -> recordPreferences(context, name) },
+        namesOf = { (archiveStoreBackend().storeNames() + recordPreferenceNames()).distinct() },
+    )
+
     /** 端内 → 完整档案字节映射（导出动作的核心；只读端内，不写任何 store / Room 数据）。 */
     suspend fun exportArchive(context: Context): Map<String, String> {
         val db = AppDatabase.getInstance(context)
         val accounts = AppArchiveHost.accountsFrom(AccountStore().list())
         return AppArchiveHost.buildArchive(
             db = db,
-            backend = archiveStoreBackend(),
-            filesBackend = archiveFileBackend(),
+            backend = stores(context),
+            filesBackend = AndroidFileBackend(context.filesDir, context.cacheDir, ::readSessionIndex),
             accounts = accounts,
             appVersion = appVersionText(),
         )

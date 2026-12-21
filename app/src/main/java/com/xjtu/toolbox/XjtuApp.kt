@@ -59,6 +59,11 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        // attachBaseContext 阶段系统还没发布 Application，冷启动导入和回退都可能提前打开 Room。
+        val storageContext = object : android.content.ContextWrapper(base) {
+            override fun getApplicationContext(): Context = base.applicationContext ?: this
+        }
+        com.xjtu.toolbox.data.installRecordStorage(storageContext, BuildConfig.EXPORT_LEGACY_RECORDS)
         com.xjtu.toolbox.dev.DemoOptions.restore(base)
         // 进程里最早的钩子，早于所有 ContentProvider（WorkManager 自动初始化后可能立刻
         // 跑 Worker）和 onCreate。换包后的旧格式缓存必须在任何代码读到它之前清掉，见方法注释。
@@ -70,7 +75,7 @@ class XjtuApp : Application(), coil3.SingletonImageLoader.Factory {
             com.xjtu.toolbox.data.CredentialStore.FILE_NAME,
         )
         // 统一存档的一次性导入：有档案才跑；坏档案写第一笔之前就失败，顺序必须在换包清理之后。
-        com.xjtu.toolbox.archive.AppArchiveUx.maybeImportPendingArchive(base)
+        com.xjtu.toolbox.archive.AppArchiveUx.maybeImportPendingArchive(storageContext)
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)

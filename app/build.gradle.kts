@@ -30,6 +30,8 @@ android {
     }
 
     defaultConfig {
+        // 回退过渡包：首次启动先把已迁移的最新记录导回旧版，再使用旧存储。
+        buildConfigField("boolean", "EXPORT_LEGACY_RECORDS", providers.gradleProperty("exportLegacyRecords").orNull.toBoolean().toString())
         applicationId = "com.xjtu.toolbox"
         // Android 12 起可装；低于 Android 15 时玻璃特效统一退回朴素外观（见 GlassSupport），PDF 取文字不可用
         minSdk = 31

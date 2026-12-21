@@ -35,6 +35,16 @@ class AgentSessionStoreJvmTest {
     }
 
     @Test
+    fun `索引路径存在但不可读取时仍能从正文恢复会话`() {
+        val sessions = store()
+        val session = sessions.create()
+        val index = File(dir(), "index.json")
+        check(index.delete() && index.mkdir())
+        assertEquals(session.id, sessions.list().single().id)
+        assertNotNull(sessions.load(session.id))
+    }
+
+    @Test
     fun `新会话落在同名目录与同名文件里`() {
         val session = store().create()
 

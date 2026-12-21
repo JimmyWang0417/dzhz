@@ -44,7 +44,7 @@ object LmsDownloadStore {
         publishedOnly: Boolean,
         includeOlderZyxf: Boolean,
     ): List<LmsDownloadRecord>? {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = com.xjtu.toolbox.data.recordPreferences(context, PREFS)
             .getString(KEY_RECORDS, "[]") ?: "[]"
         val stored = runCatching {
             val array = JSONArray(raw)
@@ -210,7 +210,7 @@ object LmsDownloadStore {
                     .put("zyxfFileId", record.zyxfFileId)
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        com.xjtu.toolbox.data.recordPreferences(context, PREFS)
             .edit()
             .putString(KEY_RECORDS, array.toString())
             .apply()
