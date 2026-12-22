@@ -30,10 +30,12 @@ const indexSource = withoutImports(readSource('pages/Index.ets'))
   // The only method removed is the ArkUI declarative builder.
   .replace(/^  build\(\)\s*\{[\s\S]*?^  \}$/m, '')
 const gameSource = baseline ? '' : withoutImports(readSource('pages/LocalGame.ets')).replace(/^export /gm, '')
-const webFiles = baseline ? '' : withoutImports(readSource('pages/WebFiles.ets')).replace(/^export /gm, '')
-const corners = baseline ? '' : withoutImports(readSource('pages/WindowCorners.ets')).replace(/^export /gm, '')
-const historySource = baseline ? '' : withoutImports(readSource('pages/WebHistory.ets')).replace(/^export /gm, '')
-const index = new Script(stripTypeScriptTypes([corners, webFiles, gameSource, historySource, indexSource].join('\n')) + '\nnew Index()', { filename: 'Index.ets' })
+const locationLeaseSource = baseline ? '' : withoutImports(readSource('pages/WebLocationLease.ets'))
+  .replace(/^export /gm, '')
+const index = new Script(
+  stripTypeScriptTypes(locationLeaseSource + '\n' + gameSource + '\n' + indexSource) + '\nnew Index()',
+  { filename: 'Index.ets' },
+)
 
 function fakeClock() {
   const timers = new Map()
@@ -74,22 +76,13 @@ function fakeClock() {
 }
 
 function setup({
-  locationAccess,
-  selectDocuments,
-  configCookieSync = () => {},
-  screen = {},
-  beforeStorageClear = () => {},
   wakeOnSubscribe = true,
   failSubscribe = false,
   fileOperation,
   calendarSyncPermission = async () => '',
-  startAbility = async () => {},
   writeCalendarEvent = async () => '',
   microphone = async () => 'denied',
   scheduleNotice = class { reset() {} },
-  syncLocalReminders,
-  backgroundTransfer = class { active = false; clear() {} },
-  openLink = async () => {},
 } = {}) {
   const clock = fakeClock()
   const queue = []
@@ -98,7 +91,6 @@ function setup({
   const deviceRequests = []
   const privacyResets = []
   const replies = []
-  const radii = []
   const palette = []
   const toasts = []
   let subscribeCalls = 0
@@ -109,21 +101,13 @@ function setup({
     for (const [token, callback] of subscriptions) notifications.set(token, callback)
   }
   const native = {
-    launchGeneration: () => 0,
-    launch: (generation, shared, value) => {
-      assert.equal(generation, native.launchGeneration())
-      replies.push([0, shared ? 2 : 1, value])
-    },
-    readSession: () => '',
     create: () => ({ onPageShow() {}, onPageHide() {}, onBackPress: () => false }),
-    webCanClose: () => true,
-    webAllowsViewport: () => true,
     webBackSteps: history => JSON.parse(history).length ? 1 : 0,
     read() {
       reads++
       return queue.shift() ?? ''
     },
-    receive: (...reply) => (reply[0] === 0 && reply[1] === 50 ? palette : reply[0] === 0 && reply[1] === 51 ? radii : replies).push(reply),
+    receive: (...reply) => (reply[0] === 0 && reply[1] === 50 ? palette : replies).push(reply),
     subscribe(callback) {
       if (failSubscribe) throw new Error('subscription failed')
       subscriptions.set(++subscribeCalls, callback)
@@ -135,21 +119,7 @@ function setup({
       notifications.delete(token)
     },
   }
-  let documentId = 0
   const context = createContext({
-    util: { generateRandomUUID: () => 'fixture-' + ++documentId },
-    deviceInfo: { sdkApiVersion: screen.api ?? 22 }, display: screen.display,
-    notificationManager: { isNotificationEnabledSync: () => true },
-    abilityAccessCtrl: { createAtManager: () => locationAccess, GrantStatus: { PERMISSION_GRANTED: 0 } },
-    FileSelectorMode: { FileOpenMode: 0, FileOpenMultipleMode: 1 },
-    uniformTypeDescriptor: {
-      getUniformDataTypeByMIMEType(type) {
-        if (type !== 'application/pdf') throw Error('unknown type')
-        return 'fixture.pdf'
-      },
-      getTypeDescriptor: id => ({ filenameExtensions: id === 'fixture.pdf' ? ['.pdf'] : [] }),
-    },
-    picker: { DocumentViewPicker: class { select(options) { return selectDocuments(options) } } },
     $r: name => name,
     ColorMetrics: { resourceColor(value) {
       if (value === 'sys.color.brand') return { alpha: 255, red: 10, green: 20, blue: 30 }
@@ -163,9 +133,6 @@ function setup({
     MicrophonePermission: class { ensure = microphone },
     DeviceVerification: class { cancel() {} },
     ScheduleNotice: scheduleNotice,
-    syncLocalReminders,
-    BackgroundTransfer: backgroundTransfer,
-    WebLocationLease: class { watch() {} close() {} invalidate() {} async retry() {} },
     VideoSurfaces: class { visibility() {} destroy() {} },
     VideoWindow: class { update() {} },
     registerVideoSurface() {},
@@ -182,13 +149,6 @@ function setup({
     queueMicrotask,
     Date: class extends Date {
       static now() { return clock.now }
-    },
-    WebDownloads: class {
-      attach(controller, context, allows, name, finish, failed) {
-        Object.assign(this, { controller, allows, name, finish, failed })
-      }
-      clear() { this.cleared = true }
-      abort() { this.aborted = true }
     },
     webview: {
       WebviewController: class {
@@ -207,8 +167,8 @@ function setup({
         }
         backOrForward(steps) { this.historyDepth += steps }
       },
-      WebCookieManager: { configCookieSync, clearAllCookiesSync: incognito => privacyResets.push(['cookies', incognito]) },
-      WebStorage: { deleteAllData: incognito => { beforeStorageClear(); privacyResets.push(['storage', incognito]) } },
+      WebCookieManager: { clearAllCookiesSync: incognito => privacyResets.push(['cookies', incognito]) },
+      WebStorage: { deleteAllData: incognito => privacyResets.push(['storage', incognito]) },
     },
     systemShare: { getSharedData: want => want.data },
     deviceOperation: (_, op) => {
@@ -222,11 +182,11 @@ function setup({
   Object.assign(context, launchModule)
   const page = index.runInContext(context)
   page.getUIContext = () => ({
-    getHostContext: () => ({ windowStage: screen.stage, filesDir: '/fixture', openLink, startAbility, applicationInfo: { accessTokenId: 99 } }),
+    getHostContext: () => ({ filesDir: '/fixture' }),
     getPromptAction: () => ({ showToast: ({ message }) => toasts.push([clock.now, message]) }),
   })
   return {
-    page, clock, replies, radii, palette, toasts, deviceRequests, privacyResets, subscriptions, native,
+    page, clock, replies, palette, toasts, deviceRequests, privacyResets, subscriptions, native,
     get subscribeCalls() { return subscribeCalls },
     get reads() { return reads },
     get wakeups() { return wakeups },
@@ -488,7 +448,7 @@ if (baseline) {
     assert.deepEqual(host.replies, [])
     assert.equal(host.page.onBackPress(), true)
     await host.flush()
-    assert.deepEqual(host.replies, [[1, 1, ''], [0, 2, JSON.stringify(['fixture share'])]])
+    assert.deepEqual(host.replies, [[1, 1, ''], [0, 2, 'fixture share']])
     assert.equal(host.page.onBackPress(), false)
     await host.flush()
     assert.equal(host.replies.length, 2)
@@ -504,7 +464,6 @@ if (baseline) {
         getRecords: () => [
           { utd: 'general.plain-text', content: 'Fixture title' },
           { utd: 'general.hyperlink', content: 'https://fixture.invalid/link' },
-          { utd: 'general.plain-text', content: ' https://fixture.invalid/link ' },
           { utd: 'general.hyperlink', content: url },
         ],
       },
@@ -514,24 +473,9 @@ if (baseline) {
     await host.acceptView(url)
     await host.flush()
     assert.deepEqual(host.replies, [
-      [0, 2, JSON.stringify(['Fixture title', 'https://fixture.invalid/link', url])],
+      [0, 2, 'Fixture title\nhttps://fixture.invalid/link\n' + url],
       [0, 1, url],
     ])
-  })
-
-  test('large share records reach Kotlin intact while NULs and overlong deep links stay blocked', async () => {
-    const host = setup()
-    host.show()
-    for (const length of [8193, 30000, 30001, 60000]) {
-      const text = '文'.repeat(length)
-      await host.acceptShare(sharedData(text))
-      await host.flush()
-      assert.deepEqual(host.replies.at(-1), [0, 2, JSON.stringify([text.slice(0, 32768)])])
-    }
-    await host.acceptShare(sharedData('left\0right'))
-    await host.acceptView('xjtu://' + 'x'.repeat(2048))
-    await host.flush()
-    assert.equal(host.replies.length, 4)
   })
 
   test('a non-view Want cannot open an xjtu deep link', async () => {
@@ -604,100 +548,7 @@ if (baseline) {
     await host.flush()
     await host.acceptWant({ action: 'ohos.want.action.sendData', data: sharedData('material'), parameters })
     await host.flush()
-    assert.deepEqual(host.replies, [[0, 1, 'xjtu://schedule'], [0, 2, JSON.stringify(['material'])]])
-  })
-
-  test('two shares behind a Web surface drain in receipt order, even if ShareKit resolves backwards', async () => {
-    const host = setup()
-    host.show()
-    host.enqueue(web(1))
-    await host.flush()
-    const first = Promise.withResolvers()
-    const pending = host.acceptShare(first.promise)
-    await host.acceptShare(sharedData('second'))
-    await host.flush()
-    assert.deepEqual(host.replies, [])
-    first.resolve(sharedData('first'))
-    await pending
-    assert.equal(host.page.onBackPress(), true)
-    await host.flush()
-    assert.deepEqual(host.replies, [[1, 1, ''], [0, 2, '["first"]'], [0, 2, '["second"]']])
-    assert.equal(host.clock.pending, 0)
-  })
-
-  test('a failed ShareKit read unblocks later shares and does not busy-poll while pending', async () => {
-    const host = setup()
-    host.show()
-    const first = Promise.withResolvers()
-    const pending = host.acceptShare(first.promise)
-    await host.acceptShare(sharedData('second'))
-    await host.flush()
-    assert.deepEqual(host.replies, [])
-    assert.equal(host.clock.pending, 1) // a single deadline, no periodic wakeups
-    const callbacks = host.clock.callbacks
-    host.clock.advance(10_000)
-    assert.equal(host.clock.callbacks, callbacks)
-    first.reject(new Error('cancel'))
-    await pending
-    await host.flush()
-    assert.equal(host.clock.pending, 0)
-    assert.deepEqual(host.replies, [[0, 2, '["second"]']])
-  })
-
-  test('a stalled ShareKit read times out once and a late reply cannot rejoin the queue', async () => {
-    const host = setup()
-    host.show()
-    const first = Promise.withResolvers()
-    const pending = host.acceptShare(first.promise)
-    await host.acceptShare(sharedData('second'))
-    await host.flush()
-    host.clock.advance(14_999)
-    assert.deepEqual(host.replies, [])
-    host.clock.advance(1)
-    await pending
-    await host.flush()
-    assert.deepEqual(host.replies, [[0, 2, '["second"]']])
-    assert.equal(host.clock.pending, 0)
-    first.resolve(sharedData('expired'))
-    await host.flush()
-    assert.equal(host.replies.length, 1)
-  })
-
-  test('evicting a blocked head releases the ready deliveries even when the new tail stalls', async () => {
-    const host = setup()
-    host.show()
-    const first = Promise.withResolvers()
-    const pending = host.acceptShare(first.promise)
-    for (let i = 0; i < 31; i++) await host.acceptShare(sharedData(String(i)))
-    await host.flush()
-    assert.deepEqual(host.replies, [])
-    const last = Promise.withResolvers()
-    const tail = host.acceptShare(last.promise)
-    await pending
-    await host.flush()
-    assert.deepEqual(host.replies, Array.from({ length: 31 }, (_, i) => [0, 2, JSON.stringify([String(i)])]))
-    assert.equal(host.clock.pending, 1)
-    first.resolve(sharedData('evicted'))
-    last.resolve(sharedData('last'))
-    await tail
-    await host.flush()
-    assert.equal(host.replies.length, 32)
-    assert.deepEqual(host.replies.at(-1), [0, 2, '["last"]'])
-    assert.equal(host.clock.pending, 0)
-  })
-
-  test('switching account drops staged and in-flight shares before opening the new inbox', async () => {
-    const host = setup()
-    host.show()
-    await host.acceptShare(sharedData('ready'))
-    const slow = Promise.withResolvers()
-    const pending = host.acceptShare(slow.promise)
-    host.native.launchGeneration = () => 2
-    await host.acceptShare(sharedData('new account'))
-    slow.resolve(sharedData('late'))
-    await pending
-    await host.flush()
-    assert.deepEqual(host.replies, [[0, 2, '["new account"]']])
+    assert.deepEqual(host.replies, [[0, 1, 'xjtu://schedule'], [0, 2, 'material']])
   })
 
   test('a newer foreground view intent wakes the host and supersedes a slow share', async () => {
@@ -714,501 +565,6 @@ if (baseline) {
     await host.flush()
     assert.equal(host.replies.length, 1)
     assert.equal(host.wakeups, 0)
-  })
-
-  test('session delivery is ephemeral, private and cleared on browser replacement', async () => {
-    const writes = []
-    const host = setup({ configCookieSync: (...args) => writes.push(args) })
-    const line = 'session=synthetic; Path=/; Secure; HttpOnly; SameSite=Strict'
-    host.native.readSession = (id, url) => id === 1 && url === web(1).value ? JSON.stringify([{ url, line }]) : ''
-    host.show()
-    host.enqueue({ ...web(1), body: webArea({ isolated: true }) })
-    await host.flush()
-    assert.deepEqual(writes, [[web(1).value, line, true, true]])
-    assert.equal(JSON.stringify(host.page.webRequests).includes('synthetic'), false)
-    host.enqueue(web(2))
-    await host.flush()
-    assert.equal(writes.length, 1)
-    assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true], ['cookies', true], ['storage', true]])
-    host.page.closeWeb(true)
-    assert.equal(host.replies.some(row => JSON.stringify(row).includes('synthetic')), false)
-  })
-
-  test('private cookies stay bound to their issuer and a malformed batch writes nothing', async () => {
-    const writes = []
-    const host = setup({ configCookieSync: (...args) => writes.push(args) })
-    const url = 'https://login.xjtu.edu.cn/cas/login'
-    const line = 'TGC=synthetic; Path=/cas; Secure; HttpOnly; SameSite=Strict'
-    const request = { ...web(1), body: webArea({ isolated: true }) }
-    host.native.readSession = () => JSON.stringify([{ url, line }])
-    host.show()
-    host.enqueue(request)
-    await host.flush()
-    assert.deepEqual(writes, [[url, line, true, true]])
-    assert.notEqual(request.value, url)
-    for (const bad of [
-      { url: 'https://login.xjtu.edu.cn.example.org/cas/login', line },
-      { url, line: line.replace('Path=', 'Domain=xjtu.edu.cn; Path=') },
-      { url, line: line.replace('Secure;', '') },
-    ]) {
-      host.native.readSession = () => JSON.stringify([{ url, line }, bad])
-      host.enqueue({ ...request, id: request.id + 1 })
-      await host.flush()
-      request.id++
-      assert.equal(writes.length, 1)
-    }
-    host.page.closeWeb(true)
-    assert.equal(JSON.stringify(host.replies).includes('synthetic'), false)
-  })
-
-  test('failed private cookie import clears partial data before web login, static links never import', async () => {
-    const host = setup({ configCookieSync: () => { throw new Error('synthetic') } })
-    let reads = 0
-    host.native.readSession = () => { reads++; return JSON.stringify([{ url: web(1).value, line: 'session=fixture; Path=/; Secure; HttpOnly; SameSite=Strict' }]) }
-    host.show()
-    host.enqueue({ ...web(1), body: webArea({ isolated: true }) })
-    await host.flush()
-    assert.equal(host.page.webRequests[0]?.id, 1)
-    assert.equal(host.privacyResets.length, 4)
-    host.enqueue({ ...web(2), body: webArea({ staticLink: true }) })
-    await host.flush()
-    assert.equal(reads, 1)
-    assert.equal(host.privacyResets.length, 6)
-  })
-
-  test('explicit campus port is limited to isolated directory pages', async () => {
-    const host = setup()
-    host.show()
-    for (const staticLink of [false, true]) {
-      host.enqueue({ ...web(1), value: 'https://fixture.xjtu.edu.cn:443/notice', body: webArea({ staticLink }) })
-      await host.flush()
-      assert.equal(host.page.webRequests.length, 0)
-    }
-  })
-
-  test('official pages clear incognito data on destruction even after manual login', async () => {
-    for (const payload of ['', JSON.stringify([{ url: web(1).value, line: 'session=fixture; Path=/; Secure; HttpOnly; SameSite=Strict' }])]) {
-      const host = setup()
-      host.native.readSession = () => payload
-      host.show()
-      host.enqueue({ ...web(1), value: 'https://fixture.xjtu.edu.cn:443/notice', body: webArea({ isolated: true }) })
-      await host.flush()
-      assert.equal(host.page.webRequests.length, 1)
-      const controller = host.page.web
-      host.page.aboutToDisappear()
-      assert.equal(controller.stopped, true)
-      assert.equal(host.page.webRequests.length, 0)
-      assert.deepEqual(host.privacyResets, [['cookies', true], ['storage', true], ['cookies', true], ['storage', true]])
-    }
-  })
-
-  test('only a matching intercepted main-frame GET passes the method hint to shared navigation', async () => {
-    const host = setup()
-    host.show()
-    const item = { ...web(81), body: webArea({ isolated: true }) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const url = item.value
-    for (const [requested, method, expected] of [[url, 'POST', 11], [url + '?old', 'GET', 11], [url, 'GET', 21]]) {
-      page.requestDocument(requested, method)
-      page.beginDocument(item, url)
-      assert.deepEqual(host.replies.at(-1), [81, expected, url])
-      page.endDocument(item, url)
-      assert.deepEqual(host.replies.at(-1), [81, 14, url])
-      page.beginDocument(item, url)
-      assert.deepEqual(host.replies.at(-1), [81, 11, url])
-    }
-    page.requestDocument(url, 'GET')
-    page.clearDocument()
-    page.beginDocument(item, url)
-    assert.deepEqual(host.replies.at(-1), [81, 11, url])
-  })
-
-  test('main-frame HTTP errors never signal a successful landing and a successful retry can continue', async () => {
-    const host = setup()
-    host.show()
-    const item = { ...web(81), body: webArea({ isolated: true }) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const landing = item.value + '?item=1'
-    const url = landing + '#details'
-    const error = (status, requestUrl = landing, main = true) => ({
-      request: { isMainFrame: () => main, getRequestUrl: () => requestUrl },
-      response: { getResponseCode: () => status },
-    })
-    page.requestDocument(url, 'GET')
-    page.documentHttpError(item, error(503))
-    page.beginDocument(item, url)
-    page.endDocument(item, url)
-    assert.deepEqual(host.replies.at(-1), [81, 13, 'http'])
-    for (const status of [404, 503]) {
-      page.beginDocument(item, url)
-      page.documentHttpError(item, error(status))
-      page.endDocument(item, url)
-      assert.deepEqual(host.replies.at(-1), [81, 13, 'http'])
-    }
-    assert.equal(host.replies.some(reply => reply[1] === 14), false)
-    page.beginDocument(item, url)
-    page.documentHttpError(item, error(500, landing, false))
-    page.documentHttpError(item, error(404, item.value + '?item=2'))
-    page.documentHttpError(item, error(302))
-    page.endDocument(item, url)
-    assert.deepEqual(host.replies.at(-1), [81, 14, url])
-
-    page.beginDocument(item, url)
-    page.documentHttpError(item, error(500))
-    const replacement = web(82)
-    host.enqueue(replacement)
-    await host.flush()
-    page.beginDocument(replacement, url)
-    page.documentHttpError(item, error(500))
-    page.endDocument(item, url)
-    page.endDocument(replacement, url)
-    assert.deepEqual(host.replies.slice(-2), [[82, 11, url], [82, 14, url]])
-  })
-
-  test('only the current main document can finish or fail across redirects, retry and Back', async () => {
-    const host = setup()
-    host.show()
-    const item = { ...web(83), body: webArea({ isolated: true }) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const first = item.value
-    const landing = first + '?phase=2'
-    const error = (url, main = true) => page.documentLoadError(item, {
-      isMainFrame: () => main, getRequestUrl: () => url,
-    })
-    error(first)
-    assert.deepEqual(host.replies, [[83, 13, 'load']]) // even before the first PageBegin
-    page.beginDocument(item, first)
-    page.beginDocument(item, landing + '#section')
-    const count = host.replies.length
-    error(first)
-    error(landing, false)
-    page.endDocument(item, first)
-    assert.equal(host.replies.length, count)
-    error(landing)
-    page.web.getUrl = () => landing
-    page.web.refresh = () => {}
-    host.enqueue({ op: 'webRefresh', id: 0, value: '83' })
-    await host.flush()
-    page.endDocument(item, landing + '#section')
-    assert.deepEqual(host.replies.slice(count), [[83, 13, 'load']])
-    page.beginDocument(item, landing)
-    page.endDocument(item, landing)
-    page.endDocument(item, landing)
-    error(landing)
-    assert.deepEqual(host.replies.slice(count + 1), [[83, 11, landing], [83, 14, landing]])
-
-    page.beginDocument(item, landing)
-    page.web.getBackForwardEntries = () => ({ currentIndex: 1, getItemAtIndex: () => ({ historyUrl: first }) })
-    page.web.backOrForward = () => {}
-    assert.equal(page.onBackPress(), true)
-    page.endDocument(item, landing)
-    assert.deepEqual(host.replies.at(-1), [83, 11, landing])
-    page.beginDocument(item, first)
-    page.endDocument(item, first)
-    assert.deepEqual(host.replies.at(-1), [83, 14, first])
-  })
-
-  test('dial pad requires one direct gesture on a loaded ordinary document', async () => {
-    const host = setup()
-    host.show()
-    const item = web(45)
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    page.web.getUrl = () => item.value
-    const tap = (gesture = true, redirect = false, method = 'GET') =>
-      page.blockedLink(item, 'tel:123', gesture, redirect, method)
-    tap()
-    assert.equal(host.replies.at(-1)[1], 15)
-    page.beginDocument(item, item.value)
-    page.endDocument(item, item.value)
-    tap(false)
-    tap(true, true)
-    tap(true, false, 'POST')
-    for (const restriction of ['isolated', 'staticLink', 'locationOrigin', 'hidden']) {
-      page.browser[restriction] = true
-      tap()
-      page.browser[restriction] = false
-    }
-    assert.equal(host.replies.filter(r => r[1] === 24).length, 0)
-    tap()
-    assert.deepEqual(host.replies.at(-1), [45, 24, '1\ntel:123\n' + item.value])
-    const reply = { id: 46, op: 'webDial', value: '45', body: '1\n123' }
-    host.enqueue(reply)
-    await host.flush()
-    assert.equal(host.deviceRequests.length, 1)
-    host.deviceRequests[0]('ok')
-    await host.flush()
-    host.enqueue(reply)
-    await host.flush()
-    assert.equal(host.deviceRequests.length, 1)
-    tap()
-    page.onPageHide()
-    page.onPageShow()
-    host.enqueue({ ...reply, body: '2\n123' })
-    await host.flush()
-    tap()
-    page.requestDocument(item.value, 'GET')
-    host.enqueue({ ...reply, body: '3\n123' })
-    await host.flush()
-    assert.equal(host.deviceRequests.length, 1)
-  })
-
-  test('encoded telephone formatting requires a direct tap and cannot encode service codes', async () => {
-    const host = setup()
-    host.show()
-    const item = web(45)
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    page.web.getUrl = () => item.value
-    page.beginDocument(item, item.value)
-    page.endDocument(item, item.value)
-    const tel = 'tel:%2b86%2029%2D12345678'
-    page.blockedLink(item, tel, false, false, 'GET')
-    for (const invalid of ['tel:123%23', 'tel:%2A123', 'tel:123%0A', 'tel:%252B123', 'tel:123%3B456']) {
-      page.blockedLink(item, invalid, true, false, 'GET')
-    }
-    assert.equal(host.replies.filter(r => r[1] === 24).length, 0)
-    page.blockedLink(item, tel, true, false, 'GET')
-    assert.deepEqual(host.replies.at(-1), [45, 24, '1\n' + tel + '\n' + item.value])
-    assert.equal(host.deviceRequests.length, 0)
-    host.enqueue({ id: 46, op: 'webDial', value: '45', body: '1\n+862912345678' })
-    await host.flush()
-    assert.equal(host.deviceRequests.length, 1)
-    host.deviceRequests[0]('unavailable')
-    await host.flush()
-    assert.deepEqual(host.replies.at(-1), [46, 1, 'unavailable'])
-  })
-
-  test('intent web fallback is bound to the original tap and document, never a system launch', async () => {
-    const host = setup()
-    host.show()
-    const item = web(45)
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const loaded = []
-    page.web.getUrl = () => item.value
-    page.web.loadUrl = url => loaded.push(url)
-    const fallback = 'https://news.xjtu.edu.cn/home'
-    const link = 'intent://example/page#Intent;scheme=test;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end'
-    const tap = (gesture = true, redirect = false) => page.blockedLink(item, link, gesture, redirect, 'GET')
-    const reply = async (token, url = fallback, op = 'webFallback') => {
-      host.enqueue({ id: 46, op, value: '45', body: token + '\n' + url })
-      await host.flush()
-    }
-    page.beginDocument(item, item.value)
-    page.endDocument(item, item.value)
-    tap(false)
-    tap(true, true)
-    page.browser.isolated = true
-    tap()
-    delete page.browser.isolated
-    assert.equal(host.replies.filter(r => r[1] === 24).length, 0)
-    tap()
-    assert.deepEqual(host.replies.at(-1), [45, 24, '1\n' + link + '\n' + item.value])
-    await reply(1, '123', 'webDial')
-    tap()
-    page.onPageHide()
-    page.onPageShow()
-    await reply(2)
-    tap()
-    await reply(3, 'https://unrelated.example.org/')
-    assert.deepEqual(loaded, [])
-    tap()
-    page.setBrowserArea({ value: '45', body: webArea({ hidden: true }) })
-    page.setBrowserArea({ value: '45', body: webArea() })
-    await reply(4)
-    assert.deepEqual(loaded, [])
-    page.web.getUrl = () => item.value + '#/phone'
-    page.scopedHistory(item, page.web.getUrl())
-    tap()
-    assert.deepEqual(host.replies.at(-1), [45, 24, '5\n' + link + '\n' + page.web.getUrl()])
-    await reply(5)
-    await reply(5)
-    assert.deepEqual(loaded, [fallback])
-    assert.equal(host.deviceRequests.length, 0)
-  })
-
-  test('refused first redirect ends an origin-bound load without forwarding its target', async () => {
-    const host = setup()
-    host.show()
-    const origin = 'https://proof.example'
-    const item = { ...web(21), value: origin + '/entry',
-      body: webArea({ staticLink: true, isolated: false, downloadOrigin: origin }) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const target = 'https://other.example/landing?ticket=secret'
-    const block = (cmd = item) => page.blockedLink(cmd, target, false, true, 'GET')
-    page.requestDocument(item.value, 'GET')
-    block(web(22))
-    assert.equal(page.pendingDocument, item.value)
-    block()
-    assert.deepEqual(host.replies.at(-1), [21, 13, 'blocked'])
-    assert.equal(page.pendingDocument, '')
-    page.beginDocument(item, item.value)
-    page.endDocument(item, item.value)
-    assert.deepEqual(host.replies.at(-1), [21, 13, 'blocked'])
-    page.requestDocument(item.value, 'GET')
-    page.beginDocument(item, item.value)
-    page.endDocument(item, item.value)
-    assert.deepEqual(host.replies.at(-1), [21, 14, item.value])
-    page.requestDocument(origin + '/next', 'GET')
-    block()
-    assert.deepEqual(host.replies.at(-1), [21, 15, ''])
-    assert.equal(JSON.stringify(host.replies).includes('ticket'), false)
-  })
-
-  test('blocked links only reach shared policy for a visible directory and a direct GET tap', async () => {
-    const host = setup()
-    host.show()
-    const item = { ...web(21), value: 'https://directory.example.org/', body: webArea({ staticLink: true, followLinks: true }) }
-    host.enqueue(item)
-    await host.flush()
-    const url = 'https://fixture.xjtu.edu.cn/landing'
-    const attempt = (link = url, tap = true, redirect = false, method = 'GET') =>
-      host.page.blockedLink(item, link, tap, redirect, method)
-    assert.equal(host.page.allowsNavigation(item, url), false)
-    attempt()
-    assert.deepEqual(host.replies.at(-1), [21, 18, url])
-    attempt(url, false)
-    attempt(url, true, true)
-    attempt(url, true, false, 'POST')
-    attempt('https://fixture.xjtu.edu.cn.example.org/')
-    attempt('http://fixture.xjtu.edu.cn/')
-    attempt('https://fixture.xjtu.edu.cn@outside.org/')
-    host.page.browser.hidden = true
-    attempt()
-    host.page.browser.hidden = false
-    host.page.browser.origins = [item.value]
-    attempt()
-    host.page.browser.origins = undefined
-    host.page.browser.followLinks = undefined
-    attempt()
-    assert.equal(host.replies.filter(row => row[1] === 18).length, 1)
-    assert.equal(host.replies.filter(row => row[1] === 15).length, 9)
-  })
-
-  test('ordinary history updates toolbar actions only after load, within the current origin', async () => {
-    const host = setup()
-    host.show()
-    const item = web(77)
-    host.enqueue(item)
-    await host.flush()
-    const path = item.value + '/1#comments'
-    host.page.beginDocument(item, item.value)
-    host.page.scopedHistory(item, path)
-    host.page.endDocument(item, item.value)
-    host.page.scopedHistory(item, path)
-    host.page.scopedHistory(item, 'https://other.xjtu.edu.cn/1')
-    host.page.scopedHistory(item, 'http://fixture.xjtu.edu.cn/1')
-    host.page.scopedHistory(web(78), path)
-    host.page.browserEvent(item, 13, 'load')
-    host.page.scopedHistory(item, path)
-    assert.deepEqual(host.replies.filter(row => row[1] === 20), [[77, 20, path]])
-    assert.equal(host.page.webRequests[0].value, item.value)
-  })
-
-  test('ordinary Back restores toolbar history for hash and pushState without completing another load', async () => {
-    const host = setup()
-    host.show()
-    const item = web(77)
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const section = item.value + '#comments'
-    const detail = item.value + '/detail'
-    page.beginDocument(item, item.value)
-    page.endDocument(item, item.value)
-    page.scopedHistory(item, section)
-    page.scopedHistory(item, detail)
-    let live = detail
-    page.web.getUrl = () => live
-    page.web.backOrForward = offset => assert.equal(offset, -1)
-    for (const target of [section, item.value]) {
-      page.web.getBackForwardEntries = () => ({ currentIndex: 1, getItemAtIndex: () => ({ historyUrl: target }) })
-      const count = host.replies.length
-      assert.equal(page.onBackPress(), true)
-      page.scopedHistory(item, target) // live page has not moved yet
-      page.scopedHistory(item, live)
-      live = target
-      page.scopedHistory(item, target)
-      assert.deepEqual(host.replies.slice(count), [[77, 20, target]])
-    }
-    page.scopedHistory(item, detail)
-    assert.deepEqual(host.replies.at(-1), [77, 20, detail])
-    assert.equal(page.webRequests[0].value, item.value)
-  })
-
-  test('Back cannot restore toolbar history across origins, main-frame requests, or failures', async () => {
-    for (const transition of ['origin', 'request', 'begin', 'failure']) {
-      const host = setup()
-      host.show()
-      const item = web(77)
-      host.enqueue(item)
-      await host.flush()
-      const page = host.page
-      const target = transition === 'origin' ? 'https://other.xjtu.edu.cn/notice' : item.value + '/detail'
-      page.beginDocument(item, item.value)
-      page.endDocument(item, item.value)
-      page.web.getBackForwardEntries = () => ({ currentIndex: 1, getItemAtIndex: () => ({ historyUrl: target }) })
-      page.web.backOrForward = () => {}
-      page.web.getUrl = () => target
-      assert.equal(page.onBackPress(), true)
-      if (transition === 'request') page.requestDocument(target, 'GET')
-      if (transition === 'begin') page.beginDocument(item, target)
-      if (transition === 'failure') page.browserEvent(item, 13, 'load')
-      page.scopedHistory(item, target)
-      assert.deepEqual(host.replies.filter(row => row[1] === 20), [], transition)
-    }
-  })
-
-  test('directory history only updates the active same-origin address, without a load or a new tap', async () => {
-    const host = setup()
-    host.show()
-    const origin = 'https://xjtu-links.com/'
-    const directory = { ...web(41), value: origin, body: webArea({ staticLink: true, followLinks: true }) }
-    host.enqueue(directory)
-    await host.flush()
-    const hash = origin + '#/campus'
-    const path = origin + 'services?tab=campus'
-    for (const url of [hash, path, 'https://www.xjtu-links.com/', 'https://xjtu-links.com.example.org/',
-      'https://fixture.xjtu.edu.cn/', 'http://xjtu-links.com/', origin + 'a'.repeat(8192)]) {
-      host.page.scopedHistory(directory, url)
-    }
-    assert.deepEqual(host.replies, [[41, 19, hash], [41, 19, path]])
-    host.page.blockedLink(directory, web(42).value, true, false, 'GET')
-    assert.deepEqual(host.replies.at(-1), [41, 18, web(42).value])
-    host.enqueue(web(42))
-    await host.flush()
-    host.page.scopedHistory(web(42), web(42).value)
-    host.page.browserEvent(web(42), 13, 'load')
-    host.enqueue({ id: 0, op: 'webBounds', value: '42', body: webArea({ hidden: true }) })
-    await host.flush()
-    let composeBack = 0
-    host.page.controller.onBackPress = () => { composeBack++; return true }
-    assert.equal(host.page.onBackPress(), true)
-    assert.equal(composeBack, 1)
-    const restored = { ...directory, id: 43, value: path }
-    host.enqueue(cancel(42), restored)
-    await host.flush()
-    assert.equal(host.page.webRequests[0].value, path)
-    const count = host.replies.length
-    host.page.scopedHistory(directory, hash)
-    host.page.blockedLink(directory, web(42).value, true, false, 'GET')
-    host.page.browserEvent(web(42), 13, 'tls')
-    assert.equal(host.replies.length, count)
-    host.page.scopedHistory(restored, hash)
-    assert.deepEqual(host.replies.at(-1), [43, 19, hash])
-    assert.equal(host.replies.filter(row => row[1] === 19).length, 3)
   })
 
   test('static directory links open in private Web without extending ordinary web destinations', async () => {
@@ -1230,7 +586,7 @@ if (baseline) {
     }
     assert.equal(host.page.allowsNavigation({ ...item, value: 'https://u:p@directory.example.org/' }, item.value), false)
     assert.equal(host.page.allowsNavigation(web(3), item.value), false)
-    assert.equal(host.page.allowsNavigation(web(3), 'https://other.xjtu.edu.cn/', JSON.parse(web(3).body)), true)
+    assert.equal(host.page.allowsNavigation(web(3), 'https://other.xjtu.edu.cn/'), true)
   })
 
   test('web surface takes an immutable domain and viewport from the mobile policy', async () => {
@@ -1240,7 +596,6 @@ if (baseline) {
     const item = { ...web(1), value: 'https://one.school.example/', body: webArea(policy) }
     host.enqueue(item)
     await host.flush()
-    host.page.web.getUrl = () => item.value
     host.page.applyDesktop(item)
     assert.match(host.page.web.scripts.at(-1), /width=1040/)
     host.enqueue({ id: 0, op: 'webBounds', value: '1', body: webArea({ ...policy, domain: 'other.example' }) })
@@ -1253,47 +608,6 @@ if (baseline) {
     }
   })
 
-  test('desktop certificates skip auth pages on finish and manual switch, then restore the viewport', async () => {
-    const host = setup()
-    host.show()
-    const form = 'https://dzpz.xjtu.edu.cn/#/main/workflow'
-    const login = 'https://login.xjtu.edu.cn/cas/login'
-    const callback = 'https://dzpz.xjtu.edu.cn/callback?ticket=fixture'
-    const item = { ...web(1), value: form, body: webArea({ desktop: true }) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    const checks = []
-    host.native.webAllowsViewport = url => {
-      checks.push(url)
-      return url === form
-    }
-    page.web.getUrl = () => login
-    page.beginDocument(item, login)
-    page.endDocument(item, login)
-    page.web.getUrl = () => callback
-    page.beginDocument(item, callback)
-    page.endDocument(item, callback)
-    page.applyDesktop(item, form)
-    assert.deepEqual(checks, [login, callback])
-    assert.equal(page.web.scripts.length, 0)
-    page.web.getUrl = () => form
-    page.beginDocument(item, form)
-    page.endDocument(item, form)
-    assert.match(page.web.scripts.at(-1), /width=1280/)
-    assert.equal(page.web.scripts.length, 1)
-
-    const manual = { ...web(2), value: login }
-    host.enqueue(cancel(1), manual)
-    await host.flush()
-    page.web.getUrl = () => login
-    const count = page.web.scripts.length
-    host.enqueue({ id: 0, op: 'webBounds', value: '2', body: webArea({ desktop: true }) })
-    await host.flush()
-    assert.deepEqual(checks, [login, callback, form, login])
-    assert.equal(page.web.scripts.length, count)
-  })
-
   test('web surface refuses missing domain and non-numeric viewport overrides', async () => {
     const host = setup()
     host.show()
@@ -1303,37 +617,6 @@ if (baseline) {
       await host.flush()
       assert.equal(host.page.webRequests.length, 0)
     }
-  })
-
-  test('scoped pages clear private storage on entry and exit and reject stale requests', async () => {
-    const host = setup()
-    host.show()
-    const scoped = id => ({ ...web(id), body: webArea({ staticLink: true, allowSubdomains: false, origins: ['https://fixture.xjtu.edu.cn'] }) })
-    const first = scoped(1)
-    for (const item of [first, scoped(2)]) {
-      host.enqueue(item)
-      await host.flush()
-      assert.equal(host.page.allowsNavigation(item, item.value), true)
-      if (item !== first) assert.equal(host.page.allowsNavigation(first, item.value), false)
-      host.page.closeWeb(true)
-    }
-    assert.deepEqual(host.privacyResets, Array(4).fill([['cookies', true], ['storage', true]]).flat())
-  })
-
-  test('single-page plugin history updates the return address only within the active signed origins', async () => {
-    const host = setup()
-    host.show()
-    const origin = 'https://fixture.xjtu.edu.cn'
-    const item = { ...web(51), body: webArea({ staticLink: true, origins: [origin], allowSubdomains: false }) }
-    host.enqueue(item)
-    await host.flush()
-    const hash = origin + '/#/article'
-    const path = origin + '/detail/2'
-    for (const url of [hash, path, 'https://other.xjtu.edu.cn/', origin + '/'.repeat(8192)]) {
-      host.page.scopedHistory(item, url)
-    }
-    host.page.scopedHistory(web(50), hash)
-    assert.deepEqual(host.replies, [[51, 19, hash], [51, 19, path]])
   })
 
   test('signed origin rules restrict campus and external navigation, including after a resize', async () => {
@@ -1552,27 +835,6 @@ if (baseline) {
     assert.deepEqual(host.replies, [[0, 1, 'xjtu://fixture/real-link']])
   })
 
-  test('account change blocks the next page until private storage cleanup succeeds', async () => {
-    let blocked = true
-    const host = setup({ beforeStorageClear: () => { if (blocked) throw new Error('fixture') } })
-    host.show()
-    host.enqueue(web(1))
-    await host.flush()
-    const old = host.page.webRequests[0]
-    host.enqueue({ id: 0, op: 'reset', value: '' })
-    host.enqueue(web(2))
-    await host.flush()
-    assert.equal(host.page.webRequests.length, 0)
-    assert.equal(host.replies.find(([id]) => id === 2)?.[1], 0)
-    blocked = false
-    host.enqueue(web(3))
-    await host.flush()
-    host.page.browserEvent(old, 11, 'https://fixture.xjtu.edu.cn/old')
-    assert.equal(host.page.webRequests[0]?.id, 3)
-    assert.equal(host.replies.some(row => row.includes('https://fixture.xjtu.edu.cn/old')), false)
-    assert.deepEqual(host.privacyResets.at(-1), ['storage', true])
-  })
-
   test('explicit reset cancels the open Web request and clears incognito data', async () => {
     const host = setup()
     host.show()
@@ -1705,62 +967,6 @@ if (!baseline) {
     pending.resolve('file://docs/old.pdf')
     await host.flush()
     assert.deepEqual(host.replies, [[43, 1, '']])
-  })
-
-  test('calendar handoff sends no event data and requires a real trip through the background', async () => {
-    const calls = []
-    const host = setup({ startAbility: async want => calls.push(JSON.parse(JSON.stringify(want))) })
-    host.show()
-    host.enqueue({ id: 781, op: 'calendarOpen', value: '0,10000', body: 'ignored' })
-    await host.flush()
-    assert.deepEqual(calls, [{ bundleName: 'com.huawei.hmos.calendar', abilityName: 'MainAbility' }])
-    host.page.onPageShow()
-    await host.flush()
-    assert.deepEqual(host.replies, [])
-    host.page.onPageHide()
-    host.clock.advance(20000)
-    host.page.onPageShow()
-    await host.flush()
-    host.page.onPageShow()
-    await host.flush()
-    assert.deepEqual(host.replies, [[781, 1, '1']])
-  })
-
-  test('calendar launch cannot outlive its foreground or the start of the event', async () => {
-    for (const mode of ['hidden', 'expired', 'clock-back']) {
-      let launches = 0
-      const host = setup({ startAbility: async () => { launches++ } })
-      host.show()
-      if (mode === 'expired') host.clock.advance(10)
-      host.enqueue({ id: 783, op: 'calendarOpen', value: mode === 'clock-back' ? '1,30' : '0,10' })
-      if (mode === 'hidden') {
-        host.page.onPageHide()
-        host.page.onPageShow()
-      }
-      await host.flush()
-      assert.equal(launches, 0, mode)
-      assert.deepEqual(host.replies, [[783, 1, '']], mode)
-    }
-  })
-
-  test('calendar handoff fails closed on launch rejection, timeout, reset, cancellation and destruction', async () => {
-    for (const mode of ['reject', 'timeout', 'reset', 'cancel', 'destroy']) {
-      const host = setup({ startAbility: async () => { if (mode === 'reject') throw Error('private') } })
-      host.show()
-      host.enqueue({ id: 782, op: 'calendarOpen', value: '0,10000' })
-      await host.flush()
-      if (mode === 'timeout') host.clock.advance(10001)
-      if (mode === 'destroy') host.page.aboutToDisappear()
-      if (mode === 'reset' || mode === 'cancel') {
-        host.page.onPageHide()
-        host.enqueue({ id: 0, op: mode, value: '782' })
-        host.page.onPageShow()
-      }
-      await host.flush()
-      assert.deepEqual(host.replies, ['cancel', 'destroy'].includes(mode) ? [] : [[782, 1, '']], mode)
-      assert.equal(host.page.foregroundWaiters.size, 0)
-      assert.equal(host.page.waitingForHide.size, 0)
-    }
   })
 
   test('calendar authorization can return after the system dialog but does not start a write', async () => {
@@ -1991,10 +1197,10 @@ test('H22d a failed local renderer returns once and does not bind to ordinary br
 
 test('H22d the Web node uses the same allowlist for navigation and subresource interception', () => {
   const code = readSource('pages/Index.ets')
-  assert.match(code, /\.blockNetwork\(false\)/)
+  assert.match(code, /\.blockNetwork\(command\.op === 'gameSurface'\)/)
   assert.match(code, /\.onlineImageAccess\(command\.op !== 'gameSurface'\)/)
   assert.match(code, /\.domStorageAccess\(command\.op !== 'gameSurface'\)\.fileAccess\(false\)/)
-  assert.match(code, /\.onInterceptRequest\([\s\S]*?localAsset\(command\.value, requestUrl, event\.request\.isMainFrame\(\)\)[\s\S]*?denied\.setResponseCode\(403\)/)
+  assert.match(code, /\.onInterceptRequest\([\s\S]*?localAsset\(command\.value, event\.request\.getRequestUrl\(\), event\.request\.isMainFrame\(\)\)[\s\S]*?denied\.setResponseCode\(403\)/)
   assert.match(code, /\.onLoadIntercept\([\s\S]*?!localAsset\(command\.value, url, event\.data\.isMainFrame\(\)\)/)
 })
 
@@ -2016,862 +1222,3 @@ test('system brand follows theme and foreground without polling or opening a dee
   assert.deepEqual(host.palette.at(-1), [0, 50, ''])
   assert.deepEqual(host.replies, [])
 })
-
-
-test('H12b filters deferred external actions canceled while hidden or before foreground drain', { skip: !!baseline }, async () => {
-  const links = []
-  const host = setup({
-    backgroundTransfer: class {
-      active = true
-      clear() { this.active = false }
-    },
-    openLink: async url => links.push(url),
-  })
-  host.show()
-  await host.flush()
-  host.page.onPageHide()
-  const external = id => ({ id, op: 'external', value: `https://fixture.invalid/${id}` })
-  const cancel = id => ({ id: 0, op: 'cancel', value: String(id) })
-  host.enqueue(external(10), external(11), external(12), cancel(10))
-  await host.flush()
-  assert.deepEqual(links, [])
-  host.enqueue(cancel(11))
-  host.page.onPageShow()
-  await host.flush()
-  assert.deepEqual(links, ['https://fixture.invalid/12'])
-})
-
-test('H12b account reset releases the grant and drops deferred external actions', { skip: !!baseline }, async () => {
-  const links = []
-  let releases = 0
-  const host = setup({
-    backgroundTransfer: class {
-      active = true
-      constructor(idle) { this.idle = idle }
-      clear() {
-        this.active = false
-        releases++
-        this.idle()
-      }
-    },
-    openLink: async url => links.push(url),
-  })
-  host.show()
-  await host.flush()
-  host.page.onPageHide()
-  host.enqueue({ id: 20, op: 'external', value: 'https://fixture.invalid/20' })
-  await host.flush()
-  host.enqueue({ id: 0, op: 'reset', value: '' })
-  await host.flush()
-  assert.equal(releases, 1)
-  assert.equal(host.subscriptions.size, 0)
-  host.page.onPageShow()
-  await host.flush()
-  assert.deepEqual(links, [])
-})
-
-if (!baseline) {
-  async function webPicker(area = {}, api = 22, beforeSelect = () => {}) {
-    const selections = [], replies = []
-    const host = setup({ screen: { api }, selectDocuments(options) {
-      beforeSelect()
-      const pick = Promise.withResolvers()
-      selections.push({ options, ...pick })
-      return pick.promise
-    } })
-    host.show()
-    const item = { ...web(1), body: webArea(area) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    page.web.getUrl = () => item.value
-    page.web.runJavaScript = async () => 'true'
-    function pick(mode = 0, types = ['.pdf'], raw = () => []) {
-      page.selectWebFiles(item, {
-        fileSelector: { getMode: () => mode, getAcceptType: typeof types === 'function' ? types : () => types, getMimeTypes: raw },
-        result: { handleFileList: files => replies.push([...files]) },
-      })
-      return host.flush()
-    }
-    return { host, page, item, pick, selections, replies }
-  }
-
-  test('ArkWeb returns only chosen documents, resolves each request once and handles cancellation', async () => {
-    const { host, page, pick, selections, replies, item } = await webPicker()
-    await pick()
-    assert.equal(selections[0].options.maxSelectNumber, 1)
-    assert.equal(selections[0].options.fileSuffixFilters[0], '.pdf')
-    await pick(1, ['*/*'])
-    assert.equal(selections[1].options.maxSelectNumber, 500)
-    assert.equal(selections[1].options.fileSuffixFilters, undefined)
-    selections[0].resolve(['old'])
-    page.onPageHide()
-    selections[1].resolve(['file://a', 'file://b'])
-    await host.flush()
-    assert.deepEqual(replies, [[]])
-    page.onPageShow()
-    await host.flush()
-    await pick()
-    selections[2].reject(new Error('cancel'))
-    await host.flush()
-    await pick(2)
-    await pick(3)
-    assert.equal(selections.length, 3)
-    assert.deepEqual(replies, [[], ['file://a', 'file://b'], [], [], []])
-    page.windowExit(item)
-    assert.deepEqual(host.replies, [[1, 1, '']])
-  })
-
-  test('a picker launch failure answers once and permits retry while cancellation stays silent', async () => {
-    let unavailable = true
-    const { host, pick, selections, replies } = await webPicker({ isolated: true }, 22, () => {
-      if (unavailable) throw Error('private system error')
-    })
-    await pick()
-    assert.deepEqual(replies, [[]])
-    assert.deepEqual(host.toasts.map(([, text]) => text), ['没有可用的文件选择器'])
-    unavailable = false
-    await pick()
-    selections[0].reject(Error('cancelled'))
-    await host.flush()
-    await pick()
-    selections[1].resolve(['file://a'])
-    await host.flush()
-    assert.deepEqual(replies, [[], [], ['file://a']])
-    assert.equal(host.toasts.length, 1)
-  })
-
-  test('ArkWeb drains cancellation even when it arrives during the final frame check', async () => {
-    for (const command of [cancel(1), { op: 'reset', id: 0, value: '' }, web(2)]) {
-      const { host, page, pick, selections, replies } = await webPicker({ isolated: true })
-      await pick(1)
-      const check = Promise.withResolvers()
-      page.web.runJavaScript = () => check.promise
-      selections[0].resolve(['file://first', 'file://second'])
-      await host.flush()
-      assert.deepEqual(replies, [])
-      host.enqueue(command)
-      check.resolve('true')
-      await nextTurn()
-      await host.flush()
-      assert.deepEqual(replies, [[]])
-    }
-  })
-
-  test('ArkWeb uses raw extension hints when normalized types are missing and skips unavailable APIs', async () => {
-    for (const api of [17, 18]) {
-      const { host, pick, selections, replies } = await webPicker({}, api)
-      let reads = 0
-      await pick(1, [], () => { reads++; return ['.PDF, .docx', '.pdf'] })
-      assert.equal(reads, api >= 18 ? 1 : 0)
-      assert.equal(selections[0].options.fileSuffixFilters?.[0], api >= 18 ? '.pdf,.docx' : undefined)
-      selections[0].resolve([])
-      await host.flush()
-      await pick(1, [], () => { throw Error('unsupported') })
-      assert.equal(selections[1].options.fileSuffixFilters, undefined)
-      selections[1].resolve(['file://a', 'file://b'])
-      await host.flush()
-      assert.deepEqual(replies, [[], ['file://a', 'file://b']])
-    }
-  })
-
-  test('ArkWeb retains mixed MIME and extension hints for both ordinary and isolated school forms', async () => {
-    for (const area of [{}, { isolated: true }]) {
-      const { host, pick, selections, replies } = await webPicker(area)
-      await pick(1, ['application/pdf'], () => ['application/pdf,.PDF,.docx'])
-      assert.deepEqual([...selections[0].options.fileSuffixFilters], ['.pdf,.docx'])
-      selections[0].resolve(['file://report.docx'])
-      await host.flush()
-      await pick(0, () => { throw Error('normalization failed') }, () => ['.png'])
-      assert.deepEqual([...selections[1].options.fileSuffixFilters], ['.png'])
-      selections[1].resolve([])
-      await host.flush()
-      await pick(0, ['application/pdf'], () => ['.docx|*'])
-      assert.equal(selections[2].options.fileSuffixFilters, undefined)
-      selections[2].resolve([])
-      await host.flush()
-      assert.deepEqual(replies, [['file://report.docx'], [], []])
-    }
-  })
-
-  test('ArkWeb rejects static, plugin, framed and navigated inputs', async () => {
-    for (const area of [{ staticLink: true }, { staticLink: true, origins: [], allowSubdomains: true }, { hidden: true }]) {
-      const { page, item, pick, selections, replies } = await webPicker(area)
-      await pick()
-      page.windowExit(item)
-      assert.equal(page.webRequests.length, 1)
-      assert.equal(selections.length, 0)
-      assert.deepEqual(replies, [[]])
-    }
-    const { page, item, pick, selections, replies } = await webPicker()
-    page.web.runJavaScript = async () => 'false'
-    await pick()
-    page.web.getUrl = () => 'https://other.example/'
-    page.windowExit(item)
-    await pick()
-    assert.equal(page.webRequests.length, 1)
-    assert.equal(selections.length, 0)
-    assert.deepEqual(replies, [[], []])
-  })
-
-  test('ArkWeb rechecks the exact document and child frames after selection', async () => {
-    for (const moved of [true, false]) {
-      const { host, page, pick, selections, replies } = await webPicker()
-      await pick()
-      if (moved) page.web.getUrl = () => 'https://fixture.xjtu.edu.cn/other'
-      else page.web.runJavaScript = async () => 'false'
-      selections[0].resolve(['private'])
-      await host.flush()
-      assert.deepEqual(replies, [[]])
-    }
-  })
-
-  test('ArkWeb discards picker results across reset, close, refresh and command replacement', async () => {
-    for (const command of [cancel(1), web(2), { op: 'reset', id: 0, value: '' }, { op: 'webRefresh', id: 0, value: '1' }]) {
-      const { host, page, item, pick, selections, replies } = await webPicker({ isolated: true })
-      await pick()
-      page.onPageHide()
-      host.enqueue(command)
-      selections[0].resolve(['private'])
-      await host.flush()
-      page.onPageShow()
-      await host.flush()
-      assert.deepEqual(replies, [[]])
-      if (command.id === 2) {
-        page.web.getUrl = () => item.value
-        page.windowExit(item)
-        assert.equal(page.webRequests[0].id, 2)
-      }
-    }
-  })
-}
-
-if (!baseline) {
-  const origin = 'https://fixture.xjtu.edu.cn'
-  const locationArea = { staticLink: true, origins: [origin], allowSubdomains: false, locationOrigin: origin }
-  async function locationPage(area = locationArea) {
-    const replies = []
-    const answer = Promise.withResolvers()
-    let requests = 0
-    let granted = false
-    const host = setup({ locationAccess: {
-      checkAccessTokenSync: () => granted ? 0 : -1,
-      requestPermissionsFromUser: async () => { requests++; granted = await answer.promise },
-    } })
-    host.show()
-    const item = { ...web(1), body: webArea(area) }
-    host.enqueue(item)
-    await host.flush()
-    const page = host.page
-    page.web.getUrl = () => item.value
-    const ask = url => page.requestWebLocation(item, { origin: url,
-      geolocation: { invoke: (...args) => replies.push(args) } })
-    return { host, page, ask, replies, answer, requests: () => requests }
-  }
-  test('a leave prompt covers the current document without stopping the active lease', async () => {
-    const area = { ...locationArea, leaveGuard: 'guard()' }
-    const { page, host } = await locationPage(area)
-    let invalidations = 0
-    page.webLease.invalidate = () => invalidations++
-    for (const covered of [true, false]) {
-      host.enqueue({ id: 0, op: 'webBounds', value: '1', body: webArea({ ...area, covered }) })
-      await host.flush()
-      assert.equal(page.browser.covered, covered)
-      assert.equal(invalidations, 0)
-    }
-    host.enqueue({ id: 0, op: 'webBounds', value: '1', body: webArea({ ...area, hidden: true }) })
-    await host.flush()
-    assert.equal(invalidations, 1)
-  })
-  test('guarded back waits for approval and stays within allowed history, window exit requests close', async () => {
-    for (const url of [origin + '/list', 'https://other.invalid/']) {
-      const { page, host } = await locationPage({ ...locationArea, leaveGuard: 'guard()' })
-      const moves = []
-      page.web.getBackForwardEntries = () => ({ currentIndex: 1, getItemAtIndex: () => ({ historyUrl: url }) })
-      page.web.backOrForward = offset => moves.push(offset)
-      page.windowExit(web(1))
-      assert.deepEqual(host.replies.pop(), [1, 16, ''])
-      assert.equal(page.onBackPress(), true)
-      assert.deepEqual(host.replies.pop(), [1, 16, 'back'])
-      await page.handle({ id: 0, op: 'webHistoryBack', value: '2', body: String(page.guardRevision) })
-      assert.deepEqual(moves, [])
-      await page.handle({ id: 0, op: 'webHistoryBack', value: '1', body: String(page.guardRevision) })
-      assert.deepEqual(moves, url.startsWith(origin) ? [-1] : [])
-    }
-  })
-  test('an old Back never applies after a foreground cycle, document change or an earlier Back', async () => {
-    for (const mode of ['hidden', 'sameUrlReload', 'navigation', 'duplicate']) {
-      const { page, host } = await locationPage({ ...locationArea, leaveGuard: 'guard()' })
-      const revision = host.replies.find(entry => entry[1] === 23)?.[2]
-      assert.ok(revision)
-      const command = { id: 0, op: 'webHistoryBack', value: '1', body: revision }
-      const moves = []
-      page.web.getBackForwardEntries = () => ({ currentIndex: 1, getItemAtIndex: () => ({ historyUrl: origin + '/list' }) })
-      page.web.backOrForward = offset => moves.push(offset)
-      if (mode === 'hidden') { page.onPageHide(); page.onPageShow() }
-      if (mode === 'sameUrlReload') page.beginDocument(web(1), page.web.getUrl())
-      if (mode === 'navigation') page.web.getUrl = () => origin + '/new'
-      if (mode === 'duplicate') await page.handle(command)
-      await page.handle(command)
-      assert.deepEqual(moves, mode === 'duplicate' ? [-1] : [])
-    }
-  })
-  test('leave guard requires a definite idle result from the same visible document', async () => {
-    const { page } = await locationPage({ ...locationArea, leaveGuard: 'guard()' })
-    for (const result of ['true', 'null', '', 'false']) {
-      page.web.runJavaScript = async script => script === 'guard()' ? result : ''
-      assert.equal(await page.webMayLeave(1), result === 'false')
-    }
-    assert.equal(await page.webMayLeave(2), false)
-    page.web.runJavaScript = async () => { throw Error() }
-    assert.equal(await page.webMayLeave(1), false)
-    page.web.runJavaScript = async () => { page.locationGeneration++; return 'false' }
-    assert.equal(await page.webMayLeave(1), false)
-    page.web.runJavaScript = async () => { page.web.getUrl = () => origin + '/changed'; return 'false' }
-    assert.equal(await page.webMayLeave(1), false)
-    page.web.getUrl = () => 'https://other.invalid/'
-    page.web.runJavaScript = async () => 'false'
-    assert.equal(await page.webMayLeave(1), false)
-  })
-  test('observe idle before the first location prompt, bind the grant to the current page and owner', async () => {
-    const h = await locationPage({ ...locationArea, observation: 'readOnly()', locationLimit: 10800000 })
-    const { page, host } = h
-    let bridge
-    let eligible = true
-    page.webLease.watch = (context, visible, valid, sample, observe, changed, canHold, limit) => {
-      bridge = { visible, valid, sample, observe, changed, canHold, limit }
-    }
-    host.native.webLocation = (id, url, raw) => {
-      assert.equal(id, 1)
-      assert.equal(url, origin + '/notice')
-      return raw === 'eligible' && eligible
-    }
-    page.web.runJavaScript = async script => { assert.equal(script, 'readOnly()'); return '[false,0]' }
-    page.observeLocation(page.webRequests[0])
-    assert.equal(bridge.valid(), true)
-    assert.equal(bridge.canHold(), false)
-    assert.equal(await bridge.sample(), '[false,0]')
-    assert.equal(bridge.observe('[false,0]', true), false)
-    assert.equal(h.requests(), 0)
-    h.answer.resolve(true)
-    await h.ask(origin)
-    assert.equal(bridge.canHold(), true)
-    assert.equal(bridge.limit, 10800000)
-    bridge.changed(true)
-    page.onPageHide()
-    assert.equal(bridge.visible(), false)
-    await h.ask(origin)
-    assert.deepEqual(h.replies.pop(), [origin, true, false])
-    assert.equal(h.requests(), 1)
-    eligible = false
-    assert.equal(bridge.canHold(), false)
-    await h.ask(origin)
-    assert.deepEqual(h.replies.pop(), [origin, false, false])
-  })
-  test('coarse permission alone cannot grant page location, even after the permission dialog', async () => {
-    for (const preciseGranted of [false, true]) {
-      let precise = false
-      const requests = []
-      const host = setup({ locationAccess: {
-        checkAccessTokenSync: (_, permission) => permission === 'ohos.permission.LOCATION' && !precise ? -1 : 0,
-        requestPermissionsFromUser: async (_, permissions) => { requests.push([...permissions]); precise = preciseGranted },
-      } })
-      host.show()
-      const item = { ...web(1), body: webArea(locationArea) }
-      host.enqueue(item)
-      await host.flush()
-      host.page.web.getUrl = () => item.value
-      const answers = []
-      await host.page.requestWebLocation(item, { origin, geolocation: { invoke: (...args) => answers.push(args) } })
-      assert.deepEqual(requests, [['ohos.permission.APPROXIMATELY_LOCATION', 'ohos.permission.LOCATION']])
-      assert.deepEqual(answers, [[origin, preciseGranted, false]])
-      assert.equal(host.replies.some(entry => entry[2] === 'precisionDenied'), !preciseGranted)
-    }
-  })
-  test('an unexpected task loss is signalled once in foreground or deferred while hidden, not on normal end', async () => {
-    for (const mode of ['foreground', 'hidden', 'normal']) {
-      const { page, host } = await locationPage({ ...locationArea, observation: 'readOnly()', locationLimit: 360000 })
-      let change
-      page.webLease.watch = (_, __, ___, ____, _____, changed) => { change = changed }
-      page.observeLocation(page.webRequests[0])
-      change(true, false)
-      if (mode === 'hidden') page.onPageHide()
-      change(false, mode !== 'normal')
-      change(false, true)
-      assert.deepEqual(host.replies.filter(r => r[1] === 22).map(r => r[2]),
-        mode === 'normal' ? ['active'] : ['active', mode === 'hidden' ? 'interrupted' : 'unavailable'])
-    }
-  })
-  test('a stale request cannot revoke the current pages pending location decision', async () => {
-    const { page, ask, replies, answer } = await locationPage(locationArea)
-    const pending = ask(origin)
-    await page.requestWebLocation(web(99), { origin, geolocation: { invoke: (...args) => replies.push(args) } })
-    answer.resolve(true)
-    await pending
-    assert.deepEqual(replies, [[origin, false, false], [origin, true, false]])
-  })
-  test('location requires opt-in and exact page and requesting origins, never a remembered grant', async () => {
-    const ordinary = await locationPage({})
-    await ordinary.ask(origin)
-    assert.equal(ordinary.requests(), 0)
-    assert.deepEqual(ordinary.replies, [[origin, false, false]])
-    const h = await locationPage()
-    for (const url of [origin + '.invalid', origin + ':444', origin.replace('https:', 'http:')]) {
-      await h.ask(url)
-      assert.deepEqual(h.replies.pop(), [url, false, false])
-    }
-    assert.equal(h.requests(), 0)
-    h.answer.resolve(true)
-    await h.ask(origin)
-    assert.deepEqual(h.replies, [[origin, true, false]])
-    assert.equal(h.requests(), 1)
-  })
-  test('pending location consent cannot survive hide/show, session reset or replacement', async () => {
-    for (const action of ['hide', 'reset', 'replace', 'deny']) {
-      const h = await locationPage()
-      const pending = h.ask(origin)
-      assert.equal(h.requests(), 1)
-      if (action === 'hide') { h.page.onPageHide(); h.page.onPageShow() }
-      if (action === 'reset') h.page.reset()
-      if (action === 'replace') { h.host.enqueue(web(2)); await h.host.flush() }
-      h.answer.resolve(action !== 'deny')
-      await pending
-      assert.deepEqual(h.replies, [[origin, false, false]])
-    }
-  })
-}
-
-if (!baseline) {
-  test('web download binding requires the same visible and trusted controller through handoff', async () => {
-    const host = setup()
-    host.show()
-    const command = web(1)
-    host.enqueue(command)
-    await host.flush()
-    host.page.web.getUrl = () => command.value
-    const calls = []
-    host.native.webDownload = (...args) => {
-      calls.push(args)
-      return args[3] ? 'accepted' : 'file.pdf'
-    }
-    host.page.attachDownloads(command)
-    const bound = host.page.downloads
-    assert.equal(bound.allows(command.value), true)
-    assert.equal(bound.allows('https://fixture.xjtu.edu.cn.example.net/'), false)
-    assert.equal(bound.allows('http://fixture.xjtu.edu.cn/'), false)
-    assert.equal(bound.name(command.value, 'hint'), 'file.pdf')
-    assert.equal(bound.finish('token', 'file.pdf', 'application/pdf'), true)
-    assert.deepEqual(calls, [[1, command.value, 'hint', '', ''], [1, '', 'file.pdf', 'token', 'application/pdf']])
-    host.page.controllerReady = true
-    bound.failed(true)
-    bound.failed(false)
-    assert.deepEqual(host.replies.slice(-2), [[1, 17, 'blob'], [1, 17, '']])
-    host.page.onPageHide()
-    bound.failed(true)
-    assert.equal(host.replies.filter(r => r[1] === 17).length, 2)
-    assert.equal(bound.aborted, true)
-    assert.equal(bound.finish('token', 'file.pdf', 'application/pdf'), false)
-    host.page.onPageShow()
-    host.page.closeWeb(true)
-    assert.equal(bound.cleared, true)
-    assert.equal(bound.finish('token', 'file.pdf', 'application/pdf'), false)
-    assert.equal(calls.length, 2)
-  })
-
-  test('scripted close respects the active origin, transfer, picker and save owner', async () => {
-    for (const isPublic of [true, false]) {
-      const host = setup()
-      host.show()
-      const origin = 'https://proof.example'
-      const item = isPublic ? { ...web(1), value: origin + '/entry',
-        body: webArea({ staticLink: true, isolated: false, downloadOrigin: origin }) } : web(1)
-      host.enqueue(item)
-      await host.flush()
-      const page = host.page
-      page.web.getUrl = () => 'https://other.example/'
-      page.windowExit(item)
-      page.web.getUrl = () => isPublic ? origin + ':443/issued' : item.value
-      page.windowExit({ ...item, id: 99 })
-      page.attachDownloads(item)
-      page.downloads.transferring = true
-      page.windowExit(item)
-      page.downloads.transferring = false
-      page.webFileResult = {}
-      page.windowExit(item)
-      page.webFileResult = undefined
-      host.native.webCanClose = () => false
-      page.windowExit(item)
-      assert.equal(page.webRequests.length, 1)
-      host.native.webCanClose = id => id === 1
-      page.windowExit(item)
-      assert.equal(page.webRequests.length, 0)
-      assert.deepEqual(host.replies, [[1, 1, '']])
-    }
-  })
-
-  test('public proof downloads are same-origin only and grant neither school cookies nor file selection', async () => {
-    const host = setup()
-    let reads = 0
-    host.native.readSession = () => { reads++; return '' }
-    host.show()
-    const origin = 'https://proof.example'
-    const props = { staticLink: true, isolated: false, downloadOrigin: origin }
-    const command = { ...web(1), value: origin + '/entry', body: webArea(props) }
-    host.enqueue(command)
-    await host.flush()
-    host.page.web.getUrl = () => origin + '/report'
-    const calls = []
-    host.native.webDownload = (...args) => { calls.push(args); return args[3] ? 'accepted' : 'proof.pdf' }
-    host.page.attachDownloads(command)
-    const bound = host.page.downloads
-    assert.equal(reads, 0)
-    assert.equal(host.page.trustedWebUrl(command), '')
-    assert.equal(bound.allows(origin + '/proof.pdf?one=1'), true)
-    host.page.web.getUrl = () => 'https://PROOF.example:443/report'
-    assert.equal(bound.allows('https://proof.EXAMPLE:443/proof.pdf'), true)
-    assert.equal(bound.allows('https://proof.example:443@other.example/file'), false)
-    assert.equal(host.page.trustedWebUrl(command), '')
-    host.page.web.getUrl = () => origin + '/report'
-    for (const url of ['http://proof.example/file', 'https://cdn.proof.example/file',
-      origin + '.net/file', origin + '@other.example/file', origin + ':8443/file', web(2).value]) {
-      assert.equal(bound.allows(url), false)
-    }
-    assert.equal(bound.name(origin + '/proof.pdf', 'hint'), 'proof.pdf')
-    assert.equal(bound.finish('token', 'proof.pdf', 'application/pdf'), true)
-    host.page.web.getUrl = () => web(2).value
-    assert.equal(bound.finish('token', 'proof.pdf', 'application/pdf'), false)
-    host.page.web.getUrl = () => command.value
-    host.page.setBrowserArea({ value: '1', body: webArea({ ...props, downloadOrigin: 'https://other.example' }) })
-    assert.equal(host.page.browser.downloadOrigin, origin)
-    host.page.setBrowserArea({ value: '1', body: webArea({ ...props, hidden: true }) })
-    assert.equal(bound.aborted, true)
-    assert.equal(bound.finish('token', 'proof.pdf', 'application/pdf'), false)
-    assert.equal(calls.length, 2)
-  })
-
-  test('isolated school proof downloads reuse the original web session without another handoff', async () => {
-    const host = setup()
-    let reads = 0
-    host.native.readSession = () => { reads++; return '' }
-    host.native.webDownload = () => 'accepted'
-    host.show()
-    const command = { ...web(1), body: webArea({ isolated: true }) }
-    host.enqueue(command)
-    await host.flush()
-    host.page.web.getUrl = () => command.value
-    host.page.attachDownloads(command)
-    const bound = host.page.downloads
-    assert.equal(bound.allows('https://fixture.xjtu.edu.cn/proof.pdf'), true)
-    assert.equal(bound.allows('https://proof.example/file'), false)
-    assert.equal(bound.finish('token', 'proof.pdf', 'application/pdf'), true)
-    assert.equal(reads, 1)
-    host.page.closeWeb(true)
-    assert.equal(bound.finish('token', 'proof.pdf', 'application/pdf'), false)
-  })
-
-  test('static download origin cannot be borrowed by another page or a scoped profile', async () => {
-    for (const extra of [{ isolated: true }, { followLinks: true }, { staticLink: false },
-      { origins: ['https://proof.example'], allowSubdomains: false }, { downloadOrigin: 'https://other.example' }]) {
-      const host = setup()
-      host.show()
-      const props = { staticLink: true, isolated: false, downloadOrigin: 'https://proof.example', ...extra }
-      const command = { ...web(1), value: 'https://proof.example/entry', body: webArea(props) }
-      host.enqueue(command)
-      await host.flush()
-      host.page.attachDownloads(command)
-      assert.equal(host.page.downloads, undefined)
-    }
-  })
-
-  test('no download attachment for ordinary static pages, scoped web origins or games', async () => {
-    for (const props of [{ staticLink: true }, { origins: ['https://fixture.xjtu.edu.cn'] }]) {
-      const host = setup()
-      host.show()
-      const command = { ...web(2), body: webArea(props) }
-      host.enqueue(command)
-      await host.flush()
-      host.page.attachDownloads(command)
-      host.page.attachDownloads({ ...command, op: 'gameSurface' })
-      assert.equal(host.page.downloads, undefined)
-    }
-  })
-}
-
-test('window corners follow current display and release observers while hidden', { skip: !!baseline }, () => {
-  const listeners = new Map()
-  const props = { displayId: 3, windowRect: { width: 900, height: 1800, left: 0, top: 0 } }
-  const win = {
-    getWindowProperties: () => props,
-    on(type, fn) { assert.ok(!listeners.has(type)); listeners.set(type, fn) },
-    off(type, fn) { assert.equal(fn, listeners.get(type)); listeners.delete(type) },
-  }
-  const panel = { width: 900, height: 1800, getRoundedCorner: () => [12, 36, NaN, -1, 2000].map(radius => ({ radius })) }
-  const screen = {
-    api: 23, stage: { getMainWindowSync: () => win },
-    display: { on: win.on, off: win.off, getDisplayByIdSync: id => id === 3 ? panel : { ...panel, getRoundedCorner: () => [] } },
-  }
-  const host = setup({ screen })
-  host.show()
-  const resize = listeners.get('windowRectChange')
-  resize()
-  props.windowRect.width = 450
-  resize()
-  props.windowRect.width = 1800
-  props.windowRect.height = 900
-  resize()
-  panel.width = 1800
-  panel.height = 900
-  listeners.get('change')()
-  props.displayId = 4
-  listeners.get('displayIdChange')()
-  assert.deepEqual(host.radii.map(e => e[2]), ['0', '36', '0', '36', '0'])
-  host.page.onPageHide()
-  assert.equal(listeners.size, 0)
-  props.displayId = 3
-  resize()
-  assert.equal(host.radii.length, 5)
-  host.page.onPageShow()
-  assert.equal(host.radii.at(-1)[2], '36')
-  panel.getRoundedCorner = () => { throw new Error('unsupported') }
-  listeners.get('windowRectChange')()
-  assert.equal(host.radii.at(-1)[2], '0')
-  host.page.aboutToDisappear()
-  assert.equal(listeners.size, 0)
-  assert.deepEqual(host.replies, [])
-})
-
-test('old API and missing window use zero without calling display APIs', { skip: !!baseline }, () => {
-  let queries = 0
-  const stage = { getMainWindowSync() { queries++; throw new Error('window gone') } }
-  for (const api of [22, 23]) {
-    const host = setup({ screen: { api, stage } })
-    host.show()
-    assert.deepEqual(host.radii, [[0, 51, '0'], [0, 51, '0']])
-    assert.equal(queries, api === 22 ? 0 : 1)
-  }
-})
-
-if (!baseline) {
-  test('local snapshots return receipts, sanitize failures and drain revocations before hide and teardown', async () => {
-    const batches = []
-    const host = setup({ syncLocalReminders: async (_, body) => {
-      batches.push(body)
-      if (body === 'invalid') throw Error('sensitive')
-      return '{"delivered":[7340033],"retry":false}'
-    } })
-    host.show()
-    const request = { op: 'localReminderSync', id: 83, value: '', body: '[{}]' }
-    const clear = { ...request, id: 0, body: '[]' }
-    host.enqueue(request, { ...request, id: 84, body: 'invalid' })
-    await host.flush()
-    assert.deepEqual(host.replies, [[83, 1, '{"delivered":[7340033],"retry":false}'], [84, 0, '系统通知操作未完成']])
-    host.enqueue(toast('wait'), clear)
-    host.page.onPageHide()
-    host.enqueue(clear)
-    host.page.aboutToDisappear()
-    await host.flush()
-    assert.deepEqual(batches, ['[{}]', 'invalid', '[]', '[]'])
-    assert.deepEqual(host.toasts, [])
-  })
-
-  test('active background transfers do not defer a local reminder cancellation', async () => {
-    const batches = []
-    const host = setup({ syncLocalReminders: async (_, body) => { batches.push(body); return '{"delivered":[],"retry":false}' },
-      backgroundTransfer: class { active = true; clear() {} } })
-    host.show()
-    host.page.onPageHide()
-    host.enqueue(toast('wait'), { op: 'localReminderSync', id: 0, value: '', body: '[]' })
-    await host.flush()
-    assert.deepEqual(batches, ['[]'])
-    assert.deepEqual(host.toasts, [])
-  })
-}
-
-if (!baseline) {
-  const browserBack = readFileSync(new URL(
-    '../../../feature/webvpn/src/commonMain/kotlin/com/xjtu/toolbox/browser/BrowserBack.kt', import.meta.url), 'utf8')
-  const backHook = browserBack.match(/const val BROWSER_BACK_HOOK = """([\s\S]*?)"""/)?.[1]
-  assert.ok(backHook, 'missing shared browser hook')
-
-  async function historyPage(area = {}) {
-    const host = setup()
-    host.show()
-    const item = { ...web(71), body: webArea({ backHook, ...area }) }
-    host.enqueue(item)
-    await host.flush()
-    const { page } = host
-    const view = page.web
-    view.getUrl = () => item.value
-    page.attachHistory(item)
-    const moves = []
-    view.backOrForward = offset => moves.push(offset)
-    const entries = [item.value + '/list', 'https://login.xjtu.edu.cn/cas/login', item.value + '?ticket=fixture']
-    view.getBackForwardEntries = () => ({
-      currentIndex: entries.length, getItemAtIndex: i => ({ historyUrl: entries[i] }),
-    })
-    const queries = []
-    host.native.webBackSteps = raw => {
-      const query = JSON.parse(raw)
-      queries.push(query)
-      // The native Kotlin selection is tested separately. Return a non-trivial offset for one-step Back.
-      return Array.isArray(query) ? 3 : query.steps
-    }
-    function ready(top = true) {
-      page.beginDocument(item, item.value)
-      page.endDocument(item, item.value)
-      const forwarded = []
-      const history = { go: n => forwarded.push(n), back: () => forwarded.push(-1) }
-      const window = { history, [view.proxy.name]: view.proxy.bridge }
-      window.top = top ? window : {}
-      new Script(view.scripts.at(-1)).runInNewContext({ window })
-      return { history, forwarded }
-    }
-    return { host, item, page, view, queries, entries, moves, ready }
-  }
-
-  test('ordinary document runs the shared back/go hook and follows native steps outside the proxy call', async () => {
-    const { host, view, queries, entries, moves, ready } = await historyPage({ isolated: true })
-    assert.deepEqual(Array.from(view.proxy.methods), ['back'])
-    const { history, forwarded } = ready()
-    history.go(1)
-    history.go(0)
-    assert.deepEqual(forwarded, [1, 0])
-    history.back()
-    history.go(-2)
-    assert.deepEqual(queries, [])
-    await host.flush()
-    assert.deepEqual(queries, [entries])
-    assert.deepEqual(moves, [-3])
-    const next = ready()
-    next.history.go(-2)
-    await host.flush()
-    assert.deepEqual(queries[1], { entries, steps: 2 })
-    assert.deepEqual(moves, [-3, -2])
-    assert.deepEqual(next.forwarded, [])
-  })
-
-  test('an accepted attachment keeps the original page and its back hook without a new landing', async () => {
-    for (const isolated of [false, true]) {
-      const { host, item, page, moves, ready } = await historyPage({ isolated })
-      const { history } = ready()
-      page.attachDownloads(item)
-      const attachment = item.value + '/download.jsp?codeValue=once'
-      const before = host.replies.slice()
-      page.requestDocument(attachment + '#section', 'GET')
-      host.native.webDownload = () => 'report.pdf'
-      assert.equal(page.downloads.name(attachment, 'report'), 'report.pdf')
-      page.documentLoadError(item, { isMainFrame: () => true, getRequestUrl: () => attachment })
-      assert.deepEqual(host.replies, before)
-      assert.equal(page.pendingGet, '')
-      if (!isolated) assert.equal(page.gesturePage(item), item.value)
-      page.scopedHistory(item, item.value + '#after')
-      assert.deepEqual(host.replies.at(-1), [item.id, 20, item.value + '#after'])
-      history.back()
-      await host.flush()
-      assert.deepEqual(moves, [-3])
-    }
-  })
-
-  test('a download cannot release another navigation or a failed, rejected or superseded request', async () => {
-    for (const reason of ['different', 'post', 'http', 'rejected', 'reentrant', 'detached', 'hidden']) {
-      const { host, item, page, moves, ready } = await historyPage()
-      const { history } = ready()
-      page.attachDownloads(item)
-      const bound = page.downloads
-      const attachment = item.value + '/report'
-      const pending = reason === 'different' ? attachment + '?another' : attachment
-      page.requestDocument(pending, reason === 'post' ? 'POST' : 'GET')
-      if (reason === 'http') page.documentHttpError(item, {
-        request: { isMainFrame: () => true, getRequestUrl: () => pending },
-        response: { getResponseCode: () => 403 },
-      })
-      if (reason === 'detached') page.attachDownloads(item)
-      if (reason === 'hidden') page.browser.hidden = true
-      let calls = 0
-      host.native.webDownload = () => {
-        calls++
-        if (reason === 'reentrant') page.requestDocument(attachment, 'GET')
-        return reason === 'rejected' ? '' : 'report.pdf'
-      }
-      const name = bound.name(attachment, 'report')
-      if (['rejected', 'reentrant', 'detached', 'hidden'].includes(reason)) assert.equal(name, '', reason)
-      assert.equal(calls, ['detached', 'hidden'].includes(reason) ? 0 : 1, reason)
-      page.browser.hidden = false
-      assert.equal(page.pendingDocument, pending, reason)
-      assert.equal(page.pendingGet, reason === 'post' ? '' : pending, reason)
-      assert.equal(page.pendingHttpFailed, reason === 'http', reason)
-      history.back()
-      await host.flush()
-      assert.deepEqual(moves, [], reason)
-    }
-  })
-
-  test('history ignores frames, stale documents, hidden and untrusted pages, and detaches on close', async () => {
-    const { host, item, page, view, queries, ready } = await historyPage()
-    const frame = ready(false)
-    frame.history.back()
-    assert.deepEqual(frame.forwarded, [-1])
-    const old = ready()
-    old.history.back()
-    const live = ready()
-    await host.flush()
-    old.history.back()
-    await host.flush()
-    live.history.back()
-    page.onPageHide()
-    await host.flush()
-    page.onPageShow()
-    view.getUrl = () => 'https://outside.invalid/'
-    live.history.back()
-    await host.flush()
-    view.getUrl = () => item.value
-    page.browser.hidden = true
-    live.history.back()
-    await host.flush()
-    page.browser.hidden = false
-    page.requestDocument(item.value + '/new', 'GET')
-    live.history.back()
-    await host.flush()
-    const replacement = ready()
-    replacement.history.back()
-    page.closeWeb(true)
-    assert.equal(view.proxy, undefined)
-    replacement.history.back()
-    await host.flush()
-    assert.deepEqual(queries, [])
-  })
-
-  test('history proxy is absent on static, directory, plugin and location pages and without a hook', async () => {
-    const origin = 'https://fixture.xjtu.edu.cn'
-    for (const area of [{ staticLink: true }, { staticLink: true, followLinks: true },
-      { staticLink: true, origins: [origin], allowSubdomains: false },
-      { staticLink: true, origins: [origin], allowSubdomains: false, locationOrigin: origin },
-      { backHook: undefined }]) {
-      const { page, item, view } = await historyPage(area)
-      assert.equal(page.webRequests[0].id, item.id)
-      page.beginDocument(item, item.value)
-      page.endDocument(item, item.value)
-      assert.equal(view.proxy, undefined)
-      assert.deepEqual(view.scripts, [])
-    }
-  })
-
-  test('a failed main document cannot install the hook or reuse the previous history handle', async () => {
-    const { host, page, view, item, ready, queries, moves } = await historyPage()
-    const old = ready()
-    page.beginDocument(item, item.value)
-    page.documentHttpError(item, {
-      request: { isMainFrame: () => true, getRequestUrl: () => item.value },
-      response: { getResponseCode: () => 500 },
-    })
-    page.endDocument(item, item.value)
-    assert.equal(view.scripts.length, 1)
-    old.history.back()
-    await host.flush()
-    assert.deepEqual(queries, [])
-    const restored = ready()
-    restored.history.go(-1)
-    await host.flush()
-    assert.deepEqual(moves, [-3])
-  })
-}
