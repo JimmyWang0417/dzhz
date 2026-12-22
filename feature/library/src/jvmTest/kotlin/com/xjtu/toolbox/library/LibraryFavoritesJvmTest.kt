@@ -1,6 +1,7 @@
 package com.xjtu.toolbox.library
 
 import com.xjtu.toolbox.platform.keyValueStore
+import com.xjtu.toolbox.account.AccountContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,7 +17,12 @@ class LibraryFavoritesJvmTest {
     }
 
     @AfterTest
-    fun tearDown() = clear()
+    fun tearDown() {
+        AccountContext.activeAccountId = null
+        clear()
+        keyValueStore("library_favorites_alice").clear()
+        keyValueStore("library_favorites_bob").clear()
+    }
 
     @Test
     fun `收藏落在 library_favorites 的 favorite_seats 上，值是一组字符串`() {
@@ -46,5 +52,20 @@ class LibraryFavoritesJvmTest {
         val copy = LibraryFavorites.all().toMutableSet()
         copy += "ZZZ"
         assertEquals(setOf("A01"), LibraryFavorites.all(), "改副本不该影响存储")
+    }
+
+    @Test
+    fun `不同账号的收藏互相隔离`() {
+        AccountContext.activeAccountId = "alice"
+        assertEquals(setOf("A01"), LibraryFavorites.toggle("A01"))
+
+        AccountContext.activeAccountId = "bob"
+        assertEquals(emptySet(), LibraryFavorites.all())
+        LibraryFavorites.toggle("B12")
+
+        AccountContext.activeAccountId = "alice"
+        assertEquals(setOf("A01"), LibraryFavorites.all())
+        AccountContext.activeAccountId = "bob"
+        assertEquals(setOf("B12"), LibraryFavorites.all())
     }
 }
